@@ -16,11 +16,13 @@ futures-util = { workspace = true }
 glam = { workspace = true }
 building = { path = "../building" }
 clouds = { path = "../clouds" }
+combat = { path = "../combat" }
 input = { path = "../input" }
 landmark = { path = "../landmark" }
 lights = { path = "../lights" }
 js-sys = { workspace = true }
 model = { path = "../model" }
+noise = { path = "../noise" }
 perf = { path = "../perf" }
 render = { path = "../render" }
 land = { path = "../land" }

@@ -125,6 +125,7 @@ rust_binary(
         "src/elevation.rs",
         "src/fine_main.rs",
         "src/hydro.rs",
+        "src/links.rs",
         "src/pages.rs",
         "src/raster.rs",
         "src/shore.rs",
@@ -174,6 +175,7 @@ rust_library(
     srcs = [
         "src/index.rs",
         "src/indexing.rs",
+        "src/links.rs",
         "src/pages.rs",
     ],
     crate_root = "src/indexing.rs",
@@ -182,6 +184,7 @@ rust_library(
     aliases = {"//terrain:format": "terrain"},
     edition = "2024",
     visibility = [
+        "//ground:__pkg__",
         "//land:__pkg__",
         "//paver:__pkg__",
     ],

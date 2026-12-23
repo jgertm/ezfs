@@ -579,14 +579,8 @@ pub(crate) fn mesh(level: &PlacedLevel) -> Result<render::landmark::Mesh, String
     if mesh.lines.len() > render::landmark::MAX_LINES {
         return Err(format!("{} lines; the renderer draws {}", mesh.lines.len(), render::landmark::MAX_LINES));
     }
-    Ok(render::landmark::Mesh {
-        placements: level.placements.iter().enumerate().map(|(n, p)| render::landmark::Placement {
-            translation: p.translation.to_array(), rotation: p.rotation.to_array(),
-            scale: p.scale.to_array(), ordinal: n as u32,
-        }).collect(),
-        origin: mesh.origin,
-        vertices: mesh
-            .vertices
+    let vertices = |mesh: &landmark::mesh::Mesh| -> Vec<render::landmark::Vertex> {
+        mesh.vertices
             .iter()
             .map(|v| {
                 render::landmark::Vertex::new(
@@ -600,7 +594,23 @@ pub(crate) fn mesh(level: &PlacedLevel) -> Result<render::landmark::Mesh, String
                     v.material as u32,
                 )
             })
+            .collect()
+    };
+    let crowns = if level.placements.is_empty() { Vec::new() } else { level.model.crowns() };
+    Ok(render::landmark::Mesh {
+        placements: level.placements.iter().enumerate().map(|(n, p)| render::landmark::Placement {
+            translation: p.translation.to_array(), rotation: p.rotation.to_array(),
+            scale: p.scale.to_array(), ordinal: n as u32,
+        }).collect(),
+        coarser: crowns
+            .into_iter()
+            .map(|(model, error)| {
+                let mesh = model.mesh();
+                render::landmark::Coarser { vertices: vertices(&mesh), indices: mesh.indices, error }
+            })
             .collect(),
+        origin: mesh.origin,
+        vertices: vertices(&mesh),
         indices: mesh.indices,
         lines: mesh
             .lines

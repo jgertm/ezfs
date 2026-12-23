@@ -24,10 +24,16 @@ fn step_ms(n: usize) -> f64 {
     if n % 5 == 4 { 33.4 } else { 16.7 }
 }
 
-/// Flies `frames` frames while recording; returns the record's bytes
-/// and the flight at the end as JSON.
-fn fly_and_record(frames: usize) -> (Vec<u8>, String) {
-    let mut sim = headless::loaded(&query(), headless::SMALL);
+/// A round of Air Combat, from its start in the air.
+fn round() -> String {
+    format!("?mode=combat&aircraft=f4u&date=2026-04-20&time=17:30&{}", headless::PLAIN)
+}
+
+/// Flies `frames` frames while recording, Space held from the 20th to
+/// the 200th; returns the record's bytes and the flight at the end, with
+/// its round of combat, as JSON.
+fn fly_and_record(query: &str, frames: usize) -> (Vec<u8>, String) {
+    let mut sim = headless::loaded(query, headless::SMALL);
     app::native::hold_clock();
     sim.record();
     let mut pad = headless::pad("Test pad (STANDARD GAMEPAD Vendor: 045e Product: 028e)", "standard");
@@ -41,6 +47,8 @@ fn fly_and_record(frames: usize) -> (Vec<u8>, String) {
         pad.timestamp = app::native::now();
         sim.set_pads(vec![pad.clone()]);
         match n {
+            20 if query.contains("combat") => sim.key_down("Space", " ", false),
+            200 => sim.key_up("Space"),
             30 => sim.key_down("KeyR", "r", false),
             70 => sim.key_up("KeyR"),
             90 => sim.key_down("KeyC", "c", false),
@@ -89,7 +97,7 @@ fn replay(items: &[Item]) -> (String, f64, f64, usize) {
 
 #[test]
 fn a_recorded_flight_replays_exactly() {
-    let (bytes, recorded) = fly_and_record(360);
+    let (bytes, recorded) = fly_and_record(&query(), 360);
     let (items, clean) = record::decode(&bytes);
     assert!(clean);
     let frames = items.iter().filter(|i| matches!(i, Item::Frame(_))).count();
@@ -120,4 +128,18 @@ fn a_recorded_flight_replays_exactly() {
     assert_eq!(distance, 0.0);
     assert!(angle < 1e-6, "{angle}");
     assert_eq!(replayed, recorded, "the flight at the end");
+}
+
+/// A round of Air Combat replays with its flight: the same rounds in the
+/// air, the same hits, the same score.
+#[test]
+fn a_recorded_round_of_combat_replays_exactly() {
+    let (bytes, recorded) = fly_and_record(&round(), 300);
+    let end: serde_json::Value = serde_json::from_str(&recorded).unwrap();
+    assert!(end["combat"]["fired"].as_u64().unwrap() > 60, "{}", end["combat"]["fired"]);
+    let (items, clean) = record::decode(&bytes);
+    assert!(clean);
+    let (replayed, distance, _, flown) = replay(&items);
+    assert_eq!((flown, distance), (299, 0.0));
+    assert_eq!(replayed, recorded, "the round at the end");
 }

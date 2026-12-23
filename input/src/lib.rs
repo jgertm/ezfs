@@ -23,7 +23,7 @@ use std::collections::HashSet;
 
 use sim::Controls;
 
-pub use bindings::{Action, BINDINGS, Binding, Command, Menu, PadInput, help};
+pub use bindings::{Action, BINDINGS, Binding, Command, Duty, Menu, PadInput, bindings, help};
 pub use gamepad::{Pad, Saved, Tracking};
 pub use layout::Layout;
 pub use setup::Setup;
@@ -53,6 +53,8 @@ pub struct Inputs<'a> {
     /// a frame ago: `Tracking`'s two fields.
     pub pad: Option<&'a Pad>,
     pub pad_before: Option<&'a Pad>,
+    /// What the pilot is at: which bindings are in force.
+    pub duty: Duty,
 }
 
 impl<'a> Inputs<'a> {
@@ -61,7 +63,12 @@ impl<'a> Inputs<'a> {
             keys,
             pad: tracking.pad.as_ref(),
             pad_before: tracking.before.as_ref(),
+            duty: Duty::Flight,
         }
+    }
+
+    pub fn at(self, duty: Duty) -> Inputs<'a> {
+        Inputs { duty, ..self }
     }
 }
 
@@ -78,17 +85,21 @@ pub fn key_axis(code: &str) -> Option<Action> {
 /// physical key) or the character it types (`KeyboardEvent.key`), as
 /// the binding names it.
 pub fn key_command(code: &str, key: &str) -> Option<Command> {
-    BINDINGS.iter().find_map(|binding| match binding.action {
+    key_command_at(Duty::Flight, code, key)
+}
+
+/// `key_command`, by the bindings of a duty.
+pub fn key_command_at(duty: Duty, code: &str, key: &str) -> Option<Command> {
+    bindings(duty).find_map(|binding| match binding.action {
         Action::Do(command) if binding.keys.positive.iter().any(|k| *k == code || *k == key) => Some(command),
         _ => None,
     })
 }
 
 /// What the keys say about an action: -1, 0 or 1.
-fn from_keys(action: Action, keys: &Keys) -> f64 {
+fn from_keys(duty: Duty, action: Action, keys: &Keys) -> f64 {
     let held = |codes: &[&str]| codes.iter().any(|code| keys.contains(*code)) as i32;
-    BINDINGS
-        .iter()
+    bindings(duty)
         .filter(|binding| binding.action == action)
         .map(|binding| (held(binding.keys.positive) - held(binding.keys.negative)) as f64)
         .sum::<f64>()
@@ -96,10 +107,9 @@ fn from_keys(action: Action, keys: &Keys) -> f64 {
 }
 
 /// What a pad says about an action, -1..1; nothing if there is no pad.
-fn from_pad(action: Action, pad: Option<&Pad>) -> f64 {
+fn from_pad(duty: Duty, action: Action, pad: Option<&Pad>) -> f64 {
     let Some(pad) = pad else { return 0.0 };
-    let value = BINDINGS
-        .iter()
+    let value = bindings(duty)
         .filter(|binding| binding.action == action)
         .filter_map(|binding| binding.pad)
         .map(|input| gamepad::value(input, pad))
@@ -113,6 +123,11 @@ fn from_pad(action: Action, pad: Option<&Pad>) -> f64 {
 
 fn toward(current: f64, target: f64, rate: f64, dt: f64) -> f64 {
     current + (target - current).clamp(-rate * dt, rate * dt)
+}
+
+/// Whether the pilot holds the guns' trigger.
+pub fn trigger(inputs: &Inputs) -> bool {
+    from_keys(inputs.duty, Action::Fire, inputs.keys) > 0.0 || from_pad(inputs.duty, Action::Fire, inputs.pad) > gamepad::PRESSED
 }
 
 /// Turns what the pilot is doing into controls, `dt` seconds after
@@ -139,15 +154,15 @@ fn toward(current: f64, target: f64, rate: f64, dt: f64) -> f64 {
 /// session using `throttle::Throttle`. The brakes take the harder of the
 /// two devices.
 pub fn controls(previous: &Controls, holds: &trim::Holds, inputs: &Inputs, dt: f64) -> (Controls, trim::Holds) {
-    let keys = |action| from_keys(action, inputs.keys);
-    let pad = |action| from_pad(action, inputs.pad);
+    let keys = |action| from_keys(inputs.duty, action, inputs.keys);
+    let pad = |action| from_pad(inputs.duty, action, inputs.pad);
     let stick = |current: f64, action| {
         let (held, deflected) = (keys(action), pad(action));
         let pedals = action == Action::Yaw && inputs.pad.is_some_and(|p| gamepad::button(p,6) != 0.0 || gamepad::button(p,7) != 0.0);
         if deflected != 0.0 || pedals {
             return deflected;
         }
-        let released = from_pad(action, inputs.pad_before) != 0.0;
+        let released = from_pad(inputs.duty, action, inputs.pad_before) != 0.0;
         let from = if released { 0.0 } else { current };
         toward(from, held, if held == 0.0 { KEY_RETURN_RATE } else { KEY_RATE }, dt)
     };
@@ -207,7 +222,7 @@ mod tests {
 
     /// The controls after holding the same inputs for `frames` frames.
     fn hold(start: Controls, keys: &Keys, pad: Option<&Pad>, frames: usize) -> Controls {
-        let inputs = Inputs { keys, pad, pad_before: pad };
+        let inputs = Inputs { keys, pad, pad_before: pad, duty: Default::default() };
         let (c, _) = (0..frames).fold((start, trim::Holds::default()), |(c, h), _| controls(&c, &h, &inputs, FRAME));
         c
     }
@@ -295,10 +310,10 @@ mod tests {
         let pulled = pad(&[(1, 1.0)], &[]);
         let c = hold(Controls::default(), &none, Some(&pulled), 10);
         let rest = resting();
-        let inputs = Inputs { keys: &none, pad: Some(&rest), pad_before: Some(&pulled) };
+        let inputs = Inputs { keys: &none, pad: Some(&rest), pad_before: Some(&pulled), duty: Default::default() };
         assert_eq!(controls(&c, &Default::default(), &inputs, FRAME).0.pitch, 0.0);
         // A pad unplugged while deflected leaves the control to spring back.
-        let inputs = Inputs { keys: &none, pad: None, pad_before: None };
+        let inputs = Inputs { keys: &none, pad: None, pad_before: None, duty: Default::default() };
         assert!(controls(&c, &Default::default(), &inputs, FRAME).0.pitch < 1.0);
     }
 
@@ -318,7 +333,7 @@ mod tests {
         // Stick released with the key still down: the key takes over from
         // the centre, at its own rate.
         let rest = resting();
-        let inputs = Inputs { keys: &forward, pad: Some(&rest), pad_before: Some(&a_little) };
+        let inputs = Inputs { keys: &forward, pad: Some(&rest), pad_before: Some(&a_little), duty: Default::default() };
         assert!(close(controls(&c, &Default::default(), &inputs, FRAME).0.pitch, -KEY_RATE * FRAME));
     }
 

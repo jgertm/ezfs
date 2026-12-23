@@ -4,6 +4,7 @@
 //! that program (`native`, native/). What differs between the two is in
 //! `platform`.
 
+mod air_combat;
 mod assets;
 #[cfg(target_arch = "wasm32")]
 mod audio;
@@ -158,7 +159,7 @@ fn sea_level_there(app: &mut App) -> bool {
     let (lat, lon) = (at.lat.to_degrees(), at.lon.to_degrees());
     let mut wanted = sea::wanted(lat, lon, at.height + SEA_ABOVE);
     if let Some(placing) = app.placing {
-        wanted.extend(placing.points(&app.start, &app.site).iter().flat_map(|&(lat, lon)| sea::wanted(lat, lon, 0.0)));
+        wanted.extend(placing.all_points(app).iter().flat_map(|&(lat, lon)| sea::wanted(lat, lon, 0.0)));
     }
     let flown = app.completed && !app.still && !app.driven && !app.flight.paused;
     let there = app.sea.take(&mut app.geoid, flown).and_then(|()| app.sea.there(&mut app.geoid, &wanted));
@@ -265,6 +266,14 @@ struct App {
     /// A start made on the terrain that was loaded, to be made again on
     /// the finest once it has come: see `Placing`.
     placing: Option<Placing>,
+    /// The round of Air Combat played, if one is, where its sight is, and
+    /// where its display was last drawn, for a pointer (`air_combat`).
+    combat: Option<::combat::Combat>,
+    sight: Option<air_combat::Sight>,
+    combat_hits: RefCell<Vec<([f32; 4], air_combat::Hit)>>,
+    combat_shown: Option<String>,
+    /// Whether the last frame left the aircraft on its wheels.
+    on_ground: bool,
     visual: Visual,
     geoid: Geoid,
     /// The sun's illuminance at one astronomical unit outside the air,
@@ -1028,12 +1037,17 @@ fn frame(app: &mut App, now: f64) -> bool {
         None => input::gamepad::poll_tuned(&app.pads, &flying, &app.saved, &app.tunings),
     };
     app.pads = pads;
+    let duty = air_combat::duty(app);
+    let commands = match air_combat::commanded(app) {
+        input::Duty::Flight => commands,
+        round => input::gamepad::commands(round, &app.pads),
+    };
     let pause_input = tutorial::pads(app) || pause::pads(app);
     // A button still held from a menu or the Actions list says nothing
     // until let go (`Flight::captures`).
     if !pause_input { for command in commands { if !app.flight.captures(command) { obey(app, command); } } }
     app.hud.set("pad", &input::gamepad::describe(&app.pads));
-    app.hud.set_html("help-rows", &hud::help_table(&input::help(gamepad_flies(app))));
+    app.hud.set_html("help-rows", &hud::help_table(&input::help(air_combat::taught(app), gamepad_flies(app))));
     let setup = match &app.setup {
         Some(setup) => input::setup::panel(setup, app.saved.contains_key(&setup.id)),
         None => app.setup_note.to_string(),
@@ -1049,11 +1063,12 @@ fn frame(app: &mut App, now: f64) -> bool {
     let unseen = unseen_now(app);
     let noiseless = !cloud_noise(app);
     let cache = app.terrain.borrow();
-    let inputs = Inputs::new(&app.keys, &app.pads);
+    let combat = app.combat.take();
+    let inputs = Inputs::new(&app.keys, &app.pads).at(duty);
     let obstacles = app.landmarks.borrow().solids.clone();
     let family = tutorial::family(app);
     let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused };
-    let (flight, mut view, telemetry, load_factor, waiting, datum_height, heard, run) = with_obstacles(&app.geoid, &cache.tiles, app.flight.weather, &obstacles, |earth| {
+    let (flight, mut view, telemetry, load_factor, waiting, datum_height, heard, run, combat, sight) = with_obstacles(&app.geoid, &cache.tiles, app.flight.weather, &obstacles, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
@@ -1062,7 +1077,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let waiting = app.replay_waiting.unwrap_or(waiting);
         // An open menu holds the flight, as a pause does. A tutorial
         // flies the frame itself (`session::tutorial::frame`).
-        let (flight, run) = match app.tutorial {
+        let (mut flight, run) = match app.tutorial {
             Some(run) if !waiting && !app.replay_hold => {
                 let world = session::pilot::World { aircraft: &app.aircraft, earth, site: &app.site };
                 let run = session::tutorial::Run { family, ..run };
@@ -1072,11 +1087,12 @@ fn frame(app: &mut App, now: f64) -> bool {
             run if waiting || app.pause.is_some() || app.replay_hold => (app.flight, run),
             run => (flight::tick(&app.aircraft, earth, &app.flight, &inputs, dt), run),
         };
+        let (combat, sight) = air_combat::frame(&app.aircraft, earth, combat, &app.flight, &mut flight, app.start.fight.is_some());
         laps.lap("flight: tick");
         let mut view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &flight, app.sun_illuminance, exposure, app.renderer.picture_size());
         laps.lap("flight: view");
         // The aircraft flown is not drawn, and nor are its lights.
-        if app.hide_aircraft {
+        if app.hide_aircraft || combat.as_ref().is_some_and(|c| c.struck) {
             view.lamps.clear();
             view.spots.clear();
         }
@@ -1120,9 +1136,12 @@ fn frame(app: &mut App, now: f64) -> bool {
         // The g meter: one more evaluation of the flight a frame.
         let load_factor = sim::rates(&app.aircraft, earth, &flight.state, &flight.controls).load_factor();
         // What the engine sounds like where the camera is.
-        let heard = session::sound::at_camera(&app.aircraft, earth, &flight, view.camera_pos);
-        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, heard, run)
+        let mut heard = session::sound::at_camera(&app.aircraft, earth, &flight, view.camera_pos);
+        heard.0.blasts = air_combat::heard(&app.aircraft, combat.as_ref(), &flight, view.camera_pos, heard.0.speed_of_sound);
+        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, heard, run, combat, sight)
     });
+    (app.combat, app.sight) = (combat, sight);
+    let hidden = app.hide_aircraft || app.combat.as_ref().is_some_and(|c| c.struck);
     app.waited = waiting;
     app.audio.frame(&heard.0, heard.1, flight.paused || app.pause.is_some());
     // Where the propeller's blades are drawn, for tests: `data-flight`.
@@ -1160,8 +1179,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     laps.lap("terrain: select");
     let light = |app: &App, view: &mut render::View, draws: &[render::TileDraw], laps: &mut render::Laps| {
         // The last frame drew by day, and waited for no night's
-        // pipelines: the light then is at least twice what a control
-        // switches at (`render::DAY_CLOUD_SHARE`), so one frame on no
+        // pipelines: the light then is over what lights the first
+        // windows (`render::Renderer::day`), so one frame on no
         // control has left its day's mode.
         // A picture of which no frame is drawn yet may be another's night.
         let day = app.renderer.frame() > app.picture_from && app.renderer.is_day() && !app.renderer.waiting_for_pipelines();
@@ -1189,7 +1208,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         TERRAIN_REACH,
     );
     if let Some(placing) = app.placing {
-        for (lat, lon) in placing.points(&app.start, &app.site) {
+        for (lat, lon) in placing.all_points(app) {
             for id in cache.tiles.candidates(lat, lon) {
                 if !needed.contains(&id) {
                     needed.push(id);
@@ -1269,6 +1288,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let (standing, paving) = {
         let mut landmarks = app.landmarks.borrow_mut();
         let cascades = render::shadow::cascades_of(eye.position, view.sun.direction, cascade_size);
+        app.renderer.set_landmarks_detail(app.detail as f32);
         let standing = landmarks.select(&eye, &ground, &casting, &cascades);
         let paving = landmarks.pavement(&standing.draws, &eye.view(), app.start.paving, !app.start.no_far);
         app.pavement_drawn = landmarks.pavement_tally(&paving);
@@ -1624,6 +1644,7 @@ fn frame(app: &mut App, now: f64) -> bool {
 
     app.flight = flight;
     tutorial::follow(app, run);
+    app.on_ground = telemetry.on_ground;
     touch::after(app, telemetry.on_ground);
     mouse::after(app);
     // The control positions, for tests that drive the page: the
@@ -1690,6 +1711,11 @@ fn frame(app: &mut App, now: f64) -> bool {
         set_body(&app.window, "data-flight", Some(&shown));
         app.flight_shown = shown;
     }
+    let shown = air_combat::shown(app, &view);
+    if shown != app.combat_shown {
+        set_body(&app.window, "data-combat", shown.as_deref());
+        app.combat_shown = shown;
+    }
     app.hud.set("tiles", &selection.draws.len().to_string());
     // Only until the counts are published: it is for the record.
     if !app.measuring.published {
@@ -1707,7 +1733,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         resting(
             &view,
             app.exposure.ev100,
-            app.hide_aircraft,
+            hidden,
             app.renderer.size(),
             clouds.is_some(),
             // The weather's clouds, which change the picture with nothing
@@ -1829,9 +1855,9 @@ fn frame(app: &mut App, now: f64) -> bool {
             });
         }
         let number = app.renderer.frame();
-        app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, waiting));
+        app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, waiting, app.combat.is_some()));
         let hud_visible = !app.start.bare && !app.driven;
-        let cockpit = app.flight.camera == flight::Camera::Cockpit && !app.hide_aircraft;
+        let cockpit = app.flight.camera == flight::Camera::Cockpit && !hidden;
         let ui = (hud_visible || cockpit).then(|| {
             let mut frame = render::ui::Frame::new(app.renderer.size(), app.pause.is_some());
             if cockpit && app.pause.is_none() && let Some(panel) = &app.entries[app.entry].panel {
@@ -1841,6 +1867,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             if !hud_visible { return frame; }
             frame.text_size = pause::text_size(app);
             pause::draw(app, &mut frame);
+            air_combat::draw(app, &view, &mut frame);
             tutorial::draw(app, &view, &mut frame);
             pause::draw_actions(app, &mut frame);
             frame
@@ -1856,13 +1883,14 @@ fn frame(app: &mut App, now: f64) -> bool {
             bridge_cascaded: std::array::from_fn(|k| spanning.cascaded[k].iter().map(|&id| bridges::key(id)).chain(built.cascaded[k].iter().map(|&id| buildings::cast_key(id, k))).collect()),
             pavement,
             ev100: app.exposure.ev100,
-            aircraft_drawn: !app.hide_aircraft,
+            aircraft_drawn: !hidden,
             clouds,
             aircraft_cloud_light: cloud_light,
             // A still picture's clouds settle faster: what a frame of it
             // marches is the same whenever it is marched.
             clouds_back_to_back: app.still && complete,
             clouds_still: app.still,
+            fight: air_combat::picture(app),
             ..view
         });
         // Which light has the glare's passes run, if any, for a test or a
@@ -2057,7 +2085,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             }
         }
     }
-    app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, waiting));
+    app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, waiting, app.combat.is_some()));
     pause::publish(app);
     keeps
 }
@@ -2526,7 +2554,7 @@ fn watch_keyboard(app: &Shared) {
                 return;
             }
             if !event.repeat() {
-                if let Some(command) = input::key_command(&code, &key) {
+                if let Some(command) = input::key_command_at(air_combat::commanded(app), &code, &key) {
                     // A menu that opens with its field in focus does not
                     // get the key that opened it typed into the field.
                     if matches!(command, Command::Menu(_)) {
@@ -2536,7 +2564,7 @@ fn watch_keyboard(app: &Shared) {
                 }
             }
             // Keep the browser from scrolling or navigating on flight keys.
-            if code.starts_with("Arrow") || code.starts_with("Page") || code == "Space" || code == "Backspace" {
+            if code.starts_with("Arrow") || code.starts_with("Page") || code == "Space" || code == "Backspace" || (code == "Tab" && app.combat.is_some()) {
                 event.prevent_default();
             }
             app.keys.insert(code);
@@ -2623,6 +2651,8 @@ enum Placing {
     /// The start the page was asked for (`start::flight`), at the place
     /// it asks for.
     Start,
+    /// A round of Air Combat (`air_combat::start`).
+    Round,
 }
 
 impl Placing {
@@ -2636,7 +2666,14 @@ impl Placing {
                 .map(|p| (p.lat.to_degrees(), p.lon.to_degrees()))
                 .collect(),
             Placing::Start => vec![start::place(start, site)],
+            Placing::Round => Vec::new(),
         }
+    }
+
+    /// And where the round of Air Combat that is played with it needs it.
+    fn all_points(self, app: &App) -> Vec<(f64, f64)> {
+        let field = air_combat::plays(app).then(|| ::combat::field::ground_points(&air_combat::place(&app.site)));
+        self.points(&app.start, &app.site).into_iter().chain(field.into_iter().flatten().map(|(lat, lon)| (lat.to_degrees(), lon.to_degrees()))).collect()
     }
 }
 
@@ -2645,6 +2682,7 @@ impl Placing {
 fn placed(app: &App, earth: &Earth, before: &flight::Flight, placing: Placing) -> flight::Flight {
     match placing {
         Placing::Command(command) => flight::apply(&app.aircraft, earth, &app.site, before, command),
+        Placing::Round => air_combat::start(app, earth, before),
         Placing::Start => flight::Flight {
             camera: before.camera,
             lights: before.lights,
@@ -2658,14 +2696,31 @@ fn placed(app: &App, earth: &Earth, before: &flight::Flight, placing: Placing) -
 fn place_again(app: &mut App) {
     let Some(placing) = app.placing else { return };
     let cache = app.terrain.borrow();
-    if !placing.points(&app.start, &app.site).iter().all(|&(lat, lon)| cache.tiles.is_complete(lat, lon) && app.geoid.has(terrain::GeoidTile::at(lat, lon))) {
+    if !placing.all_points(app).iter().all(|&(lat, lon)| cache.tiles.is_complete(lat, lon) && app.geoid.has(terrain::GeoidTile::at(lat, lon))) {
         return;
     }
-    let flight = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| placed(app, earth, &app.flight, placing));
+    let (flight, combat) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
+        let flight = placed(app, earth, &app.flight, placing);
+        (flight, air_combat::begin(app, earth, &flight))
+    });
     drop(cache);
-    app.flight = flight;
+    (app.flight, app.combat) = (flight, combat);
     app.placing = None;
     resume::save(app);
+}
+
+/// Starts the flight afresh, and a round of Air Combat if one is played,
+/// on the terrain that is loaded; it is made again when its own has come
+/// (`place_again`).
+pub(crate) fn place_for_now(app: &mut App, placing: Placing) {
+    let cache = app.terrain.borrow();
+    let (flight, combat) = with_earth_for_now(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
+        let flight = placed(app, earth, &app.flight, placing);
+        (flight, air_combat::begin(app, earth, &flight))
+    });
+    drop(cache);
+    (app.flight, app.combat) = (flight, combat);
+    app.placing = Some(placing);
 }
 
 /// Whether a gamepad flies, real or the touch controls': the help then
@@ -2697,20 +2752,24 @@ fn obey(app: &mut App, command: Command) {
         _ if app.pause.is_some() => return,
         Command::SetUpPad => return set_up_pad(app),
         Command::ToggleSound => return toggle_sound(app),
+        Command::NextTarget => return air_combat::next(app),
+        Command::StartOnRunway | Command::StartInAir | Command::NewRound if air_combat::under_way(app) => return,
         _ => {}
     }
-    let cache = app.terrain.borrow();
-    // A new start is made again on its ground (`place_again`).
-    let placing = matches!(command, Command::StartOnRunway | Command::StartInAir);
-    let apply = |earth: &Earth| flight::apply(&app.aircraft, earth, &app.site, &app.flight, command);
-    let flight = match placing {
-        true => with_earth_for_now(&app.geoid, &cache.tiles, app.flight.weather, apply),
-        false => with_earth(&app.geoid, &cache.tiles, app.flight.weather, apply),
+    // A new start. In Air Combat each is a new round.
+    let placing = match command {
+        Command::StartOnRunway | Command::StartInAir | Command::NewRound if air_combat::plays(app) => Some(Placing::Round),
+        Command::StartOnRunway | Command::StartInAir => Some(Placing::Command(command)),
+        _ => None,
     };
-    drop(cache);
-    app.flight = flight;
-    if matches!(command, Command::StartOnRunway | Command::StartInAir) {
-        app.placing = Some(Placing::Command(command));
+    if placing.is_none() {
+        let cache = app.terrain.borrow();
+        let flight = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| flight::apply(&app.aircraft, earth, &app.site, &app.flight, command));
+        drop(cache);
+        app.flight = flight;
+    }
+    if let Some(placing) = placing {
+        place_for_now(app, placing);
         repicture(app);
         // A reload now resumes the new start, not the flight before.
         resume::save(app);
@@ -3096,7 +3155,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         // screen shows, as for any start, and nothing moves.
         let places: Vec<(f64, f64)> = match &restored {
             None => vec![start::place(&start, &chosen.site)],
-            Some(flight) => [flight.state.pos, flight.state.pos + flight.state.vel * 10.0]
+            Some((flight, _)) => [flight.state.pos, flight.state.pos + flight.state.vel * 10.0]
                 .map(sim::geodesy::from_ecef)
                 .map(|g| (g.lat.to_degrees(), g.lon.to_degrees()))
                 .to_vec(),
@@ -3104,7 +3163,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         // With it, the geoid's tiles about them (`sea`): to the horizon
         // from the flight's height, or from the start's over the
         // highest ground there is.
-        let height = restored.as_ref().map_or(start.agl + HIGHEST_GROUND, |flight| sim::geodesy::from_ecef(flight.state.pos).height);
+        let height = restored.as_ref().map_or(start.agl + HIGHEST_GROUND, |(flight, _)| sim::geodesy::from_ecef(flight.state.pos).height);
         let mut wanted: Vec<terrain::GeoidTile> = places.iter().flat_map(|&(lat, lon)| sea::wanted(lat, lon, height + SEA_ABOVE)).collect();
         wanted.sort();
         wanted.dedup();
@@ -3165,22 +3224,23 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     let flown = async {
         ground.as_mut().await;
         let (geoid, geoid_digest) = ground.as_mut().take_output().expect("taken once")?;
-        let flight = restored.unwrap_or_else(|| {
-            with_earth(&geoid, &terrain.borrow().tiles, sim::atmosphere::Weather::STANDARD, |earth| {
+        let (flight, combat) = restored.unwrap_or_else(|| {
+            let flight = with_earth(&geoid, &terrain.borrow().tiles, sim::atmosphere::Weather::STANDARD, |earth| {
                 flight::Flight { loads, ..start::flight(&start, &loaded, earth, &site, utc) }
-            })
+            });
+            (flight, None)
         });
         // A flight carried across a reload keeps its loading.
         let aircraft = flight.loads.and_then(|loads| base.load(&loads)).unwrap_or_else(|| base.clone());
         let visual = Visual::new(model.clone(), &aircraft);
-        Ok::<_, platform::Error>(((geoid, geoid_digest), flight, aircraft, visual))
+        Ok::<_, platform::Error>(((geoid, geoid_digest), flight, combat, aircraft, visual))
     };
     // Either failing stops the start at once.
     let made = async {
         making.as_mut().await;
         making.as_mut().take_output().expect("taken once")
     };
-    let (mut renderer, ((geoid, geoid_digest), flight, aircraft, visual)) = futures_util::future::try_join(made, flown).await?;
+    let (mut renderer, ((geoid, geoid_digest), flight, combat, aircraft, visual)) = futures_util::future::try_join(made, flown).await?;
     // It held the window and the canvas.
     drop(making);
     // With `telemetry`, what the page runs on is sent first.
@@ -3295,6 +3355,11 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         tutorial_end: None,
         flight_shown: String::new(),
         placing: None,
+        combat,
+        sight: None,
+        combat_hits: Default::default(),
+        combat_shown: None,
+        on_ground: false,
         visual,
         keys: Keys::new(),
         touch: touch::Page::default(),
@@ -3426,6 +3491,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         let shared = Rc::downgrade(&app);
         let app = &mut *app.borrow_mut();
         app.this = shared;
+        start_round(app);
         app.hud.set("backend", app.renderer.backend());
     }
     Ok(app)
@@ -3625,7 +3691,32 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     mark(&app.window, "scene");
     app.tutorial = tutorial::starting(&start);
     app.start = start::Start { settings: address, ..start };
+    app.combat = None;
+    app.placing = None;
+    start_round(app);
     Ok(())
+}
+
+/// The round of Air Combat a page starts with, if its address asks for
+/// one and a reload has left none: from the start in the air of a round,
+/// or from where the address puts the aircraft. Without guns to play it
+/// the menu opens where another aircraft is chosen (`pause::unarmed`).
+fn start_round(app: &mut App) {
+    if air_combat::plays(app) {
+        if app.combat.is_none() {
+            let placing = if app.start.place.is_some() { Placing::Start } else { Placing::Round };
+            place_for_now(app, placing);
+        }
+    } else {
+        app.combat = None;
+        if app.start.settings.mode == settings::Mode::Combat && app.tutorial.is_none() {
+            pause::unarmed(app);
+        }
+        // A tutorial is free flight, and what is flown after it.
+        if app.tutorial.is_some() {
+            app.start.settings.mode = settings::Mode::Free;
+        }
+    }
 }
 
 #[cfg(target_arch = "wasm32")]

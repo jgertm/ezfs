@@ -26,6 +26,22 @@ pub struct SolarDay {
     pub midnight: f64,
 }
 
+/// The least light a clear sky sheds on level ground near the sea, lx,
+/// with the sun `elevation` rad up: a bound under the scattering model
+/// in clear air and in haze, held to it by //sky:spectral_test.
+pub fn least_sky_light(elevation: f64) -> f64 {
+    300.0 * elevation.to_degrees().clamp(0.0, 10.0)
+}
+
+/// The local solar hour at `observer` (ECEF, m), 0 to 24, with the sun
+/// in the direction `sun` (ECEF): 12 when it is highest, so that
+/// sunrise and sunset are as long before 12 as after it, and 0 midway
+/// between sunset and sunrise.
+pub fn solar_hour(observer: DVec3, sun: DVec3) -> f64 {
+    let east = observer.y.atan2(observer.x) - sun.y.atan2(sun.x);
+    (12.0 + east.to_degrees() / 15.0).rem_euclid(24.0)
+}
+
 /// The sun's elevation above the level at `observer` (ECEF, m) at `utc`,
 /// rad, without refraction.
 pub fn sun_elevation(utc: f64, observer: DVec3) -> f64 {
@@ -95,6 +111,25 @@ mod tests {
 
     fn hours(t: f64) -> f64 {
         (t / 3600.0).rem_euclid(24.0)
+    }
+
+    /// All round the world and the year, the solar hour is 12 at the
+    /// day's noon, 0 at its midnight, and the same time from noon at
+    /// sunrise as at sunset.
+    #[test]
+    fn the_solar_hour_follows_sunrise_and_sunset_everywhere() {
+        let from = |hour: f64, to: f64| (hour - to + 12.0).rem_euclid(24.0) - 12.0;
+        for (lat, lon) in [(37.46, -122.11), (51.5, 0.0), (35.7, 139.7), (-33.9, 151.2), (0.0, 179.9), (-54.8, -68.3)] {
+            for month in [3, 6, 9, 12] {
+                let observer = place(lat, lon);
+                let day = solar_day(crate::time::utc(2026, month, 21, 17, 0, 0.0), observer);
+                let hour = |t: f64| solar_hour(observer, crate::sky(t, observer).sun);
+                let (rise, set) = (hour(day.sunrise.unwrap()), hour(day.sunset.unwrap()));
+                assert!(from(hour(day.noon), 12.0).abs() < 0.02, "{lat}, {lon}, month {month}: noon at {}", hour(day.noon));
+                assert!(from(hour(day.midnight), 0.0).abs() < 0.02, "{lat}, {lon}, month {month}: midnight at {}", hour(day.midnight));
+                assert!((rise + set - 24.0).abs() < 0.03, "{lat}, {lon}, month {month}: the sun up from {rise} to {set}");
+            }
+        }
     }
 
     #[test]

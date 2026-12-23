@@ -70,7 +70,8 @@ struct Frame {
     // origin, zw: the same wrapped to keep precision for fine detail.
     ground_camera: vec4f,
     // x: what luminance in cd/m² is multiplied by before it is stored:
-    // the camera's exposure, `render::exposure`; z: Pacific civil hour.
+    // the camera's exposure, `render::exposure`; z: the local solar
+    // hour at the camera (`sky::day::solar_hour`).
     exposure: vec4f,
     // The heightfield the terrain's shadows are marched over: its origin
     // relative to the camera, and its level axes there; up's w is the
@@ -356,8 +357,8 @@ const TUNED_SKY_ALL_ROUND = 30u;
 
 // Whether this is the day's variant of a scene's shader (`DAY`,
 // `render::gpu::DAY_DRAWS`): drawn only when the sky everywhere in
-// view is so bright that no light on a photocell's switch is on (the
-// street lights, the land's points, the buildings' windows, a
+// view is so bright that no window is lit (`windows_on`) and no light on
+// a photocell's switch is on (the street lights, the land's points, a
 // landmark's lamps), whose terms are then left out, being nothing.
 #if DAY
 const DAY_ONLY = true;
@@ -1259,10 +1260,34 @@ fn fs_out_behind_stored(stored: vec3f) -> FsOut {
 #endif
 }
 
-// Relative household occupancy through the local night.
+// How many of the windows that are lit at night are lit, 0 to 1, where
+// the sky sheds `sky` lx on level ground. People light a room by what
+// daylight it has left, not by the street lights' photocells: half have
+// done so at some 70 lx on the desk and nearly all at 10 (Hunt 1980,
+// "Predicting artificial lighting use", Lighting Research and
+// Technology 12(1), 7-14). A living room has 1.5% of the light outdoors
+// (BS 8206-2:2008), so by 670 lx outdoors nearly all would be lit. Only
+// about then does a lit window begin to show beside its wall: from there
+// until twilight is over the windows come on one after another, a
+// choice. The first of them: `render::WINDOWS_FIRST`.
+const WINDOWS_FIRST = 500.0;
+const WINDOWS_ALL = 16.0;
+fn windows_on(sky: f32) -> f32 {
+    return 1.0 - smoothstep(log2(WINDOWS_ALL), log2(WINDOWS_FIRST), log2(max(sky, 1e-3)));
+}
+
+// The share of the evening's lit windows of homes that stay lit
+// overnight, a choice. The land's light is scaled to what VIIRS sees
+// (`paver::land`), which passes at about 01:30 local time: so it is the
+// homes' light at this share, and the evening's is that over it.
+const OVERNIGHT = 0.18;
+
+// Relative household occupancy through the local night: by the sun's
+// clock at the camera, 0 midway between sunset and sunrise, so that
+// homes keep their hours wherever they are. The hours are a choice.
 fn residential_occupancy() -> f32 {
     let hour = frame.exposure.z;
     let sleeping = smoothstep(22.0, 26.0, select(hour, hour + 24.0, hour < 12.0));
     let waking = smoothstep(4.5, 8.0, hour);
-    return mix(1.0, 0.18, sleeping * (1.0 - waking));
+    return mix(1.0, OVERNIGHT, sleeping * (1.0 - waking));
 }

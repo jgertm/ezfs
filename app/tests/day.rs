@@ -1,5 +1,5 @@
 //! The scene's day shaders (`render::gpu::DAY_DRAWS`), which leave out
-//! what is on below a photocell's switch, draw the picture the full
+//! the windows' light and what is on below a photocell's switch, draw the picture the full
 //! shaders draw wherever the renderer chooses them: over Palo Alto in a
 //! clear evening, its streets, buildings and the airport's pavement in
 //! view, at the last of `TIMES` the day's are chosen at, the sun a few
@@ -23,28 +23,30 @@ use std::io;
 /// takes seconds.
 const DATE: &str = "2026-04-21";
 const TIMES: [&str; 4] = ["02:20", "02:25", "02:30", "02:35"];
+/// The same under the overcast, whose bound comes sooner.
+const OVERCAST_TIMES: [&str; 4] = ["02:05", "02:10", "02:15", "02:20"];
 
 const LEVELS: u8 = 2;
 const PIXELS: f64 = 0.0005;
 
 #[test]
 fn the_day_shaders_draw_what_the_full_ones_do_at_their_bound() -> io::Result<()> {
-    at_the_bound("")
+    at_the_bound("", TIMES)
 }
 
 /// The same under an overcast of stratus 210 m deep, which leaves the
-/// ground some 30% of the clear sky's light, more than the day's shaders
-/// need (`render::gpu::DAY_CLOUD_SHARE`): its bound is the sun's.
+/// ground some 30% of the clear sky's light: its bound is where that
+/// comes to `render::gpu::WINDOWS_FIRST`, the sun some 6 degrees up.
 #[test]
 fn and_under_overcast() -> io::Result<()> {
-    at_the_bound("&clouds=OVC009ST/016")
+    at_the_bound("&clouds=OVC009ST/016", OVERCAST_TIMES)
 }
 
 /// And in the hybrid scene, whose tuning makes the pipelines again at
 /// the start: the switch still makes none.
 #[test]
 fn and_in_the_hybrid_scene() -> io::Result<()> {
-    at_the_bound("&samples=hybrid")
+    at_the_bound("&samples=hybrid", TIMES)
 }
 
 /// A still picture that waits for the day's shaders settles once they
@@ -63,10 +65,10 @@ fn a_still_picture_that_waits_for_the_days_shaders_settles() -> io::Result<()> {
     Ok(())
 }
 
-fn at_the_bound(weather: &str) -> io::Result<()> {
+fn at_the_bound(weather: &str, times: [&str; 4]) -> io::Result<()> {
     let place = format!("paused&bare&still&lat=37.4470&lon=-122.1250&agl=300&heading=60&pitch=-20&camera=cockpit&hide-aircraft{weather}");
     let place = place.as_str();
-    let first = format!("{place}&date={DATE}&time={}", TIMES[0]);
+    let first = format!("{place}&date={DATE}&time={}", times[0]);
     let (_server, chrome) = &mut page::open(&first)?;
     let shot = |chrome: &mut browser::Chrome| -> io::Result<(bool, Vec<[u8; 3]>)> {
         let png = chrome.screenshot()?;
@@ -80,7 +82,7 @@ fn at_the_bound(weather: &str) -> io::Result<()> {
     };
     // The last of the times the day's shaders draw at, and its picture.
     let mut last = None;
-    for (n, time) in TIMES.iter().enumerate() {
+    for (n, time) in times.iter().enumerate() {
         let (day, picture) = if n == 0 { shot(chrome)? } else { draw(chrome, &format!("{place}&date={DATE}&time={time}"))? };
         println!("{time} UTC: the {} shaders", if day { "day's" } else { "full" });
         if !day {
@@ -92,7 +94,7 @@ fn at_the_bound(weather: &str) -> io::Result<()> {
     let made = chrome.evaluate("document.body.dataset.pipelinesMade")?;
     assert_eq!(made.as_str(), Some("0"), "pipelines were made across the switch between the day's shaders and the full ones");
     let (time, with_day) = last.expect("a time the day's shaders draw at");
-    assert_ne!(Some(time), TIMES.last().copied(), "the day's shaders drew at every time tried: the bound was not reached");
+    assert_ne!(Some(time), times.last().copied(), "the day's shaders drew at every time tried: the bound was not reached");
     let (day, full) = draw(chrome, &format!("{place}&date={DATE}&time={time}&day=off"))?;
     assert!(!day, "day=off drew with the day's shaders");
     let off = with_day.iter().zip(&full).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > LEVELS)).count() as f64 / full.len() as f64;

@@ -74,9 +74,6 @@ fn main() -> Result<(), String> {
                 &roof,
                 part.roof_surface.material(),
             );
-            if matches!(part.roof_surface, RoofSurface::MetalSides) {
-                hall::clad(&mut shell.templates[first_sweep], &roof);
-            }
             if !part.stations.is_empty() {
                 hall::loft(&mut shell, first_sweep, array.plan, &part.stations);
             }
@@ -164,7 +161,6 @@ struct Vault {
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum RoofSurface {
-    MetalSides,
     PaintedMetal,
     Roofing,
 }
@@ -173,7 +169,7 @@ impl RoofSurface {
     fn material(&self) -> u8 {
         use landmark_format::mesh::material;
         match self {
-            Self::MetalSides | Self::PaintedMetal => material::ARENA_CLADDING,
+            Self::PaintedMetal => material::ARENA_CLADDING,
             Self::Roofing => hall::DARK_MEMBRANE,
         }
     }

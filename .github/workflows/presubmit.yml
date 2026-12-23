@@ -80,7 +80,8 @@ jobs:
           path: reports/
           retention-days: 7
 
-  # Sets the commit status `comparisons`, which a merge does not require.
+  # Sets the label `review comparisons`, and the commit status `comparisons`,
+  # which a merge does not require.
   report-comparisons:
     needs: generate-comparisons
     if: ${{ !cancelled() }}

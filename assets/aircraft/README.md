@@ -107,6 +107,19 @@ Specify propeller rotation as seen from behind. Use radius and chord fractions f
 Give a variable-pitch blade the `pitch` for which it is twisted.
 Then use `turn` for the angle in degrees from there to the low pitch stop.
 
+## Guns
+
+The `[armament]` table of `flight.toml` gives an aircraft its guns. An aircraft without the table cannot play [Air Combat](../../combat/README.md).
+[armament.rs](../../sim/src/armament.rs) gives the units and the meaning of each value.
+
+| Record | Required information |
+|---|---|
+| `[armament]` | Rate, dispersion, convergence distance, useful range, and tracer ratio |
+| `[armament.round]` | Mass, calibre, muzzle velocity, damage, and drag coefficient by Mach number |
+
+The airframe file gives the position of each muzzle, the sight line, and the name on the display.
+Put the sources in comments beside the values. Identify estimates.
+
 ## Reference data
 
 Use `reference/documents.toml` for each source URL and checksum.
@@ -183,6 +196,7 @@ Estimate missing parameters for this aircraft. Keep reusable tools independent o
 5. Enter the loudness from published noise levels. The level of a recording has no meaning.
 6. Fit the `[sound]` table in this sequence: tones, balance of the frequencies, rumble, hiss, [rhythm at idle](../../sound/README.md#the-rhythm-of-an-idle).
 7. Listen to the [comparison](../../sound/README.md#compare-with-recordings) after each step. Change one thing at a time.
+8. Set the [`recording_level`](../../sound/README.md#the-level-in-the-game). Add the aircraft to `no_aircraft_is_lost_beside_another` in `sound/tests/synth.rs`.
 
 Two aircraft of one type can have different sounds. Do not calculate a mean of two recordings.
 If a shared constant does not agree with this aircraft, give the aircraft its own value.

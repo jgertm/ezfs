@@ -61,7 +61,7 @@ const TUNNEL_LAMP_GAIN = 8.0;
 // 0.05 overnight. The fraction is of the lighting's full power, so it is
 // the share of windows lit at full light. Each lit window shows a ward at
 // its general light, 100 lx, as bright as a lit home's of the regional
-// layer about it and a fifth of a lit office's, in their 3,000 K white
+// layer about it (`OVERNIGHT`), in their 3,000 K white
 // (`landmark_window`, building::rules::WARD_LUMINANCE, `BUILDING_WARM`).
 const HOSPITAL_LIT = 0.5;
 // A lit window's white, 3,000 K (Kim et al.'s Planckian locus, as the
@@ -219,12 +219,22 @@ fn building_part(part: BridgePart) -> BuildingPart {
 
 // A curtain wall's mullions and spandrels: anodised aluminium. ESTIMATE.
 const BUILDING_MULLION = vec3f(0.40, 0.41, 0.42);
-// Rooftop plant: units of a few metres on a flat roof's grid of 8 m
-// cells, one cell in six; grey metal, each casting a shadow of its own
-// down the sunlight. ESTIMATE.
-const BUILDING_PLANT_CELL = 8.0;
-const BUILDING_PLANT_SHARE = 0.17;
+// What lies on a level roof, along the building's walls. Plant: units of a
+// few metres in cells of 12 m, two cells in five, grey metal, each casting
+// a shadow down the sunlight that stays in its cell. Rows of skylights on a
+// shed's or a store's (`building::look::skylights`), which show bright on
+// a grey roof and dark on a white one. A roof is laid and mended in
+// strips, each as light as its age. ESTIMATE, all.
+const BUILDING_PLANT_CELL = 12.0;
+const BUILDING_PLANT_SHARE = 0.4;
+const BUILDING_PLANT_MEAN = BUILDING_PLANT_SHARE * 3.5 * 2.5 / 144.0;
 const BUILDING_PLANT = vec3f(0.46, 0.47, 0.48);
+const BUILDING_SKYLIGHTS = vec2f(12.0, 10.0);
+const BUILDING_SKYLIGHT = vec2f(3.0, 1.5);
+const BUILDING_SKYLIGHT_MEAN = 3.0 * 1.5 / (12.0 * 10.0);
+const BUILDING_SKYLIGHT_BRIGHT = vec3f(0.58, 0.60, 0.61);
+const BUILDING_SKYLIGHT_DARK = vec3f(0.30, 0.32, 0.34);
+const BUILDING_STRIP = 21.0;
 
 // A point's place on the ground in metres east and north, within 65 km:
 // for things laid out on a roof, from the noise's lattice, whose cells
@@ -240,33 +250,32 @@ fn building_box(p: vec2f, lo: vec2f, hi: vec2f, footprint: f32) -> f32 {
     return material_cover(p.x, lo.x, hi.x, footprint) * material_cover(p.y, lo.y, hi.y, footprint);
 }
 
-// The plant on a flat roof at `p`: how much of the pixel is a unit and
-// how much its shadow, by sunlight `sun` along the ground.
+// A skylight's colour in a roof.
+fn building_skylight(roof: vec3f) -> vec3f {
+    return select(BUILDING_SKYLIGHT_BRIGHT, BUILDING_SKYLIGHT_DARK, roof.y > 0.5);
+}
+
+// The plant on a level roof at `p`, metres along and across the building:
+// how much of the pixel is a unit and how much its shadow, which falls
+// `sun` along the roof.
 fn building_plant(p: vec2f, footprint: f32, sun: vec2f) -> vec2f {
-    let here = floor(p / BUILDING_PLANT_CELL);
-    var unit = 0.0;
-    var shade = 0.0;
-    for (var dy = -1; dy <= 0; dy++) {
-        for (var dx = -1; dx <= 0; dx++) {
-            let cell = here + vec2f(f32(dx), f32(dy));
-            let h = noise_hash2(NOISE_BUILDING_MATERIALS, vec2u(vec2i(cell) + vec2i(1 << 20)));
-            if f32(h & 255u) / 256.0 >= BUILDING_PLANT_SHARE {
-                continue;
-            }
-            let size = vec2f(2.0 + 3.0 * f32((h >> 8u) & 15u) / 15.0, 1.5 + 2.0 * f32((h >> 12u) & 15u) / 15.0);
-            let lo = cell * BUILDING_PLANT_CELL + vec2f(f32((h >> 16u) & 255u), f32(h >> 24u)) / 255.0 * (BUILDING_PLANT_CELL - size);
-            unit = max(unit, building_box(p, lo, lo + size, footprint));
-            // Its shadow: the same box moved down the sunlight by about
-            // its height (1.5 m) over the sun's slope.
-            shade = max(shade, building_box(p, lo - sun, lo + size - sun, footprint));
-        }
+    let cell = floor(p / BUILDING_PLANT_CELL);
+    let h = noise_hash2(NOISE_BUILDING_MATERIALS, vec2u(vec2i(cell) + vec2i(1 << 20)));
+    if f32(h & 255u) / 256.0 >= BUILDING_PLANT_SHARE {
+        return vec2f(0.0);
     }
+    let size = vec2f(2.0 + 3.0 * f32((h >> 8u) & 15u) / 15.0, 1.5 + 2.0 * f32((h >> 12u) & 15u) / 15.0);
+    let lo = 3.0 + vec2f(f32((h >> 16u) & 255u), f32(h >> 24u)) / 255.0 * (BUILDING_PLANT_CELL - 6.0 - size);
+    let q = p - cell * BUILDING_PLANT_CELL;
+    let unit = building_box(q, lo, lo + size, footprint);
+    let shade = building_box(q, lo - sun, lo + size - sun, footprint);
     return vec2f(unit, max(shade - unit, 0.0));
 }
 
 // `roof`: whether the face is turned up rather than out, and `flat`
 // whether it is level. `jacobian` is how `texture` changes from pixel to
-// pixel, and `night` whether the windows' light is wanted at all.
+// pixel, `grain` the pixel's size on the face, m, and `on` how many of the windows lit at night are
+// (`windows_on`).
 // A building's look with nothing finer than its faces: what
 // `building_look` comes to where its pattern is finer than a pixel. A
 // roof its colour, a level one's plant at its mean share; a wall its
@@ -282,7 +291,10 @@ fn building_mean(tag: u32, roof_face: bool, flat: bool) -> BuildingLook {
     if roof_face {
         var roof = b.roof;
         if flat && !b.pitched && part.fade.y > 16.0 * 6.0 {
-            roof = mix(roof, BUILDING_PLANT, 0.17 * 10.5 / 64.0);
+            if (part.lines.y >> 29u) == 1u {
+                roof = mix(roof, building_skylight(roof), BUILDING_SKYLIGHT_MEAN);
+            }
+            roof = mix(roof, BUILDING_PLANT, BUILDING_PLANT_MEAN);
         }
         return BuildingLook(Surface(roof, 0.0, 0.9, 0.04), vec3f(0.0));
     }
@@ -311,42 +323,53 @@ fn house_detail(tag: u32, pixel: f32) -> f32 {
     return smoothstep(HOUSE_CHEAP, HOUSE_DETAIL, HOUSE / pixel);
 }
 
-fn building_look(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, night: bool, at: NoiseAt3, up: vec3f, detail: f32) -> BuildingLook {
+fn building_look(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, grain: f32, on: f32, at: NoiseAt3, up: vec3f, detail: f32) -> BuildingLook {
     let mean = building_mean(tag, roof_face, flat);
     if detail <= 0.0 {
-        return BuildingLook(mean.surface, building_glow(tag, roof_face, texture, footprint, jacobian, night));
+        return BuildingLook(mean.surface, building_glow(tag, roof_face, texture, footprint, jacobian, on));
     }
-    let full = building_detail(tag, roof_face, flat, texture, footprint, jacobian, night, at, up);
+    let full = building_detail(tag, roof_face, flat, texture, footprint, jacobian, grain, on, at, up);
     return BuildingLook(Surface(mix(mean.surface.color, full.surface.color, detail), 0.0, mix(mean.surface.roughness, full.surface.roughness, detail), 0.04), full.glow);
 }
 
-fn building_detail(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, night: bool, at: NoiseAt3, up: vec3f) -> BuildingLook {
+fn building_detail(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, grain: f32, on: f32, at: NoiseAt3, up: vec3f) -> BuildingLook {
     let part = bridge_parts[tag];
     let b = building_part(part);
     let look = part.fade.z;
-    let grain = sqrt(footprint.x * footprint.y);
-    // Mottling 2 m across, where a pixel can show it.
-    let shown = material_visible(2.0, grain);
+    // Mottling 2 m across, or the stains of a large level roof, 8 m across,
+    // where a pixel can show it.
+    let large = roof_face && flat && !b.pitched && part.fade.y > 16.0 * 6.0;
+    let shown = material_visible(select(2.0, 8.0, large), grain);
     var mottle = 0.0;
     if shown > 0.0 {
-        mottle = 0.5 * (material_noise(at, 11u) - 0.5) * shown;
+        mottle = 0.5 * (material_noise(at, select(11u, 9u, large)) - 0.5) * shown;
     }
     if roof_face {
-        var roof = b.roof;
-        // Plant on a level roof of a building at least 6 m thick, as
+        var roof = b.roof * (1.0 + select(0.3, 0.5, large) * mottle);
+        // What lies on the level roof of a building at least 6 m thick, as
         // shading only, gone into its mean where a pixel cannot show it.
-        if flat && !b.pitched && part.fade.y > 16.0 * 6.0 {
-            let sun = frame.sun_dir.xyz;
-            let level = vec2f(dot(sun, frame.field_east.xyz), dot(sun, frame.field_north.xyz));
-            let rise = max(dot(sun, up), 0.05);
-            let plant = building_plant(building_plan(at), grain, 1.5 * level / rise);
+        if large {
+            let turn = f32((part.lines.y >> 24u) & 31u) * (0.5 * PI / 32.0);
+            let axis = vec2f(cos(turn), sin(turn));
+            let plan = building_plan(at);
+            let p = vec2f(dot(plan, axis), dot(plan, vec2f(-axis.y, axis.x)));
+            let strip = noise_hash2(NOISE_BUILDING_MATERIALS, vec2u(u32(i32(floor(p.x / BUILDING_STRIP)) + (1 << 20)), u32(look * 65536.0)));
+            roof *= 0.82 + 0.36 * f32(strip >> 24u) / 255.0;
+            if (part.lines.y >> 29u) == 1u {
+                let glass = material_cover_repeating(p.x, BUILDING_SKYLIGHT.x, BUILDING_SKYLIGHTS.x, grain) * material_cover_repeating(p.y, BUILDING_SKYLIGHT.y, BUILDING_SKYLIGHTS.y, grain);
+                roof = mix(roof, building_skylight(b.roof), glass);
+            }
+            var plant = vec2f(BUILDING_PLANT_MEAN, 0.0);
             let fade = material_visible(3.0, grain);
-            let mean_unit = 0.17 * 10.5 / 64.0;
-            let unit = mix(mean_unit, plant.x, fade);
-            let shadow = mix(0.0, plant.y, fade);
-            roof = mix(roof, BUILDING_PLANT, unit) * (1.0 - 0.6 * shadow);
+            if fade > 0.0 {
+                let sun = frame.sun_dir.xyz;
+                let level = vec2f(dot(sun, frame.field_east.xyz), dot(sun, frame.field_north.xyz));
+                let fall = clamp(1.5 * vec2f(dot(level, axis), dot(level, vec2f(-axis.y, axis.x))) / max(dot(sun, up), 0.05), vec2f(-3.0), vec2f(3.0));
+                plant = mix(plant, building_plant(p, grain, fall), fade);
+            }
+            roof = mix(roof, BUILDING_PLANT, plant.x) * (1.0 - 0.6 * plant.y);
         }
-        return BuildingLook(Surface(roof * (1.0 + 0.3 * mottle), 0.0, 0.9, 0.04), vec3f(0.0));
+        return BuildingLook(Surface(roof, 0.0, 0.9, 0.04), vec3f(0.0));
     }
     var across = b.across;
     var along = b.along;
@@ -380,16 +403,17 @@ fn building_detail(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footpr
     // curtain wall's its own tint.
     let tint = select(vec3f(0.03, 0.035, 0.04), b.wall, b.form == 2u);
     let surface = Surface(mix(wall.color, tint, pane), 0.0, mix(wall.roughness, 0.05, pane), 0.04);
-    return BuildingLook(surface, building_glow(tag, roof_face, texture, footprint, jacobian, night));
+    return BuildingLook(surface, building_glow(tag, roof_face, texture, footprint, jacobian, on));
 }
 
 // A wall's lit windows at night, cd/m² as the pixel averages them: its
 // panes where they are resolved and its lit ones as points of light where
-// they are not (`building_windows`); none by day, on a roof, or for a
-// survey (`Tuning::no_windows`). The same whatever the wall's detail
+// they are not (`building_windows`), `on` of those lit at night
+// (`windows_on`); none by day, on a roof, or for a survey
+// (`Tuning::no_windows`). The same whatever the wall's detail
 // (`house_detail`), so that a town's lights are as they were.
-fn building_glow(tag: u32, roof_face: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, night: bool) -> vec3f {
-    if roof_face || !night || tuned(TUNED_NO_WINDOWS) {
+fn building_glow(tag: u32, roof_face: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, on: f32) -> vec3f {
+    if roof_face || on <= 0.0 || tuned(TUNED_NO_WINDOWS) {
         return vec3f(0.0);
     }
     let part = bridge_parts[tag];
@@ -400,9 +424,12 @@ fn building_glow(tag: u32, roof_face: bool, texture: vec2f, footprint: vec2f, ja
     // several, their share.
     let cell = vec2u(vec2i(floor(vec2f(texture.x / b.storey, texture.y / BUILDING_BAY))) + vec2i(1 << 20));
     let seed = u32(look * 16777216.0);
-    // A household's evening activity tapers after 22:00, with a low
+    // Houses, flats, and what the map calls only a building, most of which
+    // are homes (`building::Kind`; `paver::land` counts them so too).
+    let home = b.kind <= 1u || b.kind == 6u;
+    // A household's evening activity tapers after 22 by the sun, with a low
     // overnight floor and a gradual rise as people wake in the morning.
-    let share = BUILDING_LIT * select(1.0, residential_occupancy(), b.kind <= 1u);
+    let share = on * BUILDING_LIT * select(1.0, residential_occupancy(), home);
     let lit = f32(noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(seed, cell)) >> 8u) / 16777216.0 < share;
     // At night, the wall's own glass: a shop's ground floor is lit as the
     // storeys above, as the light the tile sends out is counted.
@@ -412,7 +439,7 @@ fn building_glow(tag: u32, roof_face: bool, texture: vec2f, footprint: vec2f, ja
     let resolved = night_pane * select(0.0, 1.0, lit);
     let panes = b.across * BUILDING_BAY * b.along * b.storey;
     let windows = building_windows(resolved, texture, jacobian, vec2f(b.storey, BUILDING_BAY), seed, panes, share);
-    return BUILDING_WARM * part.fade.w * windows;
+    return BUILDING_WARM * part.fade.w * windows * select(1.0, 1.0 / OVERNIGHT, home);
 }
 #endif
 
@@ -662,16 +689,16 @@ fn fs(in: VsOut) -> FsOut {
     let faced = normalize(cross(dpdx(in.position), dpdy(in.position)) + vec3f(1e-12, 0.0, 0.0));
     let normal = select(faced, -faced, dot(faced, in.position) > 0.0);
     let height = camera_radius() - ground_radius() + dot(in.position, frame.up.xyz);
-    let dark = select(1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))), 0.0, DAY_ONLY);
-    let night = dark > 0.0 && buildings_near(length(in.position)) > 0.0;
+    let windows = select(windows_on(dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))), 0.0, DAY_ONLY);
+    let on = select(0.0, windows, buildings_near(length(in.position)) > 0.0);
     let roof = dot(normal, up) > 0.7;
     let b = building_mean(in.material >> 8u, roof, dot(normal, up) > 0.97);
-    let glow = building_glow(in.material >> 8u, roof, in.texture, fwidth(in.texture), mat2x2f(dpdx(in.texture), dpdy(in.texture)), night);
+    let glow = building_glow(in.material >> 8u, roof, in.texture, fwidth(in.texture), mat2x2f(dpdx(in.texture), dpdy(in.texture)), on);
     let sunlit = terrain_shadow(in.position, above_ground(in.position))
         * landmark_shadow(in.position, normal, in.own, 1.0) * cloud_shadow(in.position, height);
     let light = lighting_of(in.sun, in.moon, in.sky * in.cover_light.y, up);
     var luminance = lit(b.surface, light, normal, normalize(-in.position), up, sunlit);
-    luminance += glow * dark * buildings_near(length(in.position));
+    luminance += glow * buildings_near(length(in.position));
     let seen = luminance * in.through + in.added;
     let cover = clamp(in.cover_light.x, 0.0, 1.0);
 #if COUNT
@@ -728,20 +755,26 @@ fn fs(in: VsOut) -> FsOut {
     // A building's faces share their corners: each face's normal is
     // worked out from how its position changes across the picture,
     // turned towards the camera, the side drawn.
-    let faced = normalize(cross(dpdx(in.position), dpdy(in.position)) + vec3f(1e-12, 0.0, 0.0));
+    let spread = cross(dpdx(in.position), dpdy(in.position));
+    let faced = normalize(spread + vec3f(1e-12, 0.0, 0.0));
     normal = select(faced, -faced, dot(faced, in.position) > 0.0);
 #endif
     let at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
     let height = camera_radius() - ground_radius() + dot(in.position, frame.up.xyz);
 #if BUILDING
     // A building's surface is its own (`building_look`), of none of the
-    // materials. Below the photocells' switch, its windows are lit.
-    let dark = select(1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))), 0.0, DAY_ONLY);
+    // materials. As the light fails, its windows are lit (`windows_on`).
+    let windows = select(windows_on(dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))), 0.0, DAY_ONLY);
     // How much of its detail it shows: a house's fades out as it shrinks
     // to a few pixels (`house_detail`).
-    let detail = house_detail(in.material >> 8u, length(in.position) * sqrt(frame.viewport.z));
-    let night = dark > 0.0 && buildings_near(length(in.position)) > 0.0;
-    let look = building_look(in.material >> 8u, dot(normal, up) > 0.7, dot(normal, up) > 0.97, in.texture, footprint, jacobian, night, at, up, detail);
+    let pixel = length(in.position) * sqrt(frame.viewport.z);
+    let detail = house_detail(in.material >> 8u, pixel);
+    let on = select(0.0, windows, buildings_near(length(in.position)) > 0.0);
+    // A level roof's texture is the same all over: the pixel's size on a
+    // roof is from the area it covers, which holds no more registers.
+    let roof = dot(normal, up) > 0.7;
+    let grain = select(sqrt(footprint.x * footprint.y), sqrt(length(spread)), roof);
+    let look = building_look(in.material >> 8u, roof, dot(normal, up) > 0.97, in.texture, footprint, jacobian, grain, on, at, up, detail);
     let surface = look.surface;
 #else
     // The point of sea level under the fragment, for what runs down.
@@ -784,6 +817,9 @@ fn fs(in: VsOut) -> FsOut {
     // The survey supplies coordinates in storeys and bays. Use the same
     // pixel-filtered pane in the daylight surface and in its night emission.
     let dusk = select(1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))), 0.0, DAY_ONLY);
+    // The windows people light come on before the floodlights.
+    let windows = select(windows_on(dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))), 0.0, DAY_ONLY);
+    var window_on = dusk;
     var window_light = select(0.0, 1.0, material >= 19u && finish.light == LIT_PANE);
     if material >= 19u && finish.window.w != 0.0 {
         let glass_width = finish.window.x;
@@ -812,15 +848,17 @@ fn fs(in: VsOut) -> FsOut {
         // Salesforce's Day for Night crown and the occupied Palo Alto
         // panes are separate surfaces. Leave those lighting surveys intact.
         window_light *= pane;
-        if dusk > 0.0 && (finish.light & WINDOW_POINTS) != 0u {
+        if windows > 0.0 && (finish.light & WINDOW_POINTS) != 0u {
             // Survey coordinates already count storeys and bays. Use the
             // same cell, noise stream and energy filter as building_glow.
             let cell = vec2u(vec2i(floor(tex)) + vec2i(1 << 20));
             let hash = noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(material, cell));
-            let lit = f32(hash >> 8u) < BUILDING_LIT * 16777216.0;
+            let share = windows * BUILDING_LIT;
+            let lit = f32(hash >> 8u) < share * 16777216.0;
+            window_on = 1.0;
             window_light = building_windows(select(0.0, pane, lit), tex, jacobian,
-                vec2f(1.0), material, glass_width * glass_height, BUILDING_LIT);
-        } else if dusk > 0.0 && (finish.light & OCCUPIED) != 0u {
+                vec2f(1.0), material, glass_width * glass_height, share);
+        } else if windows > 0.0 && (finish.light & OCCUPIED) != 0u {
             let cell = vec2u(vec2i(floor(tex)));
             let hash = noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(cell, material));
             var fraction = select(0.35, 0.14, material == 99u || material == 101u);
@@ -831,6 +869,8 @@ fn fs(in: VsOut) -> FsOut {
             if (finish.light & OFFICE_NIGHT) != 0u {
                 fraction = 0.05;
             }
+            fraction *= windows;
+            window_on = 1.0;
             let occupied = select(0.0, 1.0, f32(hash >> 8u) < fraction * 16777216.0);
             window_light = pane * mix(fraction, occupied, material_visible(1.0, max(footprint.x, footprint.y)));
         }
@@ -860,7 +900,7 @@ fn fs(in: VsOut) -> FsOut {
     if detail > 0.0 {
         luminance += detail * spot_light(surface, normal, normalize(-in.position), in.position);
     }
-    luminance += look.glow * dark * buildings_near(length(in.position));
+    luminance += look.glow * buildings_near(length(in.position));
 #else
 #if BATCH
 #else
@@ -933,7 +973,9 @@ fn fs(in: VsOut) -> FsOut {
     // Representative indirect sodium footlighting of the Palace's buff masonry.
     // Upward-facing roofs receive little of it. See README, Palace of Fine Arts.
     let window_white = select(LANDMARK_WINDOW, BUILDING_WARM * landmark_window(in.material >> 8u), (finish.light & (WARD | OFFICE_NIGHT | WINDOW_POINTS)) != 0u);
-    luminance += window_white * dusk * window_light;
+    // A ward's window is a lit home's, scaled as homes are (`OVERNIGHT`).
+    let ward = select(1.0, 1.0 / OVERNIGHT, (finish.light & WARD) != 0u);
+    luminance += window_white * ward * window_on * window_light;
     // Estimated warm light transmitted through the temple spire lattice.
     if material == 91u { luminance += vec3f(10.0, 5.0, 1.2) * dusk; }
     if material >= 19u && (finish.light & (FLOOD_WARM | FLOOD_WHITE)) != 0u {

@@ -1001,6 +1001,30 @@ berkeley = rule(
     },
 )
 
+airship_hangar = rule(
+    implementation = _surveyed_meshes_impl,
+    attrs = {
+        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
+        "_ownership_kind": attr.string(default = "survey"),
+        "survey": attr.label(allow_single_file = True, mandatory = True),
+        "tolerances": attr.string_list(default = ["0.4", "1.6", "6.4"]),
+        "_mnemonic": attr.string(default = "AirshipHangar"),
+        "_modeller": attr.label(default = "//landmark/airship:modeller_airship", executable = True, cfg = "exec"),
+    },
+)
+
+full_scale_tunnel = rule(
+    implementation = _surveyed_meshes_impl,
+    attrs = {
+        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
+        "_ownership_kind": attr.string(default = "survey"),
+        "survey": attr.label(allow_single_file = True, mandatory = True),
+        "tolerances": attr.string_list(default = ["0.4", "1.6", "6.4"]),
+        "_mnemonic": attr.string(default = "FullScaleTunnel"),
+        "_modeller": attr.label(default = "//landmark/nfac:modeller_nfac", executable = True, cfg = "exec"),
+    },
+)
+
 highrises = rule(
     implementation = _surveyed_meshes_impl,
     attrs = {

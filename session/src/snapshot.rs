@@ -15,6 +15,7 @@
 //! Increase `format` when the meaning of a value changes. The reader rejects an incompatible format.
 //! Use `serde(default)` for optional fields in the snapshot, `sim::State`, or `flight::Flight`.
 
+use combat::Combat;
 use serde::{Deserialize, Serialize};
 
 use crate::airport::Airport;
@@ -40,6 +41,9 @@ pub struct Snapshot {
     /// The airport flown from, as its record was.
     pub airport: Airport,
     pub flight: Flight,
+    /// The round of Air Combat it flies in, if it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub combat: Option<Combat>,
 }
 
 /// What a snapshot is held to: the page as it now starts.
@@ -77,8 +81,8 @@ pub fn settings(query: &str, defining: &[&str]) -> String {
     pairs.join("&")
 }
 
-/// The snapshot of a flight on `page`.
-pub fn save(flight: &Flight, page: &Page) -> Option<String> {
+/// The snapshot of a flight on `page`, and of its round of Air Combat.
+pub fn save(flight: &Flight, combat: Option<&Combat>, page: &Page) -> Option<String> {
     serde_json::to_string(&Snapshot {
         format: FORMAT,
         settings: page.settings.into(),
@@ -87,13 +91,14 @@ pub fn save(flight: &Flight, page: &Page) -> Option<String> {
         contacts: page.contacts,
         airport: page.airport.clone(),
         flight: *flight,
+        combat: combat.cloned(),
     })
     .ok()
 }
 
 /// The flight in a snapshot, if it is of the flight `page` would start:
 /// the same settings, aircraft and airport.
-pub fn restore(json: &str, page: &Page) -> Result<Flight, Refused> {
+pub fn restore(json: &str, page: &Page) -> Result<(Flight, Option<Combat>), Refused> {
     #[derive(Deserialize)]
     struct Format {
         format: Option<u32>,
@@ -115,5 +120,5 @@ pub fn restore(json: &str, page: &Page) -> Result<Flight, Refused> {
     if snapshot.airport != *page.airport {
         return Err(Refused::Airport);
     }
-    Ok(snapshot.flight)
+    Ok((snapshot.flight, snapshot.combat))
 }

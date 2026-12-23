@@ -28,8 +28,6 @@ enum Kind {
     Tower,
     Garage,
     Membrane,
-    Intake,
-    MetalShell,
 }
 
 #[derive(Parser)]
@@ -47,9 +45,6 @@ struct Args {
     /// One surface kind for all ways, or one for each way in order.
     #[arg(long, value_enum, value_delimiter = ',', required = true)]
     kind: Vec<Kind>,
-    /// Clear exterior width and height in metres, and number of vertical vanes.
-    #[arg(long, num_args = 3)]
-    inlet: Vec<f64>,
     /// Architectural grid pitch or maximum roof sampling interval, metres.
     #[arg(long)]
     pitch: f64,
@@ -175,7 +170,6 @@ fn measure(a: &Args, plan: Plan, map: &Extract, index: usize) -> Result<Value, S
         let cell = cells.entry(key).or_default();
         match r.class {
             6 => cell.roof.push(p.z),
-            15 if matches!(kind, Kind::Intake | Kind::MetalShell) => cell.roof.push(p.z),
             15 if matches!(kind, Kind::Membrane) => cell.steel.push(p.z),
             5 if matches!(kind, Kind::Park | Kind::Terraces) => cell.leaves.push(p.z),
             _ => (),
@@ -294,7 +288,7 @@ fn measure(a: &Args, plan: Plan, map: &Extract, index: usize) -> Result<Value, S
     Ok(
         json!({"way":id,"storeys":map.way(id).and_then(|w|w.tags.get("building:levels")).and_then(|n|n.parse::<u8>().ok()),"outline":boundary,"garden":garden,"area":area,"park_area":park_area,
         "base":base,"pitch":a.pitch,"kind":kind,"cell":CELL,"surface":surface,
-        "solar":solar,"solar_ways":solar_ways,"inlet":a.inlet,"windows":windows,"canopy":canopy,"collars":collars,"seating":seating}),
+        "solar":solar,"solar_ways":solar_ways,"windows":windows,"canopy":canopy,"collars":collars,"seating":seating}),
     )
 }
 fn main() -> Result<(), String> {
@@ -314,13 +308,6 @@ fn main() -> Result<(), String> {
             || a.garden.len() != 2)
     {
         return Err("the Meta site needs MPK 20, 21, 22, the garage and MPK 10 in order".into());
-    }
-    if a.kind.iter().any(|kind| matches!(kind, Kind::Intake))
-        && (a.inlet.len() != 3
-            || a.inlet.iter().any(|v| !v.is_finite() || *v <= 0.)
-            || a.inlet[2].fract() != 0.)
-    {
-        return Err("inlet needs a positive width, height and integer vane count".into());
     }
     let m = Extract::from_json(&fs::read_to_string(&a.map).map_err(|e| e.to_string())?)?;
     let points = ring(&m, a.way[0])?;

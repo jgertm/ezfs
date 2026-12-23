@@ -40,6 +40,10 @@ fn graded_step(id: TileId, grade: f64) -> u8 {
     (0..=COARSEST_STEP).rev().find(|&e| UNIT * (1u64 << e) as f64 <= grade * id.spacing()).unwrap_or(0)
 }
 
+/// The top of the scale of ground covers, `Tile::ground`: sixteen steps
+/// for each of its three parts, 1% of reflectance in the widest.
+pub const GROUND_STEPS: u8 = 48;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tile {
     pub id: TileId,
@@ -54,6 +58,11 @@ pub struct Tile {
     /// none to 255 for all, in the same order as the heights. Where it
     /// is water, the height is that of the water's surface.
     pub water: Vec<u8>,
+    /// What people have put over the ground around each sample, from 0
+    /// for none to `GROUND_STEPS`, a place on the scale of ground covers
+    /// (`//ground`), in the same order. Empty where the tile has none.
+    /// 0 where there is any water: the page holds the two in one number.
+    pub ground: Vec<u8>,
     /// The step of its heights inside it, as a power of two of `UNIT`s.
     pub step: u8,
 }
@@ -88,7 +97,7 @@ impl Tile {
             .collect();
         assert_eq!(heights.len(), GRID * GRID, "a tile is {GRID} samples square");
         assert_eq!(water.len(), GRID * GRID, "a tile is {GRID} samples square");
-        let mut tile = Tile { id, heights, water, step: 0 };
+        let mut tile = Tile { id, heights, water, ground: Vec::new(), step: 0 };
         tile.quantise_to(grade);
         tile
     }
@@ -139,6 +148,16 @@ impl Tile {
     /// Fraction of water at grid sample (column `i`, row `j`), 0 to 1.
     pub fn water_at(&self, i: usize, j: usize) -> f64 {
         self.water[j * GRID + i] as f64 / 255.0
+    }
+
+    /// Water and ground cover at grid sample (column `i`, row `j`) as one
+    /// number, which the page draws from: the fraction of water, or where
+    /// there is none, less than 0 by the place on the scale of covers.
+    pub fn cover_at(&self, i: usize, j: usize) -> f64 {
+        match self.ground.get(j * GRID + i) {
+            Some(&g) if g > 0 => -(g as f64) / GROUND_STEPS as f64,
+            _ => self.water_at(i, j),
+        }
     }
 
     /// Height of grid sample (column `i`, row `j`), m.

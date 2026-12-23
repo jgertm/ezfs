@@ -314,7 +314,12 @@ fn pointer(shared: &Shared, kind: Kind, event: &Event) {
                 take(event);
                 return;
             }
-            let context = Context { mode: app.touch.mode, throttle: app.flight.controls.throttle };
+            // A target's box, the radar or the result, tapped.
+            if crate::air_combat::point(app, (at.0 * k) as f32, (at.1 * k) as f32) {
+                take(event);
+                return;
+            }
+            let context = Context { mode: app.touch.mode, throttle: app.flight.controls.throttle, duty: crate::air_combat::duty(app) };
             let status = status(app);
             let shown = move |c: Control| status.shows(c);
             let page = &mut app.touch;
@@ -507,6 +512,7 @@ fn status(app: &App) -> touch::view::Status {
         fullscreen: crate::fullscreen::active(&app.window),
         autopilot: app.flight.autopilot.engaged,
         looking: look.yaw != 0.0 || look.pitch != 0.0,
+        duty: crate::air_combat::duty(app),
         gear: app.aircraft.gear_time.map(|_| app.flight.controls.gear > 0.5),
     }
 }

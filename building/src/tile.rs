@@ -323,6 +323,17 @@ fn longest(ring: &[[f32; 2]]) -> u8 {
     (turn.rem_euclid(1.0) * 256.0).round() as u32 as u8
 }
 
+/// A quarter turn in the steps of `turned`.
+pub const TURNS: u32 = 32;
+
+/// Which way what lies on a roof is laid out: along the building's longest
+/// wall or square to it, in `TURNS` steps of a quarter turn from east.
+/// Coarser than `longest`, so that a building's levels, whose corners
+/// differ a little, nearly always agree.
+pub fn turned(ring: &[[f32; 2]]) -> u32 {
+    ((longest(ring) as f64 / 64.0).fract() * TURNS as f64).round() as u32 % TURNS
+}
+
 /// An angle of `longest`, radians.
 fn angle(turn: u8) -> f64 {
     turn as f64 / 256.0 * std::f64::consts::TAU

@@ -191,6 +191,20 @@ pub const ROOFS: [Roof; 12] = [
     roof("grey metal roof", [0.33, 0.35, 0.37], true, RoofFamily::Metal),
 ];
 
+/// Whether a building's level roof has rows of skylights: a works' or a
+/// store's, whatever the map calls it (most of the map's buildings have
+/// no use), which is wide and low. ESTIMATE: from 1,200 m² and to 15 m,
+/// a store or a tilt-up warehouse against a block of flats or offices; and
+/// two in three of those, by their `look`.
+pub fn skylights(kind: Kind, height: f32, look: f32, ring: &[[f32; 2]]) -> bool {
+    let twice: f32 = (0..ring.len()).map(|i| (ring[i], ring[(i + 1) % ring.len()])).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum();
+    let wide = twice.abs() / 2.0 >= 1200.0 && height <= 15.0 && look < 0.67;
+    match kind {
+        Kind::Industrial | Kind::Commercial | Kind::Other => wide,
+        Kind::House | Kind::Flats | Kind::Civic | Kind::Shed => false,
+    }
+}
+
 /// What the map says a building is made of, where it says (rarely: of
 /// the bay area's 2.8 million building ways, 791 have `building:material`,
 /// 406 `building:colour`, 188 `roof:material`, 868 `roof:colour`, in

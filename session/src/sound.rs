@@ -46,6 +46,21 @@ pub struct Table {
     /// The engine's exhaust, if it is heard.
     #[serde(default)]
     pub exhaust: Option<ExhaustTable>,
+    /// How far the game turns the aircraft up, dB, outside and in the
+    /// cockpit (`Table::gains`); as loud as it is if not given.
+    #[serde(default)]
+    pub recording_level: [f64; 2],
+}
+
+impl Table {
+    /// The gain of a recording of the aircraft, outside and in the cockpit.
+    /// Aircraft differ by some 25 dB: with the output set for the loudest a
+    /// quiet one would not be heard. Each has its own level, as a recordist
+    /// sets one, so that at full power all are about as loud
+    /// (sound/tests/synth.rs). The voices keep the sound pressure as it is.
+    pub fn gains(&self) -> [f64; 2] {
+        self.recording_level.map(|db| 10f64.powf(db / 20.0))
+    }
 }
 
 /// `[sound.exhaust]`: where the exhaust leaves (from the propeller's hub,
@@ -253,6 +268,7 @@ pub fn inputs(ac: &Aircraft, earth: &Earth, s: &State, listener: DVec3, inside: 
         inside,
         inflow: h.inflow.to_array(),
         induced: h.induced,
+        blasts: Default::default(),
     }
 }
 

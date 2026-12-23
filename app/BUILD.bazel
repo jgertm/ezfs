@@ -49,11 +49,13 @@ _SHARED_DEPS = [
     "@crates//:futures-util",
     "//building",
     "//clouds",
+    "//combat",
     "//input",
     "//land",
     "//landmark/format",
     "//lights",
     "//model",
+    "//noise",
     "//packed",
     "//perf",
     "//telemetry",
@@ -346,6 +348,10 @@ asked(
             "//sim",
             "@crates//:serde_json",
         ],
+        "combat": [
+            "//input",
+            "@crates//:serde_json",
+        ],
         "credits": [],
         "draw_distance": [
             ":app_native",
@@ -391,6 +397,7 @@ asked(
         "replay": [
             ":app_native",
             "//record",
+            "@crates//:serde_json",
         ],
         "scene_order": [
             ":app_native",
@@ -413,6 +420,9 @@ asked(
         ],
         "traffic": [
             ":app_native",
+        ],
+        "trees": [
+            "//render",
         ],
         "tuning": [
             "//input",

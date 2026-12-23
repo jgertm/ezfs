@@ -1,6 +1,6 @@
 //! Check the measurements against independent descriptions, and the
 //! triangulated surfaces and ownership that the two streaming pipelines use.
-use glam::{DVec2, DVec3};
+use glam::DVec2;
 use landmark::{
     index::Index,
     mesh::{Model, material},
@@ -176,57 +176,6 @@ fn shoreline_twin_peaks_and_span() {
             material::AVIATION_ORANGE,
             material::LIGHT_MEMBRANE,
             material::RED_SEATING,
-        ],
-    );
-}
-#[test]
-fn ames_inlet_and_obstacle() {
-    let s = survey("ames");
-    let r = &s["roofs"][0];
-    assert_eq!(s["roofs"][1]["way"], 41841254);
-    assert_eq!(s["roofs"][1]["kind"], "metal_shell");
-    // DOF 06-025926, verified building, 167 ft above ground. NASA Ames
-    // gives the exterior aperture as 360 x 130 ft. The test-section sizes
-    // in the name would produce an opening less than a quarter its area.
-    // https://ntrs.nasa.gov/citations/20190000815
-    faa_position(
-        &s,
-        r,
-        37. + 25. / 60. + 2.90 / 3600.,
-        -(122. + 3. / 60. + 51. / 3600.),
-        167.,
-        50.,
-    );
-    let plan: Plan = serde_json::from_value(s["plan"].clone()).unwrap();
-    let mesh = Model::decode(&fs::read("assets/landmarks/ames.0.lmk").unwrap())
-        .unwrap()
-        .mesh();
-    let points: Vec<_> = mesh
-        .vertices
-        .iter()
-        .filter(|v| v.material == material::ROOFING)
-        .map(|v| plan.of(mesh.origin + v.position.as_dvec3()))
-        .collect();
-    let dir = (DVec3::X + DVec3::Y).normalize();
-    let span = |axis: DVec3| {
-        let a = points.iter().map(|p| p.dot(axis));
-        a.clone().fold(f64::NEG_INFINITY, f64::max) - a.fold(f64::INFINITY, f64::min)
-    };
-    // First half of each grille pitch is metal; only the dark half is
-    // counted here. Allow one pitch at the edge of the material.
-    assert!(
-        (span(dir) - 360. * 0.3048).abs() < 1.2,
-        "opening width {}",
-        span(dir)
-    );
-    assert!((span(DVec3::Z) - 130. * 0.3048).abs() < 0.02);
-    delivered(
-        "ames",
-        &[
-            material::ARENA_CLADDING,
-            material::GALVANIZED_STEEL,
-            material::PALE_MASONRY,
-            material::ROOFING,
         ],
     );
 }

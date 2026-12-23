@@ -473,9 +473,11 @@ fn road_glow_cell(at: u32) -> vec4f {
 // across at the finest, are nearest the pixel's `longest` side. Where
 // the page draws buildings near the camera, their share goes out of
 // their windows instead (`buildings_near`, landmark.wgsl), and is left
-// out here: `distance` is the fragment's from the camera, m. All of it in
-// x, and what is not the street lights' in y.
-fn road_land_light(q: vec2f, longest: f32, spacing: f32, street: f32, distance: f32) -> vec2f {
+// out here: `distance` is the fragment's from the camera, m. `windows` of
+// the buildings' light is on (`windows_on`), and the rest of it where it
+// is `night` to the photocells. All of it in x, and what is not the
+// street lights' in y.
+fn road_land_light(q: vec2f, longest: f32, spacing: f32, street: f32, distance: f32, night: bool, windows: f32) -> vec2f {
     var points = street;
     var land = 0.0;
     if road_table[ROAD_GLOW_WORD] != 0u {
@@ -483,9 +485,10 @@ fn road_land_light(q: vec2f, longest: f32, spacing: f32, street: f32, distance: 
         let glow = mix(road_glow_level(q, u32(floor(level))), road_glow_level(q, min(u32(floor(level)) + 1u, 6u)), fract(level));
         // These are the street lights of road classes too fine for this
         // tile. Match the attenuation of the explicitly drawn roads.
-        points += 0.5 * glow.x;
+        points += select(0.0, 0.5 * glow.x, night);
         let drawn = select(0.0, buildings_near(distance), road_table[ROAD_BUILDINGS_WORD] != 0u);
-        land = max(glow.y - drawn * glow.z - (1.0 - drawn) * (1.0 - residential_occupancy()) * glow.w, 0.0);
+        land = select(0.0, max(glow.y - glow.z, 0.0), night)
+            + windows * (1.0 - drawn) * (max(glow.z - glow.w, 0.0) + glow.w * residential_occupancy() / OVERNIGHT);
     }
     return vec2f(land + STREET_REFLECTANCE * points, land);
 }
@@ -624,12 +627,13 @@ fn road_far_share(longest: f32, spacing: f32) -> f32 {
 // where it is in the table's tile, east and north, 0 to 256, and
 // `dqdx`, `dqdy` how that changes from pixel to pixel; `metres` is the
 // length of a unit east and north, m; `at` the fragment's place on the
-// lattice of noise, for the materials; `night` whether the street
+// lattice of noise, for the materials; `switch_light` the illuminance
+// their photocells see (terrain.wgsl), lx; `night` whether the street
 // lights and the land's light are on; `position` the fragment's
 // relative to the camera, m.
 // `walk` is the first word of the cell whose segments it walks, or 0
 // (`road_walk`); `vehicles` are the vehicles there (`road_vehicles`).
-fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night: bool, position: vec3f, walk: u32, vehicles: Traffic) -> Ground {
+fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night: bool, switch_light: f32, position: vec3f, walk: u32, vehicles: Traffic) -> Ground {
     let nothing = Road(0.0, Surface(vec3f(0.0), 0.0, 0.85, 0.04));
     var out = Ground(nothing, 0.0, vec2f(0.0), vec3f(0.0), 0.0);
     // No roads at all (`Tuning::roads_off`).
@@ -646,7 +650,12 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
     if road_table[0] == 0u {
         // No roads, but perhaps the land's light.
         if night {
-            out.land = road_land_light(q, longest, spacing, 0.0, length(position));
+            out.land = road_land_light(q, longest, spacing, 0.0, length(position), true, windows_on(2.0 * switch_light));
+        } else if !DAY_ONLY {
+            let windows = windows_on(2.0 * switch_light);
+            if windows > 0.0 {
+                out.land = road_land_light(q, longest, spacing, 0.0, length(position), false, windows);
+            }
         }
         return out;
     }
@@ -807,7 +816,13 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
         // The pools where they are seen as pools; the rest, the far
         // field's included, as points.
         out.street = near_street.x * (1.0 - far);
-        out.land = road_land_light(q, longest, spacing, mix(near_street.y, far_street, far), length(position));
+        out.land = road_land_light(q, longest, spacing, mix(near_street.y, far_street, far), length(position), true, windows_on(2.0 * switch_light));
+    } else if !DAY_ONLY {
+        // Before the street lights, the windows alone.
+        let windows = windows_on(2.0 * switch_light);
+        if windows > 0.0 {
+            out.land = road_land_light(q, longest, spacing, 0.0, length(position), false, windows);
+        }
     }
     out.traffic = select(vec3f(0.0), vehicles.seen.rgb, night) * (1.0 - far);
     out.traffic_shadow = min(vehicles.shadow, 1.0) * (1.0 - far);
@@ -826,15 +841,16 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
 // street lights' pools and the light seen as points, without the
 // roads themselves; less the buildings' share where the page draws
 // buildings near, which their windows send out instead. `q`, `dqdx`,
-// `dqdy`, `metres` and `distance` as for `roads`.
-fn road_light(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, distance: f32) -> vec3f {
+// `dqdy`, `metres` and `distance` as for `roads`, `windows` as for
+// `road_land_light`.
+fn road_light(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, distance: f32, windows: f32) -> vec3f {
     let spacing = metres.y;
     let dx = dqdx * metres;
     let dy = dqdy * metres;
     let pixel = sqrt(abs(dx.x * dy.y - dx.y * dy.x)) + 1e-6;
     let longest = max(length(dx), length(dy));
     if road_table[0] == 0u {
-        return vec3f(0.0, road_land_light(q, longest, spacing, 0.0, distance));
+        return vec3f(0.0, road_land_light(q, longest, spacing, 0.0, distance, true, windows));
     }
     let reach = 0.5 * max(abs(dqdx.x) + abs(dqdy.x), abs(dqdx.y) + abs(dqdy.y));
     let far = road_far_share(longest, spacing);
@@ -891,7 +907,7 @@ fn road_light(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, distance: f32) 
         );
         far_street = 0.5 * dot(mix(low, high, fract(level)), fades);
     }
-    return vec3f(near_street.x * (1.0 - far), road_land_light(q, longest, spacing, mix(near_street.y, far_street, far), distance));
+    return vec3f(near_street.x * (1.0 - far), road_land_light(q, longest, spacing, mix(near_street.y, far_street, far), distance, true, windows));
 }
 
 // Vehicles: the slot rule of `road::traffic` (traffic.wgsl) on the
