@@ -299,20 +299,25 @@ fn land_octave(at: NoiseAt3, octave: u32, up: vec3f, e1: vec3f, e2: vec3f, to_pi
     let cell = bitcast<vec3i>((bitcast<vec3u>(at.cell) << vec3u(octave)) + bitcast<vec3u>(vec3i(floor(scaled))));
     let frac = fract(scaled);
     let key = noise_octave(NOISE_LIGHT_PHASE, octave);
+    // A cell's three edges in pixels, and how far its lights may be from
+    // its middle.
+    let edges = to_pixels * mat3x2f(vec2f(e1.x, e2.x) * size, vec2f(e1.y, e2.y) * size, vec2f(e1.z, e2.z) * size);
+    let reach = 0.5 * (abs(edges[0]) + abs(edges[1]) + abs(edges[2])) + sqrt(LAND_REACH);
     var sum = vec3f(0.0);
     for (var dz = -1; dz <= 1; dz++) {
         for (var dy = -1; dy <= 1; dy++) {
             for (var dx = -1; dx <= 1; dx++) {
                 let n = vec3i(dx, dy, dz);
-                let hash = noise_hash3(key, bitcast<vec3u>(cell + n));
-                let h = (vec4f(vec4u(hash & 255u, (hash >> 8u) & 255u, (hash >> 16u) & 255u, hash >> 24u)) + 0.5) / 256.0;
-                let middle = (vec3f(n) + 0.5 - frac) * size;
-                let window = max(0.0, 1.0 - abs(dot(middle, up)) / size);
-                if window <= 0.0 {
+                let corner = vec3f(n) - frac;
+                let window = max(0.0, 1.0 - abs(dot(corner + 0.5, up)));
+                // The ground does not pass through the cell, or none of
+                // its lights reaches the pixel.
+                if window <= 0.0 || any(abs(edges * (corner + 0.5)) > reach) {
                     continue;
                 }
-                let light = (vec3f(n) + h.xyz - frac) * size;
-                let pixels = to_pixels * vec2f(dot(light, e1), dot(light, e2));
+                let hash = noise_hash3(key, bitcast<vec3u>(cell + n));
+                let h = (vec4f(vec4u(hash & 255u, (hash >> 8u) & 255u, (hash >> 16u) & 255u, hash >> 24u)) + 0.5) / 256.0;
+                let pixels = edges * (corner + h.xyz);
                 let away = dot(pixels, pixels);
                 if away > LAND_REACH {
                     continue;
