@@ -374,6 +374,31 @@ pub const DAY_ELEVATION: f64 = 3.0 * std::f64::consts::PI / 180.0;
 /// 64.6 lx and less (`lights::fixture::ROADWAY_SWITCH`).
 pub const WINDOWS_FIRST: f64 = 500.0;
 
+/// The sun's elevation at the camera, rad.
+fn sun_elevation(view: &View) -> f64 {
+    (view.sun.direction.normalize().dot(view.ground.up) as f64).clamp(-1.0, 1.0).asin()
+}
+
+/// Above every surface the sun could light, m: Mount Everest is 8,849 m.
+const HIGHEST_GROUND: f64 = 9000.0;
+
+/// More than the sun's angular radius, rad, at any time of the year:
+/// 0.271 degrees at perihelion.
+const SUN_RADIUS_MOST: f64 = 0.28 * std::f64::consts::PI / 180.0;
+
+/// Whether the sun, at `elevation`, rad, from the camera at `altitude`,
+/// m, above a planet of `radius`, m, is below the horizon of everything
+/// the camera could see, so that its light is exactly 0 there
+/// (atmosphere.wgsl, `above_horizon`) and no shadow can be. A point at
+/// height h has the sun in sight down to the arc to its own horizon,
+/// acos(r / (r + h)), and the sun's radius below level. It is in view of
+/// the camera no further round the planet than the two arcs together,
+/// and the sun is at most that much higher there.
+pub fn sunless(elevation: f64, altitude: f64, radius: f64) -> bool {
+    let arc = |height: f64| (radius / (radius + height.max(0.0))).acos();
+    elevation < -(arc(altitude) + 2.0 * arc(HIGHEST_GROUND.max(altitude)) + SUN_RADIUS_MOST)
+}
+
 fn variant_name(draw: Draw, defines: &[&str]) -> String {
     // Each variant's defines, in one order, after the draw's name.
     let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "SELF_ROTOR_SHADOW", "SEA_SHADE", "SPOT_ONCE", "ROADS_NEARER", "ROADS_SKIP", "EDGE_MASK", "HAZE_TRUTH", "TERRAIN_FLAT"]
@@ -8983,7 +9008,7 @@ impl Renderer {
         if self.tuning.no_day {
             return false;
         }
-        let elevation = (view.sun.direction.dot(view.ground.up) as f64).clamp(-1.0, 1.0).asin();
+        let elevation = sun_elevation(view);
         let horizon = (view.ground.radius / (view.ground.radius + view.ground.altitude.max(0.0))).acos();
         let share = view.clouds.as_ref().map_or(1.0, crate::clouds::sky_share);
         elevation >= DAY_ELEVATION + horizon && share * sky::day::least_sky_light(elevation - horizon) >= WINDOWS_FIRST
@@ -9286,7 +9311,9 @@ impl Renderer {
         laps.lap("render: bridges");
         self.write_lamps(&view.lamps);
         let mut uniform = frame_uniform(view, self.picture.0, self.picture.1, self.buildings_detail, self.aircraft.bounds, &self.field);
-        uniform.tuning[0] = self.tuning.bits();
+        // At night no surface looks its shadows up: they are the sun's.
+        let no_shadows = self.tuning.no_shadows || sunless(sun_elevation(view), view.ground.altitude, view.ground.radius);
+        uniform.tuning[0] = Tuning { no_shadows, ..self.tuning }.bits();
         uniform.tuning[2] = self.tuning.roads_far;
         uniform.tuning[3] = self.tuning.traffic_part;
         let rotors = rotor_uniforms(&self.aircraft, view, Mat4::from_cols_array_2d(&uniform.model), pixel);
@@ -10967,6 +10994,29 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Where `sunless` leaves the shadows out, no point in view has any
+    /// of the sun's disc above its horizon, from the ground to 40 km; and
+    /// it does so at night, not at sunrise.
+    #[test]
+    fn no_point_in_view_is_sunlit_where_the_shadows_are_left_out() {
+        let radius = 6.371e6;
+        let arc = |height: f64| (radius / (radius + height)).acos();
+        for altitude in [0.0, 2.0, 300.0, 3000.0, 12_000.0, 20_000.0, 40_000.0] {
+            // The highest sun it leaves them out for, to a thousandth of a
+            // degree.
+            let last = (0..90_000).map(|n| -(n as f64 / 1000.0).to_radians()).find(|&e| sunless(e, altitude, radius)).expect("a night");
+            for height in [0.0, 100.0, 1000.0, 4000.0, 8849.0, altitude] {
+                // The furthest such a point is seen, towards the sun.
+                let round = arc(altitude) + arc(height);
+                assert!(last + round + 0.2725_f64.to_radians() < -arc(height), "a point {height} m up is sunlit, seen from {altitude} m");
+            }
+            assert!(!sunless(0.0, altitude, radius));
+        }
+        assert!(sunless(-7.0_f64.to_radians(), 300.0, radius), "nautical twilight near the ground");
+        // Two points 40 km up see each other over two arcs of 6.4 degrees.
+        assert!(sunless(-20.0_f64.to_radians(), 40_000.0, radius), "night at 40 km");
+    }
 
     /// A run rejected by the shadow bounds must not contain a caster
     /// that could shade the camera view. Exercise all five cascades,
