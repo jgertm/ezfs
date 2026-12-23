@@ -150,6 +150,7 @@ tab = -0.6 # twice `delta`; estimated, about twice the effect of the tab in fig.
 [controls.roll]
 controller = "stick"
 travel = [0.204, 0.204] # NACA RM A7C05, fig. 5: 18 degrees
+strength = 200 # N, 45 lbf: NACA RM A7C05, fig. 26(d) and (e), the most in the rolls at 305 and 354 mph
 
 # Fitted to the roll rates at 30 lbf (reference/handling.toml, controls_test.rs).
 # The balance tabs are in these values.

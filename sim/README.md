@@ -31,7 +31,7 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 
 ## Controls and landing gear
 
-- A control moves to force equilibrium at the speed of the pilot's hand or foot. One estimated speed applies to all aircraft and to hands-off flight.
+- A control moves to force equilibrium at the speed of the pilot's hand or foot. A full throw takes 0.25 s, from F4U-4 flight tests. The model uses this time for all aircraft and for hands-off flight.
 - The model omits control inertia, friction, breakout force, actuator rate limits, elevator weight, downsprings, and bobweights.
 - Linear hinge moments omit changes at stall. The compressibility correction stops at critical Mach number.
 - Differential linkages use the gearing at the centre. Trim tabs omit separate lift. Roll spoilers and tabs omit independent hinge moments.

@@ -5,7 +5,7 @@
 //! so a key or a gamepad's stick cannot be a stick position held against
 //! a felt force. It is the force: `Controls::pitch`, `roll` and `yaw` are
 //! what the pilot applies to the stick or wheel and the pedals, as a
-//! fraction of the most a pilot applies (`Controller::strength`), signed.
+//! fraction of the most a pilot applies (`ControlSystem::strength`), signed.
 //! Zero is hands and feet off.
 //!
 //! **Where the surface goes.** A reversible control is a lever: by
@@ -35,7 +35,7 @@
 //!
 //! **How fast it goes there.** In a flight (`dynamics::step`) the control
 //! travels toward that equilibrium no faster than a pilot's hand or foot
-//! moves it (`HAND_SPEED`). `dynamics::rates` alone has it there already,
+//! moves it (`THROW_TIME`). `dynamics::rates` alone has it there already,
 //! which is what a steady flight is solved with.
 //!
 //! A trimmer (`aircraft::LateralTrim`) sets delta_trim: the deflection
@@ -69,9 +69,13 @@ use serde::{Deserialize, Serialize};
 /// A pound-force, N: NIST Special Publication 811 (2008), appendix B.9.
 pub const POUND_FORCE: f64 = 4.448_221_615_260_5;
 
-/// The fastest a pilot moves the stick, wheel or pedals, m/s: a wheel
-/// with 0.13 m of travel to a stop takes 0.37 s to reach it. Estimated.
-pub const HAND_SPEED: f64 = 0.35;
+/// The least time a pilot takes to move the stick, wheel or pedals from
+/// the centre to a stop, s. NACA RM A7C05, fig. 24: the two abrupt rolls
+/// at 140 mph took the F4U-4's ailerons 0.9 and 1.1 of their travel in
+/// 0.22 and 0.27 s, and those at 120 mph in 0.33 and 0.35 s. A time and
+/// not a speed: a longer throw is made faster, in about the same time.
+/// That it is the same for the other controls and aircraft is estimated.
+pub const THROW_TIME: f64 = 0.25;
 
 /// The three axes the pilot controls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,6 +174,10 @@ pub struct Channel {
     pub hinge: Hinge,
     #[serde(default)]
     pub drive: Drive,
+    /// The most force its pilot applies, N, where a flight test shows
+    /// it. None: `Controller::strength`.
+    #[serde(default)]
+    pub strength: Option<f64>,
 }
 
 /// The control system: pitch, roll and yaw.
@@ -192,7 +200,7 @@ impl ControlSystem {
     /// The most force the pilot applies about each axis, N.
     pub fn strength(&self, axis: Axis) -> f64 {
         let c = self.channel(axis);
-        c.controller.strength(axis).unwrap_or(0.0)
+        c.strength.or(c.controller.strength(axis)).unwrap_or(0.0)
     }
 
     pub fn check(&self) -> Result<(), String> {
@@ -203,6 +211,9 @@ impl ControlSystem {
             }
             if c.travel.iter().any(|&t| t <= 0.0) {
                 return Err(format!("the {name} control's travel must be positive"));
+            }
+            if c.strength.is_some_and(|f| f <= 0.0) {
+                return Err(format!("the {name} control's strength must be positive"));
             }
         }
         Ok(())
@@ -302,15 +313,8 @@ impl Channel {
     /// Where the control is after `dt` seconds of travel from `from`
     /// toward `to`, both p from -1 to 1.
     pub fn travelled(&self, from: f64, to: f64, dt: f64) -> f64 {
-        // The hand's place, m, has the gearing of the side it is on.
-        let hand = |p: f64| p * self.travel[(p > 0.0) as usize];
-        let reach = HAND_SPEED * dt;
-        let (at, target) = (hand(from), hand(to));
-        if (target - at).abs() <= reach {
-            return to;
-        }
-        let x = at + reach.copysign(target - at);
-        x / self.travel[(x > 0.0) as usize]
+        let reach = dt / THROW_TIME;
+        if (to - from).abs() <= reach { to } else { from + reach.copysign(to - from) }
     }
 
     /// The force, N, that holds the control at `p`: the inverse of
