@@ -194,8 +194,9 @@ class GitHub:
 
     def artifacts(self, pull):
         """The names of the reports on a pull request."""
+        # GitHub sends each report with its body, of up to 15 MB. It does not answer in time for a long page.
         names, page = [], 1
-        while artifacts := self.call("GET", f"/pulls/{pull}/artifacts?per_page=100&page={page}"):
+        while artifacts := self.call("GET", f"/pulls/{pull}/artifacts?per_page=5&page={page}"):
             names += [artifact["name"] for artifact in artifacts]
             page += 1
         return names
