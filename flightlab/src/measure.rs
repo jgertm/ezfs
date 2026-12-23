@@ -752,6 +752,43 @@ pub fn force_per_g(ac: &Aircraft, earth: &Earth, t: &Trimmed, fraction: f64) -> 
     fraction * ac.controls.strength(sim::controls::Axis::Pitch) / (n - start)
 }
 
+/// Stick force per g in a coordinated turn, N per g: the pull that holds
+/// the load factor `g` (negative `side`: to the left) from the trim `t`,
+/// the throttle and the trims left, over the rise in load factor. The
+/// bank is `acos(1 / g)`, and steeper as the speed falls: the aircraft
+/// descends to hold the trim's speed, as a test pilot does. A loss of
+/// speed would add the pull that flies slower to the pull for the turn. The gradient of a flight test's steady
+/// turns: the pitch rate in one is (g + 1) / g times a pull-up's.
+pub fn force_per_g_in_turn(ac: &Aircraft, earth: &Earth, t: &Trimmed, g: f64, side: f64) -> f64 {
+    const ROLL_IN: f64 = 2.0;
+    const SECONDS: f64 = 10.0;
+    /// Rad of bank for each m/s of airspeed lost.
+    const DESCEND: f64 = 0.05;
+    let base = forces(ac, t);
+    let bank = (1.0 / g).acos();
+    let speed = telemetry(ac, earth, &t.state).ias;
+    let mut roll = Loop { sum: base.roll, ..Loop::new(2.0, 0.5, -0.6, (-1.0, 1.0)) };
+    let mut pitch = Loop { sum: base.pitch, ..Loop::new(0.15, 0.4, 0.0, (-1.0, 1.0)) };
+    let mut feet = Loop { sum: base.yaw, ..Loop::new(2.0, 1.0, 0.0, (-1.0, 1.0)) };
+    let start = t.state.time;
+    let mut n = 1.0;
+    let (_, trace) = fly(ac, earth, t.state, SECONDS, 1, |s: &State, tel: &Telemetry| {
+        let ramp = ((s.time - start) / ROLL_IN).min(1.0);
+        let c = Controls {
+            roll: roll.output(side.signum() * ramp * (bank + (DESCEND * (speed - tel.ias)).clamp(-0.3, 0.5)) - tel.roll, s.omega.x),
+            pitch: pitch.output(1.0 + (g - 1.0) * ramp - n, 0.0),
+            yaw: feet.output(tel.beta, 0.0),
+            ..base
+        };
+        n = rates(ac, earth, s, &c).load_factor();
+        c
+    });
+    let held: Vec<&Sample> = trace.iter().filter(|x| x.state.time - start >= SECONDS - 1.0).collect();
+    let mean = |f: &dyn Fn(&Sample) -> f64| held.iter().map(|x| f(x)).sum::<f64>() / held.len() as f64;
+    let factor = mean(&|x| rates(ac, earth, &x.state, &x.controls).load_factor());
+    (mean(&|x| x.controls.pitch) - base.pitch) * ac.controls.strength(sim::controls::Axis::Pitch) / (factor - 1.0)
+}
+
 /// The pull, N, that holds a steady flight at `equivalent` airspeed
 /// with the trim tab and throttle of `t` (a trim at `altitude`, solved
 /// by `p`): the stick force against speed about a trim.
