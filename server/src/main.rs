@@ -284,9 +284,14 @@ async fn answer(site: &Site, uri: &Uri, headers: &HeaderMap) -> (Response, usize
     let Some(path) = file_of(&site.root, uri.path()) else {
         return missing();
     };
-    let Some(body) = read(site, &path).await else {
+    let Some(mut body) = read(site, &path).await else {
         return missing();
     };
+    if path.ends_with(site::INDEX) {
+        if let Some(page) = committed(site, &body).await {
+            body = page;
+        }
+    }
     // A version the public site has no object for is not served here
     // either.
     if let Some(asked) = version(uri) {
@@ -310,6 +315,12 @@ async fn answer(site: &Site, uri: &Uri, headers: &HeaderMap) -> (Response, usize
         return ((StatusCode::NOT_MODIFIED, caching).into_response(), 0);
     }
     ((caching, size, content, body).into_response(), sent)
+}
+
+/// The page with the site's commit filled in, if the site has one.
+async fn committed(site: &Site, page: &[u8]) -> Option<Vec<u8>> {
+    let commit = tokio::fs::read_to_string(site.root.join(site::COMMIT)).await.ok()?;
+    site::with_commit(std::str::from_utf8(page).ok()?, &commit).map(String::into_bytes)
 }
 
 /// Whether a request names a version of the file it asks for.
@@ -688,6 +699,31 @@ mod tests {
         assert!(!root.join("records/steamdeck").exists());
         assert_eq!(post("deck-token"), 201);
         assert_eq!(fs::read(root.join("records/steamdeck").join(session).join("00000.rec")).unwrap(), body);
+    }
+
+    /// The page names the commit of a site that has one.
+    #[test]
+    fn the_page_names_the_commit() {
+        let root = PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("run by bazel")).join("commit");
+        fs::create_dir_all(root.join("web")).unwrap();
+        let site = Site {
+            root: Arc::new(root.clone()),
+            tarred: Arc::default(),
+            log_requests: false,
+            latency: std::time::Duration::ZERO,
+            telemetry: Arc::new(Telemetry { dir: root.join("telemetry"), written: Mutex::default() }),
+            records: Arc::new(Records { dir: root.join("records"), keys: root.join("record_keys"), cap: 0 }),
+        };
+        fs::write(root.join(site::INDEX), r#"<meta name="ezfs-commit" content="">"#).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let page = || {
+            let (response, _) = runtime.block_on(answer(&site, &Uri::from_static("/"), &HeaderMap::new()));
+            let body = runtime.block_on(axum::body::to_bytes(response.into_body(), 1 << 20)).unwrap();
+            String::from_utf8(body.to_vec()).unwrap()
+        };
+        assert_eq!(page(), r#"<meta name="ezfs-commit" content="">"#);
+        fs::write(root.join(site::COMMIT), "0123abcde\n").unwrap();
+        assert_eq!(page(), r#"<meta name="ezfs-commit" content="0123abcde">"#);
     }
 
     /// The server serves its site and nothing beside it: whichever way

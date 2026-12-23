@@ -65,6 +65,8 @@ thread_local! {
     static SPAWNER: RefCell<LocalSpawner> = POOL.with(|pool| RefCell::new(pool.borrow().spawner()));
     /// The site the files come from.
     static SITE: RefCell<Option<Arc<site::Site>>> = const { RefCell::new(None) };
+    /// The commit the site is built of (`commit`).
+    static COMMIT: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 /// Ends when the work is next given its turn: the other work that
@@ -118,7 +120,15 @@ pub fn block_on<T>(work: impl std::future::Future<Output = T>) -> T {
 
 /// The site the files are read from.
 pub fn set_site(site: site::Site) {
+    let commit = site.read(site::COMMIT).ok().and_then(|bytes| String::from_utf8(bytes).ok()).unwrap_or_default();
+    COMMIT.with(|c| *c.borrow_mut() = commit.trim().to_string());
     SITE.with(|s| *s.borrow_mut() = Some(Arc::new(site)));
+}
+
+/// The commit the build is of; empty where the site has none. Not among
+/// the files asked for (`note_asked`): the page has it in its own text.
+pub fn commit() -> String {
+    COMMIT.with(|c| c.borrow().clone())
 }
 
 /// What `make` makes of a file's bytes, made once in this program: the

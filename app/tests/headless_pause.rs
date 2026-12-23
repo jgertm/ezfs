@@ -156,6 +156,18 @@ fn about_follows_the_about_page() {
     assert_eq!(menu(&sim), "Paused", "the flight is still here");
 }
 
+/// The About row shows the commit of a site that has one.
+#[test]
+fn about_shows_the_commit() {
+    let over = std::path::PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("run by bazel")).join("commit");
+    std::fs::create_dir_all(over.join("web")).unwrap();
+    std::fs::write(over.join("web/commit.txt"), "0123abcde\n").unwrap();
+    let mut sim = headless::start_over(&format!("{QUERY}&{}", headless::PLAIN), (640, 480), over);
+    frames(&mut sim, 1);
+    key(&mut sim, "Escape");
+    assert!(pause(&sim)["rows"].as_array().unwrap().iter().any(|r| r == "About   0123abcde"), "{}", pause(&sim)["rows"]);
+}
+
 /// A note belongs to the screen it was said on: an unknown airport code
 /// is not still reported on Weather, nor the want of a gamepad on the
 /// flight once the menu is closed.

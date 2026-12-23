@@ -33,7 +33,7 @@ fn tar(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
     builder.into_inner().unwrap()
 }
 
-const PAGE: &str = "<!doctype html><meta name=\"ezfs-data\" content=\"\"><script type=\"module\">start();</script>";
+const PAGE: &str = "<!doctype html><meta name=\"ezfs-data\" content=\"\"><meta name=\"ezfs-commit\" content=\"\"><script type=\"module\">start();</script>";
 
 /// A small site, laid out: its release.json.
 fn release(site: &Path) -> Value {
@@ -43,6 +43,7 @@ fn release(site: &Path) -> Value {
         ("assets/terrain/terrain.json", br#"{"format": 3, "sets": []}"#.to_vec()),
         ("assets/land/land.json", br#"{"format": 3, "sets": []}"#.to_vec()),
         ("assets/sky/atmosphere.json", b"{}".to_vec()),
+        ("web/commit.txt", b"0123abcde\n".to_vec()),
         ("web/manifest.webmanifest", b"{}".to_vec()),
         ("web/sound.js", b"sound".to_vec()),
         ("web/sound-worklet.js", b"worklet".to_vec()),

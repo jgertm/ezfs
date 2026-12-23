@@ -18,6 +18,16 @@ pub const STAGE: &str = "web/stage.html";
 /// The benchmark page, served at `/bench`.
 pub const BENCH: &str = "web/bench.html";
 
+/// The commit the site is built of (`//web:commit`), which only the
+/// sites that people run have.
+pub const COMMIT: &str = "web/commit.txt";
+
+/// The page with the commit filled in, where the page has a place for it.
+pub fn with_commit(page: &str, commit: &str) -> Option<String> {
+    const EMPTY: &str = r#"<meta name="ezfs-commit" content="">"#;
+    page.contains(EMPTY).then(|| page.replace(EMPTY, &format!(r#"<meta name="ezfs-commit" content="{}">"#, commit.trim())))
+}
+
 /// The type of a file that is not text: compressed already, or data
 /// that does not compress. The server leaves it uncompressed.
 pub const BINARY: &str = "application/octet-stream";

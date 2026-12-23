@@ -13,6 +13,7 @@ server(
     name = "server",
     data = [
         "//web:bench_scenes",
+        "//web:commit",
         "//web:packed_site",
     ],
     visibility = [
@@ -97,6 +98,7 @@ server(
     data = [
         "//app:opt_page",
         "//web:bench_scenes",
+        "//web:commit",
         "//web:packed_site",
     ],
     visibility = [

@@ -182,12 +182,17 @@ fn served(short: &str) -> Option<String> {
     Some(short.to_string())
 }
 
-/// The page as the public gets it: the data origin filled in.
-pub fn public_page(page: &str, data_origin: &str) -> Result<String, String> {
+/// The page as the public gets it: the data origin and the commit
+/// filled in.
+pub fn public_page(page: &str, data_origin: &str, commit: &str) -> Result<String, String> {
     const EMPTY: &str = r#"<meta name="ezfs-data" content="">"#;
     if !page.contains(EMPTY) {
         return Err(format!("the page has no {EMPTY} to fill"));
     }
+    if commit.trim().is_empty() {
+        return Err("the site has no commit: is this a Git checkout?".into());
+    }
+    let page = site::with_commit(page, commit).ok_or("the page has no place for the commit")?;
     Ok(page.replace(EMPTY, &format!(r#"<meta name="ezfs-data" content="{data_origin}">"#)))
 }
 
@@ -308,7 +313,9 @@ fn read(path: &str) -> io::Result<Vec<u8>> {
 pub fn make(inputs: &Inputs, index: &Path, build: &Path, robots: &Path, data_origin: &str, apex: &Path, max_assets: usize, deck: Option<(&Path, &str)>) -> Result<Release, String> {
     let io = |e: io::Error| e.to_string();
     let build = fs::read_to_string(build).map_err(|e| format!("{}: {e}", build.display()))?.trim().to_string();
-    let page = public_page(&fs::read_to_string(index).map_err(|e| format!("{}: {e}", index.display()))?, data_origin)?;
+    let commit = inputs.files.iter().find(|f| f.short == site::COMMIT).ok_or_else(|| format!("no {} in the site", site::COMMIT))?;
+    let commit = String::from_utf8(read(&commit.src).map_err(io)?).map_err(|e| e.to_string())?;
+    let page = public_page(&fs::read_to_string(index).map_err(|e| format!("{}: {e}", index.display()))?, data_origin, &commit)?;
     laps::lap("read the page");
 
     // The site's directory, as served: a directory among the inputs (a
@@ -320,7 +327,7 @@ pub fn make(inputs: &Inputs, index: &Path, build: &Path, robots: &Path, data_ori
     let mut files: BTreeMap<String, Input> = BTreeMap::new();
     for input in &expanded {
         if let Some(path) = served(&input.short) {
-            if path != INDEX && path != BUILD {
+            if path != INDEX && path != BUILD && path != site::COMMIT {
                 files.insert(path, input.clone());
             }
         }
@@ -589,12 +596,14 @@ mod tests {
 
     #[test]
     fn the_page_is_told_its_data_origin_and_its_script_is_hashed() {
-        let page = "<meta name=\"ezfs-data\" content=\"\">\n<script type=\"module\">run();</script><script src=\"/x.js\"></script>";
-        let public = public_page(page, "https://data.ezfs.fly").unwrap();
+        let page = "<meta name=\"ezfs-data\" content=\"\"><meta name=\"ezfs-commit\" content=\"\">\n<script type=\"module\">run();</script><script src=\"/x.js\"></script>";
+        let public = public_page(page, "https://data.ezfs.fly", "0123abcde\n").unwrap();
+        assert!(public.contains(r#"<meta name="ezfs-commit" content="0123abcde">"#));
+        assert!(public_page(page, "https://data.ezfs.fly", "\n").is_err(), "no commit");
         assert!(public.contains(r#"content="https://data.ezfs.fly""#));
         // Python: base64.b64encode(hashlib.sha256(b'run();').digest())
         assert_eq!(inline_script_hashes(&public), ["'sha256-vUOElbTHLp1UxxGV/I6teJfpCV5vgaasYjEhPKN2fqQ='"]);
-        assert!(public_page("<html>", "x").is_err());
+        assert!(public_page("<html>", "x", "0123abcde").is_err());
         let csp = content_security_policy(&public, "https://data.ezfs.fly");
         assert!(csp.contains("connect-src 'self' https://data.ezfs.fly"));
         assert!(csp.contains("'wasm-unsafe-eval'"));

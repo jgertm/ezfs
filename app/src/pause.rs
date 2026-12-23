@@ -762,7 +762,8 @@ fn screen_rows(app: &App) -> Vec<Row> {
             if crate::fullscreen::available(&app.window) && !crate::fullscreen::active(&app.window) {
                 rows.push(row("Full screen", Action::Fullscreen).switch(false));
             }
-            rows.push(row("About", Action::Url(platform::ABOUT.into())));
+            // With the commit the build is of.
+            rows.push(row("About", Action::Url(platform::ABOUT.into())).with(platform::commit(), ""));
             rows.push(row("Credits", Action::Screen(Screen::Credits)));
             if staged > 0 {
                 gap(&mut rows);
@@ -2882,7 +2883,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 let x = right - unit - font.width(&row.value, ts);
                 let color = if typed || parted.is_some() || row.staged || row.warn {
                     GOLD
-                } else if matches!(row.action, Action::Screen(_) | Action::None) {
+                } else if matches!(row.action, Action::Screen(_) | Action::Url(_) | Action::None) {
                     DIM
                 } else {
                     INK

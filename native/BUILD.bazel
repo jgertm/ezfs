@@ -18,6 +18,7 @@ exports_files(
 _DATA = [
     ":site_tars",
     "//web:bench_scenes",
+    "//web:commit",
     "//web:packed_site",
 ]
 
