@@ -480,11 +480,11 @@ rust_test(
 )
 
 # The FAA's obstacle file and its lighting rules, for a landmark's tool
-# that lights its own structures by the same rules (landmark/refinery).
+# that lights its own structures by the same rules (landmark/refinery, landmark/power).
 filegroup(
     name = "dof_source",
     srcs = ["src/dof.rs"],
-    visibility = ["//landmark/refinery:__pkg__"],
+    visibility = ["//landmark/power:__pkg__", "//landmark/refinery:__pkg__"],
 )
 
 rust_binary(

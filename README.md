@@ -86,7 +86,7 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 | Weather | Wind is uniform. Clouds do not cause turbulence, icing, or precipitation. | [Air and aerodynamics](sim/README.md#air-and-aerodynamics), [sky and clouds](render/README.md#sky-and-clouds) |
 | Water | Waves change reflected light on a flat surface. Sea level has no tide. | [Water and ground](render/README.md#water-and-ground), [terrain](assets/README.md#terrain-and-airports) |
 | Terrain and airports | Resolution and [ground covers](ground/README.md#limits) vary by region. Runway starts cover the conterminous United States. | [Scene data](assets/README.md) |
-| Landmarks | Survey gaps require estimates. Aircraft can pass through buildings and bridges. Bridge approaches are approximate. | [Landmark accuracy](assets/landmarks/README.md#bridges) |
+| Landmarks | Survey gaps and bridge approaches use estimates. Aircraft pass through most landmarks. Many obstruction lights hover. | [Landmark accuracy](assets/landmarks/README.md#bridges) |
 | Roads | Roads follow the terrain slope. Most widths and markings use design rules. | [Road and railway limits](road/README.md) |
 | Light | The sky, shadows, and night lights use approximations. | [Image limits](render/README.md) |
 | Sound | The propeller, exhaust, and cabin use estimated parameters. | [Aircraft sound limits](sound/README.md) |
