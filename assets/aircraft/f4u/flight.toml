@@ -140,18 +140,22 @@ controller = "stick"
 # NACA RM A7C05, fig. 3: 15.7 and 21.8 degrees on a 25.6-inch stick
 travel = [0.178, 0.247]
 
+# Fitted to the force per g in steady turns (reference/handling.toml, controls_test.rs).
+# The balance tab and the balance area ahead of the hinge are in `alpha` and `delta`.
 [controls.pitch.hinge]
-alpha = -0.295
-delta = -0.59
-tab = -1.19
+alpha = -0.15
+delta = -0.3
+tab = -0.6 # twice `delta`; estimated, about twice the effect of the tab in fig. 20 of NACA RM A7C05
 
 [controls.roll]
 controller = "stick"
 travel = [0.204, 0.204] # NACA RM A7C05, fig. 5: 18 degrees
 
+# Fitted to the roll rates at 30 lbf (reference/handling.toml, controls_test.rs).
+# The balance tabs are in these values.
 [controls.roll.hinge]
-alpha = -0.05
-delta = -0.1
+alpha = -0.04
+delta = -0.085
 
 [controls.yaw]
 controller = "pedals"

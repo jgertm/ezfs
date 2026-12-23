@@ -59,10 +59,27 @@ Two parameters are at the end of their ranges.
 Flap effectiveness stops at 1.0, the limit for a slotted flap. A larger value changes the full-flap stall by about 1 knot.
 Wing drag rise stops at 0.035. It includes the drag of the open cowl flaps in a climb, which the model does not calculate separately.
 
+## Control checks
+
+NACA RM A7C05 gives the stick force per g in steady turns and the roll rate for a lateral force of 30 lbf.
+The hinge moments of the elevator and the ailerons are fitted to these values.
+The [control tests](controls_test.rs) compare the model with the [reference data](reference/handling.toml).
+
+| Condition at 8,500 ft | Reference | Simulated |
+|---|---:|---:|
+| Force per g, 3 g, 300 mph, 28.1% chord, lbf | 15.5 | 14.6 |
+| Force per g, 3 g, 300 mph, 31.7% chord, lbf | 8.5 | 7.7 |
+| Force per g, 3 g, 200 mph, 28.2% chord, lbf | 11.0 | 15.0 |
+| Force per g, 3 g, 200 mph, 32.0% chord, lbf | 5.2 | 7.9 |
+| Roll helix angle pb/2V, 197 mph | 0.064 | 0.068 |
+| Roll helix angle pb/2V, 305 mph | 0.035 | 0.034 |
+
 ## Estimates and limits
 
 - The balance arms, inertia, wing twist and unfitted coefficients are estimates. The reference centre of gravity is at 27.6% of the mean chord.
 - The neutral point is about 6% of the mean chord aft of the flight test. The model is thus more stable in pitch than the aircraft.
+- The stick is up to 5 lbf per g too heavy at 200 mph. It is up to 5 lbf per g too light at 2 g and 300 mph.
+- The elevator trim tab is approximately twice as effective as in the flight tests (fig. 20 of the report).
 - The rudder tab holds the fin offset in fast level flight. The pilot holds the difference with the pedals at other speeds.
 - The propeller section has no drag rise near the speed of sound. A constant drag value replaces it at the blade tips.
 - The engine model has no supercharger stages or water injection. Expect less power at altitude.

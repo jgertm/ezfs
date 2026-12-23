@@ -22,7 +22,7 @@ aircraft_model(
 aircraft_reference(
     name = "reference",
     documents = "reference/documents.toml",
-    srcs = ["reference/specifications.toml", "reference/performance.toml"],
+    srcs = ["reference/specifications.toml", "reference/performance.toml", "reference/handling.toml"],
     visibility = ["//visibility:public"],
 )
 
@@ -34,6 +34,6 @@ aircraft_flight(
     handbook = "handbook.rs",
     model = ":f4u",
     reference = ":reference",
-    test_srcs = ["flight_test.rs", "performance_test.rs"],
+    test_srcs = ["controls_test.rs", "flight_test.rs", "performance_test.rs"],
     visibility = ["//visibility:public"],
 )

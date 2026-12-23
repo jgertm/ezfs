@@ -1,0 +1,42 @@
+[[table]]
+id = "force_per_g"
+title = "Elevator control force gradient in steady turns"
+citation = { document = "naca", page = "fig. 15(a)", pdf_page = 58 }
+conditions = { altitude_ft = 8500, weight_lb = 12200 }
+notes = [
+  "F4U-4, flaps and gear up, normal rated power. Pounds per g, from level flight to 2 g and to 3 g.",
+  "Read from the plotted points to about 0.5 lb/g. The label hides the point for a right turn at 200 mph, 32.0% and 2 g: it is from fig. 13(b).",
+]
+keys = ["mph", "cg_percent"]
+columns = ["mph", "cg_percent", "left_2g", "right_2g", "left_3g", "right_3g"]
+checks = [
+  { column = "left_2g", decreases_with = "cg_percent" },
+  { column = "right_2g", decreases_with = "cg_percent" },
+]
+rows = [
+  [200, 28.2, 11.5, 18.0, 9.5, 12.5],
+  [200, 32.0, 5.0, 8.0, 4.5, 6.0],
+  [200, 33.6, 0.0, 6.0, 0.0, 3.0],
+  [300, 28.1, 17.5, 20.0, 14.0, 17.0],
+  [300, 31.7, 10.0, 10.0, 8.5, 8.5],
+  [300, 33.4, 4.2, 6.2, 3.0, 5.5],
+]
+
+[[table]]
+id = "roll"
+title = "Maximum helix angle pb/2V in rudder-fixed rolls"
+citation = { document = "naca", page = "fig. 28(a)", pdf_page = 90 }
+conditions = { altitude_ft = 8500, force_lb = 30 }
+notes = [
+  "F4U-4, flaps and gear up, power on. Full aileron to about 220 mph, and a lateral force of 30 lb above.",
+  "The 354 mph row is the fastest flight. Each value agrees with the curves of fig. 26 to about 0.003.",
+]
+keys = ["mph"]
+columns = ["mph", "left", "right"]
+rows = [
+  [145, 0.066, 0.064],
+  [197, 0.064, 0.063],
+  [253, 0.051, 0.050],
+  [305, 0.037, 0.033],
+  [354, 0.027, 0.022],
+]
