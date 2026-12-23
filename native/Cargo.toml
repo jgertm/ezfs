@@ -19,7 +19,9 @@ video = { path = "../video" }
 winit = { workspace = true }
 x11rb = { workspace = true }
 ash = { workspace = true }
-wgpu = { workspace = true, features = ["vulkan", "metal"] }
+# `std`: its error scopes are each thread's own, as the threads that make
+# the pipelines need (`make_asides`, render/src/gpu.rs).
+wgpu = { workspace = true, features = ["std", "vulkan", "metal"] }
 
 # For tests/, which run on the build machine.
 [dev-dependencies]
