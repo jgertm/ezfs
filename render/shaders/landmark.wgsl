@@ -753,7 +753,8 @@ fn fs(in: VsOut) -> FsOut {
     // A building's faces share their corners: each face's normal is
     // worked out from how its position changes across the picture,
     // turned towards the camera, the side drawn.
-    let faced = normalize(cross(dpdx(in.position), dpdy(in.position)) + vec3f(1e-12, 0.0, 0.0));
+    let spread = cross(dpdx(in.position), dpdy(in.position));
+    let faced = normalize(spread + vec3f(1e-12, 0.0, 0.0));
     normal = select(faced, -faced, dot(faced, in.position) > 0.0);
 #endif
     let at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
@@ -768,9 +769,9 @@ fn fs(in: VsOut) -> FsOut {
     let detail = house_detail(in.material >> 8u, pixel);
     let night = dark > 0.0 && buildings_near(length(in.position)) > 0.0;
     // A level roof's texture is the same all over: the pixel's size on a
-    // roof is the pixel's, over the slant it is seen at.
+    // roof is from the area it covers, which holds no more registers.
     let roof = dot(normal, up) > 0.7;
-    let grain = select(sqrt(footprint.x * footprint.y), pixel * inverseSqrt(max(-dot(normal, normalize(in.position)), 0.02)), roof);
+    let grain = select(sqrt(footprint.x * footprint.y), sqrt(length(spread)), roof);
     let look = building_look(in.material >> 8u, roof, dot(normal, up) > 0.97, in.texture, footprint, jacobian, grain, night, at, up, detail);
     let surface = look.surface;
 #else
