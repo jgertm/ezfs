@@ -5,6 +5,7 @@ For how the menus work, see the [menu guide](menus.md).
 Resume the flight to apply the settings. Copy the address to share the selected settings.
 
 For example, `?airport=KSQL&runway=30&wind=270,15` selects San Carlos runway 30 with a 15-knot wind from 270 degrees true.
+Use `mode=combat` to start a round of [Air Combat](../combat/README.md). Without this key, the mode is free flight.
 Use `--query '?airport=KSQL&runway=30&wind=270,15'` in the native program.
 
 For units, ranges, and defaults, see the [settings table](src/settings.rs).

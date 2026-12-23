@@ -70,7 +70,7 @@ TIME = "17:30"
 # The comparisons with main that a scene can be in: //comparisons.
 COMPARISONS = ["landmarks", "scenes", "weather"]
 
-def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, bank = None, sway = None, speed = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None, device = None, gear = None, chase = None, compared = "scenes"):
+def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, bank = None, sway = None, speed = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None, device = None, gear = None, chase = None, airport = None, runway = None, fight = None, compared = "scenes"):
     """Describes a scene, for `gallery`.
 
     Args:
@@ -131,6 +131,11 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
       chase: the chase camera's place, as "yaw,pitch" or
         "yaw,pitch,distance,lens" (the page's `chase`), with "fit" as the
         distance to fill the picture. Straight behind without it.
+      airport: the airport, by its identifier, with `runway`. For a round
+        of Air Combat, which starts over it: no lat and lon then.
+      runway: the runway's end.
+      fight: a round of Air Combat after this many seconds straight on
+        with the guns firing (the page's `fight`). No round without it.
       compared: which comparison with main has the scene, a key of
         `COMPARISONS`: "landmarks" for a scene about a landmark, "weather"
         for one about the weather.
@@ -166,6 +171,9 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         device = device or ("mac" if native else "steam-deck"),
         gear = gear,
         chase = chase,
+        airport = airport,
+        runway = runway,
+        fight = fight,
         compared = compared,
     )
 
@@ -187,7 +195,7 @@ CLIP_RATE = 60
 # the air flies at the page's own speed for a start in the air.
 CLIP_ROLL = 20
 
-_SCENE_KEYS = ["lat", "lon", "agl", "heading", "pitch", "bank", "speed", "date", "time", "aircraft", "wind", "visibility", "aerosol", "haze_height", "clouds", "marine", "rpm", "gear", "chase"]
+_SCENE_KEYS = ["lat", "lon", "agl", "heading", "pitch", "bank", "speed", "date", "time", "aircraft", "wind", "visibility", "aerosol", "haze_height", "clouds", "marine", "rpm", "gear", "chase", "airport", "runway"]
 
 def _place(s):
     """The part of a scene's query that says where, when and in what."""
@@ -196,6 +204,8 @@ def _place(s):
         value = getattr(s, key)
         if value != None:
             query += "&%s=%s" % (key.replace("_", "-"), value)
+    if s.fight != None:
+        query += "&mode=combat&fight=%s" % s.fight
     if not s.draw_aircraft:
         query += "&hide-aircraft"
     return query

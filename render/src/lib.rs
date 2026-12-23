@@ -14,6 +14,7 @@
 
 pub mod ui;
 pub mod clouds;
+pub mod combat;
 pub mod glare;
 pub mod bridges;
 mod aside;
@@ -45,7 +46,7 @@ pub use gpu::{Variant, prepare, prepare_variant, variants};
 /// `lut` to those that fill a table. `noise` is the `noise` crate in
 /// WGSL, for the draws that list it. All of them go through
 /// `shader::preprocess`.
-pub const SHADERS: [&str; 38] = [
+pub const SHADERS: [&str; 40] = [
     "common",
     "clouds",
     "cloud_weather",
@@ -75,6 +76,8 @@ pub const SHADERS: [&str; 38] = [
     "terrain",
     "pavement",
     "aircraft",
+    "targets",
+    "effects",
     "materials",
     "parts",
     "landmark",
@@ -422,6 +425,9 @@ pub struct View {
     /// flown, or timed, to two, in frames of its own
     /// (`Renderer::clouds_settled`).
     pub clouds_still: bool,
+    /// What Air Combat adds; none in free flight, where nothing of it is
+    /// made.
+    pub fight: Option<combat::Fight>,
 }
 
 /// The earth around the camera, as a sphere fitted to it there, and the

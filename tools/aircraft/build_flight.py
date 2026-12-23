@@ -327,6 +327,15 @@ def loading(airframe):
     }
 
 
+def armament(airframe, flight):
+    """The guns: their name, what `flight.toml` says of them, their muzzles where the
+    airframe's drawing has them, a pair for each entry, and the sight line
+    through the pilot's eye."""
+    guns = airframe["armament"]
+    muzzles = [body(airframe, (fs, side * bl, wl)) for bl, wl, fs, _ in guns["cannon"] for side in (-1, 1)]
+    return {"name": guns["name"], **flight["armament"], "muzzles": muzzles, "sight": body(airframe, (guns["sight"][0], 0.0, guns["sight"][1]))}
+
+
 def build(airframe, flight):
     """The flight model file's contents."""
     out = {k: v for k, v in flight.items() if k not in ("bodies", "fit")}
@@ -336,6 +345,8 @@ def build(airframe, flight):
     out["datum"] = body(airframe, (0.0, 0.0, 0.0))
     if "loading" in airframe:
         out["loading"] = loading(airframe)
+    if "armament" in flight:
+        out["armament"] = armament(airframe, flight)
     return out
 
 

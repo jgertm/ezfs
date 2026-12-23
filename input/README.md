@@ -22,6 +22,7 @@ Each function has one control. The position of a thumb sets its function. The or
 - YAW is a slider along the bottom of the right side. It moves 12 mm to full rudder in each direction from where the thumb lands. It centres when the thumb lifts. With no thumb on YAW, the rudder is centred in the air. On the ground, the roll of the stick steers the nose wheel.
 - POWER is a slider on the outer edge. Drag it 30 mm from idle to full. It stays where the thumb leaves it. A handle shows the setting, and the value shows next to the handle. When a thumb holds it, the value shows at twice the size, next to the slider.
 - BRAKE is above YAW. Slide a thumb on BRAKE to the side to steer while you brake. When the parking brake is set, BRAKE shows PARK in amber.
+- In the air in Air Combat, BRAKE is FIRE. A thumb that slides on FIRE does not steer.
 - TRIM UP is below TRIM DN. The upper key moves the nose down, as a forward stick does. Hold a key to trim more. TRIM LEVEL sets the trim for level flight at the current power.
 - FLAPS UP is above FLAPS DN, next to the trim keys. Each tap moves the flap lever one notch.
 - On an upright phone, the keys are in two columns. YAW is two keys long. Column 1 has BRAKE, TRIM LEVEL, VIEW, MORE and PAUSE from the bottom.

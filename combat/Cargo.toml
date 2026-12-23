@@ -1,0 +1,11 @@
+[package]
+name = "combat"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[dependencies]
+glam = { workspace = true }
+noise = { path = "../noise" }
+serde = { workspace = true }
+sim = { path = "../sim" }

@@ -8,6 +8,7 @@
 //! (`model::Aircraft`), not other code. README, "Sound".
 
 pub mod bessel;
+pub mod blasts;
 pub mod spectrum;
 pub mod exhaust;
 pub mod model;
@@ -17,6 +18,7 @@ pub mod synth;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
+pub use blasts::{Blast, Blasts};
 pub use model::{Aircraft, Airframe, Cabin, Compressor, Inputs, Propeller, Station, Voices, mixed, voices};
 pub use synth::{Synth, Volume};
 
@@ -28,7 +30,7 @@ const RHYTHM: usize = 75 + 3 * model::RESONANCES + exhaust::ORDERS;
 const RHYTHM_WORDS: usize = 2 * (exhaust::ORDERS + exhaust::SWELLS) + 9;
 /// An instant's inputs, and the volume, as numbers: `Inputs::words`.
 /// The volume is the last.
-pub const INPUT_WORDS: usize = 25;
+pub const INPUT_WORDS: usize = 25 + blasts::WORDS;
 
 impl Aircraft {
     pub fn words(&self) -> [f64; AIRCRAFT_WORDS] {
@@ -172,7 +174,8 @@ impl Inputs {
         w[19] = if self.inside { 1.0 } else { 0.0 };
         w[20..23].copy_from_slice(&self.inflow);
         w[23] = self.induced;
-        w[24] = volume;
+        w[24..30].copy_from_slice(&self.blasts.words());
+        w[30] = volume;
         w
     }
 
@@ -194,7 +197,8 @@ impl Inputs {
             inside: w[19] != 0.0,
             inflow: three(20),
             induced: w[23],
+            blasts: Blasts::from_words(std::array::from_fn(|i| w[24 + i])),
         };
-        (inputs, w[24])
+        (inputs, w[30])
     }
 }

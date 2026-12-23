@@ -61,8 +61,9 @@ pub(crate) fn moved(app: &mut App, dx: f64, dy: f64, shift: bool, time: f64) {
 }
 
 pub(crate) fn button(app: &mut App, button: i16, down: bool, time: f64) {
+    let duty = crate::air_combat::duty(app);
     let page = &mut app.mouse;
-    page.state = if down { mouse::pressed(&page.state, button, time) } else { mouse::let_go(&page.state, button) };
+    page.state = if down { mouse::pressed(&page.state, button, duty, time) } else { mouse::let_go(&page.state, button) };
 }
 
 pub(crate) fn wheel(app: &mut App, delta: f64, mode: u32, shift: bool, time: f64) {

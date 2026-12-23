@@ -68,9 +68,11 @@ sections = [
 ]
 
 # Navy p. 7: the 20 mm cannon of the F4U-1C, two in each wing. The F4U-1D had
-# six 0.50-inch guns. They do not fire. [BL, WL, muzzle FS, fairing front FS]
+# six 0.50-inch guns. [BL, WL, muzzle FS, fairing front FS]
 [armament]
+name = "4 X 20 MM"
 cannon = [[2.66, -0.66, 1.01, 1.42], [2.89, -0.655, 1.30, 1.70]]
+sight = [4.66, 1.06] # FS and WL of the pilot's eye (panel.attitude.eye)
 
 # The balance arms and limits are estimates. The leading edge of the 94-inch mean
 # chord is at FS 1.86. The reference is at 27.6% of it, near the aft limit of 27% for

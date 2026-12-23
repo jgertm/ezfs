@@ -123,6 +123,10 @@ For the ground observer, the position of the aircraft includes the travel time o
 A power change is heard immediately at all distances.
 The model limits the flight speed to Mach 0.95. It does not include a sonic boom, or the silence ahead of a supersonic aircraft.
 
+The [blast waves](src/blasts.rs) of guns and explosions have the shape and the scale law of published models.
+Their levels are estimates, because the real pressure is much higher than a loudspeaker can give.
+The guns fire at one fixed interval, not at the time of each shell.
+
 The model omits atmospheric absorption, reflected ground sound, and the jet noise of a piston exhaust.
 Compressor blade count, gas-generator speed, blade thickness, and canopy properties use estimates.
 The vortex-noise method comes from helicopter rotors and has an accuracy of approximately 10 dB.

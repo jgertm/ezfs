@@ -33,13 +33,13 @@ fn settings(window: &web_sys::Window) -> String {
 /// The flight a reload left, if it is of the flight this page starts:
 /// read once, as the page starts. One that is not is dropped, and the
 /// page starts as it would without it.
-pub fn take(window: &web_sys::Window, aircraft: &str, ac: &sim::Aircraft, airport: &session::airport::Airport) -> Option<session::flight::Flight> {
+pub fn take(window: &web_sys::Window, aircraft: &str, ac: &sim::Aircraft, airport: &session::airport::Airport) -> Option<(session::flight::Flight, Option<combat::Combat>)> {
     let storage = storage()?;
     let json = storage.get_item(snapshot::KEY).ok()??;
     let settings = settings(window);
     let page = Page { settings: &settings, aircraft, strips: ac.strips.len(), contacts: ac.contacts.len(), airport };
     match snapshot::restore(&json, &page) {
-        Ok(flight) => Some(flight),
+        Ok(flown) => Some(flown),
         Err(_) => {
             let _ = storage.remove_item(snapshot::KEY);
             None
@@ -67,7 +67,7 @@ pub fn save(app: &App) {
         contacts: app.base.contacts.len(),
         airport: &app.airport,
     };
-    if let (Some(storage), Some(json)) = (storage(), snapshot::save(&app.flight, &page)) {
+    if let (Some(storage), Some(json)) = (storage(), snapshot::save(&app.flight, app.combat.as_ref(), &page)) {
         let _ = storage.set_item(snapshot::KEY, &json);
     }
 }

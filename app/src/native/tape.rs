@@ -37,6 +37,22 @@ pub struct Recording {
     cost: (u64, u64, u64),
 }
 
+/// A key item's `flight`: the flight, and among its own fields the round
+/// of Air Combat it flies in, if it does (`record::Key`).
+#[derive(serde::Serialize)]
+struct Kept<'a> {
+    #[serde(flatten)]
+    flight: &'a session::flight::Flight,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    combat: Option<&'a combat::Combat>,
+}
+
+/// The round, read back.
+#[derive(serde::Deserialize)]
+struct Round {
+    combat: Option<combat::Combat>,
+}
+
 impl Sim {
     /// Starts to record this simulator's inputs and frames.
     pub fn record(&mut self) {
@@ -135,7 +151,7 @@ impl Sim {
                 tape.chunk_at = Some(tape.buffer.len());
             }
             json.clear();
-            if serde_json::to_writer(&mut *json, flight).is_ok() {
+            if serde_json::to_writer(&mut *json, &Kept { flight, combat: app.combat.as_ref() }).is_ok() {
                 let address = self.window.address.borrow();
                 let flight = std::str::from_utf8(json).unwrap_or("");
                 let mouse = app.mouse.state.captured;
@@ -203,8 +219,11 @@ impl Sim {
     /// started with the key's address.
     pub fn replay_key(&mut self, key: &Key) -> Result<(), String> {
         let flight: session::flight::Flight = serde_json::from_str(&key.flight).map_err(|e| format!("the key item's flight: {e}"))?;
+        let round: Round = serde_json::from_str(&key.flight).map_err(|e| format!("the key item's round: {e}"))?;
         let mut app = self.app.borrow_mut();
         app.flight = flight;
+        app.combat = round.combat;
+        app.placing = None;
         app.keys = key.keys.iter().cloned().collect();
         app.last_frame = Some(key.last_frame);
         // Everything the flight's place asks for is loaded again.
@@ -292,7 +311,10 @@ impl Sim {
 
     /// The flight as JSON, as a key item holds it.
     pub fn flight_json(&self) -> String {
-        serde_json::to_string(&self.app.borrow().flight).unwrap_or_default()
+        {
+            let app = self.app.borrow();
+            serde_json::to_string(&Kept { flight: &app.flight, combat: app.combat.as_ref() }).unwrap_or_default()
+        }
     }
 
     /// The flight's state as plain numbers: for a test to compare.

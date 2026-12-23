@@ -146,7 +146,7 @@ fn fly(world: &World, style: Style, family: Family, step: usize, within: f64) ->
         }
         let (next, keys, asked) = learn(world, style, &run, &flight, mind);
         mind = next;
-        let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None };
+        let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
         // The autopilot's key, pressed once on the hold step.
         if STEPS[run.progress.step].name == "hold" && mind.frames == 30 {
             flight = session::flight::apply(world.aircraft, world.earth, world.site, &flight, input::Command::ToggleAutopilot);
@@ -229,7 +229,7 @@ fn every_step_starts_in_its_place_and_holds_there_hands_off() -> Result<(), Stri
         let mut run = tutorial::start(world, n, Family::Keys, &flight);
         let mut now = flight;
         let keys = Keys::new();
-        let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None };
+        let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
         for frame in 0..(hands_off / FRAME) as usize {
             (run, now) = tutorial::frame(world, field, &run, &now, &inputs, &Asked::default(), FRAME);
             assert!(run.again == 0.0, "{}: a mistake {:.2} s hands off", step.name, frame as f64 * FRAME);
@@ -251,7 +251,7 @@ fn leaving_the_runway_on_the_roll_starts_the_step_again_at_its_place() -> Result
     let mut frames = 0;
     while run.mistakes == 0 {
         let keys = hands(&wanted, &now.controls);
-        let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None };
+        let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
         (run, now) = tutorial::frame(world, field, &run, &now, &inputs, &Asked::default(), FRAME);
         frames += 1;
         assert!(frames < 1200, "still on the runway after 20 s");
@@ -260,7 +260,7 @@ fn leaving_the_runway_on_the_roll_starts_the_step_again_at_its_place() -> Result
     assert!(across > site.width / 2.0, "TRY AGAIN at {across:.1} m right of the centre line");
     // The picture holds, then the step starts again where it starts.
     let keys = Keys::new();
-    let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None };
+    let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
     for _ in 0..(tutorial::AGAIN / FRAME).ceil() as usize + 2 {
         (run, now) = tutorial::frame(world, field, &run, &now, &inputs, &Asked::default(), FRAME);
     }
@@ -283,14 +283,14 @@ fn a_crash_starts_the_step_again_at_its_place() -> Result<(), String> {
     let mut frames = 0;
     while run.mistakes == 0 {
         let keys = hands(&wanted, &now.controls);
-        let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None };
+        let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
         (run, now) = tutorial::frame(world, field, &run, &now, &inputs, &Asked::default(), FRAME);
         frames += 1;
         assert!(frames < 3600, "no crash after a minute");
     }
     assert!(now.state.crashed, "TRY AGAIN without a crash");
     let keys = Keys::new();
-    let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None };
+    let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
     for _ in 0..(tutorial::AGAIN / FRAME).ceil() as usize + 2 {
         (run, now) = tutorial::frame(world, field, &run, &now, &inputs, &Asked::default(), FRAME);
     }
@@ -322,7 +322,7 @@ fn a_short_press_in_the_autopilot_step_closes_the_list_and_a_long_one_engages() 
     let mut tapped_at = None;
     for (frame, &x) in presses.iter().enumerate() {
         let now_pad = pad(x);
-        let inputs = input::Inputs { keys: &keys, pad: Some(&now_pad), pad_before: Some(&before) };
+        let inputs = input::Inputs { keys: &keys, pad: Some(&now_pad), pad_before: Some(&before), duty: Default::default() };
         (run, now) = tutorial::frame(world, field, &run, &now, &inputs, &Asked::default(), FRAME);
         before = now_pad;
         assert!(!now.actions.open, "the Actions list open at frame {frame}");
@@ -347,7 +347,7 @@ fn a_step_the_family_does_not_see_moves_on_to_the_next() -> Result<(), String> {
     let mut run = tutorial::begin(tap, Family::Pad);
     let mut now = flight;
     let keys = Keys::new();
-    let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None };
+    let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
     for _ in 0..3 {
         (run, now) = tutorial::frame(world, tutorial::field(world), &run, &now, &inputs, &Asked::default(), FRAME);
     }
@@ -377,7 +377,7 @@ fn tap_step(press: (f64, f64), learners: u32) -> Result<(f64, f64), String> {
                 n += !down as u32;
             }
             let keys: Keys = if down { ["KeyS".to_string()].into_iter().collect() } else { Keys::new() };
-            let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None };
+            let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
             (run, now) = tutorial::frame(world, field, &run, &now, &inputs, &Asked::default(), FRAME);
             time += FRAME;
             assert_eq!(run.mistakes, 0, "learner {learner}");

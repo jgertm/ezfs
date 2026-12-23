@@ -8,6 +8,7 @@
 //! hash of the band's key and n (`noise`, README "Randomness"), so the
 //! same voices give the same samples, run after run.
 
+use crate::blasts::Sounding;
 use crate::exhaust::ORDERS;
 use crate::model::{BANDS, Band, CORE, JET, RESONANCES, Tone, Voices, WALL};
 
@@ -102,18 +103,20 @@ pub struct Synth {
     pulses: u32,
     valves: u32,
     gusts: u32,
+    blasts: Sounding,
+    blast_noise: u32,
     follow: f64,
 }
 
 /// A first-order low-pass, topology-preserving (Zavalishin, The Art of
 /// VA Filter Design, 2012, ch. 3): its gain G for a corner frequency.
-fn gain(corner: f64, rate: f64) -> f64 {
+pub(crate) fn gain(corner: f64, rate: f64) -> f64 {
     let g = (std::f64::consts::PI * (corner / rate).clamp(1e-6, 0.49)).tan();
     g / (1.0 + g)
 }
 
 /// One step of the low-pass with gain `g`, its state `s`.
-fn lowpass(x: f64, s: &mut f64, g: f64) -> f64 {
+pub(crate) fn lowpass(x: f64, s: &mut f64, g: f64) -> f64 {
     let v = (x - *s) * g;
     let y = v + *s;
     *s = y + v;
@@ -123,7 +126,7 @@ fn lowpass(x: f64, s: &mut f64, g: f64) -> f64 {
 /// White noise of unit variance from a hash of the noise key and the sample.
 /// Two bands share a hash, each taking half its bits: sample n of the
 /// pair `i / 2`'s key, its high half for even `i` and its low for odd.
-fn white(hash: u32, i: usize) -> f64 {
+pub(crate) fn white(hash: u32, i: usize) -> f64 {
     let bits = if i % 2 == 0 { hash >> 16 } else { hash & 0xffff };
     // Uniform on (-1, 1), variance 1/3, in steps of 2^-15 (-96 dB).
     ((bits as f64 + 0.5) / 65_536.0 * 2.0 - 1.0) * 3f64.sqrt()
@@ -219,6 +222,8 @@ impl Synth {
             pulses: noise::xxh32(KEY.0, &[BANDS as u32]),
             valves: noise::xxh32(KEY.0, &[BANDS as u32 + 1]),
             gusts: noise::xxh32(KEY.0, &[BANDS as u32 + 2]),
+            blasts: Sounding::default(),
+            blast_noise: noise::xxh32(KEY.0, &[BANDS as u32 + 3]),
             follow: 1.0 - (-1.0 / (SMOOTHING * rate)).exp(),
         }
     }
@@ -317,6 +322,9 @@ impl Synth {
         let contact_gain = gain(CONTACT, rate);
         let audible = |t: &Tone| t.cos.abs() + t.sin.abs() > 1e-9;
         let firing = aim.exhaust.0.iter().any(audible) || self.now.exhaust.0.iter().any(audible);
+
+        self.blasts.begin(&target.blasts);
+        let quiet = self.blasts.silent();
 
         let aim_swells = aim.swells;
         // The flow's rms, in units of an order's pressure over its number.
@@ -455,6 +463,9 @@ impl Synth {
                 }
             }
             p += e;
+            if !quiet {
+                p += self.blasts.next(&target.blasts, rate, self.blast_noise, self.sample);
+            }
 
             let through = lowpass(p, &mut self.cabin, cabin_gain);
             // The wall's pressure reaches the cockpit by the cabin's own

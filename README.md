@@ -36,8 +36,8 @@ The [browser tests](browser/README.md) and the [gallery](gallery/README.md) draw
 
 ## Flight controls
 
-Press `?` to show the controls. Open the pause menu to select an aircraft, change the weather, or set up a gamepad.
-Use the [flight settings](app/flight-settings.md) to share a flight by address.
+Press `?` to show the controls. Open the pause menu to select an aircraft or [Air Combat](combat/README.md), change the weather, or set up a gamepad.
+[Flight settings](app/flight-settings.md) share a flight by address.
 
 | Control | Key |
 |---|---|
@@ -45,11 +45,11 @@ Use the [flight settings](app/flight-settings.md) to share a flight by address.
 | Roll left or right | A or D |
 | Apply left or right rudder | Q or E |
 | Increase or decrease throttle | R or F |
-| Apply the wheel brakes | Hold Space |
+| Apply wheel brakes | Hold Space |
 | Change the camera | C |
 | Pause or resume | P |
 
-The [bindings table](input/src/bindings.rs) supplies the controls shown in the simulator.
+The [bindings table](input/src/bindings.rs) supplies the controls in the simulator.
 
 ## Native program
 
@@ -85,8 +85,7 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 | Aircraft | The aerodynamic model applies to subsonic flight. Fuel use does not reduce the aircraft mass. All loads and fuel are on the centreline, so the model has no lateral imbalance. The 172S, trimmed slow at part throttle, rolls hands off: 7° in 20 s at 93 kt and throttle 0.61. The F4U-1D needs too little right rudder at low speed with full power. | [Flight model](sim/README.md), [F4U-1D limits](assets/aircraft/f4u/README.md#estimates-and-limits) |
 | Weather | Wind is uniform. Clouds do not cause turbulence, icing, or precipitation. | [Air and aerodynamics](sim/README.md#air-and-aerodynamics), [sky and clouds](render/README.md#sky-and-clouds) |
 | Water | Waves change reflected light on a flat surface. Sea level has no tide. | [Water and ground](render/README.md#water-and-ground), [terrain](assets/README.md#terrain-and-airports) |
-| Terrain and airports | Data resolution varies by region. Runway starts cover the conterminous United States. | [Scene data](assets/README.md) |
-| Ground covers | Only regional terrain has them. | [Limits](ground/README.md#limits) |
+| Terrain and airports | Resolution and [ground covers](ground/README.md#limits) vary by region. Runway starts cover the conterminous United States. | [Scene data](assets/README.md) |
 | Landmarks | Survey gaps require estimates. Aircraft can pass through buildings and bridges. Bridge approaches are approximate. | [Landmark accuracy](assets/landmarks/README.md#bridges) |
 | Roads | Roads follow the terrain slope. Most widths and markings use design rules. | [Road and railway limits](road/README.md) |
 | Light | The sky, shadows, and night lights use approximations. | [Image limits](render/README.md) |
@@ -95,7 +94,7 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 | Frame rate | The native program sets no display rate. A 90 Hz Steam Deck holds 90, 45, or 30 frames per second. | [Frame rate](render/README.md#frame-rate), [Deck guide](deck/README.txt) |
 | Replay | A replay cannot repeat the tile arrival order or the device load. A few pixels and all frame times can differ. | [Session records](record/README.md#limits) |
 | Build tools | Rust programs get the same maths results on each host. Python tools and Rust constants use the host C library. | [Hermetic maths](tools/rust/README.md#hermetic-maths) |
-| Game elements | The SLAC Klystron Gallery is a fly-through tunnel, about 1.6 times the real section. Only the tunnel walls crash an aircraft. | [SLAC tunnel](landmark/tunnel/README.md) |
+| Game elements | The SLAC Klystron Gallery is a fly-through tunnel, about 1.6 times the real section. Only the tunnel walls crash an aircraft. Air Combat targets do not move or shoot. The guns have no recoil. | [SLAC tunnel](landmark/tunnel/README.md), [Air Combat](combat/README.md#limits) |
 
 ## Glossary
 
@@ -125,9 +124,9 @@ See the [credits guide](credits/README.md) for attribution, derived data, and so
 | Remote actions on the Mac | [Mac worker](mac/worker/README.md) |
 | Browser application and public site | [Application](app/), [web files](web/), [server](server/), [deployment guide](deploy/README.md) |
 | Coordinate systems and elevation data | [Geodesy](geodesy/), [tile formats](terrain/), [tile generator](tiler/) |
-| Airports, buildings, bridges, and roads | [Source assets](assets/), [ground](ground/), [survey tools](surveyor/), [landmark models](modeller/), [road tiles](paver/) |
+| Airports, buildings, bridges, and roads | [Source assets](assets/), [survey tools](surveyor/), [landmark models](modeller/), [road tiles](paver/) |
 | Sky, clouds, lights, and sound | [Sky](sky/), [clouds](clouds/), [lights](lights/), [sound](sound/) |
 | Graphics and visual tests | [Scene](scene/), [renderer](render/), [gallery](gallery/), [performance data](perf/) |
-| Pictures to compare with `main` | [Comparisons](comparisons/README.md) |
+| Picture comparisons | [Comparisons](comparisons/README.md) |
 | Data sources and licences | [Source records](third_party/), [credits](credits/) |
 | Development rules | [Contributor guide](CONTRIBUTING.md), [project rules](CLAUDE.md) |

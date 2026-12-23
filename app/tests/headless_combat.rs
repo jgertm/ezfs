@@ -1,0 +1,301 @@
+//! Air Combat in the simulator, without a browser and without a GPU
+//! (`//app:headless`): a scripted pilot shoots targets down by what the
+//! display shows, a burst that misses scores nothing, a wreck ends the
+//! round and a key begins the next, a pause stops it, and each of the
+//! controls fires. Free flight has none of it. The rules themselves are
+//! tested in `//combat:combat_test`.
+
+use headless::{Sim, act, button, choose, flight, frames, json, key, loaded, menu, pad, pause, press, resume, tap, until};
+use serde_json::Value;
+
+const RATE: f64 = 60.0;
+
+fn query(more: &str) -> String {
+    format!("?aircraft=f4u&date=2026-04-20&time=17:30&stepped={RATE}&{}{more}", headless::PLAIN)
+}
+
+fn combat(sim: &Sim) -> Value {
+    json(sim, "data-combat")
+}
+
+/// A round just begun.
+fn round() -> Sim {
+    let mut sim = loaded(&query("&mode=combat&camera=cockpit"), headless::SMALL);
+    until(&mut sim, 600, "the round on its ground", |sim| combat(sim)["ready"] == true);
+    sim
+}
+
+/// One step of the flight, a sixtieth of a second, flown.
+fn step(sim: &mut Sim) {
+    sim.steps(1);
+    until(sim, 60, "a step", |sim| sim.body("data-steps").as_deref() == Some("0"));
+}
+
+fn fired(sim: &Sim) -> u64 {
+    combat(sim)["fired"].as_u64().unwrap()
+}
+
+/// The pilot: puts the sight on the target chosen by banking towards it
+/// and pulling, and fires when they are close, until `seconds` are over.
+/// Goes over a target it reaches, and on until there is room to turn back
+/// to it. The display alone says where both are.
+fn fight(sim: &mut Sim, seconds: f64, done: impl Fn(&Value) -> bool) -> Value {
+    let mut stick = pad("stick", "standard");
+    let mut was = (0.0, 0.0);
+    // What the stick is held aft by to keep the sight on: learned.
+    let mut held = 0.0;
+    // The target gone past, until there is room to turn back.
+    let mut past = None;
+    for _ in 0..(seconds * RATE) as usize {
+        let c = combat(sim);
+        if done(&c) || !c["over"].is_null() {
+            return c;
+        }
+        let f = flight(sim);
+        let bank = f["bank"].as_f64().unwrap();
+        let target = &c["targets"][c["chosen"].as_u64().unwrap() as usize];
+        let distance = target["distance"].as_f64().unwrap();
+        let at = |v: &Value| Some((v[0].as_f64()? * 6.4, v[1].as_f64()?));
+        let chosen = c["chosen"].as_u64();
+        past = if distance < 260.0 { chosen } else { past.filter(|_| past == chosen && distance < 1900.0) };
+        let level = 0.1 - f["pitch"].as_f64().unwrap() * 0.05;
+        let (across, up) = match (at(&target["at"]), at(&c["reticle"])) {
+            _ if past.is_some() => (0.0, if distance < 260.0 { 0.7 } else { level }),
+            (Some(t), Some(r)) => (t.0 - r.0, t.1 - r.1),
+            // Behind: round to the right, level.
+            _ => (3.0, 0.4 - f["pitch"].as_f64().unwrap() * 0.05),
+        };
+        let banked = (across * 300.0).clamp(-65.0, 65.0);
+        let turning = (across.abs().min(1.0)) * bank.abs() / 60.0 * 0.45;
+        let rate = ((across - was.0) * RATE, (up - was.1) * RATE);
+        was = (across, up);
+        if across.abs() < 0.3 && up.abs() < 0.3 {
+            held = f64::clamp(held + up * 4.0 / RATE, -0.4, 0.6);
+        }
+        stick.axes[0] = ((banked - bank) * 0.045).clamp(-1.0, 1.0);
+        // Aft is positive on a pad's stick.
+        stick.axes[1] = (up * 2.5 + rate.1.clamp(-2.0, 2.0) * 0.3 + held + turning).clamp(-0.6, 0.85);
+        // The rudder brings the nose across the last of it.
+        let rudder = (across * 2.5 + rate.0.clamp(-2.0, 2.0) * 0.3).clamp(-0.6, 0.6);
+        stick.buttons[7] = rudder.max(0.0);
+        stick.buttons[6] = (-rudder).max(0.0);
+        stick.timestamp += 1.0;
+        let close = across.abs() < 0.05 && up.abs() < 0.05 && distance < 900.0;
+        stick.buttons[0] = f64::from(u8::from(close));
+        sim.set_pads(vec![stick.clone()]);
+        step(sim);
+    }
+    combat(sim)
+}
+
+#[test]
+fn a_pilot_shoots_targets_down_and_scores() {
+    let mut sim = round();
+    let start = combat(&sim);
+    assert_eq!((start["score"].as_u64(), start["left"].as_u64(), &start["over"]), (Some(0), Some(10), &Value::Null));
+    // In the air at speed, the first target ahead and in the picture.
+    let f = flight(&sim);
+    assert!(f["ias"].as_f64().unwrap() > 150.0 && f["on_ground"] == false, "{f}");
+    let first = &start["targets"][start["chosen"].as_u64().unwrap() as usize];
+    assert!(first["at"][0].as_f64().unwrap().abs() < 0.8 && first["distance"].as_f64().unwrap() < 2500.0, "{first}");
+    let end = fight(&mut sim, 120.0, |c| c["left"].as_u64().unwrap() <= 8);
+    eprintln!("combat: {} fired, {} hit, {} points, {} left after {} s", end["fired"], end["hits"], end["score"], end["left"], end["time"]);
+    assert!(end["left"].as_u64().unwrap() <= 8, "{end}");
+    let down: u64 = end["targets"].as_array().unwrap().iter().filter(|t| t["up"] == false).map(|t| if t["kind"] == "Balloon" { 100 } else { 500 }).sum();
+    assert_eq!(end["score"], down);
+    // Enter and the pad's View leave a round under way as it is.
+    let stick = &mut pad("stick", "standard");
+    restart_does_nothing(&mut sim, stick);
+    assert_eq!((&combat(&sim)["score"], &combat(&sim)["left"]), (&end["score"], &end["left"]));
+
+    // The pause menu's row begins another at any time.
+    key(&mut sim, "Escape");
+    choose(&mut sim, "New round");
+    until(&mut sim, 900, "the menu's new round", |sim| sim.body("data-combat").is_some_and(|_| combat(sim)["left"] == 10 && combat(sim)["ready"] == true));
+    assert_eq!(combat(&sim)["score"], 0);
+
+    // And after a crash, View does.
+    stick.axes[1] = -1.0;
+    sim.set_pads(vec![stick.clone()]);
+    (0..3000).any(|_| { step(&mut sim); combat(&sim)["over"] == "lost" });
+    assert_eq!(combat(&sim)["over"], "lost", "{}", flight(&sim));
+    stick.axes[1] = 0.0;
+    tap(&mut sim, stick, 8);
+    until(&mut sim, 600, "the round after the crash", |sim| sim.body("data-combat").is_some_and(|_| combat(sim)["over"].is_null() && combat(sim)["ready"] == true));
+}
+
+/// Presses Enter and the pad's View, and the round goes on.
+fn restart_does_nothing(sim: &mut Sim, stick: &mut input::gamepad::Pad) {
+    let was = combat(sim)["time"].as_f64().unwrap();
+    press(sim, "Enter", "Enter");
+    (0..5).for_each(|_| step(sim));
+    tap(sim, stick, 8);
+    (0..5).for_each(|_| step(sim));
+    let c = combat(sim);
+    assert!(c["time"].as_f64().unwrap() > was && c["over"].is_null(), "after {was} s: {c}");
+}
+
+/// On its wheels, where View starts afresh in free flight, too.
+#[test]
+fn a_round_on_the_ground_is_kept() {
+    let mut sim = loaded(&query("&mode=combat&lat=37.4585&lon=-122.1124&heading=322"), headless::SMALL);
+    until(&mut sim, 600, "the round on its ground", |sim| combat(sim)["ready"] == true);
+    (0..30).for_each(|_| step(&mut sim));
+    assert_eq!(flight(&sim)["on_ground"], true);
+    restart_does_nothing(&mut sim, &mut pad("stick", "standard"));
+    assert_eq!(flight(&sim)["on_ground"], true);
+}
+
+#[test]
+fn a_burst_past_the_targets_scores_nothing_and_a_wreck_ends_the_round() {
+    let mut sim = round();
+    // Nose up, the guns firing at the sky.
+    let mut stick = pad("stick", "standard");
+    stick.axes[1] = 0.6;
+    sim.set_pads(vec![stick.clone()]);
+    (0..60).for_each(|_| step(&mut sim));
+    sim.key_down("Space", " ", false);
+    (0..60).for_each(|_| step(&mut sim));
+    sim.key_up("Space");
+    let c = combat(&sim);
+    // Four guns at 650 rounds a minute, for a second.
+    assert!((40..=48).contains(&c["fired"].as_u64().unwrap()), "{c}");
+    assert_eq!((c["hits"].as_u64(), c["score"].as_u64()), (Some(0), Some(0)));
+
+    // Paused, nothing of the round moves.
+    key(&mut sim, "Escape");
+    assert_eq!(menu(&sim), "Paused");
+    let held = combat(&sim);
+    (0..20).for_each(|_| { sim.steps(1); frames(&mut sim, 1) });
+    assert_eq!(combat(&sim)["time"], held["time"]);
+    resume(&mut sim);
+
+    // Into the ground.
+    stick.axes[1] = -1.0;
+    sim.set_pads(vec![stick.clone()]);
+    for _ in 0..3000 {
+        if combat(&sim)["over"] == "lost" { break; }
+        step(&mut sim);
+    }
+    let c = combat(&sim);
+    assert_eq!(c["over"], "lost", "{}", flight(&sim));
+    assert_eq!(c["total"], c["score"], "no bonus");
+    let when = c["time"].clone();
+    // The guns are silent, and Enter begins the next round at the start.
+    stick.axes[1] = 0.0;
+    sim.set_pads(vec![stick.clone()]);
+    press(&mut sim, "Enter", "Enter");
+    until(&mut sim, 600, "the next round", |sim| sim.body("data-combat").is_some_and(|_| combat(sim)["over"].is_null() && combat(sim)["ready"] == true));
+    let c = combat(&sim);
+    assert!(c["time"].as_f64().unwrap() < 1.0 && when.as_f64().unwrap() > 1.0, "{c}");
+    assert_eq!((c["left"].as_u64(), c["fired"].as_u64()), (Some(10), Some(0)));
+    assert_eq!(flight(&sim)["crashed"], false);
+}
+
+/// The start is flown on straight and level, hands off.
+#[test]
+fn the_start_is_in_trim() {
+    let mut sim = round();
+    for _ in 0..600 {
+        step(&mut sim);
+        let f = flight(&sim);
+        let g = f["bank"].as_f64().unwrap();
+        assert!(g.abs() < 12.0, "after {} s: {f}", combat(&sim)["time"]);
+    }
+}
+
+/// Space, the mouse's button, and the pad's A each fire; Tab and the
+/// pad's B choose the next target.
+#[test]
+fn every_control_fires_and_chooses() {
+    let mut sim = round();
+    let steps = |sim: &mut Sim| (0..15).for_each(|_| step(sim));
+    let silent = |sim: &mut Sim| {
+        step(sim);
+        let n = fired(sim);
+        steps(sim);
+        assert_eq!(fired(sim), n, "the guns fire on");
+        n
+    };
+    let n = silent(&mut sim);
+    sim.key_down("Space", " ", false);
+    steps(&mut sim);
+    sim.key_up("Space");
+    assert!(fired(&sim) > n + 5, "Space");
+
+    let n = silent(&mut sim);
+    let stick = &mut pad("stick", "standard");
+    button(&mut sim, stick, 0, true);
+    steps(&mut sim);
+    button(&mut sim, stick, 0, false);
+    assert!(fired(&sim) > n + 5, "the pad's A");
+
+    let was = combat(&sim)["chosen"].clone();
+    tap(&mut sim, stick, 1);
+    step(&mut sim);
+    assert_ne!(was, combat(&sim)["chosen"], "the pad's B");
+
+    let n = silent(&mut sim);
+    assert!(sim.mouse_may_capture());
+    sim.mouse_captured();
+    sim.mouse_button(0, true);
+    steps(&mut sim);
+    sim.mouse_button(0, false);
+    assert!(fired(&sim) > n + 5, "the mouse");
+    silent(&mut sim);
+
+    let chosen = |sim: &Sim| combat(sim)["chosen"].clone();
+    let first = chosen(&sim);
+    press(&mut sim, "Tab", "Tab");
+    step(&mut sim);
+    let second = chosen(&sim);
+    assert_ne!(first, second);
+}
+
+/// Free flight has no targets and no guns; the menu's Mode row begins a
+/// round and ends it.
+#[test]
+fn the_menu_changes_the_mode() {
+    let mut sim = loaded(&query("&agl=600"), headless::SMALL);
+    assert_eq!(sim.body("data-combat"), None);
+    sim.key_down("Space", " ", false);
+    (0..10).for_each(|_| step(&mut sim));
+    sim.key_up("Space");
+    assert_eq!(sim.body("data-combat"), None);
+    key(&mut sim, "Escape");
+    let rows = |sim: &Sim| pause(sim)["rows"].as_array().unwrap().iter().map(|r| r.as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let mode = |sim: &Sim| rows(sim).into_iter().find(|r| r.starts_with("Mode")).unwrap();
+    assert!(mode(&sim).contains("Free flight"), "{}", mode(&sim));
+    choose(&mut sim, "Mode");
+    assert!(mode(&sim).contains("Air Combat"), "{}", mode(&sim));
+    resume(&mut sim);
+    until(&mut sim, 900, "the round", |sim| sim.body("data-combat").is_some_and(|_| combat(sim)["ready"] == true));
+    assert!(sim.address().contains("mode=combat"), "{}", sim.address());
+    assert_eq!(combat(&sim)["left"], 10);
+
+    // Back to free flight, in the air as it is.
+    key(&mut sim, "Escape");
+    choose(&mut sim, "Mode");
+    resume(&mut sim);
+    frames(&mut sim, 2);
+    assert_eq!(sim.body("data-combat"), None);
+    assert!(!sim.address().contains("mode"), "{}", sim.address());
+    assert_eq!(flight(&sim)["on_ground"], false);
+
+}
+
+/// The Skyhawk has no guns: the Mode row leads to the aircraft, and the
+/// one chosen there plays.
+#[test]
+fn an_aircraft_without_guns_is_asked_to_change() {
+    let mut sim = loaded(&format!("?aircraft=c172sp&date=2026-04-20&time=17:30&stepped={RATE}&agl=600&{}", headless::PLAIN), headless::SMALL);
+    key(&mut sim, "Escape");
+    choose(&mut sim, "Mode");
+    assert_eq!(menu(&sim), "Aircraft", "{}", pause(&sim));
+    assert_eq!(sim.body("data-combat"), None);
+    act(&mut sim, "aircraft", "f4u");
+    until(&mut sim, 900, "the Corsair's files", |sim| pause(sim)["busy"] != true);
+    resume(&mut sim);
+    until(&mut sim, 900, "the Corsair's round", |sim| sim.body("data-combat").is_some_and(|_| combat(sim)["ready"] == true));
+    assert!(sim.address().contains("aircraft=f4u") && sim.address().contains("mode=combat"), "{}", sim.address());
+}

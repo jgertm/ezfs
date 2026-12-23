@@ -225,6 +225,8 @@ pub struct Inputs {
     pub inflow: [f64; 3],
     /// The velocity the propeller induces through its disc, m/s.
     pub induced: f64,
+    /// Its guns, and explosions near it.
+    pub blasts: crate::Blasts,
 }
 
 /// A tone, as p(t) = cos_part cos(phase) + sin_part sin(phase), Pa.
@@ -302,6 +304,8 @@ pub struct Voices {
     /// structure (`Cabin::transfer`): heard as they are, not through the
     /// canopy.
     pub structure: [Tone; HARMONICS],
+    /// Guns and explosions, outside the cabin.
+    pub blasts: crate::Blasts,
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -491,7 +495,7 @@ pub fn mixed(ac: &Aircraft, s: &Inputs) -> Voices {
 
 /// What the aircraft sounds like to the listener.
 pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
-    let mut v = Voices::default();
+    let mut v = Voices { blasts: s.blasts, ..Voices::default() };
     let c = s.speed_of_sound.max(1.0);
     let rho = s.density.max(0.0);
     let speed = length(s.velocity);
