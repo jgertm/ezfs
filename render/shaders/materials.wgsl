@@ -231,7 +231,7 @@ const FINISHES = array<Finish, 111>(
     Finish(0, .80, .12, COURSES, vec4f(.15,3.65,.009,.32), METRIC, CLOSED, OFF, LOOK_WALLS[9]), // 65 Painted lap siding
     Finish(0, .89, .24, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_WALLS[0]), // 66 Pale station stucco
     Finish(0, .75, .12, PATCHES, vec4f(.045,0,0,0), SURVEY, CLOSED, OFF, LOOK_ROOFS[0]), // 67 Pale composite shell
-    Finish(0, .5, 0, PLAIN, NONE, SURVEY, vec4f(.97,.87,LAGOON_GLASS,RECT), OCCUPIED, LOOK_WALLS[25]), // 68 Blue-green curtain glass
+    Finish(0, .5, 0, PLAIN, NONE, SURVEY, vec4f(.97,.87,LAGOON_GLASS,RECT), OCCUPIED | OFFICE_NIGHT, LOOK_WALLS[25]), // 68 Blue-green curtain glass
     Finish(0, .05, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, GLASS_TINTS[2]), // 69 Glazed mechanical crown
     Finish(0, .88, .24, COURSES, vec4f(.18,2.4,.008,.35), METRIC, CLOSED, OFF, vec3f(.19,.14,.10)), // 70 Weathered Cantina timber
     Finish(0, .65, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.25,.035,.42)), // 71 Cantina violet sign
