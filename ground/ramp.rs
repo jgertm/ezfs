@@ -1,7 +1,7 @@
 //! The scale of ground covers: one number for what people have put over
 //! the ground, which a terrain tile holds for each of its samples
 //! (`terrain::Tile::ground`) and the terrain's shader turns into a
-//! colour (`cover_color`, terrain.wgsl).
+//! colour (`land`, terrain.wgsl).
 //!
 //! 0 is the land as it is, whose colour the land's own tiles have by the
 //! month (`//land`). From there the scale runs to a garden, to asphalt
