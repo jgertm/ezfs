@@ -226,7 +226,8 @@ fn land(grid: vec2f, g: vec2f, grain: f32, cover: f32) -> vec3f {
             mottle += 0.35 * (noise(g * 2.5) - 0.5) * visible(0.4, grain);
         }
     }
-    return color * (1.0 + mottle);
+    // Asphalt and concrete are laid even: a third of what grass and soil have.
+    return color * (1.0 + mottle * mix(1.0, 0.33, saturate(-3.0 * cover - 1.0)));
 }
 
 @fragment
