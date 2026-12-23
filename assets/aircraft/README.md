@@ -196,6 +196,7 @@ Estimate missing parameters for this aircraft. Keep reusable tools independent o
 5. Enter the loudness from published noise levels. The level of a recording has no meaning.
 6. Fit the `[sound]` table in this sequence: tones, balance of the frequencies, rumble, hiss, [rhythm at idle](../../sound/README.md#the-rhythm-of-an-idle).
 7. Listen to the [comparison](../../sound/README.md#compare-with-recordings) after each step. Change one thing at a time.
+8. Set the [`recording_level`](../../sound/README.md#the-level-in-the-game). Add the aircraft to `no_aircraft_is_lost_beside_another` in `sound/tests/synth.rs`.
 
 Two aircraft of one type can have different sounds. Do not calculate a mean of two recordings.
 If a shared constant does not agree with this aircraft, give the aircraft its own value.

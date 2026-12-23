@@ -80,7 +80,13 @@ A recording of a different aircraft of the same type has a different pattern.
 
 The ground observer stands still while the aircraft passes. The pitch thus decreases during the pass (the Doppler effect).
 Each shot has a fixed gain. At the closest point of the pass, the aircraft is as loud as from a distance of two wingspans.
-The sound becomes louder and then quieter through the shot. The cockpit and chase cameras have no gain.
+The sound becomes louder and then quieter through the shot. This gain is in addition to the level of the aircraft.
+
+## The level in the game
+
+Aircraft differ in loudness by approximately 25 dB. A quiet aircraft would be too weak at the volume for a loud one.
+The `recording_level` of each aircraft in `flight.toml` thus increases its sound: first outside, then in the cockpit.
+At full power, each aircraft is as loud as the F4U. The comparison does not include this level.
 
 ## Limits
 
