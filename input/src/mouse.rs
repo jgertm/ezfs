@@ -30,7 +30,7 @@
 //! to hold a force, and gives nothing to come back to.
 
 use crate::Pad;
-use crate::bindings::Action;
+use crate::bindings::{Action, Duty};
 use crate::gamepad::STICK_DEADZONE;
 
 /// The mouse pad's id, as a gamepad's: it names it in the HUD.
@@ -168,6 +168,8 @@ pub struct Mouse {
     pub stick: (f64, f64),
     /// The right button is held: movement looks.
     pub button_look: bool,
+    /// The left button is held in combat: the guns' trigger.
+    pub trigger: bool,
     /// The view's turn since the last frame, radians, yaw right and
     /// pitch up.
     pub turned: (f64, f64),
@@ -185,7 +187,7 @@ pub struct Mouse {
 
 /// The lock was granted: the stick starts at centre.
 pub fn captured(mouse: &Mouse, time: f64) -> Mouse {
-    Mouse { captured: true, used: true, stick: (0.0, 0.0), button_look: false, stamp: time, ..*mouse }
+    Mouse { captured: true, used: true, stick: (0.0, 0.0), button_look: false, trigger: false, stamp: time, ..*mouse }
 }
 
 /// The lock is gone, however: the stick centres and nothing is held. What
@@ -195,6 +197,7 @@ pub fn lost(mouse: &Mouse, time: f64) -> Mouse {
         captured: false,
         stick: (0.0, 0.0),
         button_look: false,
+        trigger: false,
         turned: (0.0, 0.0),
         stamp: time,
         lost_at: Some(time),
@@ -222,13 +225,15 @@ pub fn moved(mouse: &Mouse, tuning: &Tuning, dx: f64, dy: f64, look: bool, time:
 }
 
 /// A button went down (`MouseEvent.button`): the left centres the stick,
-/// the right looks while held.
-pub fn pressed(mouse: &Mouse, button: i16, time: f64) -> Mouse {
+/// the right looks while held. In combat the left is the trigger, and
+/// the wheel's button centres the stick.
+pub fn pressed(mouse: &Mouse, button: i16, duty: Duty, time: f64) -> Mouse {
     if !mouse.captured {
         return *mouse;
     }
     match button {
-        0 => Mouse { stick: (0.0, 0.0), stamp: time, ..*mouse },
+        0 if duty == Duty::Combat => Mouse { trigger: true, stamp: time, ..*mouse },
+        0 | 1 if (button == 0) == (duty == Duty::Flight) => Mouse { stick: (0.0, 0.0), stamp: time, ..*mouse },
         2 => Mouse { button_look: true, stamp: time, ..*mouse },
         _ => *mouse,
     }
@@ -236,6 +241,7 @@ pub fn pressed(mouse: &Mouse, button: i16, time: f64) -> Mouse {
 
 pub fn let_go(mouse: &Mouse, button: i16) -> Mouse {
     match button {
+        0 => Mouse { trigger: false, ..*mouse },
         2 => Mouse { button_look: false, ..*mouse },
         _ => *mouse,
     }
@@ -351,7 +357,10 @@ pub fn sample(mouse: &Mouse, tuning: &Tuning, index: u32) -> (Mouse, Option<Pad>
         axes[0] = x / r * at;
         axes[1] = y / r * at;
     }
-    let pad = Pad { index, id: ID.into(), mapping: "standard".into(), timestamp: mouse.stamp, axes, buttons: vec![0.0; BUTTONS], tuning: Default::default() };
+    // The trigger is the pad's (`bindings::COMBAT`).
+    let mut buttons = vec![0.0; BUTTONS];
+    buttons[0] = mouse.trigger as i32 as f64;
+    let pad = Pad { index, id: ID.into(), mapping: "standard".into(), timestamp: mouse.stamp, axes, buttons, tuning: Default::default() };
     (next, Some(pad), taken)
 }
 
@@ -433,10 +442,10 @@ mod tests {
     #[test]
     fn a_click_centres_and_letting_go_centres_and_holds_nothing() {
         let m = moved(&flying(), &T, 120.0, 80.0, false, 1.0);
-        assert_eq!(pressed(&m, 0, 2.0).stick, (0.0, 0.0));
+        assert_eq!(pressed(&m, 0, Duty::Flight, 2.0).stick, (0.0, 0.0));
         // Lost: centred, look let go, not flying; the pad is still offered,
         // at rest, so that the stick is seen let go of.
-        let m = pressed(&m, 2, 2.0);
+        let m = pressed(&m, 2, Duty::Flight, 2.0);
         let gone = lost(&m, 3.0);
         assert!(!gone.captured && !gone.button_look);
         let (_, pad, _) = sample(&gone, &T, 7);
@@ -473,7 +482,7 @@ mod tests {
         assert_eq!(looked.stick, m.stick);
         assert!(close(looked.turned.0, 10f64.to_radians()));
         assert!(close(looked.turned.1, -5f64.to_radians()));
-        let button = moved(&pressed(&m, 2, 2.0), &T, 50.0, 0.0, false, 3.0);
+        let button = moved(&pressed(&m, 2, Duty::Flight, 2.0), &T, 50.0, 0.0, false, 3.0);
         assert_eq!(button.stick, m.stick);
         assert!(!moved(&let_go(&button, 2), &T, 50.0, 0.0, false, 4.0).stick.0.eq(&m.stick.0));
     }

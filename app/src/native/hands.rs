@@ -20,7 +20,7 @@ impl Sim {
             return;
         }
         if !repeat {
-            if let Some(command) = input::key_command(code, key) {
+            if let Some(command) = input::key_command_at(crate::air_combat::duty(app), code, key) {
                 crate::obey(app, command);
             }
         }

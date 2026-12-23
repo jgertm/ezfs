@@ -24,8 +24,11 @@ const FEET: f64 = 3.280_84;
 const FEET_PER_MINUTE: f64 = 196.850_4;
 
 /// What each readout should say, keyed by element id.
-pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: bool) -> Vec<(&'static str, String)> {
-    let warning = if flight.state.crashed {
+/// In a round of Air Combat its own display says that it is lost.
+pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: bool, combat: bool) -> Vec<(&'static str, String)> {
+    let warning = if flight.state.crashed && combat {
+        ""
+    } else if flight.state.crashed {
         "CRASHED · View to reset / Pause to restart"
     } else if flight.paused {
         "PAUSED"

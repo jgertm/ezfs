@@ -222,7 +222,7 @@ fn it_stands_still_on_its_parking_brake() {
         let (mut time, mut n, mut fastest) = (0.0, 0, 0.0f64);
         while time < 60.0 {
             let dt = frame_time(n);
-            let inputs = input::Inputs { keys: &input::Keys::new(), pad: None, pad_before: None };
+            let inputs = input::Inputs { keys: &input::Keys::new(), pad: None, pad_before: None, duty: Default::default() };
             flight = session::flight::tick(&ac, earth, &flight, &inputs, dt);
             (time, n) = (time + dt, n + 1);
             fastest = fastest.max(seen(world, &flight).ground_speed);

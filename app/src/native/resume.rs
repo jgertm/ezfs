@@ -9,7 +9,7 @@ pub fn kept(_: &crate::start::Start) -> bool {
 
 pub fn save(_: &App) {}
 
-pub fn take(_: &crate::platform::Window, _: &str, _: &sim::Aircraft, _: &session::airport::Airport) -> Option<session::flight::Flight> {
+pub fn take(_: &crate::platform::Window, _: &str, _: &sim::Aircraft, _: &session::airport::Airport) -> Option<(session::flight::Flight, Option<combat::Combat>)> {
     None
 }
 

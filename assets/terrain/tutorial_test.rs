@@ -97,7 +97,7 @@ fn to_the_ground(feet: f64, right: f64) -> Option<f64> {
             let bank = 0.35 * left.signum();
             let roll = (2.0 * (bank - t.roll) - 0.5 * seen.state.omega.x).clamp(-0.5, 0.5);
             let keys = if turning { hands(&Wanted { pitch: 0.0, roll, yaw: 0.0, throttle: 1.0, brake: false }, &flight.controls) } else { Default::default() };
-            let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None };
+            let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
             flight = session::flight::tick(ac, earth, &flight, &inputs, FRAME);
         }
         None

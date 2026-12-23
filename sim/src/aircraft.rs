@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use glam::{DMat3, DVec3};
 use serde::{Deserialize, Serialize};
 
+use crate::armament::Armament;
 use crate::controls::ControlSystem;
 use crate::loading::{self, Loading, Loads};
 use crate::propulsion::{Engine, Propeller, Rotor};
@@ -67,6 +68,9 @@ pub struct Description {
     /// aircraft without it flies at its reference loading only.
     #[serde(default)]
     pub loading: Option<Loading>,
+    /// Its guns, for an aircraft that has them: see `armament`.
+    #[serde(default)]
+    pub armament: Option<Armament>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -735,6 +739,9 @@ impl Aircraft {
 
         let inertia = d.inertia.matrix();
         d.controls.check()?;
+        if let Some(armament) = &d.armament {
+            armament.check()?;
+        }
         if d.mass <= 0.0 || inertia.determinant() <= 0.0 {
             return Err("mass and inertia must be positive".into());
         }
@@ -834,6 +841,9 @@ impl Aircraft {
         }
         for p in &mut d.hull.points {
             *p += shift;
+        }
+        if let Some(armament) = &mut d.armament {
+            armament.shift(shift);
         }
         if let Some(l) = &mut d.loading {
             l.empty.at += shift;
