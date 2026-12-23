@@ -1,5 +1,5 @@
 # Publishes each push to main to https://ezfs.fly (deploy/README.md,
-# "Publish from GitHub Actions"), and fills the caches for the pull requests.
+# "Publish from GitHub Actions").
 name: postsubmit
 
 on:
@@ -73,8 +73,9 @@ jobs:
 
   # Makes all generated files, so that a pull request makes only its own:
   # the terrain and the models, and the pictures it is compared with.
+  # Disabled. To enable it, use the condition of the deploy job.
   prime:
-    if: github.repository == 'jgertm/ezfs'
+    if: false
     runs-on: ubuntu-24.04
     # The job waits for the Steam Deck. The next push replaces it.
     timeout-minutes: 350
