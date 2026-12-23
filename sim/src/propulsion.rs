@@ -600,8 +600,9 @@ impl Rotor {
                 let w = w2.sqrt();
                 let alpha = e.pitch + collective - axial.atan2(headwind);
                 let none = FlapEffect::default();
-                let attached = self.section.steady_attachment(alpha, &none);
-                let c = self.section.coefficients(alpha, w / air.speed_of_sound, attached, &none);
+                let attached = self.section.steady_attachment(alpha, w / air.speed_of_sound, &none);
+                let reynolds = air.density * w * e.chord / air.viscosity;
+                let c = self.section.coefficients(alpha, w / air.speed_of_sound, reynolds, attached, &none);
                 let lift_dir = (self.axis * headwind - tangent * axial) / w;
                 let drag_dir = -(self.axis * axial + tangent * headwind) / w;
                 let f = (lift_dir * (c.lift * tip_loss) + drag_dir * c.drag)

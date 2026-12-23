@@ -17,7 +17,7 @@ use crate::controls::ControlSystem;
 use crate::jet::{MAX_JETS, Mounted};
 use crate::loading::{self, Loading, Loads, PointMass};
 use crate::propulsion::{Engine, Propeller, Rotor};
-use crate::section::{Flap, Section};
+use crate::section::{Flap, Planform, Section};
 use crate::vortex::{Horseshoe, induced};
 
 /// The most strips an aircraft may have. The simulation's state holds a
@@ -148,6 +148,11 @@ pub struct Aero {
     /// Multiplies the minimum profile drag of every surface section, for
     /// rivets, gaps and the roughness of a wing in service.
     pub profile_scale: f64,
+    /// The sideslip that the fin meets over the aircraft's, with the loss
+    /// of dynamic pressure, where a wind tunnel shows it. None: the
+    /// formula of `Aircraft::sidewash`.
+    #[serde(default)]
+    pub sidewash: Option<f64>,
 }
 
 /// A hinged part of a strip.
@@ -237,9 +242,47 @@ pub struct Body {
     /// Gear that retracts: its drag goes with the gear's extension.
     #[serde(default)]
     pub retracts: bool,
+    /// The wave drag of the aircraft's volume, put on its fuselage. None
+    /// for an aircraft that stays below its critical Mach number.
+    #[serde(default)]
+    pub wave: Option<Wave>,
     /// An airbrake: its drag goes with the airbrake's extension.
     #[serde(default)]
     pub airbrake: bool,
+}
+
+/// The drag of the shock waves that an aircraft's volume makes near and
+/// above the speed of sound.
+///
+/// Above Mach 1.2 it is the least that a body of its length and largest
+/// cross-section can have (Sears and Haack: D / q = 9 pi / 2 (A / l)^2),
+/// times how much worse the aircraft is than that body, and falls with the
+/// Mach number: Raymer, "Aircraft Design: A Conceptual Approach", 2nd
+/// edition, equations 12.45 and 12.46. It rises from nothing at the
+/// critical Mach number, half of it there at Mach 1 (the same, figure
+/// 12.32).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Wave {
+    /// The aircraft's largest cross-section, the intakes' air left out,
+    /// m^2, and its length without its parts of constant cross-section, m.
+    pub section: f64,
+    pub length: f64,
+    /// Drag over the Sears-Haack body's: 1.8 to 2.2 for a supersonic
+    /// fighter, 1.4 for one blended with great care.
+    pub excess: f64,
+    pub critical_mach: f64,
+    /// Sweep of the wing's leading edge, rad.
+    pub sweep: f64,
+}
+
+impl Wave {
+    /// Drag over dynamic pressure, m^2.
+    pub fn area(&self, mach: f64) -> f64 {
+        let ideal = 4.5 * std::f64::consts::PI * (self.section / self.length).powi(2);
+        let rise = crate::section::smooth(mach, self.critical_mach, 2.0 - self.critical_mach);
+        let fall = 0.386 * (mach - 1.2).max(0.0).powf(0.57) * (1.0 - std::f64::consts::PI * self.sweep.to_degrees().powf(0.77) / 100.0);
+        self.excess * ideal * rise * (1.0 - fall)
+    }
 }
 
 /// A body's side force in a sideslip. Potential flow gives a closed body
@@ -389,6 +432,9 @@ pub struct Strip {
     pub normal: DVec3,
     pub pitch_axis: DVec3,
     pub controls: [Option<StripControl>; 2],
+    /// How much circulation the strip loses to its own downwash, per unit
+    /// of its circulation, at the steepest its lift curve gets.
+    pub self_gain: f64,
     /// Fraction of the strip inside the propeller's slipstream, how far
     /// behind the disc it is, and its offset from the shaft.
     pub in_slipstream: f64,
@@ -476,6 +522,37 @@ pub struct Aircraft {
     pub hull: Hull,
 }
 
+/// The mean angle by which a surface's own vortices turn the flow down,
+/// for each unit of its lift coefficient: the lifting-line equation of its
+/// strips, solved for one angle of attack. The answer changes little with
+/// the slope of the sections, so the slope is that of an elliptical wing.
+fn own_downwash(strips: &[&Strip], aspect: f64) -> f64 {
+    let slope = std::f64::consts::TAU;
+    let gain = |to: &Strip, from: &Strip, own: bool| 0.5 * from.chord * induced(&from.horseshoe, to.at, own).dot(to.normal);
+    let gains: Vec<Vec<f64>> = strips
+        .iter()
+        .enumerate()
+        .map(|(i, to)| strips.iter().enumerate().map(|(j, from)| gain(to, from, i == j)).collect())
+        .collect();
+    // The strips settle on their lift as in flight, each at the rate that
+    // its own downwash permits.
+    let start = vec![slope * aspect / (aspect + 2.0); strips.len()];
+    let lifts = (0..200).fold(start, |lifts, _| {
+        gains
+            .iter()
+            .zip(&lifts)
+            .enumerate()
+            .map(|(i, (row, lift))| {
+                let asked = slope * (1.0 + row.iter().zip(&lifts).map(|(g, l)| g * l).sum::<f64>());
+                lift + 0.5 * (asked - lift) / (1.0 + slope * row[i].abs())
+            })
+            .collect()
+    });
+    let area: f64 = strips.iter().map(|s| s.area).sum();
+    let mean = strips.iter().zip(&lifts).map(|(s, l)| s.area * l).sum::<f64>() / area;
+    1.0 / mean - 1.0 / slope
+}
+
 /// Strips to a mirror image.
 const IMAGE_GROUP: usize = 3;
 
@@ -536,7 +613,7 @@ impl Aircraft {
         };
         let fuselage = d.bodies.iter().find(|b| !b.profile.is_empty());
 
-        let mut flaps = [Flap { effectiveness: 1.0, saturation: 1.0, stall_shift: 0.0, drag: 0.0 }; INPUTS];
+        let mut flaps = [Flap { effectiveness: 1.0, saturation: 1.0, stall_shift: 0.0, drag: 0.0, reversal: None }; INPUTS];
         for (input, flap) in &d.flaps {
             flaps[*input as usize] = *flap;
         }
@@ -598,6 +675,7 @@ impl Aircraft {
                     normal,
                     pitch_axis: normal.cross(chord_dir),
                     controls,
+                    self_gain: 0.0,
                     in_slipstream,
                     behind_disc,
                     off_shaft,
@@ -614,26 +692,35 @@ impl Aircraft {
             *areas.entry(s.surface.as_str()).or_default() += strip.area;
         }
         let area_of = |surface: &str| areas[surface];
-        // Lifting-line theory gives a surface of aspect ratio A the lift
-        // slope a / (1 + a / (pi A)), which is too much when A is small:
-        // it knows nothing of the chord. Helmbold's formula in Diederich's
-        // form, a A / (a/pi + sqrt(A^2 + (a/pi)^2)), holds from slender
-        // to high aspect ratios (Helmbold 1942; Diederich, NACA TN 2335,
-        // 1951; it is the formula of the USAF DATCOM, section 4.1.3.2, for
-        // unswept wings in incompressible flow). So each surface's section
-        // slope is scaled by the factor that makes the lifting line give
-        // that instead. The loading's shape, the induced drag for a given
-        // lift and the downwash are still the lifting line's.
-        let lift_factor = |s: &StripDescription| -> f64 {
-            let on = || d.strips.iter().filter(|o| o.surface == s.surface);
-            let ends = on().flat_map(|o| [o.a, o.b]);
-            let span = ends.clone().flat_map(|p| ends.clone().map(move |q| (p - q).length())).fold(0.0, f64::max);
+        let planform = |s: &StripDescription| -> Planform {
+            let on: Vec<&StripDescription> = d.strips.iter().filter(|o| o.surface == s.surface).collect();
+            let ends = || on.iter().flat_map(|o| [o.a, o.b]);
+            let span = ends().flat_map(|p| ends().map(move |q| (p - q).y.hypot((p - q).z))).fold(0.0, f64::max);
             let aspect = span * span / area_of(&s.surface);
-            let Ok(Section::Subsonic(section)) = section(&s.section) else { return 1.0 };
-            let k = section.lift_slope / std::f64::consts::PI;
-            let effective = aspect * s.aspect_factor;
-            let wanted = section.lift_slope * effective / (k + (effective * effective + k * k).sqrt());
-            (wanted / (1.0 - wanted / (std::f64::consts::PI * aspect)) / section.lift_slope).clamp(0.3, 1.5)
+            // From the root to the tip on one side: how far aft the
+            // leading edge and the middle of the chord go.
+            let middle = |o: &StripDescription| 0.5 * (o.a + o.b);
+            let tip = on[on.len() - 1];
+            let root = on.iter().find(|o| middle(o).y.signum() == middle(tip).y.signum()).unwrap_or(&tip);
+            let out = middle(tip) - middle(root);
+            let across = out.y.hypot(out.z);
+            let sweep = |chords: f64| {
+                if across < 1e-6 {
+                    // One strip a side: its own quarter-chord line.
+                    let line = tip.b - tip.a;
+                    (line.x.abs() / line.y.hypot(line.z)).atan()
+                } else {
+                    ((-out.x + chords * (tip.chord - root.chord)) / across).atan()
+                }
+            };
+            let laid: Vec<&Strip> = d.strips.iter().zip(&strips).filter(|(o, _)| o.surface == s.surface).map(|(_, t)| t).collect();
+            Planform {
+                aspect,
+                effective_aspect: aspect * s.aspect_factor,
+                leading_sweep: sweep(-0.25),
+                middle_sweep: sweep(0.25),
+                downwash: own_downwash(&laid, aspect),
+            }
         };
         let main = d
             .strips
@@ -641,12 +728,13 @@ impl Aircraft {
             .map(|s| s.surface.as_str())
             .max_by(|a, b| area_of(a).total_cmp(&area_of(b)))
             .ok_or("no strips")?;
+        let plans: Vec<Planform> = d.strips.iter().map(planform).collect();
         let strips: Vec<Strip> = d
             .strips
             .iter()
             .zip(strips)
-            .map(|(s, strip)| {
-                let Section::Subsonic(section) = strip.section;
+            .zip(plans)
+            .map(|((s, strip), plan)| {
                 let main = s.surface == main;
                 // The wings' rigging: each wing turned about the y axis,
                 // trailing edge down for more incidence.
@@ -659,11 +747,7 @@ impl Aircraft {
                     normal,
                     pitch_axis: normal.cross(chord_dir),
                     main,
-                    section: Section::Subsonic(crate::section::Subsonic {
-                        drag_min: section.drag_min * d.aero.profile_scale,
-                        lift_slope: section.lift_slope * lift_factor(s),
-                        ..section
-                    }),
+                    section: strip.section.on_surface(plan, d.aero.profile_scale),
                     ..strip
                 }
             })
@@ -704,6 +788,15 @@ impl Aircraft {
                 }
             }
         }
+
+        let strips: Vec<Strip> = strips
+            .into_iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let downwash = influence[i * n + i].dot(s.normal).abs();
+                Strip { self_gain: 0.5 * s.chord * s.section.steepest() * downwash, ..s }
+            })
+            .collect();
 
         // The main wing's strip nearest the centre line: its root.
         let root = strips
@@ -795,7 +888,7 @@ impl Aircraft {
             image_groups,
             bodies: d.bodies.clone(),
             body_wash,
-            sidewash,
+            sidewash: d.aero.sidewash.unwrap_or(sidewash),
             aero: d.aero,
             flaps,
             rotor,
