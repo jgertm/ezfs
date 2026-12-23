@@ -1,0 +1,22 @@
+load("//tools/rust:defs.bzl", "rust_binary")
+
+# The towers and wires of an overhead power line (README.md).
+rust_binary(
+    name = "power",
+    srcs = ["main.rs", "//surveyor:dof_source"],
+    crate_root = "main.rs",
+    edition = "2024",
+    visibility = ["//assets/landmarks:__pkg__"],
+    deps = [
+        "//geodesy",
+        "//landmark/format",
+        "//landmark/records",
+        "//landmark:ground",
+        "//laps",
+        "//lights",
+        "@crates//:clap",
+        "@crates//:glam",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)

@@ -21,7 +21,8 @@
 //! obstacle's height above the ground: the file does not say which
 //! vertical datum its heights above sea level are in, and the height
 //! above the ground puts the light at the top of what is drawn, which
-//! has no model of the obstacle itself.
+//! has no model of most obstacles. `surveyor obstacles --positions` puts
+//! the lights of a modelled one on its model.
 //!
 //! **Which lights.** By FAA AC 70/7460-1N (2026), chapter 5, for a pole,
 //! tower or similar structure, the kinds being those of AC
