@@ -3,6 +3,7 @@
 
 use std::f64::consts::TAU;
 
+use glam::{DMat3, DQuat, DVec3};
 use input::{Command, Inputs};
 use serde::{Deserialize, Serialize};
 use sim::atmosphere::Weather;
@@ -30,6 +31,9 @@ pub struct Flight {
     pub actions: crate::actions::State,
     #[serde(skip)]
     pub captured: u32,
+    /// The guns' trigger is held (`input::trigger`).
+    #[serde(skip)]
+    pub trigger: bool,
     #[serde(skip)]
     pub throttle_gesture: input::throttle::Throttle,
     /// How long each trim's input has been held (`input::trim`).
@@ -143,7 +147,7 @@ impl Flight {
             state: State::at_rest(ac, earth, lat, lon, heading, &PARKED),
             controls: Controls::default(),
             camera: Camera::Chase,
-            look: Default::default(), actions: Default::default(), captured: 0,
+            look: Default::default(), actions: Default::default(), captured: 0, trigger: false,
             throttle_gesture: Default::default(),
             trim_holds: Default::default(),
             leveling: None,
@@ -176,6 +180,7 @@ impl Flight {
             Command::FlapsUp => 14,
             Command::FlapsDown => 15,
             Command::RecenterLook => 11,
+            Command::NextTarget => 1,
             _ => return false,
         };
         self.captured & (1 << button) != 0
@@ -206,6 +211,16 @@ impl Flight {
             ..Flight::on_runway(ac, earth, site)
         }
     }
+
+    /// In the air at a place, level, at a true airspeed, m/s, its gear up
+    /// and its throttle well open: the start of a round of Air Combat.
+    /// It flies on so, hands off: its trims are where they hold it.
+    pub fn aloft(ac: &Aircraft, earth: &Earth, at: Geodetic, heading: f64, speed: f64) -> Flight {
+        let gear = if ac.gear_time.is_some() { 1.0 } else { 0.0 };
+        let (state, controls) = in_trim(ac, earth, State::at(at, heading, speed), Controls { throttle: 0.85, gear, ..Controls::default() });
+        let (state, controls) = balanced(ac, earth, state, controls);
+        Flight { state, controls, parking_brake: false, ..Flight::parked(ac, earth, at.lat, at.lon, heading) }
+    }
 }
 
 /// A start aloft with the pitch trim that takes it to level flight hands
@@ -214,6 +229,42 @@ pub fn in_trim(ac: &Aircraft, earth: &Earth, state: State, controls: Controls) -
     let state = state.airborne(ac, &controls);
     let trim = crate::level_trim::level(ac, earth, &state, controls).map_or(controls.trim, |level| level.tab);
     (state, Controls { trim, ..controls })
+}
+
+/// A start aloft at the angle of attack that carries the weight, with the
+/// aileron's and the rudder's trims against the propeller, its blades
+/// where they hold the governor's speed, wings level:
+/// Newton's method on the accelerations up, in roll and in yaw, the
+/// aerodynamic states run to their steady values, as `level_trim` does.
+fn balanced(ac: &Aircraft, earth: &Earth, state: State, controls: Controls) -> (State, Controls) {
+    let up = state.pos.normalize();
+    let at = |x: DVec3| {
+        let c = Controls { roll_trim: x.x, yaw_trim: x.y, ..controls };
+        let s = State { att: state.att * DQuat::from_rotation_y(x.z), ..state };
+        let s = (0..12).fold(s, |s, _| {
+            let r = sim::rates(ac, earth, &s, &c);
+            // A governor's blades, by the same method, a round at a time.
+            const TURN: f64 = 0.002;
+            let turned = |by: f64| State { blade_pitch: s.blade_pitch + by, ..s };
+            let slope = (sim::rates(ac, earth, &turned(TURN), &c).shaft_acceleration - r.shaft_acceleration) / TURN;
+            let by = if ac.rotor.governor.is_some() && slope < 0.0 { (-r.shaft_acceleration / slope).clamp(-0.1, 0.1) } else { 0.0 };
+            sim::dynamics::relaxed(ac, &turned(by), &r.evaluation, 1.0)
+        });
+        let r = sim::rates(ac, earth, &s, &c);
+        (s, c, DVec3::new(r.angular_acceleration.x, r.angular_acceleration.z, r.acceleration.dot(up)))
+    };
+    let solved = (0..4).fold(DVec3::ZERO, |x, _| {
+        let off = at(x).2;
+        let slope = [DVec3::X * 0.05, DVec3::Y * 0.05, DVec3::Z * 0.005].map(|d| (at(x + d).2 - off) / d.length());
+        let slopes = DMat3::from_cols(slope[0], slope[1], slope[2]);
+        if slopes.determinant().abs() < 1e-9 {
+            return x;
+        }
+        let next = x - slopes.inverse() * off;
+        next.clamp(DVec3::new(-1.0, -1.0, -0.1), DVec3::new(1.0, 1.0, 0.2))
+    });
+    let (state, controls, _) = at(solved);
+    (state, controls)
 }
 
 pub fn apply(
@@ -272,8 +323,9 @@ pub fn apply(
             next.reset_menu_input();
             next
         },
-        // The help panel, the menus and the gamepad setup belong to the page.
-        Command::ToggleHelp | Command::SetUpPad | Command::ToggleSound | Command::Menu(_) | Command::ToggleFullscreen => *flight,
+        // The help panel, the menus, the gamepad setup and the round of Air
+        // Combat belong to the page.
+        Command::NextTarget | Command::NewRound | Command::ToggleHelp | Command::SetUpPad | Command::ToggleSound | Command::Menu(_) | Command::ToggleFullscreen => *flight,
         Command::Look { yaw, pitch } => {
             let mut next = *flight;
             next.look.turn(next.camera, yaw, pitch);
@@ -374,7 +426,8 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
     if std::mem::take(&mut next.actions.autopilot) {
         next.autopilot = crate::autopilot::toggle(ac, earth, &next.autopilot, &next.state, &next.controls);
     }
-    let inputs = &Inputs::new(inputs.keys, &filtered);
+    let inputs = &Inputs::new(inputs.keys, &filtered).at(inputs.duty);
+    next.trigger = input::trigger(inputs);
     next.look.advance(next.camera, inputs.pad, dt);
     let (mut controls, trim_holds) = input::controls(&next.controls, &next.trim_holds, inputs, dt);
     controls.throttle = next.throttle_gesture.advance(controls.throttle, inputs.pad, inputs.pad_before, dt);

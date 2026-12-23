@@ -23,7 +23,7 @@
 //! of it, so that a thumb travels as far on a tablet as on a phone.
 //! `reach` checks that every control is inside both thumbs' arcs.
 
-use crate::Pad;
+use crate::{Duty, Pad};
 
 pub mod view;
 
@@ -627,6 +627,9 @@ pub struct Context {
     pub mode: Mode,
     /// Where the throttle is.
     pub throttle: f64,
+    /// What the pilot is at: in combat the brakes' key is the trigger,
+    /// and does not steer.
+    pub duty: Duty,
 }
 
 /// A thumb goes down: it takes the control under it.
@@ -634,7 +637,7 @@ pub fn down(touch: &Touch, layout: &Layout, id: i32, at: (f64, f64), context: Co
     let held = |wanted: fn(&Role) -> bool| touch.fingers.iter().any(|f| wanted(&f.role));
     let role = match layout.control_at(at, shown) {
         Some((_, Control::Throttle)) => Role::Throttle { from: context.throttle, y: at.1 },
-        Some((_, Control::Brake)) if context.mode == Mode::Flight => Role::Brake { from: at },
+        Some((_, Control::Brake)) if context.mode == Mode::Flight && context.duty == Duty::Flight => Role::Brake { from: at },
         Some((_, Control::Yaw)) if !held(|r| matches!(r, Role::Pedals { .. })) => Role::Pedals { from: at },
         Some((_, Control::Yaw)) => Role::Nothing,
         Some((_, control)) => Role::Button(control),
@@ -1131,7 +1134,7 @@ mod tests {
     fn pad_centre(l: &Layout, side: Side) -> (f64, f64) {
         centre(l.pad(side).unwrap())
     }
-    const FLYING: Context = Context { mode: Mode::Flight, throttle: 0.0 };
+    const FLYING: Context = Context { mode: Mode::Flight, throttle: 0.0, duty: Duty::Flight };
     fn frame(t: &Touch, l: &Layout, ground: bool) -> (Touch, Pad) {
         let (t, pad, _) = sample(t, l, ground, 99, 0.0);
         (t, pad)
@@ -1270,7 +1273,7 @@ mod tests {
             (Mode::Menu, &[Control::Back, Control::Pause][..]),
         ] {
             let l = layout_in(mode);
-            let context = Context { mode, throttle: 0.0 };
+            let context = Context { mode, throttle: 0.0, duty: Duty::Flight };
             for &control in controls {
                 for side in [Side::Right] {
                     let t = down(&Touch::default(), &l, 1, centre(l.rect(side, control)), context, &all);
@@ -1291,7 +1294,7 @@ mod tests {
     #[test]
     fn in_a_menu_the_sky_and_the_sides_go_to_the_menu() {
         let l = layout_in(Mode::Menu);
-        let menu = Context { mode: Mode::Menu, throttle: 0.0 };
+        let menu = Context { mode: Mode::Menu, throttle: 0.0, duty: Duty::Flight };
         let t = down(&Touch::default(), &l, 1, (PHONE.0 / 2.0, 30.0), menu, &all);
         assert_eq!(t.fingers[0].role, Role::Nothing);
         let t = down(&Touch::default(), &l, 1, (20.0, PHONE.1 - 150.0), menu, &all);

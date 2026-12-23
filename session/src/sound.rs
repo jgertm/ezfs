@@ -253,6 +253,7 @@ pub fn inputs(ac: &Aircraft, earth: &Earth, s: &State, listener: DVec3, inside: 
         inside,
         inflow: h.inflow.to_array(),
         induced: h.induced,
+        blasts: Default::default(),
     }
 }
 

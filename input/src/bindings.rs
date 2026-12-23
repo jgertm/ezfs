@@ -2,6 +2,11 @@
 //! The mapping (`controls`, `key_command`, `gamepad::poll`) reads it, and
 //! so does the help panel on the page (`help`), so the two cannot disagree.
 //!
+//! A control may do one thing or another by what the pilot is at (`Duty`):
+//! `COMBAT` has the bindings of Air Combat, and `bindings` lays them over
+//! `BINDINGS`. A binding of `BINDINGS` that needs a control `COMBAT` has
+//! taken gives way whole, so a control never has two meanings at once.
+//!
 //! Gamepad controls are named by their index in the Gamepad API's
 //! "standard" layout (https://www.w3.org/TR/gamepad/#remapping):
 //!
@@ -24,6 +29,10 @@ pub enum Command {
     LevelTrim,
     StartOnRunway,
     StartInAir,
+    /// Air Combat: makes the next target the current one, and starts a
+    /// new round (`combat`).
+    NextTarget,
+    NewRound,
     ToggleCamera,
     RecenterLook,
     /// Opens or closes the Aircraft Actions list: a short press of its
@@ -87,6 +96,16 @@ pub enum Menu {
     Credits,
 }
 
+/// What the pilot is at, which decides what a control does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Duty {
+    #[default]
+    Flight,
+    /// In the air in Air Combat. On the ground the controls are a
+    /// flight's: the trigger is the brakes.
+    Combat,
+}
+
 /// What a binding moves.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
@@ -108,6 +127,8 @@ pub enum Action {
     YawTrim,
     /// Applied while held.
     Brake,
+    /// The guns' trigger, held.
+    Fire,
     Do(Command),
 }
 
@@ -411,23 +432,82 @@ pub const BINDINGS: &[Binding] = &[
     },
 ];
 
+/// The bindings of Air Combat, over `BINDINGS`.
+pub const COMBAT: &[Binding] = &[
+    Binding {
+        action: Action::Fire,
+        what: "fire (on the ground: brakes)",
+        keys: keys(&["Space"], &[]),
+        keys_label: "Space",
+        pad: Some(PadInput::Button(0)),
+        pad_label: "A",
+    },
+    Binding {
+        action: Action::Do(Command::NextTarget),
+        what: "next target",
+        keys: keys(&["Tab"], &[]),
+        keys_label: "Tab",
+        pad: Some(PadInput::Button(1)),
+        pad_label: "B",
+    },
+    Binding {
+        action: Action::Do(Command::NewRound),
+        what: "new round",
+        keys: keys(&["Enter"], &[]),
+        keys_label: "Enter",
+        pad: Some(PadInput::Button(8)),
+        pad_label: "View (Select)",
+    },
+];
+
+/// The bindings in force: `BINDINGS`, and in combat `COMBAT` and those
+/// of `BINDINGS` that need none of its controls.
+pub fn bindings(duty: Duty) -> impl Iterator<Item = &'static Binding> {
+    let over = match duty {
+        Duty::Flight => &[],
+        Duty::Combat => COMBAT,
+    };
+    over.iter().chain(BINDINGS.iter().filter(|b| !over.iter().any(|o| o.shares(b))))
+}
+
+impl Binding {
+    /// Whether the two need the same key or the same control of a pad.
+    fn shares(&self, other: &Binding) -> bool {
+        let keys = |b: &Binding| b.keys.positive.iter().chain(b.keys.negative).copied().collect::<Vec<_>>();
+        let pad = |b: &Binding| match b.pad {
+            Some(PadInput::Axis(axis)) => vec![(true, axis)],
+            Some(PadInput::Buttons { positive, negative }) => vec![(false, positive), (false, negative)],
+            Some(PadInput::Button(button)) => vec![(false, button)],
+            None => vec![],
+        };
+        keys(self).iter().any(|k| keys(other).contains(k)) || pad(self).iter().any(|c| pad(other).contains(c))
+    }
+}
+
 /// The help panel's rows, a cell at a time: keys, what they do, and
 /// between the two the gamepad's control when a pad is connected.
-pub fn help(with_pad: bool) -> Vec<Vec<&'static str>> {
-    let bindings = BINDINGS.iter().map(|b| (b.keys_label, b.pad_label, b.what));
-    let mouse = MOUSE.iter().map(|&(mouse, what)| (mouse, "", what));
+pub fn help(duty: Duty, with_pad: bool) -> Vec<Vec<&'static str>> {
+    let bindings = bindings(duty).map(|b| (b.keys_label, b.pad_label, b.what));
+    let mouse = MOUSE.iter().map(move |&(mouse, what)| match (duty, what) {
+        (Duty::Combat, CENTRE) => ("wheel click", "", CENTRE),
+        _ => (mouse, "", what),
+    });
+    let fire = (duty == Duty::Combat).then_some(("click", "", "fire"));
     bindings
+        .chain(fire)
         .chain(mouse)
         .map(|(keys, pad, what)| [Some(keys), with_pad.then_some(pad), Some(what)].into_iter().flatten().collect())
         .collect()
 }
+
+const CENTRE: &str = "centre the stick";
 
 /// The mouse's bindings, for the help (`mouse.rs`): it has no gamepad
 /// column.
 pub const MOUSE: &[(&str, &str)] = &[
     ("click the picture", "fly by mouse"),
     ("mouse", "pitch, roll"),
-    ("click", "centre the stick"),
+    ("click", CENTRE),
     ("wheel", "trim (toward you: nose up)"),
     ("Shift / right button + mouse", "look"),
     ("Shift + wheel", "throttle"),
@@ -440,8 +520,8 @@ mod tests {
 
     #[test]
     fn help_has_a_gamepad_column_only_with_a_pad() {
-        let without = help(false);
-        let with = help(true);
+        let without = help(Duty::Flight, false);
+        let with = help(Duty::Flight, true);
         assert!(BINDINGS.iter().all(|b| !b.pad_label.is_empty()), "every action needs a Deck button or menu route");
         assert_eq!(without.len(), BINDINGS.len() + MOUSE.len());
         assert!(without.iter().all(|row| row.len() == 2));
@@ -450,14 +530,29 @@ mod tests {
         assert!(without.contains(&vec!["Space", "brakes"]));
     }
 
+    /// What `COMBAT` takes the place of, and no more.
+    #[test]
+    fn combat_takes_the_brakes_the_lists_way_out_and_the_runway() {
+        let in_force: Vec<Action> = bindings(Duty::Combat).map(|b| b.action).collect();
+        let gone: Vec<Action> = BINDINGS.iter().map(|b| b.action).filter(|a| !in_force.contains(a)).collect();
+        assert_eq!(gone, [Action::ListBack, Action::Brake, Action::Do(Command::StartOnRunway)]);
+        assert_eq!(bindings(Duty::Flight).count(), BINDINGS.len());
+        let rows = help(Duty::Combat, true);
+        assert!(rows.contains(&vec!["Space", "A", "fire (on the ground: brakes)"]));
+        assert!(!rows.iter().any(|row| row.contains(&"brakes")), "{rows:?}");
+        assert!(!help(Duty::Flight, true).iter().flatten().any(|cell| cell.contains("fire")));
+    }
+
     #[test]
     fn nothing_is_bound_twice() {
-        let keys: Vec<&str> = BINDINGS
-            .iter()
+        [Duty::Flight, Duty::Combat].into_iter().for_each(bound_once);
+    }
+
+    fn bound_once(duty: Duty) {
+        let keys: Vec<&str> = bindings(duty)
             .flat_map(|b| b.keys.positive.iter().chain(b.keys.negative).copied())
             .collect();
-        let pad: Vec<String> = BINDINGS
-            .iter()
+        let pad: Vec<String> = bindings(duty)
             .flat_map(|b| match b.pad {
                 Some(PadInput::Axis(axis)) => vec![format!("axis {axis}")],
                 Some(PadInput::Buttons { positive, negative }) => {

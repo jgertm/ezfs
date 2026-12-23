@@ -26,6 +26,7 @@
 
 use session::tutorial::{self, Family, Run, STEPS};
 
+use crate::settings::Mode;
 use render::ui::Frame;
 
 use crate::tutorial_words as typeset;
@@ -503,6 +504,8 @@ pub enum Row {
 /// The flight the player had before a tutorial started in it.
 pub struct Before {
     flight: crate::flight::Flight,
+    mode: Mode,
+    combat: Option<combat::Combat>,
     site: session::airport::Site,
     code: String,
     airport: session::airport::Airport,
@@ -566,6 +569,7 @@ pub fn start(app: &mut App, step: usize) {
     if !flies_the_172(app) {
         #[cfg(target_arch = "wasm32")]
         {
+            app.start.settings.mode = Mode::Free;
             app.start.settings.tutorial = Some(name);
             crate::remember(app, &[]);
             let _ = app.window.location().reload();
@@ -576,8 +580,9 @@ pub fn start(app: &mut App, step: usize) {
     asked.settings.tutorial = Some(name);
     let flown = crate::start::flown(&asked);
     let Ok(chosen) = crate::start::chosen(&flown, &app.home, None) else { return };
-    let before = Before { flight: app.flight, site: app.site.clone(), code: app.code.clone(), airport: app.airport.clone(), runway: app.runway.clone() };
+    let before = Before { flight: app.flight, mode: app.start.settings.mode, combat: app.combat.take(), site: app.site.clone(), code: app.code.clone(), airport: app.airport.clone(), runway: app.runway.clone() };
     app.tutorial_before.get_or_insert(before);
+    app.start.settings.mode = Mode::Free;
     let utc = crate::start::utc(&flown, crate::platform::utc_ms() / 1000.0);
     let weather = flown.settings.weather();
     app.site = chosen.site;
@@ -603,6 +608,8 @@ pub fn end(app: &mut App) {
         app.renderer.set_atmosphere(&crate::render_atmosphere(&app.atmosphere, &b.flight.weather));
         app.renderer.set_stars(&crate::render_stars(&app.stars, b.flight.utc));
         app.flight = crate::flight::Flight { paused: false, ..b.flight };
+        app.start.settings.mode = b.mode;
+        app.combat = b.combat;
         app.site = b.site;
         app.code = b.code;
         app.airport = b.airport;

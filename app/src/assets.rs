@@ -321,7 +321,7 @@ async fn load(path: &str) -> Result<String, Error> {
         "common", "clouds", "cloud_weather", "cloud_march", "cloud_resolve", "composite", "atmosphere", "lut", "noise",
         "transmittance", "multiple_scattering", "irradiance", "waves", "water", "water_sky", "water_pass", "hybrid",
         "water_reflectance", "sky_view", "aerial_perspective", "sun_shadow", "aircraft_shadow", "rotor_decal", "world",
-        "traffic", "roads", "terrain", "pavement", "aircraft", "materials", "parts", "landmark", "landmark_shadow", "lights", "glare", "stars",
+        "traffic", "roads", "terrain", "pavement", "aircraft", "targets", "effects", "materials", "parts", "landmark", "landmark_shadow", "lights", "glare", "stars",
         "meter", "tonemap"
     )
     .map(String::from)
@@ -389,6 +389,10 @@ pub struct Entry {
     /// panel.
     #[serde(default)]
     pub panel: Option<crate::instruments::Panel>,
+    /// Its guns, by name; None for an aircraft without, which cannot play
+    /// Air Combat.
+    #[serde(default)]
+    pub guns: Option<String>,
 }
 
 /// One of an aircraft's speeds: `kind` is `rotation`, `best_climb`,

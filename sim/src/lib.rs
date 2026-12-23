@@ -4,6 +4,7 @@
 
 pub mod aero;
 pub mod aircraft;
+pub mod armament;
 pub mod atmosphere;
 pub mod controls;
 pub mod dynamics;

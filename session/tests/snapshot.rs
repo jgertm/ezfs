@@ -55,7 +55,7 @@ fn exact(flight: &Flight) -> String {
 /// Flies `frames` frames of `dt`, the keys `held` down.
 fn fly(ac: &Aircraft, flight: Flight, frames: usize, dt: f64, held: &[&str]) -> Flight {
     let keys: input::Keys = held.iter().map(|k| k.to_string()).collect();
-    let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None };
+    let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
     (0..frames).fold(flight, |flight, _| session::flight::tick(ac, &Earth::SMOOTH, &flight, &inputs, dt))
 }
 
@@ -82,8 +82,8 @@ fn a_flight_resumed_flies_on_as_it_would_have() {
     assert!(flight.state.gear > 0.05 && flight.state.gear < 0.95, "the gear is not on its way: {}", flight.state.gear);
     assert!(flight.leftover > 0.0, "nothing left over between steps to carry");
     let on = page(&airport, &ac, "aircraft=pc21", "pc21");
-    let json = save(&flight, &on).expect("saved");
-    let resumed = restore(&json, &on).expect("resumed");
+    let json = save(&flight, None, &on).expect("saved");
+    let resumed = restore(&json, &on).expect("resumed").0;
     assert_eq!(exact(&resumed), exact(&flight));
     let flown = fly(&ac, flight, 240, dt, &["KeyA", "KeyR"]);
     let carried = fly(&ac, resumed, 240, dt, &["KeyA", "KeyR"]);
@@ -97,7 +97,7 @@ fn a_flight_is_carried_across_a_reload_at_the_same_airport() {
     let flight = started_at(&ac, &faa());
     let airport = faa();
     let on = page(&airport, &ac, "", "c172sp");
-    let restored = restore(&save(&flight, &on).expect("saved"), &on).expect("restored");
+    let restored = restore(&save(&flight, None, &on).expect("saved"), &on).expect("restored").0;
     assert_eq!(restored.state.pos, flight.state.pos);
     assert!(restored.parking_brake);
 }
@@ -111,7 +111,7 @@ fn a_flight_started_at_a_runway_since_moved_is_not() {
     let apart = (old.state.pos - new.state.pos).length();
     assert!((30.0..50.0).contains(&apart), "{apart} m apart");
     let (before, now) = (ourairports(), faa());
-    let saved = save(&old, &page(&before, &ac, "", "c172sp")).expect("saved");
+    let saved = save(&old, None, &page(&before, &ac, "", "c172sp")).expect("saved");
     assert_eq!(restore(&saved, &page(&now, &ac, "", "c172sp")).err(), Some(Refused::Airport));
 }
 
@@ -126,7 +126,7 @@ fn another_flight_is_not_resumed() {
     assert_eq!(query, "airport=KPAO&date=2026-04-20&time=17:30");
     assert_eq!(settings("?time=17:30&opt&airport=KPAO&date=2026-04-20", DEFINING), query, "the order the address has them in");
     let flight = started_at(&c172, &airport);
-    let saved = save(&flight, &page(&airport, &c172, &query, "c172sp")).expect("saved");
+    let saved = save(&flight, None, &page(&airport, &c172, &query, "c172sp")).expect("saved");
     assert!(restore(&saved, &page(&airport, &c172, &query, "c172sp")).is_ok());
     let later = settings("?airport=KPAO&date=2026-04-20&time=18:30", DEFINING);
     assert_eq!(restore(&saved, &page(&airport, &c172, &later, "c172sp")).err(), Some(Refused::Settings));
@@ -146,7 +146,7 @@ fn a_snapshot_of_an_older_build_resumes_and_another_format_does_not() {
     let airport = faa();
     let on = page(&airport, &ac, "", "c172sp");
     let flight = started_at(&ac, &airport);
-    let mut older: serde_json::Value = serde_json::from_str(&save(&flight, &on).expect("saved")).unwrap();
+    let mut older: serde_json::Value = serde_json::from_str(&save(&flight, None, &on).expect("saved")).unwrap();
     let old_eye = sim::geodesy::to_ecef(airport.site("31").unwrap().start()).to_array();
     older["flight"]["camera"] = "Observer".into();
     older["flight"]["observer"] = serde_json::json!({
@@ -158,7 +158,7 @@ fn a_snapshot_of_an_older_build_resumes_and_another_format_does_not() {
     for field in ["aileron", "rudder", "gear", "airbrake", "core", "blade_pitch"] {
         older["flight"]["state"].as_object_mut().unwrap().remove(field).expect(field);
     }
-    let resumed = restore(&older.to_string(), &on).expect("an older snapshot resumes");
+    let resumed = restore(&older.to_string(), &on).expect("an older snapshot resumes").0;
     assert_eq!(resumed.state.pos, flight.state.pos);
     let shot = resumed.observer.unwrap();
     assert_eq!(shot.eye, old_eye);
