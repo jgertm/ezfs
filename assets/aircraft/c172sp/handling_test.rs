@@ -295,7 +295,10 @@ fn it_rolls_briskly_with_adverse_yaw_and_spirals_slowly() {
         // p b / 2V of 0.07 to 0.11 (Perkins and Hage, "Airplane
         // Performance, Stability and Control", section 9-2, give 0.07 as
         // the least acceptable). UNVERIFIED against the 172.
-        let (_, trace) = fly(&ac, earth, t.state, 3.0, 1, |_: &State, _: &Telemetry| Controls { roll: 1.0, ..t.controls });
+        // That is of a step of the aileron, so it starts at its stop: the
+        // wheel's own travel there is not the airframe's.
+        let over = State { aileron: 1.0, ..t.state };
+        let (_, trace) = fly(&ac, earth, over, 3.0, 1, |_: &State, _: &Telemetry| Controls { roll: 1.0, ..t.controls });
         let rate = trace.iter().map(|x| x.state.omega.x).fold(0.0, f64::max);
         let helix = rate * ac.wing_span / (2.0 * t.steady.speed);
         assert!((0.07..0.12).contains(&helix), "p b / 2V = {helix}");

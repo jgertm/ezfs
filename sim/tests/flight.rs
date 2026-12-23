@@ -308,3 +308,36 @@ fn the_step_is_deterministic() {
     let run = || fly(&ac, &EARTH, airborne(palo_alto(), 800.0, 50.0, 1.0), 20.0, 1, |_, _| c).0;
     assert_eq!(run(), run());
 }
+
+#[test]
+fn the_controls_travel_to_where_a_sudden_input_sends_them() {
+    // A gamepad's stick thrown over, held, and let go: the surfaces go
+    // there and back over many frames of the picture, parked and flying.
+    for name in ["c172sp", "f4u", "pc21"] {
+        let ac = flightlab::load(&format!("assets/aircraft/{name}/flight.json"));
+        let site = palo_alto();
+        for (place, start) in [("parked", parked(&ac, site, 0.0)), ("flying", airborne(site, 1000.0, 65.0, 0.0))] {
+            let hands_off = Controls { brake: 1.0, ..Controls::default() };
+            let (rest, _) = fly(&ac, &EARTH, start, 1.0, 1, |_, _| hands_off);
+            let thrown = Controls { pitch: 0.5, roll: 1.0, yaw: 1.0, ..hands_off };
+            let (over, there) = fly(&ac, &EARTH, rest, 1.0, 1, |_, _| thrown);
+            let (_, back) = fly(&ac, &EARTH, over, 1.0, 1, |_, _| hands_off);
+            // At speed a foot's force may hold less than full rudder.
+            assert!(over.aileron > 0.98 && over.rudder < -0.3, "{name} {place}: aileron {}, rudder {}", over.aileron, over.rudder);
+
+            let travel = ac.pitch_travel.1 - ac.pitch_travel.0;
+            let surfaces: [(&str, fn(&State) -> f64, f64); 3] =
+                [("aileron", |s| s.aileron, 1.0), ("rudder", |s| s.rudder, 1.0), ("elevator", |s| s.elevator, travel / 2.0)];
+            for (surface, at, scale) in surfaces {
+                for (way, trace) in [("there", &there), ("back", &back)] {
+                    let most = trace.windows(2).map(|w| (at(&w[1].state) - at(&w[0].state)).abs() / scale).fold(0.0, f64::max);
+                    // A step is 4 ms: at most 2 % of the travel to a stop.
+                    assert!(most < 0.02, "{name} {place}: the {surface} jumps {most:.3} of its travel in a step, {way}");
+                }
+            }
+            let taken = there.iter().position(|x| x.state.aileron > 0.98).unwrap() as f64 / 250.0;
+            println!("{name} {place}: full aileron in {taken:.2} s");
+            assert!((0.2..0.7).contains(&taken), "{name} {place}: full aileron in {taken} s");
+        }
+    }
+}
