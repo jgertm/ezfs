@@ -1038,7 +1038,10 @@ fn frame(app: &mut App, now: f64) -> bool {
     };
     app.pads = pads;
     let duty = air_combat::duty(app);
-    let commands = if duty == input::Duty::Flight { commands } else { input::gamepad::commands(duty, &app.pads) };
+    let commands = match air_combat::commanded(app) {
+        input::Duty::Flight => commands,
+        round => input::gamepad::commands(round, &app.pads),
+    };
     let pause_input = tutorial::pads(app) || pause::pads(app);
     // A button still held from a menu or the Actions list says nothing
     // until let go (`Flight::captures`).
@@ -2550,7 +2553,7 @@ fn watch_keyboard(app: &Shared) {
                 return;
             }
             if !event.repeat() {
-                if let Some(command) = input::key_command_at(air_combat::duty(app), &code, &key) {
+                if let Some(command) = input::key_command_at(air_combat::commanded(app), &code, &key) {
                     // A menu that opens with its field in focus does not
                     // get the key that opened it typed into the field.
                     if matches!(command, Command::Menu(_)) {
@@ -2749,6 +2752,7 @@ fn obey(app: &mut App, command: Command) {
         Command::SetUpPad => return set_up_pad(app),
         Command::ToggleSound => return toggle_sound(app),
         Command::NextTarget => return air_combat::next(app),
+        Command::StartOnRunway | Command::StartInAir | Command::NewRound if air_combat::under_way(app) => return,
         _ => {}
     }
     // A new start. In Air Combat each is a new round.

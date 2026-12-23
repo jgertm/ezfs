@@ -63,6 +63,18 @@ pub(crate) fn duty(app: &App) -> Duty {
     if fights { Duty::Combat } else { Duty::Flight }
 }
 
+/// Which commands the keys and the pad's buttons give: a round's while
+/// one is played, on the ground too.
+pub(crate) fn commanded(app: &App) -> Duty {
+    if app.combat.is_some() && app.pause.is_none() { Duty::Combat } else { Duty::Flight }
+}
+
+/// Whether a round is under way, which only the pause menu's New round
+/// ends before its result.
+pub(crate) fn under_way(app: &App) -> bool {
+    app.combat.as_ref().is_some_and(|c| c.over.is_none())
+}
+
 /// What the pilot is taught in the table of keys: a round's from its
 /// start, its pauses included.
 pub(crate) fn taught(app: &App) -> Duty {

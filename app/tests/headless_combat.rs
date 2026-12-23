@@ -103,8 +103,47 @@ fn a_pilot_shoots_targets_down_and_scores() {
     assert!(end["left"].as_u64().unwrap() <= 8, "{end}");
     let down: u64 = end["targets"].as_array().unwrap().iter().filter(|t| t["up"] == false).map(|t| if t["kind"] == "Balloon" { 100 } else { 500 }).sum();
     assert_eq!(end["score"], down);
-    // One shot down goes to the ground and is gone.
-    assert!(end["time"].as_f64().unwrap() > 0.0);
+    // Enter and the pad's View leave a round under way as it is.
+    let stick = &mut pad("stick", "standard");
+    restart_does_nothing(&mut sim, stick);
+    assert_eq!((&combat(&sim)["score"], &combat(&sim)["left"]), (&end["score"], &end["left"]));
+
+    // The pause menu's row begins another at any time.
+    key(&mut sim, "Escape");
+    choose(&mut sim, "New round");
+    until(&mut sim, 900, "the menu's new round", |sim| sim.body("data-combat").is_some_and(|_| combat(sim)["left"] == 10 && combat(sim)["ready"] == true));
+    assert_eq!(combat(&sim)["score"], 0);
+
+    // And after a crash, View does.
+    stick.axes[1] = -1.0;
+    sim.set_pads(vec![stick.clone()]);
+    (0..3000).any(|_| { step(&mut sim); combat(&sim)["over"] == "lost" });
+    assert_eq!(combat(&sim)["over"], "lost", "{}", flight(&sim));
+    stick.axes[1] = 0.0;
+    tap(&mut sim, stick, 8);
+    until(&mut sim, 600, "the round after the crash", |sim| sim.body("data-combat").is_some_and(|_| combat(sim)["over"].is_null() && combat(sim)["ready"] == true));
+}
+
+/// Presses Enter and the pad's View, and the round goes on.
+fn restart_does_nothing(sim: &mut Sim, stick: &mut input::gamepad::Pad) {
+    let was = combat(sim)["time"].as_f64().unwrap();
+    press(sim, "Enter", "Enter");
+    (0..5).for_each(|_| step(sim));
+    tap(sim, stick, 8);
+    (0..5).for_each(|_| step(sim));
+    let c = combat(sim);
+    assert!(c["time"].as_f64().unwrap() > was && c["over"].is_null(), "after {was} s: {c}");
+}
+
+/// On its wheels, where View starts afresh in free flight, too.
+#[test]
+fn a_round_on_the_ground_is_kept() {
+    let mut sim = loaded(&query("&mode=combat&lat=37.4585&lon=-122.1124&heading=322"), headless::SMALL);
+    until(&mut sim, 600, "the round on its ground", |sim| combat(sim)["ready"] == true);
+    (0..30).for_each(|_| step(&mut sim));
+    assert_eq!(flight(&sim)["on_ground"], true);
+    restart_does_nothing(&mut sim, &mut pad("stick", "standard"));
+    assert_eq!(flight(&sim)["on_ground"], true);
 }
 
 #[test]

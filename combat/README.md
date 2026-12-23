@@ -53,6 +53,7 @@ The model uses the drag that the Ballistic Research Laboratories published in 19
 | Start a new round after the result | Enter | | View | Tap the result |
 
 On the ground, Space and A apply the brakes.
+Before the result, Enter and View do nothing. New round in the pause menu starts a new round at any time.
 The sight shows where the shells go at the distance of the selected target. It includes drop, drag, wind, and the speed of the aircraft.
 The sight is a small cross when the target is more than 1000 m away. It is gold when the shells will hit.
 An arrow points to the selected target when the target is not in the picture.
