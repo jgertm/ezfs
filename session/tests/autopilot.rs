@@ -304,7 +304,8 @@ struct Case {
 const OVERSHOOT: f64 = 30.0;
 
 /// Each aircraft at a low and a high speed: the 172S at 65 and 120 kt,
-/// the PC-21 at 140 and 280 kt; and the F4U in a cruise and a climb.
+/// the PC-21 at 140 and 280 kt; and the F4U and the T-38A in a cruise and a
+/// climb.
 fn cases() -> Vec<Case> {
     let case = |name, aircraft, start: fn(&Aircraft) -> Flight, within, excursion| Case { name, aircraft, start, turbulent: false, crosswind: 0.0, updraft: false, within, excursion, power: None };
     vec![
@@ -342,6 +343,8 @@ fn cases() -> Vec<Case> {
         Case { turbulent: true, ..case("PC-21 turbulence", "pc21", |ac| trimmed(ac, 3000.0, 250.0, 0.6), f64::INFINITY, TURBULENT_ALTITUDE) },
         case("F4U cruise", "f4u", |ac| trimmed(ac, 10_000.0, 200.0, 0.6), 15.0, 50.0),
         case("F4U climb 150 kt, full power", "f4u", |ac| trimmed(ac, 3000.0, 150.0, 1.0), 50.0, 310.0),
+        case("T-38A cruise", "t38a", |ac| level(ac, 20_000.0, 495.0), 15.0, 50.0),
+        case("T-38A climb 350 kt, part thrust", "t38a", |ac| trimmed(ac, 3000.0, 350.0, 0.5), 50.0, 310.0),
     ]
 }
 
@@ -355,12 +358,14 @@ const AFTER: [(f64, f64); 2] = [(3.0, 3.0), (8.0, 12.0)];
 
 /// The never-exceed speeds, KEAS (the model's indicated airspeed is
 /// the equivalent airspeed): the 172S's Vne, 163 KIAS (POH 2-4), the
-/// PC-21's Vmo, 370 KEAS (TCDS 2), and the F4U's estimated limit, as `assets/aircraft/*/airframe.toml`
+/// PC-21's Vmo, 370 KEAS (TCDS 2), the F4U's estimated limit, and the
+/// T-38A's limit (T.O. 1T-38A-1, section V), as `assets/aircraft/*/airframe.toml`
 /// give them.
 fn never_exceed(id: &str) -> f64 {
     match id {
         "pc21" => 370.0,
         "f4u" => 400.0,
+        "t38a" => 710.0,
         _ => 163.0,
     }
 }

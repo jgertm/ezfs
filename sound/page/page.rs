@@ -196,7 +196,11 @@ fn switch(a: ((&str, &str), &Clip, f64), b: ((&str, &str), &Clip, f64)) -> Strin
 }
 
 fn case(before: Option<&Case>, c: &Case) -> String {
-    let mut s = format!("<article><h3>{}, {}</h3><p>{:.0} dB(A), propeller {:.0} rev/min", c.power, c.place, c.dba, c.rpm);
+    let mut s = format!("<article><h3>{}, {}</h3><p>{:.0} dB(A)", c.power, c.place, c.dba);
+    // A jet has no propeller.
+    if c.rpm > 0.0 {
+        let _ = write!(s, ", propeller {:.0} rev/min", c.rpm);
+    }
     if let Some(b) = before {
         let _ = write!(s, " · on main {:.0} dB(A)", b.dba);
     }

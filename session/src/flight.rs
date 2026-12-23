@@ -362,7 +362,7 @@ pub fn apply(
 }
 
 /// The speed a start in the air flies at, m/s.
-fn approach_speed(ac: &Aircraft) -> f64 {
+pub fn approach_speed(ac: &Aircraft) -> f64 {
     let weight = ac.mass * 9.806_65;
     let lift = 0.5 * sim::atmosphere::SEA_LEVEL_DENSITY * ac.wing_area * 0.9;
     (weight / lift).sqrt().max(46.0)

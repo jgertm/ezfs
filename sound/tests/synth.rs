@@ -12,10 +12,15 @@ const RATE: f64 = 48_000.0;
 const N: usize = 1 << 16; // 1.37 s
 
 fn pc21() -> (sim::Aircraft, Aircraft) {
-    let path = std::env::var("PC21").expect("PC21: the flight model file");
+    of("PC21")
+}
+
+/// The aircraft of the flight model file that a variable names.
+fn of(variable: &str) -> (sim::Aircraft, Aircraft) {
+    let path = std::env::var(variable).expect(variable);
     let text = std::fs::read_to_string(&path).unwrap();
     let ac = sim::Aircraft::from_json(&text).unwrap();
-    let table = session::sound::table(&text).unwrap().expect("the PC-21's [sound]");
+    let table = session::sound::table(&text).unwrap().expect("its [sound]");
     let sound = session::sound::aircraft(&ac, &table);
     (ac, sound)
 }
@@ -39,6 +44,7 @@ fn inputs(rpm: f64, thrust: f64, torque: f64) -> Inputs {
         inflow: [0.0; 3],
         induced: 0.0,
         blasts: Default::default(),
+        jets: Default::default(),
     }
 }
 
@@ -636,6 +642,74 @@ fn the_pc21s_levels() {
         }
     }
     assert!(levels[2] - levels[0] > 20.0 && levels[3] - levels[1] > 20.0, "{levels:?}");
+}
+
+/// The independent reference: a J85 with a conical nozzle and an ejector on
+/// a stand, at 122 m to its side, without a wind (NASA TP-3053, 1991, figure
+/// 21, the dashed curve, its conditions in table 1; read to about 0.5 dB).
+/// Its forward quarter also has the engine's internal noise and the shocks
+/// of the jet, which the model lacks: it may be low there.
+#[test]
+fn the_j85s_levels() {
+    let measured = [(40.0f64, 91.0), (60.0, 94.7), (80.0, 97.0), (90.0, 97.6), (100.0, 98.9), (120.0, 103.2), (130.0, 106.3), (140.0, 108.0), (150.0, 106.5), (160.0, 103.0)];
+    // The wind tunnel is at 1,100 m. The burner's and the compressor's
+    // figures are of the J85's cycle (sim/src/jet.rs).
+    let (density, speed_of_sound) = (1.10, 336.0);
+    let jet = sound::exhaust::Jet {
+        speed: 0.98,
+        thrust: 11_336.0,
+        velocity: 545.0,
+        temperature: 895.0,
+        flow: 20.0,
+        delivery_pressure: 6.6,
+        delivery_temperature: 540.0,
+        rise: 650.0,
+        ..Default::default()
+    };
+    let (_, mut ac) = of("T38A");
+    ac.compressor = None;
+    for (angle, measured) in measured {
+        let r = 122.0 / angle.to_radians().sin();
+        let s = Inputs {
+            density,
+            speed_of_sound,
+            listener: [r * angle.to_radians().cos(), 122.0, 0.0],
+            jets: [jet, Default::default(), Default::default(), Default::default()],
+            ..inputs(0.0, 0.0, 0.0)
+        };
+        let v = voices(&ac, &s);
+        let level = spl(v.bands.iter().map(|b| b.rms * b.rms).sum::<f64>().sqrt());
+        println!("{angle}\u{b0} from the intake: {level:.1} dB, measured {measured:.1}");
+        let low = if angle < 90.0 { -7.0 } else { -3.0 };
+        assert!((low..3.0).contains(&(level - measured)), "{angle}\u{b0}: {level:.1} dB, measured {measured:.1}");
+    }
+}
+
+/// The T-38A as the page hears it from the chase camera and the cockpit: the
+/// afterburner is loudest and does not meet the limiter, and a jet that has
+/// stopped is silent.
+#[test]
+fn the_t38s_levels() {
+    let (ac, sound) = of("T38A");
+    let levels = flightlab::Day::STANDARD.earth(|earth| {
+        let site = flightlab::site();
+        [("idle", 0.0), ("military", 0.8), ("maximum", 1.0)].map(|(name, throttle)| {
+            let set = sim::Controls { throttle, brake: 1.0, ..Default::default() };
+            let s = sim::State::at_rest(&ac, earth, site.lat, site.lon, 0.0, &set);
+            [("chase", glam::DVec3::new(-18.0, 0.0, -5.5), false), ("cockpit", glam::DVec3::new(3.9, 0.0, -0.8), true)].map(|(place, at, inside)| {
+                let heard = mixed(&sound, &session::sound::inputs(&ac, earth, &s, s.pos + s.att * at, inside));
+                let out = render_voices(&heard);
+                let peak = out.iter().fold(0.0f32, |a, x| a.max(x.abs())) as f64 / sound::synth::FULL_SCALE;
+                println!("{name}, {place}: {:.1} dB, {:.1} dB(A), peak {peak:.2} of full scale, whine at {:.0} Hz", spl(rms(&out)), level_a(&heard), heard.whine_frequency);
+                // From 0.7 on the limiter begins (`sound::synth::limit`).
+                assert!(peak < 0.7, "{name}, {place}: {peak:.2} of full scale");
+                spl(rms(&out))
+            })
+        })
+    });
+    for place in 0..2 {
+        assert!(levels[1][place] > levels[0][place] + 10.0 && levels[2][place] > levels[1][place] + 1.0, "{levels:?}");
+    }
 }
 
 /// A complex number, for the tests' own transcription of eq. (26).

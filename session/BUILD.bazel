@@ -172,6 +172,7 @@ rust_test(
         "//assets/aircraft/c172sp:flight",
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/t38a:flight",
         "//assets/airports:kpao_runways",
     ],
     edition = "2024",

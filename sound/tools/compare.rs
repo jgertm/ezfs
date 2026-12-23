@@ -113,7 +113,9 @@ fn round(ac: &sound::Aircraft, s: &sound::Inputs) -> Round {
             let (sin, cos) = (k as f64 / ANGLES as f64 * std::f64::consts::TAU).sin_cos();
             let mut v = sound::mixed(ac, &sound::Inputs { listener: [ROUND * cos, ROUND * sin, 0.0], inside: false, ..*s });
             keep(&mut v);
-            (100.0 * level_a(&v)).round() / 100.0
+            // A source that an aircraft does not have, as the propeller of a
+            // jet, is at 0 dB: JSON has no infinity.
+            (100.0 * level_a(&v).max(0.0)).round() / 100.0
         };
         (0..ANGLES).map(level).collect::<Vec<f64>>()
     };

@@ -31,6 +31,7 @@ rust_test(
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pc21",
         "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/t38a:flight",
     ],
     edition = "2024",
     env = {
@@ -38,6 +39,7 @@ rust_test(
         "F4U": "$(rootpath //assets/aircraft/f4u:flight)",
         "PC21": "$(rootpath //assets/aircraft/pc21:flight)",
         "PC21_MODEL": "$(rootpath //assets/aircraft/pc21)",
+        "T38A": "$(rootpath //assets/aircraft/t38a:flight)",
     },
     deps = [
         ":sound",

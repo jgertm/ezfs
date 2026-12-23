@@ -30,7 +30,10 @@ const RHYTHM: usize = 75 + 3 * model::RESONANCES + exhaust::ORDERS;
 const RHYTHM_WORDS: usize = 2 * (exhaust::ORDERS + exhaust::SWELLS) + 9;
 /// An instant's inputs, and the volume, as numbers: `Inputs::words`.
 /// The volume is the last.
-pub const INPUT_WORDS: usize = 25 + blasts::WORDS;
+pub const INPUT_WORDS: usize = JETS + exhaust::JETS * exhaust::JET_WORDS + 1;
+/// Where the blasts begin, and the turbojets after them.
+const BLASTS: usize = 24;
+const JETS: usize = BLASTS + blasts::WORDS;
 
 impl Aircraft {
     pub fn words(&self) -> [f64; AIRCRAFT_WORDS] {
@@ -174,8 +177,11 @@ impl Inputs {
         w[19] = if self.inside { 1.0 } else { 0.0 };
         w[20..23].copy_from_slice(&self.inflow);
         w[23] = self.induced;
-        w[24..30].copy_from_slice(&self.blasts.words());
-        w[30] = volume;
+        w[BLASTS..JETS].copy_from_slice(&self.blasts.words());
+        for (w, j) in w[JETS..INPUT_WORDS - 1].chunks_exact_mut(exhaust::JET_WORDS).zip(&self.jets) {
+            w.copy_from_slice(&j.words());
+        }
+        w[INPUT_WORDS - 1] = volume;
         w
     }
 
@@ -197,8 +203,9 @@ impl Inputs {
             inside: w[19] != 0.0,
             inflow: three(20),
             induced: w[23],
-            blasts: Blasts::from_words(std::array::from_fn(|i| w[24 + i])),
+            blasts: Blasts::from_words(std::array::from_fn(|i| w[BLASTS + i])),
+            jets: std::array::from_fn(|i| exhaust::Jet::from_words(&w[JETS + i * exhaust::JET_WORDS..])),
         };
-        (inputs, w[30])
+        (inputs, w[INPUT_WORDS - 1])
     }
 }

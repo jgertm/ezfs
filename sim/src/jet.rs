@@ -162,6 +162,11 @@ pub struct Output {
     pub jet_temperature: f64,
     /// Exhaust velocity, m/s.
     pub jet_velocity: f64,
+    /// At the compressor's delivery: the pressure over that outside, and
+    /// the temperature, K. Ahead of the turbine, K.
+    pub delivery_pressure: f64,
+    pub delivery_temperature: f64,
+    pub turbine_temperature: f64,
 }
 
 /// Stagnation pressure behind a normal shock over that ahead of it.
@@ -221,6 +226,9 @@ impl Turbojet {
                 exhaust_temperature: t2,
                 jet_temperature: t2,
                 jet_velocity: (1.0 - WINDMILL_LOSS) * speed,
+                delivery_pressure: p2 * ratio / air.pressure,
+                delivery_temperature: t2 * (1.0 + rise),
+                turbine_temperature: t2 * (1.0 + rise),
             };
         }
 
@@ -243,6 +251,9 @@ impl Turbojet {
             exhaust_temperature: t5,
             jet_temperature: t7,
             jet_velocity: velocity,
+            delivery_pressure: p2 * ratio / air.pressure,
+            delivery_temperature: t2 * (1.0 + rise),
+            turbine_temperature: t4,
         }
     }
 
