@@ -1,9 +1,36 @@
-load("//assets/aircraft:aircraft.bzl", "aircraft_flight", "aircraft_reference")
+load("//assets/aircraft:aircraft.bzl", "aircraft_flight", "aircraft_model", "aircraft_reference")
 load("//tools/rust:defs.bzl", "rust_sources")
 
 rust_sources()
 
 exports_files(["airframe.toml"])
+
+aircraft_model(
+    name = "t38a",
+    airframe = "airframe.toml",
+    flight = ":flight",
+    reference = ":reference",
+    deflected_pose = {
+        "aileron": "1",
+        "elevator": "-1",
+        "rudder": "1",
+        "flap": "1",
+        "airbrake": "1",
+    },
+    # Places where parts meet, which the pictures of the whole aircraft are too far away to show.
+    details = {
+        "main_gear": ["main_gear_left"],
+        "nose_gear": ["nose_gear"],
+        "tail": ["rudder", "horizontal_tail_left"],
+    },
+    extra_poses = {
+        "down": ["gear=0", "airbrake=1"],
+        "up": ["gear=1"],
+    },
+    max_triangles = 90000,
+    model = "model.py",
+    visibility = ["//visibility:public"],
+)
 
 aircraft_reference(
     name = "reference",
@@ -22,6 +49,7 @@ aircraft_flight(
     fit = "fit.rs",
     flight = "flight.toml",
     handbook = "handbook.rs",
+    model = ":t38a",
     reference = ":reference",
     test_srcs = ["flight_test.rs", "performance_test.rs"],
     visibility = ["//visibility:public"],

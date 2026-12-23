@@ -162,7 +162,13 @@ fn main() {
 
     let text = read(&args.flight);
     let ac = sim::Aircraft::from_json(&text).unwrap();
-    let sound = session::sound::aircraft(&ac, &session::sound::table(&text).unwrap().expect("the aircraft's [sound]"));
+    let Some(table) = session::sound::table(&text).unwrap() else {
+        // The aircraft is silent: a pull request compares no cases.
+        let data = data.expect("a [sound] table, to hear the aircraft");
+        std::fs::write(data, serde_json::to_string(&Sound { cases: vec![] }).unwrap()).expect("the data");
+        return;
+    };
+    let sound = session::sound::aircraft(&ac, &table);
     let cases = cases(&ac, &Listeners::new(&ac, &std::fs::read(&args.model).expect("the model")), &list, args.seconds);
     laps::lap("fly");
 

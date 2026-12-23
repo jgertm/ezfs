@@ -54,6 +54,46 @@ def pilatus():
                        for x, y in body[station]), (station, side, sill_height)
 
 
+def triangles(aircraft, name, materials):
+    """The triangles of a node with these materials: corners as (butt line, waterline, station)."""
+    data = glb.load(Path("assets/aircraft") / aircraft / (aircraft + ".glb"))
+    doc, origin = data["json"], glb.nodes(data)[name]["origin"]
+    for primitive in doc["meshes"][next(n for n in doc["nodes"] if n["name"] == name)["mesh"]]["primitives"]:
+        if doc["materials"][primitive["material"]]["name"] in materials:
+            points = [tuple(a + b for a, b in zip(p, origin)) for p in glb.accessor(data, primitive["attributes"]["POSITION"])]
+            corners = [points[i] for (i,) in glb.accessor(data, primitive["indices"])]
+            yield from zip(corners[::3], corners[1::3], corners[2::3])
+
+
+def northrop():
+    # Beside the windshield, where the fuselage narrows fast. The black skin ends ahead of it.
+    first, last = 2.95, 3.4
+    near = lambda t: max(p[2] for p in t) > first and min(p[2] for p in t) < last
+    # The two sides are not mirror images: their faces have different diagonals.
+    for side in (-1, 1):
+        def half(materials):
+            mirrored = ([(side*x, y, z) for x, y, z in t] for t in triangles("t38a", "fuselage", materials) if near(t))
+            return [t for t in mirrored if max(p[0] for p in t) > 1e-6]
+        # Points all over each part: a face can come out where its corners do not.
+        shares = [(i/4, j/4, (4-i-j)/4) for i in range(5) for j in range(5-i)]
+        points = {tuple(sum(w*q for w, q in zip(share, axis)) for axis in zip(*t))
+                  for t in half({"interior", "black"}) for share in shares}
+        points = [p for p in points if first < p[2] < last and p[0] > 0]
+        widest = dict.fromkeys(points, 0.0)
+        for (x0, y0, z0), (x1, y1, z1), (x2, y2, z2) in half({"white", "glass"}):
+            area = (y1-y0)*(z2-z0) - (y2-y0)*(z1-z0)
+            if abs(area) < 1e-12:
+                continue
+            for p in points:
+                u = ((p[1]-y0)*(z2-z0) - (y2-y0)*(p[2]-z0)) / area
+                v = ((y1-y0)*(p[2]-z0) - (p[1]-y0)*(z1-z0)) / area
+                if min(u, v, 1-u-v) >= -1e-9:
+                    widest[p] = max(widest[p], x0 + u*(x1-x0) + v*(x2-x0))
+        outside = [p for p in points if p[0] > widest[p]]
+        assert points and not outside, "{} of {} points come out through the skin: {}".format(len(outside), len(points), outside[:5])
+
+
 if __name__ == "__main__":
     cessna()
     pilatus()
+    northrop()

@@ -558,6 +558,8 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3, corsair: bool) {
 }
 
 // A path relative to this file: the same in the app and in its own test crate.
+#[path = "instruments/jet.rs"]
+mod jet;
 #[path = "instruments/pc21.rs"]
 mod pc21;
 
@@ -576,6 +578,9 @@ pub enum PanelKind {
     FighterSixPack,
     /// Three displays of a tandem turboprop trainer.
     Glass,
+    /// Round instruments of a 1960s jet trainer: an 800 kt airspeed dial
+    /// with a Mach window, and gauges for two engines.
+    Jet,
 }
 
 /// The attitude indicator's face, for a test of what covers it.
@@ -646,6 +651,7 @@ pub fn draw(
             panel.rect(cx - half, 24., 2. * half, 490., [0.11, 0.12, 0.13, 1.]);
             pc21::draw(&mut panel, t);
         }
+        PanelKind::Jet => jet::draw(&mut panel, t, omega),
     }
     frame.project_panel(panel, origin - eye, rotation, scale, fov);
 }
@@ -676,6 +682,7 @@ mod tests {
             let colors = match panel.kind {
                 PanelKind::SixPack | PanelKind::FighterSixPack => [DRUM_SKY, DRUM_GROUND],
                 PanelKind::Glass => [SKY, pc21::GROUND],
+                PanelKind::Jet => jet::SPHERE,
             };
             Some(AttitudeFace { aircraft: aircraft.id, panel, colors })
         };
