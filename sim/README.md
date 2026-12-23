@@ -8,10 +8,13 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 - Wind has one speed and direction at all heights. The air has no humidity, gusts, turbulence, wind shear, or surface boundary layer.
 - A nonstandard day uses one temperature offset and a pressure offset. The resulting profile does not preserve hydrostatic equilibrium.
 - The standard atmosphere ends at 86 km. The simulator extends the last layer above that height.
-- The section model applies to subsonic flight, approximately to Mach 0.6. It omits wave drag, shock stall, and transonic movement of the pressure centre.
-- The lifting-line model applies to wings with moderate or high aspect ratios and little sweep. The low-aspect-ratio correction changes only the lift slope.
+- An aircraft uses one of two section models. The `subsonic` model applies approximately to Mach 0.6. It omits wave drag, shock stall, and transonic movement of the pressure centre.
+- The `transonic` model applies to thin wings at each Mach number. Near Mach 1 it joins two theories with a smooth curve. It omits the unsteady motion of shocks and the buffet.
+- The downwash at the tail uses incompressible flow at each Mach number. In supersonic flow it reaches points outside the Mach cone.
+- The wave drag of the volume does not change with lift. The airframe bends only through the `reversal` pressure of a control, which decreases the lift of that control. The wing itself does not lose lift.
+- The lifting-line model applies to wings with moderate or high aspect ratios and little sweep. The corrections for aspect ratio, sweep, and Mach number change only the lift slope.
 - The rigid wake follows the body axis. A stalled wing does not shield the tail.
-- Each section uses one range of Reynolds numbers. Circulation and separation have first-order delays.
+- The stall and the drag of a `subsonic` section use one range of Reynolds numbers. Circulation and separation have first-order delays.
 - Ground effect uses a flat plane beneath the centre of gravity. It groups three strips for each reflection.
 - The propeller slipstream has a constant radius. The fuselage changes lateral flow at the wing but omits vertical displacement and sidewash at the fin.
 - Only the Cessna has the side force of its fuselage and wing (`side_interference`). Its fuselage takes no side push from the slipstream swirl.
@@ -44,7 +47,7 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 - The model omits control inertia, friction, breakout force, actuator rate limits, elevator weight, downsprings, and bobweights.
 - Linear hinge moments omit changes at stall. The compressibility correction stops at critical Mach number.
 - Differential linkages use the gearing at the centre. Trim tabs omit separate lift. Roll spoilers and tabs omit independent hinge moments.
-- The airframe does not twist under aileron load. The airbrake adds drag without a pitching moment.
+- The airbrake adds drag without a pitching moment.
 - Most hinge coefficients and all gearing use estimates. The PC-21 yaw compensation uses torque and dynamic pressure. The actual control law is unavailable.
 - The Cessna model has excessive pitch stiffness, elevator authority and rudder authority. It underestimates the effect of power on stability.
   See the [handling comparisons](../assets/aircraft/c172sp/handling_test.rs).
@@ -58,7 +61,7 @@ The model omits the lateral moment from a single occupant or unequal fuel loads.
 Fuel use does not change tank contents, inertia, or aircraft mass.
 Station heights and spans use estimates. The empty mass and arm come from the handbook example.
 
-The IAS display uses equivalent airspeed. The pitot-static model omits position error.
+The IAS display uses calibrated airspeed. The pitot-static model omits position error.
 Use the handbook calibration table to convert indicated airspeed before a comparison.
 
 See the [aircraft guide](../assets/aircraft/README.md) for the model inputs and independent references.

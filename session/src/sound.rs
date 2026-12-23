@@ -196,7 +196,7 @@ fn blades(ac: &Aircraft, p: &sim::propulsion::Propeller, table: &Table) -> sound
         direction: p.direction,
         nacelle: nacelle(ac, p.hub.x),
         lift_slope: match ac.description.sections.get(&p.section) {
-            Some(sim::section::Section::Subsonic(s)) => s.lift_slope,
+            Some(s) => s.low_speed().lift_slope,
             None => std::f64::consts::TAU,
         },
         ingestion: table.ingestion,

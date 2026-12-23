@@ -41,7 +41,9 @@ pub const DT: f64 = 1.0 / 250.0;
 
 /// The most a circulation may close on its target in one step. The
 /// circulations are coupled through the velocities they induce, and
-/// taken all the way each step that coupling would overshoot.
+/// taken all the way each step that coupling would overshoot. A strip
+/// narrow for its chord works on itself the most: it takes less
+/// (`Strip::self_gain`).
 const CIRCULATION_STEP: f64 = 0.25;
 
 /// A state `x` relaxing towards `target` at `rate`, after `dt`.
@@ -169,7 +171,8 @@ pub fn relaxed(ac: &Aircraft, s: &State, e: &Evaluation, dt: f64) -> State {
         ..*s
     };
     for i in 0..ac.strips.len() {
-        next.circulation[i] = relax(s.circulation[i], e.circulation[i], e.circulation_rate[i], dt, CIRCULATION_STEP);
+        let most = CIRCULATION_STEP.min(1.0 / (1.0 + ac.strips[i].self_gain));
+        next.circulation[i] = relax(s.circulation[i], e.circulation[i], e.circulation_rate[i], dt, most);
         next.wake[i] = relax(s.wake[i], s.circulation[i], e.wake_rate, dt, 1.0);
         next.attached[i] = relax(s.attached[i], e.attached[i], e.attached_rate[i], dt, 1.0);
     }
