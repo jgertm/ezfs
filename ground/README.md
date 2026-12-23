@@ -47,5 +47,6 @@ To add a region, put it before the last region and give its `area`.
 
 - The samples are approximately 10 m apart. A narrow footpath or a small garden is not visible as an object.
 - The covers do not change with the season. The land without a cover does.
+- One mixture applies to all regions, because `styles.json` has one region. Its sources are surveys of Sacramento and Houston.
 - Only regional terrain has covers. The world terrain has samples 600 m apart and has none.
 - Where OpenStreetMap has no land use and no buildings are known, a town has no cover.
