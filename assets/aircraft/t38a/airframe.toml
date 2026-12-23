@@ -1,0 +1,318 @@
+name = "Northrop T-38A Talon"
+icao_type = "T38"
+
+[units]
+length = "m"
+length_m = 1.0
+weight = "kg"
+weight_kg = 1.0
+
+[sources.manual]
+title = "T.O. 1T-38A-1, Flight Manual, USAF Series T-38A Aircraft, 1 March 1967, change 2, 1 November 1967"
+url = "https://usaf-sig.org/index.php/references/downloads/4-technical-orders/38-type-specific/127-t-38-talon-northrop?download=650:t-o-1t-38a-1-flight-manual-t-38a-01-11-1967"
+
+[sources.nasa]
+title = "NASA Dryden EG-0111-01, T-38A Talon three-view"
+url = "https://commons.wikimedia.org/wiki/File:Northrop_T-38A_Talon_3-side_view.png"
+
+[sources.teper]
+title = "NASA CR-96008, Aircraft Stability and Control Data, 1969"
+url = "https://ntrs.nasa.gov/citations/19690022405"
+
+[sources.sim]
+title = "Estimates"
+
+[overall]
+span = 7.6962 # Manual p. 1-1, 25 ft 3 in
+area = 15.794 # NASA CR-96008, fig. V-1, 170 square feet
+length = 14.122 # Manual p. 1-1, 46 ft 4 in, with the nose probe
+
+# NASA three-view: 93.95 pixels for each metre, from the published length. Station
+# zero is the tip of the nose probe. Waterline zero is the plane of the wing.
+# The reading error is about 0.02 m. The sections from 6.30 to 7.70 include the
+# intake ducts.
+# [FS, top WL, bottom WL, half width]
+[fuselage]
+sections = [
+  [0.68, 0.02, -0.02, 0.02],
+  [0.91, 0.10, -0.12, 0.11],
+  [1.15, 0.15, -0.17, 0.19],
+  [1.61, 0.26, -0.24, 0.30],
+  [2.08, 0.36, -0.29, 0.38],
+  [2.55, 0.46, -0.32, 0.45],
+  [2.90, 0.53, -0.34, 0.48],
+  [3.25, 0.75, -0.35, 0.50],
+  [3.72, 0.98, -0.34, 0.52],
+  [4.19, 1.14, -0.33, 0.53],
+  [4.66, 1.22, -0.32, 0.53],
+  [5.36, 1.26, -0.30, 0.53],
+  [6.05, 1.25, -0.27, 0.53],
+  [6.30, 1.24, -0.27, 0.86],
+  [6.53, 1.22, -0.26, 0.91],
+  [7.00, 1.17, -0.24, 0.89],
+  [7.70, 1.11, -0.21, 0.80],
+  [8.17, 1.06, -0.19, 0.73],
+  [8.64, 1.00, -0.19, 0.67],
+  [9.11, 0.94, -0.19, 0.65],
+  [9.57, 0.90, -0.19, 0.69],
+  [10.04, 0.87, -0.18, 0.75],
+  [10.52, 0.86, -0.18, 0.76],
+  [11.21, 0.70, -0.16, 0.75],
+  [12.15, 0.66, -0.12, 0.68],
+  [13.09, 0.62, -0.06, 0.59],
+  [13.56, 0.60, -0.01, 0.54],
+  [14.11, 0.54, 0.10, 0.46],
+]
+
+# The mean chord is 2.356 m. Its leading edge is at FS 7.795. The reference centre of
+# gravity is at 23% of it, as in NASA CR-96008. The manual gives no limits, so
+# these are estimates: 15% and 27%.
+[cg]
+normal_forward = [[3540, 8.148], [5500, 8.148]]
+normal_aft = [[3540, 8.431], [5500, 8.431]]
+
+[cg.reference]
+weight = 4536 # NASA CR-96008, table V-A, 10,000 lb
+fs = 8.337
+wl = 0.30 # estimated
+
+# Manual p. 1-1: 12,000 lb with full fuel and two pilots. The arms are estimates.
+# The empty moment gives the reference centre of gravity at the reference load.
+[loading]
+basis = "estimated"
+categories = ["normal"]
+reference = [91, 91, 406, 406]
+
+[loading.empty]
+weight = 3542
+moment = 29999.732
+wl = 0.237451
+
+[[loading.station]]
+name = "Front pilot"
+fs = 4.60
+wl = 0.55
+max = 120
+
+[[loading.station]]
+name = "Rear pilot"
+fs = 5.90
+wl = 0.70
+max = 120
+
+[[loading.station]]
+name = "Forward fuel"
+fs = 7.20
+wl = 0.55
+max = 860 # Manual, section I: 3790 lb in two systems of almost equal size
+
+[[loading.station]]
+name = "Aft fuel"
+fs = 9.70
+wl = 0.45
+max = 860
+
+[speeds.rotation]
+basis = "published"
+source = "manual:9-1"
+note = "Back pressure as the airspeed approaches 140 KIAS."
+kias = 140
+flap = 0.6
+
+[speeds.best_climb]
+basis = "published"
+source = "manual:A3-2"
+note = "Start of the climb schedule with maximum thrust, Mach 0.90."
+kcas = 596
+
+[speeds.approach]
+basis = "published"
+source = "manual:2-8"
+note = "155 KIAS and 1 KIAS for each 100 lb of fuel above 1000 lb."
+kias = 163
+flap = 1.0
+
+[speeds.cruise]
+basis = "published"
+source = "manual:A4"
+note = "Mach 0.8."
+ktas = 495
+altitude_ft = 20000
+
+[speeds.never_exceed]
+basis = "published"
+source = "manual:5-3"
+keas = 710
+
+[checks]
+tolerance = 0.015
+
+[checks.ground]
+wl = -1.20
+fs = 8.86
+resting_on = ["main_wheel_left", "main_wheel_right", "nose_wheel"]
+
+[[flight_check]]
+field = "mass"
+equals = "cg.reference.weight"
+tolerance = 0.05
+
+[[flight_check]]
+field = "wing_span"
+equals = "overall.span"
+tolerance = 0.001
+
+[[flight_check]]
+field = "wing_area"
+equals = "overall.area"
+tolerance = 0.01
+
+[[flight_check]]
+field = "jet.rpm"
+equals = 16500 # J85-GE-5
+tolerance = 1
+
+# NASA three-view, against the published plan: area 170 square feet, taper 0.20,
+# quarter-chord sweep 24 degrees, no dihedral. Stations are [aft, right, up, chord,
+# incidence]. The first strips include the part of the wing in the fuselage.
+[[aero.surface]]
+name = "wing"
+section = "wing"
+mirror = true
+span_axis = "bl"
+stations = [
+  [6.863, 0, 0, 3.420, 0],
+  [8.063, 1.927, 0, 2.050, 0],
+  [8.554, 2.714, 0, 1.490, 0],
+  [9.260, 3.8481, 0, 0.684, 0],
+]
+strips = [2, 1, 2]
+controls = [
+  {part="flap_right", mirror_part="flap_left", from=0.70, to=1.927, chord_fraction=[0.245,0.25]},
+  {part="aileron_right", mirror_part="aileron_left", from=1.927, to=2.714, chord_fraction=[0.317,0.317]},
+]
+
+# The complete tail moves outside of the fuselage (manual, section I). The inner strip
+# stands for the lift that the tail puts on the fuselage.
+[[aero.surface]]
+name = "horizontal_tail"
+section = "tail"
+mirror = true
+span_axis = "bl"
+stations = [[11.244, 0, -0.015, 2.032, 0], [11.684, 0.66, -0.06, 1.558, 0], [12.656, 2.118, -0.16, 0.511, 0]]
+strips = [1, 2]
+controls = [
+  {part="horizontal_tail_right", mirror_part="horizontal_tail_left", from=0.66, to=2.118, chord_fraction=[1.0,1.0]},
+]
+
+# The fin goes down to the centre of the tailcone.
+[[aero.surface]]
+name = "fin"
+section = "tail"
+span_axis = "wl"
+aspect_factor = 1.55
+stations = [[10.779, 0, 0.28, 2.869, 0], [11.550, 0, 1.63, 1.712, 0], [12.187, 0, 2.746, 0.756, 0]]
+strips = [1, 1]
+controls = [
+  {part="rudder", from=0.63, to=1.63, chord_fraction=[0.26,0.26]},
+]
+
+[[aero.body]]
+name = "fuselage"
+sections = "fuselage.sections"
+fullness = 0.63
+
+[[aero.body]]
+name = "gear"
+mirror_name = "left gear"
+at = [7.6, 1.2, -0.8]
+areas = [0.17, 0.6, 0.2]
+retracts = true
+
+[[aero.body]]
+name = "airbrake"
+at = [8.6, 0, -0.45]
+areas = [0.55, 0.05, 0.55]
+airbrake = true
+
+[[aero.jet]]
+intake = [6.10, 0.72, 0.17]
+nozzle = [14.135, 0.224, 0.32]
+mirror = true
+
+[controls]
+aileron = { positive = "roll right", range = [-1, 1] }
+flap = { positive = "extend", range = [0, 1] }
+rudder = { positive = "trailing edge left", range = [-1, 1] }
+elevator = { positive = "trailing edge down", range = [-1, 1] }
+gear = { positive = "retract", range = [0, 1] }
+airbrake = { positive = "extend", range = [0, 1] }
+wheel = { positive = "roll forward", unit = "rad" }
+
+# 45 degrees is an estimate: the manual gives the flaps as a percentage.
+[parts.flap_left]
+kind = "hinge"
+control = "flap"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [0, 45]
+
+[parts.flap_right]
+kind = "hinge"
+control = "flap"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [0, 45]
+
+# The manual gives no travel. These are the ailerons of the F-5, from the same maker.
+[parts.aileron_left]
+kind = "hinge"
+control = "aileron"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [-35, 25]
+
+[parts.aileron_right]
+kind = "hinge"
+control = "aileron"
+sense = -1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [-35, 25]
+
+[parts.horizontal_tail_left]
+kind = "hinge"
+control = "elevator"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "published"
+source = "manual:5-4B"
+travel = [-17, 8]
+
+[parts.horizontal_tail_right]
+kind = "hinge"
+control = "elevator"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "published"
+source = "manual:5-4B"
+travel = [-17, 8]
+
+[parts.rudder]
+kind = "hinge"
+control = "rudder"
+sense = 1
+positive = "aft left"
+moves = ["aft", "left"]
+basis = "published"
+source = "manual:1-20"
+travel = [-30, 30]

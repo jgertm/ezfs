@@ -1,0 +1,120 @@
+[[table]]
+id = "stall"
+title = "Stall speed chart, wings level"
+citation = { document = "manual", page = "6-2", pdf_page = 84 }
+conditions = { altitude_ft = 2500 }
+notes = ["Idle thrust, gear up or down, from sea level to 5000 ft. Read to about 1 knot."]
+keys = ["flap_percent", "weight_lb"]
+columns = ["flap_percent", "weight_lb", "kias"]
+checks = [{ column = "kias", increases_with = "weight_lb" }]
+rows = [
+  [0, 8000, 131], [0, 10000, 148], [0, 12000, 163],
+  [60, 8000, 121], [60, 10000, 137], [60, 12000, 150],
+  [100, 8000, 120], [100, 10000, 135], [100, 12000, 149],
+]
+
+[[table]]
+id = "thrust_required"
+title = "Single-engine thrust required, gear down and 60% flap"
+citation = { document = "manual", page = "A7-4", pdf_page = 170 }
+notes = ["The same at each altitude and temperature. Read to about 40 lb."]
+keys = ["weight_lb", "kias"]
+columns = ["weight_lb", "kias", "thrust_lb"]
+rows = [
+  [9000, 124, 2810], [9000, 170, 1545], [9000, 220, 2165], [9000, 260, 3030],
+  [10000, 131, 3130], [10000, 180, 1715],
+  [11000, 138, 3440], [11000, 187, 1890],
+  [12000, 144, 3740], [12000, 197, 2050],
+]
+
+[[table]]
+id = "climb_max"
+title = "Climb with maximum thrust, from 11,400 lb at sea level"
+citation = { document = "manual", page = "A3-4 and A3-5", pdf_page = 137 }
+conditions = { weight_lb = 11400 }
+notes = ["The speed schedule, and the time from sea level read to about 0.05 min."]
+keys = ["altitude_ft"]
+columns = ["altitude_ft", "kcas", "mach", "minutes"]
+checks = [{ column = "minutes", increases_with = "altitude_ft" }]
+rows = [
+  [0, 596, 0.90, 0.0], [10000, 511, 0.91, 0.36], [20000, 431, 0.92, 0.87],
+  [30000, 357, 0.93, 1.58], [35000, 322, 0.93, 2.08], [40000, 287, 0.93, 2.78],
+  [45000, 256, 0.93, 3.94], [50000, 228, 0.93, 6.00],
+]
+
+[[table]]
+id = "climb_mil"
+title = "Climb with military thrust, from 11,400 lb at sea level"
+citation = { document = "manual", page = "A3-2 and A3-3", pdf_page = 135 }
+conditions = { weight_lb = 11400 }
+notes = ["The speed schedule, and the time from sea level read to about 0.1 min."]
+keys = ["altitude_ft"]
+columns = ["altitude_ft", "kcas", "mach", "minutes"]
+checks = [{ column = "minutes", increases_with = "altitude_ft" }]
+rows = [
+  [0, 496, 0.75, 0.0], [10000, 435, 0.78, 1.1], [20000, 377, 0.81, 2.6],
+  [30000, 322, 0.84, 4.85], [35000, 295, 0.86, 6.45], [40000, 264, 0.87, 8.8],
+]
+
+[[table]]
+id = "envelope"
+title = "Greatest level Mach number"
+citation = { document = "teper", page = "58", pdf_page = 64 }
+conditions = { weight_lb = 9000 }
+notes = ["Read to about Mach 0.01."]
+keys = ["afterburner", "altitude_ft"]
+columns = ["afterburner", "altitude_ft", "mach"]
+rows = [
+  [1, 0, 1.02], [1, 36089, 1.23],
+  [0, 0, 0.95], [0, 25000, 0.98],
+]
+
+[[table]]
+id = "single_engine_ceiling"
+title = "Single-engine service ceiling"
+citation = { document = "manual", page = "A3-10", pdf_page = 141 }
+notes = ["The speed schedule is at the ceiling."]
+keys = ["afterburner", "weight_lb"]
+columns = ["afterburner", "weight_lb", "altitude_ft", "kcas"]
+rows = [
+  [1, 8000, 44500, 219], [1, 12000, 36500, 262],
+  [0, 8000, 30500, 225], [0, 12000, 21000, 254],
+]
+
+[values.cruise]
+citation = { document = "manual", page = "A4-3", pdf_page = 145 }
+note = "The worked example of FA4-1, both engines."
+weight_lb = 10400
+altitude_ft = 20000
+mach = 0.80
+celsius = -20
+ktas = 495
+fuel_lb_h = 2220
+
+[values.takeoff]
+citation = { document = "manual", page = "A2-6 and A2-7", pdf_page = 124 }
+note = "Maximum thrust, 60% flap, no wind."
+weight_lb = 11800
+altitude_ft = 4000
+celsius = 15
+liftoff_kias = 154
+ground_run_ft = 3400
+obstacle_ft = 5000
+
+[values.landing]
+citation = { document = "manual", page = "A7-1 and A7-2", pdf_page = 168 }
+note = "The worked example without its wind: full flap, dry and hard runway, optimum braking."
+weight_lb = 9000
+altitude_ft = 2000
+celsius = 15
+touchdown_kias = 129
+obstacle_kias = 145
+ground_run_ft = 3450
+obstacle_ft = 5050
+
+[values.dive]
+citation = { document = "manual", page = "6-5", pdf_page = 87 }
+note = "Level flight at 45,000 ft, then maximum thrust at 60 degrees. The greatest indicated Mach number."
+weight_lb = 10000
+altitude_ft = 45000
+mach = 1.50

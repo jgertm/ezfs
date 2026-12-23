@@ -1,0 +1,26 @@
+[values.t38a]
+citation = { document = "manual", page = "1-1", pdf_page = 7 }
+length_ft = 46.333
+span_ft = 25.25
+height_ft = 12.917
+tread_ft = 10.75
+wheelbase_ft = 19.417
+full_weight_lb = 12000
+
+[values.reference]
+citation = { document = "teper", page = "58", pdf_page = 64 }
+area_ft2 = 170
+chord_ft = 7.73
+span_ft = 25.25
+
+[values.fuel]
+citation = { document = "manual", page = "6-2", pdf_page = 84 }
+capacity_lb = 3790
+
+[values.controls]
+citation = { document = "manual", page = "6-4", pdf_page = 86 }
+note = "The first part of the stick travel gives half of the aileron. The rudder stops are on page 1-20."
+stick_in = 6.0
+half_aileron_in = 4.5
+rudder_deg = 30
+rudder_gear_up_deg = 6

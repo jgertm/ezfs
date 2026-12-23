@@ -89,7 +89,8 @@ pub const BEST_CLIMB_THREADS: usize = 8;
 /// The speed of best rate of climb, Vy: the equivalent airspeed, m/s,
 /// among those from `slowest` to `fastest` a knot apart, at which the
 /// aircraft climbs fastest at full throttle, flaps up, at `altitude`;
-/// and that rate, m/s. None if no climb among them trims.
+/// and that rate, m/s. None if no climb among them trims. If `fastest`
+/// climbs best, as with a jet, the search goes on half as fast again.
 ///
 /// On the `day`'s earth, and on `BEST_CLIMB_THREADS` threads, each
 /// with an earth of its own: the speeds are a hundred and more, each a
@@ -122,12 +123,16 @@ pub fn best_climb(ac: &Aircraft, day: crate::Day, altitude: f64, slowest: f64, f
     climbs.sort_by_key(|(n, _)| *n);
     let climbs = climbs.into_iter().map(|(_, climb)| climb);
     // In the speeds' order, so that of equal climbs the slowest is it.
-    climbs
-        .flatten()
-        .fold(None, |best: Option<(f64, f64)>, c| match best {
-            Some(b) if b.1 >= c.1 => Some(b),
-            _ => Some(c),
-        })
+    let better = |best: Option<(f64, f64)>, c: (f64, f64)| match best {
+        Some(b) if b.1 >= c.1 => Some(b),
+        _ => Some(c),
+    };
+    let best = climbs.flatten().fold(None, better);
+    let top = to as f64 * knot;
+    match best {
+        Some((speed, _)) if speed >= top => best_climb(ac, day, altitude, top + knot, 1.5 * top).into_iter().fold(best, better),
+        _ => best,
+    }
 }
 
 /// Level cruise at an engine speed (rev/min). `guess` is a true
@@ -493,6 +498,27 @@ pub struct Takeoff {
 /// aircraft leaves the ground at `liftoff` and climbs at `climb`
 /// (equivalent airspeeds, m/s) through 50 ft.
 pub fn takeoff(ac: &Aircraft, earth: &Earth, flap: f64, liftoff: f64, climb: f64) -> Option<(Takeoff, Vec<Sample>)> {
+    // The nose comes up a little before lift-off speed: this takes a
+    // second, in which the aircraft gains a few knots.
+    let rotation = Rotation {
+        speed: liftoff - 4.0 * crate::KNOT,
+        attitude: 7.5f64.to_radians(),
+        stick: Loop::new(6.0, 4.0, -1.5, (-1.0, 1.0)),
+    };
+    takeoff_rotated(ac, earth, flap, rotation, climb)
+}
+
+/// How a pilot rotates: the airspeed, m/s, at which the stick comes back,
+/// the attitude, rad, that it holds to lift-off, and the hand that holds it.
+#[derive(Clone, Copy, Debug)]
+pub struct Rotation {
+    pub speed: f64,
+    pub attitude: f64,
+    pub stick: Loop,
+}
+
+/// A take-off with the rotation as given.
+pub fn takeoff_rotated(ac: &Aircraft, earth: &Earth, flap: f64, rotation: Rotation, climb: f64) -> Option<(Takeoff, Vec<Sample>)> {
     let site = crate::site();
     let parked = State { flap, ..State::parked(ac, earth, site.lat, site.lon, 0.0) };
     // Run up against the brakes at the most power they hold: full
@@ -505,20 +531,18 @@ pub fn takeoff(ac: &Aircraft, earth: &Earth, flap: f64, liftoff: f64, climb: f64
         })
         .find(|s| ground_track(&parked, s, 0.0).0.abs() < 0.5)?;
 
-    let mut pitch = Loop::new(6.0, 4.0, -1.5, (-1.0, 1.0));
+    let Rotation { speed: rotate, attitude, stick: mut pitch } = rotation;
     let mut straight = Straight::new(&Controls::default(), 0.0);
     let mut airborne = false;
     let (_, trace) = fly(ac, earth, ready, 90.0, 5, |s: &State, t: &Telemetry| {
         airborne |= !t.on_ground && t.height > 1.5;
-        // On the ground: the nose comes up a little before lift-off speed
-        // (raising it takes a second, in which the aircraft gains a few
-        // knots) to an attitude it will fly off at, short of scraping the
-        // tail. In the air: hold the climb speed with pitch.
-        let rotate = liftoff - 4.0 * crate::KNOT;
+        // On the ground: the nose comes up to an attitude the aircraft will
+        // fly off at, short of scraping the tail. In the air: hold the
+        // climb speed with pitch.
         let target = if airborne {
             (9f64.to_radians() + 0.04 * (t.ias - climb)).clamp(2f64.to_radians(), 15f64.to_radians())
         } else if t.ias > rotate {
-            7.5f64.to_radians()
+            attitude
         } else {
             0.0
         };
@@ -572,7 +596,7 @@ pub struct Landing {
 pub fn landing(ac: &Aircraft, earth: &Earth, flap: f64, approach: f64) -> Option<(Landing, Vec<Sample>)> {
     let ground = (earth.ground)(crate::site().lat, crate::site().lon);
     let glide = climb(ac, earth, ground + LANDING_START, approach, 0.0, flap);
-    landing_from(ac, earth, glide, HELD_OFF)
+    landing_from(ac, earth, glide, Flare { height: FLARE_HEIGHT, settle: HELD_OFF, stick: LIGHT_HAND })
 }
 
 /// A landing from a stabilised approach on a glide slope (rad, positive
@@ -580,11 +604,29 @@ pub fn landing(ac: &Aircraft, earth: &Earth, flap: f64, approach: f64) -> Option
 /// takes, closed in the flare: how turboprops and jets are landed. The
 /// rest is as `landing`.
 pub fn landing_on_slope(ac: &Aircraft, earth: &Earth, flap: f64, approach: f64, slope: f64) -> Option<(Landing, Vec<Sample>)> {
+    landing_flared(ac, earth, flap, approach, slope, Flare { height: FLARE_HEIGHT, settle: FLOWN_ON, stick: LIGHT_HAND })
+}
+
+/// How a pilot flares: from which height of the wheels, m, to what
+/// rate of descent, m/s, and with what hand on the stick.
+#[derive(Clone, Copy, Debug)]
+pub struct Flare {
+    pub height: f64,
+    pub settle: f64,
+    pub stick: Loop,
+}
+
+/// Damped enough that the nose rises once and the aircraft settles. A flare
+/// that swings puts the wheels down early, fast, and skips.
+const LIGHT_HAND: Loop = Loop { p: 0.4, i: 0.25, d: -1.8, sum: 0.0, limit: (0.0, 1.0) };
+
+/// As `landing_on_slope`, with the flare as given.
+pub fn landing_flared(ac: &Aircraft, earth: &Earth, flap: f64, approach: f64, slope: f64, flare: Flare) -> Option<(Landing, Vec<Sample>)> {
     let ground = (earth.ground)(crate::site().lat, crate::site().lon);
     let altitude = ground + LANDING_START;
     let level = Problem::level(altitude, true_airspeed(approach, altitude, earth));
     let glide = trim(ac, earth, &Problem { flap, start: Steady { gamma: -slope, throttle: 0.2, ..level.start }, ..level });
-    landing_from(ac, earth, glide, FLOWN_ON)
+    landing_from(ac, earth, glide, flare)
 }
 
 /// The rate of descent at which an aircraft that is held off settles, m/s.
@@ -599,7 +641,7 @@ const FLOWN_ON: f64 = 1.0;
 /// Height above the runway a landing starts from, m.
 const LANDING_START: f64 = 40.0;
 
-fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed, settle: f64) -> Option<(Landing, Vec<Sample>)> {
+fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed, how: Flare) -> Option<(Landing, Vec<Sample>)> {
     if !glide.converged {
         return None;
     }
@@ -607,9 +649,7 @@ fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed, settle: f64) -> Op
     let sink = -rate_of_climb(&glide);
     let on_the_nose_wheel = nose_wheel_attitude(ac, earth) + 2f64.to_radians();
     let mut touched = false;
-    // Damped enough that the nose rises once and the aircraft settles.
-    // A flare that swings puts the wheels down early, fast, and skips.
-    let mut flare = Loop::new(0.4, 0.25, -1.8, (0.0, 1.0));
+    let mut flare = how.stick;
     let mut nose_down = false;
     let mut stick = 0.0;
     let (_, trace) = fly(ac, earth, glide.state, 80.0, 5, |s: &State, t: &Telemetry| {
@@ -635,8 +675,8 @@ fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed, settle: f64) -> Op
         // The flare: below a few metres, ask for a sink rate that falls
         // with height, and hold the aircraft off with the stick until it
         // settles.
-        if wheels < FLARE_HEIGHT {
-            let wanted = (sink * wheels / FLARE_HEIGHT).max(settle);
+        if wheels < how.height {
+            let wanted = (sink * wheels / how.height).max(how.settle);
             stick = flare.output(-t.vertical_speed - wanted, s.omega.y).clamp(0.0, 1.0);
             return Controls { pitch: stick, roll, yaw, throttle: 0.0, ..glide.controls };
         }

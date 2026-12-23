@@ -81,6 +81,17 @@ pub struct State {
     /// step for the instruments.
     #[serde(default)]
     pub stick: DVec3,
+    /// The normal load factor of the last step (`Rates::load_factor`): a
+    /// bobweight pulls on the stick with it.
+    #[serde(default = "one")]
+    pub load_factor: f64,
+    /// The pitch acceleration of the last step, rad/s^2, for the same.
+    #[serde(default)]
+    pub pitching: f64,
+}
+
+fn one() -> f64 {
+    1.0
 }
 
 /// Engine speed a flight starts with in the air, rad/s (2300 rev/min);
@@ -177,6 +188,8 @@ impl State {
             aileron: 0.0,
             rudder: 0.0,
             stick: DVec3::ZERO,
+            load_factor: 1.0,
+            pitching: 0.0,
         }
     }
 

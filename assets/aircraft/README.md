@@ -118,6 +118,7 @@ Give the stall angles at four Mach numbers in `stall_mach`. Take them from the b
 Give the drag of the sections and the fuselage for a Reynolds number of 10 million. The model scales the friction from there.
 Give the fuselage a `wave` record in `[bodies]` for the wave drag of the complete aircraft. See [`Wave`](../../sim/src/aircraft.rs).
 Give a control its `reversal` pressure in `[flaps]` if the elastic wing decreases its effect at high speed.
+Use the `powered` drive for hydraulic controls. Give the spring, the trim, and the bobweight. See [`Powered`](../../sim/src/controls.rs).
 Compare the lateral derivatives with wind-tunnel data if a report exists. Set `sidewash` in `[aero]` only from such data.
 
 ## Guns

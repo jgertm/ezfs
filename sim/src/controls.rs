@@ -51,7 +51,10 @@
 //! (`Drive::Powered`) is irreversible: the pilot moves the stick against
 //! an artificial feel, a spring giving `feel` at full travel, and the
 //! actuator puts the surface where the stick says unless the air's
-//! hinge moment is more than it can hold.
+//! hinge moment is more than it can hold. Its trim moves the centre of
+//! the spring. A bobweight in the circuit pulls the stick forward with
+//! the load factor, and the flaps can move the surface through the
+//! linkage without the stick: see `Powered`.
 //!
 //! **Compressibility.** The hinge moment derivatives grow with
 //! 1/sqrt(1 - M^2), the Prandtl-Glauert rule that the sections' lift
@@ -151,10 +154,59 @@ pub enum Drive {
     /// adds `ratio` times the pilot's force, up to `moment`, the most
     /// hinge moment it can hold on the surfaces it moves, N m.
     Boosted { ratio: f64, moment: f64 },
-    /// An irreversible powered control: the stick against a spring that
-    /// takes `feel` N at full travel, the surface where the stick is
-    /// unless the air's hinge moment is more than `moment`, N m.
-    Powered { feel: f64, moment: f64 },
+    /// An irreversible powered control.
+    Powered(Powered),
+}
+
+/// A powered control: the stick against a spring, the surface where the
+/// linkage from the stick puts it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Powered {
+    /// The spring's force at full travel of the stick, N.
+    pub feel: f64,
+    /// The most hinge moment the actuator holds, N m.
+    pub moment: f64,
+    /// Where a trim moves the centre of the spring, as a stick position:
+    /// [at -1, at +1] of the pitch trim. The ailerons and the rudder have
+    /// their own (`aircraft::LateralTrim`).
+    #[serde(default)]
+    pub trim: [f64; 2],
+    /// How far the flaps move the surface when they are fully down, with
+    /// the stick held: a part of the travel, positive nose up.
+    #[serde(default)]
+    pub flap: f64,
+    /// A bobweight's force on the stick, N for each unit of load factor
+    /// above one, forward.
+    #[serde(default)]
+    pub bobweight: f64,
+    /// How far the bobweight is ahead of the centre of gravity, m. It
+    /// feels the acceleration there, which damps the pitch oscillation.
+    #[serde(default)]
+    pub bobweight_arm: f64,
+    /// The stick position, 0 to 1, that gives half of the surface's
+    /// travel. Straight lines on either side of it: 0.5 is one line.
+    #[serde(default = "middle")]
+    pub half: f64,
+}
+
+fn middle() -> f64 {
+    0.5
+}
+
+impl Powered {
+    /// Where a stick position puts the surface, both of their travel.
+    fn surface(&self, stick: f64) -> f64 {
+        let x = stick.abs();
+        let y = if x < self.half { 0.5 * x / self.half } else { 0.5 + 0.5 * (x - self.half) / (1.0 - self.half) };
+        y.copysign(stick)
+    }
+
+    /// The inverse of `surface`.
+    fn stick(&self, surface: f64) -> f64 {
+        let y = surface.abs();
+        let x = if y < 0.5 { 2.0 * y * self.half } else { self.half + (2.0 * y - 1.0) * (1.0 - self.half) };
+        x.copysign(surface)
+    }
 }
 
 /// One axis of the control system.
@@ -173,7 +225,16 @@ pub struct Channel {
     /// it. None: `Controller::strength`.
     #[serde(default)]
     pub strength: Option<f64>,
+    /// A stop that limits the surface, with the gear up, to this part of
+    /// its travel.
+    #[serde(default)]
+    pub gear_up_stop: Option<f64>,
 }
+
+/// How far the gear is up when the stop of `Channel::gear_up_stop` moves
+/// in: the T-38A's rudder limiter does so with the nose gear less than
+/// three quarters extended (T.O. 1T-38A-1, p. 1-20).
+const STOP_MOVES: f64 = 0.25;
 
 /// The control system: pitch, roll and yaw.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -210,6 +271,11 @@ impl ControlSystem {
             if c.strength.is_some_and(|f| f <= 0.0) {
                 return Err(format!("the {name} control's strength must be positive"));
             }
+            if let Drive::Powered(p) = c.drive
+                && (p.feel <= 0.0 || p.half <= 0.0 || p.half >= 1.0)
+            {
+                return Err(format!("the {name} control's feel must be positive, and `half` between 0 and 1"));
+            }
         }
         Ok(())
     }
@@ -229,6 +295,11 @@ pub struct Balance {
     /// Where the trimmer puts the control's neutral, p: a powered
     /// control's stick is centred there.
     pub neutral: f64,
+    /// What moves a powered control apart from the pilot: how far the
+    /// flaps have moved the surface, p, and the force of the bobweight on
+    /// the stick, N, positive forward.
+    pub flap: f64,
+    pub bobweight: f64,
 }
 
 impl Balance {
@@ -289,19 +360,29 @@ impl Channel {
             Drive::Boosted { ratio, moment } => {
                 balance.balance(|s| pilot(s) + (ratio * pilot(s)).clamp(-moment * balance.reach[s], moment * balance.reach[s]))
             }
-            Drive::Powered { feel, moment } => {
-                let stick = (balance.neutral + force / feel).clamp(-1.0, 1.0);
-                let s = (stick > 0.0) as usize;
-                let held = -balance.air(stick);
-                let most = moment * balance.reach[s];
+            Drive::Powered(d) => {
+                let stick = (balance.neutral + (force - balance.bobweight) / d.feel).clamp(-1.0, 1.0);
+                let asked = (d.surface(stick) + balance.flap).clamp(-1.0, 1.0);
+                let s = (asked > 0.0) as usize;
+                let held = -balance.air(asked);
+                let most = d.moment * balance.reach[s];
                 if held.abs() <= most {
-                    stick
+                    asked
                 } else {
                     // Blown back: the actuator gives all it has.
-                    let p = if balance.b[s] < -1e-12 { -(most * held.signum() + balance.a[s]) / balance.b[s] } else { stick };
+                    let p = if balance.b[s] < -1e-12 { -(most * held.signum() + balance.a[s]) / balance.b[s] } else { asked };
                     p.clamp(-1.0, 1.0)
                 }
             }
+        }
+    }
+
+    /// `p` within the stops that the surface has with the gear at `gear`,
+    /// 0 down to 1 up.
+    pub fn stopped(&self, p: f64, gear: f64) -> f64 {
+        match self.gear_up_stop {
+            Some(stop) if gear > STOP_MOVES => p.clamp(-stop, stop),
+            _ => p,
         }
     }
 
@@ -332,7 +413,7 @@ impl Channel {
                     (held - most * held.signum()) / travel
                 }
             }
-            Drive::Powered { feel, .. } => (p - balance.neutral) * feel,
+            Drive::Powered(d) => (d.stick(p - balance.flap) - balance.neutral) * d.feel + balance.bobweight,
         }
     }
 }

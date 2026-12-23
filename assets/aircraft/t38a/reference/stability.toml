@@ -1,0 +1,22 @@
+[[table]]
+id = "lateral"
+title = "Lateral derivatives for the T-38"
+citation = { document = "teper", page = "61", pdf_page = 67 }
+conditions = { weight_lb = 10000, cg_percent = 23 }
+notes = [
+  "Body axes, per radian, from wind tunnel tests. Rates are in pb/2V and rb/2V.",
+  "The side force at sea level and Mach 0.6 is printed as -0.715. It does not agree with the other conditions, so it is left out.",
+  "The angle of attack is from table V-A.",
+]
+keys = ["altitude_ft", "mach"]
+columns = ["altitude_ft", "mach", "alpha_deg", "cl_beta", "cl_p", "cl_r", "cl_aileron", "cl_rudder", "cn_beta", "cn_p", "cn_r", "cn_aileron", "cn_rudder"]
+rows = [
+  [0, 0.60, 1.1, -0.057, -0.320, 0.080, 0.037, 0.016, 0.262, 0.076, -0.470, 0.013, -0.092],
+  [0, 0.80, 0.8, -0.063, -0.330, 0.095, 0.030, 0.018, 0.315, 0.078, -0.435, 0.0143, -0.092],
+  [0, 1.00, 0.6, -0.085, -0.275, 0.110, 0.0069, 0.012, 0.332, 0.084, -0.490, 0.0126, -0.063],
+  [25000, 0.40, 8.7, -0.097, -0.270, 0.155, 0.040, 0.017, 0.240, 0.085, -0.340, 0.0069, -0.103],
+  [25000, 1.00, 1.5, -0.086, -0.365, 0.115, 0.026, 0.015, 0.335, 0.078, -0.490, 0.0126, -0.086],
+  [50000, 0.80, 5.0, -0.086, -0.335, 0.140, 0.053, 0.021, 0.286, 0.052, -0.380, 0.0149, -0.106],
+  [50000, 1.00, 3.1, -0.080, -0.390, 0.135, 0.032, 0.016, 0.340, 0.070, -0.500, 0.0137, -0.086],
+  [40000, 1.25, 1.2, -0.052, -0.295, 0.130, 0.019, 0.0103, 0.310, 0.076, -0.530, 0.0149, -0.060],
+]
