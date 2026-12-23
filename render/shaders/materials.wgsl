@@ -181,7 +181,7 @@ const WINDOW_POINTS = 256u;
 // generator first uses a finish. Older renderers with this reservation draw
 // an unfamiliar finish as neutral matte grey, including after dusk.
 const UNUSED = Finish(0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, LOOK_WALLS[3]);
-const FINISHES = array<Finish, 111>(
+const FINISHES = array<Finish, 113>(
     Finish(0, .85, .18, PATCHES, vec4f(.085,0,0,0), METRIC, CLOSED, FLOOD_WARM, vec3f(.66,.48,.30)), // 19 Palace travertine
     Finish(0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE, vec3f(.73,.72,.69)), // 20 Floodlit concrete
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.43,.13,.055)), // 21 Terracotta
@@ -303,6 +303,11 @@ const FINISHES = array<Finish, 111>(
     Finish(0, .85, .18, PLAIN, NONE, SURVEY, vec4f(.44,.64,GREY_GLASS,RECT), OCCUPIED | WINDOW_POINTS, vec3f(.59,.59,.56)), // 127 Granite highrise casements
     Finish(0, .5, 0, PLAIN, NONE, SURVEY, vec4f(.95,.82,OFFICE_GLASS,RECT), OCCUPIED | WINDOW_POINTS, LOOK_WALLS[25]), // 128 Highrise curtain wall
     Finish(0, .74, .12, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.35,.215,.164)), // 129 Rose granite
+    // FED-STD-595C 26270 haze grey, converted as the markings above are, and
+    // the flight deck's grey, weathered paler than 26008 in the photographs
+    // of USS Hornet in assets/landmarks/README.md.
+    Finish(0, .62, .14, PATCHES, vec4f(.09,0,0,0), METRIC, CLOSED, OFF, vec3f(.231,.253,.261)), // 130 Haze grey
+    Finish(0, .90, .30, PATCHES, vec4f(.14,0,0,0), METRIC, CLOSED, OFF, vec3f(.165,.185,.200)), // 131 Flight deck
 );
 
 fn finish_of(id: u32) -> Finish {

@@ -74,6 +74,7 @@ LANDMARK = {
     "records": "//landmark/records",
     "bridge": "//landmark/bridges",
     "airport": "//landmark",
+    "alameda": "//landmark",
     "masts": "//landmark/records",
     "obstacles": "//landmark/records",
     "buildings": "//landmark/records",
@@ -323,6 +324,16 @@ rust_binary(
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = LIDAR + ["@crates//:serde", LANDMARK["ports"]],
+)
+
+rust_binary(
+    name = "surveyor_alameda",
+    srcs = ["src/alameda.rs", "src/hornet.rs", "src/stacked_roofs.rs", "src/worn_paint.rs", "src/datum.rs", "src/lidar.rs"],
+    crate_root = "src/alameda.rs",
+    aliases = {LANDMARK["alameda"]: "landmark"},
+    edition = "2024",
+    visibility = ["//assets/landmarks:__pkg__"],
+    deps = LIDAR + ["@crates//:serde", LANDMARK["alameda"]],
 )
 
 rust_binary(
