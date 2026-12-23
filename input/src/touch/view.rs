@@ -4,6 +4,8 @@
 //! knob. Plain data, no page: the page (`app/src/touch.rs`) writes it to
 //! its elements as it is, and the tests read it without a browser.
 
+use crate::Duty;
+
 use super::{Control, Layout, Mode, Rect, Role, STICK_LABEL, Side, Touch, closes, lit};
 
 /// What the controls show besides the thumbs: the flight's state that a
@@ -27,6 +29,8 @@ pub struct Status {
     /// The gear retracts: GEAR is shown, and says where the lever is
     /// (up: `Some(true)`).
     pub gear: Option<bool>,
+    /// What the pilot is at: in combat BRAKE is FIRE.
+    pub duty: Duty,
 }
 
 impl Status {
@@ -136,6 +140,7 @@ pub fn view(layout: &Layout, touch: &Touch, status: &Status) -> View {
             let label = match control {
                 Control::Throttle => format!("{setting:.0}"),
                 Control::Gear => format!("GEAR\n{}", if status.gear == Some(true) { "UP" } else { "DOWN" }),
+                Control::Brake if status.duty == Duty::Combat && mode == Mode::Flight => "FIRE".to_string(),
                 _ if parking => format!("{}\nPARK", control.label(mode)),
                 _ => control.label(mode).to_string(),
             };
@@ -317,6 +322,22 @@ mod tests {
         assert!(without.get(Side::Right, Control::Fullscreen).is_none());
         let on = view(&l, &Touch::default(), &Status { fullscreen_available: true, fullscreen: true, ..Status::default() });
         assert!(on.get(Side::Right, Control::Fullscreen).unwrap().on);
+    }
+
+    #[test]
+    fn brake_is_fire_in_combat_and_does_not_steer() {
+        let l = layout(Mode::Flight);
+        let v = view(&l, &Touch::default(), &Status { duty: Duty::Combat, ..Status::default() });
+        let key = v.get(Side::Right, Control::Brake).unwrap();
+        assert_eq!(key.label, "FIRE");
+        let (x, y) = centre(key.rect);
+        let context = crate::touch::Context { duty: Duty::Combat, ..Default::default() };
+        let held = moved(&down(&Touch::default(), &l, 1, (x, y), context, &all), &l, 1, (x - 12.0, y));
+        let (_, pad, _) = crate::touch::sample(&held, &l, false, 0, 0.0);
+        assert_eq!((pad.buttons[0], pad.buttons[6], pad.buttons[7]), (1.0, 0.0, 0.0));
+        let keys = crate::Keys::new();
+        let inputs = crate::Inputs { keys: &keys, pad: Some(&pad), pad_before: None, duty: Duty::Combat };
+        assert!(crate::trigger(&inputs) && !crate::trigger(&inputs.at(Duty::Flight)));
     }
 
     #[test]

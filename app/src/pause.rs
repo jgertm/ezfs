@@ -2,6 +2,7 @@
 //! Screen navigation never mutates the flight. Resume prepares every asset
 //! before committing the draft; failures leave the draft available to correct.
 use crate::{App, Command, Visual, assets, editors, menus, platform};
+use crate::settings::Mode;
 use render::ui::Frame;
 use std::collections::HashMap;
 
@@ -126,6 +127,7 @@ struct Draft {
     restart: bool,
     aircraft_restart: bool,
     utc: f64,
+    mode: Mode,
 }
 pub(crate) struct State {
     screen: Screen,
@@ -193,6 +195,8 @@ const WEATHER_PRESETS: &[WeatherPreset] = &[
 enum Action {
     Screen(Screen),
     Resume,
+    /// What is played: free flight or Air Combat, the next of them.
+    Mode,
     Setup,
     Url(String),
     Sound,
@@ -357,6 +361,10 @@ fn staged_screens(app: &App, d: &Draft) -> Vec<Screen> {
     let (now, _) = fields_now(app);
     let differs = |keys: &[&str]| keys.iter().any(|k| field(d, k) != now.get(*k).cloned().unwrap_or_default());
     let mut out = Vec::new();
+    // The mode is a row of the menu's own.
+    if d.mode != app.start.settings.mode {
+        out.push(Screen::Root);
+    }
     if d.entry != app.entry {
         out.push(Screen::Aircraft);
     }
@@ -415,6 +423,7 @@ fn draft(app: &App) -> Draft {
         restart: false,
         aircraft_restart: false,
         utc: app.flight.utc,
+        mode: s.mode,
     }
 }
 /// Fills the load fields with the settings' loads, `load`, or the
@@ -736,6 +745,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
                 let b = sim::loading::balance(l, d.base.description.datum, &loads(d));
                 format!("{:.0} {}", b.mass / l.units.mass_kg, l.units.mass)
             });
+            rows.push(row("Mode", Action::Mode).with(d.mode.name(), "").staged(marked(Screen::Root)));
             rows.extend([
                 row("Aircraft", Action::Screen(Screen::Aircraft)).with(app.entries[d.entry].icao_type.clone(), "").staged(marked(Screen::Aircraft)),
                 row("Airport", Action::Screen(Screen::Airport)).with(format!("{code} {runway}"), "").staged(marked(Screen::Airport)),
@@ -748,8 +758,10 @@ fn screen_rows(app: &App) -> Vec<Row> {
             gap(&mut rows);
             // Actions, not settings: each starts the flight again at once,
             // with what is staged, and resumes.
-            rows.push(row("Restart on runway", Action::Restart(false)));
-            rows.push(row("Restart on final", Action::Restart(true)));
+            match d.mode {
+                Mode::Free => rows.extend([row("Restart on runway", Action::Restart(false)), row("Restart on final", Action::Restart(true))]),
+                Mode::Combat => rows.push(row("New round", Action::Restart(true))),
+            }
             for (label, r) in crate::tutorial::rows(app) {
                 rows.push(row(label, Action::Tutorial(r)));
             }
@@ -779,7 +791,13 @@ fn screen_rows(app: &App) -> Vec<Row> {
                 // A row an aircraft: the one flying says so, the one
                 // chosen is marked; its type and speeds are beside it
                 // (`speeds`).
-                let value = if i == app.entry { "flying" } else { "" };
+                let value = if i == app.entry {
+                    "flying"
+                } else if d.mode == Mode::Combat && e.guns.is_none() {
+                    "no guns"
+                } else {
+                    ""
+                };
                 vec![row(e.name.clone(), Action::Aircraft(i)).with(value, "").staged(i == d.entry && i != app.entry)]
             })
             .collect(),
@@ -962,7 +980,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
         }
         // What each binding does, then its keys and, with a pad that
         // flies, its pad's.
-        Screen::Keys => input::help(crate::gamepad_flies(app))
+        Screen::Keys => input::help(crate::air_combat::taught(app), crate::gamepad_flies(app))
             .into_iter()
             .map(|b| {
                 let (what, rest) = b.split_last().expect("a binding does something");
@@ -1068,6 +1086,7 @@ fn activate(app: &mut App, action: Action) {
         Action::Sound => crate::toggle_sound(app),
         Action::Fullscreen => crate::fullscreen::toggle(app),
         Action::Resume => resume(app),
+        Action::Mode => turn_mode(app),
         Action::Back => back(app),
         Action::Discard => {
             let d = draft(app);
@@ -1215,6 +1234,7 @@ fn activate(app: &mut App, action: Action) {
 fn staged(app: &App, d: &Draft, utc: f64) -> crate::settings::Settings {
     use crate::settings as s;
     let mut out = app.start.settings.clone();
+    out.mode = d.mode;
     let number = |key: &str| field(d, key).trim().parse::<f64>().ok().filter(|v| v.is_finite());
     let changed = d.entry != app.entry;
     if changed || d.aircraft_restart {
@@ -1260,10 +1280,40 @@ fn staged(app: &App, d: &Draft, utc: f64) -> crate::settings::Settings {
     }
     out
 }
+/// Air Combat asked for in an aircraft without guns: the screen where
+/// another is chosen, and why.
+pub(crate) fn unarmed(app: &mut App) {
+    open(app, Screen::Aircraft);
+    if let Some(p) = &mut app.pause {
+        p.draft.mode = Mode::Combat;
+        p.note = "Air Combat: choose an aircraft with guns".into();
+        // The first that has them in focus.
+        if let Some(i) = app.entries.iter().position(|e| e.guns.is_some()) {
+            set_focus(p, i);
+        }
+    }
+    app.rested = None;
+    publish(app);
+}
+
+/// The mode's row: the other mode.
+fn turn_mode(app: &mut App) {
+    let p = app.pause.as_mut().unwrap();
+    let at = Mode::ALL.iter().position(|&m| m == p.draft.mode).unwrap_or(0);
+    p.draft.mode = Mode::ALL[(at + 1) % Mode::ALL.len()];
+    p.note.clear();
+    if p.draft.mode == Mode::Combat && app.entries[p.draft.entry].guns.is_none() {
+        unarmed(app);
+    }
+}
+
 fn resume(app: &mut App) {
     let Some(p) = &mut app.pause else { return };
     if p.busy {
         return;
+    }
+    if p.draft.mode == Mode::Combat && app.entries[p.draft.entry].guns.is_none() {
+        return unarmed(app);
     }
     p.busy = true;
     p.note = "Preparing staged changes...".into();
@@ -1326,7 +1376,13 @@ fn resume(app: &mut App) {
                 app.aircraft = base;
                 app.entry = d.entry;
             }
-            let reposition = d.airport.is_some() || changed || d.restart || d.aircraft_restart;
+            app.start.settings = settings;
+            // Air Combat chosen begins a round; left, the flight goes on.
+            let round = crate::air_combat::plays(app);
+            if !round {
+                app.combat = None;
+            }
+            let reposition = (round && app.combat.is_none()) || d.airport.is_some() || changed || d.restart || d.aircraft_restart;
             if let Some((code, airport, end)) = d.airport.clone() {
                 app.site = airport.takeoff(&end).unwrap();
                 app.code = code;
@@ -1336,7 +1392,6 @@ fn resume(app: &mut App) {
                 app.start.agl = 0.0;
                 app.start.heading = None;
             }
-            app.start.settings = settings;
             if changed || app.start.settings.load != before.load {
                 crate::set_loads(app, loads);
             }
@@ -1344,19 +1399,16 @@ fn resume(app: &mut App) {
             app.flight.utc = utc;
             app.flight.paused = false;
             if reposition {
-                let placing = if d.airport.is_none() && d.aircraft_restart && !d.restart {
+                let placing = if round {
+                    crate::Placing::Round
+                } else if d.airport.is_none() && d.aircraft_restart && !d.restart {
                     crate::Placing::Start
                 } else if field(&d, "start-air") == "true" {
                     crate::Placing::Command(Command::StartInAir)
                 } else {
                     crate::Placing::Command(Command::StartOnRunway)
                 };
-                let before = app.flight;
-                let cache = app.terrain.borrow();
-                let flight = crate::with_earth_for_now(&app.geoid, &cache.tiles, w, |earth| crate::placed(app, earth, &before, placing));
-                drop(cache);
-                app.flight = flight;
-                app.placing = Some(placing);
+                crate::place_for_now(app, placing);
             }
             app.renderer
                 .set_atmosphere(&crate::render_atmosphere(&app.atmosphere, &w));
@@ -1548,6 +1600,9 @@ fn adjust(app: &mut App, delta: f64) {
     let i = focus(app.pause.as_ref().unwrap()).min(r.len() - 1);
     if let Action::Tune(knob) = r[i].action {
         return crate::tune::step(app, knob, up);
+    }
+    if let Action::Mode = r[i].action {
+        return turn_mode(app);
     }
     if let Action::Tutorial(crate::tutorial::Row::Step) = r[i].action {
         return crate::tutorial::step_by(app, up);
@@ -3208,7 +3263,7 @@ pub(crate) fn watch_pointer(shared: &crate::Shared) {
                 .and_then(|v| v.as_f64())
                 .unwrap_or(1.0) as f32;
             let (w, h) = app.renderer.size();
-            if crate::tutorial::point(app, x * w as f32 / cw, y * h as f32 / ch) {
+            if crate::tutorial::point(app, x * w as f32 / cw, y * h as f32 / ch) || crate::air_combat::point(app, x * w as f32 / cw, y * h as f32 / ch) {
                 event.prevent_default();
                 return;
             }
@@ -3309,7 +3364,7 @@ pub(crate) fn publish(app: &App) {
         let actions=rows(app).iter().map(|r| {
             let (kind,value)=match &r.action {
                 Action::Field(id)=>("field",id.clone()),Action::Aircraft(i)=>("aircraft",app.entries[*i].id.clone()),Action::Runway(id)=>("runway",id.clone()),
-                Action::Preset(name)=>("preset",(*name).into()),Action::Resume=>("resume",String::new()),Action::Discard=>("discard",String::new()),
+                Action::Preset(name)=>("preset",(*name).into()),Action::Resume=>("resume",String::new()),Action::Discard=>("discard",String::new()),Action::Mode=>("mode",p.draft.mode.id().into()),
                 Action::Back=>("back",String::new()),Action::Lookup=>("lookup",String::new()),
                 Action::NearbyAirport(code) => ("nearby-airport", code.clone()),
                 _ => ("row", r.label.clone()),

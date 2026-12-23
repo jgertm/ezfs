@@ -15,7 +15,7 @@ The fuselage, the wing and the tail use the same tables for the pictures and for
 The pictures add ribs at each round tip. One aerodynamic strip covers each tip.
 
 The wings carry the four 20 mm cannon of the F4U-1C, from the same drawing. The F4U-1D had six 0.50-inch guns.
-The cannon do not fire. Their mass and drag are not included.
+The cannon fire in [Air Combat](../../../combat/README.md). Their mass and drag are not included.
 
 ## Geometry checks
 

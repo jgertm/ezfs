@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 
-use crate::bindings::{Action, BINDINGS, Command, PadInput};
+use crate::bindings::{Action, Command, Duty, PadInput, bindings};
 use crate::layout::{self, KNOWN, Layout, finite};
 use crate::tuning::{self, Tuning, Tunings};
 
@@ -265,20 +265,24 @@ pub fn poll_tuned(previous: &Tracking, pads: &[Pad], saved: &Saved, tunings: &Tu
                 ..pad.clone()
             })
         });
+    let next = Tracking { pad, before, origin, strangers };
+    let commands = commands(Duty::Flight, &next);
+    (next, commands)
+}
+
+/// The commands whose button went down since the frame before, by the
+/// bindings of a duty.
+pub fn commands(duty: Duty, tracking: &Tracking) -> Vec<Command> {
+    let (Some(before), Some(pad)) = (&tracking.before, &tracking.pad) else { return Vec::new() };
     let down = |pad: &Pad, index: usize| pad.buttons.get(index).is_some_and(|&b| b > PRESSED);
-    let commands = match (&before, &pad) {
-        (Some(before), Some(pad)) => BINDINGS
-            .iter()
-            .filter_map(|binding| match (binding.action, binding.pad) {
-                (Action::Do(command), Some(PadInput::Button(index))) if !crate::bindings::held_apart(command) => {
-                    (down(pad, index) && !down(before, index)).then_some(command)
-                }
-                _ => None,
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
-    (Tracking { pad, before, origin, strangers }, commands)
+    bindings(duty)
+        .filter_map(|binding| match (binding.action, binding.pad) {
+            (Action::Do(command), Some(PadInput::Button(index))) if !crate::bindings::held_apart(command) => {
+                (down(pad, index) && !down(before, index)).then_some(command)
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// A pad's name without the ids browsers put around it. Chrome reports

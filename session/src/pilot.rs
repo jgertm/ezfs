@@ -118,7 +118,7 @@ pub fn hands(wanted: &Wanted, now: &Controls) -> Keys {
 
 /// The session one frame on with `keys` held.
 pub fn frame(world: &World, flight: &Flight, keys: &Keys) -> Flight {
-    let inputs = Inputs { keys, pad: None, pad_before: None };
+    let inputs = Inputs { keys, pad: None, pad_before: None, duty: Default::default() };
     flight::tick(world.aircraft, world.earth, flight, &inputs, FRAME)
 }
 
@@ -421,7 +421,7 @@ mod tests {
         let fly = |controls: Controls, frames: usize| {
             (0..frames).fold(controls, |now, _| {
                 let keys = hands(&want, &now);
-                input::controls(&now, &Default::default(), &Inputs { keys: &keys, pad: None, pad_before: None }, FRAME).0
+                input::controls(&now, &Default::default(), &Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() }, FRAME).0
             })
         };
         let settled = fly(Controls::default(), 120);
@@ -435,7 +435,7 @@ mod tests {
         // The throttle's ends are reached exactly.
         let open = (0..200).fold(Controls::default(), |now, _| {
             let keys = hands(&wanted(0.0, 1.0), &now);
-            input::controls(&now, &Default::default(), &Inputs { keys: &keys, pad: None, pad_before: None }, FRAME).0
+            input::controls(&now, &Default::default(), &Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() }, FRAME).0
         });
         assert_eq!(open.throttle, 1.0);
     }

@@ -99,6 +99,16 @@ streams! {
     /// Which kind of lamp a light of the land is, by the light and by the
     /// ground about it (roads.wgsl, `land_lamp`).
     LIGHT_COLOUR = 19, version 1;
+    /// Where the targets of Air Combat float, by the place the round
+    /// starts at, the target and the value (`combat::field`).
+    COMBAT_FIELD = 20, version 1;
+    /// How far a gun's round goes from its bore, by the place the round
+    /// of combat starts at, the gun and the number of the shot
+    /// (`combat::round`).
+    GUN_DISPERSION = 21, version 1;
+    /// The billows of smoke and fire and the marks on a target in Air
+    /// Combat (effects.wgsl, targets.wgsl), by the place on it.
+    COMBAT_LOOK = 22, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

@@ -9,6 +9,7 @@
 //! | `aircraft` | Aircraft | its id in the list of aircraft | the first |
 //! | `airport` | Airport / runway | four letters, as `KSQL` | Palo Alto from its own file |
 //! | `runway` | Airport / runway | an end, as `31` or `28R` | 31 at Palo Alto, else the end most into the wind |
+//! | `mode` | Mode | `free`, or `combat`: a round of Air Combat, for an aircraft with guns | `free` |
 //! | `date` | Time of day | UTC, as `2026-06-21` | today |
 //! | `time` | Time of day | UTC, as `05:42` or `05:42:30` | now |
 //! | `wind` | Weather | from, degrees true, and speed, kt: `270,15` | `300,5` |
@@ -78,9 +79,41 @@ pub const DEFAULT_WIND: (f64, f64) = (300.0, 5.0);
 
 /// The keys of the settings, in the order they are printed.
 pub const KEYS: &[&str] = &[
-    "aircraft", "airport", "runway", "date", "time", "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds",
+    "aircraft", "airport", "runway", "mode", "date", "time", "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds",
     "marine", "load", "sound", "tutorial", "stick", "trigger", "look", "touch", "invert", "mouse",
 ];
+
+/// What is played: a flight with nothing to do but fly, or a round of
+/// Air Combat (`air_combat`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Free,
+    Combat,
+}
+
+impl Mode {
+    pub const ALL: [Mode; 2] = [Mode::Free, Mode::Combat];
+
+    /// Its value in the address.
+    pub fn id(self) -> &'static str {
+        match self {
+            Mode::Free => "free",
+            Mode::Combat => "combat",
+        }
+    }
+
+    /// Its name in the menu.
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Free => "Free flight",
+            Mode::Combat => "Air Combat",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Mode> {
+        Mode::ALL.into_iter().find(|m| m.id() == id)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -91,6 +124,7 @@ pub struct Settings {
     pub airport: Option<String>,
     /// The end of the runway to start from, in capitals.
     pub runway: Option<String>,
+    pub mode: Mode,
     /// The date, UTC: year, month, day.
     pub date: Option<(i64, u32, u32)>,
     /// The time of day, UTC, s.
@@ -133,6 +167,7 @@ impl Default for Settings {
             aircraft: None,
             airport: None,
             runway: None,
+            mode: Mode::Free,
             date: None,
             time: None,
             wind: DEFAULT_WIND,
@@ -244,6 +279,7 @@ impl Settings {
                 "aircraft" => s.aircraft = Some(value.into()),
                 "airport" => s.airport = Some(session::index::code(value).ok_or_else(|| format!("airport={value}: four letters, as KSQL"))?),
                 "runway" => s.runway = Some(value.to_ascii_uppercase()),
+                "mode" => s.mode = Mode::from_id(value).ok_or_else(|| format!("mode={value}: free or combat"))?,
                 "date" => s.date = Some(date(value).ok_or_else(|| format!("date={value}: a date, as 2026-06-21"))?),
                 "time" => s.time = Some(time_of_day(value).ok_or_else(|| format!("time={value}: a time, as 05:42 or 05:42:30"))?),
                 "wind" => {
@@ -309,6 +345,7 @@ impl Settings {
         put("aircraft", self.aircraft.is_some(), self.aircraft.clone().unwrap_or_default());
         put("airport", self.airport.is_some(), self.airport.clone().unwrap_or_default());
         put("runway", self.runway.is_some(), self.runway.clone().unwrap_or_default());
+        put("mode", self.mode != d.mode, self.mode.id().into());
         put("date", self.date.is_some(), self.date.map_or(String::new(), |(y, m, d)| format!("{y:04}-{m:02}-{d:02}")));
         put("time", self.time.is_some(), self.time.map_or(String::new(), print_time));
         put("wind", self.wind != d.wind, format!("{},{}", self.wind.0, self.wind.1));
@@ -416,7 +453,7 @@ mod tests {
     }
 
     /// Every setting set, each away from its default.
-    const EVERY: &str = "aircraft=pc21&airport=KSQL&runway=30&date=2026-06-21&time=05:42:30&wind=270,15&temperature=22.5\
+    const EVERY: &str = "aircraft=pc21&airport=KSQL&runway=30&mode=combat&date=2026-06-21&time=05:42:30&wind=270,15&temperature=22.5\
         &pressure=1002&visibility=12&aerosol=maritime-clean&haze-height=600&clouds=SCT035CU+BKN080SC/095&marine=427,300\
         &load=170,120.5,0,10,0,40&sound=off&tutorial=climb";
 
@@ -451,6 +488,7 @@ mod tests {
                 airport: (u(i, 1) < 0.5).then(|| "KHAF".into()),
                 runway: (u(i, 2) < 0.5).then(|| "12".into()),
                 date: (u(i, 3) < 0.7).then(|| sky::time::civil_from_days((u(i, 4) * 40_000.0) as i64)),
+                mode: if u(i, 50) < 0.5 { Mode::Free } else { Mode::Combat },
                 time: (u(i, 5) < 0.7).then(|| match i % 3 {
                     0 => (u(i, 6) * 1440.0).floor() * 60.0,
                     1 => (u(i, 6) * 86_400.0).floor(),

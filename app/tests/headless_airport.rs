@@ -251,7 +251,9 @@ fn a_flight_starts_at_the_airport_asked_for() {
     headless::button(sim, pad, 9, false);
     tap(sim, pad, 9); // Start
     assert_eq!(menu(sim), "Paused");
-    tap(sim, pad, 13); // D-pad down
+    // D-pad down, past the mode and the aircraft.
+    tap(sim, pad, 13);
+    tap(sim, pad, 13);
     tap(sim, pad, 13);
     tap(sim, pad, 0); // A
     assert_eq!(menu(sim), "Airport");
