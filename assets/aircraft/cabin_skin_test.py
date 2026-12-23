@@ -1,4 +1,5 @@
 """Check fitted cockpit pieces against the actual exported, faceted fuselage."""
+import bisect
 from collections import defaultdict
 from pathlib import Path
 
@@ -22,13 +23,18 @@ def sections(aircraft, name, materials=None):
 
 
 def cessna():
-    skin = sections("c172sp", "fuselage", {"paint_white", "paint_trim", "paint_accent", "glass"})
+    skin = sections("c172sp", "fuselage", {"paint_white", "paint_trim", "paint_accent"})
     trim = sections("c172sp", "fuselage", {"panel_charcoal"})
     assert trim
+    stations = sorted(skin)
+    # Every exterior section is convex. Its starboard edge gives
+    # the clearance to both sides by symmetry.
+    sides = [sorted((y, x) for x, y in skin[station] if x >= -1e-6) for station in stations]
     for station, points in trim.items():
-        # Every exterior section is convex. Its starboard edge gives
-        # the clearance to both sides by symmetry.
-        side = sorted((y, x) for x, y in skin[station] if x >= -1e-6)
+        # The skin is flat between its stations.
+        k = min(max(bisect.bisect_right(stations, station), 1), len(stations) - 1)
+        share = (station - stations[k-1]) / (stations[k] - stations[k-1])
+        side = [(a[0] + (b[0]-a[0]) * share, a[1] + (b[1]-a[1]) * share) for a, b in zip(sides[k-1], sides[k], strict=True)]
         for x, y in points:
             widths = [x0 + (x1-x0) * (y-y0)/(y1-y0)
                       for (y0,x0), (y1,x1) in zip(side, side[1:]) if y0 <= y < y1]
@@ -37,7 +43,7 @@ def cessna():
 
 def pilatus():
     body = sections("pc21", "fuselage")
-    canopy = sections("pc21", "canopy")
+    canopy = sections("pc21", "canopy", {"paint_frame", "glass"})
     assert len(canopy) > 2
     for station, points in canopy.items():
         # The closed canopy seats on both fuselage sills at every station.

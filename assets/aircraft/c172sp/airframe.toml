@@ -225,9 +225,9 @@ max = 120.0
 [cabin.pilot_eye]
 source = "poh:6-9"
 basis = "estimated"
-note = "Where the pilot's eyes are, in the left front seat. FS is the published front seat arm (adjustable 34 to 46). The butt line and waterline are typical of the type and in no source we hold: 4 in below the top of the door window, which threeview:1-4 gives."
+note = "Where the pilot's eyes are, in the left front seat. FS is the published front seat arm (adjustable 34 to 46). The butt line and waterline are in no source we hold. The butt line puts the pilot behind the middle of the instrument panel. The waterline is 4 in below the top of the door window, which threeview:1-4 gives."
 fs = 37.0
-bl = -14.0
+bl = -9.5
 wl = 21.5
 
 # ---------------------------------------------------------------------------
@@ -300,11 +300,11 @@ sections = [
 [fuselage.glazing]
 source = "threeview:1-3, threeview:1-4"
 basis = "measured"
-note = "Each window is an outline seen from the side, as its lower and its upper edge. The windshield and the rear window go over the top of the cabin, so they have a lower edge only."
+note = "Each window is an outline seen from the side, as its lower and its upper edge. The windshield and the rear window go over the top of the cabin, so they have a lower edge only. The strut hides the front edge of the door window: its place is an estimate, for a door post 3 in wide along the edge of the windshield, which the drawing shows."
 # [FS, WL] polylines along the fuselage.
 sill = [[6.7, 16.0], [10.0, 14.6], [17.0, 12.8], [28.0, 11.9], [35.0, 11.0], [66.5, 10.8]]   # the top of the trim inside the cabin
 windshield = { lower = [[6.9, 17.0], [10.0, 15.2], [13.5, 13.7], [17.0, 13.0], [27.0, 12.5], [28.6, 14.2], [30.0, 19.0], [32.0, 28.0]] }
-door_window = { lower = [[34.5, 13.5], [36.0, 11.5], [63.0, 11.2], [65.0, 12.0], [65.5, 13.5]], upper = [[34.5, 14.0], [37.5, 25.8], [62.0, 25.7], [64.5, 24.6], [65.5, 22.0]] }
+door_window = { lower = [[31.5, 13.5], [33.0, 11.7], [63.0, 11.2], [65.0, 12.0], [65.5, 13.5]], upper = [[31.5, 14.0], [34.5, 25.8], [62.0, 25.7], [64.5, 24.6], [65.5, 22.0]] }
 rear_side_window = { lower = [[68.8, 14.0], [69.6, 12.3], [71.0, 11.9], [80.0, 12.5], [92.0, 14.0], [96.0, 15.0], [97.2, 16.6]], upper = [[68.8, 22.5], [69.6, 24.2], [71.0, 24.8], [84.0, 24.6], [89.0, 24.2], [91.8, 23.2], [97.2, 17.2]] }
 rear_window = { lower = [[93.5, 27.9], [98.0, 22.6], [102.5, 17.4], [104.0, 17.0], [109.5, 18.6], [112.0, 20.3]] }
 
@@ -313,7 +313,7 @@ source = "threeview:1-4"
 basis = "measured"
 note = "The joints of the cabin door, the baggage door (left side only) and the cowl, as closed or open lines on the skin."
 width = 0.35
-cabin_door = [[33.0, 27.0], [62.5, 27.2], [65.6, 25.8], [66.5, 22.0], [66.8, -8.0], [65.6, -11.0], [62.0, -12.6], [31.0, -14.4]]
+cabin_door = [[32.9, 27.0], [62.5, 27.2], [65.6, 25.8], [66.5, 22.0], [66.8, -8.0], [65.6, -11.0], [62.0, -12.6], [31.0, -14.4], [30.0, 13.0], [32.9, 27.0]]
 baggage_door = [[92.5, 12.0], [107.5, 12.0], [108.3, 11.0], [108.3, -8.6], [107.0, -9.8], [94.0, -11.5], [92.0, -10.6], [91.6, 11.0], [92.5, 12.0]]
 cowl = [[3.4, 16.0], [3.4, 2.0], [0.1, -3.8], [0.1, -20.6]]
 
@@ -1158,6 +1158,6 @@ centre = [-0.240538001, 0.307339996, 0.344677985]
 scale = 0.00118
 
 [panel.attitude]
-eye = [-0.355599999, 0.54610002, 0.939799964]
+eye = [-0.241300002, 0.54610002, 0.939799964]
 centre = [168, 60]
 radius = 38
