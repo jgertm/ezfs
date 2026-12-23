@@ -195,7 +195,7 @@ pub fn mesh(tile: &Tile, geoid: &Geoid, parent: Option<&Tile>) -> (TileMesh, Bou
             vertices[grid_vertex(i, j)] = TerrainVertex::new(
                 (at(i, j) - origin).as_vec3().to_array(),
                 normal.to_array(),
-                tile.water_at(i, j) as f32,
+                tile.cover_at(i, j) as f32,
                 (heights[grid_vertex(i, j)] - (sea[i].0 * (1.0 - past) + sea[i].1 * past)) as f32,
             );
         }
@@ -714,7 +714,7 @@ mod tests {
                 vertices[grid_vertex(i, j)] = TerrainVertex::new(
                     (at(i, j) - origin).as_vec3().to_array(),
                     normal.to_array(),
-                    tile.water_at(i, j) as f32,
+                    tile.cover_at(i, j) as f32,
                     (tile.at(i, j) - geoid.height(lat, lon)) as f32,
                 );
             }

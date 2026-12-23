@@ -29,6 +29,7 @@
 mod carve;
 mod elevation;
 mod hydro;
+mod links;
 mod pages;
 mod raster;
 mod shore;

@@ -24,7 +24,8 @@ struct Tile {
 @group(1) @binding(0) var<uniform> tile: Tile;
 // The tile's surface at every sample of its grid, whatever stride it
 // is drawn at (`render::gpu::surface_levels`), with mipmaps: xyz the
-// normal, w the fraction of water.
+// normal, w the fraction of water, or below 0 the ground's cover
+// (`land`).
 @group(1) @binding(5) var tile_surface: texture_2d<f32>;
 @group(1) @binding(6) var surface_sampler: sampler;
 
@@ -184,6 +185,12 @@ fn band(x: f32, lo: f32, hi: f32, footprint: f32) -> f32 {
     return smoothstep(lo - soft, lo + soft, x) * (1.0 - smoothstep(hi - soft, hi + soft, x));
 }
 
+// The covers' reflectances: `ground_ramp` (//ground) has them and the
+// scale they are on.
+const COVER_GARDEN = vec3f(0.058, 0.078, 0.036);
+const COVER_ASPHALT = vec3f(0.118, 0.115, 0.109);
+const COVER_CONCRETE = vec3f(0.28, 0.27, 0.25);
+
 // The land's reflectance here: its tile of the land's colour, one
 // filtered read between its points (500 m apart at the finest), mottled
 // at three scales so that there is texture at every altitude. The tiles
@@ -193,17 +200,30 @@ fn band(x: f32, lo: f32, hi: f32, footprint: f32) -> f32 {
 // The place in the tile is rounded to the 1/256 texel that a filter reads
 // to, before the cell's is added: the sum is then exact, and the colour
 // is the same in whichever cell the tile is.
-fn land(grid: vec2f, g: vec2f, grain: f32) -> vec3f {
+// What people have put over the land is laid on that before the mottling:
+// `cover`, the last value of the tile's surface, is 0 for none, or above,
+// where there is water, and runs down to -1, a garden at a third of the
+// way, asphalt at two and concrete at the end.
+fn land(grid: vec2f, g: vec2f, grain: f32, cover: f32) -> vec3f {
     let texel = round(grid * tile.land.x * 256.0) / 256.0 + tile.land.yz;
     let root = 0.5 * textureSampleLevel(wave_tiles, wave_sampler, texel / 256.0, i32(tile.land.w), 0.0).rgb + 0.5;
-    let color = root * root;
+    let at = -3.0 * cover;
+    let paved = saturate(at - 1.0);
+    let color = mix(mix(mix(root * root, COVER_GARDEN, saturate(at)), COVER_ASPHALT, paved), COVER_CONCRETE, saturate(at - 2.0));
     if tuned(TUNED_NO_MOTTLE) {
         return color;
     }
-    let mottle = 0.4 * (noise(g / 90.0) - 0.5) * visible(90.0, grain)
-        + 0.35 * (noise(g / 6.0) - 0.5) * visible(6.0, grain)
-        + 0.35 * (noise(g * 2.5) - 0.5) * visible(0.4, grain);
-    return color * (1.0 + mottle);
+    // Each scale is worked out only where some of it is left: seen from
+    // the air, most pixels are too large for the finest.
+    var mottle = 0.4 * (noise(g / 90.0) - 0.5) * visible(90.0, grain);
+    if grain < 1.2 * 6.0 {
+        mottle += 0.35 * (noise(g / 6.0) - 0.5) * visible(6.0, grain);
+        if grain < 1.2 * 0.4 {
+            mottle += 0.35 * (noise(g * 2.5) - 0.5) * visible(0.4, grain);
+        }
+    }
+    // Soil and gardens are mottled. Asphalt and concrete are laid even.
+    return color * (1.0 + mottle - mottle * paved);
 }
 
 @fragment
@@ -299,7 +319,7 @@ fn fs(in: VsOut) -> FsOut {
     var unmeant = vec3f(0.0);
     if dry {
         // Land is matt.
-        let albedo = land(in.grid, g, grain);
+        let albedo = land(in.grid, g, grain, surface_at.w);
 #if SPOT_ONCE
         // The roads found first, and the aircraft's lights on the land and
         // on a road there worked out together (`spot_ground_twice`).

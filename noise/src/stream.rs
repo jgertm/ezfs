@@ -109,6 +109,9 @@ streams! {
     /// The billows of smoke and fire and the marks on a target in Air
     /// Combat (effects.wgsl, targets.wgsl), by the place on it.
     COMBAT_LOOK = 22, version 1;
+    /// What covers the ground between buildings at a sample of the
+    /// terrain, and how green the streets about it are (`//ground`).
+    GROUND_COVER = 23, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text
