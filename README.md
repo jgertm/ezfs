@@ -86,6 +86,7 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 | Weather | Wind is uniform. Clouds do not cause turbulence, icing, or precipitation. | [Air and aerodynamics](sim/README.md#air-and-aerodynamics), [sky and clouds](render/README.md#sky-and-clouds) |
 | Water | Waves change reflected light on a flat surface. Sea level has no tide. | [Water and ground](render/README.md#water-and-ground), [terrain](assets/README.md#terrain-and-airports) |
 | Terrain and airports | Data resolution varies by region. Runway starts cover the conterminous United States. | [Scene data](assets/README.md) |
+| Ground covers | Gardens, asphalt, and concrete have samples 10 m apart. Only regional terrain has them. One mixture applies to all regions. | [Ground covers](ground/README.md#limits) |
 | Landmarks | Survey gaps require estimates. Aircraft can pass through buildings and bridges. Bridge approaches are approximate. | [Landmark accuracy](assets/landmarks/README.md#bridges) |
 | Roads | Roads follow the terrain slope. Most widths and markings use design rules. | [Road and railway limits](road/README.md) |
 | Light | The sky, shadows, and night lights use approximations. | [Image limits](render/README.md) |
@@ -124,6 +125,7 @@ See the [credits guide](credits/README.md) for attribution, derived data, and so
 | Remote actions on the Mac | [Mac worker](mac/worker/README.md) |
 | Browser application and public site | [Application](app/), [web files](web/), [server](server/), [deployment guide](deploy/README.md) |
 | Coordinate systems and elevation data | [Geodesy](geodesy/), [tile formats](terrain/), [tile generator](tiler/) |
+| Gardens, asphalt, and concrete between buildings | [Ground covers](ground/README.md) |
 | Airports, buildings, bridges, and roads | [Source assets](assets/), [survey tools](surveyor/), [landmark models](modeller/), [road tiles](paver/) |
 | Sky, clouds, lights, and sound | [Sky](sky/), [clouds](clouds/), [lights](lights/), [sound](sound/) |
 | Graphics and visual tests | [Scene](scene/), [renderer](render/), [gallery](gallery/), [performance data](perf/) |

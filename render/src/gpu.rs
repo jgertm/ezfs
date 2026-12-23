@@ -5564,6 +5564,16 @@ impl PreparedTile {
     }
 }
 
+/// The mean of four texels of a tile's surface. Its last value is the
+/// fraction of water, or below 0 the ground's cover
+/// (`terrain::Tile::cover_at`): where any of the four has water, the
+/// mean is the water's, and the cover does not take from it.
+fn surface_mean(four: [[f32; 4]; 4]) -> [f32; 4] {
+    let mean = |c: usize, least: f32| four.iter().fold(0.0, |sum, t| sum + t[c].max(least) / 4.0);
+    let wet = four.iter().any(|t| t[3] > 0.0);
+    [mean(0, -1.0), mean(1, -1.0), mean(2, -1.0), mean(3, if wet { 0.0 } else { -1.0 })]
+}
+
 /// The levels of a tile's surface, finest first, each a square of
 /// texels in rows from the south: the first a texel to a sample of the
 /// grid, so that the normals and the water are the samples' own
@@ -5587,12 +5597,7 @@ fn surface_levels(vertices: &[TerrainVertex]) -> Vec<(u32, Vec<[i8; 4]>)> {
         level = (0..next * next)
             .map(|n| {
                 let (i, j) = (n % next, n / next);
-                let mut sum = [0.0; 4];
-                for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    let t = level[(2 * j + b).min(side - 1) * side + (2 * i + a).min(side - 1)];
-                    (0..4).for_each(|c| sum[c] += t[c] / 4.0);
-                }
-                sum
+                surface_mean([(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| level[(2 * j + b).min(side - 1) * side + (2 * i + a).min(side - 1)]))
             })
             .collect();
         side = next;
@@ -5615,18 +5620,21 @@ fn plain_surface_levels(vertices: &[TerrainVertex]) -> Vec<(u32, Vec<[i8; 4]>)> 
         level = (0..next * next)
             .map(|n| {
                 let (i, j) = (n % next, n / next);
-                let mut sum = [0.0; 4];
-                for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    let t = level[(2 * j + b).min(side - 1) * side + (2 * i + a).min(side - 1)];
-                    (0..4).for_each(|c| sum[c] += t[c] / 4.0);
-                }
-                sum
+                surface_mean([(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| level[(2 * j + b).min(side - 1) * side + (2 * i + a).min(side - 1)]))
             })
             .collect();
         side = next;
         levels.push((side as u32, level.iter().map(|t| t.map(byte)).collect()));
     }
     levels
+}
+
+#[cfg(test)]
+#[test]
+fn the_cover_of_the_ground_takes_nothing_from_the_water() {
+    let at = |w: f32| [0.0, 0.0, 1.0, w];
+    assert_eq!(surface_mean([at(1.0), at(-1.0), at(0.0), at(-0.5)]), at(0.25));
+    assert_eq!(surface_mean([at(-1.0), at(-0.5), at(0.0), at(-0.5)]), at(-0.5));
 }
 
 #[cfg(test)]

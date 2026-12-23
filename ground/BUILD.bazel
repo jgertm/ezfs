@@ -1,0 +1,60 @@
+load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+# The scale of ground covers a terrain tile holds: README.md.
+rust_library(
+    name = "ramp",
+    srcs = ["ramp.rs"],
+    aliases = {"//terrain:format": "terrain"},
+    crate_name = "ground_ramp",
+    edition = "2024",
+    deps = ["//terrain:format"],
+)
+
+rust_test(
+    name = "ramp_test",
+    size = "small",
+    # The colours the terrain's shader has.
+    compile_data = ["//render:shaders"],
+    crate = ":ramp",
+    edition = "2024",
+)
+
+# Paints the covers on a block's tiles. Run by defs.bzl.
+rust_binary(
+    name = "paint",
+    srcs = [
+        "main.rs",
+        "map.rs",
+        "paint.rs",
+        "styles.rs",
+    ],
+    aliases = {"//terrain:format": "terrain"},
+    crate_root = "main.rs",
+    edition = "2024",
+    rustc_flags = ["-Copt-level=3"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":ramp",
+        "//building",
+        "//laps",
+        "//mapfile",
+        "//mapfile:areas",
+        "//noise",
+        "//road/design",
+        "//terrain:format",
+        "//tiler:indexing",
+        "@crates//:clap",
+        "@crates//:osmpbf",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "paint_test",
+    size = "small",
+    compile_data = ["//assets/ground:styles.json"],
+    crate = ":paint",
+    edition = "2024",
+    rustc_flags = ["-Copt-level=3"],
+)

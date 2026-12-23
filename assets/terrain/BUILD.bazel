@@ -1,4 +1,5 @@
 load("//tools/rust:defs.bzl", "rust_library", "rust_test")
+load("//ground:defs.bzl", "drawn_terrain")
 load("//terrain:tiles.bzl", "terrain_index", "terrain_tiles", "water")
 
 # All the terrain there is. Sets must not overlap; each tile belongs to
@@ -6,7 +7,7 @@ load("//terrain:tiles.bzl", "terrain_index", "terrain_tiles", "water")
 terrain_index(
     name = "terrain",
     sets = [
-        ":bay_area",
+        ":bay_area_drawn",
         ":world",
     ],
     visibility = ["//visibility:public"],
@@ -104,6 +105,17 @@ terrain_tiles(
     visibility = ["//visibility:public"],
 )
 
+# The same with what covers the ground in it, which the page draws. What
+# is laid on the ground is laid on `bay_area`.
+drawn_terrain(
+    name = "bay_area_drawn",
+    buildings = "//assets/buildings:bay_area",
+    jurisdiction = "US-CA",
+    osm = "@openstreetmap//:norcal",
+    terrain = ":bay_area",
+    visibility = ["//visibility:public"],
+)
+
 # Landmarks on this stretch of coast need only this block's bare ground.
 filegroup(
     name = "peninsula_coast_ground",
@@ -189,6 +201,19 @@ rust_test(
         "//laps",
         "//terrain",
     ],
+)
+
+# What covers the ground, at places whose ground is known.
+rust_test(
+    name = "ground_test",
+    size = "small",
+    srcs = ["ground_test.rs"],
+    data = [
+        ":bay_area",
+        ":bay_area_drawn",
+    ],
+    edition = "2024",
+    deps = ["//terrain"],
 )
 
 rust_test(

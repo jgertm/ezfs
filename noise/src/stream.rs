@@ -99,6 +99,9 @@ streams! {
     /// Which kind of lamp a light of the land is, by the light and by the
     /// ground about it (roads.wgsl, `land_lamp`).
     LIGHT_COLOUR = 19, version 1;
+    /// What covers the ground between buildings at a sample of the
+    /// terrain, and how green the streets about it are (`//ground`).
+    GROUND_COVER = 20, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text
