@@ -21,19 +21,21 @@ pub struct Audio {
     /// and its configuration: it may load after the app.
     aircraft: [f64; sound::AIRCRAFT_WORDS],
     told: bool,
+    /// Its level outside and in the cockpit (`session::sound::Table::gains`).
+    gains: [f64; 2],
 }
 
 impl Audio {
     pub fn new(window: &Window, enabled: bool, volume: f64) -> Audio {
-        Audio { window: window.clone(), enabled, volume, muted: false, aircraft: [0.0; sound::AIRCRAFT_WORDS], told: false }
+        Audio { window: window.clone(), enabled, volume, muted: false, aircraft: [0.0; sound::AIRCRAFT_WORDS], told: false, gains: [1.0; 2] }
     }
 
     /// The aircraft's sound, from its flight model and its file's
     /// `[sound]` table; an aircraft without one is silent.
     pub fn set_aircraft(&mut self, ac: &sim::Aircraft, flight_json: &str) {
-        self.aircraft = match session::sound::table(flight_json) {
-            Ok(Some(table)) => session::sound::aircraft(ac, &table).words(),
-            _ => [0.0; sound::AIRCRAFT_WORDS],
+        (self.aircraft, self.gains) = match session::sound::table(flight_json) {
+            Ok(Some(table)) => (session::sound::aircraft(ac, &table).words(), table.gains()),
+            _ => ([0.0; sound::AIRCRAFT_WORDS], [1.0; 2]),
         };
         self.told = false;
     }
@@ -68,7 +70,7 @@ impl Audio {
             call(&sound, "aircraft", &Float64Array::from(&self.aircraft[..]).into());
             self.told = true;
         }
-        let volume = if self.muted || paused { 0.0 } else { self.volume * gain };
+        let volume = if self.muted || paused { 0.0 } else { self.volume * gain * self.gains[inputs.inside as usize] };
         call(&sound, "inputs", &Float64Array::from(&inputs.words(volume)[..]).into());
     }
 }

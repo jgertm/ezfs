@@ -18,6 +18,8 @@ pub struct Audio {
     _stream: Option<cpal::Stream>,
     target: Arc<Mutex<Target>>,
     aircraft: sound::Aircraft,
+    /// Its level outside and in the cockpit (`session::sound::Table::gains`).
+    gains: [f64; 2],
     volume: f64,
     /// Sound asked for (`sound=off` not), and muted (J, the menu).
     enabled: bool,
@@ -35,13 +37,13 @@ impl Audio {
             eprintln!("Sound unavailable: {e}");
             None
         });
-        Audio { _stream: stream, target, aircraft: sound::Aircraft::from_words(&[0.0; sound::AIRCRAFT_WORDS]), volume, enabled, muted: false }
+        Audio { _stream: stream, target, aircraft: sound::Aircraft::from_words(&[0.0; sound::AIRCRAFT_WORDS]), gains: [1.0; 2], volume, enabled, muted: false }
     }
 
     pub fn set_aircraft(&mut self, ac: &sim::Aircraft, flight_json: &str) {
-        self.aircraft = match session::sound::table(flight_json) {
-            Ok(Some(table)) => session::sound::aircraft(ac, &table),
-            _ => sound::Aircraft::from_words(&[0.0; sound::AIRCRAFT_WORDS]),
+        (self.aircraft, self.gains) = match session::sound::table(flight_json) {
+            Ok(Some(table)) => (session::sound::aircraft(ac, &table), table.gains()),
+            _ => (sound::Aircraft::from_words(&[0.0; sound::AIRCRAFT_WORDS]), [1.0; 2]),
         };
     }
 
@@ -69,7 +71,7 @@ impl Audio {
     fn instant(&self, inputs: &sound::Inputs, gain: f64, paused: bool) -> Target {
         Target {
             voices: sound::mixed(&self.aircraft, inputs),
-            volume: if self.muted || paused { 0.0 } else { self.volume * gain },
+            volume: if self.muted || paused { 0.0 } else { self.volume * gain * self.gains[inputs.inside as usize] },
         }
     }
 }
@@ -174,6 +176,11 @@ mod tests {
         audio.set_aircraft(&ac, &text);
         let expected = session::sound::aircraft(&ac, &session::sound::table(&text).unwrap().unwrap());
         assert_eq!(audio.aircraft, expected);
+        // Turned up as its table says, for where the listener is.
+        for inside in [false, true] {
+            let heard = audio.instant(&sound::Inputs { inside, ..Default::default() }, 1.0, false).volume;
+            assert!(heard > 3.0 && heard == session::sound::table(&text).unwrap().unwrap().gains()[inside as usize]);
+        }
         audio.set_aircraft(&ac, "{}");
         assert_eq!(audio.aircraft, sound::Aircraft::from_words(&[0.0; sound::AIRCRAFT_WORDS]));
         audio.frame(&sound::Inputs::default(), 1.0, false);

@@ -515,6 +515,7 @@ checks = [
 # Sound (sound/src/model.rs, session/src/sound.rs). What the engine's and
 # the airframe's sound needs that the flight model has no use for.
 [sound]
+recording_level = [15, 10] # dB, outside and in the cockpit: as loud at full power as the F4U (session::sound::Table::gains)
 ingestion = 0.003               # sound::Propeller::ingestion; fitted by the third octaves of the blade-passing tones in the recording at idle (TRVp3RrUolo)
 thickness = [0.16, 0.05]        # the blades' thickness over chord at the root station and the tip; estimated for composite blades
 canopy_density = 12.0           # kg/m^2: about 10 mm of acrylic; estimated

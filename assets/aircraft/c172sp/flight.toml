@@ -738,6 +738,7 @@ checks = [
 # and the airframe's sound needs that the flight model has no use for.
 [sound]
 thickness = [0.14, 0.06]        # the blades' thickness over chord at the root station and the tip; estimated for a forged aluminium blade
+recording_level = [25, 18] # dB, outside and in the cockpit: as loud at full power as the F4U (session::sound::Table::gains)
 canopy_density = 6.0            # kg/m^2: the cabin's skin, windscreen and windows taken together; estimated
 canopy_run = 1.8                # m from the spinner to the windscreen; estimated
 canopy_area = 4.0               # m^2: the windscreen, doors, windows and roof over the cabin; estimated

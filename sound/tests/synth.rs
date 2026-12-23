@@ -1062,3 +1062,52 @@ fn the_ground_observer_hears_the_pass() {
         });
     }
 }
+
+/// Every aircraft can be heard with the output set for the loudest, the F4U:
+/// as the game plays them they are about as loud at full power, no more than
+/// 8 dB weaker than it at idle and in cruise, and short of the limiter.
+#[test]
+fn no_aircraft_is_lost_beside_another() {
+    // The climb's and the cruise's speeds, m/s.
+    let levels = [("F4U", 70.0, 110.0), ("PC21", 85.0, 120.0), ("C172", 38.0, 50.0)].map(|(name, climb, cruise)| {
+        let text = std::fs::read_to_string(std::env::var(name).unwrap()).unwrap();
+        let ac = sim::Aircraft::from_json(&text).unwrap();
+        let table = session::sound::table(&text).unwrap().unwrap();
+        let heard = session::sound::aircraft(&ac, &table);
+        flightlab::Day::STANDARD.earth(|earth| {
+            let trimmed = |p| {
+                let t = flightlab::trim::trim(&ac, earth, &p);
+                assert!(t.converged, "{name}");
+                t.state
+            };
+            let site = flightlab::site();
+            let brake = sim::Controls { brake: 1.0, ..Default::default() };
+            let states = [
+                sim::State::at_rest(&ac, earth, site.lat, site.lon, 0.0, &brake),
+                trimmed(flightlab::trim::Problem::at_throttle(300.0, climb, 1.0)),
+                trimmed(flightlab::trim::Problem::level(1000.0, cruise)),
+            ];
+            states.map(|s| {
+                [false, true].map(|inside| {
+                    let span = ac.wing_span;
+                    let at = if inside { glam::DVec3::new(-0.3, -0.2, -0.8) } else { glam::DVec3::new(-1.5 * span, 0.0, -0.5 * span) };
+                    let v = mixed(&heard, &session::sound::inputs(&ac, earth, &s, s.pos + s.att * at, inside));
+                    let gain = table.gains()[inside as usize];
+                    let mut out = render_voices(&v);
+                    Volume::new(RATE).apply(&mut out, gain);
+                    let most = out.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+                    let level = level_a(&v) + db(gain);
+                    println!("{name} inside {inside}: {level:.0} dB(A) as played, {:.1} dBFS, peak {most:.2}", db(rms(&out[24_000..])));
+                    assert!(most < 0.7, "{name} inside {inside}: limited, {most:.2}");
+                    level
+                })
+            })
+        })
+    });
+    for other in &levels[1..] {
+        for place in 0..2 {
+            assert!((other[1][place] - levels[0][1][place]).abs() < 3.0, "full power: {levels:.0?}");
+            assert!((0..3).all(|state| other[state][place] > levels[0][state][place] - 8.0), "{levels:.0?}");
+        }
+    }
+}
