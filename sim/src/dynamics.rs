@@ -28,7 +28,7 @@
 
 use glam::{DQuat, DVec3};
 
-use crate::aero::{Evaluation, GroundPlane, air_at, evaluate};
+use crate::aero::{Evaluation, GroundPlane, air_at, evaluate_after};
 use crate::aircraft::Aircraft;
 use crate::earth::Earth;
 use crate::ground::{GroundLoads, ground_loads, tyre_after};
@@ -79,7 +79,14 @@ impl Rates {
     }
 }
 
+/// The rates with the controls where the forces on them balance.
 pub fn rates(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Rates {
+    rates_after(ac, earth, s, c, f64::INFINITY)
+}
+
+/// The rates with the controls as far toward that balance as they travel
+/// in `dt` seconds from where `s` has them.
+fn rates_after(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -> Rates {
     let local = local(s.pos);
     let g = local.geodetic;
     let air = air_at(earth, s, &local);
@@ -87,7 +94,7 @@ pub fn rates(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Rates {
         up: s.att.conjugate() * (local.frame * DVec3::NEG_Z),
         height: g.height - (earth.ground)(g.lat, g.lon),
     };
-    let e = evaluate(ac, &air, s, c, Some(plane));
+    let e = evaluate_after(ac, &air, s, c, Some(plane), dt);
     let ground = ground_loads(ac, earth, s, &local, c);
 
     let force = s.att * e.loads.force + ground.force;
@@ -142,7 +149,7 @@ pub fn step(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -> S
     if s.crashed {
         return *s;
     }
-    let r = rates(ac, earth, s, c);
+    let r = rates_after(ac, earth, s, c, dt);
     if r.crashed {
         return State { crashed: true, ..*s };
     }

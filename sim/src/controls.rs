@@ -33,6 +33,11 @@
 //! less, so the force for a load factor, the stick force per g, comes out
 //! of the hinge moments and the gearing, nearly the same at any speed.
 //!
+//! **How fast it goes there.** In a flight (`dynamics::step`) the control
+//! travels toward that equilibrium no faster than a pilot's hand or foot
+//! moves it (`HAND_SPEED`). `dynamics::rates` alone has it there already,
+//! which is what a steady flight is solved with.
+//!
 //! A trimmer (`aircraft::LateralTrim`) sets delta_trim: the deflection
 //! at which the surface's own hinge moment is zero, which is where a tab
 //! holds it, or where a trim moves the control's neutral. The elevator's
@@ -63,6 +68,10 @@ use serde::{Deserialize, Serialize};
 
 /// A pound-force, N: NIST Special Publication 811 (2008), appendix B.9.
 pub const POUND_FORCE: f64 = 4.448_221_615_260_5;
+
+/// The fastest a pilot moves the stick, wheel or pedals, m/s: a wheel
+/// with 0.13 m of travel to a stop takes 0.37 s to reach it. Estimated.
+pub const HAND_SPEED: f64 = 0.35;
 
 /// The three axes the pilot controls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -288,6 +297,20 @@ impl Channel {
                 }
             }
         }
+    }
+
+    /// Where the control is after `dt` seconds of travel from `from`
+    /// toward `to`, both p from -1 to 1.
+    pub fn travelled(&self, from: f64, to: f64, dt: f64) -> f64 {
+        // The hand's place, m, has the gearing of the side it is on.
+        let hand = |p: f64| p * self.travel[(p > 0.0) as usize];
+        let reach = HAND_SPEED * dt;
+        let (at, target) = (hand(from), hand(to));
+        if (target - at).abs() <= reach {
+            return to;
+        }
+        let x = at + reach.copysign(target - at);
+        x / self.travel[(x > 0.0) as usize]
     }
 
     /// The force, N, that holds the control at `p`: the inverse of

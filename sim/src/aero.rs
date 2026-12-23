@@ -253,7 +253,14 @@ fn beside_body(flow: DVec3, at: DVec3, centre: DVec3, radius: f64) -> DVec3 {
     (across * r2 - r * (2.0 * across.dot(r))) * (radius * radius / (r2 * r2))
 }
 
+/// The loads with the controls where the forces on them balance.
 pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Option<GroundPlane>) -> Evaluation {
+    evaluate_after(ac, a, s, c, ground, f64::INFINITY)
+}
+
+/// The loads with the controls as far toward the balance of their forces
+/// as they travel in `dt` seconds from where `s` has them.
+pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Option<GroundPlane>, dt: f64) -> Evaluation {
     let n = ac.strips.len();
     let air = &a.air;
     let flow_at = |p: DVec3| -(a.v_body + s.omega.cross(p));
@@ -336,6 +343,8 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
     let trims = lateral_trims(ac, c, engine_torque, a.qbar, on_ground);
     let mut stick = DVec3::ZERO;
     let mut floats = [0.0; 3];
+    let (up_stop, down_stop) = ac.pitch_travel;
+    let before = [s.elevator / if s.elevator > 0.0 { down_stop } else { -up_stop }, s.aileron, s.rudder];
     for (k, axis) in [Axis::Pitch, Axis::Roll, Axis::Yaw].into_iter().enumerate() {
         let input = surface_input(axis);
         let balance = hinge_balance(ac, a, &flows, &washed, &inputs, axis, trims[k]);
@@ -354,11 +363,11 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
         };
         floats[k] = input_sense(axis) * free;
         stick[k] = force;
-        inputs[input as usize] = input_sense(axis) * channel.position(&balance, force);
+        let sense = input_sense(axis);
+        inputs[input as usize] = sense * channel.travelled(sense * before[k], channel.position(&balance, force), dt);
     }
     let aileron = inputs[Input::Aileron as usize];
     inputs[Input::Spoiler as usize] = aileron;
-    let (up_stop, down_stop) = ac.pitch_travel;
     let u = inputs[Input::Elevator as usize];
     let elevator = if u > 0.0 { u * down_stop } else { -u * up_stop };
 

@@ -38,7 +38,11 @@ rust_test(
     name = "flight_test",
     size = "small",
     srcs = ["tests/flight.rs"],
-    data = ["//assets/aircraft/c172sp:flight"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/pc21:flight",
+    ],
     edition = "2024",
     deps = [
         ":sim",

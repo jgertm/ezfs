@@ -40,8 +40,8 @@ pub struct State {
     pub induced: f64,
     /// Where the flaps are, 0 (up) to 1; they follow the lever.
     pub flap: f64,
-    /// Where the elevator is, rad, positive trailing edge down. Not
-    /// integrated: recorded each step for instruments and drawing.
+    /// Where the elevator is, rad, positive trailing edge down. The next
+    /// step's travel starts here (`controls::HAND_SPEED`).
     pub elevator: f64,
     /// Circulation of each strip, m^2/s, in the order of the aircraft's
     /// strips; the copy that strips downstream feel, which lags it; and
@@ -66,15 +66,15 @@ pub struct State {
     pub airbrake: f64,
     /// Where the ailerons and the rudder are, as inputs (-1 to 1 of their
     /// travel, aileron roll right, rudder trailing edge left): the
-    /// pilot's hands and feet from where the trims leave them. Not
-    /// integrated: recorded each step for drawing, as `elevator` is.
+    /// pilot's hands and feet from where the trims leave them. The next
+    /// step's travel starts here, as it does from `elevator`.
     #[serde(default)]
     pub aileron: f64,
     #[serde(default)]
     pub rudder: f64,
     /// The force the pilot applies about each axis, N: pulling, rolling
     /// right, pushing the right pedal. Not integrated: recorded each
-    /// step for the instruments, as the surfaces are.
+    /// step for the instruments.
     #[serde(default)]
     pub stick: DVec3,
 }
