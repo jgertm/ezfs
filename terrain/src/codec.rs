@@ -20,13 +20,18 @@
 //! north row, the west column and the east column, corners in the rows.
 //! Then the water fractions, packed. A tile with ground cover is version
 //! 4: the bytes of the packed water, u32, come before it, and the ground
-//! cover follows it, packed. A tile without is version 3, so that cover
-//! on one tile does not change the bytes of the rest. Nothing is lost beyond the
-//! quantisation already in `Tile`.
+//! cover follows it, a byte a sample, compressed with zlib. Cover changes
+//! from sample to sample, and its bytes compress to a quarter less than
+//! their differences from a prediction do. A tile without is version 3,
+//! so that cover on one tile does not change the bytes of the rest.
+//! Nothing is lost beyond the quantisation already in `Tile`.
 //!
 //! Version 2 held every height in eighths of a metre (`QUANTUM`, 0.125).
 
 use std::fmt;
+
+use miniz_oxide::deflate::compress_to_vec_zlib;
+use miniz_oxide::inflate::decompress_to_vec_zlib_with_limit;
 
 use crate::address::TileId;
 use crate::pack::{pack, unpack};
@@ -99,7 +104,7 @@ pub fn encode(tile: &Tile) -> Vec<u8> {
     } else {
         file.extend_from_slice(&(water.len() as u32).to_le_bytes());
         file.extend_from_slice(&water);
-        file.extend_from_slice(&plane(&tile.ground));
+        file.extend_from_slice(&compress_to_vec_zlib(&tile.ground, 8));
     }
     file
 }
@@ -156,7 +161,11 @@ pub fn decode(file: &[u8]) -> Result<Tile, DecodeError> {
             return Err(DecodeError::Corrupt);
         }
         let to = from.checked_add(word(water_at) as usize).filter(|&to| to <= file.len()).ok_or(DecodeError::Corrupt)?;
-        (plane(&file[from..to])?, plane(&file[to..])?)
+        let ground = decompress_to_vec_zlib_with_limit(&file[to..], GRID * GRID).map_err(|_| DecodeError::Corrupt)?;
+        if ground.len() != GRID * GRID {
+            return Err(DecodeError::Corrupt);
+        }
+        (plane(&file[from..to])?, ground)
     } else {
         (plane(&file[water_at..])?, Vec::new())
     };
