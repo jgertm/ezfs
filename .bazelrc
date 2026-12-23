@@ -7,6 +7,9 @@ common --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
 build:linux --sandbox_add_mount_pair=/home
 build:macos --sandbox_add_mount_pair=/Users
 
+# The commit that //web:commit holds.
+build --workspace_status_command=tools/workspace_status.sh
+
 # Rust's optimisation by compilation mode: `opt_level` in MODULE.bazel.
 
 test --test_output=errors

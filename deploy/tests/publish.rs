@@ -43,7 +43,7 @@ fn tar(path: &str, content: &[u8]) -> Vec<u8> {
     builder.into_inner().unwrap()
 }
 
-const PAGE: &str = "<!doctype html><meta name=\"ezfs-data\" content=\"\"><script type=\"module\">start();</script>";
+const PAGE: &str = "<!doctype html><meta name=\"ezfs-data\" content=\"\"><meta name=\"ezfs-commit\" content=\"\"><script type=\"module\">start();</script>";
 
 /// Lays out version `n` of a small site, with the tool as the build
 /// runs it: the page's -c opt code, an index, a tile in a tar.
@@ -54,6 +54,7 @@ fn release(site: &Path, n: u32) -> (Release, PathBuf) {
     write(&site.join("assets/terrain/terrain.json"), br#"{"format": 3, "sets": []}"#);
     write(&site.join("assets/land/land.json"), br#"{"format": 3, "sets": []}"#);
     write(&site.join("assets/sky/atmosphere.json"), format!("{{\"n\": {n}}}").as_bytes());
+    write(&site.join("web/commit.txt"), format!("commit{n}\n").as_bytes());
     write(&site.join("web/tiles.tar"), &tar("assets/terrain/0/0.ter", format!("tile {n}").as_bytes()));
     // Beside the site: each test lays out its own.
     let out = site.with_file_name(format!("release-{n}"));
@@ -62,7 +63,7 @@ fn release(site: &Path, n: u32) -> (Release, PathBuf) {
     write(&out.join("index.html"), PAGE.as_bytes());
     write(&out.join("build.txt"), format!("build{n:011}\n").as_bytes());
     write(&out.join("robots.txt"), b"User-agent: *\n");
-    let files: Vec<serde_json::Value> = ["app/opt/app.js", "app/opt/app_bg.wasm", "app/app/app.js", "assets/land/land.json", "assets/sky/atmosphere.json", "assets/terrain/terrain.json"]
+    let files: Vec<serde_json::Value> = ["app/opt/app.js", "app/opt/app_bg.wasm", "app/app/app.js", "assets/land/land.json", "assets/sky/atmosphere.json", "assets/terrain/terrain.json", "web/commit.txt"]
         .iter()
         .map(|f| json!({"short": f, "src": site.join(f)}))
         .collect();
@@ -216,6 +217,7 @@ fn a_release_goes_up_only_what_changed_and_comes_back() {
     assert_eq!(assets, ["app/app/app.js", "app/app/app_bg.wasm", "assets/land/land.json", "assets/sky/atmosphere.json", "assets/terrain/terrain.json", "index.html", "robots.txt", "web/build.txt", "web/index.html"]);
     assert_eq!(fs::read(apex.join("app/app/app.js")).unwrap(), b"code");
     assert!(fs::read_to_string(apex.join("index.html")).unwrap().contains("content=\"https://data.example\""));
+    assert!(fs::read_to_string(apex.join("index.html")).unwrap().contains("<meta name=\"ezfs-commit\" content=\"commit1\">"));
     let headers = fs::read_to_string(apex.join("_headers")).unwrap();
     assert!(headers.contains("X-Ezfs-Build: build00000000001"), "{headers}");
     assert!(headers.contains("connect-src 'self' https://data.example"), "{headers}");

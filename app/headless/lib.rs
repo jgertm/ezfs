@@ -44,14 +44,28 @@ pub fn try_start(query: &str, size: (u32, u32)) -> Result<Sim, String> {
     try_start_without(query, size, "")
 }
 
+/// As `start`, the files of the directory `over` in the place of the site's.
+pub fn start_over(query: &str, size: (u32, u32), over: PathBuf) -> Sim {
+    start_site(query, size, site::Site { over: Some(over), ..open_site() }).unwrap_or_else(|e| panic!("the start with {query:?}: {e}"))
+}
+
 /// As `try_start`, from a site whose tars do not have the file `gone`.
-pub fn try_start_without(query: &str, (width, height): (u32, u32), gone: &str) -> Result<Sim, String> {
-    // As the page does: a count of frames is then the same on any machine.
-    app::native::prepare_inline();
+pub fn try_start_without(query: &str, size: (u32, u32), gone: &str) -> Result<Sim, String> {
+    let mut site = open_site();
+    assert_eq!(site.tarred.remove(gone).is_some(), !gone.is_empty(), "{gone}: not in the site's tars");
+    start_site(query, size, site)
+}
+
+/// The site in the test's runfiles.
+fn open_site() -> site::Site {
     let root = PathBuf::from(".");
     let tars = std::fs::read_to_string(root.join(TARS)).unwrap_or_else(|e| panic!("{TARS}: {e}"));
-    let mut site = site::Site::open_indexed(&root, &tars).unwrap_or_else(|e| panic!("the site: {e}"));
-    assert_eq!(site.tarred.remove(gone).is_some(), !gone.is_empty(), "{gone}: not in the site's tars");
+    site::Site::open_indexed(&root, &tars).unwrap_or_else(|e| panic!("the site: {e}"))
+}
+
+fn start_site(query: &str, (width, height): (u32, u32), site: site::Site) -> Result<Sim, String> {
+    // As the page does: a count of frames is then the same on any machine.
+    app::native::prepare_inline();
     let options = app::native::Options { target: render::NativeTarget::Null, present: wgpu::PresentMode::Fifo, size: (width, height), site };
     Sim::start(options, query)
 }

@@ -134,6 +134,16 @@ pub fn size_canvas(canvas: &Canvas, (width, height): (u32, u32)) {
     canvas.set_height(height);
 }
 
+/// The commit the build is of, as the page names it
+/// (`<meta name="ezfs-commit">`); empty where the site has none.
+pub fn commit() -> String {
+    thread_local! {
+        static COMMIT: std::cell::OnceCell<String> = const { std::cell::OnceCell::new() };
+    }
+    let meta = || web_sys::window()?.document()?.query_selector(r#"meta[name="ezfs-commit"]"#).ok()??.get_attribute("content");
+    COMMIT.with(|commit| commit.get_or_init(|| meta().unwrap_or_default()).clone())
+}
+
 /// The About page (//about), from the pause menu's About row: the
 /// site's own, in a tab of its own, so that the flight goes on in this one.
 pub const ABOUT: &str = "/about/";

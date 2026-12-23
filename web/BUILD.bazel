@@ -52,6 +52,20 @@ filegroup(
     ],
 )
 
+# The commit the build is of, for the pause menu: tools/workspace_status.sh.
+# Only the servers and programs that people run have it, not
+# //server:packed: each commit would run every test on that site again.
+genrule(
+    name = "commit",
+    outs = ["commit.txt"],
+    cmd = "sed -n 's/^STABLE_COMMIT //p' bazel-out/stable-status.txt > $@",
+    stamp = True,
+    visibility = [
+        "//native:__pkg__",
+        "//server:__pkg__",
+    ],
+)
+
 # The benchmark page alone, for a server whose site has no shipped page
 # (//server:stage_bench).
 filegroup(
