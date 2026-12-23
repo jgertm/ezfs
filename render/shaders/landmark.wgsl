@@ -219,12 +219,22 @@ fn building_part(part: BridgePart) -> BuildingPart {
 
 // A curtain wall's mullions and spandrels: anodised aluminium. ESTIMATE.
 const BUILDING_MULLION = vec3f(0.40, 0.41, 0.42);
-// Rooftop plant: units of a few metres on a flat roof's grid of 8 m
-// cells, one cell in six; grey metal, each casting a shadow of its own
-// down the sunlight. ESTIMATE.
-const BUILDING_PLANT_CELL = 8.0;
-const BUILDING_PLANT_SHARE = 0.17;
+// What lies on a level roof, along the building's walls. Plant: units of a
+// few metres in cells of 12 m, two cells in five, grey metal, each casting
+// a shadow down the sunlight that stays in its cell. Rows of skylights on a
+// shed's or a store's (`building::look::skylights`), which show bright on
+// a grey roof and dark on a white one. A roof is laid and mended in
+// strips, each as light as its age. ESTIMATE, all.
+const BUILDING_PLANT_CELL = 12.0;
+const BUILDING_PLANT_SHARE = 0.4;
+const BUILDING_PLANT_MEAN = BUILDING_PLANT_SHARE * 3.5 * 2.5 / 144.0;
 const BUILDING_PLANT = vec3f(0.46, 0.47, 0.48);
+const BUILDING_SKYLIGHTS = vec2f(12.0, 10.0);
+const BUILDING_SKYLIGHT = vec2f(3.0, 1.5);
+const BUILDING_SKYLIGHT_MEAN = 3.0 * 1.5 / (12.0 * 10.0);
+const BUILDING_SKYLIGHT_BRIGHT = vec3f(0.58, 0.60, 0.61);
+const BUILDING_SKYLIGHT_DARK = vec3f(0.30, 0.32, 0.34);
+const BUILDING_STRIP = 21.0;
 
 // A point's place on the ground in metres east and north, within 65 km:
 // for things laid out on a roof, from the noise's lattice, whose cells
@@ -240,33 +250,32 @@ fn building_box(p: vec2f, lo: vec2f, hi: vec2f, footprint: f32) -> f32 {
     return material_cover(p.x, lo.x, hi.x, footprint) * material_cover(p.y, lo.y, hi.y, footprint);
 }
 
-// The plant on a flat roof at `p`: how much of the pixel is a unit and
-// how much its shadow, by sunlight `sun` along the ground.
+// A skylight's colour in a roof.
+fn building_skylight(roof: vec3f) -> vec3f {
+    return select(BUILDING_SKYLIGHT_BRIGHT, BUILDING_SKYLIGHT_DARK, roof.y > 0.5);
+}
+
+// The plant on a level roof at `p`, metres along and across the building:
+// how much of the pixel is a unit and how much its shadow, which falls
+// `sun` along the roof.
 fn building_plant(p: vec2f, footprint: f32, sun: vec2f) -> vec2f {
-    let here = floor(p / BUILDING_PLANT_CELL);
-    var unit = 0.0;
-    var shade = 0.0;
-    for (var dy = -1; dy <= 0; dy++) {
-        for (var dx = -1; dx <= 0; dx++) {
-            let cell = here + vec2f(f32(dx), f32(dy));
-            let h = noise_hash2(NOISE_BUILDING_MATERIALS, vec2u(vec2i(cell) + vec2i(1 << 20)));
-            if f32(h & 255u) / 256.0 >= BUILDING_PLANT_SHARE {
-                continue;
-            }
-            let size = vec2f(2.0 + 3.0 * f32((h >> 8u) & 15u) / 15.0, 1.5 + 2.0 * f32((h >> 12u) & 15u) / 15.0);
-            let lo = cell * BUILDING_PLANT_CELL + vec2f(f32((h >> 16u) & 255u), f32(h >> 24u)) / 255.0 * (BUILDING_PLANT_CELL - size);
-            unit = max(unit, building_box(p, lo, lo + size, footprint));
-            // Its shadow: the same box moved down the sunlight by about
-            // its height (1.5 m) over the sun's slope.
-            shade = max(shade, building_box(p, lo - sun, lo + size - sun, footprint));
-        }
+    let cell = floor(p / BUILDING_PLANT_CELL);
+    let h = noise_hash2(NOISE_BUILDING_MATERIALS, vec2u(vec2i(cell) + vec2i(1 << 20)));
+    if f32(h & 255u) / 256.0 >= BUILDING_PLANT_SHARE {
+        return vec2f(0.0);
     }
+    let size = vec2f(2.0 + 3.0 * f32((h >> 8u) & 15u) / 15.0, 1.5 + 2.0 * f32((h >> 12u) & 15u) / 15.0);
+    let lo = 3.0 + vec2f(f32((h >> 16u) & 255u), f32(h >> 24u)) / 255.0 * (BUILDING_PLANT_CELL - 6.0 - size);
+    let q = p - cell * BUILDING_PLANT_CELL;
+    let unit = building_box(q, lo, lo + size, footprint);
+    let shade = building_box(q, lo - sun, lo + size - sun, footprint);
     return vec2f(unit, max(shade - unit, 0.0));
 }
 
 // `roof`: whether the face is turned up rather than out, and `flat`
 // whether it is level. `jacobian` is how `texture` changes from pixel to
-// pixel, and `on` how many of the windows lit at night are (`windows_on`).
+// pixel, `grain` the pixel's size on the face, m, and `on` how many of the windows lit at night are
+// (`windows_on`).
 // A building's look with nothing finer than its faces: what
 // `building_look` comes to where its pattern is finer than a pixel. A
 // roof its colour, a level one's plant at its mean share; a wall its
@@ -282,7 +291,10 @@ fn building_mean(tag: u32, roof_face: bool, flat: bool) -> BuildingLook {
     if roof_face {
         var roof = b.roof;
         if flat && !b.pitched && part.fade.y > 16.0 * 6.0 {
-            roof = mix(roof, BUILDING_PLANT, 0.17 * 10.5 / 64.0);
+            if (part.lines.y >> 29u) == 1u {
+                roof = mix(roof, building_skylight(roof), BUILDING_SKYLIGHT_MEAN);
+            }
+            roof = mix(roof, BUILDING_PLANT, BUILDING_PLANT_MEAN);
         }
         return BuildingLook(Surface(roof, 0.0, 0.9, 0.04), vec3f(0.0));
     }
@@ -311,42 +323,53 @@ fn house_detail(tag: u32, pixel: f32) -> f32 {
     return smoothstep(HOUSE_CHEAP, HOUSE_DETAIL, HOUSE / pixel);
 }
 
-fn building_look(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, on: f32, at: NoiseAt3, up: vec3f, detail: f32) -> BuildingLook {
+fn building_look(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, grain: f32, on: f32, at: NoiseAt3, up: vec3f, detail: f32) -> BuildingLook {
     let mean = building_mean(tag, roof_face, flat);
     if detail <= 0.0 {
         return BuildingLook(mean.surface, building_glow(tag, roof_face, texture, footprint, jacobian, on));
     }
-    let full = building_detail(tag, roof_face, flat, texture, footprint, jacobian, on, at, up);
+    let full = building_detail(tag, roof_face, flat, texture, footprint, jacobian, grain, on, at, up);
     return BuildingLook(Surface(mix(mean.surface.color, full.surface.color, detail), 0.0, mix(mean.surface.roughness, full.surface.roughness, detail), 0.04), full.glow);
 }
 
-fn building_detail(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, on: f32, at: NoiseAt3, up: vec3f) -> BuildingLook {
+fn building_detail(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, grain: f32, on: f32, at: NoiseAt3, up: vec3f) -> BuildingLook {
     let part = bridge_parts[tag];
     let b = building_part(part);
     let look = part.fade.z;
-    let grain = sqrt(footprint.x * footprint.y);
-    // Mottling 2 m across, where a pixel can show it.
-    let shown = material_visible(2.0, grain);
+    // Mottling 2 m across, or the stains of a large level roof, 8 m across,
+    // where a pixel can show it.
+    let large = roof_face && flat && !b.pitched && part.fade.y > 16.0 * 6.0;
+    let shown = material_visible(select(2.0, 8.0, large), grain);
     var mottle = 0.0;
     if shown > 0.0 {
-        mottle = 0.5 * (material_noise(at, 11u) - 0.5) * shown;
+        mottle = 0.5 * (material_noise(at, select(11u, 9u, large)) - 0.5) * shown;
     }
     if roof_face {
-        var roof = b.roof;
-        // Plant on a level roof of a building at least 6 m thick, as
+        var roof = b.roof * (1.0 + select(0.3, 0.5, large) * mottle);
+        // What lies on the level roof of a building at least 6 m thick, as
         // shading only, gone into its mean where a pixel cannot show it.
-        if flat && !b.pitched && part.fade.y > 16.0 * 6.0 {
-            let sun = frame.sun_dir.xyz;
-            let level = vec2f(dot(sun, frame.field_east.xyz), dot(sun, frame.field_north.xyz));
-            let rise = max(dot(sun, up), 0.05);
-            let plant = building_plant(building_plan(at), grain, 1.5 * level / rise);
+        if large {
+            let turn = f32((part.lines.y >> 24u) & 31u) * (0.5 * PI / 32.0);
+            let axis = vec2f(cos(turn), sin(turn));
+            let plan = building_plan(at);
+            let p = vec2f(dot(plan, axis), dot(plan, vec2f(-axis.y, axis.x)));
+            let strip = noise_hash2(NOISE_BUILDING_MATERIALS, vec2u(u32(i32(floor(p.x / BUILDING_STRIP)) + (1 << 20)), u32(look * 65536.0)));
+            roof *= 0.82 + 0.36 * f32(strip >> 24u) / 255.0;
+            if (part.lines.y >> 29u) == 1u {
+                let glass = material_cover_repeating(p.x, BUILDING_SKYLIGHT.x, BUILDING_SKYLIGHTS.x, grain) * material_cover_repeating(p.y, BUILDING_SKYLIGHT.y, BUILDING_SKYLIGHTS.y, grain);
+                roof = mix(roof, building_skylight(b.roof), glass);
+            }
+            var plant = vec2f(BUILDING_PLANT_MEAN, 0.0);
             let fade = material_visible(3.0, grain);
-            let mean_unit = 0.17 * 10.5 / 64.0;
-            let unit = mix(mean_unit, plant.x, fade);
-            let shadow = mix(0.0, plant.y, fade);
-            roof = mix(roof, BUILDING_PLANT, unit) * (1.0 - 0.6 * shadow);
+            if fade > 0.0 {
+                let sun = frame.sun_dir.xyz;
+                let level = vec2f(dot(sun, frame.field_east.xyz), dot(sun, frame.field_north.xyz));
+                let fall = clamp(1.5 * vec2f(dot(level, axis), dot(level, vec2f(-axis.y, axis.x))) / max(dot(sun, up), 0.05), vec2f(-3.0), vec2f(3.0));
+                plant = mix(plant, building_plant(p, grain, fall), fade);
+            }
+            roof = mix(roof, BUILDING_PLANT, plant.x) * (1.0 - 0.6 * plant.y);
         }
-        return BuildingLook(Surface(roof * (1.0 + 0.3 * mottle), 0.0, 0.9, 0.04), vec3f(0.0));
+        return BuildingLook(Surface(roof, 0.0, 0.9, 0.04), vec3f(0.0));
     }
     var across = b.across;
     var along = b.along;
@@ -732,7 +755,8 @@ fn fs(in: VsOut) -> FsOut {
     // A building's faces share their corners: each face's normal is
     // worked out from how its position changes across the picture,
     // turned towards the camera, the side drawn.
-    let faced = normalize(cross(dpdx(in.position), dpdy(in.position)) + vec3f(1e-12, 0.0, 0.0));
+    let spread = cross(dpdx(in.position), dpdy(in.position));
+    let faced = normalize(spread + vec3f(1e-12, 0.0, 0.0));
     normal = select(faced, -faced, dot(faced, in.position) > 0.0);
 #endif
     let at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
@@ -743,9 +767,14 @@ fn fs(in: VsOut) -> FsOut {
     let windows = select(windows_on(dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))), 0.0, DAY_ONLY);
     // How much of its detail it shows: a house's fades out as it shrinks
     // to a few pixels (`house_detail`).
-    let detail = house_detail(in.material >> 8u, length(in.position) * sqrt(frame.viewport.z));
+    let pixel = length(in.position) * sqrt(frame.viewport.z);
+    let detail = house_detail(in.material >> 8u, pixel);
     let on = select(0.0, windows, buildings_near(length(in.position)) > 0.0);
-    let look = building_look(in.material >> 8u, dot(normal, up) > 0.7, dot(normal, up) > 0.97, in.texture, footprint, jacobian, on, at, up, detail);
+    // A level roof's texture is the same all over: the pixel's size on a
+    // roof is from the area it covers, which holds no more registers.
+    let roof = dot(normal, up) > 0.7;
+    let grain = select(sqrt(footprint.x * footprint.y), sqrt(length(spread)), roof);
+    let look = building_look(in.material >> 8u, roof, dot(normal, up) > 0.97, in.texture, footprint, jacobian, grain, on, at, up, detail);
     let surface = look.surface;
 #else
     // The point of sea level under the fragment, for what runs down.

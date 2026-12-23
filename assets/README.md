@@ -42,5 +42,6 @@ See the [airport tests](airports/) for individual runways, roofs, paint, and pav
 The [building target](buildings/BUILD.bazel) defines the coverage.
 Heights can come from lidar, mapped heights, floor counts, obstacle records, or statistical estimates.
 A footprint does not identify individual roof details, entrances, occupied windows, or actual materials.
+Design rules thus place the skylights, equipment, and strips of different age on level roofs. They follow the walls of the building.
 The default material distribution represents the Pacific census division. Its use outside that region limits accuracy.
 Buildings and landmarks have no collision surfaces.

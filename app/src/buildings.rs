@@ -448,6 +448,8 @@ pub fn look(part: &building::tile::Part, window_scale: f32) -> render::bridges::
         form: wall.form.code() as u32,
         storefront: building::look::storefront(part.kind, part.wall, part.height as f64),
         pitched: roof.pitched,
+        turned: building::tile::turned(&part.rings[0]),
+        skylights: building::look::skylights(part.kind, part.height, part.look, &part.rings[0]),
         across: wall.across,
         along: wall.along,
         kind: part.kind.code() as u32,
