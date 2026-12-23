@@ -80,7 +80,10 @@ The [control tests](controls_test.rs) compare the model with the [reference data
 - The neutral point is about 6% of the mean chord aft of the flight test. The model is thus more stable in pitch than the aircraft.
 - The stick is up to 5 lbf per g too heavy at 200 mph. It is up to 5 lbf per g too light at 2 g and 300 mph.
 - The elevator trim tab is approximately twice as effective as in the flight tests (fig. 20 of the report).
-- The rudder tab holds the fin offset in fast level flight. The pilot holds the difference with the pedals at other speeds.
+- With the rudder trim at zero, the tab holds the fin offset in fast level flight. Use the rudder and aileron trims at other speeds.
+- The travel of the rudder and aileron tabs is published. The effect of each tab on its surface is an estimate.
+- The model needs too little right rudder at low speed with full power. At 125 knots it needs 1° left. The F4U-4 needs approximately 5° right (NACA RM A7C05, figure 23).
+- The pictures do not show the rudder and aileron tabs.
 - The propeller section has no drag rise near the speed of sound. A constant drag value replaces it at the blade tips.
 - The engine model has no supercharger stages or water injection. Expect less power at altitude.
 - The RPM indication uses the propeller shaft speed, which is half of the engine speed.

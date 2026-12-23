@@ -101,3 +101,46 @@ fn the_neutral_point_against_flight() {
         assert!(d.yaw_beta > 0.0 && d.roll_beta < 0.0 && d.pitch_q < 0.0);
     });
 }
+
+/// NACA RM A7C05 (pp. 16 and 17): the rudder and aileron tabs take the
+/// forces to zero in straight flight over the speed range, with power and
+/// in a glide. The handbook (p. 36) says the same of power at low speed.
+#[test]
+fn the_rudder_and_aileron_trims_take_out_the_forces() {
+    use flightlab::lateral::{hands_off, held};
+    use flightlab::trim::{Problem, trim};
+    use flightlab::{Day, FOOT, KNOT, measure};
+    let ac = aircraft();
+    let (aileron, rudder) = (ac.lateral_trim.aileron.unwrap(), ac.lateral_trim.rudder.unwrap());
+    // The trim that puts a tab at an angle, rad.
+    let wheel = |k: sim::aircraft::Trimmer, tab: f64| {
+        let [low, high] = k.cockpit.expect("a trim in the cockpit");
+        let off = tab - k.rig;
+        if off > 0.0 { off / high } else { -off / low }
+    };
+    Day::STANDARD.earth(|earth| {
+        let h = 5000.0 * FOOT;
+        for (name, kt, throttle) in [("slow climb", 100.0, 1.0), ("climb", 125.0, 1.0), ("fast climb", 200.0, 1.0), ("glide", 125.0, 0.0), ("fast glide", 200.0, 0.0)] {
+            let p = Problem::at_throttle(h, measure::true_airspeed(kt * KNOT, h, earth), throttle);
+            let untrimmed = trim(&ac, earth, &p);
+            assert!(untrimmed.converged, "{name}");
+            let (mut tabs, mut q, mut t) = ([aileron.rig, rudder.rig], p, untrimmed);
+            for _ in 0..12 {
+                let (a, r) = held(&ac, earth, &t);
+                tabs[0] += a * ac.aileron_travel / aileron.gearing;
+                tabs[1] += r * ac.rudder_travel / rudder.gearing;
+                q = Problem { roll_trim: wheel(aileron, tabs[0]), yaw_trim: wheel(rudder, tabs[1]), start: t.steady, ..p };
+                t = trim(&ac, earth, &q);
+            }
+            println!("FINDING: {name}: aileron tab {:+.1}, rudder tab {:+.1} degrees, trims {:+.2} {:+.2}", tabs[0].to_degrees(), tabs[1].to_degrees(), q.roll_trim, q.yaw_trim);
+            let (a, r) = held(&ac, earth, &t);
+            assert!(t.converged && a.abs() < 1e-3 && r.abs() < 1e-3, "{name}: holding {a} aileron, {r} rudder");
+            assert!(q.roll_trim.abs() < 1.0 && q.yaw_trim.abs() < 1.0, "{name}: a trim at its stop");
+            let free = |c: Controls| Controls { roll: 0.0, yaw: 0.0, by_position: false, ..c };
+            let before = hands_off(&ac, earth, &untrimmed.state, &free(untrimmed.controls), 5.0);
+            let after = hands_off(&ac, earth, &t.state, &free(t.controls), 5.0);
+            println!("  5 s hands off: bank {:.2} degrees untrimmed, {:.2} trimmed", before.most_bank.to_degrees(), after.most_bank.to_degrees());
+            assert!(after.most_bank < 1f64.to_radians(), "{name}: banks {} degrees", after.most_bank.to_degrees());
+        }
+    });
+}
