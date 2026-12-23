@@ -43,6 +43,9 @@ If a video is not available and the cache does not have it, the build fails. Use
 The `speed` of a recording is its propeller speed as heard, in rev/min. The comparison uses this speed.
 In the simulator, the propeller speed can be different. Its pitch can thus be different from the comparison.
 
+The `airspeed` of a recording is an airspeed in metres per second. The comparison at full power flies at this airspeed.
+Without it, the comparison uses the speed of the best climb.
+
 The `distance` of a recording is the distance to a distant aircraft, in metres. Air absorbs high frequencies.
 The comparison applies the same absorption to the synthesizer. The simulator does not.
 
@@ -87,6 +90,7 @@ The sound becomes louder and then quieter through the shot. This gain is in addi
 Aircraft differ in loudness by approximately 25 dB. A quiet aircraft would be too weak at the volume for a loud one.
 The `recording_level` of each aircraft in `flight.toml` thus increases its sound: first outside, then in the cockpit.
 At full power, each aircraft is as loud as the F4U. The comparison does not include this level.
+In slow cruise, the T-38A is approximately 22 dB quieter outside than the F4U. A jet with an afterburner has a larger range.
 
 ## Limits
 
@@ -97,7 +101,8 @@ There, the measurements contain internal noise and shock noise, which the model 
 The model also omits the crackle of an afterburner. The change of its direction with the speed of the jet is an estimate.
 All jets of an aircraft make one whine, at the speed of the fastest jet. A jet without fuel is audible until it is below its idle speed.
 Outside, the sound of a jet aircraft is 20 dB below the calculated level. An afterburner is otherwise louder than the output permits.
-All values in the sound table of the T-38A are estimates. The build has no recording of it.
+The compressor of a jet makes a whine, an overtone, and a hiss. Recordings of the T-38 at idle give their levels and frequencies.
+In the simulator, the whine is loudest at half speed, because the recordings at full power have none. Its decrease is an estimate.
 
 The synthesizer estimates piston and turbine exhaust levels. The turbine core spectrum has a fixed 400 Hz peak.
 The jet model uses an estimated peak Strouhal number of 0.2.

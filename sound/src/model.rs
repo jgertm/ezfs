@@ -37,7 +37,8 @@
 //!   leaves the canopy to feel the net force of many independent patches.
 //! - **The gas generator's whine**: its compressor's first rotor's
 //!   blade-passing tone. Its frequency is the gas generator's speed times
-//!   the rotor's blades; its level is an estimate (`Compressor::level`).
+//!   the rotor's blades; its level is an estimate (`Compressor::level`),
+//!   and so are its overtone and the compressor's broadband hiss.
 //! - **The cabin**: a listener inside hears all of it through the canopy
 //!   by the field-incidence mass law, TL = 20 log10(m f) - 47 dB (Beranek
 //!   and Vér, Noise and Vibration Control Engineering, 1992, ch. 9), which
@@ -102,8 +103,19 @@ pub struct Compressor {
     /// fraction of 100 %.
     pub idle_speed: f64,
     pub idle_power: f64,
-    /// The whine's sound pressure, rms, at 1 m and 100 %, Pa.
-    pub level: f64,
+    /// The speed, over that at 100 %, from which on the hiss rises no more and
+    /// the whine and its overtone fade (`FADE`): in recordings of the T-38 the whine of the taxiing
+    /// aircraft fades as the engine speeds up (m-s4qlg29C4, 5 to 9 s), and at
+    /// full power there is none (DX12tBlFxPg, SZpUVjXAx4w).
+    pub loudest: f64,
+    /// The whine's sound pressure, rms, at 1 m at that speed, Pa: ahead of the
+    /// engine and behind it, as the two below.
+    pub level: [f64; 2],
+    /// Its overtone, at twice its frequency.
+    pub overtone: [f64; 2],
+    /// The noise of the blades in the air's turbulence, about the whine's
+    /// frequency (`HISS_LOW`).
+    pub hiss: [f64; 2],
     /// The gas generator's shaft's tone (`SHAFT_ORDER`), likewise, and in
     /// the cockpit, where the structure brings it, Pa rms at 100 %.
     pub shaft_level: f64,
@@ -263,7 +275,9 @@ pub const WING: usize = 1;
 pub const WALL: usize = 2;
 pub const CORE: usize = 3;
 pub const JET: usize = 4;
-pub const BANDS: usize = 5;
+/// The compressor's (`Compressor::hiss`).
+pub const HISS: usize = 5;
+pub const BANDS: usize = 6;
 
 /// What the synthesiser makes, at an instant.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -276,6 +290,8 @@ pub struct Voices {
     /// The compressor's tone as heard, Hz, and its amplitude, Pa.
     pub whine_frequency: f64,
     pub whine: f64,
+    /// Its overtone's amplitude, Pa.
+    pub overtone: f64,
     pub bands: [Band; BANDS],
     /// The gas generator's shaft's tone as heard, Hz, and its amplitude
     /// where the listener is, Pa.
@@ -401,9 +417,21 @@ const MOUNTS: f64 = 60.0;
 const FINE: f64 = 0.018;
 
 /// The whine of the compressor's intake, heard behind the engine over ahead
-/// of it, dB: an estimate. A recording of the PC-21 from behind at idle
+/// of it, dB, for an engine that has no figure of its own: an estimate. A recording of the PC-21 from behind at idle
 /// (TRVp3RrUolo, 80 s) has none.
-const WHINE_BEHIND: f64 = -30.0;
+pub const WHINE_BEHIND: f64 = -30.0;
+
+/// The whine falls with the speed to this power above `Compressor::loudest`:
+/// an estimate.
+const FADE: f64 = 4.0;
+
+/// The corners of the compressor's hiss over the whine's frequency
+/// (`Band`): in recordings of the T-38 at idle the A-weighted third octaves
+/// are about level from 1 to 8 kHz, with the whine at 4 kHz (RtKuFjLUrzM,
+/// 65 s; ccb0BnjNaXo, 115 s).
+const HISS_LOW: f64 = 0.25;
+const HISS_HIGH: f64 = 1.0;
+const HISS_END: f64 = 2.0;
 
 /// `Propeller::ingestion` for an aircraft that has no figure of its own: an
 /// estimate. Its fall with the harmonics is that of a recording of the PC-21 on
@@ -501,6 +529,7 @@ pub fn mixed(ac: &Aircraft, s: &Inputs) -> Voices {
             let k = 10f64.powf(JET_ROAR / 20.0);
             v.bands.iter_mut().for_each(|b| b.rms *= k);
             v.whine *= k;
+            v.overtone *= k;
         }
     }
     v
@@ -646,13 +675,22 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
         // Turbojets alike turn nearly alike: the fastest stands for all.
         let n = s.jets.iter().map(|j| j.speed).fold(comp.speed(s.core.clamp(0.0, 1.5)), f64::max);
         v.whine_frequency = comp.blades as f64 * comp.rpm / 60.0 * n * heard;
-        // The level: estimated at 100 %, and as the leading terms of
+        // The level: estimated at one speed, and up to it as the leading terms of
         // Heidmann's fan-tone method scale it, the temperature rise
         // squared (as the speed squared) times the mass flow (as the
         // speed): pressure as the speed to the 2.5. Spherical spreading
         // from the hub.
-        let spread = std::f64::consts::SQRT_2 * n.powf(2.5) / g.distance.max(1.0);
-        v.whine = comp.level * spread * 10f64.powf(WHINE_BEHIND / 20.0 * (1.0 - g.cos) / 2.0);
+        let over = n / comp.loudest;
+        let spread = std::f64::consts::SQRT_2 * over.min(1.0).powf(2.5) / g.distance.max(1.0);
+        let fade = over.max(1.0).powf(-FADE);
+        // From the level ahead to that behind evenly in decibels.
+        let towards = |[ahead, behind]: [f64; 2]| if ahead > 0.0 { ahead * (behind / ahead).powf((1.0 - g.cos) / 2.0) } else { 0.0 };
+        v.whine = towards(comp.level) * spread * fade;
+        v.overtone = towards(comp.overtone) * spread * fade;
+        let f = v.whine_frequency;
+        if comp.hiss[0] > 0.0 {
+            v.bands[HISS] = Band { low: HISS_LOW * f, high: HISS_HIGH * f, end: HISS_END * f, rms: towards(comp.hiss) * spread / std::f64::consts::SQRT_2 };
+        }
         v.shaft_frequency = SHAFT_ORDER * comp.rpm / 60.0 * n * heard;
         let shaft = std::f64::consts::SQRT_2 * n.powf(SHAFT_POWER);
         v.shaft = shaft * if s.inside { comp.shaft_inside } else { comp.shaft_level / g.distance.max(1.0) };
