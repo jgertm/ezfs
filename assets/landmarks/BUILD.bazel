@@ -76,6 +76,7 @@ regional_maps(
         "ksql_map": "37.505,-122.257,37.520,-122.243",
         "ksfo_map": "37.598,-122.403,37.645,-122.347",
         "ksjc_map": "37.348,-121.945,37.378,-121.912",
+        "nas_alameda_map": "37.768,-122.336,37.797,-122.284",
         "oakland_port_map": "37.782,-122.350,37.830,-122.275",
         "pier80_map": "37.7475,-122.385,37.753,-122.375",
         "palo_alto_map": "37.435,-122.135,37.470,-122.100",
@@ -332,6 +333,8 @@ landmark_index(
         ":alcatraz_cellhouse",
         ":alcatraz_towers",
         ":pier80_paved",
+        ":nas_alameda_paved",
+        ":uss_hornet",
         ":oakland_frames",
         ":oakland_booms",
         ":oakland_wharves",
@@ -526,6 +529,46 @@ rust_test(
     data = [":landmarks"],
     edition = "2024",
     deps = ["//geodesy", "//landmark"],
+)
+
+# The former Naval Air Station Alameda (nas_alameda.json): its hangars,
+# control tower, air terminal and piers, the closed airfield, and USS
+# Hornet at Pier 3. Dimensions the survey is held to: the National
+# Register nomination of the NAS Alameda Historic District,
+# https://npgallery.nps.gov/GetAsset/686693c1-b856-4b8f-a9bf-2d17a3164724
+osm_extract(name = "nas_alameda_map")
+
+[genrule(
+    name = "nas_alameda_%s_survey" % part,
+    srcs = [":nas_alameda_map", "nas_alameda.json", "@geoids//:geoid18", "@noaa_lidar//:" + lidar],
+    outs = [out],
+    cmd = "$(location //surveyor:surveyor_alameda) --site $(location nas_alameda.json) --map $(location :nas_alameda_map) --geoid18 $(location @geoids//:geoid18) --out $@ %s $(locations @noaa_lidar//:%s)" % (part, lidar),
+    tags = ["cpu:8"],
+    tools = ["//surveyor:surveyor_alameda"],
+) for part, out, lidar in [
+    ("base", "nas_alameda.survey.json", "sf_bay_2025_nas_alameda"),
+    ("hornet", "uss_hornet.survey.json", "sf_bay_2025_nas_alameda"),
+    ("field", "nas_alameda.pavement.json", "sf_bay_2025_nas_alameda"),
+]]
+
+roof_surfaces(name = "nas_alameda", survey = ":nas_alameda.survey.json", tolerances = ["0.25", "1", "3", "10"])
+
+paved(
+    name = "nas_alameda_paved",
+    landmark = ":nas_alameda",
+    levels = 4,
+    pavement = ":nas_alameda.pavement.json",
+)
+
+roof_surfaces(name = "uss_hornet", survey = ":uss_hornet.survey.json", tolerances = ["0.1", "0.3", "1", "3"])
+
+rust_test(
+    name = "nas_alameda_test",
+    size = "small",
+    srcs = ["nas_alameda_test.rs"],
+    data = [":landmarks", ":nas_alameda.pavement.json", ":nas_alameda.survey.json", ":uss_hornet.survey.json"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
 
 # Terminal dimensions in pier80.json: Port of San Francisco, Cargo & Shipping,

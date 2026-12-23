@@ -87,6 +87,14 @@ pub const EXCEPTIONS: &[Exception] = &[
         name: "PALO ALTO airport",
         budget: Budget { triangles: &[68_000, 57_000, 30_000, 6_000, 3_000], ..BUDGET },
     },
+    // The closed airfield at Alameda Point: 1.9 km² of pavement, whose
+    // finest level is cut along the terrain's lattice of 10 m: 127,000
+    // triangles in its finest level and 65,000 in its second, and 6.7 MB
+    // as the page holds it.
+    Exception {
+        name: "Naval Air Station Alameda",
+        budget: Budget { triangles: &[130_000, 66_000, 30_000, 9_500, 3_000], bytes: 8 << 20, ..BUDGET },
+    },
     // The region's trees, cut into tiles of 1/128 degree (22,426 of
     // them, `TILES` in landmark/vegetation/main.rs): a tile, not a
     // landmark. Its generator caps a tile at 163,840 triangles in the

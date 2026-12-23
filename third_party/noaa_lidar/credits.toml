@@ -10,7 +10,7 @@ licence_statement = "The survey's metadata on NOAA's Digital Coast, under its li
 licence_source = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/14673/metadata_ca2025_sanfran_bay.xml"
 licence_checked = "2026-11-27"
 url = "https://www.fisheries.noaa.gov/inport/item/80225"
-use = "Landmark measurements including the Dumbarton Bridge and the transit sheds and cranes at Pier 80."
+use = "Landmark measurements including the Dumbarton Bridge, the transit sheds and cranes at Pier 80, and Naval Air Station Alameda with USS Hornet."
 
 [[source]]
 name = "2010 USGS Lidar: San Francisco (CA)"
