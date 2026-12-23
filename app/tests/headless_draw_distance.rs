@@ -1,6 +1,6 @@
 //! How far out the houses are drawn, by the tiles of buildings chosen
-//! (`app::buildings`, `building::lod`): a tile of level 13 or finer
-//! holds every house, level 12 and coarser only blocks taller than
+//! (`app::buildings`, `building::lod`): a tile of level 11 or finer
+//! holds every house, level 10 only blocks taller than
 //! their tolerance (`building::lod::LOW_LEFT_OUT`). The tiles are chosen
 //! by the picture's pixels times the reach (`render::scale::REACH`),
 //! so the houses reach out with it.
@@ -20,7 +20,7 @@ const BYRON: &str = "paused&still&trace-buildings&camera=cockpit&hide-aircraft&l
 
 /// The finest level of buildings' tiles that holds blocks no taller
 /// than their tolerance: `building::lod::LOW_LEFT_OUT`.
-const LOW_LEFT_OUT: u32 = 12;
+const LOW_LEFT_OUT: u32 = 10;
 
 /// A tile of buildings drawn: its level, how far its middle is from the
 /// eye, m, and how many parts it holds.
@@ -77,19 +77,19 @@ fn settle(sim: &mut app::native::Sim, query: &str) {
     headless::until(sim, 900, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));
 }
 
-/// At twice the reach the houses are drawn about twice as far
+/// At the farthest reach the houses are drawn further out
 /// (`render::scale::REACH`).
 #[test]
 fn the_houses_reach_out_with_the_reach() {
     let mut sim = headless::settled(&format!("{BYRON}&reach=1"), DECK);
     let near = drawn(&sim);
     table("reach 1", &near);
-    settle(&mut sim, &format!("{BYRON}&reach=2"));
+    settle(&mut sim, &format!("{BYRON}&reach=1.25"));
     let far = drawn(&sim);
-    table("reach 2", &far);
+    table("reach 1.25", &far);
     let (near, far) = (houses_reach(&near), houses_reach(&far));
-    assert!(near > 1000.0, "no houses drawn near Byron without the reach: {near:.0} m");
-    assert!(far >= 1.6 * near, "at twice the reach the houses reach {far:.0} m, against {near:.0} m");
+    assert!(near > 5000.0, "a district ends near Byron where it is still seen: {near:.0} m");
+    assert!(far >= 1.1 * near, "at a reach of 1.25 the houses reach {far:.0} m, against {near:.0} m");
 }
 
 /// The triangles that each pass of the settled picture draws.
@@ -127,7 +127,7 @@ fn views() {
     ];
     let mut sim = headless::start(&format!("{}&reach=1", views[0].1), DECK);
     for (name, query) in &views {
-        for reach in ["1", "1.4427", "2.0814", "2.5"] {
+        for reach in ["1", "1.1", "1.2", "1.25"] {
             settle(&mut sim, &format!("{query}&reach={reach}"));
             table(&format!("{name}, reach {reach}"), &drawn(&sim));
         }

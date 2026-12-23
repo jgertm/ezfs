@@ -202,14 +202,14 @@ switched(
 # valley, Palo Alto and the middle of San Francisco, without the reach
 # and at its second, fourth and last steps, at the gallery's 1280 by
 # 720, a Steam Deck's picture in Gaming Mode.
-# `bazelisk build //gallery:reach_reach2_drawn`, then
+# `bazelisk build //gallery:reach_reach1_2_drawn`, then
 # `bazel-bin/gallery/reach/<switch>/<view>.png`. Manual.
 switched(
     prefix = "reach",
     switches = {
-        "reach1_4": "&reach=1.4427",
-        "reach2": "&reach=2.0814",
-        "reach2_5": "&reach=2.5",
+        "reach1_1": "&reach=1.1",
+        "reach1_2": "&reach=1.2",
+        "reach1_25": "&reach=1.25",
     },
     views = {
         "byron-brentwood-300": "?paused&bare&camera=cockpit&hide-aircraft&lat=37.8284&lon=-121.6258&agl=300&heading=330&pitch=-3&date=2026-11-29&time=20:00",
@@ -2653,6 +2653,20 @@ gallery(
             heading = 65,
             pitch = -50,
             time = "00:00",
+            camera = "cockpit",
+        ),
+        scene(
+            name = "oakland-low-sun",
+            compared = "landmarks",
+            title = "Oakland and Berkeley at a low Sun",
+            about = "The districts continue to the hills. No edge of houses or of their shadows crosses the picture.",
+            lat = 37.81777,
+            lon = -122.30448,
+            agl = 340,
+            heading = 46,
+            pitch = -8,
+            date = "2026-12-23",
+            time = "00:35",
             camera = "cockpit",
         ),
         scene(

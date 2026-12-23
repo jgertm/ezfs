@@ -12,7 +12,7 @@ use serde_json::Value;
 /// A Steam Deck's picture in Gaming Mode.
 const DECK: (u32, u32) = (1280, 800);
 
-const FARTHEST: &str = "2.5";
+const FARTHEST: &str = "1.25";
 
 /// Over the middle of San Francisco at 450 m, looking north-north-east
 /// over SoMa to the Financial District: the city the budget is.

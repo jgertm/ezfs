@@ -210,20 +210,34 @@ pub fn far(items: &[Item]) -> Vec<Item> {
 
 /// The finest level whose blocks no taller than its tolerance are left
 /// out: a block that low is within the tolerance of the ground, as
-/// `Part::walls` already takes its walls to be. Level 12 is drawn from
-/// 8 km at the gallery's size, where the ground's points carry the
-/// buildings' light by night from 8 to 12 km on (`buildings_near`); a
-/// finer level's low blocks are kept, for their windows.
-pub const LOW_LEFT_OUT: u8 = 12;
+/// `Part::walls` already takes its walls to be. Level 10 is drawn
+/// where a pixel is 25.6 m or more, 11 km off on a Deck's picture, where
+/// the haze hides most of a district; a finer level's low blocks are
+/// kept, so that a district does not end where it is still seen.
+pub const LOW_LEFT_OUT: u8 = 10;
 
 /// What a tile of a level of blocks holds: its items as parts, about
 /// `origin`; at `LOW_LEFT_OUT` and coarser, those no taller than the
 /// tolerance left out.
 pub fn parts(level: u8, items: &[Item], origin: DVec3) -> Vec<Part> {
+    parts_from(LOW_LEFT_OUT, level, items, origin)
+}
+
+/// The finest level whose far casters no taller than its tolerance are
+/// left out: they cast only into the coarsest map, whose texel is wider
+/// than such a block is high.
+pub const LOW_FAR_LEFT_OUT: u8 = 12;
+
+/// A tile's far casters (`far`) as parts.
+pub fn far_parts(level: u8, items: &[Item], origin: DVec3) -> Vec<Part> {
+    parts_from(LOW_FAR_LEFT_OUT, level, items, origin)
+}
+
+fn parts_from(left_out: u8, level: u8, items: &[Item], origin: DVec3) -> Vec<Part> {
     let t = tolerance(level);
     items
         .iter()
-        .filter(|i| level > LOW_LEFT_OUT || i.top() - i.base > t)
+        .filter(|i| level > left_out || i.top() - i.base > t)
         .map(|i| part(origin, i.kind(), Roof::Flat, &i.rings, i.base, i.top() - i.base, 0.0, level, i.mix.choice()))
         .collect()
 }
