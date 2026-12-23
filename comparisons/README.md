@@ -39,11 +39,14 @@ The [presubmit](../.github/workflows/presubmit.yml) compares the merge of a pull
 | Job | Function |
 |---|---|
 | `generate-comparisons` | Finds the comparisons of both commits, makes them, and makes a report of each. A comparison that only one commit has is new or removed. |
-| `report-comparisons` | Attaches the reports to the pull request, writes the summary of the job, and sets the commit status `comparisons`. |
+| `report-comparisons` | Attaches the reports to the pull request, writes the summary of the job, and sets the label `review comparisons` and the commit status `comparisons`. |
 
 Open the reports from the **Artifacts** tab of the pull request.
 The status `comparisons` tells how many comparisons differ. Its link opens the run, which shows the summary.
 A merge does not require this status.
+
+The label `review comparisons` marks a pull request with a comparison that differs. Remove the label after you review the reports.
+The next commit sets the label again if a comparison differs, and removes it if nothing differs. A failed job does not change it.
 
 If the Steam Deck is asleep or off, the job waits a maximum of five hours. Then it fails.
 Wake the Deck and run the failed job again. The pictures that it drew before are in the cache.

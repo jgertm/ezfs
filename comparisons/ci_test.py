@@ -32,14 +32,21 @@ esac
 
 
 class Api(http.server.BaseHTTPRequestHandler):
-    """GitHub's artifacts and statuses, in `server`."""
+    """GitHub's artifacts, labels and statuses, in `server`."""
 
     def answer(self):
         size = int(self.headers.get("Content-Length") or 0)
         sent = json.loads(self.rfile.read(size)) if size else None
         path = self.path.removeprefix("/repos/o/r")
         github, code, reply = self.server, 200, {}
-        if self.command == "GET":
+        if path.startswith("/issues/7/labels"):
+            name = path.removeprefix("/issues/7/labels").removeprefix("/").replace("%20", " ")
+            if self.command == "POST":
+                github.labels += sent["labels"]
+            elif self.command == "DELETE":
+                github.labels.remove(name)
+            reply = [{"name": label} for label in github.labels]
+        elif self.command == "GET":
             reply = [{"name": name} for name in github.artifacts] if path.endswith("&page=1") else []
         elif path.startswith("/statuses/"):
             github.statuses[path.rpartition("/")[2]] = (sent["state"], sent["description"], sent["target_url"])
@@ -76,7 +83,7 @@ class Comparisons(unittest.TestCase):
         (self.dir / "bb").write_text(BB)
         (self.dir / "bb").chmod(0o755)
         self.github = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Api)
-        self.github.artifacts, self.github.statuses = {}, {}
+        self.github.artifacts, self.github.statuses, self.github.labels = {}, {}, ["bug"]
         threading.Thread(target=self.github.serve_forever, daemon=True).start()
         self.addCleanup(self.github.server_close)
         self.addCleanup(self.github.shutdown)
@@ -139,11 +146,13 @@ class Comparisons(unittest.TestCase):
         self.assertIn("Nothing differs", self.publish("one", {"weather": report(), "pc21": report()}))
         self.assertEqual(self.github.statuses["one"], ("success", "Nothing differs from main", "https://github.com/o/r/actions/runs/9"))
         self.assertEqual(self.github.artifacts, {})
+        self.assertEqual(self.github.labels, ["bug"])
 
         # A long report has pages. A difference does not block the merge.
         summary = self.publish("two", {"weather": report(changed=["a.png", "c.png", "d.png"], new=["b.png"], pages=["p", "q"]), "pc21": report()})
         self.assertEqual(self.github.statuses["two"][:2], ("success", "1 of 2 comparisons differ from main"))
         self.assertEqual(sorted(self.github.artifacts), ["weather 1 of 2", "weather 2 of 2"])
+        self.assertEqual(self.github.labels, ["bug", "review comparisons"])
         self.assertEqual(self.github.artifacts["weather 1 of 2"], {"type": "embedded_html", "body": "p", "commit_oid": "two"})
         self.assertIn("[`//a:b` 1 of 2](", summary)
         self.assertIn("/o/r/pull/7/artifacts/1)", summary)
@@ -152,11 +161,18 @@ class Comparisons(unittest.TestCase):
         # The reports of a later commit replace the old.
         self.publish("three", {"weather": report(), "pc21": report(changed=["a.png"], pages=["r"])})
         self.assertEqual(sorted(self.github.artifacts), ["pc21"])
+        self.assertEqual(self.github.labels, ["bug", "review comparisons"])
 
         # A run that made none leaves the old, and fails.
         self.assertIn("were not made", self.publish("four", {}))
         self.assertEqual(self.github.statuses["four"][:2], ("failure", "The comparisons were not made"))
         self.assertEqual(sorted(self.github.artifacts), ["pc21"])
+        self.assertEqual(self.github.labels, ["bug", "review comparisons"])
+
+        # With no difference left, there is nothing to review.
+        self.publish("five", {"weather": report(), "pc21": report()})
+        self.assertEqual(self.github.artifacts, {})
+        self.assertEqual(self.github.labels, ["bug"])
 
     def test_the_summary_tells_the_speed_of_a_flight(self):
         made = report(changed=["a.mp4", "b.png"], pages=["p"])
