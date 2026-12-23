@@ -401,11 +401,16 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     let before = [s.elevator / if s.elevator > 0.0 { down_stop } else { -up_stop }, s.aileron, s.rudder];
     for (k, axis) in [Axis::Pitch, Axis::Roll, Axis::Yaw].into_iter().enumerate() {
         let input = surface_input(axis);
-        let balance = hinge_balance(ac, a, &flows, &washed, &inputs, axis, trims[k]);
         let channel = ac.controls.channel(axis);
+        let mut balance = hinge_balance(ac, a, &flows, &washed, &inputs, axis, trims[k]);
+        if let crate::controls::Drive::Powered(d) = channel.drive {
+            balance.flap = d.flap * inputs[Input::Flap as usize];
+            balance.bobweight = d.bobweight * (s.load_factor + s.pitching * d.bobweight_arm / crate::atmosphere::G0 - 1.0);
+        }
         let strength = ac.controls.strength(axis);
         let asked = [c.pitch, c.roll, c.yaw][k].clamp(-1.0, 1.0);
-        let free = channel.position(&balance, 0.0);
+        let position = |force: f64| channel.stopped(channel.position(&balance, force), s.gear);
+        let free = position(0.0);
         let force = if c.by_position {
             // Position requests start at the free elevator position or the trim position for the other axes.
             let from = if axis == Axis::Pitch { free } else { balance.neutral };
@@ -418,7 +423,7 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
         floats[k] = input_sense(axis) * free;
         stick[k] = force;
         let sense = input_sense(axis);
-        inputs[input as usize] = sense * channel.travelled(sense * before[k], channel.position(&balance, force), dt);
+        inputs[input as usize] = sense * channel.travelled(sense * before[k], position(force), dt);
     }
     let aileron = inputs[Input::Aileron as usize];
     inputs[Input::Spoiler as usize] = aileron;
@@ -546,16 +551,25 @@ fn input_sense(axis: Axis) -> f64 {
     }
 }
 
-/// Where the ailerons' and the rudder's trimmers set their neutral, as
-/// inputs (aileron roll right, rudder trailing edge left, -1 to 1 of
-/// their travel); the elevator's tab is its own term.
+/// Where the trims set the neutral of each axis, as inputs (elevator
+/// trailing edge down, aileron roll right, rudder trailing edge left, -1
+/// to 1 of their travel). An elevator's tab is its own term: its trim has
+/// a neutral here only in a powered control.
 pub fn lateral_trims(ac: &Aircraft, c: &Controls, engine_torque: f64, qbar: f64, on_ground: bool) -> [f64; 3] {
     let t = &ac.lateral_trim;
     let free = |trimmer: Option<crate::aircraft::Trimmer>, trim: f64, travel: f64| {
         trimmer.map_or(0.0, |k| k.surface(trim, engine_torque, qbar, on_ground) / travel).clamp(-1.0, 1.0)
     };
-    // Nose right is trailing edge right: the input's negative.
-    [0.0, free(t.aileron, c.roll_trim, ac.aileron_travel), -free(t.rudder, c.yaw_trim, ac.rudder_travel)]
+    let pitch = match ac.controls.pitch.drive {
+        crate::controls::Drive::Powered(d) => {
+            let trim = c.trim.clamp(-1.0, 1.0);
+            if trim > 0.0 { trim * d.trim[1] } else { -trim * d.trim[0] }
+        }
+        _ => 0.0,
+    };
+    // Nose up is trailing edge up, and nose right trailing edge right:
+    // the inputs' negatives.
+    [-pitch, free(t.aileron, c.roll_trim, ac.aileron_travel), -free(t.rudder, c.yaw_trim, ac.rudder_travel)]
 }
 
 /// The air's hinge moments on an axis's surfaces as the control's

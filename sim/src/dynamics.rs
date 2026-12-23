@@ -220,6 +220,8 @@ pub fn step(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -> S
             s.airbrake + (c.airbrake.clamp(0.0, 1.0) - s.airbrake).clamp(-dt / time, dt / time)
         }),
         tyres,
+        load_factor: r.load_factor(),
+        pitching: r.angular_acceleration.y,
         ..relaxed(ac, s, &r.evaluation, dt)
     }
 }

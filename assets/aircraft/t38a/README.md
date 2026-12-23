@@ -1,0 +1,50 @@
+# Northrop T-38A Talon
+
+The model represents the supersonic trainer with two J85-GE-5 turbojets and afterburners.
+It has powered controls, a tail that turns as one piece, retractable tricycle gear, and a speed brake.
+
+| Task | Command |
+|---|---|
+| Build the aircraft | `bazelisk build //assets/aircraft/t38a:all` |
+| Compare published performance | `bazelisk run //assets/aircraft/t38a:flight_fit -- --report` |
+| Run the checks | `bazelisk test //assets/aircraft/t38a:all` |
+
+## Sources and coordinates
+
+The [source register](reference/documents.toml) identifies the documents. The flight manual gives the performance, the speeds, and the controls.
+NASA CR-96008 gives the inertia, the greatest Mach numbers, and the lateral derivatives. A NASA three-view gives the shape.
+The airframe uses metres and kilograms. Station zero is the tip of the nose probe. Waterline zero is the plane of the wing.
+The [airframe data](airframe.toml) identifies measured, published, and estimated values.
+
+## Flight checks
+
+The [handbook checks](handbook.rs) compare 44 published figures with the simulation. All agree within their tolerances.
+The table gives a part of them. The command above prints all.
+
+| Check | Published | Simulated |
+|---|---:|---:|
+| Greatest Mach number, maximum thrust, sea level | 1.02 | 1.02 |
+| Greatest Mach number, maximum thrust, 36,089 ft | 1.23 | 1.18 |
+| Greatest Mach number, military thrust, 25,000 ft | 0.98 | 0.98 |
+| Climb with maximum thrust, 10,000 to 20,000 ft | 19,600 ft/min | 19,500 |
+| Fuel flow at Mach 0.8 and 20,000 ft | 2,220 lb/h | 2,130 |
+| Speed of best climb, sea level | 596 KCAS | 598 |
+| Take-off run, 11,800 lb, 4,000 ft | 3,400 ft | 3,500 |
+| Landing roll, 9,000 lb, 2,000 ft | 3,450 ft | 3,490 |
+| Dive at 60 degrees from 45,000 ft | Mach 1.50 | 1.41 |
+
+Three fits from different start values agree. Their sums of squares are 4.6 to 5.6, in squared tolerances.
+The fit takes the abruptness of the stall to its upper limit. A more abrupt stall makes the stall speeds irregular.
+The [flight checks](flight_test.rs) also compare the lateral derivatives with the wind tunnel at eight conditions.
+
+## Flight model limits
+
+- The model omits the stability augmenter. Without it, the yaw oscillation decays slowly at low speed. Its damping ratio is 0.05 at Mach 0.35.
+- The roll rate gives too little yaw (`cn_p`). The roll damping is up to 1.8 times that of the wind tunnel near Mach 1.
+- The two inertia tables of NASA CR-96008 disagree about roll. The model uses the smaller value, which agrees with the thin wing.
+- The springs, the bobweight, the trim travel, and the aileron angles are estimates.
+- A full pull at Mach 0.9 and sea level gives more than the limit of 7.33 g. The model has no structural limit.
+- Fuel use does not change the load or centre of gravity.
+- The angle of the flaps is an estimate, because the manual gives only the percentage.
+
+See the [aircraft format](../README.md) for common inputs and the [flight model limits](../../../sim/README.md) for shared assumptions.

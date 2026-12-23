@@ -1,0 +1,26 @@
+[manual]
+title = "Flight Manual, USAF Series T-38A Aircraft"
+number = "T.O. 1T-38A-1"
+revision = "1 March 1967, change 2, 1 November 1967"
+publisher = "US Air Force"
+retrieved_from = "https://usaf-sig.org/index.php/references/downloads/4-technical-orders/38-type-specific/127-t-38-talon-northrop?download=650:t-o-1t-38a-1-flight-manual-t-38a-01-11-1967"
+retrieved_on = "2026-12-23"
+sha256 = "d1b90cb1676d24a2f3ffb4188efbb00df38ff50da9e80a1f5ef01d80537673dc"
+
+[teper]
+title = "Aircraft Stability and Control Data"
+number = "NASA CR-96008"
+revision = "April 1969"
+publisher = "G. L. Teper, Systems Technology, Inc."
+retrieved_from = "https://ntrs.nasa.gov/api/citations/19690022405/downloads/19690022405.pdf"
+retrieved_on = "2026-12-23"
+sha256 = "125f2096677d1dd0d69558b817252d94c7836e955c756d527967f9713f4b9625"
+
+[nasa]
+title = "T-38A Talon three-view"
+number = "EG-0111-01"
+revision = "Drawing as retrieved 23 December 2026"
+publisher = "NASA Dryden Flight Research Center"
+retrieved_from = "https://commons.wikimedia.org/wiki/Special:FilePath/Northrop_T-38A_Talon_3-side_view.png"
+retrieved_on = "2026-12-23"
+sha256 = "89061b6c3d5fba4fc7ca5814c2c2646e3213dde12dc2e1071d69ab26d151a5a2"

@@ -17,7 +17,7 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 - The stall and the drag of a `subsonic` section use one range of Reynolds numbers. Circulation and separation have first-order delays.
 - Ground effect uses a flat plane beneath the centre of gravity. It groups three strips for each reflection.
 - The propeller slipstream has a constant radius. The fuselage changes lateral flow at the wing but omits vertical displacement and sidewash at the fin.
-- Only the Cessna has the side force of its fuselage and wing (`side_interference`). Its fuselage takes no side push from the slipstream swirl.
+- The Cessna and the T-38A have the side force of its fuselage and wing (`side_interference`). Their fuselages take no side push from the slipstream swirl.
   The PC-21 and the F4U-1D omit the side force and keep the push, because their yaw trim depends on it.
 
 ## Engine and propeller
@@ -44,7 +44,8 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 ## Controls and landing gear
 
 - A control moves to force equilibrium at the speed of the pilot's hand or foot. A full throw takes 0.25 s, from F4U-4 flight tests. The model uses this time for all aircraft and for hands-off flight.
-- The model omits control inertia, friction, breakout force, actuator rate limits, elevator weight, downsprings, and bobweights.
+- A powered control follows a spring, a bobweight, and the trim. The model omits stability augmentation, such as a yaw damper.
+- The model omits control inertia, friction, breakout force, actuator rate limits, elevator weight, and downsprings.
 - Linear hinge moments omit changes at stall. The compressibility correction stops at critical Mach number.
 - Differential linkages use the gearing at the centre. Trim tabs omit separate lift. Roll spoilers and tabs omit independent hinge moments.
 - The airbrake adds drag without a pitching moment.
