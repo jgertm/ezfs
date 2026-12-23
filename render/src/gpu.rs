@@ -5646,6 +5646,37 @@ impl PreparedTile {
     }
 }
 
+/// The mean of four texels of a tile's surface. Its last value is the
+/// fraction of water, or below 0 the ground's cover
+/// (`terrain::Tile::cover_at`): where any of the four has water, the
+/// mean is the water's, and the cover does not take from it.
+fn surface_mean(four: [[f32; 4]; 4]) -> [f32; 4] {
+    let mut mean = plain_mean(four);
+    let water = four.iter().map(|t| t[3].max(0.0) / 4.0).sum::<f32>();
+    if water > 0.0 {
+        mean[3] = water;
+    }
+    mean
+}
+
+/// The mean of each value of four texels.
+#[inline(always)]
+fn plain_mean([a, b, c, d]: [[f32; 4]; 4]) -> [f32; 4] {
+    std::array::from_fn(|n| (a[n] + b[n] + c[n] + d[n]) * 0.25)
+}
+
+/// The next coarser level of a surface `side` texels a side, each texel
+/// the `mean` of the four it covers: an odd side's last row and column
+/// are left out.
+fn coarser(level: &[[f32; 4]], side: usize, mean: impl Fn([[f32; 4]; 4]) -> [f32; 4]) -> Vec<[f32; 4]> {
+    let mut next = Vec::with_capacity((side / 2) * (side / 2));
+    for rows in level.chunks_exact(2 * side) {
+        let (south, north) = rows.split_at(side);
+        next.extend(south.chunks_exact(2).zip(north.chunks_exact(2)).map(|(s, n)| mean([s[0], s[1], n[0], n[1]])));
+    }
+    next
+}
+
 /// The levels of a tile's surface, finest first, each a square of
 /// texels in rows from the south: the first a texel to a sample of the
 /// grid, so that the normals and the water are the samples' own
@@ -5664,19 +5695,15 @@ fn surface_levels(vertices: &[TerrainVertex]) -> Vec<(u32, Vec<[i8; 4]>)> {
     let mut level: Vec<[f32; 4]> = samples.iter().map(|v| v.normal_water.map(|b| fraction[b as u8 as usize])).collect();
     let mut side = grid;
     let mut levels = vec![(side as u32, samples.iter().map(|v| v.normal_water.map(|b| again[b as u8 as usize])).collect())];
+    // Few tiles have both water and cover: in the rest the plain mean is
+    // the same. The sign bits say which there are.
+    let (cover, water) = samples.iter().fold((0i8, 0i8), |(cover, water), v| (cover | v.normal_water[3], water | v.normal_water[3].wrapping_neg()));
+    let both = cover < 0 && water < 0;
     while side > 1 {
         let next = side / 2;
-        level = (0..next * next)
-            .map(|n| {
-                let (i, j) = (n % next, n / next);
-                let mut sum = [0.0; 4];
-                for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    let t = level[(2 * j + b).min(side - 1) * side + (2 * i + a).min(side - 1)];
-                    (0..4).for_each(|c| sum[c] += t[c] / 4.0);
-                }
-                sum
-            })
-            .collect();
+        // Rows of the finer level by twos, and in them the texels by twos:
+        // with an odd side its last row and column are left out.
+        level = if both { coarser(&level, side, surface_mean) } else { coarser(&level, side, plain_mean) };
         side = next;
         levels.push((side as u32, level.iter().map(|t| t.map(terrain::byte)).collect()));
     }
@@ -5697,18 +5724,21 @@ fn plain_surface_levels(vertices: &[TerrainVertex]) -> Vec<(u32, Vec<[i8; 4]>)> 
         level = (0..next * next)
             .map(|n| {
                 let (i, j) = (n % next, n / next);
-                let mut sum = [0.0; 4];
-                for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    let t = level[(2 * j + b).min(side - 1) * side + (2 * i + a).min(side - 1)];
-                    (0..4).for_each(|c| sum[c] += t[c] / 4.0);
-                }
-                sum
+                surface_mean([(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| level[(2 * j + b).min(side - 1) * side + (2 * i + a).min(side - 1)]))
             })
             .collect();
         side = next;
         levels.push((side as u32, level.iter().map(|t| t.map(byte)).collect()));
     }
     levels
+}
+
+#[cfg(test)]
+#[test]
+fn the_cover_of_the_ground_takes_nothing_from_the_water() {
+    let at = |w: f32| [0.0, 0.0, 1.0, w];
+    assert_eq!(surface_mean([at(1.0), at(-1.0), at(0.0), at(-0.5)]), at(0.25));
+    assert_eq!(surface_mean([at(-1.0), at(-0.5), at(0.0), at(-0.5)]), at(-0.5));
 }
 
 #[cfg(test)]

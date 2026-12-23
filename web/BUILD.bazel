@@ -99,7 +99,7 @@ filegroup(
         strip_prefix = strip_prefix.from_root(),
     )
     for tile_set in [
-        "bay_area",
+        "bay_area_drawn",
         "world",
     ]
 ]
@@ -177,7 +177,7 @@ filegroup(
         ":buildings_tiles",
         ":land",
         ":roads",
-        ":terrain_bay_area",
+        ":terrain_bay_area_drawn",
         ":terrain_world",
     ],
     visibility = ["//visibility:public"],

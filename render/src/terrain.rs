@@ -28,7 +28,8 @@ pub struct TerrainVertex {
     /// Relative to the tile's origin, m.
     pub position: [f32; 3],
     /// The surface normal, scaled to -127..127, then the fraction of
-    /// water scaled to 0..127.
+    /// water scaled to 0..127, or below 0 the ground's cover
+    /// (`terrain::Tile::cover_at`).
     pub normal_water: [i8; 4],
     /// Height above sea level, m.
     pub height: f32,

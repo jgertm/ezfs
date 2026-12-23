@@ -1,0 +1,21 @@
+{
+ "format": 1,
+ "about": "What covers the ground between buildings and streets, region by region: shares of the land left as it is, of garden, of asphalt and of concrete, for each use of the land. The first region whose area (south, west, north, east) holds a sample is its; the last has no area and holds the rest.",
+ "regions": [
+  {
+   "name": "default",
+   "about": "One rule for everywhere until a region has its own. Homes are Sacramento's; shops and works are Houston's. How paving is shared between asphalt and concrete, and a campus, are estimates.",
+   "sources": [
+    "Rose, Akbari and Taha, Characterizing the Fabric of the Urban Environment: A Case Study of Greater Houston, Texas, Lawrence Berkeley National Laboratory, LBNL-51448, January 2003, https://www.osti.gov/servlets/purl/816533. Shares under the canopy, per cent of all land.",
+    "Homes, table 2, residential Sacramento: vegetation 32.8, roofs 19.8, pavements 30.6, other 16.8. Of the pavements 12 are taken as streets and their pavements (table 7, areas 4.1 to 4.6: 13), which leaves gardens 48, paving 27 and bare ground 25 of a hundred parts between buildings and streets.",
+    "Shops, table 7, mean of areas 3.1 to 3.4: parking 33.8, private paving 1.1, grass 9.4, bare 2.6, other 3.0.",
+    "Works, table 7, mean of areas 2.2 and 2.3: parking 24.0, grass 19.2, bare 13.7, other 13.7, which is counted as paved."
+   ],
+   "area": null,
+   "homes": [0.25, 0.48, 0.13, 0.14],
+   "shops": [0.11, 0.19, 0.55, 0.15],
+   "works": [0.19, 0.27, 0.36, 0.18],
+   "campus": [0.15, 0.45, 0.25, 0.15]
+  }
+ ]
+}

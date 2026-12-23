@@ -1,0 +1,3 @@
+# What covers the ground of each use of the land, region by region:
+# //ground reads it.
+exports_files(["styles.json"])
