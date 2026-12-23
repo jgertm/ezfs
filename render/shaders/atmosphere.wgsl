@@ -95,7 +95,11 @@ fn colour(s: Spectrum) -> vec3f {
 fn through_columns(c: vec3f) -> Spectrum {
     var t: Spectrum;
     for (var k = 0u; k < GROUPS; k++) {
-        t[k] = exp(-(atmosphere.rayleigh_scattering[k] * c.x + atmosphere.mie_extinction[k] * c.y + atmosphere.ozone_absorption[k] * c.z));
+        // The air adds no light: the exponent is never positive. The bound
+        // changes nothing but Metal's code: without it, with the loop
+        // written out (render/strip.rs), an M1 Pro (macOS, through wgpu)
+        // drew the sky by day visibly too dark.
+        t[k] = exp(-max(atmosphere.rayleigh_scattering[k] * c.x + atmosphere.mie_extinction[k] * c.y + atmosphere.ozone_absorption[k] * c.z, vec4f(0.0)));
     }
     return t;
 }
