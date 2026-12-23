@@ -28,6 +28,8 @@ BAZEL = "--config=rbe --config=ci --show_progress --show_progress_rate_limit=20"
 AWAY = 'No registered executors in pool "deck"'
 # The commit status that links to the summary.
 STATUS = "comparisons"
+# The label of a pull request with reports that a person must review.
+LABEL = "review comparisons"
 # Colors, which the runner's log has also at the start of a script's line.
 ESCAPES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -200,6 +202,14 @@ class GitHub:
             page += 1
         return names
 
+    def label(self, pull, name, wanted):
+        """Puts a label on a pull request, or takes it off."""
+        there = name in [label["name"] for label in self.call("GET", f"/issues/{pull}/labels?per_page=100")]
+        if wanted and not there:
+            self.call("POST", f"/issues/{pull}/labels", {"labels": [name]})
+        elif there and not wanted:
+            self.call("DELETE", f"/issues/{pull}/labels/{urllib.parse.quote(name)}")
+
     def status(self, commit, state, description, url):
         self.call("POST", f"/statuses/{commit}", {"context": STATUS, "state": state, "description": description[:140], "target_url": url})
 
@@ -275,6 +285,7 @@ def publish(args):
     if not failed:
         for artifact in set(github.artifacts(args.pull)) - set(artifacts):
             github.call("DELETE", f"/pulls/{args.pull}/artifacts/{urllib.parse.quote(artifact)}")
+        github.label(args.pull, LABEL, bool(rows))
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
         out.write(summary(rows, speeds, failed))
     if failed:
@@ -305,7 +316,7 @@ def main():
     sub.add_argument("--commit", required=True)
     sub.add_argument("--hours", type=float, default=5, help="how long to wait for the Steam Deck")
 
-    sub = command(publish, "give the reports to the pull request, and set its status")
+    sub = command(publish, "give the reports to the pull request, and set its label and status")
     sub.add_argument("--repository", required=True, help="owner/name")
     sub.add_argument("--pull", required=True, type=int, help="the pull request's number")
     sub.add_argument("--head", required=True, help="the pull request's own last commit")
