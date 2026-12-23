@@ -147,6 +147,15 @@ struct Cells {
     #[arg(long, requires = "turns")]
     kept: Option<PathBuf>,
 
+    /// Time the views in turn with main, whose `time_cells` is in this
+    /// directory with the files of its site that differ (turns.rs)
+    #[arg(long, requires = "level", conflicts_with_all = ["turns", "only", "view", "pictures"])]
+    main: Option<PathBuf>,
+
+    /// With `--main`, time one of so many cells, and all spots
+    #[arg(long, requires = "main", default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+    every: u32,
+
     /// Write a picture of the start of each view to this directory: of both
     /// versions with `--turns`
     #[arg(long)]
@@ -247,6 +256,12 @@ fn any(all: &[View], query: &str, (name, address): &(String, String)) -> Result<
     let (first, more) = address.split_once('&').unwrap_or((address, ""));
     let query = if first.contains('=') { format!("{query}&{}", spot(&format!("{name}={address}"))?.1) } else { format!("{}&{more}", find(all, first)?.query) };
     Ok(View { query: format!("{}&carried&stepped=60", query.trim_end_matches('&')), about: json!({"spot": name}), cell: None })
+}
+
+/// If the cell is one of the cells that are timed, `every` apart in a row. The
+/// next row starts one cell further, so the cells are all over the map.
+fn sampled((x, y): Tile, every: u32) -> bool {
+    (x / 2 + y).is_multiple_of(every)
 }
 
 /// The views that `only` and `view` name, or all.
@@ -428,8 +443,16 @@ fn run(cli: &Cells) -> Result<(), String> {
     if let (Some(turns), Some(kept)) = (cli.turns, &cli.kept) {
         return write(&cli.out, &turns::run(&cli.machine, kept, turns, &views, cli.pictures.as_deref())?);
     }
-    let first = views.first().ok_or("nothing to time")?;
     let began = Instant::now();
+    if let Some(main) = &cli.main {
+        let views: Vec<View> = views.into_iter().filter(|view| view.cell.is_none_or(|(cell, _)| sampled(cell, cli.every))).collect();
+        let (gpu, timed) = turns::map(&cli.machine, main, &views)?;
+        eprintln!("time_cells: {} views with main in turn in {:.1} s", views.len(), began.elapsed().as_secs_f64());
+        let mut report = report(&cli.machine, &gpu, &timed);
+        report["every"] = json!(cli.every);
+        return write(&cli.out, &report);
+    }
+    let first = views.first().ok_or("nothing to time")?;
     let mut sim = cli.machine.start(&first.query, None)?;
     eprintln!("time_cells: started in {:.1} s", began.elapsed().as_secs_f64());
     let mut timed: Vec<Value> = Vec::new();
@@ -464,10 +487,14 @@ fn run(cli: &Cells) -> Result<(), String> {
         }
     }
     unread()?;
-    let of = |key: &str| timed.iter().filter(|view| view.get(key).is_some()).collect::<Vec<_>>();
-    let report = json!({"gpu": Machine::gpu(&sim), "size": [cli.machine.size.0, cli.machine.size.1], "cells": of("tile"), "spots": of("spot"), "aircraft": of("aircraft")});
     eprintln!("time_cells: {} views in {:.1} s", views.len(), began.elapsed().as_secs_f64());
-    write(&cli.out, &report)
+    write(&cli.out, &report(&cli.machine, &json!(Machine::gpu(&sim)), &timed))
+}
+
+/// The file of a map.
+fn report(machine: &Machine, gpu: &Value, timed: &[Value]) -> Value {
+    let of = |key: &str| timed.iter().filter(|view| view.get(key).is_some()).collect::<Vec<_>>();
+    json!({"gpu": gpu, "size": [machine.size.0, machine.size.1], "cells": of("tile"), "spots": of("spot"), "aircraft": of("aircraft")})
 }
 
 fn write(path: &Path, report: &Value) -> Result<(), String> {
@@ -501,6 +528,14 @@ mod tests {
             Cli::Time(cells) => Ok(cells),
             Cli::Follow(_) => unreachable!(),
         }
+    }
+
+    #[test]
+    fn a_sample_has_cells_of_each_row() {
+        let timed = |every| (0..6).map(|y| (0..6).map(|n| if sampled((2 * n, y), every) { '#' } else { '.' }).collect::<String>()).collect::<Vec<_>>();
+        assert_eq!(timed(3), ["#..#..", "..#..#", ".#..#.", "#..#..", "..#..#", ".#..#."]);
+        assert!(timed(1).iter().all(|row| row == "######"));
+        assert!(parse(&["--query=a", "--level=11", "--every=3"]).is_err() && parse(&["--query=a", "--level=11", "--every=3", "--main=m"]).is_ok());
     }
 
     #[test]

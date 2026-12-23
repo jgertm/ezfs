@@ -104,6 +104,10 @@ def on_the_deck(script, commit, hours, pause=float(os.environ.get("DECK_PAUSE", 
 # comparisons/main/ is a package that the script writes: the files of main
 # and a report for each comparison (defs.bzl). A report has the name of its
 # comparison's label with dots: GitHub's artifacts take no slash or colon.
+# If the timer of the heat map differs, a build of the change times it in turn
+# with that of main: the clocks of the Deck are not the same in two builds.
+# So `untimed` leaves the region out of the build of main, and out of that of
+# the change if the timer is the same. A main without the flag times it.
 
 GENERATE = r"""
 set -euo pipefail
@@ -117,17 +121,26 @@ list > "$work/of_change"
 git checkout --quiet {main}
 list > "$work/of_main"
 mkdir "$work/main"
+untimed=
+! bazel query --config=ci //comparisons:every 2>/dev/null || untimed=--//comparisons:every=0
 if [[ -s $work/of_main ]]; then
-  bazel build {bazel} $(<"$work/of_main")
+  bazel build {bazel} $untimed $(<"$work/of_main")
 fi
 for target in $(<"$work/of_main"); do
-  for file in $(bazel cquery {bazel} --output=files "$target"); do
+  for file in $(bazel cquery {bazel} $untimed --output=files "$target"); do
     to=$work/main/$(name "$target")/${{file#bazel-out/*/bin/}}
     mkdir -p "$(dirname "$to")"
     cp -rL "$file" "$to"
   done
 done
+timer=bazel-bin/comparisons/cell_timer.runfiles/_main
+bazel build {bazel} //comparisons:cell_timer
+cp -rL $timer "$work/timer"
 git checkout --quiet "$change"
+bazel build {bazel} //comparisons:cell_timer
+bazel run {bazel} //comparisons:differing -- --main="$work/timer" --now="$PWD/$timer" --program=comparisons/time_cells --out="$work/main/timer"
+in_turn=$untimed
+[[ ! -d $work/main/timer ]] || in_turn=--//comparisons:main_timer=//comparisons/main:timer
 reports=$(cat "$work/of_change" "$work/of_main" | sort -u)
 {{
   echo 'load("//comparisons:defs.bzl", "report")'
@@ -137,9 +150,10 @@ reports=$(cat "$work/of_change" "$work/of_main" | sort -u)
     name=$(name "$target")
     echo "report(name = '$name', before = glob(['$name/**'], allow_empty = True), after = $after)"
   done
+  echo "filegroup(name = 'timer', srcs = glob(['timer/**'], allow_empty = True), visibility = ['//comparisons:__pkg__'])"
 }} > "$work/main/BUILD.bazel"
 mv "$work/main" comparisons/main
-bazel build {bazel} //comparisons/main:all
+bazel build {bazel} $in_turn //comparisons/main:all
 for target in $reports; do
   report=bazel-bin/comparisons/main/$(name "$target").json
   echo "REPORT $target $(name "$target") $(sha256sum "$report" | cut -d' ' -f1)/$(stat -Lc %s "$report")"
@@ -250,8 +264,13 @@ def amounts(report):
 def flights(report):
     """A line on the speed of each flight and heat map that changed."""
     return [
-        f"- `{file['name']}`: {f['before']:.1f} fps on `main`, now **{f['after']:.1f} fps** ({(f['after'] / f['before'] - 1) * 100:+.1f} %). "
-        f"99 % of the {f.get('of', 'frames')} took less than {f['slow_before']:.1f} ms, now {f['slow_after']:.1f} ms."
+        f"- `{file['name']}`:"
+        + (
+            f" {f['before']:.1f} fps on `main`, now **{f['after']:.1f} fps** ({(f['after'] / f['before'] - 1) * 100:+.1f} %)."
+            f" 99 % of the {f.get('of', 'frames')} took less than {f['slow_before']:.1f} ms, now {f['slow_after']:.1f} ms."
+            if "before" in f
+            else ""
+        )
         + "".join(f" {name}: {before:.1f} fps, now **{after:.1f} fps**." for name, before, after in f.get("looks", []))
         for file in report["changed"]
         if (f := file.get("flight"))

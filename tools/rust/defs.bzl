@@ -23,6 +23,8 @@ def rust_sources():
         srcs = native.glob(
             ["**/*.rs", "**/*.wgsl", "*.bzl", "BUILD.bazel"],
             allow_empty = True,
+            # Copies of the shaders that Git ignores (comparisons/README.md).
+            exclude = ["kept/**", "kept_mac/**"],
         ),
         visibility = ["//tools/dead_code:__pkg__"],
     )
