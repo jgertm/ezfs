@@ -54,8 +54,9 @@ impl Audio {
         self.enabled && !self.muted
     }
 
-    /// Sends an instant's words: once a frame.
-    pub fn frame(&mut self, inputs: &sound::Inputs, paused: bool) {
+    /// Sends an instant's words, with the recording's gain where the camera
+    /// is: once a frame.
+    pub fn frame(&mut self, inputs: &sound::Inputs, gain: f64, paused: bool) {
         if !self.enabled {
             return;
         }
@@ -67,7 +68,7 @@ impl Audio {
             call(&sound, "aircraft", &Float64Array::from(&self.aircraft[..]).into());
             self.told = true;
         }
-        let volume = if self.muted || paused { 0.0 } else { self.volume };
+        let volume = if self.muted || paused { 0.0 } else { self.volume * gain };
         call(&sound, "inputs", &Float64Array::from(&inputs.words(volume)[..]).into());
     }
 }

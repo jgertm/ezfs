@@ -81,12 +81,13 @@ const SAMPLES_PER_BLADE: usize = 36;
 const MOST_SAMPLES: usize = 36 * 8;
 
 /// Harmonic m's complex amplitude, Pa, as p(t) = Re{P exp(-i m B Omega t)}
-/// at the listener (`listener` from the hub, moving at `listener_velocity`
-/// relative to the aircraft), blade 0 at e1 at time 0; for m = 1 to
+/// at the listener (`listener` from the hub, riding with the aircraft: one
+/// that does not hears the same pressure where it is, at another
+/// frequency), blade 0 at e1 at time 0; for m = 1 to
 /// `out.len()`. The blades are alike and evenly spaced, so the
 /// propeller's harmonic m is B times blade 0's harmonic m B of the
 /// shaft's speed: one blade is worked out, over one revolution.
-pub fn harmonics(rotor: &Rotor, forces: &[Source], listener: [f64; 3], listener_velocity: [f64; 3], out: &mut [(f64, f64)]) {
+pub fn harmonics(rotor: &Rotor, forces: &[Source], listener: [f64; 3], out: &mut [(f64, f64)]) {
     let c = rotor.speed_of_sound;
     let omega = rotor.speed;
     let b = rotor.blades as usize;
@@ -94,7 +95,6 @@ pub fn harmonics(rotor: &Rotor, forces: &[Source], listener: [f64; 3], listener_
     let revolution = std::f64::consts::TAU / omega;
     let dt = revolution / samples as f64;
     let u = rotor.velocity;
-    let observer_velocity = [u[0] + listener_velocity[0], u[1] + listener_velocity[1], u[2] + listener_velocity[2]];
     let mut p = [0.0f64; MOST_SAMPLES];
     for f in forces {
         let rho = f.z * rotor.radius;
@@ -111,9 +111,9 @@ pub fn harmonics(rotor: &Rotor, forces: &[Source], listener: [f64; 3], listener_
         for (n, sample) in p[..samples].iter_mut().enumerate() {
             let t = dt * n as f64;
             let x = [
-                listener[0] + observer_velocity[0] * t,
-                listener[1] + observer_velocity[1] * t,
-                listener[2] + observer_velocity[2] * t,
+                listener[0] + u[0] * t,
+                listener[1] + u[1] * t,
+                listener[2] + u[2] * t,
             ];
             // The retarded time, tau = t - r / c, by Newton's method from
             // the last sample's.

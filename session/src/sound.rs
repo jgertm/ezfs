@@ -7,6 +7,9 @@ use glam::DVec3;
 use serde::Deserialize;
 use sim::{Aircraft, Earth, State};
 
+use crate::flight::{Camera, Flight};
+use crate::observer::Observer;
+
 /// The `[sound]` table of an aircraft's flight.toml: what its sound needs
 /// that the flight model has no use for.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -251,6 +254,20 @@ pub fn inputs(ac: &Aircraft, earth: &Earth, s: &State, listener: DVec3, inside: 
         inflow: h.inflow.to_array(),
         induced: h.induced,
     }
+}
+
+/// What the camera of a flight at `camera` (ECEF, m) hears, and the gain of
+/// its recording: the ground observer stands still while the aircraft
+/// passes, and sets its level for each shot (`Observer::gain`).
+pub fn at_camera(ac: &Aircraft, earth: &Earth, flight: &Flight, camera: DVec3) -> (sound::Inputs, f64) {
+    let s = &flight.state;
+    let heard = inputs(ac, earth, s, camera, flight.camera == Camera::Cockpit);
+    if flight.camera != Camera::Observer {
+        return (heard, 1.0);
+    }
+    let shot = flight.observer.unwrap_or_else(|| Observer::start(ac, earth, flight));
+    let passing = s.att.conjugate() * -s.vel;
+    (sound::Inputs { listener_velocity: passing.to_array(), ..heard }, shot.gain(ac, camera.distance(s.pos)))
 }
 
 /// The radius of the body at the propeller: the first circle of the
