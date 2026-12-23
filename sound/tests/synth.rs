@@ -942,3 +942,83 @@ fn the_172s_take_off_level() {
     assert!((with - 78.2).abs() < 6.0, "{with:.1} dB(A)");
 }
 
+
+/// The ground observer hears the aircraft pass, as the page plays it: each
+/// shot of low and high passes at its closest over the chase camera's level
+/// and short of the limiter, and going after it; and the propeller's tone lower after the
+/// pass than before by the ratio a listener standing still hears,
+/// (c - V cos) / (c + V cos), where the sound left from.
+#[test]
+fn the_ground_observer_hears_the_pass() {
+    use session::flight::{Camera, Flight, tick};
+    const FRAME: usize = 800;
+    for (name, speed, height) in [("PC21", 105.0, 130.0), ("PC21", 105.0, 1500.0), ("C172", 50.0, 130.0), ("F4U", 120.0, 300.0)] {
+        let text = std::fs::read_to_string(std::env::var(name).unwrap()).unwrap();
+        let ac = sim::Aircraft::from_json(&text).unwrap();
+        let heard = session::sound::aircraft(&ac, &session::sound::table(&text).unwrap().unwrap());
+        flightlab::Day::STANDARD.earth(|earth| {
+            let trimmed = flightlab::trim::trim(&ac, earth, &flightlab::trim::Problem::level(height, speed));
+            assert!(trimmed.converged);
+            let at = sim::geodesy::from_ecef(trimmed.state.pos);
+            let mut flight = Flight {
+                state: trimmed.state,
+                controls: trimmed.controls,
+                camera: Camera::Observer,
+                carried: true,
+                ..Flight::parked(&ac, earth, at.lat, at.lon, 0.0)
+            };
+            let (keys, pads) = (input::Keys::new(), input::Tracking::default());
+            let hands = input::Inputs::new(&keys, &pads);
+            // The chase camera, one and a half spans behind.
+            let play = |frames: &[(Inputs, f64)]| {
+                let (mut synth, mut volume) = (Synth::new(RATE), Volume::new(RATE));
+                let mut out = vec![0.0f32; frames.len() * FRAME];
+                for ((s, gain), block) in frames.iter().zip(out.chunks_mut(FRAME)) {
+                    synth.render(&mixed(&heard, s), block);
+                    volume.apply(block, *gain);
+                }
+                out
+            };
+            let behind = flight.state.pos + flight.state.att * glam::DVec3::new(-1.5 * ac.wing_span, 0.0, -0.3 * ac.wing_span);
+            let chase = Flight { camera: Camera::Chase, ..flight };
+            let chase = db(rms(&play(&[session::sound::at_camera(&ac, earth, &chase, behind); 60])[24_000..]));
+
+            flight = tick(&ac, earth, &flight, &hands, 1.0 / 60.0);
+            for _ in 0..3 {
+                let shot = flight.observer.unwrap().shot;
+                let mut frames = Vec::new();
+                while flight.observer.unwrap().shot == shot {
+                    let (eye, _, _) = flight.observer.unwrap().view(earth, flight.state.pos);
+                    frames.push(session::sound::at_camera(&ac, earth, &flight, eye));
+                    flight = tick(&ac, earth, &flight, &hands, 1.0 / 60.0);
+                    assert!(frames.len() < 3000, "{shot:?}: no cut");
+                }
+                let out = play(&frames);
+                let levels: Vec<f64> = out.chunks(6 * FRAME).map(|c| db(rms(c))).collect();
+                let peak = levels[1..].iter().copied().fold(f64::MIN, f64::max);
+                let most = out.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+                let tone = |(s, _): &(Inputs, f64)| mixed(&heard, s).blade_passing;
+                let (first, last) = (tone(&frames[0]), tone(frames.last().unwrap()));
+                println!(
+                    "{name} at {height} m, {shot:?}: starts {:.1}, peaks {peak:.1}, ends {:.1} dBFS (sample peak {most:.2}); chase {chase:.1}; the tone {first:.1} to {last:.1} Hz",
+                    levels[1], levels[levels.len() - 2]
+                );
+                assert!(peak > chase + 3.0 && peak < chase + 30.0, "{name} {shot:?}: {peak:.1} dBFS, the chase camera {chase:.1}");
+                assert!(most < 0.9, "{name} {shot:?}: limited, {most:.2}");
+                assert!(levels[levels.len() - 2] < peak - 1.0, "{name} {shot:?}: it does not go");
+                // The tone, from where the sound left: |d + V r / c| = r.
+                let ratio = |(s, _): &(Inputs, f64)| {
+                    let (d, v) = (glam::DVec3::from(s.listener), glam::DVec3::from(s.velocity));
+                    let mut r = d.length();
+                    for _ in 0..100 {
+                        r = (d + v * r / s.speed_of_sound).length();
+                    }
+                    let n = (d + v * r / s.speed_of_sound) / r;
+                    1.0 / (1.0 - v.dot(n) / s.speed_of_sound)
+                };
+                let want = ratio(frames.last().unwrap()) / ratio(&frames[0]);
+                assert!(want < 0.95 && (last / first / want - 1.0).abs() < 0.01, "{name} {shot:?}: the tone falls to {:.3}, not {want:.3}", last / first);
+            }
+        });
+    }
+}

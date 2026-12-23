@@ -1120,11 +1120,11 @@ fn frame(app: &mut App, now: f64) -> bool {
         // The g meter: one more evaluation of the flight a frame.
         let load_factor = sim::rates(&app.aircraft, earth, &flight.state, &flight.controls).load_factor();
         // What the engine sounds like where the camera is.
-        let heard = session::sound::inputs(&app.aircraft, earth, &flight.state, view.camera_pos, flight.camera == flight::Camera::Cockpit);
+        let heard = session::sound::at_camera(&app.aircraft, earth, &flight, view.camera_pos);
         (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, heard, run)
     });
     app.waited = waiting;
-    app.audio.frame(&heard, flight.paused || app.pause.is_some());
+    app.audio.frame(&heard.0, heard.1, flight.paused || app.pause.is_some());
     // Where the propeller's blades are drawn, for tests: `data-flight`.
     let propeller_marks = scene::blade_marks(&app.visual, &view, flight.state.propeller_speed(), app.renderer.size());
     // A step is taken, and counted, in a frame the flight could move

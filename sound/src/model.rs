@@ -215,7 +215,7 @@ pub struct Inputs {
     /// The listener relative to the propeller's hub, m, body axes.
     pub listener: [f64; 3],
     /// The listener's velocity relative to the aircraft, m/s, body axes:
-    /// zero for a camera that rides with it.
+    /// zero for a camera that rides with it. It changes the frequencies.
     pub listener_velocity: [f64; 3],
     /// The listener is inside the cabin.
     pub inside: bool,
@@ -439,19 +439,27 @@ fn geometry(listener: [f64; 3], axis: [f64; 3], mach: f64) -> Geometry {
     Geometry { cos, sin: (1.0 - cos * cos).max(0.0).sqrt(), sideline, distance }
 }
 
+/// The direction the sound left in for a listener at `position`: the
+/// retarded one, a unit vector.
+fn arrival(g: &Geometry, axis: [f64; 3], position: [f64; 3]) -> [f64; 3] {
+    let across = sub(position, scale(axis, dot(position, axis)));
+    let across = if g.sideline > 1e-9 { scale(across, 1.0 / g.sideline) } else { [0.0; 3] };
+    std::array::from_fn(|i| axis[i] * g.cos + across[i] * g.sin)
+}
+
+/// The listener's azimuth about the shaft from e1, in the sense of rotation.
+fn azimuth(listener: [f64; 3], axis: [f64; 3], e1: [f64; 3], e2: [f64; 3]) -> f64 {
+    let across = sub(listener, scale(axis, dot(listener, axis)));
+    dot(across, e2).atan2(dot(across, e1))
+}
+
 /// The frequency heard over the frequency made, for a source moving at
 /// Mach `source` along `axis` and a listener at `position` moving at
 /// `velocity` m/s relative to it, the sound arriving along the retarded
 /// direction n: (1 - M_listener . n) / (1 - M_source . n), with the
 /// listener's Mach number through the air M_source axis + velocity / c.
 fn doppler(g: &Geometry, axis: [f64; 3], position: [f64; 3], velocity: [f64; 3], source: f64, c: f64) -> f64 {
-    let across = sub(position, scale(axis, dot(position, axis)));
-    let across = if g.sideline > 1e-9 { scale(across, 1.0 / g.sideline) } else { [0.0; 3] };
-    let n = [
-        axis[0] * g.cos + across[0] * g.sin,
-        axis[1] * g.cos + across[1] * g.sin,
-        axis[2] * g.cos + across[2] * g.sin,
-    ];
+    let n = arrival(g, axis, position);
     let source_n = source * g.cos;
     (1.0 - source_n - dot(velocity, n) / c) / (1.0 - source_n)
 }
@@ -563,10 +571,18 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
             // (m B) by a. That radiation is an estimate, and so is its phase
             // against the propeller's own.
             let (patch, skin) = cowl(p, s, c);
-            let (e1, _) = disc_axes(p, s.axis);
+            let (e1, e2) = disc_axes(p, s.axis);
             let to = sub(s.listener, patch);
             let distance = length(to).max(1e-3);
             let facing = dot(to, e1) / distance;
+            // For a listener who is passed the phase must stay put while the
+            // distance changes, or it would be another Doppler shift: it is
+            // taken in the frame of Hanson's terms (`steady_loading`), in
+            // which the way from the patch is shorter than the hub's by this.
+            // One who rides along keeps the estimate the levels there were judged by.
+            let rides = length(s.listener_velocity) == 0.0;
+            let nearer = dot(patch, arrival(&g, s.axis, s.listener));
+            let turned = azimuth(s.listener, s.axis, e1, e2) - std::f64::consts::FRAC_PI_2;
             for (i, &(sc, ss)) in skin.iter().enumerate() {
                 let m = (i + 1) as f64;
                 // The pressure on the cowling's skin: the free field's raised by
@@ -578,7 +594,7 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
                 let k = m * b * omega / c;
                 // -i k F cos / (4 pi r), F = p A: the far field of a force.
                 let size = k * area * facing / (4.0 * std::f64::consts::PI * distance);
-                let (sn, cs) = (k * distance).sin_cos();
+                let (sn, cs) = if rides { k * distance } else { -k * nearer - m * b * turned }.sin_cos();
                 // (sc + i ss)(-i)(cs + i sn) size
                 let (re, im) = (sc * sn + ss * cs, ss * sn - sc * cs);
                 v.harmonics[i].cos += size * re;
@@ -717,9 +733,8 @@ fn steady_loading(p: &Propeller, s: &Inputs, g: &Geometry, c: f64, forces: &[cra
         velocity: s.velocity,
         speed_of_sound: c,
     };
-    crate::near::harmonics(&rotor, forces, s.listener, s.listener_velocity, &mut out);
-    let listener = sub(s.listener, scale(s.axis, dot(s.listener, s.axis)));
-    let phi = dot(listener, e2).atan2(dot(listener, e1));
+    crate::near::harmonics(&rotor, forces, s.listener, &mut out);
+    let phi = azimuth(s.listener, s.axis, e1, e2);
     let r = if g.sin > 1e-9 { g.sideline / g.sin } else { g.distance };
     let b = p.blades as f64;
     for (i, o) in out.iter_mut().enumerate() {
@@ -758,7 +773,7 @@ fn cowl(p: &Propeller, s: &Inputs, c: f64) -> ([f64; 3], [(f64, f64); HARMONICS]
             velocity: s.velocity,
             speed_of_sound: c,
         };
-        crate::near::harmonics(&rotor, &crate::near::sources(p.stations[0].z), at, [0.0; 3], &mut out);
+        crate::near::harmonics(&rotor, &crate::near::sources(p.stations[0].z), at, &mut out);
     }
     (at, out)
 }
@@ -806,8 +821,7 @@ fn distortion(p: &Propeller, s: &Inputs, g: &Geometry, m: f64, tip: f64, mach: f
         return (0.0, 0.0);
     }
     let psi_c = dot(across, e2).atan2(dot(across, e1));
-    let listener = sub(s.listener, scale(axis, dot(s.listener, axis)));
-    let phi = dot(listener, e2).atan2(dot(listener, e1));
+    let phi = azimuth(s.listener, axis, e1, e2);
 
     let (b, r, d) = (p.blades as f64, p.radius, 2.0 * p.radius);
     let ze = EFFECTIVE_RADIUS;

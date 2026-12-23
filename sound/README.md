@@ -76,6 +76,12 @@ The tool starts from the idle tables of the aircraft, or from `orders` if it has
 The tool prints how much of the power is the same in every cycle. A low value shows an irregular engine or a bad recording.
 A recording of a different aircraft of the same type has a different pattern.
 
+## The ground observer
+
+The ground observer stands still while the aircraft passes. The pitch thus decreases during the pass (the Doppler effect).
+Each shot has a fixed gain. At the closest point of the pass, the aircraft is as loud as from a distance of two wingspans.
+The sound becomes louder and then quieter through the shot. The cockpit and chase cameras have no gain.
+
 ## Limits
 
 The synthesizer estimates piston and turbine exhaust levels. The turbine core spectrum has a fixed 400 Hz peak.
@@ -112,6 +118,10 @@ The model omits helmet attenuation, and the cabin resonances of the other aircra
 
 Blade forces use an estimated radial distribution.
 The first tone is weak behind the propeller. Point forces can overestimate sound near the blade tips.
+
+For the ground observer, the position of the aircraft includes the travel time of the sound. This is exact only for a straight flight at a constant speed.
+A power change is heard immediately at all distances.
+The model limits the flight speed to Mach 0.95. It does not include a sonic boom, or the silence ahead of a supersonic aircraft.
 
 The model omits atmospheric absorption, reflected ground sound, and the jet noise of a piston exhaust.
 Compressor blade count, gas-generator speed, blade thickness, and canopy properties use estimates.

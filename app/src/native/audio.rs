@@ -60,16 +60,16 @@ impl Audio {
         self.enabled && !self.muted
     }
 
-    pub fn frame(&mut self, inputs: &sound::Inputs, paused: bool) {
+    pub fn frame(&mut self, inputs: &sound::Inputs, gain: f64, paused: bool) {
         if self._stream.is_none() { return; }
-        let target = self.instant(inputs, paused);
+        let target = self.instant(inputs, gain, paused);
         if let Ok(mut shared) = self.target.lock() { *shared = target; }
     }
 
-    fn instant(&self, inputs: &sound::Inputs, paused: bool) -> Target {
+    fn instant(&self, inputs: &sound::Inputs, gain: f64, paused: bool) -> Target {
         Target {
             voices: sound::mixed(&self.aircraft, inputs),
-            volume: if self.muted || paused { 0.0 } else { self.volume },
+            volume: if self.muted || paused { 0.0 } else { self.volume * gain },
         }
     }
 }
@@ -152,18 +152,18 @@ mod tests {
         let inputs = sound::Inputs::default();
         assert!(audio._stream.is_none());
         assert!(!audio.on());
-        assert_eq!(audio.instant(&inputs, false).volume, 0.37);
-        assert_eq!(audio.instant(&inputs, true).volume, 0.0);
+        assert_eq!(audio.instant(&inputs, 1.0, false).volume, 0.37);
+        assert_eq!(audio.instant(&inputs, 1.0, true).volume, 0.0);
         // With `sound=off`, J turns it on (opening the output, where
         // there is one), and then mutes and unmutes it.
         audio.toggle_mute();
         assert!(audio.on());
-        assert_eq!(audio.instant(&inputs, false).volume, 0.37);
+        assert_eq!(audio.instant(&inputs, 1.0, false).volume, 0.37);
         audio.toggle_mute();
         assert!(!audio.on());
-        assert_eq!(audio.instant(&inputs, false).volume, 0.0);
+        assert_eq!(audio.instant(&inputs, 1.0, false).volume, 0.0);
         audio.toggle_mute();
-        assert_eq!(audio.instant(&inputs, false).volume, 0.37);
+        assert_eq!(audio.instant(&inputs, 1.0, false).volume, 0.37);
     }
 
     #[test]
@@ -176,7 +176,7 @@ mod tests {
         assert_eq!(audio.aircraft, expected);
         audio.set_aircraft(&ac, "{}");
         assert_eq!(audio.aircraft, sound::Aircraft::from_words(&[0.0; sound::AIRCRAFT_WORDS]));
-        audio.frame(&sound::Inputs::default(), false);
+        audio.frame(&sound::Inputs::default(), 1.0, false);
         assert_eq!(audio.target.lock().unwrap().volume, 0.0);
     }
 
@@ -230,7 +230,7 @@ mod sink_test {
         let mut audio = Audio::start(true, 0.5);
         assert!(audio._stream.is_none());
         audio.toggle_mute();
-        audio.frame(&sound::Inputs::default(), false);
+        audio.frame(&sound::Inputs::default(), 1.0, false);
     }
 
     // Run explicitly against an isolated PulseAudio null sink, never a

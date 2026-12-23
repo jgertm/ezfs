@@ -12,6 +12,10 @@ const MIN_TRACK_SPEED: f64 = 5.0;
 const SHORT_HOLD: f64 = 4.5;
 const RECESSION_HOLD: f64 = 1.6;
 const MAX_HOLD: f64 = 22.0;
+/// Where a pass sounds as if heard from, in spans: near enough to stand out
+/// over the chase camera, and far enough that the loudest aircraft (the F4U)
+/// leaves the limiter alone in cruise (sound/tests/synth.rs).
+const HEARD_FROM: f64 = 2.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Shot {
@@ -70,6 +74,10 @@ pub struct Observer {
     left: bool,
     #[serde(default = "default_lens")]
     fov_y: f32,
+    /// How near the aircraft should pass, m: the lens and the sound's
+    /// level are set for it. 0 in an older snapshot.
+    #[serde(default)]
+    pass_range: f64,
     #[serde(default)]
     closest: Option<Closest>,
     #[serde(default)]
@@ -102,9 +110,19 @@ impl Observer {
             shot,
             left,
             fov_y: shot.lens(ac.wing_span, pass_range),
+            pass_range,
             closest: None,
             image_right: None,
         }
+    }
+
+    /// The gain of the shot's sound with the aircraft at `distance`, m: a
+    /// recordist's level, set before the pass so that at its closest the
+    /// aircraft is as loud as from `HEARD_FROM` away. It holds through
+    /// the shot, so that the aircraft is heard to come and go; one that
+    /// comes nearer than was planned for is turned down.
+    pub fn gain(self, ac: &Aircraft, distance: f64) -> f64 {
+        (self.pass_range.min(distance) / (HEARD_FROM * ac.wing_span)).max(1.0)
     }
 
     pub(crate) fn advance(mut self, ac: &Aircraft, earth: &Earth, flight: &Flight, dt: f64) -> Self {
