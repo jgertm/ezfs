@@ -387,12 +387,12 @@ def fuselage(airframe):
 
 
 # The lining of the cabin: how far its two sides are inside the skin, how far
-# it comes over the edges of a window and over its front and rear ends, which
-# the pilot sees at a flat angle, and its last station, inches.
+# it comes over the edges of a window, over its rear end, which the pilot sees
+# at a flat angle, and over its front end, and its last station, inches.
 LINING = (0.15, 0.45)
 LIP = 0.7
 END_LIP = 1.5
-FOOT_LIP = 0.4
+SMALL_LIP = 0.45
 CABIN_END = 113.0
 OVERLAP = 0.2
 
@@ -401,10 +401,10 @@ def cabin_lining(airframe, curves, stations, rings):
     """The inside of the cabin with an opening at each window: closed shells, since only the front of a face is drawn."""
     glazing = airframe["fuselage"]["glazing"]
     panes = [glazing[name] for name in ("windshield", "door_window", "rear_side_window", "rear_window")]
-    # The windshield has a small lip at its ends, where a large one hides the cowl and widens the front post.
+    # The windshield has a small lip at its rear end too, where a large one widens the door post.
     def span(pane):
-        lip = FOOT_LIP if pane is panes[0] else END_LIP
-        return pane["lower"][0][0] + lip, pane["lower"][-1][0] - lip
+        lip = SMALL_LIP if pane is panes[0] else END_LIP
+        return pane["lower"][0][0] + SMALL_LIP, pane["lower"][-1][0] - lip
 
     first = cabin_trim_range(airframe)[0]
     ends = sorted({first, CABIN_END} | {fs for pane in panes for fs in span(pane)})
@@ -412,10 +412,12 @@ def cabin_lining(airframe, curves, stations, rings):
     theta = lambda fs, wl: fuselage_theta(curves, fs, wl)
 
     def opening(pane, fs):
-        if "upper" not in pane:
-            return theta(fs, g.polyline(pane["lower"], fs) + g.lerp(FOOT_LIP, LIP, g.smooth_step(7.0, 14.0, fs))), 90.0
-        near = (fs - END_LIP, fs, fs + END_LIP)
+        if pane is panes[0]:
+            return theta(fs, g.polyline(pane["lower"], fs) + g.lerp(SMALL_LIP, LIP, g.smooth_step(7.0, 14.0, fs))), 90.0
+        near = (fs - SMALL_LIP, fs, fs + END_LIP)
         lower = max(g.polyline(pane["lower"], x) for x in near) + LIP
+        if "upper" not in pane:
+            return theta(fs, lower), 90.0
         upper = min(g.polyline(pane["upper"], x) for x in near) - LIP
         return theta(fs, min(lower, (lower + upper) / 2)), theta(fs, max(upper, (lower + upper) / 2))
 
