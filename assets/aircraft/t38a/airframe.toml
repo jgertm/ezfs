@@ -316,3 +316,160 @@ moves = ["aft", "left"]
 basis = "published"
 source = "manual:1-20"
 travel = [-30, 30]
+
+# The mean sizes of the tyres are estimates from the three-view.
+[gear]
+track = 3.2766 # Manual p. 1-1, 10 ft 9 in
+main_wheel = 0.48
+nose_wheel = 0.42
+
+# White with black trim, as the Air Training Command had the T-38A.
+[livery.materials]
+white = { color = [0.80, 0.81, 0.80], metallic = 0.0, roughness = 0.32 }
+black = { color = [0.010, 0.010, 0.012], metallic = 0.0, roughness = 0.6 }
+seam = { color = [0.10, 0.10, 0.10], metallic = 0.0, roughness = 0.7 }
+rubber = { color = [0.014, 0.014, 0.015], metallic = 0.0, roughness = 0.85 }
+metal = { color = [0.36, 0.34, 0.31], metallic = 0.75, roughness = 0.38 }
+steel = { color = [0.44, 0.46, 0.48], metallic = 0.7, roughness = 0.35 }
+exhaust = { color = [0.13, 0.115, 0.10], metallic = 0.7, roughness = 0.45 }
+interior = { color = [0.13, 0.15, 0.15], metallic = 0.0, roughness = 0.7 }
+seat = { color = [0.045, 0.055, 0.045], metallic = 0.0, roughness = 0.8 }
+light = { color = [0.75, 0.78, 0.80], metallic = 0.2, roughness = 0.15 }
+blue = { color = [0.012, 0.025, 0.11], metallic = 0.0, roughness = 0.4 }
+green = { color = [0.01, 0.30, 0.06], metallic = 0.0, roughness = 0.4 }
+red = { color = [0.45, 0.012, 0.016], metallic = 0.0, roughness = 0.4 }
+glass = { color = [0.035, 0.055, 0.065], metallic = 0.0, roughness = 0.08 }
+
+[[checks.dimension]]
+what = "span"
+measure = "extent"
+nodes = "all"
+axis = "bl"
+equals = "overall.span"
+
+[[checks.dimension]]
+what = "length with the nose probe"
+measure = "extent"
+nodes = "all"
+axis = "fs"
+equals = "overall.length"
+
+[[checks.dimension]]
+what = "wheel track"
+measure = "separation"
+from = "main_wheel_left"
+to = "main_wheel_right"
+axis = "bl"
+equals = "gear.track"
+
+[[checks.dimension]]
+what = "wheel base"
+measure = "separation"
+from = "nose_wheel"
+to = "main_wheel_right"
+axis = "fs"
+equals = 5.918 # Manual p. 1-1, 19 ft 5 in
+
+[[checks.dimension]]
+what = "height"
+measure = "extent"
+nodes = "all"
+axis = "wl"
+equals = 3.937 # Manual p. 1-1, 12 ft 11 in
+tolerance = 0.03
+
+[[checks.hidden]]
+what = "main gear inside the wing and the fuselage"
+pose = { gear = 1 }
+side = "above"
+inner = ["main_gear_left", "main_gear_right", "main_wheel_left", "main_wheel_right"]
+outer = ["wing_left", "wing_right", "fuselage"]
+
+[[checks.hidden]]
+what = "nose wheel inside the fuselage"
+pose = { gear = 1 }
+side = "below"
+inner = ["nose_wheel"]
+outer = ["fuselage"]
+
+# Cockpit panel: what the overlay draws (assets/aircraft/README.md).
+
+[panel]
+kind = "jet"
+size = [436, 238]
+centre = [0.0, 0.64, 3.75]
+scale = 0.00122
+
+[panel.attitude]
+eye = [0.0, 0.99, 4.45]
+centre = [168, 62]
+radius = 42
+
+[parts.main_gear_left]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "down right"
+moves = ["down", "right"]
+basis = "estimated"
+travel = [0, 93]
+
+[parts.main_wheel_left]
+kind = "spin"
+control = "wheel"
+sense = 1
+positive = "up forward"
+moves = ["up", "forward"]
+basis = "estimated"
+
+[parts.airbrake_left]
+kind = "hinge"
+control = "airbrake"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [0, 45]
+
+[parts.main_gear_right]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "down left"
+moves = ["down", "left"]
+basis = "estimated"
+travel = [0, 93]
+
+[parts.main_wheel_right]
+kind = "spin"
+control = "wheel"
+sense = 1
+positive = "up forward"
+moves = ["up", "forward"]
+basis = "estimated"
+
+[parts.airbrake_right]
+kind = "hinge"
+control = "airbrake"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [0, 45]
+
+[parts.nose_gear]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "down forward"
+moves = ["down", "forward"]
+basis = "estimated"
+travel = [0, 104]
+
+[parts.nose_wheel]
+kind = "spin"
+control = "wheel"
+sense = 1
+positive = "up forward"
+moves = ["up", "forward"]
+basis = "estimated"
