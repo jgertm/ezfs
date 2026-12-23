@@ -389,6 +389,21 @@ rust_test(
     }),
 )
 
+# The default output on a television: cpal against a PulseAudio server's
+# recorded answer. A program of its own, because it sets PULSE_SERVER.
+rust_test(
+    name = "television_test",
+    size = "small",
+    srcs = ["tests/television.rs"],
+    compile_data = _LIBRARIES + ["tests/television.sink"],
+    data = [":audio_test_libs"],
+    edition = "2024",
+    env = {"LD_LIBRARY_PATH": "native/audio-libs"},
+    rustc_flags = _RUSTC_FLAGS,
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = ["@crates//:cpal"],
+)
+
 # Test-only runtime library for build hosts without ALSA (e.g. NixOS).
 # The shipped program loads SteamOS's system library without an RPATH.
 runtime_library(

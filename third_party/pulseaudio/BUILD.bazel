@@ -1,0 +1,4 @@
+# `MODULE.bazel` applies this patch to the pulseaudio crate, for cpal.
+# The crate does not know the Dolby TrueHD and DTS-HD encodings.
+# Without the patch, cpal does not find a television that has them.
+exports_files(["encodings.patch"])
