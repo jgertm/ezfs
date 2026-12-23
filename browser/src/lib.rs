@@ -364,23 +364,9 @@ impl Chrome {
         Ok(())
     }
 
-    /// Types text into whatever has the focus, as a keyboard would.
-    pub fn insert_text(&mut self, text: &str) -> io::Result<()> {
-        self.call("Input.insertText", json!({"text": text})).map(|_| ())
-    }
-
     /// A DevTools command by name, for what has no method here: its result.
     pub fn devtools(&mut self, method: &str, params: Value) -> io::Result<Value> {
         self.call(method, params)
-    }
-
-    /// A DevTools command to the browser rather than to the page
-    /// (`SystemInfo`, `Tracing`): its result.
-    pub fn browser_devtools(&mut self, method: &str, params: Value) -> io::Result<Value> {
-        let session = std::mem::take(&mut self.session);
-        let result = self.call(method, params);
-        self.session = session;
-        result
     }
 
     /// Runs `script` in every page loaded from now on, before the page's
@@ -425,11 +411,6 @@ impl Chrome {
     /// minutes.
     pub fn patience(&self) -> Duration {
         PATIENCE
-    }
-
-    /// Maximum time to wait for one Chrome command.
-    pub fn answer_within(&mut self, limit: Duration) -> io::Result<()> {
-        self.socket.get_mut().set_read_timeout(Some(limit))
     }
 
     /// Evaluates `expression` until it is truthy, and returns that value.

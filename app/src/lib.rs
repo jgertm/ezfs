@@ -1846,7 +1846,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             frame
         });
         app.renderer.set_ui(ui);
-        let mut stats = app.renderer.render(&View {
+        let stats = app.renderer.render(&View {
             terrain: selection.draws,
             landmarks: standing.draws.iter().map(|&level| landmarks::key(level)).collect(),
             casters: standing.casters.iter().map(|&level| landmarks::key(level)).collect(),

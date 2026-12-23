@@ -36,7 +36,7 @@ fn a_picture_drawn_smaller_is_the_picture_scaled_up() -> io::Result<()> {
     let (_server, chrome) = &mut page::open(&format!("{place}&{DAY}"))?;
     // Each picture, the full size's too, from a scene set in the page,
     // and kept with the test's outputs to look at.
-    let mut picture = |chrome: &mut browser::Chrome, scale: &str| -> io::Result<(f64, Vec<[u8; 3]>, f64)> {
+    let picture = |chrome: &mut browser::Chrome, scale: &str| -> io::Result<(f64, Vec<[u8; 3]>, f64)> {
         chrome.evaluate(&format!("window.ezfsScene('?{place}&scale={scale}&{DAY}')"))?;
         chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
         let png = chrome.screenshot()?;

@@ -41,7 +41,7 @@
 //!
 //! **Time.** The textures are fixed to the earth's lattice and carried by
 //! the wind: a value of the field is the textures' at the place the wind
-//! has carried it from since `SHAPE_SINCE`. The columns also change as
+//! has carried it from since the start of the epoch. The columns also change as
 //! they go, in the two epochs of the README's "Randomness": each epoch's
 //! columns are the texture seen from a place of its own, and the two are
 //! mixed by the epochs' weights, so that a cloud lives about as long as
@@ -70,11 +70,6 @@ pub const SHAPE_PERIOD: f64 = 1200.0;
 
 /// How long a pattern of cover lasts, s.
 pub const MAP_PERIOD: f64 = 3600.0;
-
-/// The instant the wind has carried the textures from, UTC, s:
-/// 2024-01-01T00:00Z. Any instant would do; a recent one keeps the
-/// distances carried small.
-pub const SHAPE_SINCE: f64 = 1_704_067_200.0;
 
 /// How far from its mean the map's noise is stretched before it moves
 /// the cover.
@@ -595,20 +590,6 @@ pub const BULGES: f64 = 0.15;
 /// How soft a cumulus's base is, of the layer's depth.
 pub const BASE_SOFTNESS: f64 = 0.02;
 
-/// Nubis's erosion: how much the detail `detail` (0 to 1) eats into a
-/// cloud of `d0` of its full extinction, `y` of the way up its layer,
-/// with `erosion` its strength: wisps of the inverted detail near the
-/// base, billows of it higher up, and a remap that takes off the edges
-/// and leaves the inside, where `d0` is 1, as it was.
-pub fn eroded(d0: f64, detail: f64, y: f64, erosion: f64) -> f64 {
-    if erosion <= 0.0 {
-        return d0;
-    }
-    let shaped = detail + (1.0 - 2.0 * detail) * smoothstep(0.15, 0.6, y);
-    let e = shaped * erosion;
-    ((d0 - e) / (1.0 - e)).clamp(0.0, 1.0)
-}
-
 /// How much of a cumulus layer's full extinction there is, 0 to 1, at
 /// `y` of the way from its base to its top, where the column through
 /// the place has `column` of the shapes' red and the place itself
@@ -682,18 +663,6 @@ pub fn billow_at(stats: &ShapeStats, shape: &[ShapeEpoch; 2], texel: f64, offset
         billows([s[1], s[2], s[3]])
     });
     blend_about([shape[0].weight, shape[1].weight], values, stats.billow_mean as f64)
-}
-
-/// The detail at `offset` from the camera: its three sums as the
-/// billows are summed, two epochs mixed about their mean.
-pub fn detail_at(stats: &ShapeStats, shape: &[ShapeEpoch; 2], texel: f64, offset: DVec3) -> f64 {
-    let t = tables::installed();
-    let values = [0, 1].map(|e| {
-        let (o, d) = (shape[e].detail, shape[e].carry.drifted(offset));
-        let s = tables::sample(&t.high, HIGH, [o[0] + d.x / texel, o[1] + d.y / texel, o[2] + d.z / texel]);
-        billows([s[0], s[1], s[2]])
-    });
-    blend_about([shape[0].weight, shape[1].weight], values, stats.detail_mean as f64)
 }
 
 /// Seed clusters and finer strands share the same advected texture.

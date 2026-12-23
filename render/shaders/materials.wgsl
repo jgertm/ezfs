@@ -32,7 +32,6 @@
 const MATERIAL_ROAD = 0u;
 const MATERIAL_CONCRETE = 1u;
 const MATERIAL_PAINTED_STEEL = 2u;
-const MATERIAL_GALVANIZED_STEEL = 3u;
 const MATERIAL_GRAVEL = 4u;
 const MATERIAL_BALLAST = 5u;
 const MATERIAL_PAINTED_METAL = 6u;
@@ -60,14 +59,6 @@ const MAX_LINES = 16u;
 // drift apart.
 const LOOK_WALLS = array<vec3f, 30>(vec3f(0.72, 0.7, 0.64), vec3f(0.66, 0.58, 0.44), vec3f(0.52, 0.43, 0.32), vec3f(0.56, 0.56, 0.54), vec3f(0.64, 0.64, 0.62), vec3f(0.34, 0.38, 0.42), vec3f(0.35, 0.39, 0.31), vec3f(0.54, 0.48, 0.38), vec3f(0.3, 0.14, 0.1), vec3f(0.72, 0.7, 0.64), vec3f(0.66, 0.58, 0.44), vec3f(0.52, 0.43, 0.32), vec3f(0.3, 0.14, 0.1), vec3f(0.5, 0.5, 0.48), vec3f(0.36, 0.35, 0.33), vec3f(0.5, 0.48, 0.44), vec3f(0.3, 0.14, 0.1), vec3f(0.46, 0.37, 0.26), vec3f(0.7, 0.68, 0.62), vec3f(0.36, 0.35, 0.33), vec3f(0.5, 0.48, 0.44), vec3f(0.46, 0.37, 0.26), vec3f(0.02, 0.04, 0.05), vec3f(0.05, 0.035, 0.025), vec3f(0.03, 0.032, 0.035), vec3f(0.62, 0.63, 0.62), vec3f(0.33, 0.35, 0.37), vec3f(0.5, 0.45, 0.36), vec3f(0.52, 0.5, 0.46), vec3f(0.38, 0.37, 0.35));
 const LOOK_ROOFS = array<vec3f, 12>(vec3f(0.7, 0.7, 0.68), vec3f(0.55, 0.54, 0.5), vec3f(0.4, 0.4, 0.39), vec3f(0.24, 0.23, 0.21), vec3f(0.1, 0.1, 0.1), vec3f(0.07, 0.07, 0.07), vec3f(0.15, 0.15, 0.15), vec3f(0.14, 0.1, 0.07), vec3f(0.22, 0.2, 0.17), vec3f(0.3, 0.17, 0.11), vec3f(0.24, 0.2, 0.17), vec3f(0.33, 0.35, 0.37));
-
-fn material_look_wall(n: u32) -> Surface {
-    return Surface(LOOK_WALLS[min(n, 29u)], 0.0, 0.85, 0.04);
-}
-
-fn material_look_roof(n: u32) -> Surface {
-    return Surface(LOOK_ROOFS[min(n, 11u)], 0.0, 0.9, 0.04);
-}
 
 // How much of a pattern with features of `feature` metres is left to
 // draw where a pixel is `footprint` metres: it fades out before it can

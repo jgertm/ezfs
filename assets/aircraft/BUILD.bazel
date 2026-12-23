@@ -1,6 +1,9 @@
 load("@rules_python//python:defs.bzl", "py_test")
 load(":aircraft.bzl", "aircraft_fleet")
 load(":fleet.bzl", "FLEET")
+load("//tools/rust:defs.bzl", "rust_sources")
+
+rust_sources()
 
 # The aircraft the build offers: to add one, see fleet.bzl.
 aircraft_fleet(

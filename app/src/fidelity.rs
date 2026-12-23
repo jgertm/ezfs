@@ -204,11 +204,6 @@ impl Fidelity {
         }
     }
 
-    /// The display rate the level asks for, Hz (`scale::State::wanted`).
-    pub fn wanted(&self) -> f64 {
-        self.state.wanted()
-    }
-
     /// Whether the buildings may reach out: the page then measures what
     /// each step would cost (`crate::reach`).
     pub fn reaches(&self) -> bool {

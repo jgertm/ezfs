@@ -353,8 +353,9 @@ pub struct Temporal {
     /// comes to nothing here; a pixel that goes up and comes back, which
     /// is what shimmer and crawling edges are made of, counts in full.
     pub flicker: Spread,
-    /// The share of pixels whose flicker is more than `FLICKERING`
-    /// levels, over every three frames.
+    /// The share of pixels whose flicker is more than 8 levels of
+    /// 255, over every three frames: twice what a still picture may differ
+    /// by from its reference in a channel (`CHANNEL_TOLERANCE`).
     pub flickering: f64,
     /// The largest mean flicker of any three frames, and the middle
     /// one's number: where a pop would be.
@@ -372,11 +373,6 @@ pub struct Spread {
     pub p99: f64,
     pub max: f64,
 }
-
-/// A flicker of more than this, levels of 255, makes a pixel count as
-/// flickering: twice what a still picture may differ by from its
-/// reference in a channel (`CHANNEL_TOLERANCE`). `film.js` counts by it.
-pub const FLICKERING: f64 = 8.0;
 
 /// What the page counted of a clip's decoded frames (`meter` in
 /// `film.js`): how many pixels changed by each number of levels from

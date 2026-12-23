@@ -651,6 +651,8 @@ fn settle(f: &Footprint, given: Option<f64>, obstacle: Option<f64>, lidar: Optio
 pub struct Override {
     pub way: i64,
     pub height: f64,
+    /// Read so that an entry that does not cite its source is an error.
+    #[allow(dead_code)]
     pub source: String,
 }
 

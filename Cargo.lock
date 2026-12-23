@@ -183,7 +183,6 @@ dependencies = [
  "sky",
  "sound",
  "terrain",
- "toml",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -866,6 +865,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "dead_code"
+version = "0.1.0"
+
+[[package]]
 name = "deck"
 version = "0.1.0"
 dependencies = [
@@ -1077,7 +1080,6 @@ dependencies = [
  "clap",
  "glam",
  "laps",
- "serde",
  "serde_json",
  "sim",
  "toml",
@@ -1813,7 +1815,6 @@ dependencies = [
  "clap",
  "laps",
  "miniz_oxide 0.9.1",
- "osmpbf",
  "serde_json",
  "terrain",
  "zune-jpeg",
@@ -1840,24 +1841,20 @@ dependencies = [
  "landmark_records",
  "laps",
  "light_records",
- "miniz_oxide 0.9.1",
  "serde",
  "serde_json",
- "terrain",
 ]
 
 [[package]]
 name = "landmark_bridges"
 version = "0.1.0"
 dependencies = [
- "earcutr",
  "geodesy",
  "glam",
  "landmark_format",
  "landmark_records",
  "laps",
  "light_records",
- "miniz_oxide 0.9.1",
  "road_design",
  "serde",
  "serde_json",
@@ -2795,7 +2792,6 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "geodesy",
- "glam",
  "landmark",
  "osmpbf",
  "postcard",
@@ -3535,7 +3531,6 @@ dependencies = [
  "clap",
  "serde_json",
  "site",
- "tar",
  "tokio",
  "tower-http",
 ]

@@ -31,7 +31,6 @@ rust_binary(
         "//landmark:ground",
         "//landmark/format",
         "//laps",
-        "//sim",
         "@crates//:clap",
         "@crates//:glam",
         "@crates//:serde",

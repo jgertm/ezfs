@@ -3,7 +3,6 @@ load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
 _SRCS = glob(["src/**/*.rs"])
 
 _DEPS = [
-    "//app:app_native",
     "//app:headless",
     "//chart",
     "//laps",

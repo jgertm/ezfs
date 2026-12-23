@@ -350,11 +350,6 @@ pub struct Slowest {
 }
 
 impl Measured {
-    /// The median frame: the GPU's time where it was measured, the
-    /// throughput where it was not.
-    pub fn median_ms(&self) -> f64 {
-        self.gpu_ms.unwrap_or(self.throughput_ms).median
-    }
 }
 
 /// The size a scene was drawn at.

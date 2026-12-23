@@ -306,7 +306,7 @@ fn the_list_trims_for_level_flight_or_says_it_is_unable() {
 fn the_right_stick_works_the_list_while_the_left_stick_flies() {
     let ac = aircraft("pc21");
     let row = |action| actions::rows(&ac, &Flight::in_air(&ac, &Earth::SMOOTH, &site())).iter().position(|r| r.action == action).unwrap();
-    let (flaps, trim, lights) = (row(actions::Action::Flaps), row(actions::Action::PitchTrim), row(actions::Action::ExteriorLights));
+    let (flaps, trim) = (row(actions::Action::Flaps), row(actions::Action::PitchTrim));
     let fly = |hz: f64| {
         let dt = 1.0 / hz;
         let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());

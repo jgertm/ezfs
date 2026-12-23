@@ -674,13 +674,6 @@ fn trace_height(ac: &Aircraft) -> f64 {
     ac.contacts.iter().map(|c| c.pos.z).fold(0.0, f64::max)
 }
 
-/// Fuel flow of a steady flight, kg/s, and its power as a fraction of
-/// rated power.
-pub fn fuel_and_power(ac: &Aircraft, earth: &Earth, t: &Trimmed) -> (f64, f64) {
-    let p = powerplant(ac, earth, &t.state, &t.controls);
-    (p.fuel_flow, p.power_fraction)
-}
-
 /// Period, s, and damping ratio of a decaying oscillation, from the
 /// times and values of a record of something that oscillates about
 /// `about`. Uses the first few peaks either side; `None` if it does not

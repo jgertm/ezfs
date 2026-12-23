@@ -73,7 +73,7 @@ const LANDMARK_WINDOW = vec3f(12.0, 9.5, 7.0);
 // Ordinary buildings (`building::mesh`, render/src/bridges.rs): their
 // walls and roofs of the albedo their part carries, by kind and look
 // (`building::rules::albedo`), with windows in bands on the walls.
-const BUILDING_WALL = 200u;
+//
 // Windows' spacing along a wall, m: a choice.
 const BUILDING_BAY = 3.0;
 // The share of a building's windows lit at night: a choice. The light

@@ -192,7 +192,6 @@ rust_test(
         "//laps",
         "//sim",
         "//sky",
-        "//landmark/turbines/rotors",
         "@crates//:serde_json",
     ],
 )
@@ -223,7 +222,6 @@ browser_test(
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:shaders)"},
     deps = [
-        ":render",
         "//browser",
         "//gallery",
         "//geodesy",

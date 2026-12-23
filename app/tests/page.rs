@@ -335,15 +335,6 @@ pub fn pause_discard(chrome: &mut Chrome) -> io::Result<()> {
     pause_resume(chrome)
 }
 
-pub fn pause_aircraft(chrome: &mut Chrome, id: &str) -> io::Result<()> {
-    pause_action(chrome, "aircraft", id)?;
-    chrome.wait_for(
-        "!JSON.parse(document.body.dataset.pause).busy",
-        chrome.patience(),
-    )?;
-    pause_resume(chrome)
-}
-
 pub fn pause_thumbnails(chrome: &mut Chrome) -> io::Result<()> {
     chrome.wait_for("(p=>Object.values(p.previews).length===p.entries.filter(e=>e.preview).length && Object.values(p.previews).every(Array.isArray))(JSON.parse(document.body.dataset.pause))",chrome.patience())?;
     present_ui(chrome)

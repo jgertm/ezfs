@@ -46,18 +46,14 @@ _BUILD_MODE = select({
 
 # What the page and the native program are both built from.
 _SHARED_DEPS = [
-    "@crates//:image-webp",
-    "@crates//:png",
     "@crates//:futures-util",
     "//building",
-    "//chart",
     "//clouds",
     "//input",
     "//land",
     "//landmark/format",
     "//lights",
     "//model",
-    "//app/progress",
     "//packed",
     "//perf",
     "//telemetry",
@@ -71,8 +67,15 @@ _SHARED_DEPS = [
     "@crates//:glam",
     "@crates//:serde",
     "@crates//:serde_json",
-    "@crates//:toml",
     "@crates//:wgpu",
+]
+
+# What only the shipped page's modules use (`_UI`, the native program's
+# sound and hands): not the scene page.
+_FULL_DEPS = [
+    "//chart",
+    "@crates//:image-webp",
+    "@crates//:png",
 ]
 
 # The modules of the shipped page that the scene page leaves out: its
@@ -108,7 +111,8 @@ rust_shared_library(
     visibility = ["//credits:__pkg__"],
     edition = "2024",
     target_compatible_with = ["@platforms//cpu:wasm32"],
-    deps = _SHARED_DEPS + [
+    deps = _SHARED_DEPS + _FULL_DEPS + [
+        "//app/progress",
         "//render:render_lean",
         "@crates//:console_error_panic_hook",
         "@crates//:js-sys",
@@ -150,6 +154,7 @@ rust_shared_library(
     edition = "2024",
     target_compatible_with = ["@platforms//cpu:wasm32"],
     deps = _SHARED_DEPS + [
+        "//app/progress",
         "//render:render_lean",
         "@crates//:console_error_panic_hook",
         "@crates//:js-sys",
@@ -191,7 +196,7 @@ rust_library(
         "//costmap:__pkg__",
         "//native:__pkg__",
     ],
-    deps = _SHARED_DEPS + [
+    deps = _SHARED_DEPS + _FULL_DEPS + [
         "//record",
         "//render:render_lean",
         "//site",
@@ -297,7 +302,8 @@ asked(
     visibility = ["//deploy:__pkg__"],
 )
 
-# A test of what the simulator does, on `:headless`: tests/headless_<name>.rs.
+# A test of what the simulator does, on `:headless`: tests/headless_<name>.rs,
+# with what it uses besides.
 [
     rust_test(
         name = "headless_%s_test" % name,
@@ -329,50 +335,109 @@ asked(
             "-Clink-arg=$(execpath //native:libasound)",
             "-Clink-arg=-Wl,--allow-shlib-undefined",
         ],
-        deps = [
-            ":app_native",
-            ":headless",
-            "//input",
-            "//record",
-            "//render",
+        deps = [":headless"] + deps,
+    )
+    for name, deps in {
+        "aircraft": [
+            "@crates//:serde_json",
+        ],
+        "airport": [
             "//session",
             "//sim",
+            "@crates//:serde_json",
+        ],
+        "credits": [],
+        "draw_distance": [
+            ":app_native",
+            "//sim",
             "@crates//:glam",
+            "@crates//:serde_json",
+        ],
+        "fetches": [],
+        "fidelity": [
+            "@crates//:serde_json",
+        ],
+        "flies": [],
+        "frame_work": [
+            ":app_native",
+        ],
+        "gamepad": [
+            ":app_native",
+            "//input",
+            "@crates//:serde_json",
+        ],
+        "map": [
             "@crates//:png",
             "@crates//:serde_json",
         ],
-    )
-    for name in [
-        "aircraft",
-        "airport",
-        "credits",
-        "draw_distance",
-        "fetches",
-        "fidelity",
-        "flies",
-        "frame_work",
-        "gamepad",
-        "map",
-        "menu_fit",
-        "menu_touch",
-        "mouse",
-        "pause",
-        "reach",
-        "replay",
-        "scene_order",
-        "settings",
-        "shadow_pop",
-        "stall",
-        "start",
-        "touch_strip",
-        "traffic",
-        "tuning",
-        "tutorial",
-        "tutorial_menu",
-        "tutorial_sloppy",
-        "weather",
-        "weight_balance",
-    ]
+        "menu_fit": [
+            "@crates//:serde_json",
+        ],
+        "menu_touch": [
+            "@crates//:serde_json",
+        ],
+        "mouse": [
+            "//input",
+            "@crates//:serde_json",
+        ],
+        "pause": [
+            "@crates//:serde_json",
+        ],
+        "reach": [
+            ":app_native",
+            "//render",
+            "@crates//:serde_json",
+        ],
+        "replay": [
+            ":app_native",
+            "//record",
+        ],
+        "scene_order": [
+            ":app_native",
+        ],
+        "settings": [
+            "@crates//:serde_json",
+        ],
+        "shadow_pop": [
+            "//render",
+        ],
+        "stall": [
+            ":app_native",
+        ],
+        "start": [
+            "//session",
+            "@crates//:serde_json",
+        ],
+        "touch_strip": [
+            "@crates//:serde_json",
+        ],
+        "traffic": [
+            ":app_native",
+        ],
+        "tuning": [
+            "//input",
+            "@crates//:serde_json",
+        ],
+        "tutorial": [
+            "//input",
+            "//session",
+            "//sim",
+            "@crates//:serde_json",
+        ],
+        "tutorial_menu": [
+            "@crates//:serde_json",
+        ],
+        "tutorial_sloppy": [
+            "//input",
+            "//session",
+            "//sim",
+            "@crates//:serde_json",
+        ],
+        "weather": [],
+        "weight_balance": [
+            "@crates//:serde_json",
+        ],
+    }.items()
 ]
 
 rust_wasm_bindgen(

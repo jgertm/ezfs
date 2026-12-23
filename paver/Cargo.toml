@@ -7,7 +7,6 @@ license.workspace = true
 [dependencies]
 clap = { workspace = true }
 geodesy = { path = "../geodesy" }
-glam = { workspace = true }
 landmark = { path = "../landmark" }
 osmpbf = { workspace = true }
 road = { path = "../road" }

@@ -1,7 +1,7 @@
 //! The fidelity's choice of rate on displays of 60, 90, 120 and 144 Hz, with and without display modes that the
 //! program can set (`render::scale`, "Display modes"; app/src/fidelity.rs). The controller is fed (`fidelity=fed`):
 //! the test gives the display's ticks and the frames of a modelled device, and sets the panel to the display that
-//! the level asks for (`Sim::wanted_display`) after `SWITCH`, where the panel has that mode.
+//! the level asks for (`render::scale::State::wanted`) after `SWITCH`, where the panel has that mode.
 //!
 //! A frame of `ms` at full scale and full detail: half of it is the page's own time, and the GPU's is 15% fixed and
 //! 85% with the pixels. Each rung of the detail ladder saves a fifth of the page's time and of the GPU's fixed part.
@@ -43,7 +43,7 @@ fn cost(ms: f64, f: &Value) -> (f64, f64) {
 
 /// Flies a device whose frame is `ms` at full scale on a panel of `hz` that the program can set to each of `modes`.
 fn fly(sim: &mut headless::Sim, hz: f64, modes: &[f64], ms: f64) -> Flown {
-    sim.set_scene(&format!("{QUERY}&{}", headless::PLAIN));
+    sim.set_scene(&format!("{QUERY}&{}", headless::PLAIN)).expect("the scene");
     let feed = |sim: &mut headless::Sim, inputs: Value| -> Value {
         let said = sim.feed_fidelity(&inputs.to_string()).expect("the flight has a fidelity, and the inputs are inputs");
         serde_json::from_str(&said).expect("data-fidelity is JSON")

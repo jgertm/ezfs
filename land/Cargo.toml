@@ -12,7 +12,6 @@ name = "land"
 path = "src/main.rs"
 
 [dependencies]
-osmpbf = { workspace = true }
 clap = { workspace = true }
 laps = { path = "../laps" }
 miniz_oxide = { workspace = true }

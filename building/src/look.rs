@@ -627,9 +627,8 @@ impl Mix {
 
 /// The tables' colours as WGSL constants, `LOOK_WALLS` and `LOOK_ROOFS`:
 /// the text `render/shaders/materials.wgsl` must contain, which a test
-/// holds it to, so that a landmark's generator may name a wall or a
-/// roof of the ordinary buildings' as its own material
-/// (`material_look_wall`, `material_look_roof`).
+/// holds it to, so that a landmark's finish may have the colour of a wall
+/// or a roof of the ordinary buildings.
 pub fn wgsl() -> String {
     let list = |colors: Vec<[f32; 3]>| colors.iter().map(|c| format!("vec3f({:?}, {:?}, {:?})", c[0], c[1], c[2])).collect::<Vec<_>>().join(", ");
     format!(

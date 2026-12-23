@@ -317,19 +317,12 @@ impl Sim {
 
     /// Tells the display rates the program can set, Hz: none where it
     /// cannot (`render::scale::Input::Modes`). The fidelity may then ask
-    /// for one of them (`wanted_display`).
+    /// for one of them (`render::scale::State::wanted`).
     pub fn set_modes(&mut self, modes: &[f64]) {
         if let Some(tape) = self.tape() {
             tape.encoder().modes(modes);
         }
         self.app.borrow_mut().modes = modes.to_vec();
-    }
-
-    /// The display rate the fidelity's level asks for, Hz; None where the
-    /// flight has no fidelity. The program sets the display to it where
-    /// it can and it is not the display's rate.
-    pub fn wanted_display(&self) -> Option<f64> {
-        self.app.borrow().fidelity.as_ref().map(|f| f.wanted())
     }
 
     /// Steps the fidelity with inputs a test chose, as JSON

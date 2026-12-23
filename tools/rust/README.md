@@ -2,6 +2,9 @@
 
 Load `rust_binary`, `rust_test`, `rust_shared_library`, and `rust_library` from `//tools/rust:defs.bzl`.
 Do not load them from `@rules_rust//rust:defs.bzl`.
+A variable, an import, a `mut`, or a dependency that a target does not use stops the build. Delete the dependency from `deps`.
+If no other target of the crate uses it, delete it from `Cargo.toml` too.
+Add each new package to [packages.bzl](packages.bzl). The [dead code check](../dead_code/README.md) reads its sources.
 
 ## Hermetic maths
 

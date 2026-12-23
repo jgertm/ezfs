@@ -230,7 +230,6 @@ pub mod material {
     pub const PALE_MASONRY: u8 = 17;
     /// Aluminium louvers lit diffusely from inside.
     pub const LIT_ALUMINIUM: u8 = 18;
-    pub const INTERNATIONAL_ORANGE: u8 = 16;
     pub const POND: u8 = 15;
     pub const GLAZING: u8 = 12;
     pub const PHOTOVOLTAIC: u8 = 13;

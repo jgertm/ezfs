@@ -33,7 +33,6 @@ sim = { path = "../sim" }
 sky = { path = "../sky" }
 sound = { path = "../sound" }
 terrain = { path = "../terrain" }
-toml = { workspace = true }
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
 wgpu = { workspace = true }

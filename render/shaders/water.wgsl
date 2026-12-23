@@ -86,7 +86,6 @@ const WATER_SKY_AZIMUTHS = 32.0;
 const WATER_SKY_ZENITHS = 64.0;
 const WATER_SKY_LIGHTS = 32.0;
 const WATER_SKY_HEIGHTS = 6.0;
-const WATER_SKY_SIZE = vec2f(1024.0, 384.0);
 // The highest water the table holds, m above sea level: none on earth
 // lies above 6,400 m.
 const WATER_SKY_TOP = 10000.0;

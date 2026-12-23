@@ -62,7 +62,6 @@ rust_library(
         "//terrain",
         "@crates//:earcutr",
         "@crates//:glam",
-        "@crates//:miniz_oxide",
     ],
 )
 

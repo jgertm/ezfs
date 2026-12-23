@@ -1,5 +1,8 @@
 load("//assets/aircraft:aircraft.bzl", "aircraft_flight", "aircraft_model", "aircraft_reference")
 load("@rules_python//python:defs.bzl", "py_test")
+load("//tools/rust:defs.bzl", "rust_sources")
+
+rust_sources()
 
 exports_files(["airframe.toml"])
 

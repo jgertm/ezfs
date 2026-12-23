@@ -240,6 +240,7 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
     )
     # The list with this aircraft alone, as for the pictures above.
     rust_test(
+        symbolic = True,
         name = name + "_speeds_test",
         size = "medium",
         srcs = ["//assets/aircraft:speeds_test.rs"],
@@ -266,6 +267,7 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
     else:
         beside, beside_args = [], ""
     rust_binary(
+        symbolic = True,
         name = name + "_sound",
         srcs = ["//sound:tools/cases.rs", "//sound:tools/compare.rs", "//sound:tools/flights.rs"],
         crate_root = "//sound:tools/compare.rs",
@@ -419,6 +421,7 @@ def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, 
     )
     for src in test_srcs:
         rust_test(
+            symbolic = True,
             name = "{}_{}".format(name, src.name.removesuffix(".rs")).replace("flight_flight", "flight"),
             size = "medium",
             srcs = [src] + ([handbook] if handbook else []) + ([rigging] if rigging else []),
@@ -432,6 +435,8 @@ def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, 
             # harness's threads.
             tags = ["cpu:8"] if src.name.startswith("performance") else ["cpu:4"] if src.name.startswith("controls") else [],
             env = {"EZFS_THREADS": "8"} if src.name.startswith("performance") else {"EZFS_THREADS": "4"} if src.name.startswith("controls") else {},
+            # One list for every aircraft's tests, of which each uses some.
+            rustc_flags = ["-Aunused_crate_dependencies"],
             # The controls' tests hold the cockpit's trim step
             # (`input::trim`) to what the aircraft needs.
             deps = [
@@ -445,6 +450,7 @@ def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, 
 
     if fit:
         rust_binary(
+            symbolic = True,
             name = name + "_fit",
             srcs = [fit, handbook],
             crate_root = fit,
@@ -464,6 +470,7 @@ def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, 
 
     if rigging:
         rust_binary(
+            symbolic = True,
             name = name + "_rig",
             srcs = [rigging],
             crate_root = rigging,

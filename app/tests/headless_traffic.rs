@@ -26,7 +26,7 @@ fn the_traffic_stands_while_the_flight_is_paused() {
     let mut sim = headless::loaded(&query(), headless::SMALL);
     sim.draw_every_frame();
     app::native::hold_clock();
-    let mut tick = |sim: &mut headless::Sim, n: usize| {
+    let tick = |sim: &mut headless::Sim, n: usize| {
         for _ in 0..n {
             app::native::skip_clock(16.7);
             frames(sim, 1);
@@ -59,7 +59,7 @@ fn the_same_time_gives_the_same_traffic() {
     // The clock is held and moved a display's tick each frame, so that
     // every frame is drawn and sends its odometers.
     app::native::hold_clock();
-    let mut fly = |sim: &mut headless::Sim| -> Vec<(f64, Vec<u32>)> {
+    let fly = |sim: &mut headless::Sim| -> Vec<(f64, Vec<u32>)> {
         (0..40)
             .map(|_| {
                 app::native::skip_clock(16.7);

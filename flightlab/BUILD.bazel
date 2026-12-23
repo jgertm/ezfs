@@ -27,7 +27,6 @@ rust_binary(
     edition = "2024",
     deps = [
         ":flightlab",
-        "//laps",
         "//sim",
         "@crates//:clap",
     ],
@@ -47,6 +46,7 @@ rust_binary(
     tags = ["manual"],
     deps = [
         ":flightlab",
+        "//laps",
         "//sim",
         "@crates//:clap",
     ],

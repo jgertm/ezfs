@@ -32,16 +32,15 @@ rust_test(
         size = "small",
         srcs = ["tests/{}.rs".format(name)],
         edition = "2024",
-        deps = [
-            ":noise",
+        deps = [":noise"] + deps,
+    )
+    for name, deps in {
+        "quality": [],
+        "world": [
             "//geodesy",
             "@crates//:glam",
         ],
-    )
-    for name in [
-        "quality",
-        "world",
-    ]
+    }.items()
 ]
 
 # render/shaders/noise.wgsl against the crate: a compute pass in the

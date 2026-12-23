@@ -1520,11 +1520,9 @@ fn traffic_lamp(at: u32) -> vec4f {
     return vec4f(unpack2x16float(pair.x), unpack2x16float(pair.y));
 }
 
-// The lamps' table's steps (`road::traffic::LAMP_STEP`, `LAMP_ANGLES`,
-// `LAMP_ROWS`).
+// The lamps' table's steps (`road::traffic::LAMP_STEP`, `LAMP_ANGLES`).
 const TRAFFIC_LAMP_STEP = 2.0;
 const TRAFFIC_LAMP_ANGLES = 91u;
-const TRAFFIC_LAMP_SINGLE = 15u;
 
 // How far from a pixel a vehicle's lamp may be and still light it, m:
 // three of its blurs (`road_traffic`) on the pixel's longer side.

@@ -628,7 +628,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "tables" if value == "noshadow" => start.tuning.no_sun_shadow = true,
             "meter" if value == "off" => start.tuning.no_meter = true,
             "spot" => return Err(format!("spot={value}: off, or once (the landing lights on land and road worked out together)")),
-            "shadows" | "aerial" | "pavement" | "landmarks" | "decks" | "lamps" | "foam" | "mottle" | "casters" | "rotors" | "glare" | "tables" | "meter" => {
+            "shadows" | "aerial" | "landmarks" | "decks" | "lamps" | "foam" | "mottle" | "casters" | "rotors" | "glare" | "tables" | "meter" => {
                 return Err(format!("{key}={value}: off"));
             }
             "waves" => return Err(format!("waves={value}: off, onecorner, noreads, or 1 to 7 bands")),

@@ -180,7 +180,7 @@ fn main() -> Result<(), String> {
             continue;
         }
         let z = tile.height(lat, lon);
-        let (plan, origin, basis, placements) = cells.entry((y, x, class)).or_insert_with(|| {
+        let (_, origin, basis, placements) = cells.entry((y, x, class)).or_insert_with(|| {
             let plan = Plan::at(Geodetic::from_degrees(
                 (f64::from(y) + 0.5) / CELLS_PER_DEGREE,
                 (f64::from(x) + 0.5) / CELLS_PER_DEGREE,

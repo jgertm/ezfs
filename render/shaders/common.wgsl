@@ -754,10 +754,6 @@ fn disc_lit(n: u32, at: vec3f, plane: vec2f, r: f32) -> f32 {
     return dot(lit, vec4f(1.0)) / dot(total, vec4f(1.0));
 }
 
-fn cascade_at(k: u32, p: vec3f) -> vec3f {
-    return (cascades.cascades[k].light * vec4f(p, 1.0)).xyz;
-}
-
 // The nine taps of `cascade_lit`, texels from the point, and their
 // weights.
 const TAPS = array<vec2f, 9>(
