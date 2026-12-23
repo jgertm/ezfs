@@ -52,15 +52,17 @@ pub struct Mesh {
 }
 
 /// The cascades of the shadow maps a cell's houses cast into, its
-/// buildings no thicker than `crate::HOUSE_THICKNESS`: the three finest, to
-/// 900 m. In a coarser map a house is less than two texels across, and
-/// only a coarse level's blocks would stand in for it there: a row of
-/// houses, their gardens and the street between them as one, its shadow
-/// a dark patch where the houses' own are a few dark texels apart. A
-/// tile of blocks casts into the coarser maps by its far casters, its
+/// buildings no thicker than `crate::HOUSE_THICKNESS`: all but the
+/// coarsest, to 5.4 km. The fourth takes them from tiles of level 13 or
+/// finer (`app::bridges::CAST_TEXELS`), as they are drawn there: a block's
+/// shadow lies about a block that is itself in sight. In the coarsest map
+/// a house is less than a texel across, and only a coarser level's blocks
+/// would stand in for it: a row of houses, their gardens and the street
+/// between them as one, its shadow a dark patch. A
+/// tile of blocks casts into the coarsest map by its far casters, its
 /// buildings thicker than a house merged apart from the houses
 /// (`building::lod::far`), under a key of their own.
-pub const HOUSE_CASCADES: usize = 3;
+pub const HOUSE_CASCADES: usize = 4;
 
 /// How many cells a tile of decks is cut into (`deck_cells`): 64, so
 /// that a long bridge in a coarse tile casts into a fine cascade only
@@ -80,10 +82,10 @@ pub fn deck_cells(count: usize) -> Vec<u32> {
 }
 
 /// The least half thickness, in texels of each cascade, of a building
-/// drawn into the cascade (`Cell::bands`): half a texel in the three
-/// finest; twice that in the coarser, whose casters are within two
+/// drawn into the cascade (`Cell::bands`): half a texel in the four
+/// finest; twice that in the coarsest, whose casters are within two
 /// texels of the buildings' shapes (`app::bridges::CAST_TEXELS`).
-pub const CUT_TEXELS: [f64; crate::shadow::CASCADES] = [0.5, 0.5, 0.5, 1.0, 1.0];
+pub const CUT_TEXELS: [f64; crate::shadow::CASCADES] = [0.5, 0.5, 0.5, 0.5, 1.0];
 
 /// Cells along a side of a tile of buildings: 4, so that a cell's
 /// farthest point from a camera a few kilometres off is within a third

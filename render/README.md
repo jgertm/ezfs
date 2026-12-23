@@ -11,10 +11,11 @@ It draws lights with one sample. The `samples` setting also accepts `1` or `4` f
 - Terrain detail below the heightfield resolution does not cast shadows. Distant terrain and the Moon do not cast shadows.
 - Shadow maps limit the sharpness and range of shadows. One thin member can darken another.
 - Buildings and landmarks cast shadows to 24 km from the camera. Each shadow map holds what can shade the picture.
-- The two coarsest maps get the buildings from a coarse level, within two texels of their shapes. A block top can be lower than its tallest building.
-- A building 8 m high or less, or 64 m² in plan or less, casts shadows to 900 m. Its shadow fades out between 720 m and 855 m.
-- A building narrower than half a map texel casts no shadow in that map. In the two coarsest maps, the limit is twice that. Its shadow fades out where the finer map ends.
-- Bridge and viaduct decks, trees, and the Oakland containers cast shadows to 900 m. Their shadows fade out between 720 m and 855 m.
+- The coarsest map gets the buildings from a coarse level, within two texels of their shapes. The map before it uses a level within one texel. A block top can be lower than its tallest building.
+- A building 8 m high or less, or 64 m² in plan or less, casts shadows to 5.4 km. Its shadow fades out between 4.3 km and 5.1 km.
+- A building narrower than half a map texel casts no shadow in that map. In the coarsest map, the limit is twice that. Its shadow fades out where the finer map ends.
+- The Oakland containers cast shadows to 5.4 km.
+- Bridge and viaduct decks and trees cast shadows to 900 m. Their shadows fade out between 720 m and 855 m. The edge is visible at a low Sun.
 - Ground plants cast no shadows.
 - Landmark shadows get the solar penumbra from the mean distance of the nearby blockers. Coarse map texels limit its shape.
 - A blocker that a coarse map omits gets no penumbra. Terrain and aircraft shadows omit the solar penumbra.
@@ -74,11 +75,11 @@ The simulator shows visibility without a separate ceiling readout.
 
 ## Reach
 
-The reach is the factor that moves the house fade and the building tile choice farther out. The controller in `render::scale` sets it in five steps from 1 to 2.5.
+The reach is the factor that moves the house fade and the building tile choice farther out. The controller in `render::scale` sets it in five steps from 1 to 1.25. At a reach of 1, a low building fades out between 12.8 m and 25.6 m for each pixel.
 
-- The upper limit is 2.5 for all picture sizes. At 2.5, an 8 m house is one pixel wide where its fade starts and half a pixel wide where the fade ends.
+- The upper limit is 1.25 for all picture sizes. At 1.25, an 8 m house is half a pixel wide where its fade starts. The picture shows it there only as part of its block.
 - Haze can set a lower limit. The page does not use a step if its houses fade out beyond the meteorological visibility. The page corrects that range for the aircraft height.
-- The tile pyramid sets no limit. Level 13 and finer tiles hold all houses, and the root level covers all building data.
+- The tile pyramid sets no limit. Level 11 and finer tiles hold all houses, and the root level covers all building data.
 - The cost limit is the cost of a dense city at reach 1 on the same picture height. The cost is the number of tiles, the triangles, and the bytes of the tiles. The page estimates the cost from the tile metadata for each step. It uses the larger cost from the camera and from a point 10 s ahead on the track.
 - The frame limit is the measured frame time. The page increases the reach only at full detail, at full picture size, and at the display rate.
 - The page increases the reach by one step when the next step costs less than 0.8 of the budget. It decreases the reach immediately when the current step costs more than the budget. After a decrease, it waits before the next increase. The wait doubles for each decrease within 64 s.

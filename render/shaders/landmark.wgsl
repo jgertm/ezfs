@@ -527,9 +527,9 @@ fn vs(in: VsIn) -> VsOut {
 #endif
     var cover = w.cover * fade;
 #if BUILDING
-    // Level 12 drops blocks no taller than its 9.6 m tolerance
+    // Level 10 drops blocks no taller than its 38.4 m tolerance
     // (building::lod::LOW_LEFT_OUT). With buildings' SHARP = 1.5
-    // it can replace children from 6.4 m/pixel. Ease low roofs into
+    // it can replace children from 25.6 m/pixel. Ease low roofs into
     // the terrain before that switch, using the existing coverage
     // mask. Use screen pixel size, as the LOD traversal does, rather
     // than the grazing-angle ground footprint used by road decks:
@@ -542,8 +542,8 @@ fn vs(in: VsIn) -> VsOut {
     // (building::mesh::SINK). Height, rather than plan thickness,
     // keeps a narrow tall building out of the suburb fade.
     let tall = 2.0 * in.place.z - 4.0;
-    let low = 1.0 - smoothstep(9.6, 19.2, tall);
-    cover *= 1.0 - low * smoothstep(3.2, 6.4, pixel / frame.viewport.w);
+    let low = 1.0 - smoothstep(38.4, 48.0, tall);
+    cover *= 1.0 - low * smoothstep(12.8, 25.6, pixel / frame.viewport.w);
 #endif
     position += moved;
 

@@ -49,6 +49,9 @@ struct Seen {
     landmarks: usize,
     landmarks_missing: usize,
     landmark_nearest: Option<(f32, usize)>,
+    /// Which far casters were chosen and not held to be drawn, by key,
+    /// and cascade.
+    unheld: std::collections::BTreeSet<(u64, usize)>,
     /// The most triangles of bridges and buildings drawn into each
     /// cascade in a frame.
     triangles: [u64; CASCADES],
@@ -111,6 +114,7 @@ fn check(sim: &Sim, seen: &mut Seen) {
         for &key in &casting.cast[k] {
             if sim.far_casters(key) && !casting.tiles.iter().any(|tile| tile.key == key) {
                 seen.missing += 1;
+                seen.unheld.insert((key, k));
             }
         }
     }
@@ -148,6 +152,9 @@ fn fly(when: &str, speed: f64, rate: u32, seconds: f64) -> Seen {
         "{when} at {speed} m/s: {} frames, {} tiles and cells drawn, {} without a shadow they need (nearest {:?} m, cascade); {late} tiles' shadows came after them, the farthest at {farthest:.0} m, {never} never had theirs; landmarks {} groups, {} without (nearest {:?}); heightfield adrift {:.0} m at most; shadow triangles at most {:?}",
         seen.frames, seen.tiles, seen.missing, seen.nearest, seen.landmarks, seen.landmarks_missing, seen.landmark_nearest, sim.work().most.adrift, seen.triangles
     );
+    for &(key, k) in &seen.unheld {
+        eprintln!("  far casters {key:x} not drawn into cascade {k}: in the renderer {}", sim.renderer().has_bridges(key));
+    }
     for &(n, k) in &seen.landmarks_which {
         eprintln!("  landmark {n} {:?} lacks cascade {k}", sim.landmark_path(n as usize));
     }

@@ -308,7 +308,7 @@ fn container_storage_stays_in_terminal_yards_at_both_levels() {
     for entry in entries {
         assert_eq!(entry.levels.len(), 2);
         assert_eq!(index.shadow_levels[&entry.levels[0].path], 1, "aggregate shadow caster");
-        assert_eq!(index.shadow_max_texel[&entry.levels[0].path], 4.876);
+        assert_eq!(index.shadow_max_texel[&entry.levels[0].path], 3. * 2.438);
 
         for level in &entry.levels {
             let bytes = fs::read(&level.path).unwrap();
