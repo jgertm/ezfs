@@ -1,14 +1,14 @@
 //! The Corsair's control forces and roll rates against the flight tests
-//! of NACA RM A7C05 (reference/handling.toml). `sim::controls` gives the
-//! pilot 60 lbf in pitch and 30 lbf in roll, so these forces set how
-//! much the aircraft does with the stick at its stop.
+//! of NACA RM A7C05 (reference/handling.toml). The pilot's force is 60
+//! lbf in pitch (`sim::controls`) and 45 lbf in roll (flight.toml), so
+//! these forces set how much the aircraft does with the stick at its stop.
 
 use flightlab::measure::{self, true_airspeed};
 use flightlab::reference::Reference;
 use flightlab::trim::{Problem, trim};
-use flightlab::{Day, FOOT};
-use sim::Aircraft;
-use sim::controls::POUND_FORCE;
+use flightlab::{Day, FOOT, fly};
+use sim::{Aircraft, Controls};
+use sim::controls::{Axis, POUND_FORCE};
 
 const MPH: f64 = 0.44704;
 const POUND: f64 = 0.45359237;
@@ -60,19 +60,20 @@ fn the_stick_force_a_g_in_turns_against_flight() {
     assert!(rms < 4.0, "{rms:.1} lbf/g rms from flight");
 }
 
-/// Full lateral force: full aileron while 30 lbf holds it, less above.
+/// A lateral force of 30 lbf: full aileron while it holds it, less above.
 #[test]
 fn the_roll_rate_against_flight() {
     let (book, ac) = (reference(), aircraft());
     let table = book.table("roll");
     let height = table.condition("altitude_ft") * FOOT;
+    let fraction = table.condition("force_lb") * POUND_FORCE / ac.controls.strength(Axis::Roll);
     let points: Vec<[f64; 2]> = table.rows().map(|r| [r.get("mph"), 0.5 * (r.get("left") + r.get("right"))]).collect();
     let flown = laps::parallel::map_singly(&points, |_, &[mph, _]| {
         Day::STANDARD.earth(|earth| {
             let speed = true_airspeed(mph * MPH, height, earth);
             let t = trim(&ac, earth, &Problem::at_throttle(height, speed, 1.0));
             assert!(t.converged, "{mph} mph");
-            [-1.0, 1.0].map(|side| measure::roll_rate(&ac, earth, &t, side).to_radians() * ac.wing_span / (2.0 * speed))
+            [-1.0, 1.0].map(|side| measure::roll_rate(&ac, earth, &t, side * fraction).to_radians() * ac.wing_span / (2.0 * speed))
         })
     });
     for ([mph, book], [left, right]) in points.iter().zip(&flown) {
@@ -82,4 +83,37 @@ fn the_roll_rate_against_flight() {
         let mean = 0.5 * (left + right);
         assert!((mean / book - 1.0).abs() < 0.12, "pb/2V {mean:.4} at {mph} mph, {book:.4} in flight");
     }
+}
+
+/// All the pilot's force, at the speed where the flight tests used it.
+#[test]
+fn a_full_force_rolls_as_hard_as_in_flight() {
+    let (book, ac) = (reference(), aircraft());
+    let (mph, helix) = (book.value("strong_roll", "mph"), book.value("strong_roll", "helix"));
+    let height = book.table("roll").condition("altitude_ft") * FOOT;
+    Day::STANDARD.earth(|earth| {
+        let speed = true_airspeed(mph * MPH, height, earth);
+        let t = trim(&ac, earth, &Problem::at_throttle(height, speed, 1.0));
+        assert!(t.converged);
+        let rates = [-1.0, 1.0].map(|side| measure::roll_rate(&ac, earth, &t, side));
+        let mean = (0.5 * (rates[0] + rates[1])).to_radians() * ac.wing_span / (2.0 * speed);
+        println!("{mph} mph, full force: {rates:.1?} deg/s, pb/2V {mean:.4}, flight {helix:.4}");
+        assert!((mean / helix - 1.0).abs() < 0.12, "pb/2V {mean:.4}, {helix:.4} in flight");
+    });
+}
+
+/// The ailerons reach the stop about as soon as a test pilot put them there.
+#[test]
+fn the_stick_goes_over_as_fast_as_in_flight() {
+    let (book, ac) = (reference(), aircraft());
+    Day::STANDARD.earth(|earth| {
+        let height = book.table("roll").condition("altitude_ft") * FOOT;
+        let t = trim(&ac, earth, &Problem::level(height, true_airspeed(140.0 * MPH, height, earth)));
+        assert!(t.converged);
+        let c = Controls { roll: -1.0, ..measure::forces(&ac, &t) };
+        let (_, trace) = fly(&ac, earth, t.state, 1.0, 1, |_, _| c);
+        let over = trace.iter().find(|x| x.state.aileron < -0.98).expect("full aileron").state.time - t.state.time;
+        println!("full aileron in {over:.2} s");
+        assert!((over - book.value("throw", "seconds")).abs() < 0.08, "{over} s");
+    });
 }

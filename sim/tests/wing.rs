@@ -106,6 +106,7 @@ fn wing(span: f64, chord: impl Fn(f64) -> f64, n: usize) -> Aircraft {
                 travel: [0.1, 0.1],
                 hinge: Hinge { alpha: 0.0, delta: -1.0, tab: 0.0 },
                 drive: Drive::Manual,
+                strength: None,
             };
             ControlSystem {
                 pitch: channel(Controller::Stick),

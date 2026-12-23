@@ -62,6 +62,7 @@ Wing drag rise stops at 0.035. It includes the drag of the open cowl flaps in a 
 ## Control checks
 
 NACA RM A7C05 gives the stick force per g in steady turns and the roll rate for a lateral force of 30 lbf.
+The pilot of the model applies up to 45 lbf to the side, as in the fastest rolls of the report.
 The hinge moments of the elevator and the ailerons are fitted to these values.
 The [control tests](controls_test.rs) compare the model with the [reference data](reference/handling.toml).
 
@@ -72,7 +73,9 @@ The [control tests](controls_test.rs) compare the model with the [reference data
 | Force per g, 3 g, 200 mph, 28.2% chord, lbf | 11.0 | 15.0 |
 | Force per g, 3 g, 200 mph, 32.0% chord, lbf | 5.2 | 7.9 |
 | Roll helix angle pb/2V, 197 mph | 0.064 | 0.068 |
-| Roll helix angle pb/2V, 305 mph | 0.035 | 0.034 |
+| Roll helix angle pb/2V, 305 mph, 30 lbf | 0.035 | 0.034 |
+| Roll helix angle pb/2V, 305 mph, 45 lbf | 0.050 | 0.052 |
+| Time to full aileron, 140 mph, s | 0.22 | 0.26 |
 
 ## Estimates and limits
 

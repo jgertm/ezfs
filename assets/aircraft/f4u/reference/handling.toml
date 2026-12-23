@@ -40,3 +40,14 @@ rows = [
   [305, 0.037, 0.033],
   [354, 0.027, 0.022],
 ]
+
+[values.strong_roll]
+citation = { document = "naca", page = "fig. 26(d)", pdf_page = 85 }
+note = "The outermost points, at 44 lb to the left and 47 lb to the right. Mean helix angle pb/2V."
+mph = 305
+helix = 0.050
+
+[values.throw]
+citation = { document = "naca", page = "fig. 24(a)", pdf_page = 78 }
+note = "Abrupt roll to the left at 140 mph. Time from the first movement of the ailerons to the stop."
+seconds = 0.22

@@ -41,7 +41,7 @@ pub struct State {
     /// Where the flaps are, 0 (up) to 1; they follow the lever.
     pub flap: f64,
     /// Where the elevator is, rad, positive trailing edge down. The next
-    /// step's travel starts here (`controls::HAND_SPEED`).
+    /// step's travel starts here (`controls::THROW_TIME`).
     pub elevator: f64,
     /// Circulation of each strip, m^2/s, in the order of the aircraft's
     /// strips; the copy that strips downstream feel, which lags it; and
