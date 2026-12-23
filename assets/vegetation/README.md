@@ -58,6 +58,8 @@ A tree with a crown less than eight pixels wide gets shadows without the solar p
 The grid uses degrees, so tiles become narrower near the poles. `TILES` in [main.rs](../../landmark/vegetation/main.rs) sets the grid.
 The corridor trees use one tile set for each band of species. The regional trees use one tile set for each crown form.
 
+A crown takes the light of a round crown: its top faces the sky and its widest ring faces out. Its foot gets half of the sky's light, which is an estimate. `crown_facing` in [mesh.rs](../../landmark/src/mesh.rs) sets both as the page loads a tile.
+
 ## Check the flight
 
 1. Use this address for the repeatable southbound pass.
