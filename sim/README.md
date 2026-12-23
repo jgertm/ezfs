@@ -19,7 +19,7 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 
 ## Engine and propeller
 
-- The model has one engine and one propeller. Induced velocity is uniform across the disc. The propeller inflow has no swirl.
+- The model has a maximum of one engine with a propeller, and four turbojets. Induced velocity is uniform across the disc. The propeller inflow has no swirl.
 - The tip model omits wave drag. This makes the PC-21 propeller too efficient near its critical tip Mach number.
 - The piston engine uses the best-power mixture and a cruise fuel-flow estimate.
 - The turboprop has one lagged power state. Weight on the wheels selects ground idle and the ground fine pitch stop.
@@ -28,6 +28,15 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 - Fuel cutoff leaves a governed propeller at its blade angle. Fuel restoration gives immediate ignition.
 - The turbine and gearbox have no friction. Aerodynamic drag alone slows the propeller after cutoff.
 - The PC-21 governor uses estimated gain and rate. Full power can cause overspeed. The model omits the overspeed governor.
+
+## Turbojets
+
+- A turbojet follows a steady cycle at each instant. The speed of its spool and its afterburner have first-order delays.
+- The model omits starts, relights, compressor stalls, and flameouts. Fuel restoration gives immediate ignition.
+- The intake loss depends on the flow and the Mach number. It omits the angle of attack and the sideslip.
+- The exhaust does not change the flow around the airframe. It has no swirl.
+- The fuel control lowers the speed in cold air. The model omits all other limits of the control.
+- Only a script can stop one of two turbojets. The pilot stops all of them together.
 
 ## Controls and landing gear
 

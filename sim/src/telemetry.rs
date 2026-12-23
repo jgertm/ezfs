@@ -38,6 +38,9 @@ pub struct Telemetry {
     pub beta: f64,
     /// Engine speed, rev/min.
     pub rpm: f64,
+    /// The jets, in the order of the aircraft's; None where there is none.
+    #[serde(default)]
+    pub jets: [Option<crate::jet::Jet>; crate::jet::MAX_JETS],
     /// Where the flaps are, 0 to 1, and that as an angle, rad: the flap
     /// surfaces' largest travel times it.
     pub flap: f64,
@@ -93,6 +96,7 @@ pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
         alpha: air.alpha,
         beta: air.beta,
         rpm: s.engine_speed * 60.0 / std::f64::consts::TAU,
+        jets: std::array::from_fn(|i| ac.jets.get(i).map(|_| s.jets[i])),
         flap: s.flap,
         flap_angle: s.flap
             * ac.strips
@@ -111,17 +115,20 @@ pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
     }
 }
 
-/// What the engine and propeller are doing.
+/// What the engines are doing.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Powerplant {
-    /// Power at the shaft, W.
+    /// Power at the propeller's shaft, W; 0 without one.
     pub power: f64,
     /// The same as a fraction of rated power.
     pub power_fraction: f64,
     /// Fuel burnt, kg/s.
     pub fuel_flow: f64,
-    /// Force along the propeller's shaft, N.
+    /// Force along the propeller's shaft, N, and the net thrust of the
+    /// jets along the aircraft.
     pub thrust: f64,
+    /// What each jet does, in the order of the aircraft's.
+    pub jets: [crate::jet::Output; crate::jet::MAX_JETS],
 }
 
 pub fn powerplant(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Powerplant {
@@ -129,12 +136,17 @@ pub fn powerplant(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Powe
     let flow = -(air.v_body + s.omega.cross(ac.rotor.hub));
     let ram = ac.rotor.ram(&air.air, flow, s.induced);
     let drive = crate::aero::drive(&air, s, c, ram);
-    let power = ac.engine.torque(&drive) * s.engine_speed;
+    let power = ac.engine.map_or(0.0, |e| e.torque(&drive)) * s.engine_speed;
+    let (runs, loads) = crate::aero::jets(ac, &air, s, c);
+    let jets = runs.map(|j| j.output);
     Powerplant {
         power,
-        power_fraction: power / ac.engine.rated_power(),
-        fuel_flow: ac.engine.fuel_flow(&drive),
-        thrust: ac.rotor.loads(&air.air, flow, s.engine_speed, s.induced, s.blade_pitch).thrust + ac.engine.jet_thrust(&drive),
+        power_fraction: ac.engine.map_or(0.0, |e| power / e.rated_power()),
+        fuel_flow: ac.engine.map_or(0.0, |e| e.fuel_flow(&drive)) + jets.iter().map(|j| j.fuel_flow).sum::<f64>(),
+        thrust: ac.rotor.loads(&air.air, flow, s.engine_speed, s.induced, s.blade_pitch).thrust
+            + ac.engine.map_or(0.0, |e| e.jet_thrust(&drive))
+            + loads.force.x,
+        jets,
     }
 }
 
@@ -174,8 +186,8 @@ pub fn heard(ac: &Aircraft, earth: &Earth, s: &State) -> Heard {
         .map(|(strip, circulation)| crate::vortex::induced(&strip.horseshoe, ac.rotor.hub, false) * *circulation)
         .sum();
     let core = match &ac.engine {
-        crate::propulsion::Engine::Turboprop(t) => s.core / t.rated_power,
-        crate::propulsion::Engine::Piston(_) => 0.0,
+        Some(crate::propulsion::Engine::Turboprop(t)) => s.core / t.rated_power,
+        _ => 0.0,
     };
     Heard {
         shaft_speed: s.propeller_speed(),

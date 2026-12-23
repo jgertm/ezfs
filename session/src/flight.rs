@@ -125,6 +125,7 @@ pub const PARKED: Controls = Controls {
     trim: 0.0,
     flaps: 0.0,
     cutoff: false,
+    shut: [false; sim::jet::MAX_JETS],
     gear: 0.0,
     airbrake: 0.0,
     roll_trim: 0.0,

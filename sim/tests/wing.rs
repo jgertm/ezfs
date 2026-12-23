@@ -8,7 +8,6 @@ use sim::aero::{GroundPlane, air_data, evaluate};
 use sim::controls::{Channel, ControlSystem, Controller, Drive, Hinge};
 use sim::aircraft::{Aero, Body, Description, Hull, Inertia, Input, StripControl, StripDescription};
 use sim::dynamics::relaxed;
-use sim::propulsion::{BladeStation, Engine, Piston, Propeller};
 use sim::section::{Flap, Section, Subsonic};
 use sim::{Aircraft, Controls, Geodetic, State};
 
@@ -30,8 +29,7 @@ fn section(lift_slope: f64) -> Section {
 }
 
 /// A wing of `n` strips with the chord a function of the spanwise
-/// position y / (b/2), and nothing else that matters: a propeller far
-/// away that does not turn.
+/// position y / (b/2), and nothing else that matters.
 fn wing(span: f64, chord: impl Fn(f64) -> f64, n: usize) -> Aircraft {
     let edge = |i: usize| -0.5 * span * (std::f64::consts::PI * i as f64 / n as f64).cos();
     let strips = (0..n)
@@ -73,33 +71,9 @@ fn wing(span: f64, chord: impl Fn(f64) -> f64, n: usize) -> Aircraft {
         strips,
         bodies: Vec::<Body>::new(),
         aero: Aero { circulation_lag: 3.0, parasite_scale: 1.0, profile_scale: 1.0 },
-        propeller: Propeller {
-            hub: DVec3::new(1000.0, 0.0, 0.0),
-            axis: DVec3::X,
-            radius: 0.1,
-            blades: 2,
-            direction: 1.0,
-            stations: vec![
-                BladeStation { radius: 0.02, chord: 0.01, pitch: 0.3 },
-                BladeStation { radius: 0.1, chord: 0.01, pitch: 0.3 },
-            ],
-            section: "wing".into(),
-            pitch_offset: 0.0,
-            chord_scale: 1.0,
-            inertia: 1.0,
-            swirl: 0.0,
-            governor: None,
-        },
-        engine: Engine::Piston(Piston {
-            rated_power: 1.0,
-            rated_rpm: 1000.0,
-            friction: 0.1,
-            temperature_exponent: 1.0,
-            closed_throttle: 0.05,
-            indicated_fuel: 0.0,
-            pumping: 0.0,
-            ram_recovery: 0.0,
-        }),
+        propeller: None,
+        engine: None,
+        jets: Vec::new(),
         controls: {
             let channel = |controller| Channel {
                 controller,
@@ -161,16 +135,21 @@ fn an_elliptical_wing_has_the_textbook_lift_slope_and_induced_drag() {
     // nor the induced drag would come out.
     let span = 10.0;
     let root = 1.5;
-    let ac = wing(span, |eta| root * (1.0 - eta * eta).sqrt(), 24);
-    let area: f64 = ac.strips.iter().map(|s| s.area).sum();
-    let aspect = span * span / area;
     let alpha = 0.08f64;
-    let (lift, drag) = polar(&ac, alpha, None);
-    // The section's lift is a0 sin(alpha).
-    let expected = std::f64::consts::TAU * aspect / (2.0 + (aspect * aspect + 4.0).sqrt()) * alpha.sin();
-    assert!((lift / expected - 1.0).abs() < 0.02, "lift {lift} against {expected}");
-    let induced = lift * lift / (std::f64::consts::PI * aspect);
-    assert!((drag / induced - 1.0).abs() < 0.04, "induced drag {drag} against {induced}");
+    let errors = [12, 24].map(|n| {
+        let ac = wing(span, |eta| root * (1.0 - eta * eta).sqrt(), n);
+        let area: f64 = ac.strips.iter().map(|s| s.area).sum();
+        let aspect = span * span / area;
+        let (lift, drag) = polar(&ac, alpha, None);
+        // The section's lift is a0 sin(alpha).
+        let expected = std::f64::consts::TAU * aspect / (2.0 + (aspect * aspect + 4.0).sqrt()) * alpha.sin();
+        assert!((lift / expected - 1.0).abs() < 0.48 / n as f64, "lift {lift} against {expected}");
+        drag / (lift * lift / (std::f64::consts::PI * aspect)) - 1.0
+    });
+    // Flat strips lose some of the drag, in proportion to their width: it
+    // goes to the textbook's as they narrow.
+    assert!(errors[1].abs() < 0.055, "induced drag off by {errors:?}");
+    assert!((2.0 * errors[1] - errors[0]).abs() < 0.01, "induced drag off by {errors:?}");
 }
 
 #[test]

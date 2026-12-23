@@ -704,6 +704,7 @@ mod tests {
             alpha: 0.,
             beta: 0.,
             rpm: 2000.,
+            jets: [None; sim::jet::MAX_JETS],
             flap: 0.,
             flap_angle: 0.,
             gear: None,

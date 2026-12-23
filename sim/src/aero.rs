@@ -64,6 +64,7 @@ use crate::aircraft::{Aircraft, INPUTS, Input, Inputs, MAX_STRIPS, Strip};
 use crate::atmosphere::{Air, SEA_LEVEL_DENSITY};
 use crate::controls::{Axis, Balance};
 use crate::earth::Earth;
+use crate::jet::{Jet, MAX_JETS, Output};
 use crate::propulsion::{RotorLoads, Slipstream};
 use crate::section::{Deflected, FlapEffect, flap_effect};
 use crate::state::{Controls, State};
@@ -168,6 +169,10 @@ pub struct Evaluation {
     /// fast, 1/s.
     pub core_target: f64,
     pub core_rate: f64,
+    /// The jets, in the order of the aircraft's, and their loads together
+    /// (part of `loads`).
+    pub jets: [JetRun; MAX_JETS],
+    pub jet_loads: Loads,
     /// Where the surfaces are.
     pub inputs: Inputs,
     /// Deflection of the pitch surface, rad, positive trailing edge down.
@@ -188,6 +193,33 @@ pub struct Evaluation {
     pub wake_rate: f64,
     /// Area-weighted attached fraction of the main wing.
     pub wing_attached: f64,
+}
+
+/// A jet at an instant: what it does, what its state heads for and how
+/// fast, 1/s (the spool and the afterburner), and where that ends with the
+/// lever held.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct JetRun {
+    pub output: Output,
+    pub target: Jet,
+    pub rate: [f64; 2],
+    pub steady: Jet,
+}
+
+/// The jets' loads: each exhaust's thrust at its nozzle, and the momentum
+/// of the air each takes in at its intake, along the flow there.
+pub fn jets(ac: &Aircraft, a: &AirData, s: &State, c: &Controls) -> ([JetRun; MAX_JETS], Loads) {
+    let mut runs = [JetRun::default(); MAX_JETS];
+    let mut loads = Loads::default();
+    for (i, j) in ac.jets.iter().enumerate() {
+        let firing = !c.cutoff && !c.shut[i];
+        let output = j.engine.output(&a.air, a.mach, &s.jets[i], firing);
+        let (target, rate) = j.engine.target(&a.air, a.mach, &s.jets[i], c.throttle, firing);
+        runs[i] = JetRun { output, target, rate, steady: j.engine.steady(&a.air, a.mach, c.throttle, firing) };
+        let taken = -(a.v_body + s.omega.cross(j.intake)) * output.airflow;
+        loads = loads + Loads::at(j.nozzle, j.axis * output.gross) + Loads::at(j.intake, taken);
+    }
+    (runs, loads)
 }
 
 /// Where the ground effect begins and is fully felt, in wing spans of
@@ -273,9 +305,10 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     // Weight on the wheels: a contact at or below the ground plane.
     let on_ground = ground.is_some_and(|g| ac.contacts.iter().any(|k| -k.pos.dot(g.up) >= g.height));
     let drive = crate::propulsion::Drive { on_ground, ..drive(a, s, c, ram) };
-    let engine_torque = ac.engine.torque(&drive);
-    let (core_target, core_rate) = ac.engine.core_target(&drive);
-    let jet = ac.rotor.axis * ac.engine.jet_thrust(&drive);
+    let engine_torque = ac.engine.map_or(0.0, |e| e.torque(&drive));
+    let (core_target, core_rate) = ac.engine.map_or((0.0, 1.0), |e| e.core_target(&drive));
+    let jet = ac.rotor.axis * ac.engine.map_or(0.0, |e| e.jet_thrust(&drive));
+    let (jets, jet_loads) = jets(ac, a, s, c);
 
     // The flow at each strip, outside and inside the slipstream.
     let mut flows = [DVec3::ZERO; MAX_STRIPS];
@@ -378,6 +411,8 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
         engine_torque,
         core_target,
         core_rate,
+        jets,
+        jet_loads,
         inputs,
         elevator,
         stick,
@@ -448,7 +483,7 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
         }
     }
 
-    e.loads = e.loads + Loads { force: rotor.force + jet, moment: ac.rotor.hub.cross(rotor.force + jet) + rotor.moment };
+    e.loads = e.loads + Loads { force: rotor.force + jet, moment: ac.rotor.hub.cross(rotor.force + jet) + rotor.moment } + jet_loads;
     e
 }
 

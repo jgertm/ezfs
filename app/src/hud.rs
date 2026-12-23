@@ -53,7 +53,7 @@ pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: bool,
         // Empty, and so hidden, for an aircraft without them in the cockpit.
         ("aileron_trim", if t.aileron_trim { format!("{:+.1}", c.roll_trim * 100.0) } else { String::new() }),
         ("rudder_trim", if t.rudder_trim { format!("{:+.1}", c.yaw_trim * 100.0) } else { String::new() }),
-        ("rpm", format!("{:.0}", (t.rpm / 10.0).round() * 10.0)),
+        ("rpm", rpm(t)),
         ("flaps", format!("{:.0}", t.flap_angle.to_degrees())),
         // Empty, and so hidden, for an aircraft whose gear does not retract.
         ("gear", match t.gear {
@@ -225,4 +225,10 @@ impl Hud {
             self.set(id, text);
         }
     }
+}
+
+/// The engine's speed: a propeller's in rev/min, each jet's in percent.
+fn rpm(t: &sim::Telemetry) -> String {
+    let jets: Vec<String> = t.jets.iter().flatten().map(|j| format!("{:.0}", j.speed * 100.0)).collect();
+    if jets.is_empty() { format!("{:.0}", (t.rpm / 10.0).round() * 10.0) } else { jets.join("/") + "%" }
 }

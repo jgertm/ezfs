@@ -52,6 +52,20 @@ rust_test(
     ],
 )
 
+rust_test(
+    name = "jets_test",
+    size = "small",
+    srcs = ["tests/jets.rs"],
+    data = ["//assets/aircraft/c172sp:flight"],
+    edition = "2024",
+    deps = [
+        ":sim",
+        "//flightlab",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)
+
 # Altitude is above mean sea level, EGM2008's, where it is far from the
 # ellipsoid: tests/sea_level.rs.
 rust_test(
