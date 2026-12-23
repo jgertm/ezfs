@@ -46,7 +46,7 @@ Each measured outline has an ownership record for the regional building layer.
 
 ## Night
 
-The wall finishes of the hospital buildings have windows. Parking structures have no windows. At night, half of the windows are lit from dusk until dawn.
+The wall finishes of the hospital buildings have windows. Parking structures have no windows. Half of the windows are lit from dusk until dawn.
 This share is the overnight lighting fraction of the nurse floors and corridors in the DOE prototype hospital. The prototype large office has 0.05 overnight. [NREL schedules](https://github.com/NREL/openstudio-standards/blob/master/lib/openstudio-standards/standards/ashrae_90_1/data/ashrae_90_1.schedules.json)
 A lit window has the 3000 K white of the regional buildings. It shows a ward at its general light of 100 lx. [EN 12464-1 values for hospitals](https://dialux4.support-en.dial.de/support/solutions/articles/9000080311)
 The regional building rule calculates its luminance, `WARD_LUMINANCE` in `building/src/rules.rs`. This is the luminance of a lit home and one fifth of a lit office.

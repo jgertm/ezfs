@@ -1,6 +1,7 @@
 load(":sf_civic.bzl", "sf_civic_center")
 load(":hospitals.bzl", "HOSPITALS", "HOSPITAL_LIGHTS", "HOSPITAL_POSITIONS", "hospitals")
 load(":turbines.bzl", "turbines")
+load(":power_line.bzl", "power_line")
 load(":refinery.bzl", "industrial_site")
 load(":billboards.bzl", "BILLBOARDS", "highway_billboards")
 load(":habitat.bzl", "habitat_clumps")
@@ -206,6 +207,27 @@ rust_test(
     deps = ["//geodesy", "//landmark", "//lights", "@crates//:glam", "@crates//:serde_json"],
 )
 
+# The power line that crosses the bay beside the San Mateo Bridge, and
+# where its lit towers carry their lights (landmark/power).
+power_line(
+    name = "san_mateo_power",
+    description = "san_mateo_power.json",
+    groups = 6,
+    map = "//assets/bridges:san_mateo_map",
+)
+
+filegroup(name = "san_mateo_power_positions", srcs = [":san_mateo_power"], output_group = "positions")
+
+rust_test(
+    name = "san_mateo_power_test",
+    size = "small",
+    srcs = ["san_mateo_power_test.rs"],
+    data = [":landmarks", ":obstacles", ":san_mateo_power", "@faa_dof//:california"],
+    env = {"DOF": "$(rootpath @faa_dof//:california)"},
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "//lights", "@crates//:glam", "@crates//:serde_json"],
+)
+
 SF_TREE_BANDS = ["sf_street_trees_%d" % i for i in range(15)]
 
 [vegetation(name = name, band = i, title = "SF street trees %d" % i) for i, name in enumerate(SF_TREE_BANDS)]
@@ -330,6 +352,7 @@ landmark_index(
         ":dumbarton_rail",
         ":newark_slough",
         ":richmond_refinery",
+        ":san_mateo_power",
         # The airports, surveyed or from their records alone: what
         # stands on them, and their pavement (assets/airports/airports.bzl).
     ] + ["//assets/airports:" + name for name in AIRPORTS] + [":" + site for site in HOSPITALS],
@@ -345,7 +368,7 @@ obstacle_lights(
     name = "obstacles",
     src = "@faa_dof//:california",
     masts = [":kgo_survey"],
-    positions = [":wind_turbines_positions", ":hoover.positions.json", ":sutro.positions.json", ":transamerica.positions.json", ":golden_gate_positions", ":bay_west_positions", ":bay_east_positions", ":richmond_refinery_positions"] + HOSPITAL_POSITIONS,
+    positions = [":wind_turbines_positions", ":hoover.positions.json", ":sutro.positions.json", ":transamerica.positions.json", ":golden_gate_positions", ":bay_west_positions", ":bay_east_positions", ":richmond_refinery_positions", ":san_mateo_power_positions"] + HOSPITAL_POSITIONS,
     bounds = BAY_AREA_BOX,
     title = "Obstacles of the Bay Area",
 )

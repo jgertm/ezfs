@@ -353,27 +353,23 @@ fn prepared_name(draw: Draw, defines: &[&str]) -> String {
 }
 
 /// The draws whose shaders have a day's variant (`DAY`, common.wgsl's
-/// `DAY_ONLY`): what is on below a photocell's switch left out
+/// `DAY_ONLY`): the windows and what is on below a photocell's switch left out
 /// (`Renderer::day`). The landmarks' and the bridges' are not among
 /// them: on the user's Mac their day variants drew downtown 1.9 ms
 /// slower, not faster.
 pub const DAY_DRAWS: [Draw; 7] = [Draw::Terrain, Draw::Shore, Draw::Pavement, Draw::Buildings, Draw::BuildingsOpaque, Draw::BuildingsLarge, Draw::BuildingsSolid];
 
-/// The least elevation of the sun, rad, at which the sky lights the
-/// ground everywhere in view, out to the horizon, so brightly that no
-/// light on a photocell's switch is on (`Renderer::day`): 3 degrees
-/// beyond the arc to the horizon, where the sky's illuminance on level
-/// ground is some 2,000 lx in a clear sky against the 64.6 lx (four
-/// times `lights::fixture::ROADWAY_SWITCH`, as the windows' `dark`
-/// ends) the shaders' switches turn on below. Not under clouds.
+/// The least elevation of the sun, rad, at which the day's shaders draw
+/// (`Renderer::day`): 3 degrees beyond the arc to the horizon, where a
+/// clear sky sheds at least 900 lx on level ground everywhere in view
+/// (`sky::day::least_sky_light`), more than `WINDOWS_FIRST`.
 pub const DAY_ELEVATION: f64 = 3.0 * std::f64::consts::PI / 180.0;
 
-/// The least share of the clear sky's light the clouds may leave the
-/// ground with the day's shaders drawing (`crate::clouds::sky_share`):
-/// twice the 64.6 lx the switches turn on below, over the 1,000 lx a
-/// clear sky gives level ground with the sun `DAY_ELEVATION` up, half
-/// what it does, to be safe.
-pub const DAY_CLOUD_SHARE: f64 = 2.0 * 64.6 / 1000.0;
+/// The sky's light on level ground, lx, below which the first windows
+/// are lit (`windows_on`, common.wgsl): the brightest that any light the
+/// day's shaders leave out comes on at. The photocells' switches are at
+/// 64.6 lx and less (`lights::fixture::ROADWAY_SWITCH`).
+pub const WINDOWS_FIRST: f64 = 500.0;
 
 fn variant_name(draw: Draw, defines: &[&str]) -> String {
     // Each variant's defines, in one order, after the draw's name.
@@ -2795,20 +2791,6 @@ fn light_view_proj(sun: Vec3, centre: Vec3, radius: f32) -> Mat4 {
     .transpose()
 }
 
-// Pacific civil time, including the US daylight-saving transitions since 2007.
-fn pacific_hour(utc: f64) -> f32 {
-    let days = (utc / 86400.0).floor() as i64;
-    let (year, _, _) = sky::time::civil_from_days(days);
-    let sunday = |month| {
-        let first = sky::time::days_from_civil(year, month, 1);
-        1 + (3 - first).rem_euclid(7)
-    };
-    let start = sky::time::utc(year, 3, (sunday(3) + 7) as u32, 10, 0, 0.0);
-    let end = sky::time::utc(year, 11, sunday(11) as u32, 9, 0, 0.0);
-    let offset = if utc >= start && utc < end { 7.0 } else { 8.0 };
-    (utc / 3600.0 - offset).rem_euclid(24.0) as f32
-}
-
 // One rotor clock for each kind of turbine, in the order of
 // `turbine_rotors::rotors` (landmark/turbines/rotors), and the upwind
 // unit vector in east and north in the last two places. The angles are
@@ -2895,7 +2877,7 @@ fn frame_uniform(view: &View, width: u32, rows: u32, detail: f32, bounds: (Vec3,
         cam_forward: (view.camera_rot * Vec3::NEG_Z).extend(0.0).to_array(),
         sun_dir: view.sun.direction.normalize().extend(view.sun.radius).to_array(),
         // And the exposure the sky-view table is made with.
-        exposure: [crate::exposure(view.ev100), crate::exposure(view.ev100), pacific_hour(view.utc), 0.0],
+        exposure: [crate::exposure(view.ev100), crate::exposure(view.ev100), sky::day::solar_hour(view.camera_pos, view.sun.direction.as_dvec3()) as f32, 0.0],
         field_origin: (field.origin - view.camera_pos).as_vec3().extend(field.reference).to_array(),
         field_east: field.east.extend(0.0).to_array(),
         field_north: field.north.extend(0.0).to_array(),
@@ -8992,7 +8974,8 @@ impl Renderer {
     /// Whether the day's shaders draw `view`: the sun at least
     /// `DAY_ELEVATION` up beyond the arc from the camera to its horizon,
     /// so that it is that high wherever the ground in view is, and the
-    /// clouds leaving the sky's light at least `DAY_CLOUD_SHARE` of it.
+    /// clouds leaving the ground at least `WINDOWS_FIRST` of the sky's
+    /// light.
     pub fn day(&self, view: &View) -> bool {
         if self.tuning.no_day {
             return false;
@@ -9000,7 +8983,7 @@ impl Renderer {
         let elevation = (view.sun.direction.dot(view.ground.up) as f64).clamp(-1.0, 1.0).asin();
         let horizon = (view.ground.radius / (view.ground.radius + view.ground.altitude.max(0.0))).acos();
         let share = view.clouds.as_ref().map_or(1.0, crate::clouds::sky_share);
-        share >= DAY_CLOUD_SHARE && elevation >= DAY_ELEVATION + horizon
+        elevation >= DAY_ELEVATION + horizon && share * sky::day::least_sky_light(elevation - horizon) >= WINDOWS_FIRST
     }
 
     /// How many pipelines have been made since the start, other than
@@ -11050,17 +11033,6 @@ mod tests {
     #[test]
     fn the_default_tuning_s_scene_is_the_scene_held() {
         assert_eq!(Scene::now(), Scene::of(Tuning::default()));
-    }
-
-    #[test]
-    fn pacific_civil_time_changes_at_dst_boundaries() {
-        let utc = sky::time::utc;
-        assert_eq!(pacific_hour(utc(2026, 1, 1, 8, 0, 0.0)), 0.0);
-        assert_eq!(pacific_hour(utc(2026, 7, 1, 7, 0, 0.0)), 0.0);
-        assert_eq!(pacific_hour(utc(2026, 3, 8, 9, 0, 0.0)), 1.0);
-        assert_eq!(pacific_hour(utc(2026, 3, 8, 10, 0, 0.0)), 3.0);
-        assert_eq!(pacific_hour(utc(2026, 11, 1, 8, 0, 0.0)), 1.0);
-        assert_eq!(pacific_hour(utc(2026, 11, 1, 9, 0, 0.0)), 1.0);
     }
 
     /// The shaders as they are in the repository.

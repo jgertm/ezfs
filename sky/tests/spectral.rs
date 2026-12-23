@@ -204,3 +204,31 @@ fn sixteen_wavelengths_are_the_whole_spectrum() {
     println!("worst: sixteen wavelengths {:.4} in luminance, {:.4} in u'v'; three {:.4}, {:.4}", worst.0, worst.1, worst_three.0, worst_three.1);
     assert!(worst.0 < LUMINANCE && worst.1 < CHROMATICITY, "{worst:?}");
 }
+
+/// The renderer chooses the day's shaders by `sky::day::least_sky_light`:
+/// no clear or hazy sky may be darker.
+#[test]
+fn the_least_sky_light_is_under_every_sky() {
+    let d = Data {
+        sun: atmosphere::read_tsis(&read("SUN")).unwrap(),
+        cmf: atmosphere::read_cie(&read("CIE")).unwrap(),
+        ozone: atmosphere::read_ozone(&read("OZONE")).unwrap(),
+    };
+    let haze = |visibility, scale_height, kind| Weather { aerosol: Aerosol { visibility, scale_height, kind }, ..Weather::STANDARD };
+    let skies = [
+        ("standard", Weather::STANDARD),
+        ("clearest", haze(200_000.0, 1200.0, AerosolKind::MaritimeClean)),
+        ("urban haze", haze(5000.0, 1500.0, AerosolKind::Urban)),
+    ]
+    .map(|(name, weather)| (name, sampled(&d, &weather)));
+    let cases: Vec<(usize, f64)> = (0..skies.len()).flat_map(|n| [-5.2, -3.5, -1.0, 0.0, 3.0, 5.0, 10.0, 30.0, 60.0, 90.0].map(|e| (n, e))).collect();
+    let light = laps::parallel::map(&cases, |_, &(n, e)| {
+        let m = &skies[n].1;
+        xyz((m.colour)(&m.sky.irradiance(0.0, f64::to_radians(e).sin(), 12)))[1]
+    });
+    for (&(n, e), light) in cases.iter().zip(light) {
+        let least = sky::day::least_sky_light(e.to_radians());
+        println!("{:10} sun {e:+5.1}: {light:7.0} lx, at least {least:5.0}", skies[n].0);
+        assert!(light >= least, "{} sun {e}: {light} lx under {least}", skies[n].0);
+    }
+}

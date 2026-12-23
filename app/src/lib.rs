@@ -1179,8 +1179,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     laps.lap("terrain: select");
     let light = |app: &App, view: &mut render::View, draws: &[render::TileDraw], laps: &mut render::Laps| {
         // The last frame drew by day, and waited for no night's
-        // pipelines: the light then is at least twice what a control
-        // switches at (`render::DAY_CLOUD_SHARE`), so one frame on no
+        // pipelines: the light then is over what lights the first
+        // windows (`render::Renderer::day`), so one frame on no
         // control has left its day's mode.
         // A picture of which no frame is drawn yet may be another's night.
         let day = app.renderer.frame() > app.picture_from && app.renderer.is_day() && !app.renderer.waiting_for_pipelines();

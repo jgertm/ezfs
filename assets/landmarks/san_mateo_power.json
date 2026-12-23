@@ -1,0 +1,19 @@
+{
+  "name": "San Mateo power line",
+  "way": 24294734,
+  "towers": [263084888, 263084909],
+  "head_half": 1.05, "waist": 13.1, "taper": 0.0805,
+  "panels": [0, 2.05, 7.55, 13.1, 16.4, 19.75, 22.5, 25.25, 28.0, 30.75], "panel": 6.1,
+  "arms": [2.05, 7.55, 13.1], "arm_reach": 4.45, "arm_rise": 2.05, "strain_arms": [0.65, 5.15, 9.65],
+  "insulator": 2.9,
+  "leg_width": 0.25, "brace_width": 0.12, "insulator_width": 0.2, "conductor_width": 0.03,
+  "catenary": 1635,
+  "footing": {"above_water": 3.7, "depth": 1.0, "beam": 2.0, "pier": 3.0},
+  "sources": [
+    "Line, towers and voltage: OpenStreetMap way 24294734, PG&E's Pittsburg-San Mateo and Eastshore-San Mateo 230 kV circuits, six cables. https://www.openstreetmap.org/way/24294734",
+    "Heights, lighting and marking: the FAA's Digital Obstacle File, 21 obstacles of type T-L TWR on the line. It marks none as painted.",
+    "Shape: NOAA Bay-Delta lidar, September 2025, tile 08130508, class 15 returns of tower 06-000775 (node 263084908), whose top is at 66.16 m NAVD88. Its arms are at 64.1, 58.6 and 53.05 m, its bracing's belts at 46.4, 35.4, 29.3, 23.3, 17.2 and 11.0 m, and the top of its concrete frame at 4.7 m, 3.7 m above mean sea level. No return is from a shield wire. The channel's two towers are over water without lidar: their extra height continues the taper and the panels, an estimate.",
+    "Wires: the same tile's class 14 returns over 460 m of the span east of that tower. Parabolas fitted to the six wires give catenary constants of 1605 to 1683 m; this is their middle. The parabolas meet the strain tower on the Hayward shore (node 263084909), which is past the tile, at 58.0, 53.6 and 49.0 m NAVD88: its arms.",
+    "Estimates, below what the lidar resolves: the widths of legs, braces, insulators and conductors, and the depth of the concrete frame."
+  ]
+}

@@ -426,7 +426,7 @@ fn fs(in: VsOut) -> PavementOut {
     if night && !tuned(TUNED_PAVEMENT_FLAT) {
         // The street lights' pools on it and the light seen as points,
         // from the tile of roads it lies on, as the terrain has them.
-        let shed = road_light(road_at, road_dx, road_dy, road_metres, length(in.position));
+        let shed = road_light(road_at, road_dx, road_dy, road_metres, length(in.position), windows_on(dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))));
         let land_at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
         let points = land_points(land_at, up, position_dx, position_dy, shed.yz);
         colour += surface.color / PI * shed.x * road_styles.light_colours[0].rgb + points / PI;

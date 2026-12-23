@@ -23,6 +23,8 @@ It draws lights with one sample. The `samples` setting also accepts `1` or `4` f
 - With four samples, foreground ground can hide part of the glare around a runway light.
 - Point lights use one glare model for all viewers. Road lamps illuminate the ground, but their heads do not appear as points.
 - Road lights use mapped tags and rules for each road class. Their light passes through objects and does not illuminate landmarks.
+- Windows come on one by one while the light of the sky on level ground falls from 500 lx to 16 lx. This range is a choice. The hours of a home follow the local sun at the camera, not the local clock.
+- The light of homes is highest in the evening and falls overnight to the level that a satellite sees. The glow in the sky does not follow these hours.
 - Light on distant land represents groups of lamps and windows. Near the ground, the points lie on a level surface.
 - The lamp types of a city follow the shares of the United States in 2018. The type of a district is random. Car parks have no lamp type of their own.
 - The point pattern loses some light at particular orientations of its grid. The sky glow omits multiple scattering and long horizontal light paths.
