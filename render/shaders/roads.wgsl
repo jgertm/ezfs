@@ -115,17 +115,14 @@ struct RoadCell {
 // the far field's and the glow field's sums of upward light also take.
 const STREET_REFLECTANCE = 0.1;
 
-// A full cutoff roadway head's intensity per lumen at `gamma` radians
-// from the nadir: `lights::fixture::roadway`, the same shape and its
-// integral, 2π ∫ shape sin γ dγ over the lower hemisphere.
-fn roadway_shape(gamma: f32) -> f32 {
-    let knee = 1.0471976;
-    if gamma <= knee {
-        return 1.0;
-    }
-    let t = clamp((gamma - knee) / (1.5707964 - knee), 0.0, 1.0);
-    let c = cos(t * 1.5707964);
-    return c * c;
+// A full cutoff roadway head's intensity per lumen at an angle from the
+// nadir whose cosine is `c`: `lights::fixture::roadway`, the same shape
+// and its integral, 2π ∫ shape sin γ dγ over the lower hemisphere. From 60
+// degrees on it is cos²(3γ - 180°), which is (3c - 4c³)²: no angle is
+// worked out for it.
+fn roadway_shape(c: f32) -> f32 {
+    let falling = c * (3.0 - 4.0 * c * c);
+    return select(1.0, falling * falling, c < 0.5);
 }
 
 // The lumens per cd of peak the shape sends, worked out in Rust
@@ -135,10 +132,9 @@ const ROADWAY_FLUX = 4.66751;
 // The illuminance on level ground a head of `lumens` hung `h` metres up
 // sheds `lateral` and `along` metres from the point under it.
 fn roadway_lux(lumens: f32, h: f32, lateral: f32, along: f32) -> f32 {
-    let r2 = lateral * lateral + along * along;
-    let d2 = r2 + h * h;
-    let gamma = atan2(sqrt(r2), h);
-    return lumens / ROADWAY_FLUX * roadway_shape(gamma) * h / (d2 * sqrt(d2));
+    let d2 = lateral * lateral + along * along + h * h;
+    let c = h * inverseSqrt(d2);
+    return lumens / ROADWAY_FLUX * roadway_shape(c) * c / d2;
 }
 
 // The illuminance a lit segment's heads shed over a pixel whose middle
@@ -709,12 +705,14 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
                 let beyond = max(abs(across) - half_width, 0.0);
                 let reach_m = ROAD_REACH * spacing;
                 let falls = 1.0 - smoothstep(0.6 * reach_m, reach_m, beyond);
-                let pixel_on_road = vec2f(
-                    abs(dot(dx, tangent)) + abs(dot(dy, tangent)),
-                    abs(dx.x * tangent.y - dx.y * tangent.x) + abs(dy.x * tangent.y - dy.y * tangent.x),
-                );
-                // The pools left out for a survey (`Tuning::no_pools`).
-                if !tuned(TUNED_NO_POOLS) {
+                // Where the light falls to nothing, as in much of a cell,
+                // it is not worked out. The pools are left out for a
+                // survey (`Tuning::no_pools`).
+                if falls * fade > 0.0 && !tuned(TUNED_NO_POOLS) {
+                    let pixel_on_road = vec2f(
+                        abs(dot(dx, tangent)) + abs(dot(dy, tangent)),
+                        abs(dx.x * tangent.y - dx.y * tangent.x) + abs(dy.x * tangent.y - dy.y * tangent.x),
+                    );
                     near_street += falls * fade
                         * street_lux((attributes >> 16u) & 15u, half_width, across, begins + dot(d, tangent), begins, begins + length_e, pixel_on_road);
                 }
