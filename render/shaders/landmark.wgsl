@@ -655,6 +655,21 @@ fn vs(in: VsIn) -> VsOut {
 }
 
 #if PLANTS
+// `lit` for leaves, whose finishes are all of roughness 0.95 or so: such a
+// surface sends the sun and the moon back as a matt one does, with a sheen
+// about a quarter of its reflectance head on, and mirrors no more of the
+// sky than its light all round. Works out no highlight and reads no sky.
+fn leaves_lit(surface: Surface, light: Lighting, normal: vec3f, to_eye: vec3f, up: vec3f, sunlit: f32) -> vec3f {
+    let f0 = surface.f0;
+    var shone = light.moon * max(dot(normal, frame.moon_dir.xyz), 0.0);
+    if !NIGHT_ONLY {
+        shone += light.sun * (sunlit * max(dot(normal, frame.sun_dir.xyz), 0.0));
+    }
+    let round = ambient(light, normal, up);
+    let sheen = mirrored(vec3f(f0), surface.roughness, max(dot(normal, to_eye), 1e-4));
+    return ((surface.color * (1.0 - f0) + 0.25 * f0) * shone + (surface.color + sheen) * round) / PI;
+}
+
 // The trees and the low plants (`render::gpu::Draw::Plants`): what `fs`
 // draws of a finish with only a colour and a roughness, worked out alone.
 @fragment
@@ -667,7 +682,7 @@ fn fs(in: VsOut) -> FsOut {
         * landmark_shadow_of(in.position, normal, in.own, 1.0, in.base.w >= 0.0) * cloud_shadow(in.position, height);
     let light = lighting_of(in.sun, in.moon, in.sky * in.cover_light.y, up);
     let to_eye = normalize(-in.position);
-    let luminance = lit(surface, light, normal, to_eye, up, sunlit) + spot_light(surface, normal, to_eye, in.position);
+    let luminance = leaves_lit(surface, light, normal, to_eye, up, sunlit) + spot_light(surface, normal, to_eye, in.position);
     let seen = luminance * in.through + in.added;
 #if COUNT
     return FsOut(counted(), distance_out(dot(in.position, frame.cam_forward.xyz), vec3f(0.0), vec3f(0.0)));
