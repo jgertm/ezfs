@@ -349,7 +349,97 @@ fn defines(counting: bool) -> Vec<&'static str> {
 /// paint drawn as its cover, the pavement's variant's.
 fn prepared_name(draw: Draw, defines: &[&str]) -> String {
     let name = variant_name(draw, defines);
-    if defines.contains(&"DAY") { format!("{name} day") } else { name }
+    match Daylight::ALL.into_iter().find(|light| light.define().is_some_and(|define| defines.contains(&define))) {
+        Some(light) => format!("{name} {}", light.name()),
+        None => name,
+    }
+}
+
+/// Which variants of the scene's shaders draw a picture, by its light
+/// (`Renderer::light`): the day's, without what is on below a photocell's
+/// switch; the night's, without the sun; or between them the full ones.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Daylight {
+    Day,
+    #[default]
+    Dusk,
+    Night,
+}
+
+impl Daylight {
+    const ALL: [Daylight; 3] = [Daylight::Day, Daylight::Dusk, Daylight::Night];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Daylight::Day => "day",
+            Daylight::Dusk => "dusk",
+            Daylight::Night => "night",
+        }
+    }
+
+    /// What its variants are compiled with (common.wgsl).
+    fn define(self) -> Option<&'static str> {
+        match self {
+            Daylight::Day => Some("DAY"),
+            Daylight::Dusk => None,
+            Daylight::Night => Some("NIGHT"),
+        }
+    }
+
+    /// The draws whose shaders have a variant for it.
+    fn draws(self) -> &'static [Draw] {
+        match self {
+            Daylight::Day => &DAY_DRAWS,
+            Daylight::Dusk => &[],
+            Daylight::Night => &NIGHT_DRAWS,
+        }
+    }
+
+    /// The light whose variant of `draw` draws in this one: itself, or
+    /// the full shader's where it has none.
+    fn variant(self, draw: Draw) -> Daylight {
+        if self.draws().contains(&draw) { self } else { Daylight::Dusk }
+    }
+
+    /// The lights that may follow it: day and night only through dusk.
+    fn next(self) -> &'static [Daylight] {
+        match self {
+            Daylight::Dusk => &[Daylight::Day, Daylight::Night],
+            Daylight::Day | Daylight::Night => &[Daylight::Dusk],
+        }
+    }
+
+    /// The light to make the shaders of first, at a start with the sun at
+    /// `elevation`, rad: the picture's own, unless the sun is within a
+    /// degree of a bound or the camera is above 3,000 m.
+    pub fn at_start(elevation: f64) -> Daylight {
+        const RADIUS: f64 = 6_371_000.0;
+        let degree = 1f64.to_radians();
+        if elevation >= DAY_ELEVATION + degree {
+            Daylight::Day
+        } else if sunless(elevation + degree, 3000.0, RADIUS) {
+            Daylight::Night
+        } else {
+            Daylight::Dusk
+        }
+    }
+}
+
+/// The draws with a variant for any light: a `Renderer` holds the others'
+/// once.
+fn varied() -> impl Iterator<Item = Draw> {
+    DRAWS.into_iter().filter(|draw| Daylight::ALL.iter().any(|light| light.draws().contains(draw)))
+}
+
+/// Those that the scene draws now.
+fn drawn_varied() -> impl Iterator<Item = Draw> {
+    varied().filter(|draw| PASSES.iter().any(|pass| drawn_now(pass) && pass.draws.contains(draw)))
+}
+
+/// The variants of `draw` for other lights than `light`, but the one that
+/// draws in it.
+fn variants_beside(draw: Draw, light: Daylight) -> impl Iterator<Item = (Draw, Daylight)> {
+    Daylight::ALL.into_iter().filter(move |&other| other.variant(draw) == other && other != light.variant(draw)).map(move |other| (draw, other))
 }
 
 /// The draws whose shaders have a day's variant (`DAY`, common.wgsl's
@@ -358,6 +448,23 @@ fn prepared_name(draw: Draw, defines: &[&str]) -> String {
 /// them: on the user's Mac their day variants drew downtown 1.9 ms
 /// slower, not faster.
 pub const DAY_DRAWS: [Draw; 7] = [Draw::Terrain, Draw::Shore, Draw::Pavement, Draw::Buildings, Draw::BuildingsOpaque, Draw::BuildingsLarge, Draw::BuildingsSolid];
+
+/// The draws whose shaders have a night's variant (`NIGHT`,
+/// common.wgsl's `NIGHT_ONLY`): what the sun lights left out.
+pub const NIGHT_DRAWS: [Draw; 12] = [
+    Draw::Terrain,
+    Draw::Shore,
+    Draw::Pavement,
+    Draw::Buildings,
+    Draw::BuildingsOpaque,
+    Draw::BuildingsCheap,
+    Draw::BuildingsLarge,
+    Draw::BuildingsSolid,
+    Draw::Landmark,
+    Draw::Placed,
+    Draw::Plants,
+    Draw::Bridges,
+];
 
 /// The least elevation of the sun, rad, at which the day's shaders draw
 /// (`Renderer::day`): 3 degrees beyond the arc to the horizon, where a
@@ -629,14 +736,13 @@ pub struct Tuning {
     /// (`traffic=...`; `TRAFFIC_*` and `frame.tuning.w` in roads.wgsl):
     /// 0 for none.
     pub traffic_part: u32,
-    /// Whether the scene's shaders are the day's (`DAY_DRAWS`): set by
-    /// the renderer itself each frame (`Renderer::day`), whatever a page
-    /// sets.
-    pub day: bool,
-    /// The day's variants never drawn with: to compare them with the
-    /// night's in a test (`day=off`).
+    /// Which light's variants the scene's shaders are: set by the renderer
+    /// itself each frame (`Renderer::light`), whatever a page sets.
+    pub light: Daylight,
+    /// The day's and the night's variants never drawn with: to compare
+    /// them with the full shaders in a test (`day=off`).
     pub no_day: bool,
-    /// The other of day and night's variants asked for only when the
+    /// The variants for other lights asked for only when the
     /// page asks (`make_spare`), not at the start: a picture then waits
     /// for them, as it does on a host that makes them slowly
     /// (`spare=late`).
@@ -748,7 +854,7 @@ impl Default for Tuning {
             near_roads: false,
             linear_picture: false,
             traffic_part: 0,
-            day: false,
+            light: Daylight::Dusk,
             no_day: false,
             spare_late: false,
             no_terrain: false,
@@ -2947,8 +3053,10 @@ fn validate(name: &str, source: &str) -> Result<naga::Module, String> {
 /// fragment shader.
 #[derive(Default)]
 struct Pipelines {
-    pipelines: HashMap<Draw, (wgpu::RenderPipeline, FragmentCost)>,
+    pipelines: HashMap<Draw, MadePipeline>,
 }
+
+type MadePipeline = (wgpu::RenderPipeline, FragmentCost);
 
 impl Pipelines {
     fn of(&self, draw: Draw) -> &wgpu::RenderPipeline {
@@ -3487,14 +3595,20 @@ pub fn variants() -> Vec<Variant> {
             ]
             .map(|(draw, extra)| (draw, false, Some(extra)))
         }));
-    // And each of the day's variants, with whatever else it is drawn with.
+    // And each of the day's and the night's variants, with whatever else
+    // it is drawn with.
     let every: Vec<(Draw, bool, Option<Vec<&str>>)> = every.collect();
-    let days: Vec<(Draw, bool, Option<Vec<&str>>)> = every
+    let lit: Vec<(Draw, bool, Option<Vec<&str>>)> = Daylight::ALL
         .iter()
-        .filter(|(draw, counted, _)| !counted && DAY_DRAWS.contains(draw))
-        .map(|(draw, counted, extra)| (*draw, *counted, Some(extra.clone().unwrap_or_default().into_iter().chain(["DAY"]).collect())))
+        .filter_map(|light| Some((light.draws(), light.define()?)))
+        .flat_map(|(draws, define)| {
+            every
+                .iter()
+                .filter(|(draw, counted, _)| !counted && draws.contains(draw))
+                .map(move |(draw, counted, extra)| (*draw, *counted, Some(extra.clone().unwrap_or_default().into_iter().chain([define]).collect())))
+        })
         .collect();
-    every.into_iter().chain(days).map(|(draw, counted, extra)| Variant { draw, counted, extra }).collect()
+    every.into_iter().chain(lit).map(|(draw, counted, extra)| Variant { draw, counted, extra }).collect()
 }
 
 /// What the build prepares of one shader: the name it is kept by,
@@ -3610,8 +3724,8 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
     }
     // Not when counted: what the counting pass draws has no light
     // in it, and its shaders are the full ones.
-    if tuning.day && !counting && DAY_DRAWS.contains(&draw) {
-        defines.push("DAY");
+    if !counting {
+        defines.extend(tuning.light.variant(draw).define());
     }
     // The buildings' cover as a sample mask in the hybrid scene
     // (landmark.wgsl, `SAMPLE_MASK`).
@@ -4065,7 +4179,7 @@ fn make_asides<T: Sync>(wanted: &[T], make: impl Fn(&T) -> (Result<Pipelines, St
 
 /// `made`, the pipelines wgpu was given, with the browser's `pipeline`
 /// in their place where it was made aside.
-fn made_aside(made: Pipelines, pipeline: Option<wgpu::RenderPipeline>) -> HashMap<Draw, (wgpu::RenderPipeline, FragmentCost)> {
+fn made_aside(made: Pipelines, pipeline: Option<wgpu::RenderPipeline>) -> HashMap<Draw, MadePipeline> {
     let mut pipelines = made.pipelines;
     if let Some(pipeline) = pipeline {
         pipelines.values_mut().for_each(|entry| entry.0 = pipeline.clone());
@@ -6208,17 +6322,16 @@ pub struct Renderer {
     /// (km). See `set_marine`.
     coarse: Vec<[u16; 4]>,
     pipelines: Pipelines,
-    /// The variants of `DAY_DRAWS` for the other of day and night, once
-    /// made: kept, so that dusk and dawn make each only once (`set_day`).
-    spare: Option<(bool, Pipelines)>,
-    /// Those variants being made aside (`make_spare`): for which of day
-    /// and night, each with what wgpu was given for it and its making,
-    /// None once made. They are drawn with once all are made.
-    spare_making: Option<(bool, Vec<(Pipelines, Option<crate::aside::Spawned<Result<Option<wgpu::RenderPipeline>, String>>>)>)>,
-    /// Whether the last frame would have been drawn with the other of
-    /// day and night's variants, which are being made aside:
-    /// `waiting_for_pipelines`.
-    day_waiting: bool,
+    /// The variants for other lights than the picture's, once made, each
+    /// by the light it is for (`Daylight::variant`): kept, so that dusk and
+    /// dawn make each only once (`set_light`).
+    spare: HashMap<(Draw, Daylight), MadePipeline>,
+    /// Those being made aside (`make_spare`), each with what wgpu was
+    /// given for it and its making.
+    spare_making: HashMap<(Draw, Daylight), (Pipelines, crate::aside::Spawned<Result<Option<wgpu::RenderPipeline>, String>>)>,
+    /// Whether the last frame would have been drawn with another light's
+    /// variants, which are being made aside: `waiting_for_pipelines`.
+    light_waiting: bool,
     /// Why the spare variants could not be made aside, if they could
     /// not: they are then made as before, there and then.
     spare_refused: Option<String>,
@@ -6619,7 +6732,7 @@ impl Renderer {
         // so that a page that asks for one sample, or less, makes its
         // pipelines and targets once, as it draws them: made by default
         // and then again, a phone compiled every pipeline twice.
-        let day = tuning.day;
+        let light = tuning.light;
         set_scene(tuning);
         said("adapter", true, "high-performance");
         let adapter = instance
@@ -6922,24 +7035,23 @@ impl Renderer {
         // pipeline. Every few seconds the start says how many are made
         // and which it is still waiting for, the longest first: a phone
         // that took minutes, or never finished, says which.
-        // In a native program the other of the day's and the night's
-        // variants of `DAY_DRAWS` too (`spare`), so that the switch
+        // In a native program the variants for the other lights too
+        // (`spare`), so that the switch
         // between them at dusk, at dawn or as clouds come draws at once:
         // there a pipeline is made there and then, and the frame waits.
         // A page makes those aside once its first picture is complete
         // (`make_spare`).
         let order = frame_order();
-        let made_now = |&draw: &Draw| PASSES.iter().any(|pass| drawn_now(pass) && pass.draws.contains(&draw));
         let spare_now = !cfg!(target_arch = "wasm32");
-        let wanted: Vec<(Draw, bool)> = order
+        let wanted: Vec<(Draw, Daylight)> = order
             .iter()
-            .map(|&draw| (draw, day))
-            .chain(DAY_DRAWS.iter().filter(|draw| spare_now && made_now(draw)).map(|&draw| (draw, !day)))
+            .map(|&draw| (draw, light.variant(draw)))
+            .chain(drawn_varied().filter(|_| spare_now).flat_map(|draw| variants_beside(draw, light)))
             .collect();
-        let step_of = |draw: Draw, variant: bool| format!("pipeline {}{}", draw.name(), if variant != day { " (the other of day and night)" } else { "" });
+        let step_of = |draw: Draw, variant: Daylight| format!("pipeline {}{}", draw.name(), if variant != light.variant(draw) { format!(" ({}'s)", variant.name()) } else { String::new() });
         said("pipelines", true, &format!("{}", wanted.len()));
         let mut making: Vec<Option<Aside>> = Vec::new();
-        let mut made: Vec<(Draw, bool, Pipelines, f64)> = Vec::new();
+        let mut made: Vec<(Draw, Daylight, Pipelines, f64)> = Vec::new();
         let (mut built, mut other) = (HashMap::new(), HashMap::new());
         // Every pipeline the browser cannot make is said, not the first
         // alone: a device nobody here has is asked once, not once a
@@ -6960,7 +7072,7 @@ impl Renderer {
                     }
                     Ok(pipeline) => {
                         let pipelines = made_aside(std::mem::take(pipelines), pipeline);
-                        if *variant == day { built.extend(pipelines) } else { other.extend(pipelines) }
+                        if *variant == light.variant(*draw) { built.extend(pipelines) } else { other.extend(pipelines.into_iter().map(|(draw, entry)| ((draw, *variant), entry))) }
                         took.push((draw.name().to_string(), crate::aside::clock() - *asked));
                         said(&step, false, &format!("{} of {}", took.len() + refused.len(), wanted.len()));
                     }
@@ -6980,7 +7092,7 @@ impl Renderer {
             }};
         }
         let asides = make_asides(&wanted, |&(draw, variant)| {
-            make_aside(&device, &layouts, config.format, shaders, draw, Tuning { day: variant, ..tuning }, broken)
+            make_aside(&device, &layouts, config.format, shaders, draw, Tuning { light: variant, ..tuning }, broken)
         });
         for (&(draw, variant), (pipelines, aside)) in wanted.iter().zip(asides) {
             said(&step_of(draw, variant), true, "");
@@ -7062,7 +7174,6 @@ impl Renderer {
         let slowest: Vec<String> = took.iter().take(5).map(|(name, ms)| format!("{name} {ms:.0} ms")).collect();
         said("pipelines", false, &format!("{} made in {:.0} ms; slowest {}", took.len(), crate::aside::clock() - began, slowest.join(", ")));
         let pipelines = Pipelines { pipelines: built };
-        let spare = spare_now.then_some((!day, Pipelines { pipelines: other }));
         let mut renderer = Renderer {
             ui: None,
             bridges,
@@ -7157,9 +7268,9 @@ impl Renderer {
             paint_cover: PaintShown::Lit,
             tuning,
             rotor_turn: [0.0; MAX_ROTORS],
-            spare,
-            spare_making: None,
-            day_waiting: false,
+            spare: other,
+            spare_making: HashMap::new(),
+            light_waiting: false,
             spare_refused: None,
             fight: None,
             made_since: 0,
@@ -7177,8 +7288,8 @@ impl Renderer {
         renderer.precompute();
         renderer.note("tables computed".into());
         renderer.write_coarse();
-        // The other of day and night's variants, asked for now and made
-        // aside while the ground comes: not waited for.
+        // The variants for the lights that may follow, asked for now and
+        // made aside while the ground comes: not waited for.
         if !renderer.tuning.spare_late {
             renderer.make_spare();
         }
@@ -7611,9 +7722,9 @@ impl Renderer {
     }
 
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
-        // The day's variants are the renderer's to choose, and the
+        // The light's variants are the renderer's to choose, and the
         // shadow maps' size the start's.
-        let tuning = Tuning { day: self.tuning.day, cascade_size: self.tuning.cascade_size, ..tuning };
+        let tuning = Tuning { light: self.tuning.light, cascade_size: self.tuning.cascade_size, ..tuning };
         let resample = tuning.samples != self.tuning.samples || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid || tuning.depth_first != self.tuning.depth_first || tuning.edge_mask != self.tuning.edge_mask;
         // Include all shader variants and other pipeline settings in `pipeline_key`.
         let remake = resample || pipeline_key(tuning) != pipeline_key(self.tuning);
@@ -7653,11 +7764,10 @@ impl Renderer {
     /// Swaps in new shaders. On error the current ones stay in use.
     pub fn set_shaders(&mut self, shaders: &Shaders) -> Result<(), String> {
         self.pipelines = pipelines(&self.device, &self.layouts, self.config.format, shaders, &self.draws(), false, self.paint_cover, self.tuning, None)?;
-        // And the other of the day's and the night's, made now too, so
-        // that the switch between them makes none (`set_day`).
-        let other = Tuning { day: !self.tuning.day, ..self.tuning };
-        self.spare = Some((other.day, pipelines(&self.device, &self.layouts, self.config.format, shaders, &DAY_DRAWS, false, self.paint_cover, other, None)?));
-        self.spare_making = None;
+        // And the variants for the other lights, made now too, so that
+        // the switch between them makes none (`set_light`).
+        self.spare_making.clear();
+        self.spare = self.variants_now(shaders, varied().flat_map(|draw| variants_beside(draw, self.tuning.light)))?;
         self.shaders = shaders.clone();
         self.counting.pipelines = None;
         self.sky_view_made = None;
@@ -9028,19 +9138,30 @@ impl Renderer {
 
     /// Draws a frame and reports the work it took. Nothing is drawn, and
     /// no passes are reported, when the surface is not ready.
-    /// Whether the day's shaders draw `view`: the sun at least
-    /// `DAY_ELEVATION` up beyond the arc from the camera to its horizon,
-    /// so that it is that high wherever the ground in view is, and the
-    /// clouds leaving the ground at least `WINDOWS_FIRST` of the sky's
-    /// light.
-    pub fn day(&self, view: &View) -> bool {
+    /// Which light's shaders draw `view`: the day's where the sun is at
+    /// least `DAY_ELEVATION` up beyond the arc from the camera to its
+    /// horizon, so that it is that high wherever the ground in view is,
+    /// and the clouds leave the ground at least `WINDOWS_FIRST` of the
+    /// sky's light; the night's where no point in view has the sun (`sunless`).
+    pub fn light(&self, view: &View) -> Daylight {
         if self.tuning.no_day {
-            return false;
+            return Daylight::Dusk;
         }
         let elevation = sun_elevation(view);
         let horizon = (view.ground.radius / (view.ground.radius + view.ground.altitude.max(0.0))).acos();
         let share = view.clouds.as_ref().map_or(1.0, crate::clouds::sky_share);
-        elevation >= DAY_ELEVATION + horizon && share * sky::day::least_sky_light(elevation - horizon) >= WINDOWS_FIRST
+        if elevation >= DAY_ELEVATION + horizon && share * sky::day::least_sky_light(elevation - horizon) >= WINDOWS_FIRST {
+            Daylight::Day
+        } else if sunless(elevation, view.ground.altitude, view.ground.radius) {
+            Daylight::Night
+        } else {
+            Daylight::Dusk
+        }
+    }
+
+    /// Whether the day's shaders draw `view` (`light`).
+    pub fn day(&self, view: &View) -> bool {
+        self.light(view) == Daylight::Day
     }
 
     /// How many pipelines have been made since the start, other than
@@ -9049,125 +9170,142 @@ impl Renderer {
         self.made_since
     }
 
-    /// Whether the last frame was drawn with the day's shaders.
-    pub fn is_day(&self) -> bool {
-        self.tuning.day
+    /// The light whose shaders the last frame was drawn with.
+    pub fn daylight(&self) -> Daylight {
+        self.tuning.light
     }
 
-    /// Draws with the day's variants of `DAY_DRAWS` or the night's, making
-    /// them the first time, and keeping the others.
-    fn set_day(&mut self, day: bool) {
-        self.day_waiting = false;
-        if day == self.tuning.day {
+    /// Draws with `light`'s variants, making them the first time, and
+    /// keeping the others.
+    fn set_light(&mut self, light: Daylight) {
+        self.light_waiting = false;
+        let old = self.tuning.light;
+        if light == old {
             return;
         }
-        let tuning = Tuning { day, ..self.tuning };
         self.poll_spare();
-        let made = match self.spare.take() {
-            Some((kept, made)) if kept == day => Ok(made),
+        let changed: Vec<Draw> = drawn_varied().filter(|&draw| light.variant(draw) != old.variant(draw)).collect();
+        let missing: Vec<(Draw, Daylight)> = changed.iter().map(|&draw| (draw, light.variant(draw))).filter(|key| !self.spare.contains_key(key)).collect();
+        if !missing.is_empty() {
             // In a browser they are made aside, and the scene drawn as
             // it is until they are: no frame waits for them.
-            _ if cfg!(target_arch = "wasm32") && self.spare_refused.is_none() => {
-                if self.spare_making.as_ref().is_none_or(|(kept, _)| *kept != day) {
-                    self.make_spare_of(day);
-                }
-                self.day_waiting = true;
+            if cfg!(target_arch = "wasm32") && self.spare_refused.is_none() {
+                self.make_aside(missing);
+                self.light_waiting = true;
                 return;
             }
-            _ => {
-                self.made_since += DAY_DRAWS.len() as u32;
-                pipelines(&self.device, &self.layouts, self.config.format, &self.shaders, &DAY_DRAWS, false, self.paint_cover, tuning, None)
-            }
-        };
-        // On a failure the variants drawn now stay.
-        let Ok(made) = made else { return };
-        let mut old = HashMap::new();
-        for (draw, entry) in made.pipelines {
+            self.made_since += missing.len() as u32;
+            // On a failure the variants drawn now stay.
+            let shaders = self.shaders.clone();
+            let Ok(made) = self.variants_now(&shaders, missing) else { return };
+            self.spare.extend(made);
+        }
+        for draw in changed {
+            let Some(entry) = self.spare.remove(&(draw, light.variant(draw))) else { continue };
             if let Some(was) = self.pipelines.pipelines.insert(draw, entry) {
-                old.insert(draw, was);
+                self.spare.insert((draw, old.variant(draw)), was);
             }
         }
-        self.spare = Some((self.tuning.day, Pipelines { pipelines: old }));
-        self.tuning = tuning;
+        self.tuning.light = light;
+    }
+
+    /// The variants `wanted`, made there and then.
+    fn variants_now(&self, shaders: &Shaders, wanted: impl IntoIterator<Item = (Draw, Daylight)>) -> Result<HashMap<(Draw, Daylight), MadePipeline>, String> {
+        let mut made = HashMap::new();
+        for (draw, light) in wanted {
+            let of = pipelines(&self.device, &self.layouts, self.config.format, shaders, &[draw], false, self.paint_cover, Tuning { light, ..self.tuning }, None)?;
+            made.extend(of.pipelines.into_iter().map(|(draw, entry)| ((draw, light), entry)));
+        }
+        Ok(made)
     }
 
     /// Whether the last frame was not drawn as it would be with every
-    /// pipeline made: it waited for the other of day and night's
-    /// variants, made aside (`set_day`). A picture is neither complete
-    /// nor settled while this holds.
+    /// pipeline made: it waited for its light's variants, made aside
+    /// (`set_light`). A picture is neither complete nor settled while
+    /// this holds.
     pub fn waiting_for_pipelines(&self) -> bool {
-        self.day_waiting || self.fight.as_ref().is_some_and(|fight| !fight.making.is_empty())
+        self.light_waiting || self.fight.as_ref().is_some_and(|fight| !fight.making.is_empty())
     }
 
-    /// What the renderer has of the other of day and night's variants,
-    /// for a test to say: "made", "<n> of <m> made", or "none".
+    /// What the renderer has of the variants for the lights that may
+    /// follow the picture's, for a test to say: "<light> made" or "<light>
+    /// <n> of <m> made" for each.
     pub fn spare_said(&self) -> String {
-        match (&self.spare, &self.spare_making) {
-            (Some((day, _)), _) => format!("{} made", if *day { "day" } else { "night" }),
-            (None, Some((day, making))) => format!("{} {} of {} made", if *day { "day" } else { "night" }, making.iter().filter(|(_, a)| a.is_none()).count(), making.len()),
-            (None, None) => match &self.spare_refused {
-                Some(error) => format!("refused: {error}"),
-                None => "none".into(),
-            },
+        if let Some(error) = &self.spare_refused {
+            return format!("refused: {error}");
         }
+        let light = self.tuning.light;
+        let said = light.next().iter().map(|next| {
+            let wanted: Vec<(Draw, Daylight)> = drawn_varied().filter(|&draw| next.variant(draw) != light.variant(draw)).map(|draw| (draw, next.variant(draw))).collect();
+            let made = wanted.iter().filter(|key| self.spare.contains_key(key)).count();
+            if made == wanted.len() { format!("{} made", next.name()) } else { format!("{} {made} of {} made", next.name(), wanted.len()) }
+        });
+        said.collect::<Vec<_>>().join(", ")
     }
 
-    /// Begins making aside the variants of `DAY_DRAWS` for the other of
-    /// day and night, if they are not made or being made: what a page
-    /// does once its first picture is complete, so that they are ready
-    /// at dusk without the start waiting for them.
+    /// Begins making aside the variants for the lights that may follow
+    /// the picture's, if they are not made or being made: what a page
+    /// does once a picture is complete, so that they are ready at dusk
+    /// without the start waiting for them.
     pub fn make_spare(&mut self) {
-        if self.spare.is_none() && self.spare_making.is_none() {
-            self.make_spare_of(!self.tuning.day);
+        self.poll_spare();
+        if self.spare_refused.is_some() {
+            return;
         }
+        let light = self.tuning.light;
+        let wanted: Vec<(Draw, Daylight)> = light
+            .next()
+            .iter()
+            .flat_map(|next| drawn_varied().map(|draw| (draw, next.variant(draw))))
+            .filter(|&(draw, variant)| variant != light.variant(draw))
+            .collect();
+        self.make_aside(wanted);
     }
 
-    fn make_spare_of(&mut self, day: bool) {
-        let tuning = Tuning { day, ..self.tuning };
-        let mut making = Vec::new();
-        for &draw in DAY_DRAWS.iter().filter(|draw| PASSES.iter().any(|pass| drawn_now(pass) && pass.draws.contains(draw))) {
-            let (made, aside) = make_aside(&self.device, &self.layouts, self.config.format, &self.shaders, draw, tuning, None);
-            let made = match made {
-                Ok(made) => made,
+    /// Begins making aside those of `wanted` that are not made or being
+    /// made.
+    fn make_aside(&mut self, wanted: Vec<(Draw, Daylight)>) {
+        let mut asked = 0;
+        for (draw, light) in wanted {
+            if self.spare.contains_key(&(draw, light)) || self.spare_making.contains_key(&(draw, light)) {
+                continue;
+            }
+            let (made, aside) = make_aside(&self.device, &self.layouts, self.config.format, &self.shaders, draw, Tuning { light, ..self.tuning }, None);
+            match made {
+                Ok(made) => self.spare_making.insert((draw, light), (made, crate::aside::spawn(aside))),
                 Err(error) => {
                     self.spare_refused = Some(error);
                     return;
                 }
             };
-            making.push((made, Some(crate::aside::spawn(aside))));
+            asked += 1;
         }
-        self.note(format!("spare pipelines for {} asked", if day { "day" } else { "night" }));
-        self.spare_making = Some((day, making));
+        if asked > 0 {
+            self.note(format!("{asked} spare pipelines asked"));
+        }
     }
 
-    /// Takes what the browser has made of the spare variants; once all
-    /// are, they are the spare (`set_day`). One it could not make leaves
-    /// the variants drawn now, and is noted.
+    /// Takes what the browser has made of the spare variants
+    /// (`set_light`). One it could not make leaves the variants drawn
+    /// now, and is noted.
     fn poll_spare(&mut self) {
-        let Some((day, making)) = self.spare_making.as_mut() else { return };
-        let mut failed = None;
-        for (made, aside) in making.iter_mut() {
-            if let Some(spawned) = aside
-                && let Some(result) = spawned.take()
-            {
-                *aside = None;
-                match result {
-                    Ok(pipeline) => *made = Pipelines { pipelines: made_aside(std::mem::take(made), pipeline) },
-                    Err(error) => failed = Some(error),
-                }
+        let mut answered = Vec::new();
+        for (&key, (_, spawned)) in self.spare_making.iter_mut() {
+            if let Some(result) = spawned.take() {
+                answered.push((key, result));
             }
         }
-        if let Some(error) = failed {
-            self.note(format!("a spare pipeline refused: {error}"));
-            self.spare_refused = Some(error);
-            self.spare_making = None;
-            return;
-        }
-        if making.iter().all(|(_, aside)| aside.is_none()) {
-            let day = *day;
-            let made = std::mem::take(making).into_iter().flat_map(|(made, _)| made.pipelines).collect();
-            self.spare = Some((day, Pipelines { pipelines: made }));
-            self.spare_making = None;
+        for (key, result) in answered {
+            let Some((made, _)) = self.spare_making.remove(&key) else { continue };
+            match result {
+                Ok(pipeline) => self.spare.extend(made_aside(made, pipeline).into_iter().map(|(draw, entry)| ((draw, key.1), entry))),
+                Err(error) => {
+                    self.note(format!("a spare pipeline refused: {error}"));
+                    self.spare_refused = Some(error);
+                    self.spare_making.clear();
+                    return;
+                }
+            }
         }
     }
 
@@ -9253,7 +9391,7 @@ impl Renderer {
     }
 
     fn render_frame(&mut self, view: &View) -> Stats {
-        self.set_day(self.day(view));
+        self.set_light(self.light(view));
         let clock = self.clock.clone();
         let mut laps = crate::Laps::new(clock.as_deref());
         // A tile's vertices, and its surface's texels at every level.
@@ -11024,6 +11162,18 @@ impl Renderer {
 mod tests {
     use super::*;
 
+    /// The draws of Air Combat, whose pipelines are made in whatever light
+    /// a fight begins, draw in every other: `set_light` changes none of
+    /// them, so none may have a variant of its own.
+    #[test]
+    fn a_fight_goes_on_as_the_light_changes() {
+        for draw in OF_COMBAT {
+            assert!(varied().all(|other| other != draw), "{draw:?}");
+            let defined = Daylight::ALL.map(|light| draw_defines(draw, false, PaintShown::Lit, Tuning { light, ..Tuning::default() }));
+            assert!(defined.iter().all(|defines| *defines == defined[0]), "{draw:?}: {defined:?}");
+        }
+    }
+
     /// Where `sunless` leaves the shadows out, no point in view has any
     /// of the sun's disc above its horizon, from the ground to 40 km; and
     /// it does so at night, not at sunrise.
@@ -11523,7 +11673,7 @@ mod tests {
             ("near_roads", Tuning { near_roads: !base.near_roads, ..base }),
             ("linear_picture", Tuning { linear_picture: !base.linear_picture, ..base }),
             ("traffic_part", Tuning { traffic_part: 1, ..base }),
-            ("day", Tuning { day: !base.day, ..base }),
+            ("light", Tuning { light: Daylight::Night, ..base }),
             ("no_day", Tuning { no_day: !base.no_day, ..base }),
             ("spare_late", Tuning { spare_late: !base.spare_late, ..base }),
             ("no_terrain", Tuning { no_terrain: !base.no_terrain, ..base }),
@@ -11861,15 +12011,15 @@ mod tests {
         assert_eq!(mean_counts(&picture, width, height), [1.0, 0.5 / 6.0, 1.0, 0.0]);
     }
 
-    /// What a start makes of the shaders, day and night, in the default
+    /// What a start makes of the shaders, for each light, in the default
     /// scene: each pipeline's source after `#if`, and what `shake` keeps
     /// of it, how many sources are distinct, and their bytes. Printed
     /// with `--nocapture`.
     #[test]
     fn what_a_start_compiles() {
         let shaders = shaders();
-        for day in [true, false] {
-            let tuning = Tuning { day, ..Tuning::default() };
+        for light in Daylight::ALL {
+            let tuning = Tuning { light, ..Tuning::default() };
             let mut distinct: HashMap<String, Vec<&str>> = HashMap::new();
             let (mut total, mut total_whole) = (0, 0);
             let mut made = 0;
@@ -11890,7 +12040,7 @@ mod tests {
                 distinct.entry(source).or_default().push(draw.name());
             }
             let distinct_bytes: usize = distinct.keys().map(String::len).sum();
-            println!("day {day}: {made} pipelines of {}, {} distinct sources; {total_whole} bytes before shaking, {total} after, {distinct_bytes} distinct", DRAWS.len(), distinct.len());
+            println!("{}: {made} pipelines of {}, {} distinct sources; {total_whole} bytes before shaking, {total} after, {distinct_bytes} distinct", light.name(), DRAWS.len(), distinct.len());
             // Keep only shader code reachable from an entry point.
             assert!(total * 3 < total_whole, "{total} of {total_whole} bytes kept");
             for names in distinct.values().filter(|n| n.len() > 1) {
