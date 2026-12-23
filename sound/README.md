@@ -128,6 +128,15 @@ At full power, each aircraft is as loud as the F4U. The comparison does not incl
 
 ## Limits
 
+The noise of a turbojet uses the same two methods as a turbine exhaust. The simulation supplies the state of the engine.
+`//sound:synth_test` compares it with a J85 at 122 m ([NASA TP-3053](https://ntrs.nasa.gov/citations/19910010510), figure 21).
+From 90 to 160 degrees from the intake, the levels agree within 2 dB. Nearer the intake, they are up to 6 dB low.
+There, the measurements contain internal noise and shock noise, which the model omits.
+The model also omits the crackle of an afterburner. The change of its direction with the speed of the jet is an estimate.
+All jets of an aircraft make one whine, at the speed of the fastest jet. A jet without fuel is audible until it is below its idle speed.
+Outside, the sound of a jet aircraft is 20 dB below the calculated level. An afterburner is otherwise louder than the output permits.
+All values in the sound table of the T-38A are estimates. The build has no recording of it.
+
 The synthesizer estimates piston and turbine exhaust levels. The turbine core spectrum has a fixed 400 Hz peak.
 The jet model uses an estimated peak Strouhal number of 0.2.
 The order levels of a piston engine come from recordings. They do not change with direction.

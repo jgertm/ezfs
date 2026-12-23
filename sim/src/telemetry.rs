@@ -163,6 +163,8 @@ pub struct Heard {
     /// A turboprop's gas generator power over its rated power; 0 for a
     /// piston engine.
     pub core: f64,
+    /// What each jet does, in the order of the aircraft's.
+    pub jets: [crate::jet::Output; crate::jet::MAX_JETS],
     /// The aircraft's velocity through the air, body axes, m/s.
     pub velocity: glam::DVec3,
     /// The air's velocity at the propeller's hub relative to it, body
@@ -189,7 +191,11 @@ pub fn heard(ac: &Aircraft, earth: &Earth, s: &State) -> Heard {
         Some(crate::propulsion::Engine::Turboprop(t)) => s.core / t.rated_power,
         _ => 0.0,
     };
+    // The state does not tell if a jet has fuel: one below idle has none.
+    let shut = std::array::from_fn(|i| ac.jets.get(i).is_some_and(|j| s.jets[i].speed < 0.9 * j.engine.idle_speed));
+    let (runs, _) = crate::aero::jets(ac, &air, s, &Controls { shut, ..Controls::default() });
     Heard {
+        jets: runs.map(|j| j.output),
         shaft_speed: s.propeller_speed(),
         thrust: loads.thrust,
         torque: loads.torque,

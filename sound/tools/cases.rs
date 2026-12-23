@@ -48,7 +48,7 @@ pub struct Case {
 pub fn cases(ac: &sim::Aircraft, listeners: &Listeners, list: &Recordings, seconds: f64) -> Vec<Case> {
     let day = flightlab::Day::STANDARD;
     // Near the speed of best climb: 4 m/s apart, near enough for a sound.
-    let speeds: Vec<f64> = (7..30).map(|k| 4.0 * k as f64).collect();
+    let speeds: Vec<f64> = (7..100).map(|k| 4.0 * k as f64).collect();
     let rates = laps::parallel::map(&speeds, |_, v| {
         day.earth(|earth| {
             let t = flightlab::measure::climb(ac, earth, 300.0, *v, 1.0, 0.0);

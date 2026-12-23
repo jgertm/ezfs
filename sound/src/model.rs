@@ -227,6 +227,8 @@ pub struct Inputs {
     pub induced: f64,
     /// Its guns, and explosions near it.
     pub blasts: crate::Blasts,
+    /// The turbojets, in the order of the aircraft's.
+    pub jets: [crate::exhaust::Jet; crate::exhaust::JETS],
 }
 
 /// A tone, as p(t) = cos_part cos(phase) + sin_part sin(phase), Pa.
@@ -476,8 +478,14 @@ pub const OUTSIDE_HISS: f64 = -8.0;
 /// have far above it.
 pub const TURBINE_ROAR: f64 = -10.0;
 
-/// `voices` as the page plays them: with `OUTSIDE_HISS` and `TURBINE_ROAR`
-/// outside.
+/// All the sound of an aircraft with turbojets is turned down outside by
+/// this, dB: an afterburner at the chase camera is louder than the output's
+/// full scale (`synth::FULL_SCALE`). What is loud and what is quiet of it
+/// stays so.
+pub const JET_ROAR: f64 = -20.0;
+
+/// `voices` as the page plays them: with `OUTSIDE_HISS`, `TURBINE_ROAR` and
+/// `JET_ROAR` outside.
 pub fn mixed(ac: &Aircraft, s: &Inputs) -> Voices {
     let mut v = voices(ac, s);
     if !s.inside {
@@ -488,6 +496,11 @@ pub fn mixed(ac: &Aircraft, s: &Inputs) -> Voices {
             let k = 10f64.powf(TURBINE_ROAR / 20.0);
             v.bands[CORE].rms *= k;
             v.bands[JET].rms *= k;
+        }
+        if s.jets.iter().any(|j| j.speed > 0.0) {
+            let k = 10f64.powf(JET_ROAR / 20.0);
+            v.bands.iter_mut().for_each(|b| b.rms *= k);
+            v.whine *= k;
         }
     }
     v
@@ -630,7 +643,8 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
     }
 
     if let Some(comp) = &ac.compressor {
-        let n = comp.speed(s.core.clamp(0.0, 1.5));
+        // Turbojets alike turn nearly alike: the fastest stands for all.
+        let n = s.jets.iter().map(|j| j.speed).fold(comp.speed(s.core.clamp(0.0, 1.5)), f64::max);
         v.whine_frequency = comp.blades as f64 * comp.rpm / 60.0 * n * heard;
         // The level: estimated at 100 %, and as the leading terms of
         // Heidmann's fan-tone method scale it, the temperature rise
@@ -663,6 +677,10 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
                 *tone = Tone { cos: tone.cos * x.propeller, sin: tone.sin * x.propeller };
             }
         }
+    }
+
+    if s.jets.iter().any(|j| j.speed > 0.0) {
+        [v.bands[CORE], v.bands[JET]] = crate::exhaust::turbojets(s, heard);
     }
 
     if s.inside {

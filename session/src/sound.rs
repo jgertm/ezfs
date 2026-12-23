@@ -15,7 +15,8 @@ use crate::observer::Observer;
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Table {
     /// The propeller blades' thickness over chord at the root station and
-    /// at the tip, straight between.
+    /// at the tip, straight between; not needed without one.
+    #[serde(default)]
     pub thickness: [f64; 2],
     /// How unsteady the propeller's thrust is at rest (`sound::Propeller::ingestion`).
     #[serde(default = "ingestion")]
@@ -40,7 +41,8 @@ pub struct Table {
     /// The cockpit's resonances: Hz, dB and Q (`sound::Cabin::resonances`).
     #[serde(default)]
     pub resonances: Vec<[f64; 3]>,
-    /// A turbine's gas generator, if the engine is one.
+    /// A turbine's gas generator, if the engine is one, or the spool of
+    /// the jets.
     #[serde(default)]
     pub compressor: Option<CompressorTable>,
     /// The engine's exhaust, if it is heard.
@@ -258,7 +260,24 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
 pub fn inputs(ac: &Aircraft, earth: &Earth, s: &State, listener: DVec3, inside: bool) -> sound::Inputs {
     let h = sim::heard(ac, earth, s);
     let body = s.att.conjugate() * (listener - s.pos) - ac.rotor.hub;
+    let jet = |i: usize| {
+        let (Some(at), out) = (ac.jets.get(i), h.jets[i]) else {
+            return sound::exhaust::Jet::default();
+        };
+        sound::exhaust::Jet {
+            nozzle: (at.nozzle - ac.rotor.hub).to_array(),
+            speed: s.jets[i].speed,
+            thrust: out.gross,
+            velocity: out.jet_velocity,
+            temperature: out.jet_temperature,
+            flow: out.airflow,
+            delivery_pressure: out.delivery_pressure,
+            delivery_temperature: out.delivery_temperature,
+            rise: out.turbine_temperature - out.delivery_temperature,
+        }
+    };
     sound::Inputs {
+        jets: std::array::from_fn(jet),
         shaft_speed: h.shaft_speed,
         thrust: h.thrust,
         torque: h.torque,

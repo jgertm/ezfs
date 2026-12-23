@@ -131,6 +131,22 @@ efficiency = 0.75
 pressure_loss = 0.0326
 time = 0.8
 
+# No recording and no published level of a T-38A is in this table: all its
+# figures are estimates, those of the cabin from the PC-21's.
+[sound]
+canopy_density = 12.0           # kg/m^2: about 10 mm of acrylic
+canopy_run = 2.2                # m from the radome to the windshield, on the three-view
+canopy_area = 4.0               # m^2: both canopies, 3.3 m long
+wall_transfer = 0.58            # sound::Cabin::wall
+engine_transfer = 0.16          # sound::Cabin::engine
+
+# The J85's compressor of eight axial stages.
+[sound.compressor]
+blades = 31
+rpm = 16500.0
+idle_speed = 0.48
+level = 2.0                     # Pa rms at 1 m at 100 %
+
 # Two hydraulic systems move the surfaces, and springs give the feel (manual p. 1-20).
 # The manual gives the travel of the aileron stick. The other travels, the
 # springs, the bobweight and the trims are estimates. The bobweight gives a stick

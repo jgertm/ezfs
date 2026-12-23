@@ -16,6 +16,11 @@
 //!   level at 90 degrees, eq. (6), with the flight's effective velocity,
 //!   eq. (6b), and the convective factor of the directivity, eq. (5).
 //!
+//! A turbojet's (`Jet`), as the same two sources. The simulation gives the
+//! state of its cycle, and its afterburner makes the jet hotter and faster.
+//! Jets add as powers do. NASA TP-3053 (1991) has the levels of a J85 around
+//! it, which //sound:synth_test compares.
+//!
 //! A piston engine's (`Piston`), as tones at the orders of its cycle, two
 //! turns of the crankshaft: each cylinder's blowdown is a pulse of exhaust
 //! gas leaving the pipe, which radiates as a simple source of that volume
@@ -38,6 +43,52 @@
 //! estimates.
 
 use crate::model::{Band, Inputs, Tone};
+
+/// A turbojet at an instant, as `sim::jet::Output` has it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Jet {
+    /// Its nozzle, from the propeller's hub, body axes, m.
+    pub nozzle: [f64; 3],
+    /// The spool's speed as a fraction of 100 %; 0 for no engine.
+    pub speed: f64,
+    /// The thrust of the exhaust, N, its velocity, m/s, and its stagnation
+    /// temperature, K.
+    pub thrust: f64,
+    pub velocity: f64,
+    pub temperature: f64,
+    /// The air taken in, kg/s.
+    pub flow: f64,
+    /// The compressor's delivery pressure over that outside, its delivery
+    /// temperature, K, and how much hotter the burner makes the gas, K.
+    pub delivery_pressure: f64,
+    pub delivery_temperature: f64,
+    pub rise: f64,
+}
+
+/// The most jets an aircraft may have, and the numbers of one.
+pub const JETS: usize = 4;
+pub const JET_WORDS: usize = 11;
+
+impl Jet {
+    pub fn words(&self) -> [f64; JET_WORDS] {
+        let [x, y, z] = self.nozzle;
+        [x, y, z, self.speed, self.thrust, self.velocity, self.temperature, self.flow, self.delivery_pressure, self.delivery_temperature, self.rise]
+    }
+
+    pub fn from_words(w: &[f64]) -> Jet {
+        Jet {
+            nozzle: [w[0], w[1], w[2]],
+            speed: w[3],
+            thrust: w[4],
+            velocity: w[5],
+            temperature: w[6],
+            flow: w[7],
+            delivery_pressure: w[8],
+            delivery_temperature: w[9],
+            rise: w[10],
+        }
+    }
+}
 
 /// A turbine engine's exhaust.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -231,6 +282,128 @@ fn directivity(theta: f64) -> f64 {
     CORE_DIRECTIVITY[CORE_DIRECTIVITY.len() - 1].1
 }
 
+/// The air a listener hears an exhaust through, and where they are from it.
+struct Place {
+    /// Temperature, K, pressure, Pa, and speed of sound, m/s.
+    temperature: f64,
+    pressure: f64,
+    sound: f64,
+    /// The distance, m, and the angle from the engine's inlet axis, forward.
+    distance: f64,
+    theta: f64,
+    /// The flight's speed along that axis, m/s.
+    flight: f64,
+}
+
+impl Place {
+    fn new(s: &Inputs, exhaust: [f64; 3]) -> Place {
+        let c = s.speed_of_sound.max(1.0);
+        // From the speed of sound and the density, for dry air: c^2 = gamma R T.
+        let temperature = c * c / (1.4 * GAS);
+        let to = [s.listener[0] - exhaust[0], s.listener[1] - exhaust[1], s.listener[2] - exhaust[2]];
+        let distance = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt().max(0.5);
+        let along = to[0] * s.axis[0] + to[1] * s.axis[1] + to[2] * s.axis[2];
+        Place {
+            temperature,
+            pressure: s.density * GAS * temperature,
+            sound: c,
+            distance,
+            theta: (along / distance).clamp(-1.0, 1.0).acos(),
+            flight: (s.velocity[0] * s.axis[0] + s.velocity[1] * s.axis[1] + s.velocity[2] * s.axis[2]).max(0.0),
+        }
+    }
+
+    /// Core noise, TM X-71627, of a mass flow, kg/s, with the pressure ratio
+    /// and the delivery temperature of the compressor and the temperature
+    /// rise of the burner, K.
+    fn core(&self, mass: f64, ratio: f64, delivery: f64, rise: f64, peak: f64) -> Band {
+        let rankine = 1.8;
+        let oapwl = 56.5 + 10.0 * (mass / 0.4536 * (rise * rankine * ratio * self.temperature / delivery).powi(2)).max(1e-30).log10();
+        let level = oapwl + directivity(self.theta) - 20.0 * self.distance.log10();
+        Band { low: peak / 2.0, high: peak * 2.0, end: peak * 5.0, rms: 20e-6 * 10f64.powf(level / 20.0) }
+    }
+
+    /// The Mach number at which the eddies of a jet go past the air.
+    fn convective(&self, velocity: f64) -> f64 {
+        0.62 * (velocity - self.flight) / self.sound
+    }
+
+    /// Mixing noise, TM-79155, of a jet at `velocity`, m/s, and `temperature`,
+    /// K, from `area`, m^2.
+    fn mixing(&self, velocity: f64, temperature: f64, area: f64, heard: f64) -> Band {
+        if velocity <= self.flight + 1.0 {
+            return Band::default();
+        }
+        let ve = velocity * (1.0 - self.flight / velocity).powf(2.0 / 3.0);
+        let m = ve / self.sound;
+        let w = 3.0 * m.powf(3.5) / (0.6 + m.powf(3.5)) - 1.0;
+        let density = self.temperature / temperature;
+        // The levels are for the standard day at sea level: they go with
+        // rho c^2, which is the pressure.
+        let oaspl = 141.0
+            + 20.0 * (self.pressure / SEA_LEVEL).log10()
+            + 10.0 * (area / self.distance.powi(2) * density.powf(w)).log10()
+            + 10.0 * (m.powf(7.5) / (1.0 + 0.01 * m.powf(4.5))).log10();
+        let mc = self.convective(velocity);
+        let convection = -15.0 * (((1.0 + mc * self.theta.cos()).powi(2) + 0.04 * mc * mc) / (1.0 + 0.04 * mc * mc)).log10();
+        let diameter = (4.0 * area / std::f64::consts::PI).sqrt();
+        let peak = JET_STROUHAL * ve / diameter * heard;
+        Band { low: peak / 2.0, high: peak * 2.0, end: peak * 5.0, rms: 20e-6 * 10f64.powf((oaspl + convection) / 20.0) }
+    }
+}
+
+/// The gas constant of air, J/(kg K), its pressure at sea level, Pa, and the
+/// specific heat of burnt gas, J/(kg K).
+const GAS: f64 = 287.05;
+const SEA_LEVEL: f64 = 101_325.0;
+const BURNT_CP: f64 = 1148.0;
+
+/// The core and jet bands of an aircraft's turbojets, `heard` the Doppler
+/// factor.
+pub fn turbojets(s: &Inputs, heard: f64) -> [Band; 2] {
+    let bands = s.jets.map(|j| {
+        if j.speed <= 0.05 || j.velocity <= 0.0 {
+            return [Band::default(); 2];
+        }
+        let place = Place::new(s, j.nozzle);
+        let core = place.core(j.flow, j.delivery_pressure, j.delivery_temperature.max(1.0), j.rise, CORE_PEAK * j.speed.min(1.0) * heard);
+        // The nozzle's area as the jet fills it, with the density of the
+        // fully expanded gas.
+        let expanded = (j.temperature - j.velocity * j.velocity / (2.0 * BURNT_CP)).max(100.0);
+        let area = j.thrust / (place.pressure / (GAS * expanded) * j.velocity * j.velocity).max(1.0);
+        let mut mixing = place.mixing(j.velocity, expanded, area.max(1e-6), heard);
+        mixing.rms *= 10f64.powf(-bent(place.theta, place.convective(j.velocity)) / 20.0);
+        [core, mixing]
+    });
+    std::array::from_fn(|i| together(bands.map(|b| b[i])))
+}
+
+/// A jet bends its own sound away from its axis, dB lost at an angle from
+/// the intake. Equation (5) of TM-79155 does not have this: it is loudest
+/// where the eddies come at the speed of sound, or on the axis if they are
+/// slower. A J85 at 545 m/s is loudest at 140 degrees, and from there on
+/// this much below the equation (NASA TP-3053, figure 21). A faster jet, as
+/// with an afterburner, is loudest nearer the side and needs no correction;
+/// the change from one to the other is an estimate.
+fn bent(theta: f64, convective: f64) -> f64 {
+    let loudest = if convective > 1.0 { (-1.0 / convective).acos().to_degrees() } else { 180.0 };
+    let share = ((loudest - BENT) / 30.0).clamp(0.0, 1.0);
+    0.22 * (theta.to_degrees() - BENT).max(0.0) * share
+}
+
+/// Where the bent sound begins to fall, degrees.
+const BENT: f64 = 140.0;
+
+/// Bands as one: their powers' sum, and their corners' means by power.
+fn together(bands: [Band; JETS]) -> Band {
+    let power: f64 = bands.iter().map(|b| b.rms * b.rms).sum();
+    if power <= 0.0 {
+        return Band::default();
+    }
+    let mean = |of: fn(&Band) -> f64| bands.iter().map(|b| of(b) * b.rms * b.rms).sum::<f64>() / power;
+    Band { low: mean(|b| b.low), high: mean(|b| b.high), end: mean(|b| b.end), rms: power.sqrt() }
+}
+
 /// What the exhaust adds: its core and jet bands (a piston engine's noise
 /// is its core, its rumble at idle in the jet's place), and a piston engine's cycles a second, the pulses in a
 /// cycle, its orders and its roughness.
@@ -253,17 +426,8 @@ pub struct Heard {
 /// its power over the rated (`Inputs::core`). `heard`: the Doppler factor.
 pub fn heard(e: &Exhaust, s: &Inputs, speed: f64, heard: f64) -> Heard {
     let mut out = Heard { core: Band::default(), jet: Band::default(), cycle: 0.0, cylinders: 0.0, roughness: 0.0, tones: Orders::default(), clatter: 0.0, pulsing: 0.0, swells: Default::default(), unsteady: 1.0, propeller: 1.0 };
-    let c = s.speed_of_sound.max(1.0);
-    // Ambient temperature and pressure from the speed of sound and the
-    // density, for dry air: c^2 = gamma R T.
-    let t0 = c * c / (1.4 * 287.05);
-    let p0 = s.density * 287.05 * t0;
-    let to = [s.listener[0] - e.position[0], s.listener[1] - e.position[1], s.listener[2] - e.position[2]];
-    let r = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt().max(0.5);
-    let along = to[0] * s.axis[0] + to[1] * s.axis[1] + to[2] * s.axis[2];
-    // The angle from the engine's inlet axis (forward).
-    let theta = (along / r).clamp(-1.0, 1.0).acos();
-    let flight = (s.velocity[0] * s.axis[0] + s.velocity[1] * s.axis[1] + s.velocity[2] * s.axis[2]).max(0.0);
+    let place = Place::new(s, e.position);
+    let (t0, r) = (place.temperature, place.distance);
 
     if let Some(t) = &e.turbine {
         if speed > 0.05 {
@@ -275,31 +439,13 @@ pub fn heard(e: &Exhaust, s: &Inputs, speed: f64, heard: f64) -> Heard {
             let ratio = 1.0 + (t.pressure_ratio - 1.0) * speed * speed;
             let t3 = t0 * (1.0 + (ratio.powf(0.2857) - 1.0) / 0.85);
             let rise = t.temperature_rise * (s.core.max(0.0) / speed).min(1.5);
-            let rankine = 1.8;
-            let oapwl = 56.5 + 10.0 * (mass / 0.4536 * (rise * rankine * ratio * t0 / t3).powi(2)).max(1e-30).log10();
-            let level = oapwl + directivity(theta) - 20.0 * r.log10();
             // Lower at idle: a recording of the PC-21 there (TRVp3RrUolo, 80 s)
             // has it at about 250 Hz. With the speed is an estimate.
-            let peak = CORE_PEAK * speed.min(1.0) * heard;
-            out.core = Band { low: peak / 2.0, high: peak * 2.0, end: peak * 5.0, rms: 20e-6 * 10f64.powf(level / 20.0) };
+            out.core = place.core(mass, ratio, t3, rise, CORE_PEAK * speed.min(1.0) * heard);
 
             // The jet: its velocity from its thrust, F = m (Vj - V0).
             let thrust = t.jet_thrust * s.core.max(0.0);
-            let vj = flight + thrust / mass;
-            if vj > flight + 1.0 {
-                let ve = vj * (1.0 - flight / vj).powf(2.0 / 3.0);
-                let m = ve / c;
-                let w = 3.0 * m.powf(3.5) / (0.6 + m.powf(3.5)) - 1.0;
-                let density = p0 / (287.05 * t.jet_temperature) / s.density;
-                let oaspl = 141.0
-                    + 10.0 * (t.nozzle_area / (r * r) * density.powf(w)).log10()
-                    + 10.0 * (m.powf(7.5) / (1.0 + 0.01 * m.powf(4.5))).log10();
-                let mc = 0.62 * (vj - flight) / c;
-                let convection = -15.0 * (((1.0 + mc * theta.cos()).powi(2) + 0.04 * mc * mc) / (1.0 + 0.04 * mc * mc)).log10();
-                let diameter = (4.0 * t.nozzle_area / std::f64::consts::PI).sqrt();
-                let peak = JET_STROUHAL * ve / diameter * heard;
-                out.jet = Band { low: peak / 2.0, high: peak * 2.0, end: peak * 5.0, rms: 20e-6 * 10f64.powf((oaspl + convection) / 20.0) };
-            }
+            out.jet = place.mixing(place.flight + thrust / mass, t.jet_temperature, t.nozzle_area, heard);
         }
     }
 
