@@ -323,15 +323,12 @@ fn house_detail(tag: u32, pixel: f32) -> f32 {
 }
 
 fn building_look(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, grain: f32, night: bool, at: NoiseAt3, up: vec3f, detail: f32) -> BuildingLook {
-    var look: BuildingLook;
-    if detail > 0.0 {
-        look = building_detail(tag, roof_face, flat, texture, footprint, jacobian, grain, night, at, up);
-    } else {
-        look.glow = building_glow(tag, roof_face, texture, footprint, jacobian, night);
-    }
-    // After the detail, whose registers it would add to.
     let mean = building_mean(tag, roof_face, flat);
-    return BuildingLook(Surface(mix(mean.surface.color, look.surface.color, detail), 0.0, mix(mean.surface.roughness, look.surface.roughness, detail), 0.04), look.glow);
+    if detail <= 0.0 {
+        return BuildingLook(mean.surface, building_glow(tag, roof_face, texture, footprint, jacobian, night));
+    }
+    let full = building_detail(tag, roof_face, flat, texture, footprint, jacobian, grain, night, at, up);
+    return BuildingLook(Surface(mix(mean.surface.color, full.surface.color, detail), 0.0, mix(mean.surface.roughness, full.surface.roughness, detail), 0.04), full.glow);
 }
 
 fn building_detail(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, grain: f32, night: bool, at: NoiseAt3, up: vec3f) -> BuildingLook {
