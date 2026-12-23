@@ -315,8 +315,11 @@ const MIN_HEIGHT: f64 = 0.1;
 /// when the camera crosses a multiple of it.
 const PATTERN_PERIOD: f64 = 65_536.0;
 /// Nothing closer to the camera than this is drawn, m. There is no far
-/// limit.
-const NEAR: f32 = 0.2;
+/// limit. The door of a small aircraft is 0.16 m from the pilot's eye, and
+/// the corner of a wide picture sees twice as far as its middle there.
+/// The depths are floats, so a nearer plane costs no precision
+/// (assets/aircraft/cockpit_view_test.py holds the cockpits to this).
+const NEAR: f32 = 0.05;
 
 /// The scene's depth is reversed, from the projection (`perspective`): 1
 /// at the near plane, falling to 0 at infinity. What its target is

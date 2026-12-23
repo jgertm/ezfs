@@ -4,6 +4,7 @@ The simulator draws only the front of each face (render/src/gpu.rs,
 `cull_mode`). A skin without a lining is thus invisible from the inside.
 Rays go from the pilot's eye through a grid on the six sides of a cube.
 The first opaque face on each ray must have its front to the eye, or lie on one that has.
+Skin directly below a window pane is part of the window.
 """
 
 import argparse
@@ -15,6 +16,9 @@ import glb
 GRID = 50
 # A lining can lie this far behind the back of a face, metres along the ray.
 LINING = .05
+# The simulator draws nothing nearer than 0.05 m along the axis of the camera
+# (render/src/gpu.rs, `NEAR`). In the corner of a wide picture that is this far, metres.
+NEAREST = .1
 # The part of a triangle nearer than this to the plane of the eye is cut off, metres.
 NEAR = 1e-3
 
@@ -32,7 +36,7 @@ def cross(a, b):
 
 
 def triangles(gltf):
-    """Each opaque triangle: its material and its corners in the model frame."""
+    """Each triangle: its part and material, whether it is glass, and its corners in the model frame."""
     doc, origins = gltf["json"], glb.nodes(gltf)
     for node in doc["nodes"]:
         if "mesh" not in node:
@@ -40,12 +44,11 @@ def triangles(gltf):
         origin = origins[node["name"]]["origin"]
         for primitive in doc["meshes"][node["mesh"]]["primitives"]:
             material = doc["materials"][primitive["material"]]
-            if material.get("alphaMode") == "BLEND" or material["name"] == "glass":
-                continue
+            glass = material.get("alphaMode") == "BLEND" or material["name"] == "glass"
             points = [tuple(a + b for a, b in zip(p, origin)) for p in glb.accessor(gltf, primitive["attributes"]["POSITION"])]
             indices = [i for (i,) in glb.accessor(gltf, primitive["indices"])]
             for face in zip(indices[::3], indices[1::3], indices[2::3]):
-                yield node["name"] + "/" + material["name"], [points[i] for i in face]
+                yield node["name"] + "/" + material["name"], glass, [points[i] for i in face]
 
 
 def covered(corners, axis, sign):
@@ -75,9 +78,10 @@ def see_through(faces, eye):
     """The rays that meet an opaque face, and those that go out through the back of one.
 
     Each of the second is a distance, the name of the face, and the ray.
+    The third value is the distance to the nearest face, metres.
     """
-    fronts, backs = {}, {}
-    for name, corners in faces:
+    fronts, backs, panes = {}, {}, {}
+    for name, glass, corners in faces:
         a, b, c = corners = [sub(p, eye) for p in corners]
         normal = cross(sub(b, a), sub(c, a))
         for axis in range(3):
@@ -90,12 +94,14 @@ def see_through(faces, eye):
                     if min(sides) < 0 < max(sides):
                         continue
                     distance = dot(normal, a) / toward
-                    nearest = fronts if toward < 0 else backs
+                    nearest = panes if glass else fronts if toward < 0 else backs
                     if distance > 0 and (cell not in nearest or distance < nearest[cell][0]):
                         nearest[cell] = distance, name, ray
+    apart = lambda hit, other: (other[0] - hit[0]) * math.hypot(*hit[2]) if other else math.inf
     holes = {cell: hit for cell, hit in backs.items()
-             if cell not in fronts or (fronts[cell][0] - hit[0]) * math.hypot(*hit[2]) > LINING}
-    return fronts.keys() | backs.keys(), holes
+             if apart(hit, fronts.get(cell)) > LINING and abs(apart(hit, panes.get(cell))) > LINING}
+    nearest = min(hit[0] * math.hypot(*hit[2]) for hit in [*fronts.values(), *backs.values()])
+    return fronts.keys() | backs.keys(), holes, nearest
 
 
 def main():
@@ -108,10 +114,11 @@ def main():
     gltf, (first, last, sill) = glb.load(args.model), args.bow
     eye = next(node["extras"]["aircraft"]["pilot_eye"] for node in gltf["json"]["nodes"]
                if "aircraft" in node.get("extras", {}))
-    met, holes = see_through(triangles(gltf), eye)
+    met, holes, nearest = see_through(triangles(gltf), eye)
     at = lambda hole: [e + hole[0] * r for e, r in zip(eye, hole[2])]
     holes = [hole for hole in holes.values() if not (first <= at(hole)[2] <= last and at(hole)[1] >= sill)]
     assert len(met) > GRID * GRID, "the eye is not in a cockpit"
+    assert nearest > NEAREST, "a surface {:.3f} m from the eye is too near to be drawn".format(nearest)
     shown = sorted(holes, key=lambda hole: hole[1])
     for hole in shown[::max(1, len(shown) // 40)]:
         print("the back of {} at x {:.2f}, y {:.2f}, z {:.2f}".format(hole[1], *at(hole)))

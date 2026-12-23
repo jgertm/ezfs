@@ -2,6 +2,9 @@ load("@rules_python//python:defs.bzl", "py_test")
 load(":aircraft.bzl", "aircraft_fleet")
 load(":fleet.bzl", "FLEET")
 
+# The skin of the F4U's windscreen bow is between the panes at stations 4.09 and 4.16.
+COCKPIT_VIEW_ARGS = {"f4u": ["--bow 4.09 4.16 0.66"]}
+
 # The aircraft the build offers: to add one, see fleet.bzl.
 aircraft_fleet(
     name = "aircraft",
@@ -53,4 +56,17 @@ py_test(
     deps = ["//tools/aircraft:lib"],
 )
 
-exports_files(["cockpit_view_test.py"])
+# What the pilot of each aircraft sees of it: cockpit_view_test.py.
+[
+    py_test(
+        name = aircraft + "_cockpit_view_test",
+        size = "small",
+        srcs = ["cockpit_view_test.py"],
+        args = ["$(rootpath //assets/aircraft/{})".format(aircraft)] + COCKPIT_VIEW_ARGS.get(aircraft, []),
+        data = ["//assets/aircraft/" + aircraft],
+        legacy_create_init = 0,
+        main = "cockpit_view_test.py",
+        deps = ["//tools/aircraft:lib"],
+    )
+    for aircraft in FLEET
+]

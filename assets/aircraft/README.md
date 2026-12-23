@@ -216,8 +216,8 @@ If a shared constant does not agree with this aircraft, give the aircraft its ow
 - Fold an inner lining along the same diagonals as the skin. Where the outline is hollow, the flat faces of the skin can cover a pane on the smooth curve.
 - Look at the view from the pilot's eye in daylight. Check the instrument panel, the canopy frames, and the interior edges.
 - Close each inner lining into a thin shell. The exporter turns the faces of an open surface outward, and the pilot sees through them.
-- Declare the [cockpit view test](cockpit_view_test.py) for an aircraft with a lined cockpit. It finds each place where the pilot sees through the skin.
-  The 172S and the PC-21 do not have this test. The pilot of the 172S sees through the doors, roof, and floor. The pilot of the PC-21 sees through the canopy frame.
+- Run the [cockpit view test](cockpit_view_test.py) of the aircraft. It finds each place where the pilot sees through the skin.
+- Let the lining come a short distance over the edge of each window. The pilot sees some edges at a flat angle.
 - Exercise each moving part to both stops. Check gear and door clearance throughout their travel.
 - Deliberately change a hinge or dimension in a temporary copy. Confirm that the expected check fails.
 - Check each published operating point under its stated conditions. Keep unexplained flight-model deviations visible in the tests and aircraft guide.

@@ -551,6 +551,30 @@ def canopy_part(airframe):
             faces.append("cockpit_dark" if i in base_edges else "paint_frame" if framed else "glass")
     mesh = with_faces(skin_loft(rings, base_edges), faces + ["paint_frame", "paint_frame"])
 
+    # Only the front of a face is drawn, so the pilot needs a lining to see
+    # the frame: a closed shell inside each run of the frame.
+    def lining(run):
+        ring = lambda points: [g.add(p, g.scale(n, -d)) for d, row in ((2.0, points), (7.0, points[::-1])) for p, n in row]
+        return piece("cockpit_dark", g.loft([ring(points) for points in run]))
+
+    def lip(a, b, share=0.2):
+        """A point (or a row of points) that goes on from `a` towards `b`, over the edge of the glass."""
+        if isinstance(a, list):
+            return [lip(p, q, share) for p, q in zip(a, b)]
+        return g.lerp3(a[0], b[0], share), g.unit(g.lerp3(a[1], b[1], share))
+
+    middle = [(a["fs"] + b["fs"]) / 2 for a, b in zip(sections, sections[1:])]
+    front = sum(m < canopy["glass"][0][0] for m in middle)
+    rear = sum(m <= canopy["glass"][-1][0] for m in middle)
+    over = [ring[:2 * around + 1] for ring in rings]
+    linings = [lining(run) for run in (
+        over[:front + 1] + [lip(over[front], over[front + 1])] if front else [],
+        [lip(over[rear], over[rear - 1])] + over[rear:] if rear < len(over) - 1 else [],
+    ) if run]
+    foot = CANOPY_BANDS[0]
+    right = [row[:foot + 1] + [lip(row[foot], row[foot + 1])] for row in over[front:rear + 1]]
+    linings += [lining(right), lining([[(mirror_point(p), mirror_point(n)) for p, n in row] for row in right])]
+
     # The arch between the cockpits: a strap over the glass, leaning forward from the crown to the sills.
     (s0, s1), (c0, c1) = canopy["arch"]["sill"], canopy["arch"]["crown"]
     foot_wl, crown_wl = edge(s0), at(c0)["point"](90.0)[2]
@@ -581,7 +605,7 @@ def canopy_part(airframe):
     front, rear = (hinge_point(fs) for fs in canopy["hinge_fs"])
     axis = g.unit(g.sub(front, rear))
     pivot = g.lerp3(front, rear, 0.5)
-    return [part("canopy", pivot, [mesh], articulation=articulation(airframe, "canopy", axis)),
+    return [part("canopy", pivot, [mesh] + linings, articulation=articulation(airframe, "canopy", axis)),
             part("canopy_arch", pivot, [arch], parent="canopy")]
 
 

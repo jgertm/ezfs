@@ -1,19 +1,6 @@
 load("//assets/aircraft:aircraft.bzl", "aircraft_flight", "aircraft_model", "aircraft_reference")
-load("@rules_python//python:defs.bzl", "py_test")
 
 exports_files(["airframe.toml"])
-
-py_test(
-    name = "cockpit_view_test",
-    size = "small",
-    srcs = ["//assets/aircraft:cockpit_view_test.py"],
-    # The skin of the bow is between the panes at stations 4.09 and 4.16.
-    args = ["$(rootpath :f4u) --bow 4.09 4.16 0.66"],
-    data = [":f4u"],
-    legacy_create_init = 0,
-    main = "//assets/aircraft:cockpit_view_test.py",
-    deps = ["//tools/aircraft:lib"],
-)
 
 aircraft_model(
     name = "f4u",
