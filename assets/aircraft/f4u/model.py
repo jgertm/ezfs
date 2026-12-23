@@ -58,10 +58,13 @@ SILL = g.smooth_curve([(1.2, .30), (3.3, .62), (3.60, .815), (3.70, .765), (3.85
                        (4.18, .67), (4.60, .71), (4.86, .77), (5.1, .74), (6.5, .60), (8, .45), (9.74, .32)])
 
 
+STATIONS = g.subdivide([1.20, 1.74, 2.49, 3.25, 3.56, 3.60, 3.85, 4.09, 4.16, 4.32, 4.60, 4.83, 4.95,
+                        5.27, 5.77, 6.53, 7.35, 8.04, 8.79, 9.30, 9.55, 9.64, 9.69, 9.72, 9.74], .4)
+
+
 def fuselage_skin(body):
     """One skin from the firewall to the tail cone. The hood follows its crown line."""
-    stations = g.subdivide([1.20, 1.74, 2.49, 3.25, 3.56, 3.60, 3.85, 4.09, 4.16, 4.32, 4.60, 4.83, 4.95,
-                            5.27, 5.77, 6.53, 7.35, 8.04, 8.79, 9.30, 9.55, 9.64, 9.69, 9.72, 9.74], .4)
+    stations = STATIONS
     lower, side, upper = 10, 5, 10
     rings = []
     for x in stations:
@@ -118,6 +121,49 @@ def bow(body, x):
     return paint("navy", g.tube(path, section))
 
 
+def hoop(body, first, last):
+    """A lining of the skin above the sill between two stations."""
+    def section(x):
+        middle, top, bottom, w, e = (body[k](x) for k in ("middle", "top", "bottom", "width", "exponent"))
+        edge = g.theta_at_height(middle, top, bottom, e, SILL(x))
+
+        def path(inset):
+            right = [g.superellipse_point(w-inset, middle, top-inset, bottom, e, edge+(90-edge)*i/10) for i in range(11)]
+            return [(x, y, z) for y, z in right + [(-y, z) for y, z in reversed(right[:-1])]]
+        return path(.004) + list(reversed(path(.020)))
+    return paint("navy", g.loft([section(x) for x in (first, (first+last)/2, last)]))
+
+
+# The cockpit from the front bulkhead to the one behind the seat, and its floor above the wing.
+TUB = (3.56, 4.94)
+FLOOR = -.06
+# The lining is this far inside the skin, so that the flat faces of the skin do not cut it.
+LINING = .008
+
+
+def tub(body):
+    """The floor and the sides up to the glazing: one closed shell, open at the top."""
+    def section(x):
+        rows = [FLOOR+(SILL(x)-FLOOR)*i/8 for i in range(9)]
+
+        def path(inset, floor):
+            right = [(x, hull_width(body, x, z)-inset, z) for z in [floor] + rows[1:]]
+            return list(reversed(right)) + [(x, -y, z) for x, y, z in right]
+        return path(LINING, FLOOR-.03) + list(reversed(path(LINING+.03, FLOOR)))
+    first, last = TUB
+    return g.loft([section(x) for x in g.subdivide([first] + [x for x in STATIONS if first < x < last] + [last], .1)])
+
+
+def bulkhead(body, x, thickness):
+    """A wall across the whole fuselage, just inside the skin."""
+    def section(x):
+        middle, top, bottom, w, e = (body[k](x) for k in ("middle", "top", "bottom", "width", "exponent"))
+        right = [g.superellipse_point(w-LINING, middle, top-LINING, bottom+LINING, e if a >= 0 else 2, a)
+                 for a in (-90+7.5*i for i in range(25))]
+        return [(x, y, z) for y, z in right + [(-y, z) for y, z in reversed(right[1:-1])]]
+    return g.loft([section(x), section(x+thickness)])
+
+
 def cockpit(body):
     """Surfaces seen from the seat. The outer skin is visible only from outside."""
     def arch(x, base, top, inset):
@@ -128,19 +174,13 @@ def cockpit(body):
 
     # Deck below the windscreen, to the top of the instrument panel.
     yield paint("interior", g.loft([arch(3.50+.53*i/9, .40, g.lerp(.775, .915, i/9), g.lerp(.12, .04, i/9)) for i in range(10)]))
-    for sign in (-1, 1):
-        def wall(x):
-            rows = [.12+(SILL(x)-.12)*i/6 for i in range(7)]
-            edge = [(x, sign*(hull_width(body, x, z)-.03), z) for z in rows]
-            return edge + [(x, y-sign*.03, z) for x, y, z in reversed(edge)]
-        yield paint("interior", g.loft([wall(3.95+.1*i) for i in range(11)]))
+    yield paint("interior", tub(body))
+    yield paint("interior", bulkhead(body, TUB[0], .02))
+    # The thin windscreen bow, which keeps the view ahead, and the lining behind the hood glazing.
     yield bow(body, 4.125)
+    yield hoop(body, 4.82, 4.91)
     # Bulkhead and headrest behind the seat.
-    def slab(x):
-        middle, top, w = (body[k](x) for k in ("middle", "top", "width"))
-        points = [g.superellipse_point(w-.03, middle, top-.03, -.5, body["exponent"](x), -60+7.5*i) for i in range(21)]
-        return [(x, y, z) for y, z in points + [(-y, z) for y, z in reversed(points[:-1])]]
-    yield paint("interior", g.loft([slab(4.90), slab(4.94)]))
+    yield paint("interior", bulkhead(body, 4.90, .04))
     yield paint("black", g.loft([[(x, y, z) for y, z in ((-.10, .84), (.10, .84), (.085, 1.01), (-.085, 1.01))]
                                  for x in (4.83, 4.91)]))
 

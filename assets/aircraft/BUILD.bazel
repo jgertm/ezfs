@@ -52,3 +52,5 @@ py_test(
     ],
     deps = ["//tools/aircraft:lib"],
 )
+
+exports_files(["cockpit_view_test.py"])

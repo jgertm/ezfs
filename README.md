@@ -82,7 +82,7 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 
 | Area | Limit | Details |
 |---|---|---|
-| Aircraft | The aerodynamic model applies to subsonic flight. Fuel use does not reduce the aircraft mass. All loads and fuel are on the centreline, so the model has no lateral imbalance. The 172S, trimmed slow at part throttle, rolls hands off: 7° in 20 s at 93 kt and throttle 0.61. The F4U-1D needs too little right rudder at low speed with full power. | [Flight model](sim/README.md), [F4U-1D limits](assets/aircraft/f4u/README.md#estimates-and-limits) |
+| Aircraft | The aerodynamic model applies to subsonic flight. Fuel use does not reduce the aircraft mass. All loads and fuel are on the centreline, so the model has no lateral imbalance. The 172S, trimmed slow at part throttle, rolls hands off: 7° in 20 s at 93 kt and throttle 0.61. The F4U-1D needs too little right rudder at low speed with full power. The 172S and PC-21 cockpits have see-through parts. | [Flight model](sim/README.md), [F4U-1D limits](assets/aircraft/f4u/README.md#estimates-and-limits) |
 | Weather | Wind is uniform. Clouds do not cause turbulence, icing, or precipitation. | [Air and aerodynamics](sim/README.md#air-and-aerodynamics), [sky and clouds](render/README.md#sky-and-clouds) |
 | Water | Waves change reflected light on a flat surface. Sea level has no tide. | [Water and ground](render/README.md#water-and-ground), [terrain](assets/README.md#terrain-and-airports) |
 | Terrain and airports | Resolution and [ground covers](ground/README.md#limits) vary by region. Runway starts cover the conterminous United States. | [Scene data](assets/README.md) |
