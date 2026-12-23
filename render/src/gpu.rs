@@ -5569,9 +5569,16 @@ impl PreparedTile {
 /// (`terrain::Tile::cover_at`): where any of the four has water, the
 /// mean is the water's, and the cover does not take from it.
 fn surface_mean(four: [[f32; 4]; 4]) -> [f32; 4] {
-    let mean = |c: usize, least: f32| four.iter().fold(0.0, |sum, t| sum + t[c].max(least) / 4.0);
-    let wet = four.iter().any(|t| t[3] > 0.0);
-    [mean(0, -1.0), mean(1, -1.0), mean(2, -1.0), mean(3, if wet { 0.0 } else { -1.0 })]
+    let mut sum = [0.0; 4];
+    let mut water = 0.0;
+    for t in four {
+        (0..4).for_each(|c| sum[c] += t[c] / 4.0);
+        water += t[3].max(0.0) / 4.0;
+    }
+    if water > 0.0 {
+        sum[3] = water;
+    }
+    sum
 }
 
 /// The levels of a tile's surface, finest first, each a square of
