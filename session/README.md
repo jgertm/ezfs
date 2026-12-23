@@ -6,6 +6,9 @@ It has no browser code. The page, the native program, and the tests call the sam
 `//session:airfield` holds the airport record (`airport`) and the airport index (`index`).
 The build tools that write those files link `//session:airfield` only. A flight change does not compile them again.
 
+A round of [Air Combat](../combat/README.md) is not part of the flight. The app advances it after each flight frame.
+A snapshot and a key item of a session record include the round.
+
 ## Autopilot
 
 The autopilot (`src/autopilot.rs`) holds the altitude at engagement. The pilot keeps the throttle.

@@ -36,8 +36,8 @@ The [browser tests](browser/README.md) and the [gallery](gallery/README.md) draw
 
 ## Flight controls
 
-Press `?` to show the controls. Open the pause menu to select an aircraft, change the weather, or set up a gamepad.
-Use the [flight settings](app/flight-settings.md) to share a flight by address.
+Press `?` to show the controls. Open the pause menu to select an aircraft or [Air Combat](combat/README.md), change the weather, or set up a gamepad.
+[Flight settings](app/flight-settings.md) share a flight by address.
 
 | Control | Key |
 |---|---|
@@ -45,11 +45,11 @@ Use the [flight settings](app/flight-settings.md) to share a flight by address.
 | Roll left or right | A or D |
 | Apply left or right rudder | Q or E |
 | Increase or decrease throttle | R or F |
-| Apply the wheel brakes | Hold Space |
+| Apply wheel brakes | Hold Space |
 | Change the camera | C |
 | Pause or resume | P |
 
-The [bindings table](input/src/bindings.rs) supplies the controls shown in the simulator.
+The [bindings table](input/src/bindings.rs) supplies the controls in the simulator.
 
 ## Native program
 
@@ -94,7 +94,7 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 | Frame rate | The native program sets no display rate. A 90 Hz Steam Deck holds 90, 45, or 30 frames per second. | [Frame rate](render/README.md#frame-rate), [Deck guide](deck/README.txt) |
 | Replay | A replay cannot repeat the tile arrival order or the device load. A few pixels and all frame times can differ. | [Session records](record/README.md#limits) |
 | Build tools | Rust programs get the same maths results on each host. Python tools and Rust constants use the host C library. | [Hermetic maths](tools/rust/README.md#hermetic-maths) |
-| Game elements | The SLAC Klystron Gallery is a fly-through tunnel, about 1.6 times the real section. Only the tunnel walls crash an aircraft. | [SLAC tunnel](landmark/tunnel/README.md) |
+| Game elements | The SLAC Klystron Gallery is a fly-through tunnel, about 1.6 times the real section. Only the tunnel walls crash an aircraft. Air Combat targets do not move or shoot. The guns have no recoil. | [SLAC tunnel](landmark/tunnel/README.md), [Air Combat](combat/README.md#limits) |
 
 ## Glossary
 

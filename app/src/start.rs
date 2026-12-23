@@ -30,6 +30,7 @@
 //! | `propeller-angle` | how far the propeller has turned when the flight starts, degrees, the way it turns: where its blades stand | 0 |
 //! | `gear` | `up` or `down`: where a start in the air has its gear, if it retracts, and its lever | down |
 //! | `chase` | the chase camera's turn about the aircraft, degrees, as `yaw,pitch`: yaw to the right, pitch up (negative: from below, the view up). The right stick sets the same. As `yaw,pitch,distance,lens`, also its distance from the aircraft, m, and its vertical field of view, degrees: a long lens from far back. With `fit` as the distance, the camera stands where the aircraft fills the picture | `0,0` |
+//! | `fight` | with `mode=combat`: how many seconds, to 30, the aircraft has flown straight on with its guns firing when the flight starts, which they go on doing: for a picture of a fight | none |
 //! | `shutter` | the exposure each frame's picture is the average of, s, as `0.0167`: what a turning propeller blurs over (`scene::view`) | a still's or a stepped page's sixtieth or step; otherwise the frame's time, 1/240 to 1/24 s |
 //! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
@@ -116,6 +117,9 @@ pub struct Start {
     /// Offer the tutorial as on a first visit though the address says
     /// when it is (`tutorial::offer`): for its test.
     pub offer: bool,
+    /// Air Combat: the round is so many seconds old, the guns firing on
+    /// the way to the start and after it, for a picture of a fight.
+    pub fight: Option<f64>,
     /// Draw nothing until the picture is complete. Loading is then not
     /// held up by frames nobody looks at, which matters where a frame
     /// takes a second to draw.
@@ -242,6 +246,7 @@ impl Default for Start {
             paused: false,
             bare: false,
             offer: false,
+            fight: None,
             still: false,
             trace_buildings: false,
             stepped: None,
@@ -306,7 +311,7 @@ pub const HOME: &str = "KPAO";
 /// (how it is drawn, what is measured, telemetry) can change across a
 /// reload without starting it afresh.
 pub const DEFINING: &[&str] = &[
-    "airport", "runway", "lat", "lon", "agl", "heading", "pitch", "bank", "speed", "camera", "paused", "stepped", "carried", "turn", "sway", "date", "time",
+    "airport", "runway", "mode", "lat", "lon", "agl", "heading", "pitch", "bank", "speed", "camera", "paused", "stepped", "carried", "turn", "sway", "date", "time",
     "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds", "marine", "aircraft", "manifest", "load", "lights", "rpm",
     "propeller-angle", "gear", "chase",
 ];
@@ -398,6 +403,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             }
             "bare" => start.bare = true,
             "offer" => start.offer = true,
+            "fight" => start.fight = Some(number(key, value)?.clamp(0.0, 30.0)),
             "opt" => {}
             "still" => start.still = true,
             "trace-buildings" => start.trace_buildings = true,

@@ -93,6 +93,13 @@ A 90 Hz display thus gives 90, 45, or 30. A 60 Hz display gives 60 or 30.
 - No program sets a display rate at this time. The browser cannot. Gamescope on the Steam Deck has no request for the rate of one program ([Deck guide](../deck/README.txt)).
 - `//app:headless_fidelity_test` flies panels of 60, 90, 120, and 144 Hz with and without display modes.
 
+## Air Combat effects
+
+[combat.rs](src/combat.rs) draws the targets as meshes, and the tracers, fire, and smoke as flat sprites that face the camera.
+The sprites are in the pass of the propeller disc. They fade into the surfaces behind them.
+A puff of smoke becomes thin when the camera is near it. This limits the number of sprites that fill the picture.
+Free flight has none of these draws.
+
 ## Aircraft image
 
 The drawn propeller blades stay at their low pitch stop. The flight model can change blade pitch.

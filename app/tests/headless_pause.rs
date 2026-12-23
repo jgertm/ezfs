@@ -101,6 +101,8 @@ fn gamepad_edges_and_pointer_share_focus() {
     // The d-pad steps over the empty rows that part the groups.
     let aircraft_row = pause(&sim)["rows"].as_array().unwrap().iter().position(|r| r.as_str().unwrap().starts_with("Aircraft")).unwrap();
     tap(&mut sim, pad, 13);
+    assert!(pause(&sim)["rows"][pause(&sim)["focus"].as_u64().unwrap() as usize].as_str().unwrap().starts_with("Mode"));
+    tap(&mut sim, pad, 13);
     assert_eq!(pause(&sim)["focus"], aircraft_row);
     tap(&mut sim, pad, 0);
     assert_eq!(menu(&sim), "Aircraft");
@@ -135,6 +137,7 @@ fn gamepad_edges_and_pointer_share_focus() {
     let pad = &mut headless::pad("remapped", "");
     tap(&mut sim, pad, 8);
     assert_eq!(menu(&sim), "Paused");
+    tap(&mut sim, pad, 12);
     tap(&mut sim, pad, 12);
     assert_eq!(pause(&sim)["focus"], aircraft_row);
     tap(&mut sim, pad, 2);

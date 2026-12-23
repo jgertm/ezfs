@@ -38,6 +38,8 @@ report's climb speed.
 
 `panel` is the airframe file's `[panel]`, the cockpit panel that the
 overlay draws (assets/aircraft/README.md, "Cockpit panel"), or null.
+`guns` is the name of its `[armament]`, or null: Air Combat is played
+with an aircraft that has them.
 """
 
 import argparse
@@ -177,6 +179,7 @@ def entry(id, airframe_path, model, flight, picture, model_speeds):
         "preview": picture or None,
         "speeds": speeds(airframe, modelled, airframe_path),
         "panel": panel(airframe["panel"], airframe_path + ": panel") if "panel" in airframe else None,
+        "guns": airframe["armament"]["name"] if "armament" in airframe else None,
     }
 
 

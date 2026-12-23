@@ -107,6 +107,19 @@ Specify propeller rotation as seen from behind. Use radius and chord fractions f
 Give a variable-pitch blade the `pitch` for which it is twisted.
 Then use `turn` for the angle in degrees from there to the low pitch stop.
 
+## Guns
+
+The `[armament]` table of `flight.toml` gives an aircraft its guns. An aircraft without the table cannot play [Air Combat](../../combat/README.md).
+[armament.rs](../../sim/src/armament.rs) gives the units and the meaning of each value.
+
+| Record | Required information |
+|---|---|
+| `[armament]` | Rate, dispersion, convergence distance, useful range, and tracer ratio |
+| `[armament.round]` | Mass, calibre, muzzle velocity, damage, and drag coefficient by Mach number |
+
+The airframe file gives the position of each muzzle, the sight line, and the name on the display.
+Put the sources in comments beside the values. Identify estimates.
+
 ## Reference data
 
 Use `reference/documents.toml` for each source URL and checksum.

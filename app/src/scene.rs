@@ -405,6 +405,7 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         aircraft_cloud_light: 1.0,
         clouds_back_to_back: false,
         clouds_still: false,
+        fight: None,
         bridges: Vec::new(),
         bridge_casters: Vec::new(),
         bridge_cascaded: Default::default(),

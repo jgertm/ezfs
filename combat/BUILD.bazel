@@ -1,0 +1,35 @@
+load("//tools:rust.bzl", "DEVELOPMENT")
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
+
+# A round of Air Combat: the targets, the rounds in flight, what they
+# hit, and the score. Pure functions over plain data.
+rust_library(
+    name = "combat",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    rustc_flags = DEVELOPMENT,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//noise",
+        "//sim",
+        "@crates//:glam",
+        "@crates//:serde",
+    ],
+)
+
+# The rounds' flight against the published drag of the 20 mm shell and
+# its published time of flight, and whole rounds of combat: targets shot
+# down, missed, flown into, and all cleared.
+rust_test(
+    name = "combat_test",
+    size = "small",
+    srcs = ["tests/combat.rs"],
+    data = ["//assets/aircraft/f4u:flight"],
+    edition = "2024",
+    deps = [
+        ":combat",
+        "//sim",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)

@@ -37,4 +37,7 @@ pub(crate) fn draw(_: &App, _: &mut Frame) {}
 
 pub(crate) fn watch_pointer(_: &crate::Shared) {}
 
+/// A scene of Air Combat names an aircraft with guns.
+pub(crate) fn unarmed(_: &mut App) {}
+
 pub(crate) fn publish(_: &App) {}

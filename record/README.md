@@ -31,6 +31,7 @@ The simulator is deterministic for the same inputs and the same clock. The repla
 The frame flags give a frame to the GPU (`GAVE`), a held flight (`WAITING`), the pause, the menu, a complete picture, and a crash.
 The header of each chunk gives the build, the release, the world seed, the start address, the window size, the present mode, and the GPU.
 The world seed and the date and time of day are in the address. The weather and the camera are in the flight state.
+A key item in Air Combat also holds the round: the targets, the shells, and the score.
 
 ### Why inputs and key items
 
