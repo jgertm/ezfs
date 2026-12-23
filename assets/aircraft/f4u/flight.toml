@@ -165,17 +165,21 @@ travel = [0.107, 0.107] # NACA RM A7C05, fig. 4: 22.5 degrees on a 10.75-inch ha
 alpha = -0.15
 delta = -0.35
 
-# The rudder tab is set to hold the fin offset in fast level flight: 2.5 degrees
-# of left rudder. The pedal force limit cannot hold it above 290 knots.
+# Handwheels on the left shelf set the rudder and aileron tabs (poh:24).
+# With each trim at zero, the rudder tab holds the fin offset in fast level
+# flight: 2.5 degrees of left rudder. Each trim moves its tab to both stops.
 [lateral_trim.rudder]
-gearing = 1
+gearing = 1 # estimated
 rig = -0.044
-travel = [-0.3, 0.3]
+travel = [-0.3142, 0.3142] # NACA RM A7C05, p. 6: 18 degrees each way
+cockpit = [-0.2702, 0.3582] # from the rigging to the stops
 
+# Only the left aileron has a trim tab, and it moves both ailerons.
 [lateral_trim.aileron]
-gearing = 1
+gearing = 0.5 # estimated: half of the gearing for a tab on each aileron
 rig = 0
-travel = [-0.15, 0.15]
+travel = [-0.2618, 0.2618] # NACA RM A7C05, p. 5: 15 degrees each way
+cockpit = [-0.2618, 0.2618]
 
 # Tailwheel steering has the opposite sign to nosewheel steering.
 [[contacts]]

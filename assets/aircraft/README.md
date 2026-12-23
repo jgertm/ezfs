@@ -125,15 +125,18 @@ See the [reference validator](../../tools/aircraft/check_reference.py) for the a
 6. Define the loading stations, moving parts, reference geometry, and checks in `airframe.toml`.
 7. Build the visual model from the measured cross-sections and planforms. Fit smooth curves to a trace. Do not put the skin through each measured point.
 8. Define the flight model in `flight.toml` with SI units and body axes.
-9. Enter the independent reference data with its conditions and citations.
-10. Implement the comparisons in `handbook.rs`.
-11. Declare the aircraft targets with the [build macros](aircraft.bzl).
-12. Add the `[panel]` record to `airframe.toml`.
-13. Fit the [sound](#fit-the-sound) to recordings of the aircraft.
-14. Add the aircraft to the [fleet list](fleet.bzl).
-15. Document estimates, unmodeled features, and deviations from the references.
+9. List each control in the cockpit from the flight manual. Include the trim of each axis.
+10. Give each aileron or rudder trim in the cockpit a `cockpit` range in `[lateral_trim]`. Without it, the pilot cannot move the trim.
+11. Enter the independent reference data with its conditions and citations.
+12. Implement the comparisons in `handbook.rs`.
+13. Declare the aircraft targets with the [build macros](aircraft.bzl).
+14. Add the `[panel]` record to `airframe.toml`.
+15. Fit the [sound](#fit-the-sound) to recordings of the aircraft.
+16. Add the aircraft to the [fleet list](fleet.bzl).
+17. Add a cruise and a climb to the [autopilot test](../../session/tests/autopilot.rs). Add the never-exceed speed there.
+18. Document estimates, unmodeled features, and deviations from the references.
 
-The fleet target supplies the aircraft to the page, the sites, and the fleet tests. Do not list the aircraft in another package.
+The fleet target supplies the aircraft to the page, the sites, and the fleet tests. Do not list the aircraft in another package, except in a test with cases for each aircraft.
 
 ### Smooth skin
 
@@ -214,6 +217,10 @@ If a shared constant does not agree with this aircraft, give the aircraft its ow
 - Look at the trace of a landing. Confirm that the wheels stay on the ground and that the pilot brakes.
 - Divide each stability derivative into the shares of the wing, the bodies and the tail. A correct sum can hide two errors.
 - Trim the aircraft up to its maximum level speed. Confirm that the pedal force can hold the rudder.
+- Compare Aircraft Actions with the list of cockpit controls. Confirm that no control is missing.
+- Set the aileron and rudder trims for zero force in a climb and a glide, at low and high speed. Confirm that each trim stays off its stops.
+- Release the controls after you trim. Confirm that the wings stay level.
+- Compare the rudder angle at low speed and full power with a flight test. Trims that remove all force can hide a wrong angle.
 - Check that the flight model and the visual model use the same blade twist and chord.
 - Ask a person to compare the synthesizer with each recording by ear. A small spectrum error does not prove a good sound.
 - Compare the rumble below 200 Hz with the tones there. Equal levels in a band can hide noise in place of a tone.
