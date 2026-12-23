@@ -252,7 +252,7 @@ fn fs(in: VsOut) -> FsOut {
     // fails, at the illuminance their photocells switch at on a surface
     // facing the northern sky: half the sky's on level ground
     // (`lights::fixture::ROADWAY_SWITCH`).
-    let night = !DAY_ONLY && in.switch_light < ROADWAY_SWITCH;
+    let night = !DAY_ONLY && (NIGHT_ONLY || in.switch_light < ROADWAY_SWITCH);
 #if SHORE
     // How much of the pixel is water. The land is worked out only where
     // some of it is land, and the water only where some is water: on a
@@ -301,7 +301,7 @@ fn fs(in: VsOut) -> FsOut {
     let normal = normalize(surface_at.xyz);
     // Shadows reduce direct sunlight only. Skip shadow lookups where no sunlight reaches the surface.
     var sunlit = 1.0;
-    if any(in.sun > vec3f(0.0)) {
+    if !NIGHT_ONLY && any(in.sun > vec3f(0.0)) {
         sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0)
         * cloud_shadow(in.position, in.height);
     }

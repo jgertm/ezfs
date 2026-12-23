@@ -816,7 +816,7 @@ fn fs(in: VsOut) -> FsOut {
 #if PLACED
     // The survey supplies coordinates in storeys and bays. Use the same
     // pixel-filtered pane in the daylight surface and in its night emission.
-    let dusk = select(1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))), 0.0, DAY_ONLY);
+    let dusk = select(select(1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))), 0.0, DAY_ONLY), 1.0, NIGHT_ONLY);
     // The windows people light come on before the floodlights.
     let windows = select(windows_on(dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))), 0.0, DAY_ONLY);
     var window_on = dusk;
