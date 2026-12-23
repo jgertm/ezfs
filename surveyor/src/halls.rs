@@ -36,7 +36,7 @@ struct Args {
     /// The mapped hall has a lower exhibition hall against each side.
     #[arg(long)]
     side_halls: bool,
-    #[arg(long, value_parser=["roofing","painted_metal","metal_sides"])]
+    #[arg(long, value_parser=["roofing","painted_metal"])]
     roof_surface: String,
     #[arg(long)]
     out: PathBuf,

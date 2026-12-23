@@ -85,6 +85,7 @@ LANDMARK = {
     "halls": "//landmark/records",
     "civic": "//landmark/records",
     "roofs": "//landmark/records",
+    "sited": "//landmark/records",
     "summits": "//landmark/records",
     "piers": "//landmark/records",
     "terraces": "//landmark/records",
@@ -211,6 +212,16 @@ rust_binary(
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = LIDAR + ["//building", "//lights/records", "//road", "@crates//:serde", LANDMARK["roofs"]],
+)
+
+rust_binary(
+    name = "surveyor_sited",
+    srcs = ["src/sited.rs", "src/datum.rs", "src/lidar.rs"],
+    crate_root = "src/sited.rs",
+    aliases = {LANDMARK["sited"]: "landmark"},
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = LIDAR + [LANDMARK["sited"]],
 )
 
 rust_binary(
