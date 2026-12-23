@@ -182,6 +182,36 @@ pub struct Mesh {
     pub indices: Vec<u32>,
     /// At most `MAX_LINES`.
     pub lines: Vec<Line>,
+    /// The same placed thing with fewer triangles, each coarser than the
+    /// one before: what a group of `placements` small in the picture is
+    /// drawn with (`gpu::Renderer::prepare_placed`). None for most.
+    pub coarser: Vec<Coarser>,
+}
+
+/// What `gpu::Renderer::trees_seen` found.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TreesSeen {
+    /// The placements of all the landmarks held, trees or not.
+    pub held: u64,
+    /// The trees and low plants drawn.
+    pub drawn: u64,
+    /// Those that stand in the picture and are a pixel wide or wider.
+    pub in_sight: u64,
+    /// Those of them that were not drawn.
+    pub missing: u64,
+    /// The most that a shape drawn was from the finest, in pixels of the
+    /// detail that levels are chosen for.
+    pub error: f32,
+}
+
+/// A coarser shape of a placed thing.
+#[derive(Clone)]
+pub struct Coarser {
+    pub vertices: Vec<Vertex>,
+    pub indices: Vec<u32>,
+    /// How far it is from the true shape, as a share of a placement's
+    /// `scale` across.
+    pub error: f32,
 }
 
 /// Mirrors `Landmark` in landmark.wgsl.

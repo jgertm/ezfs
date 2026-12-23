@@ -17,6 +17,7 @@ pub mod clouds;
 pub mod glare;
 pub mod bridges;
 mod aside;
+mod cull;
 mod scopes;
 mod gpu;
 pub mod landmark;
@@ -36,7 +37,7 @@ use std::collections::HashMap;
 use glam::{DVec2, DVec3, Mat3, Mat4, Quat, Vec3};
 
 pub use gpu::ACQUIRE;
-pub use gpu::{DAY_ELEVATION, Failure, FailureKind, FrameTime, Late, NO_WEBGPU, NativeTarget, OFFSCREEN_FORMAT, PaintShown, PreparedTile, Renderer, SceneSamples, Tuning, account, scaled, tile_bytes, webgpu};
+pub use gpu::{DAY_ELEVATION, Failure, FailureKind, FrameTime, Late, NO_WEBGPU, NativeTarget, OFFSCREEN_FORMAT, PaintShown, PreparedTile, Renderer, SHAPE_ERROR, SceneSamples, Tuning, account, scaled, tile_bytes, webgpu};
 #[cfg(feature = "naga")]
 pub use gpu::{Variant, prepare, prepare_variant, variants};
 
