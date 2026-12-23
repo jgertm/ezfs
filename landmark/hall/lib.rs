@@ -121,32 +121,6 @@ pub fn vault(
 /// Weathered dark roofing felt or membrane, surface table row 59.
 pub const DARK_MEMBRANE: u8 = 59;
 
-/// HAER CA-335 pp. 16–18: the upper membrane covers the crown
-/// above the change from the nearly straight metal sides to the roof.
-/// Locate that shoulder on each side from the measured section.
-pub fn clad(template: &mut Template, roof: &[DVec2]) {
-    let width = roof.iter().map(|p| p.x.abs()).fold(0., f64::max);
-    let shoulder = |sign: f64| {
-        roof.windows(3)
-            .filter(|w| w[1].x * sign > 0.)
-            .max_by(|a, b| {
-                let bend = |w: &[DVec2]| (w[1] - w[0]).angle_to(w[2] - w[1]).abs();
-                bend(a).total_cmp(&bend(b))
-            })
-            .map(|w| w[1].x / width)
-            .unwrap_or(sign)
-    };
-    let crown = shoulder(-1.)..shoulder(1.);
-    for pair in template.vertices.chunks_exact_mut(2) {
-        let middle = f64::from((pair[0].u + pair[1].u) / 2.);
-        if crown.contains(&middle) {
-            for v in pair {
-                v.material = DARK_MEMBRANE;
-            }
-        }
-    }
-}
-
 /// Scale the reference roof section to each measured station. Keep only
 /// stations whose width, crown or centre deviates from the chord by the level tolerance.
 pub fn loft(model: &mut Model, first: usize, plan: Plan, stations: &[[f64; 5]]) {

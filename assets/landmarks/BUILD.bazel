@@ -15,7 +15,7 @@ load(":tomales.bzl", "tomales_point")
 load("//assets/airports:airports.bzl", "AIRPORTS")
 load("@rules_python//python:defs.bzl", "py_test")
 load("//tools/rust:defs.bzl", "rust_test")
-load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "roof_surfaces", "radome", "cantina", "windmill", "temple", "berkeley", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge", "stadium", "through_trusses", "paved", "tunnel")
+load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "roof_surfaces", "radome", "cantina", "windmill", "temple", "berkeley", "airship_hangar", "full_scale_tunnel", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge", "stadium", "through_trusses", "paved", "tunnel")
 
 # Registered boxes share one read of the regional PBF. The output for each
 # box is independently hashed, including when the set of boxes changes.
@@ -940,24 +940,28 @@ through_trusses(
 osm_extract(name = "moffett_map")
 osm_extract(name = "stanford_map")
 
+# The origin is the middle of the hangar and the axis point is 100 m north
+# along the ridge, both from the lidar returns.
 genrule(
     name = "hangar_one_survey",
-    srcs = [":moffett_map", "@noaa_lidar//:sf_bay_2025_hangar", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+    srcs = [":moffett_map", "@noaa_lidar//:sf_bay_2025_hangar", "@geoids//:geoid18"],
     outs = ["hangar_one.survey.json"],
-    tools = ["//surveyor:surveyor_halls"],
-    cmd = "$(location //surveyor:surveyor_halls) --map $(location :moffett_map) --station-spacing 4 --roof-surface metal_sides --way 4336012 --attribution '2025 SF Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations @noaa_lidar//:sf_bay_2025_hangar)",
+    tools = ["//surveyor:surveyor_sited"],
+    cmd = "$(location //surveyor:surveyor_sited) --name 'Hangar 1' --map $(location :moffett_map) --way 4336012 --zone 10 --origin 583718.76 4141103.52 --axis 583679.88 4141195.66 --attribution '2025 SF Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --out $@ $(locations @noaa_lidar//:sf_bay_2025_hangar)",
     tags = ["cpu:8"],
 )
 
-halls(name = "hangar_one", survey = ":hangar_one_survey", tags = ["cpu:8"])
+airship_hangar(name = "hangar_one", survey = ":hangar_one_survey", tags = ["cpu:8"])
 
 rust_test(
     name = "hangar_one_test",
     size = "small",
-    srcs = ["hangar_one_test.rs"],
-    data = [":landmarks"],
+    srcs = ["hangar_one_test.rs", "returns.rs"],
+    crate_root = "hangar_one_test.rs",
+    data = [":landmarks", ":ownership", ":hangar_one.survey.json"],
     edition = "2024",
-    deps = ["//geodesy", "//landmark"],
+    deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
+    aliases = {"//landmark/format": "landmark"},
 )
 
 # The west end lies outside the county lidar. SLAC, The Stanford Two-Mile
@@ -1381,22 +1385,36 @@ genrule(
 
 roof_surfaces(name = "shoreline", survey = ":shoreline.survey.json", tags = ["cpu:8"])
 
+# The origin stands in the west building of the circuit, below its ridge.
+# The axis point is 100 m north along the ridge. The ways are the two
+# tunnels and N-222, the test section building between them.
 genrule(
     name = "ames_survey",
     srcs = [":ames_map", "@geoids//:geoid18", "@noaa_lidar//:sf_bay_2025_ames"],
     outs = ["ames.survey.json"],
-    tools = ["//surveyor:surveyor_roofs"],
-    cmd = "$(location //surveyor:surveyor_roofs) --name 'Ames 80- by 120-foot wind tunnel' --map $(location :ames_map) --way 461717887,41841254 --kind intake,metal-shell --pitch 6 --inlet 109.728 39.624 102 --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --out $@ $(locations @noaa_lidar//:sf_bay_2025_ames)",
+    tools = ["//surveyor:surveyor_sited"],
+    cmd = "$(location //surveyor:surveyor_sited) --name 'Ames 80- by 120-foot wind tunnel' --map $(location :ames_map) --way 461717887,41841254,231520480 --zone 10 --origin 582900 4141400 --axis 582898.9 4141500 --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --out $@ $(locations @noaa_lidar//:sf_bay_2025_ames)",
     tags = ["cpu:8"],
 )
 
-roof_surfaces(name = "ames", survey = ":ames.survey.json", tags = ["cpu:8"])
+full_scale_tunnel(name = "ames", survey = ":ames.survey.json", tags = ["cpu:8"])
+
+rust_test(
+    name = "ames_test",
+    size = "small",
+    srcs = ["ames_test.rs", "returns.rs"],
+    crate_root = "ames_test.rs",
+    data = [":landmarks", ":ownership", ":ames.survey.json"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
+    aliases = {"//landmark/format": "landmark"},
+)
 
 rust_test(
     name = "campus_roofs_test",
     size = "small",
     srcs = ["campus_roofs_test.rs"],
-    data = [":landmarks", ":ownership", ":nvidia.survey.json", ":meta.survey.json", ":charleston.survey.json", ":bay_view.survey.json", ":googleplex.survey.json", ":caribbean.survey.json", ":shoreline.survey.json", ":ames.survey.json"],
+    data = [":landmarks", ":ownership", ":nvidia.survey.json", ":meta.survey.json", ":charleston.survey.json", ":bay_view.survey.json", ":googleplex.survey.json", ":caribbean.survey.json", ":shoreline.survey.json"],
     edition = "2024",
     deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},

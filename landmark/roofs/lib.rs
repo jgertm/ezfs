@@ -44,8 +44,6 @@ enum Kind {
     Garage,
     Classic,
     Membrane,
-    Intake,
-    MetalShell,
     Living,
     Depot,
 }
@@ -76,7 +74,6 @@ struct Roof {
     #[serde(default)]
     roof_only: bool,
     cell: f64,
-    inlet: Vec<f64>,
     solar: Vec<Vec<DVec2>>,
     surface: Vec<[i32; 3]>,
     windows: Vec<Vec<DVec2>>,
@@ -650,7 +647,6 @@ impl Roof {
                         let sheet = match self.kind {
                             Kind::Facets => self.roof_material.unwrap_or(PALE_SHEET),
                             Kind::Membrane => material::LIGHT_MEMBRANE,
-                            Kind::MetalShell | Kind::Intake => material::ARENA_CLADDING,
                             Kind::Depot => self.roof_material.unwrap_or(material::CANOPY_METAL),
                             Kind::Googleplex | Kind::Dragonscale | Kind::Terraces | Kind::Living | Kind::Tower | Kind::Garage | Kind::Classic => unreachable!("separate roof model"),
                             Kind::Park if inside(&self.garden, centre) => PLANTED_ROOF,
@@ -695,10 +691,7 @@ impl Roof {
                             let t = (mid - **e).dot(d) / d.length_squared();
                             (0.0..=1.).contains(&t) && mid.distance(**e + t * d) < 1e-5
                         }) {
-                            let inlet = self.kind == Kind::Intake && e == start && f == end;
-                            if inlet {
-                                self.mouth(out, start, end, p, q, &z, tol)?;
-                            } else if exterior == material::GLAZING {
+                            if exterior == material::GLAZING {
                                 self.office_wall(out, e, f, p, q, &z, tol);
                             } else {
                                 let points = [p.extend(self.base), q.extend(self.base), p.extend(z(p)), q.extend(z(q))];
@@ -814,81 +807,6 @@ impl Roof {
                 }
             }
         }
-    }
-    /// NASA Ames NFAC fact sheet, p. 9, gives the clear opening as 360 by
-    /// 130 feet. Its two jambs share the remainder of the mapped front edge.
-    /// https://ntrs.nasa.gov/citations/20190000815
-    /// The exterior grille has 102 vertical vanes (Dromiack & Wagner, 2021).
-    /// https://ntrs.nasa.gov/citations/20210000290
-    fn mouth(
-        &self,
-        out: &mut Skin,
-        start: DVec2,
-        end: DVec2,
-        p: DVec2,
-        q: DVec2,
-        roof: &impl Fn(DVec2) -> f64,
-        tol: f64,
-    ) -> Result<(), String> {
-        let axis = (end - start).normalize();
-        let [width, height, count] = *self.inlet.as_slice() else {
-            return Err("missing intake dimensions".into());
-        };
-        let jamb = (end.distance(start) - width) * 0.5;
-        if jamb <= 0. {
-            return Err("mapped inlet lip is narrower than the published opening".into());
-        }
-        let x0 = (p - start).dot(axis);
-        let x1 = (q - start).dot(axis);
-        let mut breaks = vec![x0, x1];
-        let count = count as usize;
-        let pitch = width / count as f64;
-        for x in [jamb, jamb + width] {
-            if x0 < x && x < x1 {
-                breaks.push(x);
-            }
-        }
-        if pitch > tol {
-            for i in 0..count {
-                // Alternating facets represent the lit edges and shaded gaps
-                // of the grille. The bird screen itself is below resolution.
-                for f in [0., 0.5] {
-                    let x = jamb + (i as f64 + f) * pitch;
-                    if x0 < x && x < x1 {
-                        breaks.push(x);
-                    }
-                }
-            }
-        }
-        breaks.sort_by(f64::total_cmp);
-        for pair in breaks.windows(2) {
-            let x = (pair[0] + pair[1]) * 0.5;
-            let a = start + axis * pair[0];
-            let b = start + axis * pair[1];
-            let top = [a.extend(roof(a)), b.extend(roof(b))];
-            let foot = [a.extend(self.base), b.extend(self.base)];
-            if x < jamb || x > jamb + width {
-                out.face(
-                    [foot[0], foot[1], top[0], top[1]],
-                    material::PALE_MASONRY,
-                    jamb,
-                );
-            } else {
-                let cap = [a.extend(self.base + height), b.extend(self.base + height)];
-                let mat = if pitch > tol && ((x - jamb) / pitch).fract() < 0.5 {
-                    material::GALVANIZED_STEEL
-                } else {
-                    material::ROOFING
-                };
-                out.face([foot[0], foot[1], cap[0], cap[1]], mat, height);
-                out.face(
-                    [cap[0], cap[1], top[0], top[1]],
-                    material::PALE_MASONRY,
-                    jamb,
-                );
-            }
-        }
-        Ok(())
     }
     fn details(&self, out: &mut Skin, height: impl Fn(DVec2) -> f64, tol: f64) {
         // Locate each crown at its local maximum and constrain its diameter

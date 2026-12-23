@@ -53,11 +53,7 @@ pub fn survey(
         if class == 2 && (a - 10.0..b + 10.).contains(&t) {
             ground[i].push(p.z);
         }
-        // The Bay–Delta classification splits the restored airship shell
-        // among building, unclassified and wire/tower. These returns
-        // follow the same continuous exterior within the mapped outline.
-        let shell_return = class == 6 || (surface == "metal_sides" && matches!(class, 1 | 14 | 15));
-        if !shell_return || !(a..b).contains(&t) {
+        if class != 6 || !(a..b).contains(&t) {
             continue;
         }
         roof[i].push(p.z);

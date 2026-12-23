@@ -273,7 +273,7 @@ fn roof_grid(ring: &Ring, pts: &[DVec3], base: f64, kind: &str, pitch: f64, cell
         return Err("insufficient measured exterior cells".into());
     }
     Ok(
-        json!({"outline":ring,"base":base,"kind":kind,"cell":cell,"surface":surface,"pitch":pitch,"garden":[],"solar":[],"windows":[],"canopy":[],"collars":[],"seating":[],"inlet":[]}),
+        json!({"outline":ring,"base":base,"kind":kind,"cell":cell,"surface":surface,"pitch":pitch,"garden":[],"solar":[],"windows":[],"canopy":[],"collars":[],"seating":[]}),
     )
 }
 fn main() -> Result<(), String> {
