@@ -1,11 +1,10 @@
-"""The comparisons of a pull request from the build to the tick, with a
+"""The comparisons of a pull request from the build to the status, with a
 made-up `bb` and a made-up GitHub."""
 
 import http.server
 import json
 import os
 import pathlib
-import re
 import subprocess
 import sys
 import tempfile
@@ -33,7 +32,7 @@ esac
 
 
 class Api(http.server.BaseHTTPRequestHandler):
-    """GitHub's comments, artifacts and statuses, in `server`."""
+    """GitHub's artifacts and statuses, in `server`."""
 
     def answer(self):
         size = int(self.headers.get("Content-Length") or 0)
@@ -41,9 +40,9 @@ class Api(http.server.BaseHTTPRequestHandler):
         path = self.path.removeprefix("/repos/o/r")
         github, code, reply = self.server, 200, {}
         if self.command == "GET":
-            reply = github.comments if path.endswith("&page=1") else []
+            reply = [{"name": name} for name in github.artifacts] if path.endswith("&page=1") else []
         elif path.startswith("/statuses/"):
-            github.statuses[path.rpartition("/")[2]] = (sent["state"], sent["description"])
+            github.statuses[path.rpartition("/")[2]] = (sent["state"], sent["description"], sent["target_url"])
         elif path.startswith("/pulls/7/artifacts/"):
             name = path.rpartition("/")[2].replace("%20", " ")
             if self.command == "DELETE":
@@ -52,11 +51,6 @@ class Api(http.server.BaseHTTPRequestHandler):
             else:
                 github.artifacts[name] = sent
                 reply = {"number": len(github.artifacts)}
-        elif self.command == "POST":
-            reply = {"id": 5, "user": {"type": "Bot"}, "html_url": "the-comment", **sent}
-            github.comments.append(reply)
-        else:
-            next(c for c in github.comments if path.endswith(f"/{c['id']}")).update(sent)
         self.send_response(code)
         self.end_headers()
         if code != 204:
@@ -82,7 +76,6 @@ class Comparisons(unittest.TestCase):
         (self.dir / "bb").write_text(BB)
         (self.dir / "bb").chmod(0o755)
         self.github = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Api)
-        self.github.comments = [{"id": 1, "user": {"type": "User"}, "body": "- [x] I reviewed the reports"}]
         self.github.artifacts, self.github.statuses = {}, {}
         threading.Thread(target=self.github.serve_forever, daemon=True).start()
         self.addCleanup(self.github.server_close)
@@ -93,6 +86,7 @@ class Comparisons(unittest.TestCase):
             "BUILDBUDDY_API_KEY": "key",
             "RUNNER_IMAGE": "docker://image",
             "GITHUB_TOKEN": "token",
+            "GITHUB_RUN_ID": "9",
             "GITHUB_API_URL": f"http://127.0.0.1:{self.github.server_address[1]}",
             "DECK_PAUSE": "0",
         }
@@ -101,18 +95,16 @@ class Comparisons(unittest.TestCase):
         return subprocess.run([sys.executable, str(CI), *map(str, args)], env=self.env, capture_output=True, text=True)
 
     def publish(self, head, reports):
+        """Publishes the reports, and gives the job's summary."""
         directory = self.dir / f"reports-{head}"
         directory.mkdir()
         for name, made in reports.items():
             (directory / f"{name}.json").write_text(json.dumps(made))
+        summary = self.dir / f"summary-{head}"
+        self.env["GITHUB_STEP_SUMMARY"] = str(summary)
         result = self.ci("publish", "--repository=o/r", "--pull=7", f"--head={head}", f"--reports={directory}")
         self.assertEqual(result.returncode, 0, result.stderr)
-
-    def tick(self, mark):
-        comment = self.github.comments[-1]
-        comment["body"] = re.sub(r"- \[.\]", f"- [{mark}]", comment["body"])
-        result = self.ci("approve", "--repository=o/r", "--pull=7")
-        self.assertEqual(result.returncode, 0, result.stderr)
+        return summary.read_text()
 
     def generate(self, log):
         (self.dir / "log").write_text(log)
@@ -143,63 +135,40 @@ class Comparisons(unittest.TestCase):
         result = self.generate(self.LOG.replace("REPORT //a", "lost"))
         self.assertIn("Read 1 reports from the log, which lists 2", result.stderr)
 
-    def test_a_tick_covers_the_pull_request(self):
-        # Nothing differs: no comment.
-        self.publish("one", {"weather": report(), "pc21": report()})
-        self.assertEqual(self.github.statuses["one"], ("success", "Nothing differs from main"))
-        self.assertEqual((len(self.github.comments), self.github.artifacts), (1, {}))
+    def test_the_reports_follow_the_last_commit(self):
+        self.assertIn("Nothing differs", self.publish("one", {"weather": report(), "pc21": report()}))
+        self.assertEqual(self.github.statuses["one"], ("success", "Nothing differs from main", "https://github.com/o/r/actions/runs/9"))
+        self.assertEqual(self.github.artifacts, {})
 
-        # A long report has pages. A merge waits for the tick.
-        self.publish("two", {"weather": report(changed=["a.png", "c.png", "d.png"], new=["b.png"], pages=["p", "q"]), "pc21": report()})
-        self.assertEqual(self.github.statuses["two"][0], "pending")
+        # A long report has pages. A difference does not block the merge.
+        summary = self.publish("two", {"weather": report(changed=["a.png", "c.png", "d.png"], new=["b.png"], pages=["p", "q"]), "pc21": report()})
+        self.assertEqual(self.github.statuses["two"][:2], ("success", "1 of 2 comparisons differ from main"))
         self.assertEqual(sorted(self.github.artifacts), ["weather 1 of 2", "weather 2 of 2"])
         self.assertEqual(self.github.artifacts["weather 1 of 2"], {"type": "embedded_html", "body": "p", "commit_oid": "two"})
-        body = self.github.comments[-1]["body"]
-        self.assertIn("[`//a:b` 1 of 2](", body)
-        self.assertIn("/o/r/pull/7/artifacts/1)", body)
-        self.assertIn(" | 3 | 1 | 0 | 3 | 50.00 % | 1.00 % | 10.00 % `a.png` |", body)
-        self.assertIn("- [ ] I reviewed", body)
+        self.assertIn("[`//a:b` 1 of 2](", summary)
+        self.assertIn("/o/r/pull/7/artifacts/1)", summary)
+        self.assertIn(" | 3 | 1 | 0 | 3 | 50.00 % | 1.00 % | 10.00 % `a.png` |", summary)
 
-        # The tick can be taken back.
-        self.tick("x")
-        self.assertEqual(self.github.statuses["two"], ("success", "Reviewed"))
-        self.tick(" ")
-        self.assertEqual(self.github.statuses["two"][0], "pending")
-        self.tick("x")
-
-        # It counts for a later commit, whose reports replace the old.
+        # The reports of a later commit replace the old.
         self.publish("three", {"weather": report(), "pc21": report(changed=["a.png"], pages=["r"])})
-        self.assertEqual(self.github.statuses["three"], ("success", "Reviewed"))
-        self.assertEqual(sorted(self.github.artifacts), ["pc21"])
-        self.assertEqual(len(self.github.comments), 2)
-        self.assertIn("- [x] I reviewed", self.github.comments[-1]["body"])
-
-        # What was not drawn blocks, also with the tick.
-        self.publish("four", {})
-        self.assertEqual(self.github.statuses["four"], ("failure", "The comparisons were not made"))
         self.assertEqual(sorted(self.github.artifacts), ["pc21"])
 
-    def test_the_comment_tells_the_speed_of_a_flight(self):
+        # A run that made none leaves the old, and fails.
+        self.assertIn("were not made", self.publish("four", {}))
+        self.assertEqual(self.github.statuses["four"][:2], ("failure", "The comparisons were not made"))
+        self.assertEqual(sorted(self.github.artifacts), ["pc21"])
+
+    def test_the_summary_tells_the_speed_of_a_flight(self):
         made = report(changed=["a.mp4", "b.png"], pages=["p"])
         made["changed"][0]["flight"] = {"before": 50.0, "after": 40.0, "slow_before": 21.0, "slow_after": 30.0}
-        self.publish("one", {"flights": made})
-        self.assertIn("- `a.mp4`: 50.0 fps on `main`, now **40.0 fps** (-20.0 %). 99 % of the frames took less than 21.0 ms, now 30.0 ms.", self.github.comments[-1]["body"])
+        summary = self.publish("one", {"flights": made})
+        self.assertIn("- `a.mp4`: 50.0 fps on `main`, now **40.0 fps** (-20.0 %). 99 % of the frames took less than 21.0 ms, now 30.0 ms.", summary)
 
-    def test_the_comment_tells_the_speed_of_a_heat_map(self):
+    def test_the_summary_tells_the_speed_of_a_heat_map(self):
         made = report(changed=["region.heatmap.json"], pages=["p"])
         made["changed"][0]["flight"] = {"before": 50.0, "after": 40.0, "slow_before": 21.0, "slow_after": 30.0, "of": "cells", "looks": [["pc21 alone, chase", 200.0, 125.0]]}
-        self.publish("one", {"heatmap": made})
-        self.assertIn("99 % of the cells took less than 21.0 ms, now 30.0 ms. pc21 alone, chase: 200.0 fps, now **125.0 fps**.", self.github.comments[-1]["body"])
-
-    def test_a_tick_that_is_not_counted_yet_stays_and_does_not_count(self):
-        differs = {"weather": report(changed=["a.png"], pages=["p"]), "pc21": report()}
-        self.publish("one", differs)
-        comment = self.github.comments[-1]
-        comment["body"] = comment["body"].replace("- [ ]", "- [x]")
-        self.publish("two", differs)
-        self.assertEqual(self.github.statuses["two"][0], "pending")
-        self.tick("x")
-        self.assertEqual(self.github.statuses["two"], ("success", "Reviewed"))
+        summary = self.publish("one", {"heatmap": made})
+        self.assertIn("99 % of the cells took less than 21.0 ms, now 30.0 ms. pc21 alone, chase: 200.0 fps, now **125.0 fps**.", summary)
 
 
 if __name__ == "__main__":

@@ -3,7 +3,6 @@
 | Workflow | Starts on | Result |
 |---|---|---|
 | [presubmit](presubmit.yml) | A pull request to `main` | Runs the tests. [Compares pictures and other files](../../comparisons/README.md#in-a-pull-request) with `main`. |
-| [review](review.yml) | An edit of a comment | Counts the tick in the comment of the comparisons. |
 | [postsubmit](postsubmit.yml) | A push to `main` | Publishes the site ([deployment guide](../../deploy/README.md#publish-from-github-actions)). Fills the caches. |
 
 The presubmit and the postsubmit start Bazel on a BuildBuddy remote runner with `bb remote` ([BuildBuddy](../../tools/buildbuddy/README.md)).
@@ -20,7 +19,7 @@ The [browser tests](../../browser/README.md) run on the remote runner itself, wh
 The job does not run a `manual` test. Tag a test `manual` if BuildBuddy cannot run it.
 
 The jobs `generate-comparisons` and `report-comparisons` make the [comparisons](../../comparisons/README.md#in-a-pull-request).
-A merge requires the check `tests` and the commit status `comparisons`.
+A merge requires the check `tests` only.
 
 Only a collaborator can open a pull request. This repository setting protects the [Deck worker](../../deck/worker/README.md#sandbox).
 
