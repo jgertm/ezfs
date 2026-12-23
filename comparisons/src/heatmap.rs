@@ -21,7 +21,7 @@ pub const NAME: &str = ".heatmap.json";
 /// The part by which the times of two maps may differ and be the same:
 /// the mean of all cells, and one cell alone (README.md, "The frame rates
 /// of the region").
-const MEAN: f64 = 0.02;
+const MEAN: f64 = 0.01;
 const CELL: f64 = 0.15;
 
 /// The ways to look at two maps, by the values that report.css knows.
@@ -568,9 +568,9 @@ pub mod tests {
     #[test]
     fn a_map_is_the_same_within_the_noise() {
         assert_eq!(changed("a", &map(MAIN), &map(with(0, 10.9))).unwrap(), Outcome::Same);
-        assert_eq!(changed("a", &map(MAIN), &map(MAIN.map(|ms| ms * 1.015))).unwrap(), Outcome::Same);
+        assert_eq!(changed("a", &map(MAIN), &map(MAIN.map(|ms| ms * 1.008))).unwrap(), Outcome::Same);
         // All cells by a little is a change, and so is one by much.
-        assert!(matches!(changed("a", &map(MAIN), &map(MAIN.map(|ms| ms * 1.03))).unwrap(), Outcome::Changed { amount: Amount { part: 0.0, .. }, .. }));
+        assert!(matches!(changed("a", &map(MAIN), &map(MAIN.map(|ms| ms * 1.015))).unwrap(), Outcome::Changed { amount: Amount { part: 0.0, .. }, .. }));
         let Outcome::Changed { amount, html, flight: Some(rate) } = changed("a", &map(MAIN), &map(with(4, 12.5))).unwrap() else { panic!("a slower cell is a change") };
         assert_eq!(amount.part, 1.0 / 9.0);
         assert!((amount.difference - 0.25 / 9.0).abs() < 1e-9);

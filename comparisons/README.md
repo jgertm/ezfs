@@ -124,7 +124,8 @@ A game in a window also waits for the display. These times do not include that.
 A heat map shows how fast the Steam Deck draws each place of the built region.
 A cell is two tiles of the terrain quadtree at level 11 with buildings, side by side. It is 10 km from north to south.
 
-From the middle of each cell, [time_cells.rs](src/time_cells.rs) flies 16 frames to the north, 750 ft above the ground.
+From the middle of each cell, [time_cells.rs](src/time_cells.rs) flies to the north, 750 ft above the ground. It times 8 frames in each of two flights.
+If the two differ by more than 5 %, something disturbed the Deck. The timer then flies again, until two flights agree.
 It loads the data first, and does not wait for the display. The render scale is 0.75, the time is noon, and the sky is clear.
 
 The region has no aircraft in it, so the times show the places, and a change to an aircraft does not time the region again.
@@ -134,7 +135,7 @@ Such a cell has only the sky behind the aircraft.
 A spot is a view that no cell has, for example low beside the towers of San Francisco. The spots are in the [BUILD file](BUILD.bazel).
 The map has the number of each spot, with a tip in the direction of the view.
 
-The region with its spots has one action, and each aircraft has one. The actions have the Deck [to themselves](../deck/worker/README.md#an-action-alone). Together they take less than five minutes.
+The region with its spots has one action, and each aircraft has one. The actions have the Deck [to themselves](../deck/worker/README.md#an-action-alone). Together they take less than six minutes.
 The GPU slows its clock while a cell loads. The timed frames are at this slow clock, 1040 MHz of a maximum of 1600 MHz.
 Use the frame rates to compare places and commits. A continuous flight is faster.
 If a person uses the Deck, only the action that runs starts again.
@@ -226,7 +227,8 @@ A table below the map gives the mean GPU time of each pass.
 The file of the timer has the passes and the draws of each view, in `passes` and `draws`.
 
 Two heat maps are the same if their times are near. The limits are in [heatmap.rs](src/heatmap.rs):
-2 % for the mean of all cells, and 15 % for one cell.
+1 % for the mean of all cells, and 15 % for one cell.
+Three maps of one version differed by 0.9 % or less in the mean, and by 9 % or less in one cell.
 
 The [cost map](../costmap/README.md) predicts these values from counts, for more heights and times of day. It does not use the Deck.
 

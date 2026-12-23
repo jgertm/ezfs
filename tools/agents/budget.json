@@ -29,8 +29,13 @@
     },
     {
       "match": "^Timing the frames of //comparisons:heatmap_comparison_region_cells",
+      "seconds": 360,
+      "why": "The frame rates of 288 cells and six spots on the one Deck, in two flights each; more actions would only add 10 s each to start (approved 2026-12-22, for two flights too)."
+    },
+    {
+      "match": "^Timing the frames of //comparisons:mac",
       "seconds": 300,
-      "why": "The frame rates of 288 cells and six spots on the one Deck; more actions would only add 10 s each to start (approved 2026-12-22)."
+      "why": "Two versions in turn on the Mac, 16 flights each in each view, built only when asked for by name (approved 2026-12-22)."
     },
     {
       "match": "^Compiling Rust",
