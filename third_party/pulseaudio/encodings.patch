@@ -1,0 +1,13 @@
+--- a/src/protocol/serde/format_info.rs
++++ b/src/protocol/serde/format_info.rs
+@@ -26,5 +26,9 @@
+     /// MPEG-2 AAC data encapsulated in IEC 61937 header/padding. \since 4.0
+     Mpeg2Iec61937 = 6,
+-    // TODO extensible
++    // ezfs: the rest of `pa_encoding_t`, src/pulse/format.h of PulseAudio 17.0.
++    /// Dolby TrueHD data encapsulated in IEC 61937 header/padding. \since 13.0
++    TrueHdIec61937 = 7,
++    /// DTS-HD Master Audio encapsulated in IEC 61937 header/padding. \since 13.0
++    DtsHdIec61937 = 8,
+ }
+ 

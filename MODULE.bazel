@@ -212,6 +212,12 @@ crate.annotation(
     crate = "alsa-sys",
     gen_build_script = "off",
 )
+# third_party/pulseaudio/BUILD.bazel says why.
+crate.annotation(
+    crate = "pulseaudio",
+    patch_args = ["-p1"],
+    patches = ["//third_party/pulseaudio:encodings.patch"],
+)
 # The encoder of the videos without its assembly for x86-64, which needs
 # nasm: the build uses one if the machine has it.
 crate.annotation(
