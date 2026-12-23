@@ -273,7 +273,7 @@ fn build_row(args: &Region, clear: &crate::clear::Clear, roots: &[Root]) -> Resu
             let out: Vec<_> = files.iter().map(|f| args.out.join(f)).collect();
             let paths: Vec<_> = files.iter().map(|f| format!("{}/{f}", args.path)).collect();
             count += trees.len();
-            let mut entry = write_levels(
+            let entry = write_levels(
                 &trees,
                 plan,
                 origin,
@@ -283,9 +283,6 @@ fn build_row(args: &Region, clear: &crate::clear::Clear, roots: &[Root]) -> Resu
                 &out,
                 &paths,
             )?;
-            // Traverse until the widest crown spans one pixel. The generic
-            // landmark threshold otherwise keeps a tree to 1/16 px of height.
-            entry.thickness = trees.iter().map(|t| t.radius * 2.0).fold(0., f64::max) / 16.;
             let mut entry = serde_json::to_value(entry).map_err(|e| e.to_string())?;
             entry["shadow_level"] = 2.into();
             entries.push(entry);

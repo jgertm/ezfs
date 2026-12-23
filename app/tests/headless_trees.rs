@@ -39,3 +39,20 @@ fn the_172_low_down() {
 fn mach_2_in_a_bank() {
     fly(&format!("{PALO_ALTO}&agl=229&bank=60"), 686.0, 4.0);
 }
+
+/// What stays in sight stays in the renderer, far beyond where it casts a
+/// shadow: a level is dropped some 600 frames after it was last drawn.
+#[test]
+fn trees_in_sight_are_kept() {
+    let sim = &mut headless::loaded(&format!("?{PALO_ALTO}&agl=229&paused&hide-aircraft&camera=cockpit&date=2026-04-20&time=18:30"), DECK);
+    sim.draw_every_frame();
+    let first = {
+        headless::frames(sim, 10);
+        sim.renderer().trees_seen().drawn
+    };
+    for _ in 0..70 {
+        headless::frames(sim, 10);
+        assert_eq!(sim.renderer().trees_seen().drawn, first);
+        assert!(sim.unfinished().is_empty(), "waits for {:?}", sim.unfinished());
+    }
+}

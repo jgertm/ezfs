@@ -46,7 +46,11 @@ The corridor uses measured locations where available. Outside it, a plausible lo
 The build cuts all trees into tiles of 1/128 degree of latitude and longitude. A tile is approximately 870 m north to south.
 Each tile is one landmark with three levels of detail. The page selects a level at the nearest point of the tile's box.
 Small tiles thus let far trees use a coarse level. The renderer draws all tiles with the same tree mesh in one draw for each crown shape, so more tiles add no draws.
-The renderer omits each group of 32 trees that is out of the picture or has crowns less than one pixel wide.
+The renderer omits each group of 32 trees that is out of the picture.
+It draws each tree of a group while the widest crown is two pixels wide or more. Farther away, it draws fewer trees of the group.
+The remaining trees grow, so that the group covers the same area of the picture. [thin.rs](../../render/src/thin.rs) gives the rule.
+The last trees shrink to nothing between 0.65 and 0.5 pixels. A crown 8 m wide thus disappears at approximately 9 km on a Steam Deck at full resolution.
+`FAR_CROWN` in thin.rs and in [index.rs](../../landmark/src/index.rs) set this limit. The build fails if they differ.
 It draws each remaining group with the coarsest of three crowns that differs from the finest by half a pixel or less.
 The two coarser crowns have five sides and four sides, and no trunk. `Model::crowns` in [mesh.rs](../../landmark/src/mesh.rs) makes them, so the tile files do not contain them.
 A coarser crown has the same mean area in the picture as the finest crown. The groups cast shadows with the crown of their level.

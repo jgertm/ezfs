@@ -41,6 +41,8 @@ pub struct Landmarks {
     /// landmark's number is by when its page came, which is another each
     /// time; where two surfaces meet, the order says which one is seen.
     order: Vec<(u32, u32)>,
+    /// What each casts, as its path and the list say.
+    casting: Vec<Casting>,
     /// Meshes that have arrived and are not yet in the renderer, with
     /// the pavement of an airport's level.
     arrived: Vec<(Level, render::landmark::Mesh, Option<(render::pavement::Mesh, Vec<Chunk>)>)>,
@@ -90,6 +92,7 @@ pub async fn open(vegetation: bool) -> Result<Shared, Error> {
     Ok(Rc::new(RefCell::new(Landmarks {
         // The root's own come before every page's.
         order: (0..index.landmarks.len() as u32).map(|place| (0, place)).collect(),
+        casting: index.landmarks.iter().map(|entry| Casting::of(entry, &index)).collect(),
         index,
         arrived: Vec::new(),
         arrived_far: Vec::new(),
@@ -105,6 +108,44 @@ pub async fn open(vegetation: bool) -> Result<Shared, Error> {
     })))
 }
 
+// The tiles of trees go where the last of their crowns has shrunk away.
+const _: () = assert!(index::FAR_CROWN as f32 == render::FAR_CROWN);
+
+/// How many of the cascades, the finest first, trees cast into: to 900 m.
+const TREE_CASCADES: usize = 3;
+
+/// Which cascades a landmark casts into and how: worked out once, when it
+/// comes, because each frame asks it of every landmark for every cascade.
+#[derive(Clone, Copy)]
+struct Casting {
+    /// How many cascades, the finest first: none for ground vegetation.
+    cascades: usize,
+    /// The widest texel, m (`Index::shadow_max_texel`).
+    texel: f64,
+    /// The finest level (`Index::shadow_levels`).
+    level: usize,
+    wind_farm: bool,
+    vegetation: bool,
+}
+
+impl Casting {
+    fn of(entry: &Entry, index: &Index) -> Casting {
+        let finest = &entry.levels[0].path;
+        let vegetation = entry.is_vegetation();
+        Casting {
+            cascades: match vegetation {
+                _ if entry.is_ground_vegetation() => 0,
+                true => TREE_CASCADES,
+                false => render::shadow::CASCADES,
+            },
+            texel: index.shadow_max_texel.get(finest).copied().unwrap_or(f64::INFINITY),
+            level: index.shadow_levels.get(finest).copied().unwrap_or(0),
+            wind_farm: entry.is_wind_farm(),
+            vegetation,
+        }
+    }
+}
+
 /// What to draw this frame, and what would make it better.
 #[derive(Default)]
 pub struct Selection {
@@ -112,7 +153,8 @@ pub struct Selection {
     /// What casts a shadow into the picture, in sight or not: every
     /// landmark that can shade a cascade (`casters`), at the level it is
     /// drawn at when in sight (`render::shadow`), and at each level of it
-    /// in `cascaded`: what is kept in the renderer for the shadows.
+    /// in `cascaded`: what is kept in the renderer for the shadows, beside
+    /// `draws`.
     pub casters: Vec<Level>,
     /// For each cascade, the landmarks that can shade it, each at the
     /// level its texel asks for, as the camera's pixel does in sight:
@@ -226,10 +268,7 @@ impl Landmarks {
     /// finest, to 900 m; and not into a cascade whose texel is wider
     /// than its list allows (`Index::shadow_max_texel`).
     pub fn casts_in(&self, n: usize, k: usize, texel: f64) -> bool {
-        let entry = &self.index.landmarks[n];
-        !entry.is_ground_vegetation()
-            && (k < 3 || !Entry::is_vegetation(entry))
-            && self.index.shadow_max_texel.get(&entry.levels[0].path).is_none_or(|&limit| texel <= limit)
+        k < self.casting[n].cascades && texel <= self.casting[n].texel
     }
 
     /// What to draw from `eye`, and what casts a shadow into the
@@ -247,28 +286,46 @@ impl Landmarks {
                 scene::Status::Missing
             }
         };
-        let tree = index::Tree { index: &self.index, status };
+        let tree = index::Tree { index: &self.index, status, only: None };
         let view = scene::View { ground: Some(ground.clone()), ..eye.view() };
         let seen = scene::traverse(&tree, &view, FLAT_ENOUGH, scene::Limits::default());
-        // A low plant only matters in the camera's view. The light views
-        // skip it even if the whole batch is still waiting to stream in.
-        let shadow_tree = index::Tree {
-            index: &self.index,
-            status: |n: usize, level: usize| {
-                let entry = &self.index.landmarks[n];
-                if entry.is_ground_vegetation() || (entry.is_wind_farm() && !entry.visible(eye.pixels_per_metre(entry.centre(), entry.radius))) {
-                    scene::Status::Absent
-                } else {
-                    status(n, level)
-                }
-            },
-        };
-        let cast: Vec<_> = casting.iter().map(|view| scene::traverse(&shadow_tree, view, FLAT_ENOUGH, scene::Limits::default())).collect();
+        // A cascade's view looks only at what casts into it or the next
+        // finer: the renderer judges a caster by its sphere, wider than its
+        // box here. So no low plant is waited for, and the coarsest views
+        // pass over the trees.
+        let cast: Vec<_> = casting
+            .iter()
+            .enumerate()
+            .map(|(k, view)| {
+                let shadow_tree = index::Tree {
+                    index: &self.index,
+                    status: |n: usize, level: usize| {
+                        let entry = &self.index.landmarks[n];
+                        if self.casting[n].wind_farm && !entry.visible(eye.pixels_per_metre(entry.centre(), entry.radius)) {
+                            scene::Status::Absent
+                        } else {
+                            status(n, level)
+                        }
+                    },
+                    only: Some(&|n| k <= self.casting[n].cascades && self.casting[n].cascades > 0),
+                };
+                scene::traverse(&shadow_tree, view, FLAT_ENOUGH, scene::Limits::default())
+            })
+            .collect();
         // In an order that does not depend on which page came first.
         let order = |&(n, level): &Level| (self.order[n], level);
         let mut draws = seen.draws;
         draws.sort_unstable_by_key(order);
-        let mut casters: Vec<Level> = draws.iter().chain(cast.iter().flat_map(|c| &c.draws)).copied().collect();
+        // Trees cast into the finer cascades alone (`casts_in`). A tile of
+        // them beyond the last of those casts nothing unless a cascade sees
+        // it: far off, a region has hundreds of them. Twice its reach holds
+        // its corners.
+        let reach = 2.0 * cascades[TREE_CASCADES - 1].reach;
+        let casts = |&&(n, _): &&Level| {
+            let entry = &self.index.landmarks[n];
+            !self.casting[n].vegetation || (entry.centre() - eye.position).length() - entry.radius < reach
+        };
+        let mut casters: Vec<Level> = draws.iter().filter(casts).chain(cast.iter().flat_map(|c| &c.draws)).copied().collect();
         casters.sort_unstable_by_key(order);
         casters.dedup();
         let mut fetch: Vec<Level> = Vec::new();
@@ -294,7 +351,7 @@ impl Landmarks {
                 .filter(|&&(n, _)| self.casts_in(n, k, texel))
                 .map(|&(n, seen)| {
                     let entry = &self.index.landmarks[n];
-                    let aggregate = self.index.shadow_levels.get(&entry.levels[0].path).copied().unwrap_or(0);
+                    let aggregate = self.casting[n].level;
                     if aggregate == 0 && draws.binary_search_by_key(&order(&(n, seen)), order).is_ok() && !inside_finer(n) {
                         return (n, seen);
                     }
@@ -773,6 +830,8 @@ pub fn request_pages(landmarks: &Shared, wanted: &[u32]) {
                     l.index.merge(n as usize, page, |entry| vegetation || !entry.is_vegetation());
                     let held = l.order.len();
                     let come = l.index.landmarks.len() - held;
+                    let casting: Vec<_> = l.index.landmarks[held..].iter().map(|entry| Casting::of(entry, &l.index)).collect();
+                    l.casting.extend(casting);
                     l.order.extend((0..come as u32).map(|place| (n, place)));
                 }
                 // A page that cannot be had is not waited for.

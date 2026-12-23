@@ -5513,6 +5513,8 @@ struct Placed {
     /// The widest `scale` across of each run of `PLACED_RUN` placements,
     /// m: a tree's crown's radius.
     across: Vec<f32>,
+    /// How high that tree is for each metre of it.
+    tall: Vec<f32>,
 }
 
 /// A shape of a placed landmark.
@@ -5539,7 +5541,7 @@ const PLANTS: [std::ops::RangeInclusive<u32>; 2] = [84..=87, 92..=95];
 
 // Small contiguous runs keep instance order, while bounding shadow work
 // independently of a whole streaming tile.
-const PLACED_RUN: usize = 32;
+const PLACED_RUN: usize = crate::thin::RUN;
 
 const INSTANCE_PREFIX: usize = shadow::CASCADES - 1;
 const INSTANCE_BYTES: u64 = size_of::<crate::landmark::Placement>() as u64;
@@ -5583,9 +5585,46 @@ struct PlacedBatch {
     /// tangent of half its field of view: for `trees_seen`.
     seen: Option<(glam::DVec3, glam::Quat, f32)>,
     /// The runs of instances copied, in their order there.
-    runs: Vec<(u64, std::ops::Range<u32>)>,
+    runs: Vec<PlacedRun>,
     placed: Vec<PlacedDraw>,
     instances: Option<wgpu::Buffer>,
+}
+
+/// Placements of a landmark one after another, and which of them are drawn:
+/// a bit for each of a run of trees thinned out (`thin`), else all.
+struct PlacedRun {
+    key: u64,
+    range: std::ops::Range<u32>,
+    drawn: Option<u32>,
+}
+
+/// What is drawn of one prototype in one of its shapes.
+#[derive(Default)]
+struct PlacedShape {
+    runs: Vec<PlacedRun>,
+    records: Vec<crate::landmark::Placement>,
+}
+
+impl PlacedShape {
+    fn whole(&mut self, key: u64, range: std::ops::Range<u32>, held: &[crate::landmark::Placement]) {
+        self.records.extend_from_slice(&held[range.start as usize..range.end as usize]);
+        match self.runs.last_mut().filter(|run| run.key == key && run.range.end == range.start && run.drawn.is_none()) {
+            Some(run) => run.range.end = range.end,
+            None => self.runs.push(PlacedRun { key, range, drawn: None }),
+        }
+    }
+
+    fn thinned(&mut self, key: u64, range: std::ops::Range<u32>, held: &[crate::landmark::Placement], thin: &crate::thin::Thin) {
+        let mut drawn = 0;
+        for (n, (record, [across, up])) in held[range.start as usize..range.end as usize].iter().zip(thin.0).enumerate() {
+            if across > 0.0 {
+                let [x, y, z] = record.scale;
+                self.records.push(crate::landmark::Placement { scale: [x * across, y * across, z * up], ..*record });
+                drawn |= 1 << n;
+            }
+        }
+        self.runs.push(PlacedRun { key, range, drawn: Some(drawn) });
+    }
 }
 
 /// A draw of `Draw::Placed` or `Draw::Plants`: its indices in the arena,
@@ -8414,6 +8453,7 @@ impl Renderer {
                 crown: shapes.last().unwrap().plants && mesh.vertices.iter().any(|v| CROWNS.contains(&(v.material & 255))),
                 shapes,
                 across: mesh.placements.chunks(PLACED_RUN).map(|run| run.iter().map(|p| p.scale[0]).fold(0.0, f32::max)).collect(),
+                tall: mesh.placements.chunks(PLACED_RUN).map(|run| run.iter().map(|p| p.scale[2]).sum::<f32>() / run.iter().map(|p| p.scale[0]).sum::<f32>().max(1e-3)).collect(),
             };
             // A rotating blade can occupy any point on its disc, and the
             // nacelle yaws. Enclose all orientations about the prototype hub.
@@ -8623,13 +8663,13 @@ impl Renderer {
             // The shape each is drawn in, if any.
             let mut drawn = vec![None; placed.count as usize];
             let mut at = 0;
-            for (k, run) in &self.placed.runs {
+            for run in &self.placed.runs {
                 let draw = self.placed.placed.iter().find(|draw| (draw.at..draw.at + draw.instances).contains(&at)).unwrap();
-                at += run.end - run.start;
-                if k == key {
+                at += run.drawn.map_or(run.range.end - run.range.start, u32::count_ones);
+                if run.key == *key {
                     let triangles = draw.indices.len();
                     let shape = placed.shapes.iter().position(|shape| shape.indices.len() == triangles).unwrap();
-                    drawn[run.start as usize..run.end as usize].fill(Some(shape));
+                    (run.range.clone()).enumerate().filter(|(i, _)| run.drawn.is_none_or(|drawn| drawn >> i & 1 == 1)).for_each(|(_, n)| drawn[n as usize] = Some(shape));
                 }
             }
             seen.drawn += drawn.iter().flatten().count() as u64;
@@ -8642,7 +8682,7 @@ impl Renderer {
                     p.z < 0.0 && p.x.abs() <= -p.z * tan_x && p.y.abs() <= -p.z * tan_y
                 });
                 let pixels = record.scale[0] / (foot.length() * pixel);
-                if !inside || (placed.crown && 2.0 * pixels < 1.0) {
+                if !inside || (placed.crown && 2.0 * pixels < crate::thin::NEAR_CROWN) {
                     continue;
                 }
                 seen.in_sight += 1;
@@ -9633,7 +9673,7 @@ impl Renderer {
             // (`draw_landmarks`). The placed landmarks drawn together
             // (`prepare_placed`) and the shadows' casters read the arena's
             // tiles alone: a city's tiles of trees are hundreds of them.
-            let together = landmark.batched && !self.landmark_lamps.contains_key(&(key >> 8));
+            let together = self.is_batched(*key, landmark);
             if together || !drawn {
                 continue;
             }
@@ -10454,7 +10494,7 @@ impl Renderer {
     fn draw_landmarks(&self, pass: &mut wgpu::RenderPass, view: &View) -> Drawn {
         let mut drawn = Drawn::default();
         for key in &view.landmarks {
-            let Some(landmark) = self.landmarks.get(key).filter(|_| !self.placed.keys.contains(key)) else { continue };
+            let Some(landmark) = self.landmarks.get(key).filter(|landmark| !self.is_batched(*key, landmark)) else { continue };
             let (first, count) = self.own_indices(*key);
             pass.set_bind_group(1, &landmark.bind_group, &[]);
             pass.set_vertex_buffer(0, self.landmark_arena.vertices.slice(..));
@@ -10473,16 +10513,16 @@ impl Renderer {
         drawn
     }
 
+    /// Whether a landmark is drawn together with the others of its kind.
+    fn is_batched(&self, key: u64, landmark: &Landmark) -> bool {
+        landmark.batched && !self.landmark_lamps.contains_key(&(key >> 8))
+    }
+
     /// The placed landmarks of the view drawn together (`Draw::Placed`):
     /// those with nothing of their own to draw them by, their uniform's
     /// offset the same as their tile's in the arena.
     fn prepare_placed(&mut self, view: &View) {
-        let keys: Vec<u64> = view
-            .landmarks
-            .iter()
-            .copied()
-            .filter(|key| self.landmarks.get(key).is_some_and(|l| l.batched) && !self.landmark_lamps.contains_key(&(key >> 8)))
-            .collect();
+        let keys: Vec<u64> = view.landmarks.iter().copied().filter(|key| self.landmarks.get(key).is_some_and(|l| self.is_batched(*key, l))).collect();
         self.placed.seen = Some((view.camera_pos, view.camera_rot, (view.fov_y * 0.5).tan()));
         let eye = crate::cull::Eye::new(view.camera_pos, view.camera_rot, view.fov_y, self.picture);
         // The angle of a pixel of the detail that levels are chosen for.
@@ -10491,80 +10531,81 @@ impl Renderer {
         if keys == self.placed.keys && chosen == self.placed.chosen {
             return;
         }
-        // Each prototype's runs at each of its shapes, the prototypes in
-        // the order of their first.
-        type Runs = Vec<(u64, std::ops::Range<u32>)>;
-        let mut prototypes: Vec<(u64, Vec<Runs>)> = Vec::new();
+        // Each prototype in each of its shapes, the prototypes in the
+        // order of their first.
+        use crate::thin::Drawn;
+        let mut prototypes: Vec<(u64, Vec<PlacedShape>)> = Vec::new();
         for key in &keys {
             let landmark = &self.landmarks[key];
             let placed = landmark.placed.as_ref().unwrap();
             let n = match prototypes.iter().position(|(p, _)| *p == placed.prototype) {
                 Some(n) => n,
                 None => {
-                    prototypes.push((placed.prototype, vec![Runs::new(); placed.shapes.len()]));
+                    prototypes.push((placed.prototype, placed.shapes.iter().map(|_| PlacedShape::default()).collect()));
                     prototypes.len() - 1
                 }
             };
             let shapes = &mut prototypes[n].1;
             if !placed.shapes.last().unwrap().plants {
-                shapes[0].push((*key, 0..placed.count));
+                shapes[0].whole(*key, 0..placed.count, &placed.records);
                 continue;
             }
             let offset = (landmark.origin - eye.camera).as_vec3();
-            for (i, (group, &across)) in landmark.caster_groups.iter().zip(&placed.across).enumerate() {
+            let up = landmark.origin.normalize().as_vec3();
+            for (i, ((group, &across), &tall)) in landmark.caster_groups.iter().zip(&placed.across).zip(&placed.tall).enumerate() {
                 let centre = offset + group.centre;
                 let near = (centre.length() - group.radius - crate::cull::STEP_OFF).max(1.0);
-                // A crown less than a pixel wide covers nothing
-                // (landmark.wgsl), and a thin one is drawn a pixel wide.
-                if (placed.crown && 2.0 * across <= near * eye.pixel) || !eye.sees(centre, group.radius) {
+                if !eye.sees(centre, group.radius) {
                     continue;
                 }
-                let shape = placed.shapes.iter().rposition(|shape| shape.error * across <= SHAPE_ERROR * near * judged).unwrap_or(0);
                 let start = (i * PLACED_RUN) as u32;
                 let end = (start + PLACED_RUN as u32).min(placed.count);
-                match shapes[shape].last_mut().filter(|(k, run)| k == key && run.end == start) {
-                    Some((_, run)) => run.end = end,
-                    None => shapes[shape].push((*key, start..end)),
+                let thin = if placed.crown {
+                    let down = (centre.dot(up).abs() / centre.length().max(1.0)).min(1.0);
+                    match crate::thin::drawn((end - start) as usize, 2.0 * across / (near * eye.pixel), tall, down) {
+                        Drawn::Whole => None,
+                        Drawn::Thinned(thin) => Some(thin),
+                        Drawn::Gone => continue,
+                    }
+                } else {
+                    None
+                };
+                let shape = placed.shapes.iter().rposition(|shape| shape.error * across <= SHAPE_ERROR * near * judged).unwrap_or(0);
+                match &thin {
+                    Some(thin) => shapes[shape].thinned(*key, start..end, &placed.records, thin),
+                    None => shapes[shape].whole(*key, start..end, &placed.records),
                 }
             }
         }
-        let runs: Runs = prototypes.iter().flat_map(|(_, shapes)| shapes.iter().flatten().cloned()).collect();
-        let mut draws = Vec::new();
-        let mut at = 0u32;
-        for (n, runs) in prototypes.iter().flat_map(|(_, shapes)| shapes.iter().enumerate()).filter(|(_, runs)| !runs.is_empty()) {
-            let instances: u32 = runs.iter().map(|(_, run)| run.end - run.start).sum();
-            let shape = &self.landmarks[&runs[0].0].placed.as_ref().unwrap().shapes[n];
-            let first = self.landmark_arena.held.get(&runs[0].0).map_or(0, |held| held.indices.0);
-            draws.push(PlacedDraw { indices: first + shape.indices.start..first + shape.indices.end, at, instances, plants: shape.plants });
-            at += instances;
-        }
+        let drawn: Vec<(usize, PlacedShape)> = prototypes.into_iter().flat_map(|(_, shapes)| shapes.into_iter().enumerate()).filter(|(_, drawn)| !drawn.records.is_empty()).collect();
         let batch = &mut self.placed;
+        let bytes = drawn.iter().map(|(_, drawn)| drawn.records.len() as u64).sum::<u64>() * INSTANCE_BYTES;
+        if bytes > 0 && batch.instances.as_ref().is_none_or(|b| b.size() < bytes) {
+            if let Some(instances) = &batch.instances {
+                destroy(instances);
+            }
+            batch.instances = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("placed landmark instances"),
+                size: bytes.next_power_of_two(),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::VERTEX,
+                mapped_at_creation: false,
+            }));
+        }
         batch.keys = keys;
         batch.chosen = chosen;
-        batch.placed = draws;
-        if batch.runs == runs {
-            return;
+        batch.placed.clear();
+        batch.runs.clear();
+        let mut at = 0;
+        for (n, drawn) in drawn {
+            let key = drawn.runs[0].key;
+            let shape = &self.landmarks[&key].placed.as_ref().unwrap().shapes[n];
+            let first = self.landmark_arena.held.get(&key).map_or(0, |held| held.indices.0);
+            let instances = drawn.records.len() as u32;
+            self.queue.write_buffer(batch.instances.as_ref().unwrap(), u64::from(at) * INSTANCE_BYTES, bytemuck::cast_slice(&drawn.records));
+            batch.placed.push(PlacedDraw { indices: first + shape.indices.start..first + shape.indices.end, at, instances, plants: shape.plants });
+            batch.runs.extend(drawn.runs);
+            at += instances;
         }
-        let bytes = u64::from(at) * INSTANCE_BYTES;
-        if bytes > 0 {
-            if batch.instances.as_ref().is_none_or(|b| b.size() < bytes) {
-                if let Some(instances) = &batch.instances {
-                    destroy(instances);
-                }
-                batch.instances = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("placed landmark instances"),
-                    size: bytes.next_multiple_of(65536),
-                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::VERTEX,
-                    mapped_at_creation: false,
-                }));
-            }
-            let mut records = Vec::with_capacity(at as usize);
-            for (key, run) in &runs {
-                records.extend_from_slice(&self.landmarks[key].placed.as_ref().unwrap().records[run.start as usize..run.end as usize]);
-            }
-            self.queue.write_buffer(batch.instances.as_ref().unwrap(), 0, bytemuck::cast_slice(&records));
-        }
-        batch.runs = runs;
     }
 
     /// Where a landmark's own shape is in the arena's indices, and how
