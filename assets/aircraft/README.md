@@ -87,7 +87,8 @@ Add a `PanelKind` and its draw code for a new set of instruments.
 | `[[flight_check]]` | A value in the flight model and its independent airframe reference |
 | `[[aero.surface]]` | Section key, span axis, stations, strips, controls, and symmetry |
 | `[[aero.body]]` | Cross-sections or projected areas for a drag body. Identify retractable parts. |
-| `[aero.propeller]` | Hub, diameter, blade count, pitch, rotation, section geometry, and shaft angles |
+| `[aero.propeller]` | Hub, diameter, blade count, pitch, rotation, section geometry, and shaft angles. Omit it for a jet. |
+| `[[aero.jet]]` | Intake, nozzle, and engine angles. Use `mirror` for a pair. The flight model gives the engine in `[jet]`. |
 
 The loading record supports up to eight stations. Its reference mass must match within 0.05 kg.
 The reference centre of gravity must match within 1 mm.
@@ -106,6 +107,9 @@ Use almost equal strip widths on the two sides of each flap end. A narrow strip 
 Specify propeller rotation as seen from behind. Use radius and chord fractions for blade sections.
 Give a variable-pitch blade the `pitch` for which it is twisted.
 Then use `turn` for the angle in degrees from there to the low pitch stop.
+
+Fit the `[jet]` record to published thrust at several speeds and temperatures, and to the fuel flow. See [the cycle](../../sim/src/jet.rs).
+The thrust of an installed engine is less than its rating on a test bed. Fit the intake loss to the difference.
 
 ## Armaments
 

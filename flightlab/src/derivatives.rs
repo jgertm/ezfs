@@ -97,13 +97,13 @@ fn main() {
             }
             sum / area
         };
-        // The thrust coefficient: the propeller's force along the flight
+        // The thrust coefficient: the propeller's and the jets' force along the flight
         // path over the dynamic pressure and the wing's area.
         let e = sim::rates(&ac, earth, &t.state, &t.controls).evaluation;
         let tel = sim::telemetry(&ac, earth, &t.state);
         let q = 0.5 * earth.weather.air(args.altitude).density * tel.tas * tel.tas;
         let (sin, cos) = tel.alpha.sin_cos();
-        let thrust = e.rotor.force.x * cos + e.rotor.force.z * sin;
+        let thrust = (e.rotor.force + e.jet_loads.force).dot(glam::DVec3::new(cos, 0.0, sin));
         // With the propeller's own forces too, as a balance measures them:
         // stick fixed, as `derivatives` holds it.
         let whole = |dalpha: f64| {

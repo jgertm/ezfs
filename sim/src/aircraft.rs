@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::armament::{Armament, Guns};
 use crate::controls::ControlSystem;
+use crate::jet::{MAX_JETS, Mounted};
 use crate::loading::{self, Loading, Loads, PointMass};
 use crate::propulsion::{Engine, Propeller, Rotor};
 use crate::section::{Flap, Section};
@@ -44,8 +45,14 @@ pub struct Description {
     pub strips: Vec<StripDescription>,
     pub bodies: Vec<Body>,
     pub aero: Aero,
-    pub propeller: Propeller,
-    pub engine: Engine,
+    /// A propeller and the engine that turns it: both or neither.
+    #[serde(default)]
+    pub propeller: Option<Propeller>,
+    #[serde(default)]
+    pub engine: Option<Engine>,
+    /// Turbojets, up to `MAX_JETS`, from the left to the right.
+    #[serde(default)]
+    pub jets: Vec<Mounted>,
     /// The flight controls: what the pilot holds, its gearing, the
     /// surfaces' hinge moments and what drives them. See `controls`.
     pub controls: ControlSystem,
@@ -450,8 +457,10 @@ pub struct Aircraft {
 
     pub aero: Aero,
     pub flaps: [Flap; INPUTS],
+    /// `Rotor::absent` with no propeller.
     pub rotor: Rotor,
-    pub engine: Engine,
+    pub engine: Option<Engine>,
+    pub jets: Vec<Mounted>,
     pub controls: ControlSystem,
     /// Travel of the pitch control's surface in the section's sense, rad.
     pub pitch_travel: (f64, f64),
@@ -514,7 +523,17 @@ impl Aircraft {
             return Err(format!("{} contacts; at most {}", d.contacts.len(), crate::ground::MAX_CONTACTS));
         }
         let section = |name: &str| d.sections.get(name).copied().ok_or(format!("no section named {name:?}"));
-        let rotor = Rotor::new(&d.propeller, section(&d.propeller.section)?)?;
+        if d.propeller.is_some() != d.engine.is_some() {
+            return Err("a propeller needs an engine, and an engine a propeller".into());
+        }
+        if d.jets.len() > MAX_JETS {
+            return Err(format!("{} jets; at most {MAX_JETS}", d.jets.len()));
+        }
+        d.jets.iter().try_for_each(|j| j.engine.check())?;
+        let rotor = match &d.propeller {
+            Some(p) => Rotor::new(p, section(&p.section)?)?,
+            None => Rotor::absent(),
+        };
         let fuselage = d.bodies.iter().find(|b| !b.profile.is_empty());
 
         let mut flaps = [Flap { effectiveness: 1.0, saturation: 1.0, stall_shift: 0.0, drag: 0.0 }; INPUTS];
@@ -781,6 +800,7 @@ impl Aircraft {
             flaps,
             rotor,
             engine: d.engine,
+            jets: d.jets.iter().map(|j| Mounted { axis: j.axis.normalize(), ..*j }).collect(),
             controls: d.controls,
             pitch_travel,
             lateral_trim: d.lateral_trim,
@@ -865,7 +885,13 @@ impl Aircraft {
                 p[2] += shift.z;
             }
         }
-        d.propeller.hub += shift;
+        if let Some(p) = &mut d.propeller {
+            p.hub += shift;
+        }
+        for j in &mut d.jets {
+            j.intake += shift;
+            j.nozzle += shift;
+        }
         d.datum += shift;
         for c in &mut d.contacts {
             c.pos += shift;

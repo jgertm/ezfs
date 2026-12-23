@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::aircraft::{Aircraft, Contact, MAX_STRIPS};
 use crate::earth::Earth;
 use crate::ground::MAX_CONTACTS;
+use crate::jet::{Jet, MAX_JETS};
 use geodesy::gravity::normal_gravity;
 use geodesy::{Geodetic, ned_frame, to_ecef};
 
@@ -55,6 +56,9 @@ pub struct State {
     /// A turboprop's gas generator power, W. See `propulsion`.
     #[serde(default)]
     pub core: f64,
+    /// Each jet's spool and afterburner, in the order of the aircraft's.
+    #[serde(default)]
+    pub jets: [Jet; MAX_JETS],
     /// A governed propeller's blades, turned from their low pitch stop, rad.
     #[serde(default)]
     pub blade_pitch: f64,
@@ -107,6 +111,9 @@ pub struct Controls {
     /// Fuel cut off: the engine stops firing and the propeller turns it.
     #[serde(default)]
     pub cutoff: bool,
+    /// Fuel cut off from one jet, in the order of the aircraft's.
+    #[serde(default)]
+    pub shut: [bool; MAX_JETS],
     /// Gear lever, 0 down, 1 up. With weight on the wheels the gear does
     /// not retract: a squat switch, as retractable gear has.
     #[serde(default)]
@@ -163,6 +170,7 @@ impl State {
             attached: [1.0; MAX_STRIPS],
             tyres: [DVec2::ZERO; MAX_CONTACTS],
             core: 0.0,
+            jets: [Jet::default(); MAX_JETS],
             blade_pitch: 0.0,
             gear: 0.0,
             airbrake: 0.0,
@@ -187,9 +195,17 @@ impl State {
             core: 0.0,
             on_ground: false,
         };
-        let engine_speed = ac.rotor.governor.map_or(self.engine_speed, |g| crate::propulsion::rad_per_s(g.rpm));
+        let engine_speed = match ac.rotor.governor {
+            Some(g) => crate::propulsion::rad_per_s(g.rpm),
+            None if ac.rotor.present() => self.engine_speed,
+            None => 0.0,
+        };
+        let mach = self.vel.length() / air.speed_of_sound;
         State {
-            core: ac.engine.core_target(&drive).0,
+            core: ac.engine.map_or(0.0, |e| e.core_target(&drive).0),
+            jets: std::array::from_fn(|i| {
+                ac.jets.get(i).map_or(Jet::default(), |j| j.engine.steady(&air, mach, c.throttle, !c.cutoff && !c.shut[i]))
+            }),
             engine_speed,
             gear: if ac.gear_time.is_some() { c.gear.clamp(0.0, 1.0) } else { 0.0 },
             ..self
@@ -207,7 +223,10 @@ impl State {
         State {
             att: level.att * att,
             // Idling, near enough; the engine settles it.
-            engine_speed: crate::propulsion::rad_per_s(700.0).min(0.5 * ac.engine.rated_speed()),
+            engine_speed: ac.engine.map_or(0.0, |e| crate::propulsion::rad_per_s(700.0).min(0.5 * e.rated_speed())),
+            jets: std::array::from_fn(|i| {
+                ac.jets.get(i).map_or(Jet::default(), |j| Jet { speed: j.engine.idle_speed, reheat: 0.0 })
+            }),
             ..level
         }
     }
@@ -300,8 +319,8 @@ impl Rest {
         ];
         let blade_pitch = ac.rotor.governor.map_or(0.0, |g| g.low_stop(true, c.throttle));
         let base = State { blade_pitch, ..parked };
-        let core = crate::dynamics::rates(ac, earth, &base, c).evaluation.core_target;
-        Rest { lat, lon, heading, controls: *c, ground, x, base: State { core, ..base }, rounds: 0, done: None }
+        let base = crate::dynamics::spooled(ac, earth, &base, c);
+        Rest { lat, lon, heading, controls: *c, ground, x, base, rounds: 0, done: None }
     }
 
     /// The state at rest, once it is solved.
@@ -379,8 +398,7 @@ impl Rest {
                 let e = crate::dynamics::rates(ac, earth, &s, c).evaluation;
                 crate::dynamics::relaxed(ac, &s, &e, SETTLE.1)
             });
-            let e = crate::dynamics::rates(ac, earth, &settled, c).evaluation;
-            return Rest { x, base: State { core: e.core_target, ..settled }, rounds: rounds + 1, ..self };
+            return Rest { x, base: crate::dynamics::spooled(ac, earth, &settled, c), rounds: rounds + 1, ..self };
         }
         let s = pose(&x, &base);
         // A wheel off the ground has no deflection.
