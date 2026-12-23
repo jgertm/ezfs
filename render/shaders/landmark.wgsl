@@ -274,7 +274,7 @@ fn building_plant(p: vec2f, footprint: f32, sun: vec2f) -> vec2f {
 
 // `roof`: whether the face is turned up rather than out, and `flat`
 // whether it is level. `jacobian` is how `texture` changes from pixel to
-// pixel, and `night` whether the windows' light is wanted at all.
+// pixel, `grain` the pixel's size on the face, m, and `night` whether the windows' light is wanted at all.
 // A building's look with nothing finer than its faces: what
 // `building_look` comes to where its pattern is finer than a pixel. A
 // roof its colour, a level one's plant at its mean share; a wall its
@@ -322,25 +322,35 @@ fn house_detail(tag: u32, pixel: f32) -> f32 {
     return smoothstep(HOUSE_CHEAP, HOUSE_DETAIL, HOUSE / pixel);
 }
 
-fn building_look(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, night: bool, at: NoiseAt3, up: vec3f, detail: f32) -> BuildingLook {
-    let mean = building_mean(tag, roof_face, flat);
-    if detail <= 0.0 {
-        return BuildingLook(mean.surface, building_glow(tag, roof_face, texture, footprint, jacobian, night));
+fn building_look(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, grain: f32, night: bool, at: NoiseAt3, up: vec3f, detail: f32) -> BuildingLook {
+    var look: BuildingLook;
+    if detail > 0.0 {
+        look = building_detail(tag, roof_face, flat, texture, footprint, jacobian, grain, night, at, up);
+    } else {
+        look.glow = building_glow(tag, roof_face, texture, footprint, jacobian, night);
     }
-    let full = building_detail(tag, roof_face, flat, texture, footprint, jacobian, night, at, up);
-    return BuildingLook(Surface(mix(mean.surface.color, full.surface.color, detail), 0.0, mix(mean.surface.roughness, full.surface.roughness, detail), 0.04), full.glow);
+    // After the detail, whose registers it would add to.
+    let mean = building_mean(tag, roof_face, flat);
+    return BuildingLook(Surface(mix(mean.surface.color, look.surface.color, detail), 0.0, mix(mean.surface.roughness, look.surface.roughness, detail), 0.04), look.glow);
 }
 
-fn building_detail(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, night: bool, at: NoiseAt3, up: vec3f) -> BuildingLook {
+fn building_detail(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, grain: f32, night: bool, at: NoiseAt3, up: vec3f) -> BuildingLook {
     let part = bridge_parts[tag];
     let b = building_part(part);
     let look = part.fade.z;
-    let grain = sqrt(footprint.x * footprint.y);
+    // Mottling 2 m across, or the stains of a large level roof, 8 m across,
+    // where a pixel can show it.
+    let large = roof_face && flat && !b.pitched && part.fade.y > 16.0 * 6.0;
+    let shown = material_visible(select(2.0, 8.0, large), grain);
+    var mottle = 0.0;
+    if shown > 0.0 {
+        mottle = 0.5 * (material_noise(at, select(11u, 9u, large)) - 0.5) * shown;
+    }
     if roof_face {
-        var roof = b.roof;
+        var roof = b.roof * (1.0 + select(0.3, 0.5, large) * mottle);
         // What lies on the level roof of a building at least 6 m thick, as
         // shading only, gone into its mean where a pixel cannot show it.
-        if flat && !b.pitched && part.fade.y > 16.0 * 6.0 {
+        if large {
             let turn = f32((part.lines.y >> 24u) & 31u) * (0.5 * PI / 32.0);
             let axis = vec2f(cos(turn), sin(turn));
             let plan = building_plan(at);
@@ -361,18 +371,7 @@ fn building_detail(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footpr
             }
             roof = mix(roof, BUILDING_PLANT, plant.x) * (1.0 - 0.6 * plant.y);
         }
-        // Stains 8 m across, where a pixel can show them.
-        let stains = material_visible(8.0, grain);
-        if stains > 0.0 {
-            roof *= 1.0 + 0.25 * (material_noise(at, 9u) - 0.5) * stains;
-        }
         return BuildingLook(Surface(roof, 0.0, 0.9, 0.04), vec3f(0.0));
-    }
-    // Mottling 2 m across, where a pixel can show it.
-    let shown = material_visible(2.0, grain);
-    var mottle = 0.0;
-    if shown > 0.0 {
-        mottle = 0.5 * (material_noise(at, 11u) - 0.5) * shown;
     }
     var across = b.across;
     var along = b.along;
@@ -771,8 +770,8 @@ fn fs(in: VsOut) -> FsOut {
     // A level roof's texture is the same all over: the pixel's size on a
     // roof is the pixel's, over the slant it is seen at.
     let roof = dot(normal, up) > 0.7;
-    let spanned = select(footprint, vec2f(pixel * inverseSqrt(max(-dot(normal, normalize(in.position)), 0.02))), roof);
-    let look = building_look(in.material >> 8u, roof, dot(normal, up) > 0.97, in.texture, spanned, jacobian, night, at, up, detail);
+    let grain = select(sqrt(footprint.x * footprint.y), pixel * inverseSqrt(max(-dot(normal, normalize(in.position)), 0.02)), roof);
+    let look = building_look(in.material >> 8u, roof, dot(normal, up) > 0.97, in.texture, footprint, jacobian, grain, night, at, up, detail);
     let surface = look.surface;
 #else
     // The point of sea level under the fragment, for what runs down.
