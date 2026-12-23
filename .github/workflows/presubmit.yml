@@ -80,15 +80,12 @@ jobs:
           path: reports/
           retention-days: 7
 
-  # Sets the commit status `comparisons`, which a merge requires.
+  # Sets the commit status `comparisons`, which a merge does not require.
   report-comparisons:
     needs: generate-comparisons
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # A tick is counted before or after the comment changes, not between.
-    concurrency:
-      group: comparisons-comment-${{ github.event.pull_request.number }}
     permissions:
       contents: read
       pull-requests: write

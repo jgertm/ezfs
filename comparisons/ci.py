@@ -2,9 +2,8 @@
 """Runs the comparisons in GitHub Actions (README.md, "In a pull request").
 
 `generate` makes all comparisons for a change and for main, and a report of
-each, `publish` gives the reports to the pull request, `approve` counts the
-tick of the reviewer, and `prime` makes the comparisons of main for the
-caches.
+each, `publish` gives the reports to the pull request, and `prime` makes the
+comparisons of main for the caches.
 
 Bazel runs on a BuildBuddy runner (`bb remote`). Only the standard library
 is used: GitHub's runner has no more.
@@ -27,14 +26,10 @@ import urllib.request
 BAZEL = "--config=rbe --config=ci --show_progress --show_progress_rate_limit=20"
 # An action for the Deck fails with this if the Deck sleeps or is off.
 AWAY = 'No registered executors in pool "deck"'
-# The commit status that a merge requires.
+# The commit status that links to the summary.
 STATUS = "comparisons"
-# How the comment is found, with what the next run must know about it.
-MARK = re.compile(r"<!-- comparisons (\{.*\}) -->")
 # Colors, which the runner's log has also at the start of a script's line.
 ESCAPES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
-TICK = "I reviewed the reports"
-TICKED = re.compile(r"^- \[[xX]\] " + TICK, re.MULTILINE)
 
 
 # BuildBuddy
@@ -197,14 +192,13 @@ class GitHub:
         except urllib.error.HTTPError as error:
             sys.exit(f"::error::{method} {path}: {error.code} {error.read().decode(errors='replace')[:500]}")
 
-    def comment(self, pull):
-        """The comment of the comparisons on a pull request, or None."""
-        page = 1
-        while comments := self.call("GET", f"/issues/{pull}/comments?per_page=100&page={page}"):
-            for comment in comments:
-                if comment["user"]["type"] == "Bot" and MARK.search(comment["body"]):
-                    return comment
+    def artifacts(self, pull):
+        """The names of the reports on a pull request."""
+        names, page = [], 1
+        while artifacts := self.call("GET", f"/pulls/{pull}/artifacts?per_page=100&page={page}"):
+            names += [artifact["name"] for artifact in artifacts]
             page += 1
+        return names
 
     def status(self, commit, state, description, url):
         self.call("POST", f"/statuses/{commit}", {"context": STATUS, "state": state, "description": description[:140], "target_url": url})
@@ -239,38 +233,23 @@ def flights(report):
     ]
 
 
-def verdict(state):
-    """The commit status for a comment's state."""
-    if state["failed"]:
-        return "failure", "The comparisons were not made"
-    if not state["differs"]:
-        return "success", "Nothing differs from main"
-    if state["approved"]:
-        return "success", "Reviewed"
-    return "pending", f"Open the reports, then tick “{TICK}”"
-
-
-def body(state, rows, speeds, ticked):
-    """The comment: a table with a row for each comparison that differs, and
-    the speeds of the flights."""
-    lines = ["<!-- comparisons " + json.dumps(state) + " -->", "### Comparisons", ""]
-    if rows:
-        lines += [
-            "| Report | Changed | New | Removed | Same | Pixels changed (median) | Difference (median) | Largest difference |",
-            "|---|--:|--:|--:|--:|--:|--:|---|",
-            *rows,
-            "",
-            "The statistics are of the changed files. The difference is the mean over all pixels: 100 % is from black to white.",
-            "",
-        ]
-        if speeds:
-            lines += ["Speed on the Steam Deck:", "", *speeds, ""]
-    elif not state["failed"]:
-        lines += ["Nothing differs from `main`.", ""]
-    if state["failed"]:
-        lines += ["The comparisons were not made. Read the log of the job `generate-comparisons`, and run it again.", ""]
-    if rows:
-        lines += [f"- [{'x' if ticked else ' '}] {TICK}"]
+def summary(rows, speeds, failed):
+    """The job's summary: a table with a row for each comparison that differs,
+    and the speeds of the flights."""
+    if failed:
+        return "The comparisons were not made. Read the log of the job `generate-comparisons`, and run it again.\n"
+    if not rows:
+        return "Nothing differs from `main`.\n"
+    lines = [
+        "| Report | Changed | New | Removed | Same | Pixels changed (median) | Difference (median) | Largest difference |",
+        "|---|--:|--:|--:|--:|--:|--:|---|",
+        *rows,
+        "",
+        "The statistics are of the changed files. The difference is the mean over all pixels: 100 % is from black to white.",
+        "",
+    ]
+    if speeds:
+        lines += ["Speed on the Steam Deck:", "", *speeds, ""]
     return "\n".join(lines)
 
 
@@ -293,41 +272,18 @@ def publish(args):
         rows.append(f"| {'<br>'.join(links)} | " + " | ".join([*map(str, counts(report).values()), *amounts(report)]) + " |")
 
     speeds = [line for report in reports.values() for line in flights(report)]
-    comment = github.comment(args.pull)
-    old = json.loads(MARK.search(comment["body"])[1]) if comment else {"artifacts": [], "approved": False}
-    # A tick counts for the pull request, also for later commits.
-    state = {"head": args.head, "artifacts": artifacts, "differs": bool(rows), "failed": failed, "approved": old["approved"]}
     if not failed:
-        for artifact in set(old["artifacts"]) - set(artifacts):
+        for artifact in set(github.artifacts(args.pull)) - set(artifacts):
             github.call("DELETE", f"/pulls/{args.pull}/artifacts/{urllib.parse.quote(artifact)}")
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+        out.write(summary(rows, speeds, failed))
+    if failed:
+        verdict = "failure", "The comparisons were not made"
+    elif rows:
+        verdict = "success", f"{len(rows)} of {len(reports)} comparisons differ from main"
     else:
-        state["artifacts"] = sorted(set(old["artifacts"]) | set(artifacts))
-    url = f"{github.page}/pull/{args.pull}"
-    if comment:
-        url = comment["html_url"]
-        # A tick that `approve` has not counted yet stays for it.
-        github.call("PATCH", f"/issues/comments/{comment['id']}", {"body": body(state, rows, speeds, state["approved"] or TICKED.search(comment["body"]))})
-    elif rows or failed:
-        url = github.call("POST", f"/issues/{args.pull}/comments", {"body": body(state, rows, speeds, False)})["html_url"]
-    github.status(args.head, *verdict(state), url)
-
-
-def approve(args):
-    """Counts the tick, or its removal, that the reviewer made in the comment."""
-    github = GitHub(args.repository)
-    comment = github.comment(args.pull)
-    if not comment:
-        sys.exit("::error::The pull request has no comment of the comparisons.")
-    text = comment["body"]
-    state = json.loads(MARK.search(text)[1])
-    approved = bool(TICKED.search(text))
-    if approved == state["approved"]:
-        return
-    state["approved"] = approved
-    mark = "<!-- comparisons " + json.dumps(state) + " -->"
-    github.call("PATCH", f"/issues/comments/{comment['id']}", {"body": MARK.sub(lambda _: mark, text)})
-    # A newer commit gets its status when it is compared.
-    github.status(state["head"], *verdict(state), comment["html_url"])
+        verdict = "success", "Nothing differs from main"
+    github.status(args.head, *verdict, f"{github.page}/actions/runs/{os.environ['GITHUB_RUN_ID']}")
 
 
 def main():
@@ -338,10 +294,6 @@ def main():
         sub = commands.add_parser(run.__name__, help=about)
         sub.set_defaults(run=run)
         return sub
-
-    def on_github(sub):
-        sub.add_argument("--repository", required=True, help="owner/name")
-        sub.add_argument("--pull", required=True, type=int, help="the pull request's number")
 
     sub = command(generate, "make all comparisons and their reports")
     sub.add_argument("--commit", required=True, help="the commit to build: the merge of the pull request into main")
@@ -354,11 +306,11 @@ def main():
     sub.add_argument("--hours", type=float, default=5, help="how long to wait for the Steam Deck")
 
     sub = command(publish, "give the reports to the pull request, and set its status")
-    on_github(sub)
+    sub.add_argument("--repository", required=True, help="owner/name")
+    sub.add_argument("--pull", required=True, type=int, help="the pull request's number")
     sub.add_argument("--head", required=True, help="the pull request's own last commit")
     sub.add_argument("--reports", required=True, type=pathlib.Path, help="the directory of `generate`, empty or missing if it failed")
 
-    on_github(command(approve, "count the reviewer's tick"))
     args = parser.parse_args()
     args.run(args)
 

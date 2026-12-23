@@ -39,18 +39,13 @@ The [presubmit](../.github/workflows/presubmit.yml) compares the merge of a pull
 | Job | Function |
 |---|---|
 | `generate-comparisons` | Finds the comparisons of both commits, makes them, and makes a report of each. A comparison that only one commit has is new or removed. |
-| `report-comparisons` | Attaches the reports to the pull request, writes the comment, and sets the commit status `comparisons`. |
+| `report-comparisons` | Attaches the reports to the pull request, writes the summary of the job, and sets the commit status `comparisons`. |
 
-Do these steps if the comment shows a difference:
+Open the reports from the **Artifacts** tab of the pull request.
+The status `comparisons` tells how many comparisons differ. Its link opens the run, which shows the summary.
+A merge does not require this status.
 
-1. Open each report from the comment, or from the **Artifacts** tab.
-2. Tick **I reviewed the reports** in the comment.
-
-A merge requires the status `comparisons`. It passes if nothing differs, or if the owner of the repository ticked the box.
-The tick stays valid for later commits of the pull request. Remove the tick to block the merge again.
-[review.yml](../.github/workflows/review.yml) counts the tick.
-
-If the Steam Deck is asleep or off, the job waits a maximum of five hours. Then it fails, and the merge stays blocked.
+If the Steam Deck is asleep or off, the job waits a maximum of five hours. Then it fails.
 Wake the Deck and run the failed job again. The pictures that it drew before are in the cache.
 
 ## Reports
@@ -90,7 +85,7 @@ JSON files are the same if their values are equal.
 An artifact has the label of its comparison, with dots for the slashes and the colon, which GitHub does not permit.
 GitHub limits the size of an artifact, so a long report has more than one page.
 
-The largest difference comes first. The comment shows these statistics of the changed files:
+The largest difference comes first. The summary shows these statistics of the changed files:
 
 | Statistic | Picture | JSON or other text |
 |---|---|---|
