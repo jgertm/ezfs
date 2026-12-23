@@ -33,7 +33,8 @@ The wheel doors stay closed when the gear is down. The nozzles do not change the
 ## Sound
 
 The [sound](../../../sound/README.md) comes from the state of the two engines. A NASA measurement of a J85 confirms the noise of the jet.
-The compressor whine and the cabin use estimates. No recording confirms them.
+The levels of the compressor come from [recordings](recordings.toml) at idle. The cabin uses estimates.
+The recordings have no known levels. Cameras change them, and the airspeeds are estimates.
 
 ## Flight checks
 

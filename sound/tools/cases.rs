@@ -21,6 +21,9 @@ pub struct Recording {
     /// that the pitches are alike. At full power the governor holds it;
     /// without one, and at idle, the propeller's load is taken as its square.
     pub speed: Option<f64>,
+    /// The airspeed at full power, m/s: the comparison flies at it. The best
+    /// climb's if not given.
+    pub airspeed: Option<f64>,
     /// How far the aircraft was, m, if far: the clip is then heard through as
     /// much air, which takes the high frequencies. Its place stays the
     /// camera's.
@@ -44,7 +47,7 @@ pub struct Case {
 }
 
 /// The aircraft held on its brakes at idle, and climbing at full power at
-/// its speed of best climb, each heard from both places.
+/// its speed of best climb or its recording's, each heard from both places.
 pub fn cases(ac: &sim::Aircraft, listeners: &Listeners, list: &Recordings, seconds: f64) -> Vec<Case> {
     let day = flightlab::Day::STANDARD;
     // Near the speed of best climb: 4 m/s apart, near enough for a sound.
@@ -64,6 +67,7 @@ pub fn cases(ac: &sim::Aircraft, listeners: &Listeners, list: &Recordings, secon
         [("idle", "chase"), ("idle", "cockpit"), ("full", "chase"), ("full", "cockpit")].map(|(power, place)| {
             let mut ac = ac.clone();
             let speed = list.of(power, place).and_then(|r| r.speed);
+            let airspeed = list.of(power, place).and_then(|r| r.airspeed).unwrap_or(climb);
             let governed = power == "full" && ac.rotor.governor.is_some();
             if let (true, Some(speed), Some(g)) = (governed, speed, ac.rotor.governor.as_mut()) {
                 g.rpm = speed;
@@ -71,8 +75,8 @@ pub fn cases(ac: &sim::Aircraft, listeners: &Listeners, list: &Recordings, secon
             let (mut s, controls) = if power == "idle" {
                 (rest, idle)
             } else {
-                let full = flightlab::trim::trim(&ac, earth, &flightlab::trim::Problem::at_throttle(300.0, climb, 1.0));
-                assert!(full.converged, "the climb did not trim");
+                let full = flightlab::trim::trim(&ac, earth, &flightlab::trim::Problem::at_throttle(300.0, airspeed, 1.0));
+                assert!(full.converged, "the climb did not trim at {airspeed:.0} m/s");
                 (full.state, full.controls)
             };
             let mut frames = Vec::new();

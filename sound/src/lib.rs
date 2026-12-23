@@ -25,7 +25,9 @@ pub use synth::{Synth, Volume};
 
 /// An aircraft's parameters as numbers, for the page to hand the
 /// worklet: `Aircraft::words` and `Aircraft::from_words`.
-pub const AIRCRAFT_WORDS: usize = RHYTHM + 2 * RHYTHM_WORDS;
+pub const AIRCRAFT_WORDS: usize = SPOOL + 6;
+/// Where the compressor's levels begin that `level` ahead is not.
+const SPOOL: usize = RHYTHM + 2 * RHYTHM_WORDS;
 /// Where the rhythms at idle begin, and the numbers of one.
 const RHYTHM: usize = 75 + 3 * model::RESONANCES + exhaust::ORDERS;
 const RHYTHM_WORDS: usize = 2 * (exhaust::ORDERS + exhaust::SWELLS) + 9;
@@ -49,7 +51,8 @@ impl Aircraft {
             }
         }
         if let Some(c) = &self.compressor {
-            w[28..34].copy_from_slice(&[1.0, c.blades as f64, c.rpm, c.idle_speed, c.idle_power, c.level]);
+            w[28..34].copy_from_slice(&[1.0, c.blades as f64, c.rpm, c.idle_speed, c.idle_power, c.level[0]]);
+            w[SPOOL..].copy_from_slice(&[c.level[1], c.overtone[0], c.overtone[1], c.hiss[0], c.hiss[1], c.loudest]);
         }
         let a = &self.airframe;
         w[34..39].copy_from_slice(&[a.wing_area, a.wing_span, a.wing[0], a.wing[1], a.wing[2]]);
@@ -80,7 +83,7 @@ impl Aircraft {
                 w[68] = p.noise[0];
                 if let Some(places) = &p.idle {
                     w[69] = 1.0;
-                    for (w, r) in w[RHYTHM..].chunks_exact_mut(RHYTHM_WORDS).zip(places) {
+                    for (w, r) in w[RHYTHM..SPOOL].chunks_exact_mut(RHYTHM_WORDS).zip(places) {
                         for (w, t) in w.chunks_exact_mut(2).zip(r.orders.0.iter().chain(&r.swells)) {
                             w.copy_from_slice(&[t.cos, t.sin]);
                         }
@@ -111,7 +114,10 @@ impl Aircraft {
             rpm: w[30],
             idle_speed: w[31],
             idle_power: w[32],
-            level: w[33],
+            level: [w[33], w[SPOOL]],
+            overtone: [w[SPOOL + 1], w[SPOOL + 2]],
+            hiss: [w[SPOOL + 3], w[SPOOL + 4]],
+            loudest: w[SPOOL + 5],
             shaft_level: w[71],
             shaft_inside: w[72],
         });

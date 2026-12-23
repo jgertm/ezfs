@@ -170,6 +170,7 @@ pub fn level_a(v: &crate::Voices) -> f64 {
     // The engine's reaches a listener inside by the structure as well.
     let engine = |f: f64| weight(f) + v.engine * v.engine * 10f64.powf(a_weight(f) / 10.0);
     energy += v.whine.powi(2) / 2.0 * engine(v.whine_frequency.max(1.0));
+    energy += v.overtone.powi(2) / 2.0 * engine((2.0 * v.whine_frequency).max(1.0));
     for (i, t) in v.exhaust.0.iter().enumerate() {
         energy += t.amplitude().powi(2) / 2.0 * engine(((i + 1) as f64 * v.cycle).max(1.0));
     }
@@ -190,7 +191,7 @@ pub fn level_a(v: &crate::Voices) -> f64 {
         // through the canopy.
         let weight = |f: f64| match i {
             crate::model::WALL => 10f64.powf(a_weight(f) / 10.0),
-            crate::model::CORE | crate::model::JET => engine(f),
+            crate::model::CORE | crate::model::JET | crate::model::HISS => engine(f),
             _ => weight(f),
         };
         // The band's shape on a log grid, normalised to its rms.

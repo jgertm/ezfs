@@ -10,7 +10,7 @@
 
 use crate::blasts::Sounding;
 use crate::exhaust::ORDERS;
-use crate::model::{BANDS, Band, CORE, JET, RESONANCES, Tone, Voices, WALL};
+use crate::model::{BANDS, Band, CORE, HISS, JET, RESONANCES, Tone, Voices, WALL};
 
 /// How long the voices take to follow a change, s: the time constant.
 pub const SMOOTHING: f64 = 0.02;
@@ -68,6 +68,10 @@ const PROMPT: f64 = 0.0017;
 
 /// The noise of the broadband sources, a stream of its own.
 const KEY: noise::Key = noise::ENGINE_SOUND.key();
+/// Its parts after those of the bands, which share one between two: a new
+/// band leaves the other sounds as they were.
+const PULSES: u32 = 5;
+const _: () = assert!(BANDS.div_ceil(2) <= PULSES as usize);
 
 pub struct Synth {
     rate: f64,
@@ -219,11 +223,11 @@ impl Synth {
             contact: 0.0,
             rings: [[0.0; 2]; RINGS.len()],
             keys: std::array::from_fn(|i| noise::xxh32(KEY.0, &[i as u32])),
-            pulses: noise::xxh32(KEY.0, &[BANDS as u32]),
-            valves: noise::xxh32(KEY.0, &[BANDS as u32 + 1]),
-            gusts: noise::xxh32(KEY.0, &[BANDS as u32 + 2]),
+            pulses: noise::xxh32(KEY.0, &[PULSES]),
+            valves: noise::xxh32(KEY.0, &[PULSES + 1]),
+            gusts: noise::xxh32(KEY.0, &[PULSES + 2]),
             blasts: Sounding::default(),
-            blast_noise: noise::xxh32(KEY.0, &[BANDS as u32 + 3]),
+            blast_noise: noise::xxh32(KEY.0, &[PULSES + 3]),
             follow: 1.0 - (-1.0 / (SMOOTHING * rate)).exp(),
         }
     }
@@ -249,6 +253,7 @@ impl Synth {
             *inside = turn(inside);
         }
         aim.whine *= alias(target.whine_frequency, rate);
+        aim.overtone *= alias(2.0 * target.whine_frequency, rate);
         aim.shaft *= alias(SHAFT_HARMONICS.len() as f64 * target.shaft_frequency, rate);
         for (i, tone) in aim.exhaust.0.iter_mut().enumerate() {
             let w = alias((i + 1) as f64 * target.cycle, rate);
@@ -335,6 +340,7 @@ impl Synth {
             now.blade_passing += k * (aim.blade_passing - now.blade_passing);
             now.whine_frequency += k * (aim.whine_frequency - now.whine_frequency);
             now.whine += k * (aim.whine - now.whine);
+            now.overtone += k * (aim.overtone - now.overtone);
             now.shaft_frequency += k * (aim.shaft_frequency - now.shaft_frequency);
             now.shaft += k * (aim.shaft - now.shaft);
             now.engine += k * (aim.engine - now.engine);
@@ -365,6 +371,9 @@ impl Synth {
             self.whine_phase = (self.whine_phase + now.whine_frequency / rate).fract();
             // The engine's own sound, apart: the structure carries it in.
             let mut e = now.whine * (std::f64::consts::TAU * self.whine_phase).sin();
+            if now.overtone > 1e-9 {
+                e += now.overtone * (2.0 * std::f64::consts::TAU * self.whine_phase).sin();
+            }
             let mut shaft = 0.0;
             if now.shaft > 1e-9 {
                 self.shaft_phase = (self.shaft_phase + now.shaft_frequency / rate).fract();
@@ -458,7 +467,7 @@ impl Synth {
                     WALL => wall += y,
                     CORE if firing => e += swell * y,
                     CORE => e += y,
-                    JET => e += y,
+                    JET | HISS => e += y,
                     _ => p += y,
                 }
             }

@@ -290,7 +290,9 @@ fn the_whine_tracks_the_gas_generator() {
 /// q delta.
 #[test]
 fn the_broadband_levels_rise_with_airspeed_by_their_laws() {
-    let (_, ac) = pc21();
+    let (_, mut ac) = pc21();
+    // It has none of its own.
+    ac.compressor.as_mut().unwrap().hiss = [1.0; 2];
     let flying = |v: f64, inside: bool| {
         // A propeller at a fixed lift coefficient: thrust as V^2 with the
         // tip turning in proportion.
@@ -646,6 +648,11 @@ fn the_j85s_levels() {
     }
 }
 
+/// The T-38A's chase camera and its front pilot's eye from the centre of
+/// gravity, body axes, m.
+const T38_CHASE: glam::DVec3 = glam::DVec3::new(-18.0, 0.0, -5.5);
+const T38_EYE: glam::DVec3 = glam::DVec3::new(3.9, 0.0, -0.8);
+
 /// The T-38A as the page hears it from the chase camera and the cockpit: the
 /// afterburner is loudest and does not meet the limiter, and a jet that has
 /// stopped is silent.
@@ -657,7 +664,7 @@ fn the_t38s_levels() {
         [("idle", 0.0), ("military", 0.8), ("maximum", 1.0)].map(|(name, throttle)| {
             let set = sim::Controls { throttle, brake: 1.0, ..Default::default() };
             let s = sim::State::at_rest(&ac, earth, site.lat, site.lon, 0.0, &set);
-            [("chase", glam::DVec3::new(-18.0, 0.0, -5.5), false), ("cockpit", glam::DVec3::new(3.9, 0.0, -0.8), true)].map(|(place, at, inside)| {
+            [("chase", T38_CHASE, false), ("cockpit", T38_EYE, true)].map(|(place, at, inside)| {
                 let heard = mixed(&sound, &session::sound::inputs(&ac, earth, &s, s.pos + s.att * at, inside));
                 let out = render_voices(&heard);
                 let peak = out.iter().fold(0.0f32, |a, x| a.max(x.abs())) as f64 / sound::synth::FULL_SCALE;
@@ -671,6 +678,30 @@ fn the_t38s_levels() {
     for place in 0..2 {
         assert!(levels[1][place] > levels[0][place] + 10.0 && levels[2][place] > levels[1][place] + 1.0, "{levels:?}");
     }
+}
+
+/// As in recordings of the T-38: behind it at idle the whine and its overtone
+/// stand out, and at full power the jets hide them.
+#[test]
+fn the_t38s_whine_is_heard_at_idle_and_not_at_full_power() {
+    let (ac, sound) = of("T38A");
+    assert_eq!(Aircraft::from_words(&sound.words()), sound);
+    flightlab::Day::STANDARD.earth(|earth| {
+        let site = flightlab::site();
+        for (throttle, stands_out) in [(0.0, true), (1.0, false)] {
+            let set = sim::Controls { throttle, brake: 1.0, ..Default::default() };
+            let s = sim::State::at_rest(&ac, earth, site.lat, site.lon, 0.0, &set);
+            let heard = mixed(&sound, &session::sound::inputs(&ac, earth, &s, s.pos + s.att * T38_CHASE, false));
+            let p = power(&render_voices(&heard));
+            for f in [heard.whine_frequency, 2.0 * heard.whine_frequency] {
+                let mean = |from: usize, to: usize| p[from..to].iter().sum::<f64>() / (to - from) as f64;
+                let k = bin(f);
+                let rise = 10.0 * (mean(k - 3, k + 4) / mean(k + 50, k + 350)).log10();
+                println!("throttle {throttle}: {f:.0} Hz is {rise:.1} dB over the noise beside it");
+                assert!(if stands_out { rise > 10.0 } else { rise < 6.0 }, "throttle {throttle}: {f:.0} Hz, {rise:.1} dB");
+            }
+        }
+    });
 }
 
 /// A complex number, for the tests' own transcription of eq. (26).
@@ -1100,11 +1131,13 @@ fn the_ground_observer_hears_the_pass() {
 
 /// Every aircraft can be heard with the output set for the loudest, the F4U:
 /// as the game plays them they are about as loud at full power, no more than
-/// 8 dB weaker than it at idle and in cruise, and short of the limiter.
+/// 8 dB weaker than it at idle and in cruise, and short of the limiter. The
+/// jet is the exception, outside in cruise: its noise falls by 31 dB from
+/// full power with the afterburner, and it has one level for both.
 #[test]
 fn no_aircraft_is_lost_beside_another() {
     // The climb's and the cruise's speeds, m/s.
-    let levels = [("F4U", 70.0, 110.0), ("PC21", 85.0, 120.0), ("C172", 38.0, 50.0)].map(|(name, climb, cruise)| {
+    let levels = [("F4U", 70.0, 110.0), ("PC21", 85.0, 120.0), ("C172", 38.0, 50.0), ("T38A", 200.0, 200.0)].map(|(name, climb, cruise)| {
         let text = std::fs::read_to_string(std::env::var(name).unwrap()).unwrap();
         let ac = sim::Aircraft::from_json(&text).unwrap();
         let table = session::sound::table(&text).unwrap().unwrap();
@@ -1125,7 +1158,13 @@ fn no_aircraft_is_lost_beside_another() {
             states.map(|s| {
                 [false, true].map(|inside| {
                     let span = ac.wing_span;
-                    let at = if inside { glam::DVec3::new(-0.3, -0.2, -0.8) } else { glam::DVec3::new(-1.5 * span, 0.0, -0.5 * span) };
+                    let at = match (name, inside) {
+                        // A jet is long for its span, and its pilot is far ahead.
+                        ("T38A", true) => T38_EYE,
+                        ("T38A", false) => T38_CHASE,
+                        (_, true) => glam::DVec3::new(-0.3, -0.2, -0.8),
+                        (_, false) => glam::DVec3::new(-1.5 * span, 0.0, -0.5 * span),
+                    };
                     let v = mixed(&heard, &session::sound::inputs(&ac, earth, &s, s.pos + s.att * at, inside));
                     let gain = table.gains()[inside as usize];
                     let mut out = render_voices(&v);
@@ -1139,10 +1178,11 @@ fn no_aircraft_is_lost_beside_another() {
             })
         })
     });
-    for other in &levels[1..] {
+    for (n, other) in levels.iter().enumerate().skip(1) {
         for place in 0..2 {
             assert!((other[1][place] - levels[0][1][place]).abs() < 3.0, "full power: {levels:.0?}");
-            assert!((0..3).all(|state| other[state][place] > levels[0][state][place] - 8.0), "{levels:.0?}");
+            let weaker = |state| if (n, state, place) == (3, 2, 0) { 24.0 } else { 8.0 };
+            assert!((0..3).all(|state| other[state][place] > levels[0][state][place] - weaker(state)), "{levels:.0?}");
         }
     }
 }

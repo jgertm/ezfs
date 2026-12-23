@@ -153,8 +153,21 @@ pub struct CompressorTable {
     /// Speed at ground idle (the engine's `ground_idle_power`, else its
     /// `idle_power`), as a fraction of 100 %.
     pub idle_speed: f64,
-    /// The whine at 1 m and 100 %, Pa rms.
+    /// The speed at which the whine is loudest, as a fraction of 100 %
+    /// (`sound::Compressor::loudest`); 1 if not given.
+    #[serde(default = "one")]
+    pub loudest: f64,
+    /// The whine at 1 m at that speed, Pa rms, ahead of the engine.
     pub level: f64,
+    /// The same behind it; by `sound::model::WHINE_BEHIND` if not given.
+    #[serde(default)]
+    pub level_behind: Option<f64>,
+    /// The whine's overtone and the compressor's hiss, likewise, each ahead
+    /// and behind (`sound::Compressor`).
+    #[serde(default)]
+    pub overtone: [f64; 2],
+    #[serde(default)]
+    pub hiss: [f64; 2],
     /// The shaft's tone, likewise (`sound::model::SHAFT_ORDER`).
     #[serde(default)]
     pub shaft_level: f64,
@@ -215,7 +228,19 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
             Some(sim::propulsion::Engine::Turboprop(t)) => t.ground_idle_power.unwrap_or(t.idle_power),
             _ => 0.0,
         };
-        sound::Compressor { blades: c.blades, rpm: c.rpm, idle_speed: c.idle_speed, idle_power: idle / rated, level: c.level, shaft_level: c.shaft_level, shaft_inside: c.shaft_inside }
+        let behind = c.level_behind.unwrap_or(c.level * 10f64.powf(sound::model::WHINE_BEHIND / 20.0));
+        sound::Compressor {
+            blades: c.blades,
+            rpm: c.rpm,
+            idle_speed: c.idle_speed,
+            idle_power: idle / rated,
+            loudest: c.loudest,
+            level: [c.level, behind],
+            overtone: c.overtone,
+            hiss: c.hiss,
+            shaft_level: c.shaft_level,
+            shaft_inside: c.shaft_inside,
+        }
     });
     // The wing's noise from the centre of gravity, relative to the hub.
     let wing = -ac.rotor.hub;
