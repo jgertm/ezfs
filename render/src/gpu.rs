@@ -4036,6 +4036,36 @@ fn make_aside(device: &wgpu::Device, layouts: &Layouts, surface: wgpu::TextureFo
     (made, making)
 }
 
+/// `make` (`make_aside`) for each of `wanted`, in order. In a browser one
+/// after another, as each only asks for its pipeline. On a native device
+/// each compiles its own there and then, so all the cores share them.
+#[cfg(target_arch = "wasm32")]
+fn make_asides<T>(wanted: &[T], make: impl Fn(&T) -> (Result<Pipelines, String>, Aside)) -> Vec<(Result<Pipelines, String>, Aside)> {
+    wanted.iter().map(make).collect()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn make_asides<T: Sync>(wanted: &[T], make: impl Fn(&T) -> (Result<Pipelines, String>, Aside) + Sync) -> Vec<(Result<Pipelines, String>, Aside)> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let cores = std::thread::available_parallelism().map_or(1, usize::from).min(wanted.len());
+    let mut made: Vec<_> = std::thread::scope(|scope| {
+        let work = || {
+            let mut made = Vec::new();
+            while let Some((n, wanted)) = Some(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)).and_then(|n| Some((n, wanted.get(n)?))) {
+                let (pipelines, aside) = make(wanted);
+                // Its answer is there at once, and another thread may take it.
+                let answer = crate::aside::spawn(aside).take().unwrap_or_else(|| Err("its making did not end".into()));
+                made.push((n, pipelines, answer));
+            }
+            made
+        };
+        let threads: Vec<_> = (0..cores).map(|_| scope.spawn(work)).collect();
+        threads.into_iter().flat_map(|thread| thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
+    });
+    made.sort_by_key(|(n, _, _)| *n);
+    made.into_iter().map(|(_, pipelines, answer)| (pipelines, Box::pin(std::future::ready(answer)) as Aside)).collect()
+}
+
 /// `made`, the pipelines wgpu was given, with the browser's `pipeline`
 /// in their place where it was made aside.
 fn made_aside(made: Pipelines, pipeline: Option<wgpu::RenderPipeline>) -> HashMap<Draw, (wgpu::RenderPipeline, FragmentCost)> {
@@ -6952,9 +6982,11 @@ impl Renderer {
                 timer = crate::aside::after(HEARTBEAT_MS);
             }};
         }
-        for &(draw, variant) in &wanted {
+        let asides = make_asides(&wanted, |&(draw, variant)| {
+            make_aside(&device, &layouts, config.format, shaders, draw, Tuning { day: variant, ..tuning }, broken)
+        });
+        for (&(draw, variant), (pipelines, aside)) in wanted.iter().zip(asides) {
             said(&step_of(draw, variant), true, "");
-            let (pipelines, aside) = make_aside(&device, &layouts, config.format, shaders, draw, Tuning { day: variant, ..tuning }, broken);
             making.push(Some(aside));
             made.push((draw, variant, pipelines?, crate::aside::clock()));
         }
