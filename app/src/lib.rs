@@ -1288,6 +1288,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let (standing, paving) = {
         let mut landmarks = app.landmarks.borrow_mut();
         let cascades = render::shadow::cascades_of(eye.position, view.sun.direction, cascade_size);
+        app.renderer.set_landmarks_detail(app.detail as f32);
         let standing = landmarks.select(&eye, &ground, &casting, &cascades);
         let paving = landmarks.pavement(&standing.draws, &eye.view(), app.start.paving, !app.start.no_far);
         app.pavement_drawn = landmarks.pavement_tally(&paving);
