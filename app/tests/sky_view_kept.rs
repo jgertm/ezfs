@@ -5,7 +5,7 @@
 //! in the same directions. Where the rule keeps the first table, that is
 //! what is drawn instead of the second, so the two may differ by no more
 //! than the rule's tolerance. The rule's thresholds are worked out on
-//! the CPU (//render:sky_view_reuse_test); this holds the renderer's own
+//! the CPU (render/tests/sky_view_reuse.rs); this holds the renderer's own
 //! table, its 32 steps and its 16-bit floats, to them.
 //!
 //! Over the Pacific west of San Francisco on 2026 April 20, the sun in

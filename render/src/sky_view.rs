@@ -38,7 +38,7 @@
 //! tolerance.
 //!
 //! The thresholds are held to these by
-//! //render:sky_view_reuse_test, which integrates the sky on the CPU
+//! render/tests/sky_view_reuse.rs, which integrates the sky on the CPU
 //! (`sky::scattering`, the renderer's model) at each texel's direction
 //! for the table as made and at the edge of every rule at once, from the
 //! ground to 40 km, the sun from `DAY_ELEVATION` to the zenith, in clear
