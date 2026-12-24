@@ -1,3 +1,4 @@
+load("//gallery:browser.bzl", "browser_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_library")
 
 # Drives the pinned headless Chrome, which has WebGPU on a software
@@ -41,4 +42,14 @@ rust_binary(
         ":browser",
         "@crates//:clap",
     ],
+)
+
+browser_test(
+    name = "ends_test",
+    size = "small",
+    srcs = ["tests/ends.rs"],
+    data = [":capture"],
+    edition = "2024",
+    env = {"CAPTURE": "$(rootpath :capture)"},
+    deps = ["@crates//:libc"],
 )
