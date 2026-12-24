@@ -29,7 +29,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if i >= arrayLength(&cases) {
         return;
     }
-    let v = traffic_vehicle(cases[i], cases[i + 1u], cases[i + 2u], bitcast<f32>(cases[i + 3u]), cases[i + 4u] == 1u);
+    let octave = cases[i + 1u] >> 8u;
+    let p = clamp(bitcast<f32>(cases[i + 3u]), 0.0, 1.0);
+    let v = traffic_vehicle(traffic_row(cases[i], cases[i + 1u]), octave, cases[i + 2u], p, traffic_chance(p, octave), cases[i + 4u] == 1u);
     found[o] = select(0u, 1u, v.occupied);
     found[o + 1u] = v.kind;
     found[o + 2u] = v.paint;
