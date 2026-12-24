@@ -141,17 +141,25 @@ pub struct SplitTriangles {
     pub land: u32,
 }
 
-/// Sorts `triangles` (indices, three a triangle) by the water at the
-/// tile's samples, `shares` (`TerrainVertex::normal_water[3]` of each
-/// vertex), about them. The terrain's fragment reads the water from the
-/// tile's samples, mipmapped (terrain.wgsl, `tile_surface`), not from
+/// What is under a triangle (`triangle_waters`).
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TriangleWater {
+    Open,
+    Land,
+    Shore,
+}
+
+/// What is under each of `triangles` (indices, three a triangle) by the
+/// water at the tile's samples, `shares` (`TerrainVertex::normal_water[3]`
+/// of each vertex), about them. The terrain's fragment reads the water from
+/// the tile's samples, mipmapped (terrain.wgsl, `tile_surface`), not from
 /// the triangle's vertices: a triangle is all water where every sample
 /// within its own width of it, around it, has all of it, and has none
 /// where none of those has any. A triangle is drawn about a pixel wide,
 /// so the level a fragment reads is no coarser than that.
-pub fn split_triangles(triangles: &[u32], shares: &[i8]) -> SplitTriangles {
-    let (mut open, mut land, mut shore) = (Vec::new(), Vec::new(), Vec::new());
-    for triangle in triangles.chunks_exact(3) {
+pub fn triangle_waters(triangles: &[u32], shares: &[i8]) -> Vec<TriangleWater> {
+    let water = |triangle: &[u32]| {
         let at = [0, 1, 2].map(|n| grid_of(triangle[n] as usize));
         let span = |of: [usize; 3]| (of[0].min(of[1]).min(of[2]), of[0].max(of[1]).max(of[2]));
         let ((i0, i1), (j0, j1)) = (span(at.map(|a| a.0)), span(at.map(|a| a.1)));
@@ -163,14 +171,33 @@ pub fn split_triangles(triangles: &[u32], shares: &[i8]) -> SplitTriangles {
                 (least, most) = (least.min(share), most.max(share));
             }
         }
-        let (all, none) = (f32::from(least) >= WET_ALL, f32::from(most) <= WET_FROM);
-        let into = if all { &mut open } else if none { &mut land } else { &mut shore };
-        into.extend_from_slice(triangle);
-    }
-    let (open_end, land_end) = (open.len() as u32, (open.len() + land.len()) as u32);
-    open.extend(land);
-    open.extend(shore);
-    SplitTriangles { indices: open, open: open_end, land: land_end }
+        if f32::from(least) >= WET_ALL {
+            TriangleWater::Open
+        } else if f32::from(most) <= WET_FROM {
+            TriangleWater::Land
+        } else {
+            TriangleWater::Shore
+        }
+    };
+    triangles.chunks_exact(3).map(water).collect()
+}
+
+/// Sorts the triangles of `lists`, each with its `triangle_waters`.
+pub fn split_triangles(lists: &[(&[u32], &[TriangleWater])]) -> SplitTriangles {
+    let mut indices = Vec::with_capacity(lists.iter().map(|(triangles, _)| triangles.len()).sum());
+    let [open, land, _] = [TriangleWater::Open, TriangleWater::Land, TriangleWater::Shore].map(|water| {
+        for (triangles, waters) in lists {
+            indices.extend(triangles.chunks_exact(3).zip(*waters).filter(|(_, w)| **w == water).flat_map(|(triangle, _)| [triangle[0], triangle[1], triangle[2]]));
+        }
+        indices.len() as u32
+    });
+    SplitTriangles { indices, open, land }
+}
+
+/// `indices` at each of `STRIDES`.
+pub fn index_lists() -> &'static [Vec<u32>] {
+    static LISTS: std::sync::OnceLock<Vec<Vec<u32>>> = std::sync::OnceLock::new();
+    LISTS.get_or_init(|| STRIDES.iter().map(|&stride| indices(stride)).collect())
 }
 
 /// Indices for drawing a tile at `stride`: its four quadrants one after
@@ -281,7 +308,7 @@ mod tests {
             let all = indices(stride);
             let per = all.len() / 4;
             let quadrant = &all[..per];
-            let split = split_triangles(quadrant, &shares);
+            let split = split_triangles(&[(quadrant, &triangle_waters(quadrant, &shares))]);
             let (open, land) = (split.open as usize, split.land as usize);
             // All water from column 101 on, none to column 99: a triangle
             // is held to the samples a triangle's width about it.
