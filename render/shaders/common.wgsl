@@ -243,8 +243,22 @@ struct Cascade {
     texel: vec4f,
 }
 
+// The squares along each side of a cascade's map that say how high its
+// casters reach, and the texels about a point they allow for:
+// `render::shadow::TOPS` and `TOPS_REACH`.
+const TOPS = 16u;
+const TOPS_REACH = 8.0;
+
 struct Cascades {
     cascades: array<Cascade, CASCADES>,
+    // What a point's place along the first cascade's axes (`along` in
+    // `landmark_shadow`) is multiplied by for its height above the camera, m.
+    // The height is worked out where it is used and not kept: a value more
+    // through `penumbra_lit` is a register more in every draw with shadows.
+    up: vec4f,
+    // How high the casters over each square of each cascade's map reach,
+    // m above the camera (`render::shadow::Tops`), four to a vector.
+    tops: array<vec4f, CASCADES * TOPS * TOPS / 4u>,
 }
 
 // A part of a landmark whose thickness comes to less than this share of
@@ -557,6 +571,19 @@ fn rotor_cover(n: u32, r: f32, theta: f32, across: f32, blur: f32) -> f32 {
 // its normal as far as it slopes from the sunlight, so as not to shadow
 // itself (Holbert, "Normal Offset Shadows", 2011); the terrain and the
 // aircraft, which are not in them, are looked up where they are.
+// How far in front of a point at `at` in cascade `n` anything the cascade
+// holds can be, m, at most. `along` is the point's place along the first
+// cascade's axes and `plane` the receiver's slope, from which `texels_ahead`
+// measures (`landmark_shadow`).
+fn cascade_front(n: u32, at: vec2f, along: vec3f, plane: vec2f) -> f32 {
+    let square = vec2u(clamp((at * 0.5 + 0.5) * f32(TOPS), vec2f(0.0), vec2f(f32(TOPS) - 1.0)));
+    let i = (n * TOPS + square.y) * TOPS + square.x;
+    let reach = TOPS_REACH * cascades.cascades[n].texel.x;
+    let above = cascades.tops[i / 4u][i % 4u] - dot(along, cascades.up.xyz) + reach;
+    let sin_e = dot(frame.sun_dir.xyz, frame.up.xyz);
+    return select(above / sin_e + reach * (abs(plane.x) + abs(plane.y)), 1e9, sin_e < 1e-3);
+}
+
 fn landmark_shadow(p: vec3f, normal: vec3f, own: f32, offset: f32) -> f32 {
     return landmark_shadow_of(p, normal, own, offset, true);
 }
@@ -664,6 +691,12 @@ fn penumbra_lit(k: u32, along: vec3f, out: vec3f, own: f32, plane: vec2f) -> f32
     // Only what is far enough in front to blur the edge by more than
     // half a texel of the map the point is in.
     let near = vec4f(0.5 * cascades.cascades[k].texel.x / tan_r);
+    // And only where a caster is high enough to be that far in front: where
+    // none is, the search would find nothing. Back at once, and not with an
+    // empty result: that was a register more in every draw with shadows.
+    if cascade_front(s, cascade_place(s, along, out).xy, along, plane) < near.x {
+        return cascade_lit(k, at, own);
+    }
     let searched = cascade_search(s, cascade_place(s, along, out), plane, near);
     let count = searched.x;
     let radius = searched.y / max(count, 1.0) * tan_r;

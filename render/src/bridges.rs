@@ -109,11 +109,11 @@ impl Prepared {
                 Vec::new()
             };
             let thickest = if !buildings { f32::INFINITY } else { slice.iter().map(|&i| parts.get(((vertices[(i) as usize].material >> 8)) as usize).map_or(f32::INFINITY, |p| p.fade[0] / 8.0)).fold(0.0, f32::max) };
-            held_cells.push(Cell { offset, count: slice.len() as u32, centre: middle, radius, high, bands, thickest });
+            held_cells.push(Cell { offset, count: slice.len() as u32, centre: middle, radius, up: up.as_vec3(), high, bands, thickest });
         }
         sorted.extend_from_slice(&indices[at..]);
         if held_cells.is_empty() {
-            held_cells.push(Cell { offset: 0, count: indices.len() as u32, centre, radius, high: f32::INFINITY, bands: Vec::new(), thickest: f32::INFINITY });
+            held_cells.push(Cell { offset: 0, count: indices.len() as u32, centre, radius, up: origin.normalize().as_vec3(), high: f32::INFINITY, bands: Vec::new(), thickest: f32::INFINITY });
         }
         let around = held_cells.iter().map(|c| (c.centre - centre).length() + c.radius).fold(radius, f32::max);
         Prepared { origin, vertices, indices: sorted, parts, tallest, buildings, centre, radius, around, cells: held_cells }
@@ -360,6 +360,8 @@ pub struct Cell {
     pub count: u32,
     pub centre: glam::Vec3,
     pub radius: f32,
+    /// The vertical at its middle, along which `high` is measured.
+    pub up: glam::Vec3,
     pub high: f32,
     pub bands: Vec<Band>,
     /// The thickest building in it, as its tile measures one (its fade's

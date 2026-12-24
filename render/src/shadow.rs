@@ -48,6 +48,65 @@ pub const CASCADE_SIZE: u32 = 2048;
 /// (`landmark_shadow`, common.wgsl).
 pub const CASCADE_REACH: [f64; CASCADES] = [25.0, 150.0, 900.0, 5400.0, 24000.0];
 
+/// The squares along each side of a cascade's map that say how high the
+/// casters over them reach (`Tops`).
+pub const TOPS: usize = 16;
+
+/// How far the shaders look about a point in a cascade's map, texels:
+/// `TOPS_REACH` in common.wgsl. They read depths up to 3.5 texels away
+/// along each axis (`cascade_texels`, common.wgsl), 5 across the corner,
+/// and a point moves up to a texel along its normal. The rest is to spare.
+const TOPS_REACH: f32 = 8.0;
+
+/// How high the casters of one cascade reach, m above the camera along the
+/// vertical there, over each of `TOPS` by `TOPS` squares of its map: x
+/// fastest, both from -1. Where a square has no caster it is `NO_TOP`. A
+/// thing `d` m in front of a point is `d` times the sine of the sun's
+/// elevation higher than it, whatever the ground does, so no point has
+/// anything farther in front than its square's top allows
+/// (`cascade_front`, common.wgsl).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tops(pub [f32; TOPS * TOPS]);
+
+/// The top where there is no caster, m: below any point.
+pub const NO_TOP: f32 = -1e9;
+
+impl Tops {
+    pub const EMPTY: Tops = Tops([NO_TOP; TOPS * TOPS]);
+
+    /// With a caster within `radius` m of `centre`, relative to the camera,
+    /// that reaches `top` m, in every square from which the shaders may
+    /// look at it.
+    pub fn add(&mut self, cascade: &Cascade, centre: Vec3, radius: f32, top: f32) {
+        let at = cascade.light.transform_point3(centre);
+        let r = (radius + TOPS_REACH * cascade.texel as f32) / cascade.reach as f32;
+        let square = |x: f32| ((x * 0.5 + 0.5) * TOPS as f32).floor();
+        let squares = |x: f32| (square(x - r).max(0.0) as usize)..((square(x + r) + 1.0).clamp(0.0, TOPS as f32) as usize);
+        for y in squares(at.y) {
+            for x in squares(at.x) {
+                let held = &mut self.0[y * TOPS + x];
+                *held = held.max(top);
+            }
+        }
+    }
+}
+
+/// What to multiply a direction or a place by, as `cascade` turns and scales
+/// it without its offset, for how far along `up` it is, m.
+pub fn up_along(cascade: &Cascade, up: Vec3) -> Vec3 {
+    let turn = glam::Mat3::from_mat4(cascade.light);
+    turn.inverse().transpose() * up
+}
+
+/// How high points about an origin reach along `up`, m from the camera:
+/// `offset` is the origin from the camera, the points are within `radius`
+/// of `centre` from the origin, and reach `high` from it along `their_up`.
+/// A bound for any two verticals.
+pub fn top(offset: Vec3, centre: Vec3, radius: f32, high: f32, their_up: Vec3, up: Vec3) -> f32 {
+    let turn = up - their_up;
+    offset.dot(up) + (high + centre.dot(turn) + radius * turn.length()).min(centre.dot(up) + radius)
+}
+
 /// A cascade as one frame has it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cascade {
@@ -442,6 +501,60 @@ mod tests {
         // the map holds.
         assert!(!casts_into(&all[1], -sun() * 5000.0, 10.0));
         assert!(casts_into(&all[3], -sun() * 5000.0, 10.0));
+    }
+
+    /// Nothing a caster holds is farther in front of a point than its
+    /// square's top allows (`cascade_front`, common.wgsl), however far off
+    /// their verticals are, wherever the caster is under its top and the
+    /// point is in the map, the texels read about it among them. And a
+    /// square far from every caster has none.
+    #[test]
+    fn nothing_is_farther_in_front_than_the_tops_allow() {
+        let radius = 6_371_000.0_f64;
+        let camera = DVec3::new(radius + 300.0, 0.0, 0.0);
+        let up = Vec3::X;
+        for degrees in [2.0_f64, 10.0, 35.0, 75.0, 90.0] {
+            let (s, c) = degrees.to_radians().sin_cos();
+            let sun = DVec3::new(s, 0.8 * c, 0.6 * c);
+            let all = cascades(camera, sun.as_vec3());
+            let far = Vec3::new(700.0, -20_000.0, 9_000.0);
+            assert!((all[0].light.transform_vector3(far).dot(up_along(&all[0], up)) - far.dot(up)).abs() < 0.1);
+            for cascade in &all {
+                let (across, along, _) = axes(sun);
+                for i in 0..64 {
+                    // A caster `tall` m high and `half` m to each side, on
+                    // the ground some way from the camera.
+                    let part = |n: u32| f64::from((i * n) % 64) / 32.0 - 1.0;
+                    let vertical = DVec3::new(1.0, part(5) * 0.9 * cascade.reach / radius, part(11) * 0.9 * cascade.reach / radius).normalize();
+                    let (tall, half) = (3.0 + f64::from(i) * 5.0, 2.0 + f64::from(i % 7) * 20.0);
+                    let origin = vertical * radius;
+                    let side = vertical.cross(DVec3::Z).normalize();
+                    let centre = vertical * (tall / 2.0);
+                    let r = (tall / 2.0).hypot(half);
+                    let offset = (origin - camera).as_vec3();
+                    let mut tops = Tops::EMPTY;
+                    let high = top(offset, centre.as_vec3(), r as f32, tall as f32, vertical.as_vec3(), up);
+                    tops.add(cascade, offset + centre.as_vec3(), r as f32, high);
+                    for (sideways, rise) in [(-1.0, 1.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (-1.0, 0.5)] {
+                        let caster = origin + side * (half * sideways) + vertical * (tall * rise);
+                        for front in [0.0, 1.0, 20.0, 600.0, 3_000.0] {
+                            for (x, y) in [(0.0, 0.0), (4.5, 4.5), (-4.5, 4.5), (4.5, -4.5)] {
+                                let point = caster - sun * front + (across * x + along * y) * cascade.texel - camera;
+                                let at = cascade.light.transform_point3(point.as_vec3());
+                                if at.x.abs() >= 1.0 || at.y.abs() >= 1.0 {
+                                    continue;
+                                }
+                                let square = |x: f32| ((x * 0.5 + 0.5) * TOPS as f32) as usize;
+                                let held = tops.0[square(at.y) * TOPS + square(at.x)];
+                                let most = (f64::from(held) - point.x + f64::from(TOPS_REACH) * cascade.texel) / s;
+                                assert!(most >= front - 0.01, "sun {degrees}, reach {}: {front} m in front, {most} allowed", cascade.reach);
+                            }
+                        }
+                    }
+                    assert!(r > cascade.reach / 4.0 || tops.0.contains(&NO_TOP));
+                }
+            }
+        }
     }
 
     /// `above_horizon` in atmosphere.wgsl, in f64.

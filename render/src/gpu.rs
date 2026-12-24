@@ -4598,6 +4598,10 @@ const CASCADES_UNIFORM: u32 = 18;
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct CascadesUniform {
     cascades: [CascadeUniform; shadow::CASCADES],
+    /// `shadow::up_along`; the last is padding.
+    up: [f32; 4],
+    /// How high the casters reach (`shadow::Tops`), four to a vector.
+    tops: [[f32; shadow::TOPS * shadow::TOPS]; shadow::CASCADES],
 }
 
 /// Mirrors `Cascade` in common.wgsl.
@@ -5578,6 +5582,9 @@ struct Landmark {
     caster_groups: Vec<CasterGroup>,
     /// A sphere about all of them (`about`).
     bounds: (Vec3, f32),
+    /// The same in fewer (`merged_groups`), for how high the whole of it
+    /// reaches (`Renderer::caster_tops`). None where it is placed.
+    merged_groups: Vec<CasterGroup>,
 }
 
 /// Keys in original draw order. A single mesh uses its existing arena
@@ -5683,6 +5690,9 @@ struct CastingSeen {
 struct CasterGroup {
     centre: Vec3,
     radius: f32,
+    /// How high it reaches from the landmark's origin along the vertical
+    /// there, m.
+    high: f32,
     thinnest: f32,
     widest: f32,
 }
@@ -5702,16 +5712,18 @@ fn about(groups: &[CasterGroup]) -> (Vec3, f32) {
 /// then enclose every vertex of every triangle in its bin. Bin width
 /// changes only how tightly the bounds fit, never what is drawn.
 fn caster_groups(mesh: &crate::landmark::Mesh) -> Vec<CasterGroup> {
+    let vertical = mesh.origin.normalize().as_vec3();
     let mut groups = HashMap::new();
     for triangle in mesh.indices.chunks_exact(3) {
         let vertices = [0, 1, 2].map(|i| &mesh.vertices[triangle[i] as usize]);
         let points = vertices.map(|v| Vec3::from(v.position));
         let centre = (points[0] + points[1] + points[2]) / 3.0;
         let cell = (centre / shadow::CASCADE_REACH[0] as f32).floor().as_ivec3();
-        let (low, high, thinnest, widest) = groups.entry(cell).or_insert((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY), f32::INFINITY, 0.0_f32));
+        let (low, high, thinnest, widest, top) = groups.entry(cell).or_insert((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY), f32::INFINITY, 0.0_f32, f32::NEG_INFINITY));
         for (v, p) in vertices.into_iter().zip(points) {
             *low = low.min(p);
             *high = high.max(p);
+            *top = top.max(p.dot(vertical));
             let right = Vec3::from(v.reach_right);
             let up = Vec3::from(v.reach_up);
             // The thin axis lies in the section's plane. Its projected
@@ -5726,17 +5738,18 @@ fn caster_groups(mesh: &crate::landmark::Mesh) -> Vec<CasterGroup> {
     }
     groups
         .into_values()
-        .map(|(low, high, thinnest, widest)| CasterGroup { centre: (low + high) / 2.0, radius: (high - low).length() / 2.0, thinnest, widest })
+        .map(|(low, high, thinnest, widest, top)| CasterGroup { centre: (low + high) / 2.0, radius: (high - low).length() / 2.0, high: top, thinnest, widest })
         .collect()
 }
 
 /// Conservative bounds of contiguous instance runs, built once at upload.
-fn placed_caster_groups(placements: &[crate::landmark::Placement], prototype: &[CasterGroup]) -> Vec<CasterGroup> {
+fn placed_caster_groups(placements: &[crate::landmark::Placement], prototype: &[CasterGroup], vertical: Vec3) -> Vec<CasterGroup> {
     placements.chunks(PLACED_RUN).map(|run| {
         let mut low = Vec3::splat(f32::INFINITY);
         let mut high = Vec3::splat(f32::NEG_INFINITY);
         let mut thinnest = f32::INFINITY;
         let mut widest = 0.0_f32;
+        let mut top = f32::NEG_INFINITY;
         for p in run {
             let scale = Vec3::from(p.scale);
             for g in prototype {
@@ -5744,12 +5757,41 @@ fn placed_caster_groups(placements: &[crate::landmark::Placement], prototype: &[
                 let radius = g.radius * scale.max_element();
                 low = low.min(centre - Vec3::splat(radius));
                 high = high.max(centre + Vec3::splat(radius));
+                top = top.max(centre.dot(vertical) + radius);
                 thinnest = thinnest.min(g.thinnest * scale.min_element());
                 widest = widest.max(g.widest * scale.max_element());
             }
         }
-        CasterGroup { centre: (low + high) / 2.0, radius: (high - low).length() / 2.0, thinnest, widest }
+        CasterGroup { centre: (low + high) / 2.0, radius: (high - low).length() / 2.0, high: top, thinnest, widest }
     }).collect()
+}
+
+/// The side of the bins that `merged_groups` merges a landmark's groups in,
+/// m: about a square of `shadow::Tops` in the third cascade. Chosen.
+const MERGED: f32 = 100.0;
+
+/// Fewer groups that hold the same: how high a landmark reaches is asked
+/// every frame of every group, and downtown has thousands of
+/// `caster_groups`.
+fn merged_groups(groups: &[CasterGroup]) -> Vec<CasterGroup> {
+    let mut bins: HashMap<glam::IVec3, Vec<&CasterGroup>> = HashMap::new();
+    for group in groups {
+        bins.entry((group.centre / MERGED).floor().as_ivec3()).or_default().push(group);
+    }
+    bins.into_values()
+        .map(|held| {
+            let low = held.iter().map(|g| g.centre - g.radius).fold(Vec3::INFINITY, Vec3::min);
+            let far = held.iter().map(|g| g.centre + g.radius).fold(Vec3::NEG_INFINITY, Vec3::max);
+            let centre = (low + far) / 2.0;
+            CasterGroup {
+                centre,
+                radius: held.iter().map(|g| (g.centre - centre).length() + g.radius).fold(0.0, f32::max),
+                high: held.iter().map(|g| g.high).fold(f32::NEG_INFINITY, f32::max),
+                thinnest: held.iter().map(|g| g.thinnest).fold(f32::INFINITY, f32::min),
+                widest: held.iter().map(|g| g.widest).fold(0.0, f32::max),
+            }
+        })
+        .collect()
 }
 
 /// A terrain tile on the GPU.
@@ -8553,7 +8595,7 @@ impl Renderer {
                     group.centre = Vec3::ZERO;
                 }
             }
-            let groups = placed_caster_groups(&mesh.placements, &prototype);
+            let groups = placed_caster_groups(&mesh.placements, &prototype, mesh.origin.normalize().as_vec3());
             (Some(placed), groups)
         };
         // A cascade can draw a coarser level in place of the level in
@@ -8562,7 +8604,9 @@ impl Renderer {
         // culled only where no finer level's shadow can reach the view.
         for group in &mut caster_groups {
             group.radius += tolerance;
+            group.high += tolerance;
         }
+        let merged_groups = if placed.is_none() { merged_groups(&caster_groups) } else { Vec::new() };
         let landmark = Landmark {
             turbine,
             placed,
@@ -8583,6 +8627,7 @@ impl Renderer {
             batched: !mesh.placements.is_empty() && mesh.lines.is_empty() && !mesh.vertices.iter().any(|v| matches!(v.material & 255, 60 | 77)),
             bounds: about(&caster_groups),
             caster_groups,
+            merged_groups,
         };
         self.landmarks.insert(key, landmark);
     }
@@ -9636,13 +9681,6 @@ impl Renderer {
         // The landmarks' shadow maps, and where each landmark drawn or
         // casting a shadow is: once, for every draw of it.
         let cascades = shadow::cascades_of(view.camera_pos, view.sun.direction, self.tuning.cascade_size);
-        let cascades_uniform = CascadesUniform {
-            cascades: cascades.map(|c| CascadeUniform {
-                light: c.light.to_cols_array_2d(),
-                texel: [c.texel as f32, 1.0 / self.tuning.cascade_size as f32, 0.0, 0.0],
-            }),
-        };
-        self.queue.write_buffer(&self.cascades_buffer, 0, bytemuck::bytes_of(&cascades_uniform));
         self.cascades = Some(cascades);
         let mut turn_turbines = false;
         let mut placed = std::collections::HashSet::new();
@@ -9675,11 +9713,21 @@ impl Renderer {
         laps.lap("render: uniforms");
         self.prepare_casters(view, &cascades);
         laps.lap("render: casters");
-        self.prepare_bridge_casters(view, &cascades);
+        let mut tops = self.caster_tops(view, &cascades);
+        self.prepare_bridge_casters(view, &cascades, &mut tops);
         // The GPU copies while the frame's passes are recorded.
         if let Some(copying) = self.copying.take() {
             self.queue.submit([copying.finish()]);
         }
+        let cascades_uniform = CascadesUniform {
+            cascades: cascades.map(|c| CascadeUniform {
+                light: c.light.to_cols_array_2d(),
+                texel: [c.texel as f32, 1.0 / self.tuning.cascade_size as f32, 0.0, 0.0],
+            }),
+            up: shadow::up_along(&cascades[0], view.ground.up).extend(0.0).to_array(),
+            tops: tops.map(|t| t.0),
+        };
+        self.queue.write_buffer(&self.cascades_buffer, 0, bytemuck::bytes_of(&cascades_uniform));
         self.casting_seen = Some(CastingSeen {
             camera: view.camera_pos,
             sun: view.sun.direction,
@@ -10763,6 +10811,33 @@ impl Renderer {
         }
     }
 
+    /// How high the landmarks drawn into each cascade reach
+    /// (`prepare_casters`, `shadow::Tops`).
+    fn caster_tops(&self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES]) -> [shadow::Tops; shadow::CASCADES] {
+        std::array::from_fn(|layer| {
+            let mut tops = shadow::Tops::EMPTY;
+            // `runs`: the instances drawn, each group a run of `PLACED_RUN`.
+            let mut add = |key: u64, runs: Option<&std::ops::Range<u32>>| {
+                let landmark = &self.landmarks[&key];
+                let offset = (landmark.origin - view.camera_pos).as_vec3();
+                let vertical = landmark.origin.normalize().as_vec3();
+                let groups = match runs {
+                    Some(range) => &landmark.caster_groups[range.start as usize / PLACED_RUN..(range.end as usize).div_ceil(PLACED_RUN)],
+                    None => &landmark.merged_groups[..],
+                };
+                for group in groups {
+                    let top = shadow::top(offset, group.centre, group.radius, group.high, vertical, view.ground.up);
+                    tops.add(&cascades[layer], offset + group.centre, group.radius, top);
+                }
+            };
+            for batch in &self.caster_batches[layer] {
+                batch.keys.iter().for_each(|&key| add(key, None));
+                batch.runs.iter().for_each(|(key, range)| add(*key, Some(range)));
+            }
+            tops
+        })
+    }
+
     /// Whether a cascade's pass draws nothing (`draw_casters`,
     /// `draw_bridge_casters`, `Tuning::leaves_out`).
     fn cascade_empty(&self, layer: u32) -> bool {
@@ -10802,8 +10877,8 @@ impl Renderer {
     /// For each cascade that bridges cast into, the tiles whose shadows
     /// can reach the part of the view in it (`Bridges::casters`). Their
     /// ranges are copied together when they change, so that each cascade
-    /// stays one draw.
-    fn prepare_bridge_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES]) {
+    /// stays one draw. `tops` is given how high they reach.
+    fn prepare_bridge_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES], tops: &mut [shadow::Tops; shadow::CASCADES]) {
         let b = &mut self.bridges;
         let elevation = view.sun.direction.dot(view.ground.up).asin();
         let tan_y = (view.fov_y * 0.5).tan();
@@ -10856,7 +10931,12 @@ impl Renderer {
                     if !needs(held.centre, held.around) {
                         continue;
                     }
+                    let mut reaches = |cell: &crate::bridges::Cell| {
+                        let top = shadow::top(offset, cell.centre, cell.radius, cell.high, cell.up, view.ground.up);
+                        tops[layer].add(cascade, offset + cell.centre, cell.radius, top);
+                    };
                     if held.cells.len() < 2 {
+                        held.cells.iter().for_each(&mut reaches);
                         add(held, tile..end);
                         continue;
                     }
@@ -10867,6 +10947,7 @@ impl Renderer {
                             continue;
                         }
                         let count = cell.bands.iter().find(|band| band.thinnest <= half_texel).map_or(cell.count, |band| band.indices);
+                        reaches(cell);
                         add(held, tile + cell.offset..tile + cell.offset + count);
                     }
                 }
@@ -11192,14 +11273,14 @@ mod tests {
     /// nonuniform scale, rotation and runs crossing the final partial run.
     #[test]
     fn placed_runs_keep_every_shadow_that_can_reach_the_view() {
-        let prototype = [CasterGroup { centre: Vec3::new(0., 0., 0.5), radius: 1., thinnest: 0.1, widest: 2. }];
+        let prototype = [CasterGroup { centre: Vec3::new(0., 0., 0.5), radius: 1., high: 1.5, thinnest: 0.1, widest: 2. }];
         let placements: Vec<_> = (0..259).map(|i| crate::landmark::Placement {
             translation: [((i % 17) as f32 - 8.) * 100., (i / 17) as f32 * 70., -300.],
             ordinal: i,
             rotation: glam::Quat::from_rotation_y(i as f32 * 0.37).to_array(),
             scale: [2., 3., 12.],
         }).collect();
-        let runs = placed_caster_groups(&placements, &prototype);
+        let runs = placed_caster_groups(&placements, &prototype, Vec3::Z);
         assert_eq!(runs.len(), placements.len().div_ceil(PLACED_RUN));
         for sun in [Vec3::new(0.7, 0.3, 0.6).normalize(), Vec3::new(-0.8, 0.1, 0.1).normalize()] {
             for cascade in shadow::cascades(glam::DVec3::new(6378137., 0., 0.), sun) {
@@ -11212,6 +11293,20 @@ mod tests {
                     assert!(!visible(centre, 12.) || visible(run.centre, run.radius));
                 }
             }
+        }
+    }
+
+    /// Merged groups hold every group whole, and reach as high.
+    #[test]
+    fn merged_groups_hold_every_group() {
+        let part = |i: usize, n: usize| ((i * n) % 97) as f32 * 8.0 - 388.0;
+        let groups: Vec<_> = (0..500)
+            .map(|i| CasterGroup { centre: Vec3::new(part(i, 5), part(i, 11), part(i, 29)), radius: 1.0 + (i % 40) as f32, high: part(i, 31), thinnest: 0.1, widest: 2.0 })
+            .collect();
+        let merged = merged_groups(&groups);
+        assert!(merged.len() < groups.len());
+        for g in &groups {
+            assert!(merged.iter().any(|m| (m.centre - g.centre).length() + g.radius <= m.radius + 0.001 && m.high >= g.high));
         }
     }
 
