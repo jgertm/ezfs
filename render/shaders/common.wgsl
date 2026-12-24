@@ -596,6 +596,12 @@ fn landmark_shadow_of(p: vec3f, normal: vec3f, own: f32, offset: f32, penumbra: 
         return 1.0;
     }
     let n_l = dot(normal, frame.sun_dir.xyz);
+    // A surface in the maps itself is lit with this same normal: turned from
+    // the sun, it takes no sunlight, whatever is in front of it. The others
+    // light more than one surface by it, such as a shore and its water.
+    if offset > 0.0 && n_l <= 0.0 {
+        return 0.0;
+    }
     let slope = sqrt(max(1.0 - n_l * n_l, 0.0));
     // Which cascade holds it, and where it is in it, the cascade chosen
     // first and its map read after, once or twice. The cascades share

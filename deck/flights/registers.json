@@ -29,6 +29,11 @@
   "pre_sched": 50,
   "groups": 18
  },
+ "buildings cheap | DAY,SAMPLE_MASK": {
+  "vgprs": 96,
+  "pre_sched": 89,
+  "groups": 10
+ },
  "buildings cheap | NIGHT,SAMPLE_MASK": {
   "vgprs": 56,
   "pre_sched": 53,
@@ -260,9 +265,9 @@
   "groups": 16
  },
  "plants | ": {
-  "vgprs": 96,
-  "pre_sched": 81,
-  "groups": 10
+  "vgprs": 80,
+  "pre_sched": 77,
+  "groups": 12
  },
  "plants | NIGHT": {
   "vgprs": 48,
