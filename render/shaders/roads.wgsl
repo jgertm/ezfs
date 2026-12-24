@@ -171,27 +171,24 @@ fn street_lux(rank: u32, half_width: f32, across: f32, along: f32, first: f32, l
     }
     let band = half_width + LIGHT_THROW * h;
     let averaged = max(smoothstep(0.25 * spacing, spacing, footprint.x), smoothstep(0.25 * band, band, footprint.y));
+    let mean = lumens / spacing / (2.0 * band)
+        * material_cover(across, -band, band, footprint.y) * material_cover(along, first, last, footprint.x);
     var pools = 0.0;
     if averaged < 1.0 {
         let right = half_width - inset;
-        let k0 = floor(along / spacing);
-        // Four poles, counted, so that the loop ends whatever `k0` is
+        // The poles from one before the pixel to two after it that are the
+        // segment's, counted, so that the loop ends
         // (`render::gpu::UNBOUNDED_LOOPS`).
-        for (var j = 0; j < 4; j++) {
-            let k = k0 - 1.0 + f32(j);
-            let at = k * spacing;
-            if at < first || at >= last {
-                continue;
-            }
+        let k0 = i32(floor(along / spacing));
+        let end = min(k0 + 3, i32(ceil(last / spacing)));
+        for (var k = max(k0 - 1, i32(ceil(first / spacing))); k < end; k++) {
             var side = right;
-            if staggered && (i32(k) & 1) == 1 {
+            if staggered && (k & 1) == 1 {
                 side = -right;
             }
-            pools += roadway_lux(lumens, h, across - side, along - at);
+            pools += roadway_lux(lumens, h, across - side, along - f32(k) * spacing);
         }
     }
-    let mean = lumens / spacing / (2.0 * band)
-        * material_cover(across, -band, band, footprint.y) * material_cover(along, first, last, footprint.x);
     // Allow for shielding, maintenance and uneven pavement response while
     // retaining the individual heads and brighter overlapping junctions.
     return 0.5 * vec2f(pools * (1.0 - averaged), mean * averaged);

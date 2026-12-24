@@ -560,17 +560,6 @@ fn rotor_cover(n: u32, r: f32, theta: f32, across: f32, blur: f32) -> f32 {
     return clamp(second / (h * h), 0.0, 1.0);
 }
 
-// How much of the sun the landmarks leave a point `p`, relative to the
-// camera, on a surface facing `normal`, from the finest cascade that
-// holds it, blended into the next over the outer part of each and out
-// to nothing over the outer part of the last. `own` is, for a part of a
-// landmark, how far it reaches either way across the sunlight, so that
-// the share of the light it lets through itself where it is faint in a
-// map is not taken from it; 0 for anything else. A surface that is in
-// the maps itself, a landmark's, is looked up `offset` texels out along
-// its normal as far as it slopes from the sunlight, so as not to shadow
-// itself (Holbert, "Normal Offset Shadows", 2011); the terrain and the
-// aircraft, which are not in them, are looked up where they are.
 // How far in front of a point at `at` in cascade `n` anything the cascade
 // holds can be, m, at most. `along` is the point's place along the first
 // cascade's axes and `plane` the receiver's slope, from which `texels_ahead`
@@ -584,6 +573,17 @@ fn cascade_front(n: u32, at: vec2f, along: vec3f, plane: vec2f) -> f32 {
     return select(above / sin_e + reach * (abs(plane.x) + abs(plane.y)), 1e9, sin_e < 1e-3);
 }
 
+// How much of the sun the landmarks leave a point `p`, relative to the
+// camera, on a surface facing `normal`, from the finest cascade that
+// holds it, blended into the next over the outer part of each and out
+// to nothing over the outer part of the last. `own` is, for a part of a
+// landmark, how far it reaches either way across the sunlight, so that
+// the share of the light it lets through itself where it is faint in a
+// map is not taken from it; 0 for anything else. A surface that is in
+// the maps itself, a landmark's, is looked up `offset` texels out along
+// its normal as far as it slopes from the sunlight, so as not to shadow
+// itself (Holbert, "Normal Offset Shadows", 2011); the terrain and the
+// aircraft, which are not in them, are looked up where they are.
 fn landmark_shadow(p: vec3f, normal: vec3f, own: f32, offset: f32) -> f32 {
     return landmark_shadow_of(p, normal, own, offset, true);
 }
