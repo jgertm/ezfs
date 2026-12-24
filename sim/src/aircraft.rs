@@ -12,9 +12,9 @@ use std::collections::BTreeMap;
 use glam::{DMat3, DVec3};
 use serde::{Deserialize, Serialize};
 
-use crate::armament::Armament;
+use crate::armament::{Armament, Guns};
 use crate::controls::ControlSystem;
-use crate::loading::{self, Loading, Loads};
+use crate::loading::{self, Loading, Loads, PointMass};
 use crate::propulsion::{Engine, Propeller, Rotor};
 use crate::section::{Flap, Section};
 use crate::vortex::{Horseshoe, induced};
@@ -68,9 +68,14 @@ pub struct Description {
     /// aircraft without it flies at its reference loading only.
     #[serde(default)]
     pub loading: Option<Loading>,
-    /// Its guns, for an aircraft that has them: see `armament`.
+    /// What it can be armed with, its usual armament first: see
+    /// `armament`.
     #[serde(default)]
-    pub armament: Option<Armament>,
+    pub armaments: Vec<Armament>,
+    /// Which of them it carries, and is in the mass, the inertia and the
+    /// loading's empty aircraft: see `Aircraft::armed`.
+    #[serde(default)]
+    pub fitted: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -739,8 +744,9 @@ impl Aircraft {
 
         let inertia = d.inertia.matrix();
         d.controls.check()?;
-        if let Some(armament) = &d.armament {
-            armament.check()?;
+        d.armaments.iter().try_for_each(Armament::check)?;
+        if d.fitted.is_some_and(|i| i >= d.armaments.len()) {
+            return Err("the armament fitted is not there".into());
         }
         if d.mass <= 0.0 || inertia.determinant() <= 0.0 {
             return Err("mass and inertia must be positive".into());
@@ -803,12 +809,37 @@ impl Aircraft {
         self.moved(mass, inertia, DVec3::new(forward, 0.0, 0.0))
     }
 
-    /// The aircraft as built, with `loads` (kg at each of its loading
-    /// stations) instead of its reference loading: the mass, centre of
-    /// gravity and inertia of `loading`. `None` if it has no loading
-    /// data, or is not as built.
+    /// The same aircraft with one of its armaments, or none, in the place
+    /// of the one it carries, whose mass goes and the other's comes.
+    pub fn armed(&self, armament: Option<usize>) -> Aircraft {
+        let d = &self.description;
+        let points = |i: Option<usize>, sign: f64| i.into_iter().flat_map(move |i| d.armaments[i].points().map(move |p| PointMass { mass: sign * p.mass, ..p }));
+        let change: Vec<PointMass> = points(d.fitted, -1.0).chain(points(armament, 1.0)).collect();
+        // The mass and the moment about the centre of gravity, of a body
+        // that was `mass` at `at`.
+        let with = |mass: f64, at: DVec3| {
+            let (m, moment) = change.iter().fold((mass, at * mass), |(m, s), p| (m + p.mass, s + p.at * p.mass));
+            PointMass { mass: m, at: moment / m }
+        };
+        let whole = with(self.mass, DVec3::ZERO);
+        let about_old = self.inertia + loading::point_inertia(change.iter().copied(), DVec3::ZERO);
+        let inertia = about_old - loading::point_inertia(std::iter::once(whole), DVec3::ZERO);
+        let loading = d.loading.clone().map(|l| Loading { empty: with(l.empty.mass, l.empty.at), ..l });
+        let fitted = Aircraft { description: Description { fitted: armament, loading, ..d.clone() }, ..self.clone() };
+        fitted.moved(whole.mass, Inertia::from_matrix(inertia), whole.at)
+    }
+
+    /// The guns it carries.
+    pub fn guns(&self) -> Option<&Guns> {
+        self.description.armaments[self.description.fitted?].guns.as_ref()
+    }
+
+    /// The aircraft at its reference loading, with `loads` (kg at each of
+    /// its loading stations) instead: the mass, centre of gravity and
+    /// inertia of `loading`. `None` if it has no loading data, or another
+    /// loading already.
     pub fn load(&self, loads: &Loads) -> Option<Aircraft> {
-        let l = self.description.loading.as_ref().filter(|_| self.cg == DVec3::ZERO)?;
+        let l = self.description.loading.as_ref().filter(|l| loading::validate(l, self.mass).is_ok())?;
         let balance = loading::balance(l, self.description.datum, loads);
         let inertia = loading::inertia(l, self.inertia, loads);
         Some(self.moved(balance.mass, Inertia::from_matrix(inertia), balance.centre))
@@ -842,7 +873,7 @@ impl Aircraft {
         for p in &mut d.hull.points {
             *p += shift;
         }
-        if let Some(armament) = &mut d.armament {
+        for armament in &mut d.armaments {
             armament.shift(shift);
         }
         if let Some(l) = &mut d.loading {

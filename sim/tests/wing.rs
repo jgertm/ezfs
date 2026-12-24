@@ -121,7 +121,8 @@ fn wing(span: f64, chord: impl Fn(f64) -> f64, n: usize) -> Aircraft {
         contacts: Vec::new(),
         hull: Hull { points: Vec::new() },
         loading: None,
-        armament: None,
+        armaments: Vec::new(),
+        fitted: None,
     })
     .unwrap()
 }

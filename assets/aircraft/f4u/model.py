@@ -422,7 +422,26 @@ def cannon_barrel(y, z, muzzle, front, lead):
         yield lathe("metal", (front-.022*(i+1), y, z), AFT, [(0, .027), (.011, .027)], 14)
 
 
-def surfaces(add, spec, sign, cannon=()):
+def gun_port(y, z, muzzle):
+    """The hole in the leading edge that a machine gun fires through, and its rim."""
+    yield lathe("metal", (muzzle-.012, y, z), AFT, [(.03, .015), (0, .017), (0, .024), (.05, .026)], 14)
+    yield lathe("black", (muzzle-.008, y, z), AFT, [(0, .0165), (.01, .0165)], 14)
+
+
+def armament(add, airframe, wing):
+    """Each armament in a part of its own, of which the one carried is drawn."""
+    at = planform(wing)
+    for spec in airframe["armament"]:
+        meshes = []
+        for (y, z, muzzle), front in zip(spec["muzzles"], spec.get("fairings", [None]*len(spec["muzzles"]))):
+            for side in (-1, 1):
+                meshes.extend(gun_port(side*y, z, muzzle) if front is None else
+                              cannon_barrel(side*y, z, muzzle, front, at(y)["le"][0]))
+        # The part is a point there when it is not carried: inside the fuselage.
+        add("armament_"+spec["id"], meshes, (2.5, 0, 0), armament=spec["id"])
+
+
+def surfaces(add, spec, sign):
     vertical = spec["span_axis"] == "wl"
     wing = spec["name"] == "wing"
     side = "right" if sign == 1 else "left"
@@ -504,8 +523,6 @@ def surfaces(add, spec, sign, cannon=()):
         add("elevator_trim", [skin(trim["from"], trim["to"], lambda s: .85, one)], a, g.unit(g.sub(b, a)),
             parent="elevator_right")
     if wing:
-        for y, z, muzzle, front in cannon:
-            fixed.extend(cannon_barrel(sign*y, z, muzzle, front, at(y)["le"][0]))
         # The pitot boom, to port.
         if sign == -1:
             x, y, z = on_section(at(5.77), .02, 1)
@@ -589,17 +606,19 @@ def build(airframe):
 
     parts = []
 
-    def add(name, meshes, pivot=ORIGIN, axis=None, parent=None):
+    def add(name, meshes, pivot=ORIGIN, axis=None, parent=None, armament=None):
         joint = {**airframe["parts"][name], "axis": axis} if axis else None
-        parts.append(dict(name=name, meshes=meshes, pivot=pivot, articulation=joint, parent=parent))
+        parts.append(dict(name=name, meshes=meshes, pivot=pivot, articulation=joint, parent=parent, armament=armament))
 
     body = hull(airframe)
     add("fuselage", fuselage(airframe, body) + markings(airframe, body))
     add("propeller", propeller(airframe["aero"]["propeller"]), ORIGIN, (-1,0,0))
     for surface in airframe["aero"]["surface"]:
-        surfaces(add, surface, 1, airframe["armament"]["cannon"])
+        surfaces(add, surface, 1)
         if surface.get("mirror"):
-            surfaces(add, surface, -1, airframe["armament"]["cannon"])
+            surfaces(add, surface, -1)
+        if surface["name"] == "wing":
+            armament(add, airframe, surface)
     for side, sign in (("left", -1), ("right", 1)):
         main_gear(add, side, sign)
     tail_gear(add)
@@ -616,7 +635,7 @@ def build(airframe):
     lights.append(dict(fixture=dict(kind="beam", peak=150000, half=5),
                        position=[-3.4, -.72, 2.30], axis=[0, -.052336, -.99863],
                        switch="landing", source="estimated under the port wing"))
-    metadata = dict(lights=lights, name=airframe["name"], icao_type=airframe["icao_type"],
+    metadata = dict(armament=airframe["armament"][0]["id"], lights=lights, name=airframe["name"], icao_type=airframe["icao_type"],
                     units="metres, radians", axes="x right, y up, z aft",
                     origin="propeller hub", reference_cg=[0,cg["wl"],cg["fs"]],
                     reference_weight_kg=cg["weight"], pilot_eye=[0,1.06,4.66],

@@ -1,5 +1,5 @@
-//! An aircraft's fixed forward guns, and the flight of the rounds they
-//! fire: plain data from the aircraft's flight model file, and pure
+//! What an aircraft can be armed with, its fixed forward guns, and the
+//! flight of the rounds they fire: plain data from the aircraft's flight model file, and pure
 //! functions. A round is a point mass with drag, in still or moving air,
 //! under gravity and the earth's rotation (`Round::acceleration`). Its
 //! spin, and thus its drift and jump, are not modelled.
@@ -8,15 +8,38 @@ use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
 use crate::atmosphere::Air;
+use crate::loading::PointMass;
 use geodesy::gravity::{ROTATION, normal_gravity};
 
-/// Fixed guns that fire together.
+/// One of the armaments an aircraft can have, of which it carries one
+/// (`Aircraft::armed`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Armament {
-    /// As the display names them: `4 X 20 MM`.
+    /// As the settings and the model's parts name it: `browning`.
+    pub id: String,
+    /// As the display names it: `6 X .50 CAL`.
     pub name: String,
-    /// Rounds a second, each gun.
-    pub rate: f64,
+    /// With its ammunition, kg, shared equally by the points `at` (body
+    /// axes). The description's own mass is without it.
+    pub mass: f64,
+    #[serde(default)]
+    pub at: Vec<DVec3>,
+    #[serde(default)]
+    pub guns: Option<Guns>,
+}
+
+/// Fixed guns of one kind, on one trigger. Each fires by itself: at a
+/// rate of its own, which is not even either.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Guns {
+    /// Rounds a second, each gun: the least and the most that one of its
+    /// kind fires.
+    pub rate: [f64; 2],
+    /// The standard deviation of the time between two of a gun's rounds,
+    /// as a share of its mean.
+    pub jitter: f64,
+    /// The first round leaves no later than this after the trigger, s.
+    pub delay: f64,
     /// The standard deviation of a round's direction about its gun's,
     /// each way, rad.
     pub dispersion: f64,
@@ -81,6 +104,34 @@ impl Round {
 }
 
 impl Armament {
+    /// The mass as points.
+    pub(crate) fn points(&self) -> impl Iterator<Item = PointMass> + '_ {
+        self.at.iter().map(|&at| PointMass { mass: self.mass / self.at.len() as f64, at })
+    }
+
+    pub(crate) fn check(&self) -> Result<(), String> {
+        if !(self.mass >= 0.0) || (self.mass > 0.0 && self.at.is_empty()) {
+            return Err(format!("the armament {:?} needs a mass, and a place for it", self.id));
+        }
+        self.guns.as_ref().map_or(Ok(()), Guns::check)
+    }
+
+    /// The same armament seen from a centre of gravity moved by `-shift`.
+    pub(crate) fn shift(&mut self, shift: DVec3) {
+        self.at.iter_mut().for_each(|p| *p += shift);
+        if let Some(guns) = &mut self.guns {
+            guns.sight += shift;
+            guns.muzzles.iter_mut().for_each(|m| *m += shift);
+        }
+    }
+}
+
+impl Guns {
+    /// The energy of a round at the muzzle, J.
+    pub fn energy(&self) -> f64 {
+        0.5 * self.round.mass * self.round.muzzle_velocity * self.round.muzzle_velocity
+    }
+
     /// The way each gun points, a unit vector in body axes: at the point
     /// of the sight line `converge` ahead, and up by what a round falls
     /// on the way there.
@@ -91,22 +142,14 @@ impl Armament {
     }
 
     /// Whether the numbers can fire.
-    pub(crate) fn check(&self) -> Result<(), String> {
-        let positive = [self.rate, self.converge, self.range, self.round.mass, self.round.calibre, self.round.muzzle_velocity, self.round.damage];
-        if self.muzzles.is_empty() || self.tracer == 0 || positive.iter().any(|v| !(*v > 0.0)) || !(self.dispersion >= 0.0) {
+    fn check(&self) -> Result<(), String> {
+        let positive = [self.rate[0], self.converge, self.range, self.round.mass, self.round.calibre, self.round.muzzle_velocity, self.round.damage];
+        if self.muzzles.is_empty() || self.tracer == 0 || positive.iter().any(|v| !(*v > 0.0)) || !(self.dispersion >= 0.0 && self.delay >= 0.0) || !(self.rate[1] >= self.rate[0]) || !(0.0..0.2).contains(&self.jitter) {
             return Err("the armament needs guns, and numbers above zero".into());
         }
         if self.round.drag.is_empty() || self.round.drag.windows(2).any(|w| w[1][0] <= w[0][0]) {
             return Err("the round's drag needs points in order of Mach number".into());
         }
         Ok(())
-    }
-
-    /// The same guns seen from a centre of gravity moved by `-shift`.
-    pub(crate) fn shift(&mut self, shift: DVec3) {
-        self.sight += shift;
-        for m in &mut self.muzzles {
-            *m += shift;
-        }
     }
 }

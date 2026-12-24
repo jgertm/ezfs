@@ -67,12 +67,37 @@ sections = [
   [9.74, 0.350, 0.270, 0.014, 0.31, 2.00],
 ]
 
-# Navy p. 7: the 20 mm cannon of the F4U-1C, two in each wing. The F4U-1D had
-# six 0.50-inch guns. [BL, WL, muzzle FS, fairing front FS]
-[armament]
+# Navy p. 8: the F4U-1D has six 0.50-inch guns and 2400 rounds, the F4U-1C four
+# 20 mm cannon and 924 rounds, "identical except for the installation". The first is
+# the aircraft's usual armament. A muzzle is [BL, WL, FS], with its mirror image.
+# Mass, from Navy pp. 1 to 3: the F4U-1D as a fighter weighs 14370 lb with 537 gallons,
+# and 13106 lb on a ferry flight with the armament removed and the same fuel: 1264 lb.
+# The F4U-1C weighs 295 lb more than the F4U-1D at the combat weight.
+# Where it is, `at` [BL, WL, FS]: estimated, the guns' bay and the ammunition beside it.
+# The mass of the empty aircraft in `loading` is without either.
+#
+# The machine guns' muzzles are inside the leading edge. No drawing with their places was
+# found. Estimated: the inner two where the cannon are, and the third as far again.
+[[armament]]
+id = "browning"
+name = "6 X .50 CAL"
+mass = 573
+at = [3.05, -0.58, 2.55]
+muzzles = [[2.66, -0.656, 1.80], [2.89, -0.620, 1.815], [3.12, -0.588, 1.83]]
+
+# Navy p. 7. `fairings` is the FS of the front of each barrel's fairing.
+[[armament]]
+id = "cannon"
 name = "4 X 20 MM"
-cannon = [[2.66, -0.66, 1.01, 1.42], [2.89, -0.655, 1.30, 1.70]]
-sight = [4.66, 1.06] # FS and WL of the pilot's eye (panel.attitude.eye)
+mass = 707
+at = [3.0, -0.60, 2.45]
+muzzles = [[2.66, -0.66, 1.01], [2.89, -0.655, 1.30]]
+fairings = [1.42, 1.70]
+
+# The pilot's eye (panel.attitude.eye), through which the sight line runs forward.
+[gunsight]
+fs = 4.66
+wl = 1.06
 
 # The balance arms and limits are estimates. The leading edge of the 94-inch mean
 # chord is at FS 1.86. The reference is at 27.6% of it, near the aft limit of 27% for

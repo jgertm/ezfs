@@ -93,7 +93,8 @@ fn pose(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight) -> Vec<M
     };
     // The pedals turn the nose wheel through part of its travel only.
     let steering = c.yaw.clamp(-1.0, 1.0) * ac.contacts.iter().map(|k| k.steer_max).fold(0.0, f64::max);
-    model::pose(&visual.model, |node, a: &Articulation| {
+    let armament = ac.description.fitted.map(|i| ac.description.armaments[i].id.as_str());
+    model::pose(&visual.model, armament, |node, a: &Articulation| {
         if let Some(leg) = leg(node, &a.control) {
             return leg.input(depths.get(leg.contact).copied().unwrap_or(0.0) as f32);
         }

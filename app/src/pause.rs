@@ -209,6 +209,8 @@ enum Action {
     Resume,
     /// What is played: free flight or Air Combat, the next of them.
     Mode,
+    /// The armament of the aircraft chosen: the next.
+    Armament,
     Setup,
     Url(String),
     Sound,
@@ -376,7 +378,7 @@ fn staged_screens(app: &App, d: &Draft) -> Vec<Screen> {
     if d.mode != app.start.settings.mode {
         out.push(Screen::Root);
     }
-    if d.entry != app.entry {
+    if d.entry != app.entry || d.base.description.fitted != app.base.description.fitted {
         out.push(Screen::Aircraft);
     }
     if d.airport.is_some() || differs(&["airport-code"]) {
@@ -798,19 +800,24 @@ fn screen_rows(app: &App) -> Vec<Row> {
             .entries
             .iter()
             .enumerate()
-            .flat_map(|(i, e)| {
+            .map(|(i, e)| {
                 // A row an aircraft: the one flying says so, the one
                 // chosen is marked; its type and speeds are beside it
                 // (`speeds`).
                 let value = if i == app.entry {
                     "flying"
-                } else if d.mode == Mode::Combat && e.guns.is_none() {
+                } else if d.mode == Mode::Combat && !e.has_guns() {
                     "no guns"
                 } else {
                     ""
                 };
-                vec![row(e.name.clone(), Action::Aircraft(i)).with(value, "").staged(i == d.entry && i != app.entry)]
+                row(e.name.clone(), Action::Aircraft(i)).with(value, "").staged(i == d.entry && i != app.entry)
             })
+            // Under them, what the one chosen is armed with, where it has
+            // a choice.
+            .chain(armament(app, d).map(|a| {
+                row("Armament", Action::Armament).with(a.name.clone(), "").staged(d.entry == app.entry && d.base.description.fitted != app.base.description.fitted)
+            }))
             .collect(),
         Screen::Airport => {
             let (airport, chosen) = d
@@ -1098,6 +1105,7 @@ fn activate(app: &mut App, action: Action) {
         Action::Fullscreen => crate::fullscreen::toggle(app),
         Action::Resume => resume(app),
         Action::Mode => turn_mode(app),
+        Action::Armament => turn_armament(app, true),
         Action::Discard => {
             let d = draft(app);
             let p = app.pause.as_mut().unwrap();
@@ -1144,10 +1152,12 @@ fn activate(app: &mut App, action: Action) {
             p.note = "Loading aircraft details...".into();
             let weak = app.this.clone();
             let path = app.entries[entry].flight.clone();
+            // The one flying keeps the armament it carries.
+            let armament = if entry == app.entry { app.start.settings.armament.clone() } else { None };
             platform::spawn(async move {
                 let result = assets::load_text(&path)
                     .await
-                    .and_then(|s| sim::Aircraft::from_json(&s).map_err(platform::error));
+                    .and_then(|s| sim::Aircraft::from_json(&s).and_then(|ac| crate::settings::Settings { armament, ..Default::default() }.armed(&ac)).map_err(platform::error));
                 if let Some(shared) = weak.upgrade() {
                     let mut app = shared.borrow_mut();
                     if let Some(p) = &mut app.pause {
@@ -1277,6 +1287,8 @@ fn staged(app: &App, d: &Draft, utc: f64) -> crate::settings::Settings {
     if changed {
         out.load = None;
     }
+    // Its first is no setting.
+    out.armament = d.base.description.fitted.filter(|&i| i > 0).map(|i| d.base.description.armaments[i].id.clone());
     if let Some(l) = &d.base.description.loading {
         let texts: Vec<String> = (0..l.stations.len()).map(|i| field(d, &format!("load-{i}"))).collect();
         if texts != d.shown {
@@ -1298,12 +1310,27 @@ pub(crate) fn unarmed(app: &mut App) {
         p.draft.mode = Mode::Combat;
         p.note = "Air Combat: choose an aircraft with guns".into();
         // The first that has them in focus.
-        if let Some(i) = app.entries.iter().position(|e| e.guns.is_some()) {
+        if let Some(i) = app.entries.iter().position(|e| e.has_guns()) {
             set_focus(p, i);
         }
     }
     app.rested = None;
     publish(app);
+}
+
+/// The armament the aircraft chosen carries, of more than one.
+fn armament<'a>(app: &'a App, d: &Draft) -> Option<&'a assets::Choice> {
+    let all = &app.entries[d.entry].armaments;
+    all.get(d.base.description.fitted?).filter(|_| all.len() > 1)
+}
+
+/// The armament's row: the next of the aircraft's, or the one before.
+fn turn_armament(app: &mut App, up: bool) {
+    let d = &mut app.pause.as_mut().unwrap().draft;
+    let count = d.base.description.armaments.len();
+    if let Some(i) = d.base.description.fitted {
+        d.base = d.base.armed(Some((i + if up { 1 } else { count - 1 }) % count));
+    }
 }
 
 /// The mode's row: the other mode.
@@ -1312,7 +1339,7 @@ fn turn_mode(app: &mut App) {
     let at = Mode::ALL.iter().position(|&m| m == p.draft.mode).unwrap_or(0);
     p.draft.mode = Mode::ALL[(at + 1) % Mode::ALL.len()];
     p.note.clear();
-    if p.draft.mode == Mode::Combat && app.entries[p.draft.entry].guns.is_none() {
+    if p.draft.mode == Mode::Combat && !app.entries[p.draft.entry].has_guns() {
         unarmed(app);
     }
 }
@@ -1322,7 +1349,7 @@ fn resume(app: &mut App) {
     if p.busy {
         return;
     }
-    if p.draft.mode == Mode::Combat && app.entries[p.draft.entry].guns.is_none() {
+    if p.draft.mode == Mode::Combat && !app.entries[p.draft.entry].has_guns() {
         return unarmed(app);
     }
     p.busy = true;
@@ -1351,8 +1378,7 @@ fn resume(app: &mut App) {
                     crate::load_model(&paths.1),
                 )
                 .await?;
-                let ac = sim::Aircraft::from_json(&text).map_err(platform::error)?;
-                Some((text, model, ac))
+                Some((text, model))
             } else {
                 None
             };
@@ -1378,11 +1404,12 @@ fn resume(app: &mut App) {
             let settings = staged(app, &d, utc);
             let loads = settings.loads(d.base.description.loading.as_ref()).map_err(platform::error)?;
             let w = settings.weather();
-            if let Some((text, model, base)) = replacement {
+            let armed = d.base.description.fitted != app.base.description.fitted;
+            if let Some((text, model)) = replacement {
+                let base = d.base.clone();
                 app.renderer.set_model(&model).map_err(platform::error)?;
                 app.audio.set_aircraft(&base, &text);
                 app.visual = Visual::new(model, &base);
-                app.base = base.clone();
                 app.aircraft = base;
                 app.entry = d.entry;
             }
@@ -1402,7 +1429,8 @@ fn resume(app: &mut App) {
                 app.start.agl = 0.0;
                 app.start.heading = None;
             }
-            if changed || app.start.settings.load != before.load {
+            app.base = d.base.clone();
+            if changed || armed || app.start.settings.load != before.load {
                 crate::set_loads(app, loads);
             }
             app.flight.weather = w;
@@ -1613,6 +1641,9 @@ fn adjust(app: &mut App, delta: f64) {
     }
     if let Action::Mode = r[i].action {
         return turn_mode(app);
+    }
+    if let Action::Armament = r[i].action {
+        return turn_armament(app, up);
     }
     if let Action::Tutorial(crate::tutorial::Row::Step) = r[i].action {
         return crate::tutorial::step_by(app, up);
@@ -1996,10 +2027,10 @@ pub(crate) fn pointer(app: &mut App, x: f32, y: f32) -> bool {
     publish(app);
     true
 }
-/// The aircraft a screen of aircraft is on: the focused row's, else the
+/// The aircraft a screen of aircraft is on: the focused row's, or the
 /// one chosen.
 fn focused_aircraft(p: &State, r: &[Row], f: usize) -> usize {
-    r.iter().take(f + 1).rev().find_map(|r| if let Action::Aircraft(i) = r.action { Some(i) } else { None }).unwrap_or(p.draft.entry)
+    if let Some(Action::Aircraft(i)) = r.get(f).map(|r| &r.action) { *i } else { p.draft.entry }
 }
 /// The speeds that choose an aircraft, as its handbook or type
 /// certificate gives them (its airframe file's [speeds]): rotation, best
@@ -3372,6 +3403,7 @@ pub(crate) fn publish(app: &App) {
             let (kind,value)=match &r.action {
                 Action::Field(id)=>("field",id.clone()),Action::Aircraft(i)=>("aircraft",app.entries[*i].id.clone()),Action::Runway(id)=>("runway",id.clone()),
                 Action::Preset(name)=>("preset",(*name).into()),Action::Resume=>("resume",String::new()),Action::Discard=>("discard",String::new()),Action::Mode=>("mode",p.draft.mode.id().into()),
+                Action::Armament=>("armament",armament(app,&p.draft).map_or(String::new(),|a|a.id.clone())),
                 Action::Lookup=>("lookup",String::new()),
                 Action::NearbyAirport(code) => ("nearby-airport", code.clone()),
                 _ => ("row", r.label.clone()),

@@ -2859,7 +2859,7 @@ fn obey(app: &mut App, command: Command) {
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn element(window: &Window, id: &str) -> Option<web_sys::Element> { window.document()?.get_element_by_id(id) }
 
-/// The loads at each station of the aircraft as built: as flying, or
+/// The loads at each station of the aircraft: as flying, or
 /// its reference loading.
 fn current_loads(app: &App) -> sim::loading::Loads {
     let reference = app.base.description.loading.as_ref().map(|l| sim::loading::loads(&l.reference));
@@ -3227,6 +3227,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     let placed = async {
         let ((entries, entry, text, model), terrain, home, index) = futures_util::future::try_join4(load_aircraft(&start), tiles::open(), assets::load_text(assets::AIRPORT), index).await?;
         let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;
+        let base = start.settings.armed(&base).map_err(error)?;
         let (loaded, loads) = start::loaded(&start, &base).map_err(error)?;
         let home = airport::Airport::from_json(&home).map_err(|e| error(format!("{}: {e}", assets::AIRPORT)))?;
         let chosen = start::chosen(&start, &home, index.as_deref()).map_err(error)?;
@@ -3703,6 +3704,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     }
     let app = &mut *shared.borrow_mut();
     let utc = start::utc(&start, platform::utc_ms() / 1000.0);
+    app.base = start.settings.armed(&app.base).map_err(error)?;
     let (loaded, loads) = start::loaded(&start, &app.base).map_err(error)?;
     let flight = with_earth(&app.geoid, &terrain.borrow().tiles, sim::atmosphere::Weather::STANDARD, |earth| {
         flight::Flight { loads, ..start::flight(&start, &loaded, earth, &chosen.site, utc) }

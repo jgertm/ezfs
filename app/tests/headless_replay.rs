@@ -53,6 +53,8 @@ fn fly_and_record(query: &str, frames: usize) -> (Vec<u8>, String) {
             70 => sim.key_up("KeyR"),
             90 => sim.key_down("KeyC", "c", false),
             91 => sim.key_up("KeyC"),
+            // Cannon for the machine guns, in the middle of the round.
+            110 if query.contains("combat") => rearm(&mut sim),
             _ => {}
         }
         sim.fly();
@@ -62,6 +64,15 @@ fn fly_and_record(query: &str, frames: usize) -> (Vec<u8>, String) {
     }
     bytes.extend(sim.swap_tape(Vec::new()).unwrap().0);
     (bytes, sim.flight_json())
+}
+
+/// The menu's row of the armament turned once, and the flight gone on
+/// with, each key a frame of the record.
+fn rearm(sim: &mut Sim) {
+    headless::key(sim, "Escape");
+    headless::choose(sim, "Aircraft");
+    headless::choose(sim, "Armament");
+    headless::resume(sim);
 }
 
 /// Replays `items` from their first key item; returns the flight at the
@@ -131,7 +142,8 @@ fn a_recorded_flight_replays_exactly() {
 }
 
 /// A round of Air Combat replays with its flight: the same rounds in the
-/// air, the same hits, the same score.
+/// air, the same hits, the same score, with another armament from its
+/// middle on.
 #[test]
 fn a_recorded_round_of_combat_replays_exactly() {
     let (bytes, recorded) = fly_and_record(&round(), 300);
@@ -140,6 +152,8 @@ fn a_recorded_round_of_combat_replays_exactly() {
     let (items, clean) = record::decode(&bytes);
     assert!(clean);
     let (replayed, distance, _, flown) = replay(&items);
-    assert_eq!((flown, distance), (299, 0.0));
+    assert_eq!(distance, 0.0);
+    assert!(flown >= 299, "{flown} frames");
+    assert_eq!(end["combat"]["armament"], 1, "the cannon at the end");
     assert_eq!(replayed, recorded, "the round at the end");
 }

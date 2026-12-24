@@ -25,7 +25,7 @@ use crate::flight::Flight;
 pub const KEY: &str = "ezfs.flight";
 
 /// Increase the format version when the meaning of a stored value changes.
-pub const FORMAT: u32 = 8;
+pub const FORMAT: u32 = 9;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Snapshot {

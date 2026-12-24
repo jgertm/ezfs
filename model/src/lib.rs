@@ -86,6 +86,9 @@ pub struct Node {
     /// Of the node's origin, its pivot, from its parent's.
     pub translation: Vec3,
     pub articulation: Option<Articulation>,
+    /// The armament it is part of (`sim::armament`): not there with
+    /// another (`pose`).
+    pub armament: Option<String>,
     /// Index into `Model::meshes`.
     pub mesh: Option<usize>,
 }
@@ -179,6 +182,7 @@ pub struct Material {
 struct Extras {
     aircraft: Option<Record>,
     articulation: Option<Articulation>,
+    armament: Option<String>,
 }
 
 fn extras(node: &gltf::Node) -> Result<Extras, String> {
@@ -206,6 +210,7 @@ fn visit(node: &gltf::Node, parent: Option<usize>, nodes: &mut Vec<Node>) -> Res
         parent,
         translation: Vec3::from(translation),
         articulation: extras.articulation,
+        armament: extras.armament,
         mesh: node.mesh().map(|mesh| mesh.index()),
     });
     node.children().try_fold(Vec::from_iter(extras.aircraft), |mut records, child| {
@@ -311,21 +316,27 @@ pub fn load(glb: &[u8]) -> Result<Model, String> {
 /// articulation)`: the value of the input that drives it. Nodes that
 /// share an input usually get the same value, but need not: wheels of
 /// different sizes share `wheel` and turn through different angles.
-pub fn pose(model: &Model, control: impl Fn(usize, &Articulation) -> f32) -> Vec<Mat4> {
+///
+/// The parts of an armament other than `armament` shrink to a point, so
+/// they cover nothing: which one is carried changes no draw.
+pub fn pose(model: &Model, armament: Option<&str>, control: impl Fn(usize, &Articulation) -> f32) -> Vec<Mat4> {
     model.nodes.iter().enumerate().fold(Vec::new(), |mut placed: Vec<Mat4>, (index, node)| {
         let parent = node.parent.map_or(Mat4::IDENTITY, |p| placed[p]);
         let motion = node
             .articulation
             .as_ref()
             .map_or(Mat4::IDENTITY, |a| a.motion(control(index, a)));
-        placed.push(parent * Mat4::from_translation(node.translation) * motion);
+        let there = node.armament.is_none() || node.armament.as_deref() == armament;
+        let size = if there { Mat4::IDENTITY } else { Mat4::from_scale(Vec3::ZERO) };
+        placed.push(parent * Mat4::from_translation(node.translation) * motion * size);
         placed
     })
 }
 
-/// The pose with every control at zero: the model as it was drawn.
+/// The pose with every control at zero and no armament: the model as it
+/// was drawn.
 pub fn rest(model: &Model) -> Vec<Mat4> {
-    pose(model, |_, _| 0.0)
+    pose(model, None, |_, _| 0.0)
 }
 
 /// How far the model as it was drawn reaches from `point` (model frame):

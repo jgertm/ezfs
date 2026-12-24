@@ -398,10 +398,25 @@ pub struct Entry {
     /// panel.
     #[serde(default)]
     pub panel: Option<crate::instruments::Panel>,
-    /// Its guns, by name; None for an aircraft without, which cannot play
-    /// Air Combat.
+    /// What it can be armed with, its usual armament first. Without one
+    /// that has guns it cannot play Air Combat.
     #[serde(default)]
-    pub guns: Option<String>,
+    pub armaments: Vec<Choice>,
+}
+
+/// One of an aircraft's armaments (`sim::armament::Armament`).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Choice {
+    pub id: String,
+    pub name: String,
+    pub guns: bool,
+}
+
+impl Entry {
+    /// Whether it has guns, in one of its armaments.
+    pub fn has_guns(&self) -> bool {
+        self.armaments.iter().any(|a| a.guns)
+    }
 }
 
 /// One of an aircraft's speeds: `kind` is `rotation`, `best_climb`,

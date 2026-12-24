@@ -24,6 +24,7 @@ An aircraft without guns cannot play. The menu then asks the player to select a 
 | All targets are down | 2000 at time zero. This bonus decreases evenly to zero at six minutes. |
 
 A balloon takes 6 hits of a 20 mm shell. A zeppelin takes 70 hits.
+A hit of a 0.50-inch bullet counts as 0.35 of a 20 mm shell. This is the ratio of the muzzle energies.
 A crash into the ground or into a target ends the round. The score then has no bonus.
 The ammunition does not end.
 
@@ -36,11 +37,22 @@ The middle of each target is 400 m to 900 m above the highest ground or water wi
 
 ## The guns
 
-Each aircraft gives its guns in the `[armament]` table of its [flight model file](../assets/aircraft/README.md#guns).
+An aircraft can have more than one [armament](../assets/aircraft/README.md#armaments). The player selects one in the Aircraft menu.
+A change during a round keeps the round. Shells in flight stay the shells that the old guns fired.
+
+Nothing synchronises the guns. Each gun has its own rate between the published limits, and small changes between its shots.
+The guns thus start almost together, and then go in and out of step. The world seed gives the rates and the changes.
+
+| Armament of the F4U-1 | Rate of each gun | Source |
+|---|---|---|
+| Six 0.50-inch AN/M2 machine guns | 750 to 850 rounds per minute | Aircrewman's Gunnery Manual, U.S. Navy, 1944 |
+| Four 20 mm AN-M2 cannon | 600 to 700 rounds per minute | TM 9-227, 1943 |
+
 Each shell has the speed of the aircraft, drag, gravity, wind, and dispersion ([armament.rs](../sim/src/armament.rs)).
 A hit test uses the full path of a shell in each step.
 
-The time of flight to 1000 yards is approximately 1.45 s in the model. TM 9-1901 (1944) gives approximately 1.66 s.
+The times of flight of the 0.50-inch bullet agree with the table in AAF Manual 200-1 to 10 ms, to a range of 3000 ft.
+The time of flight of the 20 mm shell to 1000 yards is approximately 1.45 s in the model. TM 9-1901 (1944) gives approximately 1.66 s.
 The model uses the drag that the Ballistic Research Laboratories published in 1950. The cause of the difference is not known.
 
 ## Controls and display
@@ -55,14 +67,15 @@ The model uses the drag that the Ballistic Research Laboratories published in 19
 On the ground, Space and A apply the brakes.
 Before the result, Enter and View do nothing. New round in the pause menu starts a new round at any time.
 The sight shows where the shells go at the distance of the selected target. It includes drop, drag, wind, and the speed of the aircraft.
-The sight is a small cross when the target is more than 1000 m away. It is gold when the shells will hit.
+The sight is a small cross when the target is out of range, which is 914 m for the machine guns and 1000 m for the cannon. It is gold when the shells will hit.
 An arrow points to the selected target when the target is not in the picture.
 
 ## Limits
 
-- The guns have no recoil. The mass of the guns and of the ammunition is not included.
+- The guns have no recoil. The mass of the ammunition does not decrease.
 - The shells have no spin, so they do not drift.
-- The convergence distance, the tracer ratio, and the number of hits are estimates. The dispersion is that of a 0.50-inch gun.
+- The convergence distance, the tracer ratio, the change of rate between shots, and the number of hits are estimates.
+- The cannon use the dispersion of a 0.50-inch gun.
 - Wind does not move the targets. The targets do not shoot.
 - The targets have no shadow. Fire and explosions do not light other objects.
 - The light of tracers and fire is relative to the exposure. Clouds do not hide them.

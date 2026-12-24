@@ -7,6 +7,7 @@
 //! | Key | Menu | Value | Default |
 //! |---|---|---|---|
 //! | `aircraft` | Aircraft | its id in the list of aircraft | the first |
+//! | `armament` | Aircraft | the `id` of one of the aircraft's armaments, as `cannon` | its first |
 //! | `airport` | Airport / runway | four letters, as `KSQL` | Palo Alto from its own file |
 //! | `runway` | Airport / runway | an end, as `31` or `28R` | 31 at Palo Alto, else the end most into the wind |
 //! | `mode` | Mode | `free`, or `combat`: a round of Air Combat, for an aircraft with guns | `free` |
@@ -79,7 +80,7 @@ pub const DEFAULT_WIND: (f64, f64) = (300.0, 5.0);
 
 /// The keys of the settings, in the order they are printed.
 pub const KEYS: &[&str] = &[
-    "aircraft", "airport", "runway", "mode", "date", "time", "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds",
+    "aircraft", "armament", "airport", "runway", "mode", "date", "time", "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds",
     "marine", "load", "sound", "tutorial", "stick", "trigger", "look", "touch", "invert", "mouse",
 ];
 
@@ -119,6 +120,8 @@ impl Mode {
 pub struct Settings {
     /// The aircraft's id in the list of aircraft; None for the first.
     pub aircraft: Option<String>,
+    /// The id of the armament it carries; None for its first.
+    pub armament: Option<String>,
     /// The airport, by its location indicator in capitals; None for
     /// Palo Alto from its own file.
     pub airport: Option<String>,
@@ -165,6 +168,7 @@ impl Default for Settings {
     fn default() -> Settings {
         Settings {
             aircraft: None,
+            armament: None,
             airport: None,
             runway: None,
             mode: Mode::Free,
@@ -275,8 +279,9 @@ impl Settings {
         let s = self;
         let result = || {
             match key {
-                "aircraft" | "runway" if value.is_empty() => return Err(format!("{key}=: needs a value")),
+                "aircraft" | "armament" | "runway" if value.is_empty() => return Err(format!("{key}=: needs a value")),
                 "aircraft" => s.aircraft = Some(value.into()),
+                "armament" => s.armament = Some(value.into()),
                 "airport" => s.airport = Some(session::index::code(value).ok_or_else(|| format!("airport={value}: four letters, as KSQL"))?),
                 "runway" => s.runway = Some(value.to_ascii_uppercase()),
                 "mode" => s.mode = Mode::from_id(value).ok_or_else(|| format!("mode={value}: free or combat"))?,
@@ -343,6 +348,7 @@ impl Settings {
             }
         };
         put("aircraft", self.aircraft.is_some(), self.aircraft.clone().unwrap_or_default());
+        put("armament", self.armament.is_some(), self.armament.clone().unwrap_or_default());
         put("airport", self.airport.is_some(), self.airport.clone().unwrap_or_default());
         put("runway", self.runway.is_some(), self.runway.clone().unwrap_or_default());
         put("mode", self.mode != d.mode, self.mode.id().into());
@@ -390,6 +396,20 @@ impl Settings {
                 marine: self.marine,
             },
         }
+    }
+
+    /// An aircraft with the armament the settings say; an error if it has
+    /// none of that id.
+    pub fn armed(&self, ac: &sim::Aircraft) -> Result<sim::Aircraft, String> {
+        let all = &ac.description.armaments;
+        let chosen = match &self.armament {
+            None => (!all.is_empty()).then_some(0),
+            Some(id) => Some(all.iter().position(|a| a.id == *id).ok_or_else(|| {
+                let ids = all.iter().map(|a| a.id.as_str()).collect::<Vec<_>>().join(", ");
+                format!("armament={id}: this aircraft has {}", if ids.is_empty() { "none" } else { &ids })
+            })?),
+        };
+        Ok(if chosen == ac.description.fitted { ac.clone() } else { ac.armed(chosen) })
     }
 
     /// The loads, kg a station, of an aircraft with `loading`: None for
@@ -453,7 +473,7 @@ mod tests {
     }
 
     /// Every setting set, each away from its default.
-    const EVERY: &str = "aircraft=pc21&airport=KSQL&runway=30&mode=combat&date=2026-06-21&time=05:42:30&wind=270,15&temperature=22.5\
+    const EVERY: &str = "aircraft=pc21&armament=cannon&airport=KSQL&runway=30&mode=combat&date=2026-06-21&time=05:42:30&wind=270,15&temperature=22.5\
         &pressure=1002&visibility=12&aerosol=maritime-clean&haze-height=600&clouds=SCT035CU+BKN080SC/095&marine=427,300\
         &load=170,120.5,0,10,0,40&sound=off&tutorial=climb";
 
@@ -485,6 +505,7 @@ mod tests {
         for i in 0..2000 {
             let s = Settings {
                 aircraft: (u(i, 0) < 0.5).then(|| "pc21".into()),
+                armament: (u(i, 51) < 0.5).then(|| "cannon".into()),
                 airport: (u(i, 1) < 0.5).then(|| "KHAF".into()),
                 runway: (u(i, 2) < 0.5).then(|| "12".into()),
                 date: (u(i, 3) < 0.7).then(|| sky::time::civil_from_days((u(i, 4) * 40_000.0) as i64)),
@@ -558,7 +579,7 @@ mod tests {
     fn bad_values_are_said() {
         for bad in [
             "date=2026-02-30", "time=24:00", "wind=270", "wind=270,-1", "temperature=warm", "pressure=", "aerosol=smog", "clouds=BKN30",
-            "marine=427", "load=", "load=1,,2", "load=-1", "load=1,2,3,4,5,6,7,8,9", "sound=loud", "airport=SQL", "runway=", "aircraft=", "tutorial=nowhere",
+            "marine=427", "load=", "load=1,,2", "load=-1", "load=1,2,3,4,5,6,7,8,9", "sound=loud", "airport=SQL", "runway=", "aircraft=", "armament=", "tutorial=nowhere",
             "marine=427", "load=", "load=1,,2", "load=-1", "load=1,2,3,4,5,6,7,8,9", "sound=loud", "mouse=10", "mouse=400,500", "stick=12,30", "stick=99,30,7", "trigger=x", "look=0", "invert=sideways", "airport=SQL", "runway=", "aircraft=",
         ] {
             let (key, value) = bad.split_once('=').unwrap();

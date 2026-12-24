@@ -2951,7 +2951,7 @@ gallery(
         scene(
             name = "combat-guns",
             title = "The Corsair shoots at a zeppelin",
-            about = "The chase camera behind the four cannon as they fire: tracers, muzzle flashes, hits, and fire on the hull 350 m ahead.",
+            about = "The chase camera behind the six machine guns as they fire: tracers, muzzle flashes, hits, and fire on the hull 350 m ahead.",
             airport = "KPAO",
             runway = "31",
             fight = 4,

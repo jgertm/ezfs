@@ -20,7 +20,12 @@ fn combat(sim: &Sim) -> Value {
 
 /// A round just begun.
 fn round() -> Sim {
-    let mut sim = loaded(&query("&mode=combat&camera=cockpit"), headless::SMALL);
+    armed("")
+}
+
+/// A round with `more` in its address.
+fn armed(more: &str) -> Sim {
+    let mut sim = loaded(&query(&format!("&mode=combat&camera=cockpit{more}")), headless::SMALL);
     until(&mut sim, 600, "the round on its ground", |sim| combat(sim)["ready"] == true);
     sim
 }
@@ -158,8 +163,8 @@ fn a_burst_past_the_targets_scores_nothing_and_a_wreck_ends_the_round() {
     (0..60).for_each(|_| step(&mut sim));
     sim.key_up("Space");
     let c = combat(&sim);
-    // Four guns at 650 rounds a minute, for a second.
-    assert!((40..=48).contains(&c["fired"].as_u64().unwrap()), "{c}");
+    // Six guns at 750 to 850 rounds a minute, for a second.
+    assert!((72..=90).contains(&c["fired"].as_u64().unwrap()), "{c}");
     assert_eq!((c["hits"].as_u64(), c["score"].as_u64()), (Some(0), Some(0)));
 
     // Paused, nothing of the round moves.
@@ -298,4 +303,86 @@ fn an_aircraft_without_guns_is_asked_to_change() {
     resume(&mut sim);
     until(&mut sim, 900, "the Corsair's round", |sim| sim.body("data-combat").is_some_and(|_| combat(sim)["ready"] == true));
     assert!(sim.address().contains("aircraft=f4u") && sim.address().contains("mode=combat"), "{}", sim.address());
+}
+
+/// The Aircraft screen's row of the armament: turned by the keys and by
+/// the pad as the other rows (a finger's tap: `headless_menu_touch.rs`), it changes the guns of
+/// a round under way, and the round goes on; the address has it, and a
+/// page opened with it is armed so.
+#[test]
+fn the_armament_is_chosen_in_the_menu() {
+    let mut sim = round();
+    let burst = |sim: &mut Sim| {
+        let n = fired(sim);
+        sim.key_down("Space", " ", false);
+        (0..60).for_each(|_| step(sim));
+        sim.key_up("Space");
+        fired(sim) - n
+    };
+    let guns = burst(&mut sim);
+    let before = combat(&sim);
+    let mass = |sim: &Sim| pause(sim)["loading"]["mass"].as_f64().unwrap();
+    let open = |sim: &mut Sim| {
+        key(sim, "Escape");
+        choose(sim, "Aircraft");
+        assert_eq!(menu(sim), "Aircraft");
+    };
+    let shown = |sim: &Sim| pause(sim)["actions"].as_array().unwrap().iter().find(|a| a["kind"] == "armament").map(|a| (a["value"].as_str().unwrap().to_string(), a["label"].as_str().unwrap().to_string(), a["staged"] == true));
+    open(&mut sim);
+    let (id, label, staged) = shown(&sim).expect("the row");
+    assert!(id == "browning" && label.contains("6 X .50 CAL") && !staged, "{label}");
+    let light = mass(&sim);
+
+    // Down to it and turned, by the keys and by the pad.
+    let to_row = pause(&sim)["actions"].as_array().unwrap().iter().position(|a| a["kind"] == "armament").unwrap();
+    while pause(&sim)["focus"].as_u64().unwrap() < to_row as u64 {
+        key(&mut sim, "ArrowDown");
+    }
+    key(&mut sim, "Enter");
+    assert_eq!(shown(&sim).unwrap().0, "cannon");
+    key(&mut sim, "ArrowLeft");
+    assert_eq!(shown(&sim).unwrap().0, "browning");
+    key(&mut sim, "ArrowRight");
+    let stick = &mut pad("stick", "standard");
+    tap(&mut sim, stick, 0);
+    assert_eq!(shown(&sim).unwrap().0, "browning", "the pad's A");
+    // From the screen's top, by Enter.
+    act(&mut sim, "armament", "browning");
+    let (id, label, staged) = shown(&sim).unwrap();
+    assert!(id == "cannon" && label.contains("4 X 20 MM") && staged, "{label}");
+    assert!((mass(&sim) - light - 134.0).abs() < 0.5, "{} kg more", mass(&sim) - light);
+    resume(&mut sim);
+    step(&mut sim);
+    assert!(sim.address().contains("armament=cannon"), "{}", sim.address());
+
+    // The round is the same one, and the cannon fire in it.
+    let after = combat(&sim);
+    assert_eq!((&after["score"], &after["left"], &after["fired"], &after["over"]), (&before["score"], &before["left"], &before["fired"], &Value::Null));
+    assert!(after["time"].as_f64() >= before["time"].as_f64());
+    let cannon = burst(&mut sim);
+    assert!((72..=90).contains(&guns) && (38..=50).contains(&cannon), "{guns} and {cannon} rounds a second");
+    assert_eq!(flight(&sim)["crashed"], false);
+
+    // Back, the first armament is no setting.
+    open(&mut sim);
+    act(&mut sim, "armament", "cannon");
+    resume(&mut sim);
+    step(&mut sim);
+    assert!(!sim.address().contains("armament"), "{}", sim.address());
+
+    let mut sim = armed("&armament=cannon");
+    assert!((38..=50).contains(&burst(&mut sim)));
+}
+
+/// An aircraft with one armament or none has no row for it.
+#[test]
+fn an_aircraft_without_a_choice_shows_no_armament() {
+    let mut sim = loaded(&query("&agl=600"), headless::SMALL);
+    key(&mut sim, "Escape");
+    choose(&mut sim, "Aircraft");
+    let rows = |sim: &Sim| pause(sim)["rows"].as_array().unwrap().iter().filter(|r| r.as_str().unwrap().starts_with("Armament")).count();
+    assert_eq!(rows(&sim), 1);
+    act(&mut sim, "aircraft", "c172sp");
+    until(&mut sim, 900, "the Skyhawk's files", |sim| pause(sim)["busy"] != true);
+    assert_eq!(rows(&sim), 0);
 }

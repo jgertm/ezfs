@@ -132,7 +132,7 @@ pub fn balance(l: &Loading, datum: DVec3, loads: &Loads) -> Balance {
 }
 
 /// The inertia of point masses about `centre`, kg m^2.
-fn point_inertia(points: impl Iterator<Item = PointMass>, centre: DVec3) -> DMat3 {
+pub(crate) fn point_inertia(points: impl Iterator<Item = PointMass>, centre: DVec3) -> DMat3 {
     points.fold(DMat3::ZERO, |sum, p| {
         let d = p.at - centre;
         sum + (DMat3::from_diagonal(DVec3::splat(d.length_squared())) - outer(d, d)) * p.mass

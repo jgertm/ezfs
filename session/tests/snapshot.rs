@@ -167,7 +167,7 @@ fn a_snapshot_of_an_older_build_resumes_and_another_format_does_not() {
     // Format 7: the airport and the flight, nothing else.
     let seven = serde_json::json!({"airport": older["airport"], "flight": older["flight"]}).to_string();
     assert_eq!(restore(&seven, &on).err(), Some(Refused::Format));
-    older["format"] = 9.into();
+    older["format"] = 10.into();
     assert_eq!(restore(&older.to_string(), &on).err(), Some(Refused::Format));
     assert_eq!(restore("not a snapshot", &on).err(), Some(Refused::Unreadable));
 }
