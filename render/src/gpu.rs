@@ -5576,6 +5576,8 @@ struct Landmark {
     /// Bounds of nearby triangles, or contiguous instance runs, for
     /// rejecting empty shadow draws.
     caster_groups: Vec<CasterGroup>,
+    /// A sphere about all of them (`about`).
+    bounds: (Vec3, f32),
 }
 
 /// Keys in original draw order. A single mesh uses its existing arena
@@ -5683,6 +5685,16 @@ struct CasterGroup {
     radius: f32,
     thinnest: f32,
     widest: f32,
+}
+
+/// A sphere about all of the groups, its centre and radius: what cannot
+/// see it sees none of them. A little larger than it must be, for the
+/// rounding of its own numbers.
+fn about(groups: &[CasterGroup]) -> (Vec3, f32) {
+    let (low, high) = groups.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(low, high), g| (low.min(g.centre - g.radius), high.max(g.centre + g.radius)));
+    let centre = if groups.is_empty() { Vec3::ZERO } else { (low + high) / 2.0 };
+    let radius = groups.iter().map(|g| (g.centre - centre).length() + g.radius).fold(0.0, f32::max);
+    (centre, 1.001 * radius + 0.1)
 }
 
 /// A single sphere around an airfield reaches the innermost shadow map
@@ -8569,6 +8581,7 @@ impl Renderer {
             // Billboard faces and concrete decks (landmark.wgsl,
             // `BILLBOARD_FACE`, `DECK_PAINT`) need `Draw::Landmark`.
             batched: !mesh.placements.is_empty() && mesh.lines.is_empty() && !mesh.vertices.iter().any(|v| matches!(v.material & 255, 60 | 77)),
+            bounds: about(&caster_groups),
             caster_groups,
         };
         self.landmarks.insert(key, landmark);
@@ -10537,6 +10550,11 @@ impl Renderer {
                 continue;
             }
             let offset = (landmark.origin - eye.camera).as_vec3();
+            // The view grows a sphere by a share of its distance
+            // (`Eye::sees`), a twentieth of the radius at most.
+            if !eye.sees(offset + landmark.bounds.0, 1.05 * landmark.bounds.1) {
+                continue;
+            }
             let up = landmark.origin.normalize().as_vec3();
             for (i, ((group, &across), &tall)) in landmark.caster_groups.iter().zip(&placed.across).zip(&placed.tall).enumerate() {
                 let centre = offset + group.centre;
@@ -10633,17 +10651,23 @@ impl Renderer {
                     let Some(landmark) = self.landmarks.get(key) else { continue };
                     let offset = (landmark.origin - view.camera_pos).as_vec3();
                     let texel = cascade.texel as f32;
+                    let reaches = |centre: Vec3, radius: f32| {
+                        shadow::casts_into(cascade, centre, radius + 4.0 * texel)
+                            && shadow::shadow_in_view(
+                                cascade, centre, radius, view.sun.direction,
+                                view.camera_rot, (view.fov_y * 0.5).tan(),
+                                self.picture.0 as f32 / self.picture.1 as f32,
+                            )
+                    };
+                    let (middle, radius) = landmark.bounds;
+                    if !reaches(offset + middle, radius) {
+                        continue;
+                    }
                     let visible = |group: &CasterGroup| {
                         let centre = offset + group.centre;
                         // GONE in parts.wgsl and WHOLE in landmark_shadow.wgsl.
                         let covered = if faint { group.thinnest < texel && group.widest >= texel / 16.0 } else { group.widest >= 0.999 * texel };
-                        covered
-                            && shadow::casts_into(cascade, centre, group.radius + 4.0 * texel)
-                            && shadow::shadow_in_view(
-                                cascade, centre, group.radius, view.sun.direction,
-                                view.camera_rot, (view.fov_y * 0.5).tan(),
-                                self.picture.0 as f32 / self.picture.1 as f32,
-                            )
+                        covered && reaches(centre, group.radius)
                     };
                     if let Some(instances) = &landmark.placed {
                         // The whole project shares one prototype. Only resolved
