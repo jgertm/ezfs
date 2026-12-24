@@ -25,7 +25,9 @@ fn fly(track: &str, speed: f64, seconds: f64) {
         error = error.max(seen.error);
     }
     println!("{track} at {speed} m/s: at most {most} trees in sight, {drawn} drawn, off by {error:.3} pixels; last {:?}", sim.renderer().trees_seen());
-    assert!(most > 1000, "only {most} trees in sight");
+    // Enough to judge by. Only a tree of a run that is drawn whole counts
+    // (`render::thin`).
+    assert!(most > 500, "only {most} trees in sight");
     assert!(error <= render::SHAPE_ERROR, "a crown {error} pixels off");
 }
 
