@@ -593,7 +593,7 @@ pub fn profile_stream(site: site::Site, paths: &[String]) -> Result<(f64, f64, V
         let results = results.clone();
         platform::spawn(async move {
             let result = crate::assets::load_decoded(&path, |bytes| {
-                let mesh = crate::landmarks::mesh(&landmark::mesh::PlacedLevel::decode(&bytes)?)?;
+                let mesh = crate::landmarks::mesh(&landmark::mesh::PlacedLevel::decode(&bytes)?, false)?;
                 Ok((mesh.vertices.len(), mesh.indices.len(), mesh.placements.len()))
             }).await;
             results.borrow_mut()[n] = Some(result);

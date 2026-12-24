@@ -64,6 +64,14 @@ const TUNNEL_LAMP_GAIN = 8.0;
 // layer about it (`OVERNIGHT`), in their 3,000 K white
 // (`landmark_window`, building::rules::WARD_LUMINANCE, `BUILDING_WARM`).
 const HOSPITAL_LIT = 0.5;
+// An airport's halls, open all night, against a ward (WARD_LUMINANCE):
+// arrival and departure halls have 200 lx and a ward 100 (EN 12464-1,
+// 8.1.1, https://www.ageta.lt/app/webroot/files/uploads/filemanager/File/info/EN_12464-1.pdf).
+// One hall is behind all the glass of the first storey: all of it is lit.
+// The storeys above are offices and lounges, at an office's 500 lx, with the
+// large office's overnight share of them lit (see HOSPITAL_LIT).
+const HALL_LIGHT = 2.0;
+const HALL_OFFICES = 5.0;
 // A lit window's white, 3,000 K (Kim et al.'s Planckian locus, as the
 // street lights' is), linear sRGB of luminance 1.
 const BUILDING_WARM = vec3f(1.7667, 0.8454, 0.2726);
@@ -861,6 +869,9 @@ fn fs(in: VsOut) -> FsOut {
         let u = material_cover_repeating(tex.y - (1.0 - glass_width) * 0.5, glass_width, 1.0, footprint.y);
         let v = material_cover_repeating(tex.x - (1.0 - glass_height) * 0.5, glass_height, 1.0, footprint.x);
         var pane = u * v;
+        if (finish.light & HALL) != 0u {
+            pane *= material_cover(tex.x, 0.0, 1000.0, footprint.x);
+        }
         if finish.window.w == ARCH {
             // Round heads over the three tall window groups in the waiting
             // room. Average the curved cap into its area when unresolved.
@@ -899,13 +910,18 @@ fn fs(in: VsOut) -> FsOut {
                 fraction = HOSPITAL_LIT;
             }
             // DOE large office overnight share (see HOSPITAL_LIT).
-            if (finish.light & OFFICE_NIGHT) != 0u {
+            if (finish.light & (OFFICE_NIGHT | HALL)) != 0u {
                 fraction = 0.05;
             }
             fraction *= windows;
             window_on = 1.0;
             let occupied = select(0.0, 1.0, f32(hash >> 8u) < fraction * 16777216.0);
             window_light = pane * mix(fraction, occupied, material_visible(1.0, max(footprint.x, footprint.y)));
+            if (finish.light & HALL) != 0u {
+                let first = material_cover(tex.x, 0.0, 1.0, footprint.x);
+                let all = max(material_cover(tex.x, 0.0, 1000.0, footprint.x), 1e-3);
+                window_light = mix(HALL_OFFICES * window_light, HALL_LIGHT * windows * pane, first / all);
+            }
         }
     }
 #endif
@@ -1005,7 +1021,7 @@ fn fs(in: VsOut) -> FsOut {
 #if PLACED
     // Representative indirect sodium footlighting of the Palace's buff masonry.
     // Upward-facing roofs receive little of it. See README, Palace of Fine Arts.
-    let window_white = select(LANDMARK_WINDOW, BUILDING_WARM * landmark_window(in.material >> 8u), (finish.light & (WARD | OFFICE_NIGHT | WINDOW_POINTS)) != 0u);
+    let window_white = select(LANDMARK_WINDOW, BUILDING_WARM * landmark_window(in.material >> 8u), (finish.light & (WARD | OFFICE_NIGHT | WINDOW_POINTS | HALL)) != 0u);
     // A ward's window is a lit home's, scaled as homes are (`OVERNIGHT`).
     let ward = select(1.0, 1.0 / OVERNIGHT, (finish.light & WARD) != 0u);
     luminance += window_white * ward * window_on * window_light;
@@ -1050,8 +1066,14 @@ fn fs(in: VsOut) -> FsOut {
     return FsOut(vec4f(compressed(seen), cover), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
 #else
 #if DRY
+#if PLACED
+    // The hybrid scene's solid pass (`Draw::LandmarkLarge`): whole, its level
+    // faces on the water's side of the edges' pass.
+    return FsOut(vec4f(compressed(seen), select(0.0, 1.0, dot(normal, up) > 0.7)), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
+#else
     // The hybrid scene's solid pass: whole, and no water (`Draw::BuildingsLarge`).
     return FsOut(vec4f(compressed(seen), 0.0), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
+#endif
 #else
     return FsOut(vec4f(compressed(seen) * cover, cover), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
 #endif
@@ -1065,7 +1087,7 @@ fn fs(in: VsOut) -> FsOut {
 #if UNDER
 // The large buildings' depth alone, in the depth-first hybrid scene's
 // "scene under" pass (`render::gpu::Draw::LargeUnder`), and the far ones'
-// (`Draw::SolidUnder`): drawn with `vs`, nothing written but the depth.
+// (`Draw::SolidUnder`) and an airport's bodies' (`Draw::BodiesUnder`): drawn with `vs`, nothing written but the depth.
 @fragment
 fn fs_under() -> @location(0) vec4f {
     return vec4f(0.0);

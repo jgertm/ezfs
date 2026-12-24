@@ -161,7 +161,7 @@ rust_test(
     name = "ksfo_test",
     size = "small",
     srcs = ["ksfo_test.rs"],
-    data = [":ksfo_airport", ":ksfo_plan", ":ksfo_pavement", ":ksfo_entry"],
+    data = [":ksfo_airport", ":ksfo_plan", ":ksfo_pavement", ":ksfo_entry", ":ksfo_ownership"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )

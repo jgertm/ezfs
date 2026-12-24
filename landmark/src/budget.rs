@@ -69,7 +69,7 @@ pub struct Exception {
 /// The outliers, each with today's cost and some room.
 pub const EXCEPTIONS: &[Exception] = &[
     // San Francisco International: 6.4 km by 4 km of pavement at a
-    // tolerance of 0.1 m, 503,018 triangles in its finest level and 33 MB
+    // tolerance of 0.1 m, 528,800 triangles in its finest level and 34 MB
     // as the page holds it; ten draws; 1,258 lights.
     Exception {
         name: "SAN FRANCISCO INTL airport",

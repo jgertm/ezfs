@@ -168,11 +168,14 @@ const WARD = 64u;
 const OFFICE_NIGHT = 128u;
 // Use the regional window light and retain points of light at a distance.
 const WINDOW_POINTS = 256u;
+// An airport's halls (`HALL_LIGHT`, landmark.wgsl): glass above the
+// texture's zero alone.
+const HALL = 512u;
 // The mesh reserves IDs 19..98 inclusive. Replace an unused row when a
 // generator first uses a finish. Older renderers with this reservation draw
 // an unfamiliar finish as neutral matte grey, including after dusk.
 const UNUSED = Finish(0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, LOOK_WALLS[3]);
-const FINISHES = array<Finish, 113>(
+const FINISHES = array<Finish, 114>(
     Finish(0, .85, .18, PATCHES, vec4f(.085,0,0,0), METRIC, CLOSED, FLOOD_WARM, vec3f(.66,.48,.30)), // 19 Palace travertine
     Finish(0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE, vec3f(.73,.72,.69)), // 20 Floodlit concrete
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.43,.13,.055)), // 21 Terracotta
@@ -299,6 +302,7 @@ const FINISHES = array<Finish, 113>(
     // of USS Hornet in assets/landmarks/README.md.
     Finish(0, .62, .14, PATCHES, vec4f(.09,0,0,0), METRIC, CLOSED, OFF, vec3f(.231,.253,.261)), // 130 Haze grey
     Finish(0, .90, .30, PATCHES, vec4f(.14,0,0,0), METRIC, CLOSED, OFF, vec3f(.165,.185,.200)), // 131 Flight deck
+    Finish(0, .48, .18, RIBS, vec4f(1.45/3.,.055/1.45,-.42,1), SURVEY, vec4f(.97,10./14.75,OFFICE_GLASS,RECT), OCCUPIED | HALL, LOOK_ROOFS[1]), // 132 Terminal wall: sheet cladding and halls' glass
 );
 
 fn finish_of(id: u32) -> Finish {

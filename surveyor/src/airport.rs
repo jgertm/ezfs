@@ -7,18 +7,20 @@
 use std::collections::VecDeque;
 
 use geodesy::Geodetic;
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 use landmark::airport::{
     self, Airport, Building, FORMAT, Fence, HoldingPosition, LidarSource, Light, Line, MappedRunway, Object, OsmSource, Pavement, Roof, RoofHeights, RoofKind, Runway,
-    RunwayEnd, RunwaySection, RunwaySurvey, Sources, Taxiway, TaxiwayKind,
+    RunwayEnd, RunwaySection, RunwaySurvey, Sources, Taxiway, TaxiwayKind, Terrace,
 };
 use landmark::faa::Facility;
-use landmark::osm::{Extract, Way};
+use landmark::osm::{Extract, Kind, Tags, Way};
 use landmark::plan::Plan;
 use source::Source;
 
 use crate::grid::Grid;
 use crate::measure::median;
+use crate::rings::rings_of;
+use crate::stacked_roofs::{self, Frame, Scale};
 
 /// The side of the cells the returns are sorted into, m: with twelve
 /// returns a square metre, three to a cell.
@@ -792,7 +794,94 @@ fn roof_heights(samples: &[(f64, f64, f64)], half: [f64; 2]) -> RoofHeights {
     RoofHeights { cell: ROOF_CELL, columns, rows, heights: cells.into_iter().map(median).collect() }
 }
 
-fn building(grid: &Grid, way: &Way, outline: Vec<[f64; 2]>, accuracy: Option<[f64; 2]>) -> Building {
+/// The least building whose roofs are told apart, m²: a terminal or a
+/// hangar with lean-tos, not a shed.
+const TERRACED: f64 = 1000.0;
+
+/// How a large building's roofs are told apart: a step of 1 m is a
+/// parapet's, and a roof under 60 m² is a plant room's.
+const TERRACES: Scale = Scale { cell: 1.0, step: 0.7, least: 60.0, core: 20.0, tolerance: 1.2 };
+
+/// How far a terrace's corner may be from a mapped wall it stands on, m:
+/// a cell inside it, the cell a roof's returns keep clear of a wall, and
+/// the tolerance.
+const ON_WALL: f64 = 2.5;
+
+/// A terrace's corner on the mapped wall beside it, at a mapped corner if
+/// one is as near.
+fn on_wall(p: DVec2, walls: &[&[[f64; 2]]]) -> DVec2 {
+    let nearest = |points: &mut dyn Iterator<Item = DVec2>| points.min_by(|a, b| a.distance(p).total_cmp(&b.distance(p))).filter(|q| q.distance(p) < ON_WALL);
+    let corners = &mut walls.iter().flat_map(|ring| ring.iter().map(|q| DVec2::from_array(*q)));
+    let sides = &mut walls.iter().flat_map(|ring| {
+        (0..ring.len()).map(|n| {
+            let (a, b) = (DVec2::from_array(ring[n]), DVec2::from_array(ring[(n + 1) % ring.len()]));
+            a + (b - a) * ((p - a).dot(b - a) / (b - a).length_squared().max(f64::MIN_POSITIVE)).clamp(0.0, 1.0)
+        })
+    });
+    nearest(corners).or_else(|| nearest(sides)).unwrap_or(p)
+}
+
+/// The roofs of a building of several, one above another. None if it has
+/// one roof: its mapped outline has that one's walls.
+fn terraces(samples: &[(f64, f64, f64)], ground: f64, frame: &Frame, walls: &[&[[f64; 2]]]) -> Vec<Terrace> {
+    // A return lower than a storey is a jet bridge's foot or a vehicle.
+    let points: Vec<DVec3> = samples.iter().filter(|s| s.2 > ground + 2.5).map(|&(u, v, z)| DVec3::new(u, v, z)).collect();
+    let roofs = stacked_roofs::measure(&points, ground, &TERRACES);
+    if roofs.len() < 2 {
+        return Vec::new();
+    }
+    let ring = |ring: &Vec<DVec2>| {
+        let mut ring: Vec<[f64; 2]> = ring.iter().map(|&q| on_wall(frame.at(q), walls).to_array()).collect();
+        ring.dedup();
+        while ring.len() > 1 && ring.first() == ring.last() {
+            ring.pop();
+        }
+        ring
+    };
+    roofs
+        .into_iter()
+        .map(|t| Terrace {
+            rings: t.rings.iter().map(ring).filter(|ring| ring.len() >= 3).collect(),
+            bottom: t.bottom,
+            // A shallow gable is level half way up from its own eaves: not
+            // below the foot of a roof that stands on it.
+            top: if t.gable.is_some() { (t.top + t.low) / 2.0 } else { t.top },
+        })
+        .filter(|t| t.top > t.bottom && !t.rings.is_empty())
+        .collect()
+}
+
+/// A building as mapped: a closed way, or the largest outline of a
+/// multipolygon relation and the courtyards inside it.
+struct Footprint<'a> {
+    id: i64,
+    relation: bool,
+    tags: &'a Tags,
+    outline: Vec<[f64; 2]>,
+    holes: Vec<Vec<[f64; 2]>>,
+}
+
+fn footprints<'a>(extract: &'a Extract, plan: &Plan, height: f64) -> Vec<Footprint<'a>> {
+    let ways = extract.ways.iter().filter(|way| is_building(&way.tags)).filter_map(|way| {
+        Some(Footprint { id: way.id, relation: false, tags: &way.tags, outline: outline(way_line(extract, plan, way, height).ok()?)?, holes: Vec::new() })
+    });
+    let relations = extract.relations.iter().filter(|r| is_building(&r.tags) && r.tags.get("type").is_some_and(|t| t == "multipolygon")).filter_map(|r| {
+        let role = |inner: bool| {
+            let ways = r.members.iter().filter(|m| m.kind == Kind::Way && (m.role == "inner") == inner).filter_map(|m| Some(extract.way(m.id)?.nodes.clone())).collect();
+            rings_of(ways)
+                .into_iter()
+                .filter_map(|nodes| outline(way_line(extract, plan, &Way { id: r.id, nodes, tags: Tags::new() }, height).ok()?))
+                .collect::<Vec<_>>()
+        };
+        let largest = role(false).into_iter().max_by(|a, b| airport::area(a).total_cmp(&airport::area(b)))?;
+        let holes = role(true).into_iter().filter(|h| airport::inside(&largest, DVec2::from_array(h[0]))).map(|mut h| { h.reverse(); h }).collect();
+        Some(Footprint { id: r.id, relation: true, tags: &r.tags, outline: largest, holes })
+    });
+    ways.chain(relations).collect()
+}
+
+fn building(grid: &Grid, footprint: &Footprint, accuracy: Option<[f64; 2]>) -> Building {
+    let outline = footprint.outline.clone();
     let (centre, axis, half) = rectangle(&outline);
     let (c, a) = (DVec2::from_array(centre), DVec2::from_array(axis));
     let across = DVec2::new(-a.y, a.x);
@@ -826,7 +915,7 @@ fn building(grid: &Grid, way: &Way, outline: Vec<[f64; 2]>, accuracy: Option<[f6
                 }
                 // Clear of the walls by a cell, so that a return from a
                 // wall's face does not count as roof.
-                if outside < -grid.cell && airport::inside(&outline, middle) {
+                if outside < -grid.cell && airport::inside(&outline, middle) && !footprint.holes.iter().any(|h| airport::inside(h, middle)) {
                     roof_samples.push((u, v, height));
                 }
             } else if let Some(height) = cell.ground_height().filter(|_| outside > 0.5 && outside < 3.0) {
@@ -834,7 +923,7 @@ fn building(grid: &Grid, way: &Way, outline: Vec<[f64; 2]>, accuracy: Option<[f6
             }
         }
     }
-    let tag = |key: &str| way.tags.get(key).cloned();
+    let tag = |key: &str| footprint.tags.get(key).cloned();
     let kind = match (tag("aeroway").as_deref(), tag("man_made").as_deref()) {
         (Some("hangar"), _) => "hangar".to_string(),
         (Some("terminal"), _) => "terminal".to_string(),
@@ -874,12 +963,16 @@ fn building(grid: &Grid, way: &Way, outline: Vec<[f64; 2]>, accuracy: Option<[f6
             };
             match measure() {
                 Ok(shape) => Some(shape),
-                Err(reason) => { eprintln!("building way {}: roof rejected: {reason}", way.id); None }
+                Err(reason) => { eprintln!("building {}: roof rejected: {reason}", footprint.id); None }
             }
         }
     };
+    let walls: Vec<&[[f64; 2]]> = std::iter::once(&outline).chain(&footprint.holes).map(Vec::as_slice).collect();
+    let several = accuracy.is_none() && airport::area(&outline) >= TERRACED && measured.as_ref().is_some_and(|r: &Roof| r.kind == RoofKind::Other);
+    let terraces = ground.filter(|_| several).map_or_else(Vec::new, |ground| terraces(&roof_samples, ground, &Frame { origin: c, along: a }, &walls));
     Building {
-        way: way.id,
+        way: footprint.id,
+        relation: footprint.relation,
         kind,
         name: tag("name"),
         roof: measured,
@@ -891,6 +984,8 @@ fn building(grid: &Grid, way: &Way, outline: Vec<[f64; 2]>, accuracy: Option<[f6
         shift,
         part_base: tag("building:part").filter(|v| v != "no").map(|_| tag("min_height").and_then(|h| h.trim_end_matches(" m").parse().ok()).unwrap_or(0.)),
         mapped_height: tag("height").and_then(|h| h.trim_end_matches(" m").parse().ok()),
+        holes: footprint.holes.clone(),
+        terraces,
         outline,
     }
 }
@@ -958,10 +1053,10 @@ fn fill_apron(grid: &Grid, mask: &mut Mask, outline: &[[f64; 2]], take: impl Fn(
     }
 }
 
-/// A way the airport's buildings are made from: a building, or a part
+/// The tags the airport's buildings are made from: a building, or a part
 /// of one with its height.
-fn is_building(way: &Way) -> bool {
-    way.tags.get("building").is_some_and(|v| v != "no") || (way.tags.get("building:part").is_some_and(|v| v != "no") && way.tags.contains_key("height"))
+fn is_building(tags: &Tags) -> bool {
+    tags.get("building").is_some_and(|v| v != "no") || (tags.get("building:part").is_some_and(|v| v != "no") && tags.contains_key("height"))
 }
 
 /// What the measuring is given.
@@ -1008,10 +1103,9 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
     // The cells inside a mapped building, which no hole in the
     // pavement under them is filled over.
     let mut housed = Mask { columns: grid.columns, rows: grid.rows, cells: vec![false; grid.cells.len()] };
-    for way in extract.ways.iter().filter(|way| is_building(way)) {
-        if let Some(outline) = way_line(extract, &plan, way, height).ok().and_then(outline) {
-            fill_apron(grid, &mut housed, &outline, |_| true);
-        }
+    let mut footprints = footprints(extract, &plan, height);
+    for footprint in &footprints {
+        fill_apron(grid, &mut housed, &footprint.outline, |_| true);
     }
     let paved = paved(grid, &runways, boundary.as_deref(), &housed)?;
     laps::lap("classifying the pavement");
@@ -1101,14 +1195,8 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
         })
         .collect();
 
-    let footprints: Vec<_> = extract
-        .ways
-        .iter()
-        .filter(|way| is_building(way))
-        .filter_map(|way| Some((way, outline(way_line(extract, &plan, way, height).ok()?)?)))
-        .filter(|(_, outline)| outline.iter().all(|p| within(DVec2::from_array(*p))))
-        .collect();
-    let buildings: Vec<Building> = laps::parallel::map(&footprints, |_, (way, outline)| building(grid, way, outline.clone(), roof_accuracy));
+    footprints.retain(|f| f.outline.iter().all(|p| within(DVec2::from_array(*p))));
+    let buildings: Vec<Building> = laps::parallel::map(&footprints, |_, footprint| building(grid, footprint, roof_accuracy));
     laps::lap("airport buildings");
 
     // A beacon or a wind cone may stand just outside the mapped outline.

@@ -186,6 +186,9 @@ pub struct Mesh {
     /// one before: what a group of `placements` small in the picture is
     /// drawn with (`gpu::Renderer::prepare_placed`). None for most.
     pub coarser: Vec<Coarser>,
+    /// Whether it is an airport's: its thick parts are closed bodies that
+    /// stand on the ground (`gpu::Draw::LandmarkLarge`).
+    pub airport: bool,
 }
 
 /// What `gpu::Renderer::trees_seen` found.

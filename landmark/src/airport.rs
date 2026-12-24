@@ -283,15 +283,36 @@ pub struct RoofHeights {
     pub heights: Vec<Option<f64>>,
 }
 
+/// One level roof of a building of several, as the lidar has it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Terrace {
+    /// Its outline, anticlockwise, and its holes, clockwise. Round a roof
+    /// and every higher one that stands on it.
+    pub rings: Vec<Vec<[f64; 2]>>,
+    /// The roof it stands on, or the ground, and its own height, m above
+    /// the ellipsoid.
+    pub bottom: f64,
+    pub top: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Building {
-    /// The OpenStreetMap way.
+    /// The OpenStreetMap way, or the multipolygon relation (`relation`).
     pub way: i64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub relation: bool,
     /// What the map calls it: `hangar`, `terminal`, `tower`, `yes`.
     pub kind: String,
     pub name: Option<String>,
     /// Its outline as mapped, anticlockwise, the first point not repeated.
     pub outline: Vec<[f64; 2]>,
+    /// Its courtyards as mapped, clockwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holes: Vec<Vec<[f64; 2]>>,
+    /// Its roofs one above another, the lowest first, where the building is
+    /// large and its roof is none of the simple shapes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub terraces: Vec<Terrace>,
     /// The rectangle that best holds the outline: its middle, the unit
     /// vector along its longer side, and half its length and width, m.
     pub centre: [f64; 2],

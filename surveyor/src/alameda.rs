@@ -214,7 +214,7 @@ fn base(site: &Site, map: &Extract, plan: &Plan, geoid18: &std::path::Path, file
         // tall one of ISO 668 is 2.896 m high.
         let lowest = ground + if shed { 2.4 } else { 3. };
         let roof: Vec<DVec3> = own.iter().filter(|s| !matches!(s.class, 2 | 9) && s.single && s.at.z > lowest && near(ring, s.at.truncate(), 1.5)).map(|s| frame.of(s.at.truncate()).extend(s.at.z)).collect();
-        let mut parts = stacked_roofs::measure(&roof, ground, &Scale { cell: 0.5, step: 0.35, least: if shed { 5. } else { 14. }, tolerance: 0.8 });
+        let mut parts = stacked_roofs::measure(&roof, ground, &Scale { cell: 0.5, step: 0.35, least: if shed { 5. } else { 14. }, core: 0., tolerance: 0.8 });
         if parts.is_empty() {
             // The map still has a shed that was gone when the survey flew.
             return if shed { Ok((vec![], json!({"way": building.way, "gone": true}))) } else { Err(format!("way {}: no roof", building.way)) };

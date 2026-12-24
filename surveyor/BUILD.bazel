@@ -36,6 +36,8 @@ TOOLS = {
         "lidar.rs",
         "measure.rs",
         "pictures.rs",
+        "rings.rs",
+        "stacked_roofs.rs",
     ],
     "masts": ["datum.rs", "lidar.rs", "masts.rs"],
     # obstacles

@@ -16,6 +16,9 @@ pub struct Scale {
     pub step: f64,
     /// The smallest roof, m². A smaller one joins its neighbour.
     pub least: f64,
+    /// The smallest part of a roof more than a cell from its edges, m². A
+    /// strip without one is the returns of a wall and joins its neighbour.
+    pub core: f64,
     /// How far a wall may be from the cells' edges, m.
     pub tolerance: f64,
 }
@@ -39,6 +42,8 @@ impl Frame {
 pub struct Terrace {
     pub rings: Vec<Vec<DVec2>>,
     pub bottom: f64,
+    /// The least height of its own surface, at the eaves of a gable.
+    pub low: f64,
     /// The height at the ridge, or of the whole roof.
     pub top: f64,
     /// The axis across the ridge (0 along the frame, 1 across it), where
@@ -196,7 +201,13 @@ pub fn measure(points: &[DVec3], ground: f64, scale: &Scale) -> Vec<Terrace> {
         members.push(group);
     }
     let least = (scale.least / (cell * cell)).ceil() as usize;
-    let small: Vec<bool> = members.iter().map(|m| m.len() < least).collect();
+    let core = (scale.core / (cell * cell)).ceil() as usize;
+    let inner = |n: usize| {
+        let (c, r) = (n % cells.columns, n / cells.columns);
+        c > 0 && r > 0 && c + 1 < cells.columns && r + 1 < cells.rows
+            && (r - 1..=r + 1).all(|r| (c - 1..=c + 1).all(|c| region[r * cells.columns + c] == region[n]))
+    };
+    let small: Vec<bool> = members.iter().map(|m| m.len() < least || m.iter().filter(|&&n| inner(n)).count() < core).collect();
     if small.iter().all(|s| *s) { return Vec::new(); }
     let mut open: Vec<usize> = (0..count).filter(|&n| region[n] != NONE && small[region[n]]).collect();
     for &n in &open { region[n] = NONE; }
@@ -210,7 +221,7 @@ pub fn measure(points: &[DVec3], ground: f64, scale: &Scale) -> Vec<Terrace> {
         for (n, id) in found { region[n] = id; }
         open.retain(|&n| region[n] == NONE);
     }
-    struct Roof { id: usize, middle: f64, low: f64, terrace: Terrace }
+    struct Roof { id: usize, middle: f64, terrace: Terrace }
     let mut roofs: Vec<Roof> = Vec::new();
     for (id, group) in members.iter().enumerate().filter(|(id, _)| !small[*id]) {
         let mut z: Vec<f64> = group.iter().map(|&n| heights[n].unwrap()).collect();
@@ -232,7 +243,7 @@ pub fn measure(points: &[DVec3], ground: f64, scale: &Scale) -> Vec<Terrace> {
                 best = (left, Some((axis, ridge, slope)), top, top + slope * half);
             }
         }
-        roofs.push(Roof { id, middle, low: best.3, terrace: Terrace { rings: Vec::new(), bottom: ground, top: best.2, gable: best.1, area: group.len() as f64 * cell * cell } });
+        roofs.push(Roof { id, middle, terrace: Terrace { rings: Vec::new(), bottom: ground, low: best.3, top: best.2, gable: best.1, area: group.len() as f64 * cell * cell } });
     }
     roofs.sort_by(|a, b| a.middle.total_cmp(&b.middle).then(a.id.cmp(&b.id)));
     let rank: BTreeMap<usize, usize> = roofs.iter().enumerate().map(|(k, r)| (r.id, k)).collect();
@@ -240,6 +251,9 @@ pub fn measure(points: &[DVec3], ground: f64, scale: &Scale) -> Vec<Terrace> {
     // The cells of a roof and of every higher one it reaches: what its
     // walls go round.
     let mut under: Vec<Vec<bool>> = Vec::new();
+    // A roof with no outline, or no step up to it, is left out: nothing
+    // stands on it.
+    let mut kept: Vec<bool> = Vec::new();
     for k in 0..roofs.len() {
         let mut mask = vec![false; count];
         let mut queue: Vec<usize> = (0..count).filter(|&n| ranks[n] == k).collect();
@@ -249,9 +263,9 @@ pub fn measure(points: &[DVec3], ground: f64, scale: &Scale) -> Vec<Terrace> {
                 if !mask[m] && ranks[m] != NONE && ranks[m] >= k { mask[m] = true; queue.push(m); }
             }
         }
-        let own = (0..count).find(|&n| ranks[n] == k);
-        if let Some(parent) = own.and_then(|n| (0..k).rev().find(|&j| under[j][n])) {
-            roofs[k].terrace.bottom = roofs[parent].low.min(roofs[k].low) - 0.05;
+        let own: Vec<usize> = (0..count).filter(|&n| ranks[n] == k).collect();
+        if let Some(parent) = (0..k).rev().find(|&j| kept[j] && own.iter().filter(|&&n| under[j][n]).count() * 2 > own.len()) {
+            roofs[k].terrace.bottom = roofs[parent].terrace.low.min(roofs[k].terrace.low) - 0.05;
         }
         // Each cell as most of its neighbourhood is, twice.
         for _ in 0..2 {
@@ -275,8 +289,10 @@ pub fn measure(points: &[DVec3], ground: f64, scale: &Scale) -> Vec<Terrace> {
         // The mask is one piece: one outline, and holes.
         let mut outer = true;
         rings.retain(|r| size(r) < 0. || std::mem::take(&mut outer));
-        roofs[k].terrace.rings = rings;
+        let t = &mut roofs[k].terrace;
+        t.rings = rings;
+        kept.push(t.rings.first().is_some_and(|r| r.len() >= 3) && t.top > t.bottom + 0.3);
         under.push(mask);
     }
-    roofs.into_iter().map(|r| r.terrace).filter(|t| t.rings.first().is_some_and(|r| r.len() >= 3) && t.top > t.bottom + 0.3).collect()
+    roofs.into_iter().zip(kept).filter_map(|(r, kept)| kept.then_some(r.terrace)).collect()
 }
