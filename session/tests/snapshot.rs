@@ -137,6 +137,38 @@ fn another_flight_is_not_resumed() {
     let _ = pc21;
 }
 
+/// A round of Air Combat saved in format 8 resumes with its flight, its
+/// targets and its points, and its guns fire.
+#[test]
+fn a_round_of_format_8_resumes() {
+    let ac = aircraft("f4u").armed(Some(0));
+    let airport = faa();
+    let on = page(&airport, &ac, "", "f4u");
+    let flight = started_at(&ac, &airport);
+    let at = airport.site("31").unwrap().start();
+    let begun = combat::begin(&ac, &Earth::SMOOTH, &combat::field::Place { lat: at.lat, lon: at.lon, heading: 0.0 });
+    let flown = combat::Flown { before: &flight.state, after: &flight.state };
+    let round = combat::Combat { score: 300, ..combat::tick(begun, &ac, &Earth::SMOOTH, flown, true, 200) };
+    assert!(round.fired > 0 && !round.shots.is_empty(), "{round:?}");
+    let mut old: serde_json::Value = serde_json::from_str(&save(&flight, Some(&round), &on).expect("saved")).unwrap();
+    old["format"] = 8.into();
+    let saved = &mut old["combat"];
+    for field in ["armament", "recent"] {
+        saved.as_object_mut().unwrap().remove(field).expect(field);
+    }
+    for (list, fields) in [("guns", &["last", "held"][..]), ("shots", &["armament"])] {
+        for item in saved[list].as_array_mut().unwrap() {
+            fields.iter().for_each(|field| assert!(item.as_object_mut().unwrap().remove(*field).is_some(), "{field}"));
+        }
+    }
+    let (resumed, combat) = restore(&old.to_string(), &on).expect("a round of format 8 resumes");
+    let combat = combat.expect("the round");
+    assert_eq!(exact(&resumed), exact(&flight));
+    assert_eq!((combat.steps, combat.score, combat.fired, &combat.targets), (round.steps, 300, round.fired, &round.targets));
+    let on = combat::tick(combat, &ac, &Earth::SMOOTH, flown, true, 200);
+    assert!(on.fired > round.fired && on.steps == round.steps + 200, "{on:?}");
+}
+
 /// A snapshot of a build before some fields were added, to the flight
 /// and to the aircraft's state, resumes, with their defaults; one of
 /// another format, or not a snapshot at all, is dropped.
