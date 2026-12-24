@@ -1,7 +1,7 @@
 //! San Francisco's four intersecting runways, in the built airfield.
 //! FAA airport diagram 00375AD, 26 November 2026, gives dimensions.
 //! https://aeronav.faa.gov/d-tpp/2612/00375AD.PDF
-use glam::DVec3;
+use glam::{DVec2, DVec3};
 use landmark::{aerodrome::Plan, airport::Airport, index::Entry, pavement::Pavement};
 use std::fs;
 
@@ -40,9 +40,50 @@ fn published_runways_on_the_bay() {
     assert!(airport.taxiways.len() >= 249);
     assert!(plan.buildings.iter().any(|b| b.kind == "terminal"));
     assert!(plan.buildings.iter().any(|b| b.kind == "hangar"));
-    assert!(plan.buildings.iter().any(|b| b.kind == "tower"));
+    // The control tower is 221 ft high (HNTB, its designer), on a shaft
+    // that stands on the ground.
+    let cab = plan.buildings.iter().find(|b| b.kind == "tower").unwrap();
+    let shaft = plan.buildings.iter().find(|b| b.way == 462265110).unwrap();
+    assert!((cab.top.value - shaft.ground.value - 221. * 0.3048).abs() < 1.);
+    assert!((cab.ground.value - shaft.top.value).abs() < 0.1);
     for (end, system) in [("28R","ALSF2"),("28L","MALSR"),("19L","MALSF")] {
         assert!(airport.runways.iter().flat_map(|r| &r.ends).any(|e| e.id == end && e.approach_lights.as_deref() == Some(system)));
         assert!(plan.lights.iter().any(|l| l.kind == "approach" && l.runway.as_deref() == Some(end)));
+    }
+}
+
+/// Each terminal stands as its own stepped roofs, with glass, whether
+/// OpenStreetMap maps it as a way or as a relation.
+#[test]
+fn terminals_have_their_own_roofs_and_glass() {
+    let read = |file| fs::read_to_string(file).unwrap();
+    let airport = Airport::from_json(&read("assets/airports/ksfo_airport.airport.json")).unwrap();
+    let plan = Plan::from_json(&read("assets/airports/ksfo.plan.json")).unwrap();
+    let ownership: serde_json::Value = serde_json::from_str(&read("assets/airports/ksfo.ownership.json")).unwrap();
+    let owned = |list: &str, id: i64| ownership[list].as_array().unwrap().iter().any(|o| o.as_i64() == Some(id));
+    let area = |rings: &[Vec<[f64; 2]>]| {
+        let twice = |ring: &Vec<[f64; 2]>| {
+            (0..ring.len())
+                .map(|n| DVec2::from_array(ring[n]).perp_dot(DVec2::from_array(ring[(n + 1) % ring.len()])))
+                .sum::<f64>()
+        };
+        rings.iter().map(|ring| twice(ring)).sum::<f64>().abs() / 2.
+    };
+    // The International Terminal, Terminals 1, 2 and 3, and the domestic garage.
+    for (id, relation, least) in
+        [(14273628, true, 8), (17538425, true, 5), (60500080, false, 8), (23654700, false, 8), (2920181, true, 8)]
+    {
+        let building = airport.buildings.iter().find(|b| b.way == id && b.relation == relation).unwrap();
+        assert!(plan.buildings.iter().any(|b| b.way == id && b.relation == relation), "{id} is not drawn");
+        assert!(owned(if relation { "osm_relations" } else { "osm_ways" }, id), "the city layer also draws {id}");
+        assert!(building.terraces.len() >= least, "{id}: {} roofs", building.terraces.len());
+        let ground: f64 = building.terraces.iter().map(|t| t.bottom).fold(f64::MAX, f64::min);
+        for t in &building.terraces {
+            assert!(t.top > t.bottom && t.top - ground < 45., "{id}: a roof {} m up", t.top - ground);
+        }
+        let mapped = area(&[&[building.outline.clone()][..], &building.holes].concat());
+        // A terrace on a terrace counts once: at its foot.
+        let roofs: f64 = building.terraces.iter().filter(|t| t.bottom - ground < 1.).map(|t| area(&t.rings)).sum();
+        assert!((roofs / mapped - 1.).abs() < 0.15, "{id}: {roofs} m² of roof on {mapped} m²");
     }
 }

@@ -16,6 +16,9 @@ pub struct Scale {
     pub step: f64,
     /// The smallest roof, m². A smaller one joins its neighbour.
     pub least: f64,
+    /// The smallest part of a roof more than a cell from its edges, m². A
+    /// strip without one is the returns of a wall and joins its neighbour.
+    pub core: f64,
     /// How far a wall may be from the cells' edges, m.
     pub tolerance: f64,
 }
@@ -196,7 +199,13 @@ pub fn measure(points: &[DVec3], ground: f64, scale: &Scale) -> Vec<Terrace> {
         members.push(group);
     }
     let least = (scale.least / (cell * cell)).ceil() as usize;
-    let small: Vec<bool> = members.iter().map(|m| m.len() < least).collect();
+    let core = (scale.core / (cell * cell)).ceil() as usize;
+    let inner = |n: usize| {
+        let (c, r) = (n % cells.columns, n / cells.columns);
+        c > 0 && r > 0 && c + 1 < cells.columns && r + 1 < cells.rows
+            && (r - 1..=r + 1).all(|r| (c - 1..=c + 1).all(|c| region[r * cells.columns + c] == region[n]))
+    };
+    let small: Vec<bool> = members.iter().map(|m| m.len() < least || m.iter().filter(|&&n| inner(n)).count() < core).collect();
     if small.iter().all(|s| *s) { return Vec::new(); }
     let mut open: Vec<usize> = (0..count).filter(|&n| region[n] != NONE && small[region[n]]).collect();
     for &n in &open { region[n] = NONE; }
@@ -249,8 +258,8 @@ pub fn measure(points: &[DVec3], ground: f64, scale: &Scale) -> Vec<Terrace> {
                 if !mask[m] && ranks[m] != NONE && ranks[m] >= k { mask[m] = true; queue.push(m); }
             }
         }
-        let own = (0..count).find(|&n| ranks[n] == k);
-        if let Some(parent) = own.and_then(|n| (0..k).rev().find(|&j| under[j][n])) {
+        let own: Vec<usize> = (0..count).filter(|&n| ranks[n] == k).collect();
+        if let Some(parent) = (0..k).rev().find(|&j| own.iter().filter(|&&n| under[j][n]).count() * 2 > own.len()) {
             roofs[k].terrace.bottom = roofs[parent].low.min(roofs[k].low) - 0.05;
         }
         // Each cell as most of its neighbourhood is, twice.

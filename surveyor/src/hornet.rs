@@ -203,7 +203,7 @@ pub fn measure(samples: &[Sample], frame: Frame, paint: &[Line]) -> Result<(Vec<
     let island: Vec<DVec3> = above.iter().copied().filter(|p| is_island(p) && on(p) > 2.2 && on(p) < 21. && p.truncate().distance(dome) > 4.2).collect();
     let own = Frame { origin: DVec2::ZERO, along: DVec2::X };
     let base = deck(14.);
-    let parts = stacked_roofs::measure(&island, base, &stacked_roofs::Scale { cell: 0.4, step: 0.5, least: 4., tolerance: 0.5 });
+    let parts = stacked_roofs::measure(&island, base, &stacked_roofs::Scale { cell: 0.4, step: 0.5, least: 4., core: 0., tolerance: 0.5 });
     if parts.is_empty() { return Err("no island".into()); }
     let whole = Frame { origin: frame.origin, along: frame.along };
     let mut highest = 0f64;
@@ -320,7 +320,7 @@ pub fn measure(samples: &[Sample], frame: Frame, paint: &[Line]) -> Result<(Vec<
         let level = deck(middle.x);
         let own = Frame { origin: middle.truncate(), along };
         let local: Vec<DVec3> = group.iter().map(|p| own.of(p.truncate()).extend(p.z)).collect();
-        let parts = stacked_roofs::measure(&local, level + 0.9, &stacked_roofs::Scale { cell: 0.4, step: 0.4, least: 1.5, tolerance: 0.35 });
+        let parts = stacked_roofs::measure(&local, level + 0.9, &stacked_roofs::Scale { cell: 0.4, step: 0.4, least: 1.5, core: 0., tolerance: 0.35 });
         for part in &parts {
             let rings = |z: f64| part.rings.iter().map(|r| r.iter().map(|q| ship.at(own.at(*q).extend(z))).collect::<Vec<_>>()).collect::<Vec<_>>();
             let (low, high) = (rings(part.bottom), rings(part.top));

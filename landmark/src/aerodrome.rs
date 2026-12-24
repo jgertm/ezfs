@@ -121,9 +121,12 @@
 //! tenths of its roof are below; a finer roof is drawn only where a
 //! shape fits. A building whose outline is not nearly a rectangle gets
 //! a level roof too, half way between its eave and its top.
-//! A hangar is taken to be painted metal with a metal roof, anything
-//! else concrete with a membrane roof: rules, with no source but that
-//! they are common.
+//! A large building of several roofs is drawn as them, one standing on
+//! another (`airport::Terrace`).
+//! A hangar is taken to be painted metal with a metal roof, a terminal
+//! ribbed panels and glass with a grey membrane roof, anything else
+//! concrete with a dark one: rules, with no source but that they are
+//! common.
 
 use std::collections::HashMap;
 
@@ -221,9 +224,19 @@ pub struct HoldPlan {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct BuildingPlan {
-    /// The OpenStreetMap way.
+pub struct Covered {
+    /// The OpenStreetMap way, or the multipolygon relation (`relation`).
     pub way: i64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub relation: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BuildingPlan {
+    /// The OpenStreetMap way, or the multipolygon relation (`relation`).
+    pub way: i64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub relation: bool,
     pub kind: String,
     /// Heights above the ellipsoid, m: the ground beside it, its eave
     /// and its highest line.
@@ -285,6 +298,10 @@ pub struct Plan {
     pub taxiway_line: Sourced<f64>,
     pub holds: Vec<HoldPlan>,
     pub buildings: Vec<BuildingPlan>,
+    /// Mapped parts of the buildings drawn by their surveyed roofs: not
+    /// drawn, here or among the region's buildings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub covered: Vec<Covered>,
     pub poles: Vec<PolePlan>,
     pub lights: Vec<LightPlan>,
     /// What a source says the airport has and nothing is made of, with
@@ -902,9 +919,21 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
     .flatten()
     .collect();
 
+    // A mapped part most of whose corners are in a building of surveyed
+    // roofs: the survey has it already, unless the part stands above them
+    // all by more than a storey, as a control tower does.
+    let covered = |b: &Building| {
+        b.part_base.is_some()
+            && airport.buildings.iter().filter(|whole| !whole.terraces.is_empty() && whole.part_base.is_none()).any(|whole| {
+                let highest = whole.terraces.iter().map(|t| t.top).fold(f64::MIN, f64::max);
+                let above = b.mapped_height.zip(whole.ground).is_some_and(|(height, ground)| ground + height > highest + TERMINAL_STOREY);
+                !above && 2 * b.outline.iter().filter(|p| crate::airport::inside(&whole.outline, DVec2::from_array(**p))).count() > b.outline.len()
+            })
+    };
     let buildings = airport
         .buildings
         .iter()
+        .filter(|b| !covered(b))
         .filter_map(|b| {
             if let (Some(base), Some(height)) = (b.part_base, b.mapped_height) {
                 if height <= base { return None; }
@@ -913,7 +942,7 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
                     .find_map(|p| p.ground))?;
                 let source = "OpenStreetMap building part above the lidar ground at its building";
                 return Some(BuildingPlan {
-                    way: b.way, kind: b.kind.clone(), ground: inventory(site + base, source),
+                    way: b.way, relation: b.relation, kind: b.kind.clone(), ground: inventory(site + base, source),
                     eave: inventory(site + height, source), top: inventory(site + height, source),
                     roof: rule(RoofKind::Flat, "the mapped part has one height"),
                     walls: rule(material::CONCRETE, "unclassified airport building walls"),
@@ -924,6 +953,7 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
             let (roof, ground) = (b.roof.as_ref()?, b.ground?);
             let lidar = if b.unclassified_roof { "single non-ground returns inside the inset mapped outline" } else { "returns classified as building inside the mapped outline" };
             let hangar = b.kind == "hangar";
+            let terminal = b.kind == "terminal";
             let filled = crate::airport::area(&b.outline) / (4.0 * b.half[0] * b.half[1]);
             // A roof that fits no shape is drawn level, at the height
             // nine tenths of it are below: of the 2 m squares its
@@ -941,13 +971,20 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
             };
             Some(BuildingPlan {
                 way: b.way,
+                relation: b.relation,
                 kind: b.kind.clone(),
                 ground: measured(ground, "ground returns within 3 m of the outline"),
                 eave: measured(eave.max(ground + 1.0), source),
                 top: measured(top.max(ground + 1.0), source),
                 roof: measured(roof.kind, lidar),
-                walls: rule(if hangar { material::PAINTED_METAL } else { material::CONCRETE }, "a hangar is of painted metal, another building of concrete"),
-                roofing: rule(if hangar { material::PAINTED_METAL } else { material::ROOFING }, "a hangar's roof is of metal, another's a membrane"),
+                walls: rule(
+                    if hangar { material::PAINTED_METAL } else if terminal { material::ARENA_CLADDING } else { material::CONCRETE },
+                    "a hangar is of painted metal, a terminal of ribbed panels between its glass, another building of concrete",
+                ),
+                roofing: rule(
+                    if hangar { material::PAINTED_METAL } else if terminal { material::REGIONAL_ROOF + 2 } else { material::ROOFING },
+                    "a hangar's roof is of metal, a terminal's a weathered grey membrane, another's a dark one",
+                ),
                 rectangular: filled > 0.9,
             })
         })
@@ -976,7 +1013,7 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
     }
     for b in airport.buildings.iter().filter(|b| b.roof.is_none() || b.ground.is_none()) {
         let reason = if b.unclassified_roof { "no reliable roof fit to non-ground returns" } else { "too few returns classified as building inside its outline" };
-        not_made.push(format!("building, way {}: {reason}", b.way));
+        not_made.push(format!("building, {} {}: {reason}", if b.relation { "relation" } else { "way" }, b.way));
     }
     not_made.push("taxiway edge lines, the marks of tie-downs, signs painted on the pavement: no source has them".into());
 
@@ -991,6 +1028,7 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
         taxiway_line: rule(0.5 * FOOT, &format!("{AC}, 4.2.5.1")),
         holds,
         buildings,
+        covered: airport.buildings.iter().filter(|b| covered(b)).map(|b| Covered { way: b.way, relation: b.relation }).collect(),
         poles,
         not_made,
     })
@@ -1153,6 +1191,22 @@ pub fn pavement(airport: &Airport, plan: &Plan) -> Result<Pavement, String> {
 // ---------------------------------------------------------------------
 // The model.
 
+/// The glass of a terminal's walls, m: estimates from aerial photographs of
+/// San Francisco's boarding areas (Wikimedia Commons, "Aerial view of SFO
+/// from departing flight, September 2025"). The ramp's storey is closed.
+/// The glass is lit day and night, as a hospital's is.
+const RAMP_STOREY: f64 = 4.5;
+const SILL: f64 = 0.3;
+const FASCIA: f64 = 0.6;
+const TERMINAL_STOREY: f64 = 4.5;
+const TERMINAL_BAY: f64 = 3.0;
+/// The tolerance from which the glass is left out, m.
+const GLAZED: f64 = 3.0;
+
+fn middle(ring: &[[f64; 2]]) -> DVec2 {
+    ring.iter().fold(DVec2::ZERO, |sum, p| sum + DVec2::from_array(*p)) / ring.len() as f64
+}
+
 /// A cross-section in metres: corners clockwise in (right, up), which
 /// is anticlockwise for someone the sweep comes towards, each side with
 /// its material; and whether the last corner joins the first.
@@ -1160,6 +1214,8 @@ struct Profile {
     corners: Vec<[f64; 2]>,
     materials: Vec<u8>,
     closed: bool,
+    /// The texture's units in a metre across.
+    across: f64,
 }
 
 struct Maker<'a> {
@@ -1214,7 +1270,7 @@ impl Maker<'_> {
             // Clockwise in (right, up): the outside is on the left.
             let normal = [(-dy / length) as f32, (dx / length) as f32, 0.0];
             let first = side.vertices.len() as u16;
-            for (corner, across) in [(a, around), (b, around + length)] {
+            for (corner, across) in [(a, around * profile.across), (b, (around + length) * profile.across)] {
                 let (u, v) = uv(corner);
                 side.vertices.push(TemplateVertex { u, v, normal, material: profile.materials[n], light: 1.0, across: across as f32 });
             }
@@ -1261,6 +1317,7 @@ impl Maker<'_> {
             corners: vec![[-half[1], bottom], [-half[1], top], [half[1], top], [half[1], bottom]],
             materials: vec![walls, lid, walls],
             closed: false,
+            across: 1.0,
         };
         self.along(&profile, centre, axis, half[0]);
     }
@@ -1277,20 +1334,39 @@ impl Maker<'_> {
         self.sweep(profile, &places, space(right), plan.up().as_vec3(), true);
     }
 
-    /// A prism on an outline, anticlockwise in the plan, from `bottom`
-    /// to `top`, with a level lid.
-    fn prism(&mut self, outline: &[[f64; 2]], bottom: f64, top: f64, walls: u8, lid: u8) -> Result<(), String> {
+    /// The upright walls on rings, an outline anticlockwise in the plan and
+    /// its holes clockwise. `units` are the texture's units in a metre up
+    /// and round the walls.
+    fn walls(&mut self, rings: &[Vec<[f64; 2]>], bottom: f64, top: f64, walls: u8, units: [f64; 2]) {
         let plan = &self.airport.plan;
-        let centre = outline.iter().fold(DVec2::ZERO, |sum, p| sum + DVec2::from_array(*p)) / outline.len() as f64;
-        // Seen from above with north as the profile's right and east
-        // as its up, an anticlockwise outline runs clockwise.
-        let corners = |points: &[[f64; 2]]| points.iter().map(|p| [p[1] - centre.y, p[0] - centre.x]).collect::<Vec<_>>();
         let (north, east) = (plan.north().as_vec3(), plan.east().as_vec3());
-        let places = [(self.local(centre, bottom), 0.0), (self.local(centre, top), (top - bottom) as f32)];
-        self.sweep(&Profile { corners: corners(outline), materials: vec![walls; outline.len()], closed: true }, &places, north, east, false);
-        // The lid, a fan for each of its triangles.
+        for ring in rings {
+            let centre = middle(ring);
+            // Seen from above with north as the profile's right and east
+            // as its up, an anticlockwise outline runs clockwise.
+            let corners = ring.iter().map(|p| [p[1] - centre.y, p[0] - centre.x]).collect();
+            let places = [(self.local(centre, bottom), 0.0), (self.local(centre, top), ((top - bottom) * units[0]) as f32)];
+            self.sweep(&Profile { corners, materials: vec![walls; ring.len()], closed: true, across: units[1] }, &places, north, east, false);
+        }
+    }
+
+    /// A prism on an outline and its holes from `bottom` to `top`, with a
+    /// level lid.
+    fn prism(&mut self, rings: &[Vec<[f64; 2]>], bottom: f64, top: f64, walls: u8, lid: u8) -> Result<(), String> {
+        self.walls(rings, bottom, top, walls, [1.0, 1.0]);
+        self.lid(rings, top, (top - bottom) as f32, lid)
+    }
+
+    /// The level roof on an outline and its holes, `rise` over the foot of
+    /// its walls.
+    fn lid(&mut self, rings: &[Vec<[f64; 2]>], top: f64, rise: f32, lid: u8) -> Result<(), String> {
+        let plan = &self.airport.plan;
+        let outline: Vec<[f64; 2]> = rings.iter().flatten().copied().collect();
+        let holes: Vec<usize> = rings.iter().scan(0, |at, ring| { *at += ring.len(); Some(*at) }).take(rings.len() - 1).collect();
+        let (north, east) = (plan.north().as_vec3(), plan.east().as_vec3());
+        // A fan for each of its triangles.
         let flat: Vec<f64> = outline.iter().flatten().copied().collect();
-        let triangles = earcutr::earcut(&flat, &[], 2).map_err(|e| format!("triangulating a roof: {e:?}"))?;
+        let triangles = earcutr::earcut(&flat, &holes, 2).map_err(|e| format!("triangulating a roof: {e:?}"))?;
         for t in triangles.chunks(3) {
             let mut points = [outline[t[0]], outline[t[1]], outline[t[2]]];
             let (a, b, c) = (DVec2::from_array(points[0]), DVec2::from_array(points[1]), DVec2::from_array(points[2]));
@@ -1298,7 +1374,7 @@ impl Maker<'_> {
                 points.swap(1, 2);
             }
             let middle = (a + b + c) / 3.0;
-            let profile = Profile { corners: points.iter().map(|p| [p[1] - middle.y, p[0] - middle.x]).collect(), materials: vec![lid; 3], closed: true };
+            let profile = Profile { corners: points.iter().map(|p| [p[1] - middle.y, p[0] - middle.x]).collect(), materials: vec![lid; 3], closed: true, across: 1.0 };
             let (lo, hi) = profile.corners.iter().fold(([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]), |(lo, hi), c| ([lo[0].min(c[0]), lo[1].min(c[1])], [hi[0].max(c[0]), hi[1].max(c[1])]));
             let offset = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
             let half = [((hi[0] - lo[0]) / 2.0).max(1e-3) as f32, ((hi[1] - lo[1]) / 2.0).max(1e-3) as f32];
@@ -1315,9 +1391,9 @@ impl Maker<'_> {
                 template.edges.push([n as u16, ((n + 1) % 3) as u16]);
             }
             let at = self.local(middle, top) + north * offset[0] as f32 + east * offset[1] as f32;
-            let ring = |half| Ring { anchor: at, right: north, up: east, half, along: (top - bottom) as f32, light: 1.0, shape: Vec::new(), sky: Vec::new() };
+            let ring = |half| Ring { anchor: at, right: north, up: east, half, along: rise, light: 1.0, shape: Vec::new(), sky: Vec::new() };
             let t = self.template(template);
-            self.sweeps.push(Sweep { template: t, reach: (top - bottom) as f32 / 2.0, rings: vec![ring(half), ring([0.0, 0.0])] });
+            self.sweeps.push(Sweep { template: t, reach: rise / 2.0, rings: vec![ring(half), ring([0.0, 0.0])] });
         }
         Ok(())
     }
@@ -1331,6 +1407,9 @@ impl Maker<'_> {
         // A roof that rises less than the tolerance is level, half way up.
         let kind = if top - eave <= tolerance { RoofKind::Flat } else { plan.roof.value };
         let level = (eave + top) / 2.0;
+        if !building.terraces.is_empty() && tolerance < 2.0 * wide {
+            return self.terraces(building, plan, tolerance);
+        }
         if !plan.rectangular && tolerance < 2.0 * long {
             // An outline that is no rectangle gets a level roof: its
             // eave where the lidar's heights follow, half way up
@@ -1340,11 +1419,11 @@ impl Maker<'_> {
             let points: Vec<DVec2> = building.outline.iter().map(|p| DVec2::from_array(*p)).collect();
             let kept: Vec<[f64; 2]> = crate::airport::simplified(&points, tolerance / 2.0).iter().map(|p| p.to_array()).collect();
             let outline = if kept.len() >= 3 && crate::pavement::twice_area(&kept).signum() == crate::pavement::twice_area(&building.outline).signum() { kept } else { building.outline.clone() };
-            self.prism(&outline, bottom, level, walls, roofing)?;
+            self.prism(&[outline], bottom, level, walls, roofing)?;
         } else {
             let profile = |corners: Vec<[f64; 2]>| {
                 let sides = corners.len() - 1;
-                Profile { materials: (0..sides).map(|n| if n == 0 || n == sides - 1 { walls } else { roofing }).collect(), corners, closed: false }
+                Profile { materials: (0..sides).map(|n| if n == 0 || n == sides - 1 { walls } else { roofing }).collect(), corners, closed: false, across: 1.0 }
             };
             match (kind, building.roof.as_ref().and_then(|r| r.rise)) {
                 (RoofKind::Gable, _) => self.along(&profile(vec![[-wide, bottom], [-wide, eave], [0.0, top], [wide, eave], [wide, bottom]]), centre, axis, long),
@@ -1378,6 +1457,44 @@ impl Maker<'_> {
         Ok(())
     }
 
+    /// A building of several roofs, each standing on the one below it. A
+    /// terminal's walls are glass above the ramp and under each roof's edge.
+    fn terraces(&mut self, building: &Building, plan: &BuildingPlan, tolerance: f64) -> Result<(), String> {
+        let (walls, roofing) = (plan.walls.value, plan.roofing.value);
+        // The highest first: from above, its roof hides the ones below it
+        // before the page shades them.
+        for (n, terrace) in building.terraces.iter().enumerate().rev() {
+            let (rise, grounded) = (terrace.top - terrace.bottom, terrace.bottom <= plan.ground.value);
+            // What a coarser level leaves out is less than its tolerance high.
+            if n > 0 && rise < tolerance {
+                continue;
+            }
+            let rings: Vec<Vec<[f64; 2]>> = terrace
+                .rings
+                .iter()
+                .enumerate()
+                .filter_map(|(k, ring)| {
+                    let points: Vec<DVec2> = ring.iter().map(|p| DVec2::from_array(*p)).collect();
+                    let kept: Vec<[f64; 2]> = crate::airport::simplified(&points, tolerance).iter().map(|p| p.to_array()).collect();
+                    let whole = kept.len() >= 3 && crate::pavement::twice_area(&kept).signum() == crate::pavement::twice_area(ring).signum();
+                    if whole { Some(kept) } else { (k == 0).then(|| ring.clone()) }
+                })
+                .collect();
+            let bottom = if grounded { terrace.bottom - EMBED } else { terrace.bottom };
+            let (sill, head) = (terrace.bottom + if grounded { RAMP_STOREY } else { SILL }, terrace.top - FASCIA);
+            if plan.kind == "terminal" && tolerance < GLAZED && head - sill >= 1.0 {
+                let storeys = ((head - sill) / TERMINAL_STOREY).round().max(1.0);
+                self.walls(&rings, bottom, sill, walls, [1.0, 1.0]);
+                self.walls(&rings, sill, head, material::HOSPITAL_CURTAIN, [storeys / (head - sill), 1.0 / TERMINAL_BAY]);
+                self.walls(&rings, head, terrace.top, walls, [1.0, 1.0]);
+                self.lid(&rings, terrace.top, rise as f32, roofing)?;
+            } else {
+                self.prism(&rings, bottom, terrace.top, walls, roofing)?;
+            }
+        }
+        Ok(())
+    }
+
     /// A round pole from the ground to `top`, of as many sides as the
     /// tolerance asks.
     fn pole(&mut self, xy: DVec2, bottom: f64, top: f64, radius: f64, tolerance: f64, material: u8) {
@@ -1391,7 +1508,7 @@ impl Maker<'_> {
             .collect();
         let plan = &self.airport.plan;
         let places = [(self.local(xy, bottom), 0.0), (self.local(xy, top), (top - bottom) as f32)];
-        self.sweep(&Profile { corners, materials: vec![material; sides], closed: true }, &places, plan.north().as_vec3(), plan.east().as_vec3(), true);
+        self.sweep(&Profile { corners, materials: vec![material; sides], closed: true, across: 1.0 }, &places, plan.north().as_vec3(), plan.east().as_vec3(), true);
     }
 }
 
@@ -1400,7 +1517,7 @@ pub fn model(airport: &Airport, plan: &Plan, tolerance: f64) -> Result<Model, St
     let origin = airport.position([0.0, 0.0], airport.elevation);
     let mut maker = Maker { airport, origin, templates: Vec::new(), known: HashMap::new(), sweeps: Vec::new() };
     for building_plan in &plan.buildings {
-        let building = airport.buildings.iter().find(|b| b.way == building_plan.way).ok_or("a planned building is not in the description")?;
+        let building = airport.buildings.iter().find(|b| (b.way, b.relation) == (building_plan.way, building_plan.relation)).ok_or("a planned building is not in the description")?;
         let height = building_plan.top.value - building_plan.ground.value;
         if (2.0 * building.half[0]).max(height) < left_out(tolerance) {
             continue;

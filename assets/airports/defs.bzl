@@ -37,7 +37,7 @@ def airport_landmark(name, ident, lidar, survey, terrain_blocks, taxiway_width_f
         leaf_level = 13,
         visibility = ["//visibility:public"],
     )
-    for group in ["plan", "pavement", "entry", "runways"]:
+    for group in ["plan", "pavement", "entry", "runways", "ownership"]:
         native.filegroup(
             name = name + "_" + group,
             srcs = [":" + name],
@@ -92,7 +92,7 @@ def record_only_airport(name, ident, terrain_blocks):
         leaf_level = 13,
         visibility = ["//visibility:public"],
     )
-    for group in ["plan", "pavement", "entry", "runways"]:
+    for group in ["plan", "pavement", "entry", "runways", "ownership"]:
         native.filegroup(
             name = name + "_" + group,
             srcs = [":" + name],

@@ -14,8 +14,11 @@ def main():
     survey = json.loads(args.source.read_bytes())
     relations = []
     if args.kind == "airport":
-        # The model plan contains only buildings accepted by the roof survey.
-        ways = [building["way"] for building in survey["buildings"]]
+        # The model plan contains only buildings accepted by the roof survey,
+        # and the mapped parts that they cover.
+        owned = survey["buildings"] + survey.get("covered", [])
+        ways = [building["way"] for building in owned if not building.get("relation")]
+        relations = [building["way"] for building in owned if building.get("relation")]
     elif args.kind == "bridge":
         ways = [way["id"] for way in survey["ways"]]
     elif args.kind == "masts":
