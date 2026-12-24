@@ -199,8 +199,7 @@ impl Lights {
                 .iter()
                 .map(|light| {
                     if light.ground {
-                        let g = geodesy::from_ecef(light.at);
-                        geodesy::to_ecef(geodesy::Geodetic { height: ground(light.lat, light.lon) + light.mount, ..g })
+                        geodesy::to_ecef(geodesy::Geodetic { lat: light.lat, lon: light.lon, height: ground(light.lat, light.lon) + light.mount })
                     } else {
                         light.at
                     }
