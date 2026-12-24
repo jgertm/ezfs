@@ -64,10 +64,13 @@ pub fn fly_on(ac: &Aircraft, earth: &Earth, t: &Trimmed, seconds: f64) -> Flown 
     }
 }
 
-/// Level flight at full throttle: the trim gives the speed.
+/// Level flight at full throttle: the trim gives the speed. The drag
+/// changes too fast near Mach 1 for that trim. If it does not converge,
+/// climbs at given speeds find the least speed above the guess at which
+/// the aircraft no longer climbs.
 pub fn full_throttle_level(ac: &Aircraft, earth: &Earth, altitude: f64, guess: f64) -> Trimmed {
     let level = Problem::level(altitude, guess);
-    trim(
+    let found = trim(
         ac,
         earth,
         &Problem {
@@ -75,7 +78,24 @@ pub fn full_throttle_level(ac: &Aircraft, earth: &Earth, altitude: f64, guess: f
             start: Steady { throttle: 1.0, engine_speed: 270.0, ..level.start },
             ..level
         },
-    )
+    );
+    if found.converged {
+        return found;
+    }
+    let at = |speed: f64| Some(trim(ac, earth, &Problem::at_throttle(altitude, speed, 1.0))).filter(|t| t.converged);
+    let between = || {
+        let (mut low, mut high) = (guess, guess);
+        while at(high)?.steady.gamma > 0.0 {
+            (low, high) = (high, 1.05 * high);
+        }
+        for _ in 0..12 {
+            let speed = 0.5 * (low + high);
+            if at(speed)?.steady.gamma > 0.0 { low = speed } else { high = speed }
+        }
+        at(low)
+    };
+    // From a guess that is itself too fast the search has no lower end.
+    between().filter(|t| t.steady.gamma.abs() < 1e-3).unwrap_or(found)
 }
 
 /// Rate of climb of a trim, m/s.

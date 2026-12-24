@@ -16,6 +16,20 @@ NASA CR-96008 gives the inertia, the greatest Mach numbers, and the lateral deri
 The airframe uses metres and kilograms. Station zero is the tip of the nose probe. Waterline zero is the plane of the wing.
 The [airframe data](airframe.toml) identifies measured, published, and estimated values.
 
+## Visual model
+
+The [model](model.py) makes the outline from the sections in the airframe data. The three-view gives the canopy, the intakes, and the fin.
+A part of the aircraft that the sources do not show is an estimate:
+
+- The directions in which the gear folds, the shape of the gear legs, and the doors.
+- The position and size of the speed brake.
+- The pivot of the horizontal tail, at 45% of its root chord.
+- The lower corner of the fuselage at the tail, from photographs of the type.
+- The gap between the fuselage and the tail, 0.01 to 0.03 m along 90% of the root chord.
+- The seats, the consoles, and the [instrument panel](../../../app/src/instruments.md#t-38a-talon).
+
+The wheel doors stay closed when the gear is down. The nozzles do not change their size, and the afterburner has no visible flame.
+
 ## Flight checks
 
 The [handbook checks](handbook.rs) compare 44 published figures with the simulation. All agree within their tolerances.

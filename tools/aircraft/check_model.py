@@ -256,6 +256,41 @@ def ground_problems(nodes, airframe, root):
     return problems
 
 
+# How far a light may be from the model, m: the glass and the housing of a
+# landing light that the model does not have (the F4U's, 57 mm).
+LAMP = 0.06
+
+
+def on_triangle(p, a, b, c):
+    """The point of a triangle nearest to `p`."""
+    n = g.cross(g.sub(b, a), g.sub(c, a))
+    if g.norm(n) > 1e-12:
+        flat = g.sub(p, g.scale(n, g.dot(g.sub(p, a), n) / g.dot(n, n)))
+        if all(g.dot(g.cross(g.sub(v, u), g.sub(flat, u)), n) >= 0 for u, v in ((a, b), (b, c), (c, a))):
+            return flat
+    edges = []
+    for u, v in ((a, b), (b, c), (c, a)):
+        along = g.sub(v, u)
+        share = g.dot(g.sub(p, u), along) / max(g.dot(along, along), 1e-18)
+        edges.append(g.add(u, g.scale(along, min(max(share, 0.0), 1.0))))
+    return min(edges, key=lambda q: g.norm(g.sub(p, q)))
+
+
+def light_problems(nodes, root):
+    """Problems with where the lights are: each is on the model."""
+    problems = []
+    for light in root.get("lights", []):
+        p = tuple(light["position"])
+        near = (
+            g.norm(g.sub(p, on_triangle(p, *t)))
+            for node in nodes.values() for face in node["faces"] for t in [[node["vertices"][i] for i in face]]
+            if all(min(v[k] for v in t) - LAMP <= p[k] <= max(v[k] for v in t) + LAMP for k in (X, Y, Z))
+        )
+        if min(near, default=math.inf) > LAMP:
+            problems.append("the {} light at {} is not on the model".format(light["fixture"].get("side", light["fixture"]["kind"]), p))
+    return problems
+
+
 def moved(point, node, amount):
     """`point` after the node's articulation is displaced by `amount` (rad or m)."""
     extras = node["extras"]["articulation"]
@@ -381,6 +416,7 @@ def main(argv):
         problems += ground_problems(nodes, airframe, root)
         problems += part_problems(nodes, airframe)
         problems += hidden_problems(nodes, airframe)
+        problems += light_problems(nodes, root)
     print("{} nodes, {} triangles, {} moving parts".format(
         len(nodes), sum(n["triangles"] for n in nodes.values()), len(airframe["parts"])))
     for problem in problems:

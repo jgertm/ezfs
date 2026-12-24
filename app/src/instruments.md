@@ -32,6 +32,15 @@ The vertical speed indicator shows up to 5,000 feet per minute in each direction
 The turn indicator uses a needle and a slip ball. The directional gyro shows heading on a horizontal drum.
 The layout is an estimate. The panel omits engine instruments and armament controls.
 
+## T-38A Talon
+
+The panel shows airspeed, attitude, altitude, turn and slip, heading, and vertical speed on round instruments.
+The airspeed dial has a window for the Mach number and labels in hundreds of knots. Its low speeds have wider spaces.
+The vertical-speed scale shows up to 6,000 feet per minute. One width of the turn needle shows a turn of 1.5 degrees per second.
+Each engine has a gauge for its speed and a gauge for its nozzle. The nozzle gauge follows the afterburner.
+Lamps show the gear and the speed brake. A window shows the flaps in percent.
+The layout is an estimate. The panel omits the angle of attack, the exhaust temperature, the fuel, the hydraulic gauges, and the rear cockpit.
+
 ## Drawing
 
 Each round face is one polygon. Its sides are within 0.01 panel pixels of the circle.
@@ -42,7 +51,7 @@ It sweeps bank each half degree at 1280x800, 1920x1080, and 3840x2160.
 
 ## Indications
 
-Both panels show equivalent airspeed, geometric altitude above mean sea level, and true heading.
+The panels show calibrated airspeed, geometric altitude above mean sea level, and true heading.
 Indications respond immediately. They omit magnetic variation, gyro drift, pressure adjustment, and instrument lag.
 The project supplies its own stroke lettering for the panel and a separate bitmap face for the interface.
 
@@ -53,4 +62,5 @@ The project supplies its own stroke lettering for the panel and a separate bitma
 - [analogue C172 panel](https://northstarvfr.com/blogs/news/how-to-get-an-instrument-rating-7-steps-to-follow)
 - [Cessna speed references](../../assets/aircraft/c172sp/reference/speeds.toml)
 - [PC-21 supplier cockpit photograph and display description, page 2](https://assets.markallengroup.com/article-images/20063/CWCEC-WP-Pilatus.pdf#page=2)
+- [T-38A flight manual, T.O. 1T-38A-1 (1967), figure 1-8](../../assets/aircraft/t38a/reference/documents.toml)
 - [FAA Pilot’s Handbook, chapter 8](https://www.faa.gov/regulationspolicies/handbooksmanuals/aviation/phak/chapter-8-flight-instruments)

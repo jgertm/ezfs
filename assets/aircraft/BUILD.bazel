@@ -55,6 +55,7 @@ py_test(
     data = [
         "//assets/aircraft/c172sp",
         "//assets/aircraft/pc21",
+        "//assets/aircraft/t38a",
     ],
     deps = ["//tools/aircraft:lib"],
 )
