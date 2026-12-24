@@ -202,8 +202,16 @@ impl<'a> scene::Tree for Tree<'a> {
 
 /// How many frames a tile may go unused before its mesh is dropped, and
 /// undrawn before the renderer lets it go.
-const KEEP_FRAMES: u64 = 600;
+pub(crate) const KEEP_FRAMES: u64 = 600;
 const KEEP_ON_GPU: u64 = 60;
+
+/// How many frames a tile may go undrawn before the renderer lets it go.
+/// Where there is room it stays as long as its mesh does. A view that
+/// turns back then finds it: a hundred tiles handed over again in one
+/// frame took the Steam Deck 30 to 60 ms.
+pub(crate) fn keep_on_gpu(renderer: &render::Renderer) -> u64 {
+    if renderer.keeps_bridges() { KEEP_FRAMES } else { KEEP_ON_GPU }
+}
 
 impl Bridges {
     pub fn is_idle(&self) -> bool {
@@ -285,8 +293,9 @@ impl Bridges {
             }
             self.on_gpu.insert(*id, frame);
         }
+        let kept = keep_on_gpu(renderer);
         self.on_gpu.retain(|&id, last| {
-            let keep = frame.saturating_sub(*last) <= KEEP_ON_GPU;
+            let keep = frame.saturating_sub(*last) <= kept;
             if !keep {
                 renderer.drop_bridges(key(id));
             }

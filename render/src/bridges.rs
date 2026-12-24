@@ -314,6 +314,11 @@ impl Ranges {
         Some(start)
     }
 
+    /// The share of the run that is free: 0 of an empty one.
+    pub fn spare(&self) -> f64 {
+        self.free.iter().map(|&(_, n)| n as f64).sum::<f64>() / self.capacity.max(1) as f64
+    }
+
     pub fn give(&mut self, start: u32, n: u32) {
         if n == 0 {
             return;

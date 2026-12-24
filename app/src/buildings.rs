@@ -166,9 +166,6 @@ impl<'a> scene::Tree for Known<'a> {
     }
 }
 
-const KEEP_FRAMES: u64 = 600;
-const KEEP_ON_GPU: u64 = 60;
-
 impl Buildings {
     pub fn is_idle(&self) -> bool {
         self.in_flight.is_empty()
@@ -338,15 +335,16 @@ impl Buildings {
             }
             self.far_on_gpu.insert(*id, frame);
         }
+        let kept = crate::bridges::keep_on_gpu(renderer);
         self.on_gpu.retain(|&id, last| {
-            let keep = frame.saturating_sub(*last) <= KEEP_ON_GPU;
+            let keep = frame.saturating_sub(*last) <= kept;
             if !keep {
                 renderer.drop_bridges(key(id));
             }
             keep
         });
         self.far_on_gpu.retain(|&id, last| {
-            let keep = frame.saturating_sub(*last) <= KEEP_ON_GPU;
+            let keep = frame.saturating_sub(*last) <= kept;
             if !keep {
                 renderer.drop_bridges(far_key(id));
             }
@@ -354,7 +352,7 @@ impl Buildings {
         });
         let (children, read, far) = (&mut self.children, &mut self.read, &mut self.far);
         self.meshes.retain(|&id, (_, last)| {
-            let keep = frame.saturating_sub(*last) <= KEEP_FRAMES;
+            let keep = frame.saturating_sub(*last) <= crate::bridges::KEEP_FRAMES;
             if !keep {
                 children.remove(&id);
                 read.remove(&id);
