@@ -418,6 +418,7 @@ optimised_for_mac(
     name = "time_cells_mac",
     program = ":time_cells",
     tags = ["manual"],
+    visibility = ["//assets/aircraft:__subpackages__"],
 )
 
 drawer(
@@ -529,4 +530,20 @@ py_test(
         "ci_test.py",
     ],
     legacy_create_init = 0,
+)
+
+mac_cells(
+    name = "aircraft_views_mac",
+    drawer = "//assets/aircraft/c172sp:c172sp_timer_mac",
+    frames = 16,
+    height = 1724,
+    kept = ":kept_mac",
+    only = ":only",
+    out = "aircraft_views_mac.json",
+    query = _REGION.replace("hide-aircraft&", ""),
+    tags = ["manual"],
+    turns = ":turns",
+    view = ":view",
+    views = ["--level=11"],
+    width = 3024,
 )

@@ -19,6 +19,9 @@
 //!   out here texel for texel (`tables`), is the kernel beyond
 //!   `NEAR_FADE` (`weights`).
 //!
+//! Where few lights have glare to see (`few`), the far part is not run:
+//! each of them draws the whole kernel with its own quad.
+//!
 //! Its cost is the half-size target's, whatever the number of lights,
 //! and a quad of 20 by 20 pixels a light. The tests draw both parts on
 //! the CPU the way the shaders do and hold their sum to the kernel.
@@ -226,6 +229,26 @@ pub const EYE: f64 = 20.0;
 /// The tone curve slope is 0.3104 below 0.06. The linear sRGB slope is 12.92.
 /// Half an 8-bit level above black corresponds to 1/2045.5 in exposed units.
 pub const FAINTEST: f64 = 1.0 / 2048.0;
+
+/// How far the glare of `brightest` can be seen, pixels, as lights.wgsl's
+/// `seen_to` has it: beyond `NEAR` the kernel is under 20 / θ².
+pub fn seen_to(brightest: f64, exposure: f64, pixel_degrees: f64) -> f64 {
+    ((20.0 * brightest * exposure / FAINTEST).sqrt() / pixel_degrees).clamp(NEAR, REACH)
+}
+
+/// The most lights, and the most of the picture that their quads cover, for
+/// which each light draws all its glare with its own quad and the pyramid is
+/// not run. A rule: so few cost less than the pyramid, whose cost is the same
+/// for one light as for thousands, and what their quads leave out, the glare
+/// under `FAINTEST` of each and of all the other lights, stays unseen.
+pub const FEW: usize = 64;
+pub const FEW_COVER: f64 = 0.25;
+
+/// Whether lights whose glare is seen to `seen_to` pixels are few enough to
+/// draw it with their own quads, in a picture of `pixels`.
+pub fn few(seen_to: &[f64], pixels: f64) -> bool {
+    seen_to.len() <= FEW && seen_to.iter().map(|r| 4.0 * r * r).sum::<f64>() <= FEW_COVER * pixels
+}
 
 /// Above how many degrees of the sun every light is in its day mode: the
 /// controls switch from day to twilight where the light on a surface
@@ -462,6 +485,21 @@ mod tests {
         }
         let ring = sums.iter().filter(|s| s.2 > 0).map(|s| (s.0 / s.1 - 1.0).abs()).fold(0.0, f64::max);
         (ring, worst)
+    }
+
+    /// Two far lights draw their own glare, as over a town. A runway's many
+    /// lights, or a few that would cover much of the picture, do not.
+    #[test]
+    fn few_lights_draw_their_own_glare() {
+        let deck = 960.0 * 600.0;
+        assert!(few(&[], deck) && few(&[25.0, 25.0], deck));
+        assert!(!few(&[NEAR; FEW + 1], deck));
+        assert!(!few(&[REACH; 2], deck));
+        // As far as a light's glare is seen, it is the faintest there.
+        let pixel_degrees = 0.1;
+        let e = 10.0 * FAINTEST / veil(NEAR_FADE * pixel_degrees);
+        let edge = seen_to(e, 1.0, pixel_degrees);
+        assert!((NEAR..REACH).contains(&edge) && e * veil(edge * pixel_degrees) <= FAINTEST, "{edge}");
     }
 
     #[test]

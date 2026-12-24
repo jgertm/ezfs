@@ -197,18 +197,56 @@ pub struct Spot {
     /// off its axis at which it falls to half, degrees.
     pub peak: Vec3,
     pub half: f32,
-    /// Whether it can light any of the ground drawn this frame, its
-    /// smoothest surface included (`GROUND_ROUGHNESS`): the terrain and
-    /// the pavement shade it only where it can (`spot_ground`,
-    /// common.wgsl). By day its reach is a few tens of metres, and from
-    /// a few hundred metres up no ground is within it.
+    /// Whether it can show on any of the ground drawn this frame
+    /// (`Spot::reaches`): the terrain and the pavement shade it only where
+    /// it can (`spot_ground`, common.wgsl). By day its reach is a few tens
+    /// of metres. By night it is kilometres, but its beam points ahead: from
+    /// a few hundred metres up it shows on no level ground.
     pub ground: bool,
 }
 
-/// The least roughness of anything the terrain and the pavement shade
-/// with an aircraft's lights: a road's asphalt (materials.wgsl,
-/// `MATERIAL_ROAD`); concrete, gravel, ballast and the land are rougher.
-pub const GROUND_ROUGHNESS: f32 = 0.85;
+/// The most that the terrain and the pavement send towards any eye per lux
+/// of an aircraft's light, times π. They are not metal, reflect 0.04 at
+/// normal incidence, and their smoothest is a road's asphalt, of roughness
+/// 0.85 (materials.wgsl, `MATERIAL_ROAD`). `spot_response`, which holds for
+/// any surface, is 2.3 there. The test
+/// `the_ground_sends_back_less_than_its_bound` finds 1.26.
+pub const GROUND_RESPONSE: f32 = 1.3;
+
+impl Spot {
+    /// The part of the peak that its beam sends `off` degrees off its axis:
+    /// `spot` in common.wgsl.
+    fn beam(&self, off: f32) -> f32 {
+        (-std::f32::consts::LN_2 * (off / self.half.max(0.1)).powi(2)).exp()
+    }
+
+    /// The most light on ground that lies all `h` metres or more below the
+    /// light, as a part of the peak over `h` squared. Ground at a depression
+    /// of θ is `h / sin θ` away or more, and θ is off the axis by its
+    /// difference from the axis's depression or more.
+    pub fn below(&self, up: Vec3) -> f32 {
+        let axis = -self.axis.dot(up).clamp(-1.0, 1.0).asin().to_degrees();
+        (0..=180).map(|n| n as f32 / 2.0).map(|theta| self.beam((theta - axis).abs() - 0.25) * (theta + 0.25).to_radians().min(std::f32::consts::FRAC_PI_2).sin().powi(2)).fold(0.0, f32::max)
+    }
+
+    /// Whether it can add to ground inside a sphere of `radius` m about
+    /// `centre`, m from the light, what the picture shows. The ground lies
+    /// `h` metres or more below the light, or not below it. `reach` is how
+    /// far, m, its peak can (`spot_reach_squared`), and `below` is
+    /// `Spot::below`.
+    pub fn reaches(&self, reach: f32, below: f32, centre: Vec3, radius: f32, h: f32) -> bool {
+        let distance = centre.length();
+        let near = distance - radius;
+        if near > reach || (h > 0.0 && h * h > reach * reach * below) {
+            return false;
+        }
+        if near <= 0.0 {
+            return true;
+        }
+        let off = self.axis.dot(centre / distance).clamp(-1.0, 1.0).acos().to_degrees() - (radius / distance).asin().to_degrees();
+        near * near <= reach * reach * self.beam(off.max(0.0))
+    }
+}
 
 /// The luminance weights of linear sRGB (IEC 61966-2-1).
 pub const LUMINANCE: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
@@ -645,10 +683,11 @@ pub struct Stats {
     /// Whether the sky-view table was made this frame, or kept from the
     /// one before (`sky_view`).
     pub sky_view_made: bool,
-    /// The light that has the glare's passes run this frame, if any:
-    /// where it is from the eye, m, and how many times the faintest glare
-    /// drawn its own is (`glare::drawn_ratio`).
-    pub glare_light: Option<(Vec3, f64)>,
+    /// The light of the brightest glare seen this frame, if any: where it
+    /// is from the eye, m, how many times the faintest glare drawn its own
+    /// is (`glare::drawn_ratio`), and whether the glare's passes run for it
+    /// or the lights' own quads draw it (`glare::few`).
+    pub glare_light: Option<(Vec3, f64, bool)>,
     /// What the renderer's own work in this frame took on the page's
     /// clock, ms, step by step, where it was given one
     /// (`Renderer::set_clock`).
@@ -768,6 +807,61 @@ mod tests {
             }
             println!("roughness {roughness}: most {most:.4e} of a bound {bound:.4e}");
             assert!(most <= bound * 1.0001, "roughness {roughness}: {most} over {bound}");
+        }
+    }
+
+    /// The ground's own bound, over the same grid.
+    #[test]
+    fn the_ground_sends_back_less_than_its_bound() {
+        let dir = |theta: f32, phi: f32| Vec3::new(theta.sin() * phi.cos(), theta.sin() * phi.sin(), theta.cos());
+        let angle = |n: i32| n as f32 / 90.0 * 1.5707;
+        for roughness in [0.85, 0.9, 0.95, 1.0] {
+            let most = (0..=90)
+                .flat_map(|i| (0..=90).flat_map(move |j| (0..=36).map(move |k| (i, j, k))))
+                .map(|(i, j, k)| direct(0.04, 1.0, roughness, dir(angle(i), 0.0), dir(angle(j), k as f32 / 36.0 * std::f32::consts::PI)))
+                .fold(0.0, f32::max)
+                * std::f32::consts::PI;
+            println!("roughness {roughness}: {most}");
+            assert!(most <= GROUND_RESPONSE, "roughness {roughness}: {most}");
+        }
+    }
+
+    /// No point of level ground, and none inside a sphere, that a light
+    /// shows on is left out: against each point's own light, from a light
+    /// aimed at each depression, at each height.
+    #[test]
+    fn no_ground_that_a_light_shows_on_is_left_out() {
+        for (depression, half) in [(3.0f32, 5.0f32), (7.0, 12.0), (30.0, 5.0), (90.0, 12.0), (-10.0, 5.0)] {
+            let (sin, cos) = depression.to_radians().sin_cos();
+            let spot = Spot { offset: Vec3::ZERO, axis: Vec3::new(0.0, cos, -sin), peak: Vec3::splat(1.0e5), half, ground: true };
+            let reach = 3000.0f32;
+            let below = spot.below(Vec3::Z);
+            for h in [2.0f32, 50.0, 300.0, 1000.0] {
+                for (x, y) in (-20..=20).flat_map(|x| (-20..=20).map(move |y| (x as f32 * 150.0, y as f32 * 150.0))) {
+                    let at = Vec3::new(x, y, -h);
+                    let off = spot.axis.dot(at.normalize()).clamp(-1.0, 1.0).acos().to_degrees();
+                    let shows = spot.beam(off) / at.length_squared() >= 1.0 / (reach * reach);
+                    for (radius, aside) in [(1.0, Vec3::ZERO), (200.0, Vec3::new(120.0, -90.0, 0.0))] {
+                        assert!(!shows || spot.reaches(reach, below, at + aside, radius, h), "{depression} {half} {h}: {at}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The Cessna 172's landing and taxi lights (assets/aircraft/c172sp)
+    /// over San Jose at night, whose exposure settles at EV 0.67: they show on
+    /// none of the level ground from 500 m, and on the runway from the wing.
+    #[test]
+    fn a_landing_light_shows_on_a_runway_and_not_on_a_town_far_below() {
+        for (peak, depression, half) in [(1.0e5, 3.0f32, 5.0), (2.5e4, 7.0, 12.0)] {
+            let (sin, cos) = depression.to_radians().sin_cos();
+            let spot = Spot { offset: Vec3::ZERO, axis: Vec3::new(0.0, cos, -sin), peak: Vec3::splat(peak), half, ground: true };
+            let reach = (spot_reach_squared(spot.peak, exposure(0.67)) * GROUND_RESPONSE).sqrt();
+            let below = spot.below(Vec3::Z);
+            let lit = |h: f32| (0..100).any(|n| spot.reaches(reach, below, Vec3::new(0.0, n as f32 * 100.0, -h), 150.0, h));
+            println!("{peak} cd: reach {reach:.0} m, level ground to {:.0} m below", reach * below.sqrt());
+            assert!(!lit(500.0) && lit(2.0), "{peak} cd");
         }
     }
 

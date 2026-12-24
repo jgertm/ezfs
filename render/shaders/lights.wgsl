@@ -65,8 +65,8 @@ struct VsOut {
     // In the scene, the pixel the light is at and log2 of how far it is,
     // brought towards the camera, m.
     @location(8) @interpolate(flat) seen_at: vec3f,
-    // Over 0 where the light is within GLARE_EYE of the eye and its quad
-    // draws all its glare: the most that the kernel may be there, for the
+    // Over 0 where the light's quad draws all its glare (`whole` in `vs`):
+    // the most that the kernel may be there, for the
     // glare to be no brighter than LAMP_BRIGHTEST.
     @location(9) @interpolate(flat) whole: f32,
     // The light's depth, brought towards the camera, reversed: what
@@ -125,7 +125,8 @@ const GLARE_NEAR_FADE = 8.0;
 // its cockpit or its chase camera, draws all its glare with its own quad,
 // as far as GLARE_REACH pixels, fading out over its last quarter, and is
 // not splatted into the pyramid: a handful of quads, and the pyramid's
-// passes are not run for them alone (`glare::EYE`).
+// passes are not run for them alone (`glare::EYE`). So does any light in a
+// picture where few have glare to see (`glare::few`).
 const GLARE_EYE = 20.0;
 const GLARE_REACH = 160.0;
 // Its quad reaches no farther than its glare can be seen: `glare::FAINTEST`,
@@ -265,10 +266,12 @@ fn vs(@builtin(vertex_index) index: u32, lamp: LampIn) -> VsOut {
     // The quad reaches as far as the blur and the near part of the glare,
     // or all the glare of a light by the eye.
     let pixel_degrees = degrees(pixel_angle);
-    let whole = distance < GLARE_EYE;
     // Beyond GLARE_NEAR, 0.7 degrees or more, the kernel is under 20 / θ².
     let brightest = max(max(illuminance.r, max(illuminance.g, illuminance.b)), mean_illuminance) * share * frame.exposure.x;
     let seen_to = clamp(sqrt(20.0 * brightest / GLARE_FAINTEST) / pixel_degrees, GLARE_NEAR, GLARE_REACH);
+    // Or of any light, where so few have glare to see that the pyramid is not
+    // run (`glare::few`).
+    let whole = distance < GLARE_EYE || (frame.glare_weights[0].x < 0.5 && seen_to > GLARE_NEAR);
     let reach = max(3.0 * sigma, select(GLARE_NEAR, seen_to, whole));
     var most = select(0.0, 1e9, whole);
     if whole && lamp.switches.x >= ALWAYS_ON {

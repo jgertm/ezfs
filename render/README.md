@@ -33,6 +33,7 @@ It draws lights with one sample. The `samples` setting also accepts `1` or `4` f
 - Obstruction lights inherit position errors from the FAA data. Their intermediate levels follow rules.
 - A point light shows only above the pilot threshold of ICAO Doc 9328, adapted to the image. The fade near the threshold is a rule. Stars omit the threshold.
 - A camera outside the aircraft shows the glare of the aircraft's own lights as from 500 ft, if it is nearer than that.
+- If only a few lights have visible glare, the picture omits the faint glare that all other lights make together.
 - An aircraft light within 20 m of the camera has a limit on its drawn brightness, so that it keeps its colour. The limit is a choice.
 - Aircraft lights use minimum regulatory intensities and representative beams. They cast no shadows. The landing light does not illuminate the aircraft itself.
 
