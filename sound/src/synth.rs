@@ -10,6 +10,7 @@
 
 use crate::blasts::Sounding;
 use crate::exhaust::ORDERS;
+use crate::ground::Return;
 use crate::model::{self, BANDS, Band, CORE, HISS, JET, RESONANCES, SHOCK, Tone, Voices, WALL, WHINES};
 
 /// How long the voices take to follow a change, s: the time constant.
@@ -113,6 +114,7 @@ pub struct Synth {
     gusts: u32,
     blasts: Sounding,
     blast_noise: u32,
+    ground: Return,
     follow: f64,
 }
 
@@ -234,6 +236,7 @@ impl Synth {
             gusts: noise::xxh32(KEY.0, &[PULSES + 2]),
             blasts: Sounding::default(),
             blast_noise: noise::xxh32(KEY.0, &[PULSES + 3]),
+            ground: Return::new(rate, noise::xxh32(KEY.0, &[PULSES + 4 + model::RINGS.div_ceil(2) as u32])),
             follow: 1.0 - (-1.0 / (SMOOTHING * rate)).exp(),
         }
     }
@@ -349,6 +352,7 @@ impl Synth {
 
         self.blasts.begin(&target.blasts, rate, self.blast_noise);
         let quiet = self.blasts.silent();
+        let returns = self.ground.begin(&target.ground);
 
         let aim_swells = aim.swells;
         // The flow's rms, in units of an order's pressure over its number.
@@ -504,6 +508,8 @@ impl Synth {
                 }
             }
             p += e;
+            self.ground.keep(p, self.sample);
+            let back = if returns { self.ground.next(&target.ground, self.sample, k) } else { 0.0 };
             let mut shaken = 0.0;
             if !quiet {
                 let (outside, inside) = self.blasts.next(&target.blasts, rate, self.blast_noise, self.sample);
@@ -515,7 +521,7 @@ impl Synth {
             // The wall's pressure reaches the cockpit by the cabin's own
             // paths (`Cabin::wall`), with its own spectrum: not through the
             // canopy's mass law.
-            let mut y = p + self.inside * (through - p) + now.engine * e + wall + structure + shaft + self.inside * shaken;
+            let mut y = p + self.inside * (through - p) + now.engine * e + wall + structure + shaft + back + self.inside * shaken;
             for (state, b) in self.room.iter_mut().zip(bells).filter(|(_, b)| b[0] > 0.0) {
                 y += self.inside * (bell(y, state, b) - y);
             }

@@ -101,6 +101,7 @@ A recording of a different aircraft of the same type has a different pattern.
 
 The ground observer stands still while the aircraft passes. The pitch thus decreases during the pass (the Doppler effect).
 Each shot has a fixed gain. At the closest point of the pass, the aircraft is as loud as from a distance of two wingspans.
+The gain is 3 dB lower than that, because the ground reflection adds power.
 The sound becomes louder and then quieter through the shot. This gain is in addition to the level of the aircraft.
 
 ## The guns
@@ -140,6 +141,35 @@ The `camera` of a case applies the limit and the low frequencies of the camera t
 The [A-10 recording](../third_party/gun_recordings/MODULE.bazel) is in the public domain.
 No recording of a 20 mm M2 or Hispano gun was found from near its target. The cockpit and the chase position also have none.
 Use `--before <dir>` with the output of a different run. The page then tells which cases have the same samples.
+
+## The ground reflection
+
+Outside, the ground returns the sound of the aircraft a little later. The two sounds make bands, which move with the aircraft and the camera.
+
+- The delay is that of the mirror image of the aircraft in the ground. It uses the terrain slope and the travel time of the sound.
+- [`ground.rs`](src/ground.rs) gives the reflection for each frequency, from the flow resistivity of the ground. It names the sources.
+- The surface is grass, a hard surface, or water. It comes from the terrain tiles, the runway in use, and the map tiles.
+- The reflection becomes weaker with height. It ends at a delay of 0.34 s, which is a height of approximately 60 m above both.
+- Turbulence makes the bands less exact with distance. One recording of a T-38 gives its strength.
+- When the camera cuts, the old reflection fades into the new one in 20 ms.
+
+`//sound:synth_test` compares the frequencies of the dips with the mirror image, and the delay with a search for the shortest path.
+It also compares the levels above grass with ISO 9613-2. They agree within 7 dB in each octave.
+
+To hear a low pass with and without the reflection, build the aircraft and run this command.
+
+```sh
+bazelisk run --config=rbe //sound:pass -- --flight bazel-bin/assets/aircraft/pc21/flight.json \
+    --model bazel-bin/assets/aircraft/pc21/pc21.glb --speed 120 --out <dir>
+```
+
+The reflection has these limits:
+
+- It has the direction of the direct sound. A propeller or a jet is louder in some directions.
+- It comes from one point of the aircraft: the propeller, or the nozzles of the jets.
+- Hills, buildings, and trees do not block a sound or reflect it.
+- Snow, sand, and forest are the same as grass. Where the tiles have no ground cover, a paved area is also grass.
+- It is for the aircraft. The shots of the guns have [their own echo](#the-guns). Hits and explosions have none.
 
 ## The level in the game
 
@@ -212,6 +242,6 @@ The explosion of a target has no absorption and no roll.
 The levels of the recoil and the bolt in the cockpit are estimates.
 All guns of the aircraft have one position for the sound. Far from them, only the times and the levels include their places. The wind does not change the travel time.
 
-For the aircraft, the model omits atmospheric absorption and reflected ground sound. It also omits the jet noise of a piston exhaust.
+For the aircraft, the model omits atmospheric absorption and the jet noise of a piston exhaust.
 Compressor blade count, gas-generator speed, blade thickness, and canopy properties use estimates.
 The vortex-noise method comes from helicopter rotors and has an accuracy of approximately 10 dB.

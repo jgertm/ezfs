@@ -143,3 +143,21 @@ fn the_ring_is_a_round_number_near_a_quarter_of_the_width() {
     assert_eq!(ring_nm(40.0), 10.0);
     assert_eq!(ring_nm(8.0), 2.0);
 }
+
+/// A runway of 900 m by 30 m to the north-east, and across the date line.
+#[test]
+fn a_runway_holds_what_is_on_it() {
+    for (lat, lon) in [(37.46, -122.115), (-17.0, 179.999), (71.0, 25.0)] {
+        let end = |nm: f64| ahead(lat, lon, 45.0, nm);
+        let wrapped = |[y, x]: [f64; 2]| [y, if x > 180.0 { x - 360.0 } else { x }];
+        let runway = Runway { ends: [wrapped(end(0.0)), wrapped(end(900.0 / NM))], width: 30.0 };
+        let beside = |along: f64, off: f64| {
+            let [y, x] = end(along / NM);
+            wrapped(ahead(y, x, 135.0, off / NM))
+        };
+        for (along, off, on) in [(450.0, 0.0, true), (100.0, 14.0, true), (800.0, -14.0, true), (450.0, 17.0, false), (-10.0, 0.0, false), (910.0, 0.0, false)] {
+            let [y, x] = beside(along, off);
+            assert_eq!(runway.holds(y, x), on, "{along} m along, {off} m beside, at {lat}, {lon}");
+        }
+    }
+}

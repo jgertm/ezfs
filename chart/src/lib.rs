@@ -34,6 +34,19 @@ pub struct Runway {
     pub width: f64,
 }
 
+impl Runway {
+    /// Whether a place, degrees, is on it.
+    pub fn holds(&self, lat: f64, lon: f64) -> bool {
+        // On a plane about the place, m: a runway is short.
+        let east = 111_000.0 * lat.to_radians().cos();
+        let [a, b] = self.ends.map(|[y, x]| [((x - lon + 540.0).rem_euclid(360.0) - 180.0) * east, (y - lat) * 111_000.0]);
+        let along = [b[0] - a[0], b[1] - a[1]];
+        let length = along[0].hypot(along[1]).max(1e-9);
+        let from = -(a[0] * along[0] + a[1] * along[1]) / length;
+        (0.0..=length).contains(&from) && (a[0] * along[1] - a[1] * along[0]).abs() / length <= self.width / 2.0
+    }
+}
+
 /// What the map shows of an airport.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Airport {

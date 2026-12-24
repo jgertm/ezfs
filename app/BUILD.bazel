@@ -378,6 +378,7 @@ asked(
             "//input",
         ],
         "map": [
+            "//sound",
             "@crates//:png",
             "@crates//:serde_json",
         ],

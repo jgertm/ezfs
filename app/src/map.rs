@@ -145,6 +145,22 @@ pub(crate) fn want(app: &mut App) {
     }
 }
 
+/// The flow resistivity of the ground at a place, rad, as the terrain's
+/// tiles, the runway in use and the map's tiles that have come say it is.
+pub(crate) fn resistivity(map: &Map, runway: &session::airport::Site, tiles: &terrain::Tiles, lat: f64, lon: f64) -> f64 {
+    use sound::ground::{GRASS, PAVED, WATER};
+    let (at, lat, lon) = (sim::Geodetic { lat, lon, height: 0.0 }, lat.to_degrees(), lon.to_degrees());
+    let in_use = runway.holds(at);
+    let paved = || about(lat, lon).iter().filter_map(|at| map.tiles.get(at)).flat_map(|t| &t.airports).filter(|a| a.hard != Some(false)).flat_map(|a| &a.runways).any(|r| r.holds(lat, lon));
+    if tiles.water(lat, lon).is_some_and(|w| w > 0.5) && !in_use {
+        WATER
+    } else if in_use || tiles.cover(lat, lon).is_some_and(|c| c >= 0.5) || paved() {
+        PAVED
+    } else {
+        GRASS
+    }
+}
+
 /// The chart's tiles about a place that have come.
 fn near(app: &App, lat: f64, lon: f64) -> Vec<Arc<ChartTile>> {
     about(lat, lon).iter().filter_map(|at| app.map.tiles.get(at).cloned()).collect()
@@ -364,6 +380,8 @@ pub(crate) fn shown(app: &App) -> serde_json::Value {
         "lines": d.lines.len(),
         "built": built_here(app),
         "water": water_here(app),
+        // What returns the aircraft's sound there, for tests.
+        "resistivity": resistivity(&app.map, &app.site, &app.terrain.borrow().tiles, g.lat, g.lon),
         "road": road_here(&data, g.lat.to_degrees(), g.lon.to_degrees()),
         "failed": app.map.failed,
     })

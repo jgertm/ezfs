@@ -38,10 +38,12 @@ const RESONANT: usize = 74 + 3 * model::RESONANCES;
 const RHYTHM_WORDS: usize = 2 * (exhaust::ORDERS + exhaust::SWELLS) + 9;
 /// An instant's inputs, and the volume, as numbers: `Inputs::words`.
 /// The volume is the last.
-pub const INPUT_WORDS: usize = JETS + exhaust::JETS * exhaust::JET_WORDS + 1;
+pub const INPUT_WORDS: usize = GROUND + 6;
 /// Where the blasts begin, and the turbojets after them.
 const BLASTS: usize = 24;
 const JETS: usize = BLASTS + blasts::WORDS;
+/// Where the ground is.
+const GROUND: usize = JETS + exhaust::JETS * exhaust::JET_WORDS;
 
 impl Aircraft {
     pub fn words(&self) -> [f64; AIRCRAFT_WORDS] {
@@ -205,10 +207,12 @@ impl Inputs {
         w[20..23].copy_from_slice(&self.inflow);
         w[23] = self.induced;
         w[BLASTS..JETS].copy_from_slice(&self.blasts.words());
-        for (w, j) in w[JETS..INPUT_WORDS - 1].chunks_exact_mut(exhaust::JET_WORDS).zip(&self.jets) {
+        for (w, j) in w[JETS..GROUND].chunks_exact_mut(exhaust::JET_WORDS).zip(&self.jets) {
             w.copy_from_slice(&j.words());
         }
-        w[INPUT_WORDS - 1] = volume;
+        let g = &self.ground;
+        w[GROUND..GROUND + 3].copy_from_slice(&g.up);
+        w[GROUND + 3..].copy_from_slice(&[g.height, g.resistivity, volume]);
         w
     }
 
@@ -232,6 +236,7 @@ impl Inputs {
             induced: w[23],
             blasts: Blasts::from_words(std::array::from_fn(|i| w[BLASTS + i])),
             jets: std::array::from_fn(|i| exhaust::Jet::from_words(&w[JETS + i * exhaust::JET_WORDS..])),
+            ground: ground::Below { up: three(GROUND), height: w[GROUND + 3], resistivity: w[GROUND + 4] },
         };
         (inputs, w[INPUT_WORDS - 1])
     }
