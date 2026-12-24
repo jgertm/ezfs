@@ -6460,6 +6460,10 @@ fn bridges_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, par
 const CITY_ROOM: [u64; 5] = [144, 28, 4, 1, 1];
 const LANDMARK_ROOM: [u64; 5] = [40, 4, 1, 1, 1];
 
+/// The share of each arena that stays free of tiles out of sight, for
+/// the tiles that come: a choice.
+const ROOM_TO_KEEP: f64 = 0.25;
+
 /// The bridges' arenas, empty, with `room` for what is to come.
 fn bridges(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, room: [u64; 5]) -> crate::bridges::Bridges {
     let room = |n: usize| if cfg!(target_arch = "wasm32") { 0 } else { ((room[n] << 20) / crate::bridges::SLOT_BYTES[n]).min(u64::from(arena_slots(device, n))) as u32 };
@@ -8755,6 +8759,14 @@ impl Renderer {
                 cells: tile.cells.clone(),
             },
         );
+    }
+
+    /// Whether the bridges' and buildings' arenas have `ROOM_TO_KEEP` for
+    /// tiles that are out of sight: only in the native program, which makes
+    /// room for a city at its start.
+    pub fn keeps_bridges(&self) -> bool {
+        use crate::bridges::{INDICES, PARTS, VERTICES};
+        !cfg!(target_arch = "wasm32") && [VERTICES, INDICES, PARTS].iter().all(|&n| self.bridges.ranges[n].spare() > ROOM_TO_KEEP)
     }
 
     pub fn drop_bridges(&mut self, key: u64) {
