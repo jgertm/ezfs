@@ -61,7 +61,7 @@ use geodesy::Local;
 use glam::DVec3;
 
 use crate::aircraft::{Aircraft, INPUTS, Input, Inputs, MAX_STRIPS, Strip};
-use crate::atmosphere::{Air, SEA_LEVEL_DENSITY};
+use crate::atmosphere::{Air, SEA_LEVEL_DENSITY, SEA_LEVEL_PRESSURE};
 use crate::controls::{Axis, Balance};
 use crate::earth::Earth;
 use crate::jet::{Jet, MAX_JETS, Output};
@@ -123,6 +123,29 @@ pub fn air_data(s: &State, air: Air, wind: DVec3) -> AirData {
 /// Equivalent airspeed, m/s: what an ideal airspeed indicator shows.
 pub fn equivalent_airspeed(a: &AirData) -> f64 {
     a.tas * (a.density / SEA_LEVEL_DENSITY).sqrt()
+}
+
+/// Calibrated airspeed, m/s: what an airspeed indicator without errors
+/// shows. It turns the pressure in the pitot tube, less the static
+/// pressure, into the speed that gives it at sea level on a standard day,
+/// behind a normal shock above the speed of sound (Rayleigh's pitot
+/// formula; NACA Report 1135, equations 44 and 100). The same as
+/// `equivalent_airspeed` at low speed or low altitude.
+pub fn calibrated_airspeed(a: &AirData) -> f64 {
+    // The pitot pressure over the static one, at a Mach number.
+    let pitot = |m: f64| (1.0 + 0.2 * m * m).powf(3.5) * crate::jet::shock_recovery(m);
+    let impact = a.air.pressure * (pitot(a.mach) - 1.0) / SEA_LEVEL_PRESSURE + 1.0;
+    let sea = crate::atmosphere::air(0.0, 0.0).speed_of_sound;
+    let subsonic = (5.0 * (impact.powf(2.0 / 7.0) - 1.0)).max(0.0).sqrt();
+    if subsonic <= 1.0 {
+        return sea * subsonic;
+    }
+    // Above Mach 1 there is no closed form: Newton's method.
+    let mach = (0..6).fold(subsonic, |m, _| {
+        let h = 1e-6;
+        m - (pitot(m) - impact) * h / (pitot(m + h) - pitot(m))
+    });
+    sea * mach
 }
 
 /// Force and moment about the centre of gravity, body frame.
@@ -234,20 +257,17 @@ const STILL_PRESSURE: f64 = 1.0;
 const STILL: f64 = 0.05;
 
 /// The flap effects of a strip's controls together.
-fn flaps(ac: &Aircraft, strip: &Strip, inputs: &Inputs) -> FlapEffect {
+fn flaps(ac: &Aircraft, strip: &Strip, inputs: &Inputs, qbar: f64) -> FlapEffect {
     strip.controls.iter().flatten().fold(FlapEffect::default(), |sum, c| {
-        let e = flap_effect(&Deflected {
-            chord_fraction: c.chord_fraction,
-            deflection: c.deflection(inputs),
-            flap: ac.flaps[c.input as usize],
-        });
-        sum + FlapEffect {
-            zero_lift_shift: e.zero_lift_shift * c.span_fraction,
-            stall_shift: e.stall_shift * c.span_fraction,
-            moment: e.moment * c.span_fraction,
-            drag: e.drag * c.span_fraction,
-            chord_line: e.chord_line * c.span_fraction,
-        }
+        let flap = ac.flaps[c.input as usize];
+        let stiff = flap_effect(&Deflected { chord_fraction: c.chord_fraction, deflection: c.deflection(inputs), flap });
+        let left = flap.reversal.map_or(1.0, |q| 1.0 - qbar / q);
+        let e = FlapEffect {
+            zero_lift_shift: stiff.zero_lift_shift * left,
+            supersonic_shift: stiff.supersonic_shift * left,
+            ..stiff
+        };
+        sum + e * c.span_fraction
     })
 }
 
@@ -263,7 +283,8 @@ fn strip_loads(strip: &Strip, air: &Air, flow: DVec3, attached: f64, flap: &Flap
     }
     let v = v2.sqrt();
     let alpha = through.atan2(along);
-    let c = strip.section.coefficients(alpha, v / air.speed_of_sound, attached, flap);
+    let reynolds = air.density * v * strip.chord / air.viscosity;
+    let c = strip.section.coefficients(alpha, v / air.speed_of_sound, reynolds, attached, flap);
     let q = 0.5 * air.density * v2 * strip.area;
     let lift_dir = (strip.normal * along - strip.chord_dir * through) / v;
     let drag_dir = (strip.chord_dir * along + strip.normal * through) / v;
@@ -271,7 +292,7 @@ fn strip_loads(strip: &Strip, air: &Air, flow: DVec3, attached: f64, flap: &Flap
         (lift_dir * c.lift + drag_dir * c.drag) * q,
         strip.pitch_axis * (c.moment * q * strip.chord),
         0.5 * v * strip.chord * c.lift,
-        strip.section.steady_attachment(alpha, flap),
+        strip.section.steady_attachment(alpha, v / air.speed_of_sound, flap),
     )
 }
 
@@ -426,7 +447,7 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     };
     let (mut wing_area, mut wing_attached) = (0.0, 0.0);
     for (i, strip) in ac.strips.iter().enumerate() {
-        let flap = flaps(ac, strip, &inputs);
+        let flap = flaps(ac, strip, &inputs, a.qbar);
         let f = strip.in_slipstream;
         let (mut force, mut moment, mut circulation, mut steady) =
             strip_loads(strip, air, flows[i], s.attached[i], &flap);
@@ -470,8 +491,12 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
         // almost no cross force and one broadside on has a bluff body's.
         let across = flow.y.hypot(flow.z);
         let out = if body.retracts { 1.0 - s.gear } else { 1.0 } * if body.airbrake { s.airbrake } else { 1.0 };
-        let drag = flow * body.areas * body.drag * DVec3::new(flow.length(), across, across)
-            * (0.5 * air.density * ac.aero.parasite_scale * out);
+        let friction = body.wave.map_or(1.0, |w| {
+            crate::section::friction(a.mach, air.density * flow.length() * w.length / air.viscosity)
+        });
+        let drag = flow * body.areas * body.drag * DVec3::new(flow.length() * friction, across, across)
+            * (0.5 * air.density * ac.aero.parasite_scale * out)
+            + flow * (0.5 * air.density * flow.length() * body.wave.map_or(0.0, |w| w.area(a.mach)));
         e.loads = e.loads + Loads::at(body.at, drag);
         if body.volume > 0.0 {
             // The body moves through the air at -flow.

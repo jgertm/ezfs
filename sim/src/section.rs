@@ -48,10 +48,45 @@
 //! at `critical_mach` above it. That is a subsonic model: sound to about
 //! Mach 0.6 for ordinary sections, and wrong beyond the critical Mach
 //! number, where it has no shock stall, no wave drag and no movement of
-//! the centre of pressure. A supersonic aircraft needs another variant
-//! of `Section`; the enum is where it goes.
+//! the centre of pressure.
 //!
-//! Not modelled: Reynolds number (the parameters are for the Reynolds
+//! **Transonic and supersonic.** `Transonic` is the same section with
+//! what a thin wing of low aspect ratio does at any Mach number instead
+//! of that rule. It depends on the plan of the whole surface that the
+//! section is on (`Planform`), which `Aircraft::new` works out:
+//!
+//! - The lift slope is that of the surface: below Mach 1 the formula of
+//!   the USAF DATCOM, section 4.1.3.2 (Lowry and Polhamus, NACA TN 3911,
+//!   1957), with the sweep; above it linear theory for a wing with
+//!   square tips, 4 / beta (1 - 1 / (2 A beta)), beta = sqrt(M^2 - 1)
+//!   (Busemann's conical tips; Ashley and Landahl, "Aerodynamics of
+//!   Wings and Bodies", 1965, section 8-3). Near Mach 1, where that
+//!   grows without bound, the lift slope is the one at Mach 1 of the
+//!   first. The strip's own slope is the one that makes the lifting line
+//!   give it.
+//! - The aerodynamic centre goes aft from the quarter chord to where
+//!   that theory has it, (A beta - 2/3) / (2 A beta - 1) of the chord.
+//! - The suction on the leading edge, which at low speed leaves only the
+//!   lifting line's drag due to lift, is lost between the critical Mach
+//!   number and the one at which the flow across the leading edge is
+//!   supersonic. Without it the force is square to the chord: the drag
+//!   grows by cl^2 over the strip's lift slope. The critical Mach number
+//!   falls with lift as in Korn's relation, by cl / (10 cos^3 sweep)
+//!   (W. H. Mason, "Analytic Models for Technology Integration in
+//!   Aircraft Design", AIAA 90-3262, 1990).
+//! - A flap changes the flow ahead of it less, and in supersonic flow
+//!   not at all: it lifts in proportion to its chord, at its middle.
+//! - Shocks separate the flow at a smaller angle of attack: the stall
+//!   angles go with `stall_mach`, measured values.
+//! - Friction is that of a turbulent boundary layer on a plate, which
+//!   falls with the Mach number and the Reynolds number R of the chord:
+//!   0.455 / ((log10 R)^2.58 (1 + 0.144 M^2)^0.65) (Raymer, "Aircraft
+//!   Design: A Conceptual Approach", 2nd edition, equation 12.27).
+//!   `drag_min` is for `REYNOLDS` at low speed. The wave drag of the thickness is not here but with the
+//!   whole aircraft, whose volume makes it: `aircraft::Wave`.
+//!
+//! Not modelled: the effect of the Reynolds number on the stall and, in a
+//! `Subsonic` section, on the drag (the parameters are for the Reynolds
 //! numbers the aircraft flies at), leading-edge stall as a separate
 //! mechanism, unsteady (apparent mass and shed wake) lift.
 
@@ -63,6 +98,44 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "model", rename_all = "snake_case")]
 pub enum Section {
     Subsonic(Subsonic),
+    Transonic(Transonic),
+}
+
+/// The plan of a whole lifting surface.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Planform {
+    /// Span squared over area, as drawn, and as the flow has it with the
+    /// root against a body (`StripDescription::aspect_factor`).
+    pub aspect: f64,
+    pub effective_aspect: f64,
+    /// Sweep of the leading edge and of the mid-chord line, rad.
+    pub leading_sweep: f64,
+    pub middle_sweep: f64,
+    /// The mean angle, rad, by which the surface's own vortices turn the
+    /// flow down for each unit of its lift coefficient. An elliptical
+    /// lifting line has 1 / (pi aspect), and a few strips have less.
+    pub downwash: f64,
+}
+
+impl Default for Planform {
+    /// A section on its own: a wing without ends.
+    fn default() -> Planform {
+        Planform { aspect: 1e9, effective_aspect: 1e9, leading_sweep: 0.0, middle_sweep: 0.0, downwash: 0.0 }
+    }
+}
+
+/// A thin section at any Mach number: see the top of this file.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Transonic {
+    /// The section at low speed. `critical_mach` is where it begins to
+    /// change, at no lift.
+    #[serde(flatten)]
+    pub low_speed: Subsonic,
+    /// The stall angles over those at low speed, by Mach number: [Mach,
+    /// factor], straight lines between.
+    pub stall_mach: [[f64; 2]; 4],
+    #[serde(default)]
+    pub planform: Planform,
 }
 
 /// The subsonic section described at the top of this file. Angles in
@@ -119,6 +192,11 @@ pub struct Flap {
     /// edition, section on flap drag, gives 1.7 for plain and split flaps
     /// and 0.9 for slotted ones.
     pub drag: f64,
+    /// The dynamic pressure, Pa, at which the control reverses: its load
+    /// turns the elastic wing the other way, so its lift falls in a
+    /// straight line to zero there. None: a stiff surface.
+    #[serde(default)]
+    pub reversal: Option<f64>,
 }
 
 /// A flap as one strip has it: where its hinge is and how far it is
@@ -146,6 +224,11 @@ pub struct FlapEffect {
     pub drag: f64,
     /// How far the line from leading to trailing edge has turned, rad.
     pub chord_line: f64,
+    /// In supersonic flow: the shift of the zero-lift angle, rad, and the
+    /// moment coefficient about the middle of the chord over the lift
+    /// slope.
+    pub supersonic_shift: f64,
+    pub supersonic_moment: f64,
 }
 
 /// Thin-aerofoil theory for a flap of chord fraction `e`: the change of
@@ -170,6 +253,9 @@ pub fn flap_effect(d: &Deflected) -> FlapEffect {
         moment: moment * effective,
         drag: f.drag * d.chord_fraction.powf(1.38) * d.deflection.sin().powi(2),
         chord_line: d.chord_fraction * d.deflection,
+        // Ackeret: the flap alone lifts, evenly along its chord.
+        supersonic_shift: -d.chord_fraction * effective,
+        supersonic_moment: -0.5 * d.chord_fraction * (1.0 - d.chord_fraction) * effective,
     }
 }
 
@@ -182,6 +268,23 @@ impl std::ops::Add for FlapEffect {
             moment: self.moment + o.moment,
             drag: self.drag + o.drag,
             chord_line: self.chord_line + o.chord_line,
+            supersonic_shift: self.supersonic_shift + o.supersonic_shift,
+            supersonic_moment: self.supersonic_moment + o.supersonic_moment,
+        }
+    }
+}
+
+impl std::ops::Mul<f64> for FlapEffect {
+    type Output = FlapEffect;
+    fn mul(self, k: f64) -> FlapEffect {
+        FlapEffect {
+            zero_lift_shift: self.zero_lift_shift * k,
+            stall_shift: self.stall_shift * k,
+            moment: self.moment * k,
+            drag: self.drag * k,
+            chord_line: self.chord_line * k,
+            supersonic_shift: self.supersonic_shift * k,
+            supersonic_moment: self.supersonic_moment * k,
         }
     }
 }
@@ -205,6 +308,110 @@ fn logistic(x: f64) -> f64 {
     1.0 / (1.0 + (-x).exp())
 }
 
+/// From 0 at `from` to 1 at `to`, level at both.
+pub fn smooth(x: f64, from: f64, to: f64) -> f64 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The Reynolds number that the least drag of a `Transonic` section and
+/// the drag of a body with a `Wave` are for.
+pub const REYNOLDS: f64 = 1e7;
+
+/// Friction at a Mach number and a Reynolds number over that at low speed
+/// and `REYNOLDS`.
+pub fn friction(mach: f64, reynolds: f64) -> f64 {
+    // The plate's law begins at about 1e5.
+    (REYNOLDS.log10() / reynolds.max(1e5).log10()).powf(2.58) * (1.0 + 0.144 * mach * mach).powf(-0.65)
+}
+
+/// By this Mach number a flap no longer moves the flow ahead of it.
+const FLAP_ALONE: f64 = 1.1;
+
+impl Planform {
+    /// The surface's lift slope, 1/rad, with a section slope of `slope`
+    /// at low speed.
+    pub fn lift_slope(&self, slope: f64, mach: f64) -> f64 {
+        use std::f64::consts::{PI, TAU};
+        let a = self.effective_aspect;
+        let subsonic = |mach: f64| {
+            let beta2 = 1.0 - mach * mach;
+            let k = slope / TAU;
+            TAU * a / (2.0 + (a * a / (k * k) * (beta2 + self.middle_sweep.tan().powi(2)) + 4.0).sqrt())
+        };
+        if mach <= 1.0 {
+            return subsonic(mach);
+        }
+        let beta = (mach * mach - 1.0).sqrt();
+        // Where the tips' Mach cones cover the whole wing (A beta < 1) the
+        // theory is another, and the slope at Mach 1 governs.
+        let supersonic = if a * beta > 1.0 { 4.0 / beta * (1.0 - 1.0 / (2.0 * a * beta)) } else { 2.0 / beta };
+        let most = subsonic(1.0).min(PI * a / 2.0);
+        // The smaller of the two, without a corner.
+        (supersonic.powi(-8) + most.powi(-8)).powf(-0.125)
+    }
+
+    /// The strip's slope that makes the lifting line give the surface's.
+    fn strip_slope(&self, slope: f64, mach: f64) -> f64 {
+        let wanted = self.lift_slope(slope, mach);
+        wanted / (1.0 - (wanted * self.downwash).min(0.8))
+    }
+
+    /// How far the aerodynamic centre is behind the quarter chord, over
+    /// the chord.
+    pub fn centre_shift(&self, critical: f64, mach: f64) -> f64 {
+        let a = self.effective_aspect;
+        let at = |ab: f64| (ab - 2.0 / 3.0) / (2.0 * ab - 1.0) - 0.25;
+        // The Mach number of A beta = 1.
+        let cones = (1.0 + 1.0 / (a * a)).sqrt();
+        if mach < cones {
+            at(1.0) * ((mach - critical) / (cones - critical)).max(0.0)
+        } else {
+            at(a * (mach * mach - 1.0).sqrt())
+        }
+    }
+}
+
+impl Transonic {
+    fn stall_factor(&self, mach: f64) -> f64 {
+        let t = &self.stall_mach;
+        let i = t.windows(2).position(|w| mach < w[1][0]).unwrap_or(t.len() - 2);
+        let k = ((mach - t[i][0]) / (t[i + 1][0] - t[i][0]).max(1e-9)).clamp(0.0, 1.0);
+        t[i][1] + k * (t[i + 1][1] - t[i][1])
+    }
+
+    fn stalling(&self, mach: f64) -> Subsonic {
+        let k = self.stall_factor(mach);
+        let s = self.low_speed;
+        Subsonic { stall_alpha: s.stall_alpha * k, negative_stall_alpha: s.negative_stall_alpha * k, ..s }
+    }
+
+    /// The part of the leading edge's suction that is lost.
+    fn suction_lost(&self, lift: f64, mach: f64) -> f64 {
+        let cos = self.planform.leading_sweep.cos();
+        let critical = (self.low_speed.critical_mach - 0.1 * lift.abs() / cos.powi(3)).max(0.0);
+        smooth(mach, critical, (1.0 / cos).max(1.0))
+    }
+
+    pub fn coefficients(&self, alpha: f64, mach: f64, reynolds: f64, attached: f64, flap: &FlapEffect) -> Coefficients {
+        let s = &self.low_speed;
+        let alone = smooth(mach, s.critical_mach, FLAP_ALONE);
+        let slope = self.planform.strip_slope(s.lift_slope, mach);
+        let mix = |low: f64, high: f64| low + alone * (high - low);
+
+        let zero = mix(s.zero_lift_alpha + flap.zero_lift_shift, flap.supersonic_shift);
+        let lift = slope * (wrap(alpha) - zero).sin();
+        let drag = s.drag_min * friction(mach, reynolds)
+            + s.drag_rise * (lift - s.drag_min_lift).powi(2)
+            + self.suction_lost(lift, mach) * lift * lift / slope
+            + flap.drag;
+        let m = mach.min(s.critical_mach);
+        let low = (s.moment + flap.moment) / (1.0 - m * m).sqrt();
+        let moment = mix(low, slope * flap.supersonic_moment) - lift * self.planform.centre_shift(s.critical_mach, mach);
+        s.separated(wrap(alpha), attached, flap, Coefficients { lift, drag, moment })
+    }
+}
+
 impl Subsonic {
     /// The attached fraction the flow settles at, for an angle of attack.
     pub fn steady_attachment(&self, alpha: f64, flap: &FlapEffect) -> f64 {
@@ -224,7 +431,13 @@ impl Subsonic {
         let lift = compressibility * self.lift_slope * (alpha - self.zero_lift_alpha - flap.zero_lift_shift).sin();
         let drag = self.drag_min + self.drag_rise * (lift - self.drag_min_lift).powi(2) + flap.drag;
         let moment = compressibility * (self.moment + flap.moment);
+        self.separated(alpha, attached, flap, Coefficients { lift, drag, moment })
+    }
 
+    /// The coefficients `whole` of attached flow, blended with those of
+    /// separated flow.
+    fn separated(&self, alpha: f64, attached: f64, flap: &FlapEffect, whole: Coefficients) -> Coefficients {
+        let Coefficients { lift, drag, moment } = whole;
         // The plate is the line from the leading to the trailing edge.
         let (sin, cos) = (alpha + flap.chord_line).sin_cos();
         let normal = self.drag_broadside * sin / (0.56 + 0.44 * sin.abs());
@@ -240,31 +453,81 @@ impl Subsonic {
 }
 
 impl Section {
-    pub fn steady_attachment(&self, alpha: f64, flap: &FlapEffect) -> f64 {
+    /// The section as it is on a surface, with its least drag times
+    /// `roughness`.
+    ///
+    /// Lifting-line theory gives a surface of aspect ratio A the lift
+    /// slope a / (1 + a / (pi A)), which is too much when A is small: it
+    /// knows nothing of the chord. Helmbold's formula in Diederich's form,
+    /// a A / (a/pi + sqrt(A^2 + (a/pi)^2)), holds from slender to high
+    /// aspect ratios (Helmbold 1942; Diederich, NACA TN 2335, 1951; it is
+    /// the formula of the USAF DATCOM, section 4.1.3.2, for unswept wings
+    /// in incompressible flow). So the section's slope is scaled by the
+    /// factor that makes the lifting line give that instead. The loading's
+    /// shape, the induced drag for a given lift and the downwash are still
+    /// the lifting line's. A `Transonic` section does the same at each
+    /// Mach number.
+    pub fn on_surface(self, plan: Planform, roughness: f64) -> Section {
         match self {
-            Section::Subsonic(s) => s.steady_attachment(alpha, flap),
+            Section::Subsonic(s) => {
+                let k = s.lift_slope / std::f64::consts::PI;
+                let a = plan.effective_aspect;
+                let wanted = s.lift_slope * a / (k + (a * a + k * k).sqrt());
+                let factor = wanted / (1.0 - wanted / (std::f64::consts::PI * plan.aspect)) / s.lift_slope;
+                Section::Subsonic(Subsonic {
+                    drag_min: s.drag_min * roughness,
+                    lift_slope: s.lift_slope * factor.clamp(0.3, 1.5),
+                    ..s
+                })
+            }
+            Section::Transonic(t) => Section::Transonic(Transonic {
+                low_speed: Subsonic { drag_min: t.low_speed.drag_min * roughness, ..t.low_speed },
+                planform: plan,
+                ..t
+            }),
         }
     }
 
-    pub fn coefficients(&self, alpha: f64, mach: f64, attached: f64, flap: &FlapEffect) -> Coefficients {
+    /// The section at low speed.
+    pub fn low_speed(&self) -> &Subsonic {
+        match self {
+            Section::Subsonic(s) => s,
+            Section::Transonic(t) => &t.low_speed,
+        }
+    }
+
+    pub fn steady_attachment(&self, alpha: f64, mach: f64, flap: &FlapEffect) -> f64 {
+        match self {
+            Section::Subsonic(s) => s.steady_attachment(alpha, flap),
+            Section::Transonic(t) => t.stalling(mach).steady_attachment(alpha, flap),
+        }
+    }
+
+    /// `reynolds` is the Reynolds number of the chord.
+    pub fn coefficients(&self, alpha: f64, mach: f64, reynolds: f64, attached: f64, flap: &FlapEffect) -> Coefficients {
         match self {
             Section::Subsonic(s) => s.coefficients(alpha, mach, attached, flap),
+            Section::Transonic(t) => t.coefficients(alpha, mach, reynolds, attached, flap),
         }
     }
 
     /// The Mach number above which the section's compressibility rule
     /// stops growing.
     pub fn critical_mach(&self) -> f64 {
+        self.low_speed().critical_mach
+    }
+
+    /// The steepest its lift curve gets, 1/rad.
+    pub fn steepest(&self) -> f64 {
         match self {
-            Section::Subsonic(s) => s.critical_mach,
+            Section::Subsonic(s) => s.lift_slope / (1.0 - s.critical_mach.powi(2)).sqrt(),
+            Section::Transonic(t) => t.planform.strip_slope(t.low_speed.lift_slope, 1.0),
         }
     }
 
     /// Chords of travel over which separation follows the angle of attack.
     pub fn separation_lag(&self) -> f64 {
-        match self {
-            Section::Subsonic(s) => s.separation_lag,
-        }
+        self.low_speed().separation_lag
     }
 }
 
@@ -353,7 +616,7 @@ mod tests {
     #[test]
     fn a_flap_adds_lift_drag_and_nose_down_moment_and_stalls_earlier() {
         let s = section();
-        let flap = Flap { effectiveness: 0.9, saturation: 0.7, stall_shift: 0.4, drag: 0.9 };
+        let flap = Flap { effectiveness: 0.9, saturation: 0.7, stall_shift: 0.4, drag: 0.9, reversal: None };
         let down = flap_effect(&Deflected { chord_fraction: 0.3, deflection: 0.35, flap });
         let none = FlapEffect::default();
         let at = |alpha: f64, e: &FlapEffect| s.coefficients(alpha, 0.0, s.steady_attachment(alpha, e), e);
@@ -372,5 +635,55 @@ mod tests {
         let lift = |mach: f64| s.coefficients(0.05, mach, 1.0, &none).lift;
         assert!((lift(0.5) / lift(0.0) - 1.0 / (1.0f64 - 0.25).sqrt()).abs() < 1e-12);
         assert_eq!(lift(0.7), lift(2.0));
+    }
+
+    fn thin(planform: Planform) -> Transonic {
+        Transonic {
+            low_speed: Subsonic { lift_slope: std::f64::consts::TAU, zero_lift_alpha: 0.0, critical_mach: 0.8, moment: 0.0, drag_min: 0.0, drag_rise: 0.0, ..section() },
+            stall_mach: [[0.0, 1.0], [0.6, 1.0], [0.9, 0.7], [2.0, 0.7]],
+            planform,
+        }
+    }
+
+    /// An endless wing: Prandtl and Glauert below Mach 1, Ackeret above.
+    #[test]
+    fn a_wing_without_ends_follows_the_theories_of_two_dimensions() {
+        let s = thin(Planform::default());
+        let none = FlapEffect::default();
+        let at = |mach: f64, flap: &FlapEffect| s.coefficients(0.02, mach, REYNOLDS, 1.0, flap);
+        for (mach, slope) in [(0.0, 6.2832), (0.6, 7.854), (1.25, 5.3333), (1.5, 3.5777), (2.0, 2.3094)] {
+            let c = at(mach, &none);
+            assert!((c.lift / (slope * 0.02f64.sin()) - 1.0).abs() < 0.04, "Mach {mach}: {}", c.lift / 0.02);
+            if mach > 1.0 {
+                // The middle of the chord, and the force square to it.
+                assert!((c.moment / c.lift + 0.25).abs() < 1e-3 && (c.drag / (c.lift * 0.02) - 1.0).abs() < 1e-3, "{c:?}");
+            }
+        }
+        // A flap in supersonic flow: 4 E delta / beta, at its own middle.
+        let flap = Flap { effectiveness: 1.0, saturation: 10.0, stall_shift: 0.0, drag: 0.0, reversal: None };
+        let down = flap_effect(&Deflected { chord_fraction: 0.25, deflection: 0.04, flap });
+        let (with, without) = (at(1.5, &down), at(1.5, &none));
+        let lift = with.lift - without.lift;
+        assert!((lift / (3.5777 * 0.25 * 0.04) - 1.0).abs() < 0.04, "{lift}");
+        assert!(((with.moment - without.moment) / lift + (0.875 - 0.25)).abs() < 0.01);
+    }
+
+    /// A wing of low aspect ratio has its
+    /// steepest lift curve near Mach 1, without the endless wing's peak,
+    /// and nothing jumps on the way through.
+    #[test]
+    fn a_short_wing_goes_smoothly_through_mach_1() {
+        let s = thin(Planform { aspect: 3.75, effective_aspect: 3.75, leading_sweep: 0.55, middle_sweep: 0.27, downwash: 0.085 });
+        let none = FlapEffect::default();
+        let at = |mach: f64| s.coefficients(0.05, mach, REYNOLDS, s.stalling(mach).steady_attachment(0.05, &none), &none);
+        let steps: Vec<(f64, Coefficients)> = (0..=1000).map(|i| (i as f64 * 0.002, at(i as f64 * 0.002))).collect();
+        for w in steps.windows(2) {
+            let ((mach, a), (_, b)) = (w[0], w[1]);
+            assert!((a.lift - b.lift).abs() < 0.012 && (a.drag - b.drag).abs() < 0.001 && (a.moment - b.moment).abs() < 0.006, "a jump at Mach {mach}: {a:?} {b:?}");
+        }
+        let slope = |mach| s.planform.lift_slope(std::f64::consts::TAU, mach);
+        let steepest = (0..=200).map(|i| i as f64 * 0.01).max_by(|a, b| slope(*a).total_cmp(&slope(*b))).unwrap();
+        assert!((0.95..1.1).contains(&steepest) && slope(steepest) < 6.0, "{} at Mach {steepest}", slope(steepest));
+        assert!(slope(1.6) < slope(0.6));
     }
 }

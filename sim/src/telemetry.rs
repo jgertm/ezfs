@@ -3,7 +3,7 @@
 use glam::EulerRot;
 use serde::{Deserialize, Serialize};
 
-use crate::aero::{air_at, equivalent_airspeed};
+use crate::aero::{air_at, calibrated_airspeed};
 use crate::aircraft::Aircraft;
 use crate::earth::Earth;
 use crate::ground::ground_loads;
@@ -15,8 +15,8 @@ pub struct Telemetry {
     /// Latitude and longitude, rad.
     pub lat: f64,
     pub lon: f64,
-    /// Indicated airspeed, m/s: equivalent airspeed, what an instrument
-    /// without errors shows. A handbook's "calibrated" airspeed.
+    /// Indicated airspeed, m/s: calibrated airspeed, what an instrument
+    /// without errors shows.
     pub ias: f64,
     /// True airspeed, m/s.
     pub tas: f64,
@@ -83,7 +83,7 @@ pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
     Telemetry {
         lat: g.lat,
         lon: g.lon,
-        ias: equivalent_airspeed(&air),
+        ias: calibrated_airspeed(&air),
         tas: air.tas,
         mach: air.mach,
         altitude,

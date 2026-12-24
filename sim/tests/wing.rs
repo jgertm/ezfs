@@ -8,7 +8,7 @@ use sim::aero::{GroundPlane, air_data, evaluate};
 use sim::controls::{Channel, ControlSystem, Controller, Drive, Hinge};
 use sim::aircraft::{Aero, Body, Description, Hull, Inertia, Input, StripControl, StripDescription};
 use sim::dynamics::relaxed;
-use sim::section::{Flap, Section, Subsonic};
+use sim::section::{Flap, Planform, Section, Subsonic, Transonic};
 use sim::{Aircraft, Controls, Geodetic, State};
 
 fn section(lift_slope: f64) -> Section {
@@ -31,6 +31,10 @@ fn section(lift_slope: f64) -> Section {
 /// A wing of `n` strips with the chord a function of the spanwise
 /// position y / (b/2), and nothing else that matters.
 fn wing(span: f64, chord: impl Fn(f64) -> f64, n: usize) -> Aircraft {
+    wing_of(section(std::f64::consts::TAU), span, chord, n)
+}
+
+fn wing_of(section: Section, span: f64, chord: impl Fn(f64) -> f64, n: usize) -> Aircraft {
     let edge = |i: usize| -0.5 * span * (std::f64::consts::PI * i as f64 / n as f64).cos();
     let strips = (0..n)
         .map(|i| {
@@ -57,7 +61,7 @@ fn wing(span: f64, chord: impl Fn(f64) -> f64, n: usize) -> Aircraft {
             }
         })
         .collect();
-    let plain = Flap { effectiveness: 1.0, saturation: 1.0, stall_shift: 0.0, drag: 0.0 };
+    let plain = Flap { effectiveness: 1.0, saturation: 1.0, stall_shift: 0.0, drag: 0.0, reversal: None };
     Aircraft::new(Description {
         name: "wing".into(),
         mass: 1.0,
@@ -66,11 +70,11 @@ fn wing(span: f64, chord: impl Fn(f64) -> f64, n: usize) -> Aircraft {
         wing_span: span,
         chord: 1.0,
         datum: DVec3::ZERO,
-        sections: BTreeMap::from([("wing".to_string(), section(std::f64::consts::TAU))]),
+        sections: BTreeMap::from([("wing".to_string(), section)]),
         flaps: BTreeMap::from([(Input::Elevator, plain)]),
         strips,
         bodies: Vec::<Body>::new(),
-        aero: Aero { circulation_lag: 3.0, parasite_scale: 1.0, profile_scale: 1.0 },
+        aero: Aero { circulation_lag: 3.0, parasite_scale: 1.0, profile_scale: 1.0, sidewash: None },
         propeller: None,
         engine: None,
         jets: Vec::new(),
@@ -105,7 +109,10 @@ fn wing(span: f64, chord: impl Fn(f64) -> f64, n: usize) -> Aircraft {
 /// attack, with the circulations settled. `height` puts the ground that
 /// far below.
 fn polar(ac: &Aircraft, alpha: f64, height: Option<f64>) -> (f64, f64) {
-    let v = 50.0;
+    polar_at(ac, 50.0, alpha, height)
+}
+
+fn polar_at(ac: &Aircraft, v: f64, alpha: f64, height: Option<f64>) -> (f64, f64) {
     let level = State::at(Geodetic::from_degrees(0.0, 0.0, 1000.0), 0.0, 0.0);
     let s = State {
         vel: level.att * DVec3::new(alpha.cos(), 0.0, alpha.sin()) * v,
@@ -196,4 +203,78 @@ fn near_the_ground_induced_drag_falls_as_wieselsberger_found() {
     // Two spans up there is no ground effect left.
     let (lift, drag) = polar(&ac, alpha, Some(2.5 * span));
     assert_eq!((lift, drag), (free_lift, free_drag));
+}
+
+/// The same wing through the speed of sound: at each Mach number the
+/// circulations settle, and lift and drag are those of the theory for the
+/// whole wing.
+#[test]
+fn a_transonic_wing_has_the_theorys_lift_and_drag_at_each_mach_number() {
+    let Section::Subsonic(low_speed) = section(std::f64::consts::TAU) else { unreachable!() };
+    let transonic = Section::Transonic(Transonic {
+        low_speed: Subsonic { critical_mach: 0.8, ..low_speed },
+        stall_mach: [[0.0, 1.0], [1.0, 1.0], [2.0, 1.0], [3.0, 1.0]],
+        planform: Planform::default(),
+    });
+    let (span, chord, alpha) = (8.0, 2.0, 0.04f64);
+    let ac = wing_of(transonic, span, |_| chord, 16);
+    let sound = sim::atmosphere::air(1000.0, 0.0).speed_of_sound;
+    let aspect = span / chord;
+    // DATCOM below Mach 1; linear theory with the tips' loss above.
+    let below = |m: f64| std::f64::consts::TAU * aspect / (2.0 + (aspect * aspect * (1.0 - m * m) + 4.0).sqrt());
+    let above = |m: f64| {
+        let beta = (m * m - 1.0).sqrt();
+        4.0 / beta * (1.0 - 1.0 / (2.0 * aspect * beta))
+    };
+    for (mach, slope) in [(0.3, below(0.3)), (0.7, below(0.7)), (0.95, below(0.95)), (1.4, above(1.4)), (1.8, above(1.8))] {
+        let (lift, drag) = polar_at(&ac, mach * sound, alpha, None);
+        assert!((lift / (slope * alpha) - 1.0).abs() < 0.05, "Mach {mach}: lift slope {} against {slope}", lift / alpha);
+        if mach > 1.0 {
+            // No suction: the force is square to the chord.
+            assert!((drag / (lift * alpha) - 1.0).abs() < 0.05, "Mach {mach}: drag {drag} against {}", lift * alpha);
+        }
+    }
+}
+
+/// A short swept surface has the lift of the theory, whatever the number of
+/// its strips.
+#[test]
+fn a_few_strips_lift_as_much_as_many() {
+    let Section::Subsonic(low_speed) = section(std::f64::consts::TAU) else { unreachable!() };
+    let transonic = Section::Transonic(Transonic {
+        low_speed: Subsonic { critical_mach: 0.8, ..low_speed },
+        stall_mach: [[0.0, 1.0], [1.0, 1.0], [2.0, 1.0], [3.0, 1.0]],
+        planform: Planform::default(),
+    });
+    let (half_span, root, tip, sweep) = (2.0, 2.4, 0.8, 0.6f64);
+    let alpha = 0.04f64;
+    for n in [2, 4, 12] {
+        let mut d = wing_of(transonic, 2.0 * half_span, |eta| root + (tip - root) * eta.abs(), n).description;
+        for s in &mut d.strips {
+            s.a.x = -s.a.y.abs() * sweep.tan();
+            s.b.x = -s.b.y.abs() * sweep.tan();
+        }
+        let ac = Aircraft::new(d).unwrap();
+        let (lift, _) = polar(&ac, alpha, None);
+        // DATCOM, section 4.1.3.2, at low speed.
+        let aspect = 2.0 * half_span / (0.5 * (root + tip));
+        let middle = (sweep.tan() - 0.25 * (root - tip) / half_span).powi(2);
+        let mach2 = (50.0 / sim::atmosphere::air(1000.0, 0.0).speed_of_sound).powi(2);
+        let slope = std::f64::consts::TAU * aspect / (2.0 + (aspect * aspect * (1.0 - mach2 + middle) + 4.0).sqrt());
+        assert!((lift / (slope * alpha) - 1.0).abs() < 0.04, "{n} strips: lift slope {} against {slope}", lift / alpha);
+    }
+}
+
+/// The calibrated airspeeds and Mach numbers of the T-38A's climb, T.O.
+/// 1T-38A-1 (1967), figure A3-2, and one above Mach 1 at sea level, where
+/// the airspeed is the true one. The chart reads
+/// to 0.01 of Mach number, 1 % of the speed.
+#[test]
+fn the_airspeed_indicator_reads_calibrated_airspeed() {
+    for (feet, mach, knots) in [(0.0, 0.90, 596.0), (10_000.0, 0.91, 511.0), (30_000.0, 0.93, 357.0), (50_000.0, 0.93, 228.0), (0.0, 1.2, 1.2 * 661.47)] {
+        let air = sim::atmosphere::air(feet * 0.3048, 0.0);
+        let s = State::at(Geodetic::from_degrees(0.0, 0.0, 0.0), 0.0, mach * air.speed_of_sound);
+        let cas = sim::aero::calibrated_airspeed(&air_data(&s, air, DVec3::ZERO)) / 0.514444;
+        assert!((cas / knots - 1.0).abs() < 0.01, "Mach {mach} at {feet} ft: {cas} kt against {knots}");
+    }
 }

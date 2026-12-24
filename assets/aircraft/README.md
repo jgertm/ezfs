@@ -111,6 +111,15 @@ Then use `turn` for the angle in degrees from there to the low pitch stop.
 Fit the `[jet]` record to published thrust at several speeds and temperatures, and to the fuel flow. See [the cycle](../../sim/src/jet.rs).
 The thrust of an installed engine is less than its rating on a test bed. Fit the intake loss to the difference.
 
+### Fast aircraft
+
+Use a section with `model = "transonic"` for an aircraft that flies above Mach 0.6. See [the section models](../../sim/src/section.rs).
+Give the stall angles at four Mach numbers in `stall_mach`. Take them from the buffet limit in the flight manual.
+Give the drag of the sections and the fuselage for a Reynolds number of 10 million. The model scales the friction from there.
+Give the fuselage a `wave` record in `[bodies]` for the wave drag of the complete aircraft. See [`Wave`](../../sim/src/aircraft.rs).
+Give a control its `reversal` pressure in `[flaps]` if the elastic wing decreases its effect at high speed.
+Compare the lateral derivatives with wind-tunnel data if a report exists. Set `sidewash` in `[aero]` only from such data.
+
 ## Armaments
 
 An armament is one of the sets of weapons that an aircraft can carry. The aircraft carries one at a time.
