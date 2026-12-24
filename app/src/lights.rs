@@ -407,9 +407,24 @@ pub fn request(shared: &Shared, eye: DVec3) {
     }
 }
 
+/// The least distance from an aircraft in flight to someone who looks at
+/// it from outside, m: 500 ft. Nearer than that is a near midair collision
+/// (FAA Aeronautical Information Manual, paragraph 7-7-3).
+///
+/// Glare is light scattered in an eye, and grows as the inverse square of
+/// the distance. A camera outside the aircraft is some 10 m from it, where
+/// no eye is: at that distance the glare of a beacon covers the picture at
+/// each flash.
+const OBSERVER: f64 = 500.0 * 0.3048;
+
 /// The aircraft's own lights that its switches have on: drawn as
 /// points, and the landing and taxi lights as spots that light what
 /// they shine on. `origin` and `axes` place the model's frame in ECEF.
+///
+/// The pilot's eye is where the cockpit's camera is and gets the glare
+/// there. A camera outside gives each light the glare that it has from
+/// `OBSERVER`, if it is nearer than that. The light itself keeps its
+/// intensity.
 pub fn aircraft(
     lights: &[model::Light],
     switches: session::flight::Switches,
@@ -417,7 +432,7 @@ pub fn aircraft(
     axes: DQuat,
     eye: DVec3,
     utc: f64,
-    chase: bool,
+    from_cockpit: bool,
     lamps: &mut Vec<Lamp>,
     spots: &mut Vec<Spot>,
 ) {
@@ -443,13 +458,10 @@ pub fn aircraft(
         };
         let first = lamps.len();
         push(lamps, &light.fixture, position, frame, phase, eye, utc);
-        // The close chase camera exaggerates the strobe's veiling glare.
-        // Keep the lamp's intensity and meter input intact.
-        if chase && matches!(light.fixture, lights::Fixture::Anticollision { white: true, .. }) {
+        if !from_cockpit {
             for lamp in &mut lamps[first..] {
-                for glare in &mut lamp.glare {
-                    *glare *= 0.1;
-                }
+                let near = (lamp.offset.as_dvec3().length_squared() / (OBSERVER * OBSERVER)).min(1.0) as f32;
+                lamp.glare = lamp.glare.map(|share| share * near);
             }
         }
         if let lights::Fixture::Beam { peak, half } = light.fixture {

@@ -533,6 +533,16 @@ impl Sim {
         self.app.borrow().lights.borrow().at()
     }
 
+    /// The aircraft's own lights, as `scene::view` gives them to the
+    /// renderer for the flight as it is now.
+    pub fn own_lamps(&self) -> Vec<render::Lamp> {
+        let app = self.app.borrow();
+        let cache = app.terrain.borrow();
+        crate::with_earth_for_now(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
+            crate::scene::view(&app.visual, &app.aircraft, earth, &app.site, &app.flight, app.sun_illuminance, 0.0, app.renderer.picture_size()).lamps
+        })
+    }
+
     pub fn renderer(&self) -> std::cell::Ref<'_, render::Renderer> {
         std::cell::Ref::map(self.app.borrow(), |app| &app.renderer)
     }

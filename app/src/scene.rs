@@ -365,7 +365,7 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
     // The aircraft's own lights, as its switches have them.
     let mut lamps = Vec::new();
     let mut spots = Vec::new();
-    crate::lights::aircraft(&visual.model.aircraft.lights, flight.lights, model_origin, model_axes, camera_pos, flight.utc, matches!(flight.camera, Camera::Chase), &mut lamps, &mut spots);
+    crate::lights::aircraft(&visual.model.aircraft.lights, flight.lights, model_origin, model_axes, camera_pos, flight.utc, matches!(flight.camera, Camera::Cockpit), &mut lamps, &mut spots);
     View {
         camera_pos,
         camera_rot: camera_rot.as_quat(),
