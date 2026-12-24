@@ -9,5 +9,5 @@ pub use terrain_geoid::{Geoid, TILE as GEOID_TILE, label as geoid_label, TileId 
 mod store;
 mod surface;
 
-pub use store::Tiles;
+pub use store::{Patch, Tiles};
 pub use surface::{Surface, along, height_at};

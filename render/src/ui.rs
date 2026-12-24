@@ -23,6 +23,17 @@ pub struct Part {
     vertices: std::sync::Arc<[Vertex]>,
 }
 
+impl Part {
+    /// Whether `put` takes it into this frame.
+    pub fn fits(&self, frame: &Frame) -> bool {
+        self.size == frame.size
+    }
+    /// Whether two parts draw the same, for tests.
+    pub fn same(&self, other: &Part) -> bool {
+        self.size == other.size && bytemuck::cast_slice::<Vertex, u8>(&self.vertices) == bytemuck::cast_slice::<Vertex, u8>(&other.vertices)
+    }
+}
+
 #[derive(Default)]
 pub struct Frame {
     vertices: Vec<Vertex>,
@@ -194,7 +205,7 @@ impl Frame {
     /// Draws a `part` again. A part from a frame of another size is
     /// refused: its corners are in that frame's clip space.
     pub fn put(&mut self, part: &Part) -> bool {
-        if part.size != self.size {
+        if !part.fits(self) {
             return false;
         }
         self.parts.push((self.vertices.len(), part.clone()));

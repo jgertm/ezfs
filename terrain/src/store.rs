@@ -5,6 +5,7 @@
 //! the finest tile loaded there.
 
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use crate::{Index, Presence, Surface, Tile, TileId};
@@ -12,6 +13,44 @@ use crate::{Index, Presence, Surface, Tile, TileId};
 pub struct Tiles {
     pub index: Index,
     loaded: HashMap<TileId, Arc<Tile>>,
+}
+
+/// The tiles loaded about a place as they were at one moment, to ask on
+/// another thread (`Tiles::about`).
+#[derive(Clone)]
+pub struct Patch {
+    deepest: u8,
+    loaded: HashMap<TileId, Arc<Tile>>,
+}
+
+impl Patch {
+    /// The finest of them containing a point given in degrees.
+    pub fn finest_loaded(&self, lat: f64, lon: f64) -> Option<&Arc<Tile>> {
+        finest(&self.loaded, self.deepest, lat, lon)
+    }
+
+    /// A number of which tiles they are, whatever their order.
+    pub fn print(&self) -> u64 {
+        self.loaded.keys().map(print).fold(0, u64::wrapping_add)
+    }
+}
+
+fn print(id: &TileId) -> u64 {
+    let mut hasher = std::hash::DefaultHasher::new();
+    id.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn finest(loaded: &HashMap<TileId, Arc<Tile>>, deepest: u8, lat: f64, lon: f64) -> Option<&Arc<Tile>> {
+    let leaf = TileId::containing(deepest, lat, lon);
+    (0..=leaf.level).rev().find_map(|level| loaded.get(&leaf.ancestor(level)))
+}
+
+/// Whether a tile is anywhere within `dlat` and `dlon` degrees of a place.
+fn near(id: TileId, lat: f64, lon: f64, dlat: f64, dlon: f64) -> bool {
+    let half = id.size() / 2.0;
+    let across = (id.west() + half - lon + 180.0).rem_euclid(360.0) - 180.0;
+    (id.south() + half - lat).abs() <= half + dlat && across.abs() <= half + dlon
 }
 
 impl Tiles {
@@ -58,10 +97,19 @@ impl Tiles {
 
     /// The finest loaded tile containing a point given in degrees.
     pub fn finest_loaded(&self, lat: f64, lon: f64) -> Option<&Arc<Tile>> {
-        let leaf = TileId::containing(self.index.deepest(), lat, lon);
-        (0..=leaf.level)
-            .rev()
-            .find_map(|level| self.loaded.get(&leaf.ancestor(level)))
+        finest(&self.loaded, self.index.deepest(), lat, lon)
+    }
+
+    /// The loaded tiles that are anywhere within `dlat` and `dlon` degrees
+    /// of a place.
+    pub fn about(&self, lat: f64, lon: f64, dlat: f64, dlon: f64) -> Patch {
+        let loaded = self.loaded.iter().filter(|(id, _)| near(**id, lat, lon, dlat, dlon)).map(|(id, tile)| (*id, tile.clone())).collect();
+        Patch { deepest: self.index.deepest(), loaded }
+    }
+
+    /// The `Patch::print` of the tiles `about` a place.
+    pub fn print_about(&self, lat: f64, lon: f64, dlat: f64, dlon: f64) -> u64 {
+        self.loaded.keys().filter(|id| near(**id, lat, lon, dlat, dlon)).map(print).fold(0, u64::wrapping_add)
     }
 
     /// Whether the finest tile there is at a point is loaded. It is not
@@ -117,6 +165,28 @@ mod tests {
 
         tiles.remove(TileId::containing(3, lat, lon));
         assert_eq!(tiles.height(lat, lon), Some(10.0));
+    }
+
+    #[test]
+    fn a_patch_has_the_tiles_about_a_place() {
+        let mut tiles = tiles();
+        let (lat, lon) = (37.5, -179.9);
+        let print = |tiles: &Tiles| tiles.print_about(lat, lon, 0.4, 0.5);
+        let finest = TileId::containing(3, lat, lon);
+        tiles.insert(flat(TileId::containing(0, lat, lon), 10.0));
+        tiles.insert(flat(finest, 30.0));
+        // Across the 180th meridian too.
+        tiles.insert(flat(TileId::containing(3, lat, 179.9), 50.0));
+        let patch = tiles.about(lat, lon, 0.4, 0.5);
+        assert_eq!([lon, 179.9].map(|lon| patch.finest_loaded(lat, lon).unwrap().height(lat, lon)), [30.0, 50.0]);
+        assert_eq!(patch.print(), print(&tiles));
+        // A tile elsewhere is none of its business.
+        tiles.insert(flat(TileId::containing(3, -lat, 60.0), 5.0));
+        assert_eq!(patch.print(), print(&tiles));
+        tiles.remove(finest);
+        assert_ne!(patch.print(), print(&tiles));
+        // The patch still has it.
+        assert_eq!(patch.finest_loaded(lat, lon).unwrap().height(lat, lon), 30.0);
     }
 
     #[test]
