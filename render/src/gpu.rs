@@ -8489,8 +8489,16 @@ impl Renderer {
             indices.extend(coarser.indices.iter().map(|i| i + first));
             shapes.push(Shape { indices: from..indices.len() as u32, error: coarser.error, plants: plants(&coarser.vertices) });
         }
-        Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.landmark_arena,
-            key, mesh.origin, &vertices, &indices, &[crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }], 0.0, false, &[]);
+        let ready = crate::bridges::Prepared::new(crate::bridges::Mesh {
+            origin: mesh.origin,
+            vertices,
+            indices,
+            parts: vec![crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }],
+            tallest: 0.0,
+            buildings: false,
+            cells: Vec::new(),
+        });
+        Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.landmark_arena, key, &ready);
         // The landmark's one part's slot (`upload_parts`), for its shadows.
         let slot = self.landmark_arena.held.get(&key).map_or(0, |held| held.parts.0);
         let buffer = |label, contents: &[u8], usage| {
@@ -8509,8 +8517,8 @@ impl Renderer {
             let digest = {
                 use std::hash::{Hash, Hasher};
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                bytemuck::cast_slice::<_, u8>(&vertices).hash(&mut hasher);
-                indices.hash(&mut hasher);
+                bytemuck::cast_slice::<_, u8>(&ready.vertices).hash(&mut hasher);
+                ready.indices.hash(&mut hasher);
                 hasher.finish()
             };
             let placed = Placed {
@@ -8567,17 +8575,16 @@ impl Renderer {
 
     /// Puts a tile of bridges on the GPU under `key`: into the arenas,
     /// each deck given a slot (`bridges`).
-    pub fn upload_bridges(&mut self, key: u64, mesh: &crate::bridges::Mesh) {
+    pub fn upload_bridges(&mut self, key: u64, tile: &crate::bridges::Prepared) {
         self.note(format!("bridges {key:x}"));
         self.drop_bridges(key);
-        Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.bridges,
-            key, mesh.origin, &mesh.vertices, &mesh.indices, &mesh.parts, mesh.tallest, mesh.buildings, &mesh.cells);
+        Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.bridges, key, tile);
     }
 
     fn upload_parts(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout,
-        b: &mut crate::bridges::Bridges, key: u64, origin: glam::DVec3, vertices: &[crate::landmark::Vertex],
-        indices: &[u32], parts: &[crate::bridges::Part], tallest: f32, buildings: bool, cells: &[u32]) {
+        b: &mut crate::bridges::Bridges, key: u64, tile: &crate::bridges::Prepared) {
         use crate::bridges::{INDICES, LINES, PARTS, SLOT_BYTES, TILES, VERTICES};
+        let crate::bridges::Prepared { vertices, indices, parts, .. } = tile;
         let line_count: u32 = parts.iter().map(|p| p.lines.len().min(crate::landmark::MAX_LINES) as u32).sum();
         let counts = [vertices.len() as u32, indices.len() as u32, parts.len() as u32, line_count, 1];
         let before: Vec<u32> = b.ranges.iter().map(|r| r.capacity).collect();
@@ -8603,50 +8610,6 @@ impl Renderer {
             .map(|v| crate::landmark::Vertex { material: (v.material & 255) | ((v.material >> 8) + starts[PARTS]) << 8, ..*v })
             .collect();
         let indices: Vec<u32> = indices.iter().map(|i| i + starts[VERTICES]).collect();
-        // A sphere about the box of its vertices.
-        let (low, high) = vertices.iter().fold((glam::Vec3::INFINITY, glam::Vec3::NEG_INFINITY), |(l, h), v| {
-            let p = glam::Vec3::from_array(v.position);
-            (l.min(p), h.max(p))
-        });
-        let (centre, radius) = if vertices.is_empty() { (glam::Vec3::ZERO, 0.0) } else { ((low + high) / 2.0, (high - low).length() / 2.0) };
-        // The least half of anything in it a pixel may be wider than,
-        // across its cross-section or along it, and the least pixel any
-        // part of it begins to fade at (`Held::thinnest`, `fade_start`).
-        // Each cell's triangles (`Mesh::cells`), the thickest buildings'
-        // first, with its bands, sphere and highest point.
-        // A tile of decks is given its cells here (`bridges::deck_cells`),
-        // with no bands. A tile with no cells is one cell, of the tile's
-        // own sphere.
-        let cell_counts = if buildings { cells.to_vec() } else { crate::bridges::deck_cells(indices.len()) };
-        let mut sorted = Vec::with_capacity(indices.len());
-        let mut held_cells = Vec::with_capacity(cell_counts.len());
-        let mut at = 0usize;
-        let thinnest = if buildings { crate::bridges::thinnest(&vertices, parts.len(), starts[PARTS]) } else { Vec::new() };
-        for &count in &cell_counts {
-            let slice = &indices[at..(at + count as usize).min(indices.len())];
-            at += slice.len();
-            let points: Vec<glam::Vec3> = slice.iter().map(|&i| glam::Vec3::from_array(vertices[(i - starts[VERTICES]) as usize].position)).collect();
-            let (low, high_corner) = points.iter().fold((glam::Vec3::INFINITY, glam::Vec3::NEG_INFINITY), |(l, h), p| (l.min(*p), h.max(*p)));
-            let (middle, radius) = if points.is_empty() { (glam::Vec3::ZERO, 0.0) } else { ((low + high_corner) / 2.0, (high_corner - low).length() / 2.0) };
-            let up = (origin + middle.as_dvec3()).normalize();
-            let high = points.iter().map(|p| p.as_dvec3().dot(up)).fold(f64::NEG_INFINITY, f64::max) as f32;
-            let offset = sorted.len() as u32;
-            let bands = if buildings {
-                let (s, b) = crate::bridges::bands(&thinnest, &vertices, slice, parts, starts[PARTS], starts[VERTICES]);
-                sorted.extend(s);
-                b
-            } else {
-                sorted.extend_from_slice(slice);
-                Vec::new()
-            };
-            let thickest = if !buildings { f32::INFINITY } else { slice.iter().map(|&i| parts.get(((vertices[(i - starts[VERTICES]) as usize].material >> 8) - starts[PARTS]) as usize).map_or(f32::INFINITY, |p| p.fade[0] / 8.0)).fold(0.0, f32::max) };
-            held_cells.push(crate::bridges::Cell { offset, count: slice.len() as u32, centre: middle, radius, high, bands, thickest });
-        }
-        sorted.extend_from_slice(&indices[at..]);
-        if held_cells.is_empty() {
-            held_cells.push(crate::bridges::Cell { offset: 0, count: indices.len() as u32, centre, radius, high: f32::INFINITY, bands: Vec::new(), thickest: f32::INFINITY });
-        }
-        let indices = sorted;
         let mut lines = Vec::new();
         let parts: Vec<crate::bridges::PartUniform> = parts
             .iter()
@@ -8676,17 +8639,18 @@ impl Renderer {
             key,
             crate::bridges::Held {
                 made: crate::bridges::made(),
-                origin,
+                origin: tile.origin,
                 vertices: (starts[VERTICES], counts[VERTICES]),
                 indices: (starts[INDICES], counts[INDICES]),
                 parts: (starts[PARTS], counts[PARTS]),
                 lines: (starts[LINES], counts[LINES]),
                 tile: starts[TILES],
-                centre,
-                radius,
-                tallest,
-                buildings,
-                cells: held_cells,
+                centre: tile.centre,
+                radius: tile.radius,
+                around: tile.around,
+                tallest: tile.tallest,
+                buildings: tile.buildings,
+                cells: tile.cells.clone(),
             },
         );
     }
@@ -10853,9 +10817,7 @@ impl Renderer {
                     let offset = (held.origin - view.camera_pos).as_vec3();
                     let length = shadow::shadow_length(held.tallest, elevation);
                     let needs = |centre: Vec3, radius: f32| shadow::needs(cascades, layer, offset + centre, radius, length, view.sun.direction, view.camera_rot, tan_y, aspect);
-                    // The tile's sphere, grown to hold its cells' spheres.
-                    let radius = held.cells.iter().map(|c| (c.centre - held.centre).length() + c.radius).fold(held.radius, f32::max);
-                    if !needs(held.centre, radius) {
+                    if !needs(held.centre, held.around) {
                         continue;
                     }
                     if held.cells.len() < 2 {

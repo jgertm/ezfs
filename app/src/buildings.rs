@@ -63,9 +63,9 @@ pub struct Buildings {
     pub root: Root,
     children: HashMap<TileId, Vec<Node>>,
     /// As `bridges::Bridges` keeps them.
-    meshes: HashMap<TileId, (Rc<render::bridges::Mesh>, u64)>,
+    meshes: HashMap<TileId, (Rc<render::bridges::Prepared>, u64)>,
     /// Each held tile's far casters (`Tile::far`), where it has any.
-    far: HashMap<TileId, Rc<render::bridges::Mesh>>,
+    far: HashMap<TileId, Rc<render::bridges::Prepared>>,
     /// Tiles whose far casters are in the renderer, and the frame each
     /// was last cast in.
     far_on_gpu: HashMap<TileId, u64>,
@@ -469,7 +469,7 @@ async fn fetch(buildings: &Shared, node: Node) -> Result<(), Error> {
         (node.id().level > b.root.root_level).then(|| b.read.get(&node.id().ancestor(node.id().level - 1)).cloned()).flatten()
     };
     let id = node.id();
-    let meshes = |tile: &Tile| (mesh(tile), far_mesh(tile));
+    let meshes = |tile: &Tile| (render::bridges::Prepared::new(mesh(tile)), far_mesh(tile).map(render::bridges::Prepared::new));
     let (tile, made) = assets::load_decoded(&address, move |bytes| {
         let tile = Tile::decode(&bytes, id, parent.as_deref()).map_err(|e| e.to_string())?;
         if tile.id != id {
