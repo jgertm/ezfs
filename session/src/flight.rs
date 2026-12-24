@@ -441,7 +441,7 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
     next.look.advance(next.camera, inputs.pad, dt);
     let (mut controls, trim_holds) = input::controls(&next.controls, &next.trim_holds, inputs, dt);
     controls.throttle = next.throttle_gesture.advance(controls.throttle, inputs.pad, inputs.pad_before, dt);
-    let lever = inputs.pad.and_then(|pad| pad.hand.as_ref()).and_then(|hand| hand.lever);
+    let lever = inputs.pad.and_then(|pad| pad.hand.as_ref()).and_then(|hand| Some((hand.lever_of, hand.lever?)));
     (next.lever, controls.throttle) = input::lever::advance(next.lever, controls.throttle, lever, dt);
     // The pilot's hands against the autopilot's: a deliberate input
     // disconnects it; the throttle stays the pilot's.

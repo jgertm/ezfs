@@ -366,6 +366,29 @@ fn the_throttle_goes_with_whatever_flies() {
             assert!(help.contains(name), "with {with}, {name} is not in {help}");
         }
     }
+    // The stick's own lever takes the throttle when it is moved, and the
+    // STECS takes it back; neither jumps.
+    for (device, part) in [(STICK, "lever"), (THROTTLE, "levers"), (STICK, "lever")] {
+        rig.sim.key_down("KeyR", "r", false);
+        rig.frames(20);
+        rig.sim.key_up("KeyR");
+        rig.play(device, part, |_| ());
+        rig.frames(30);
+        assert_eq!(rig.control("throttle"), 0.0, "{part}, moved to idle");
+        let seen = rig.rewind(device, part, control("throttle"));
+        assert_eq!(most(&seen), 1.0, "{part}");
+        rig.frames(60);
+    }
+    // And beside a gamepad that flies.
+    rig.pads.push(headless::pad("Steam Deck (STANDARD GAMEPAD Vendor: 28de Product: 1205)", "standard"));
+    rig.pads[0].axes[0] = 1.0;
+    rig.pads[0].timestamp = 1e6;
+    rig.frames(30);
+    assert_eq!(text(&rig.sim, "pad"), "Steam Deck");
+    let seen = rig.play(STICK, "lever", control("throttle"));
+    assert_eq!((seen.first(), seen.last()), (Some(&1.0), Some(&0.0)));
+    rig.pads.clear();
+    rig.frames(3);
     // And the stick flies with it there.
     let seen = rig.play(STICK, "roll", control("roll"));
     assert_eq!((least(&seen), most(&seen)), (-1.0, 1.0));

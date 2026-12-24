@@ -159,7 +159,8 @@ pub fn list_down(pad: &Pad, button: usize) -> bool {
 /// The same in a menu, where a joystick's hat counts too while it is an
 /// analogue one.
 pub fn menu_down(pad: &Pad, button: usize) -> bool {
-    let pushed = |axis: usize, way: f64| pad.hand.is_some() && pad.axes.get(axis).is_some_and(|v| v * way > PRESSED);
+    let stick = pad.hand.as_ref().is_some_and(|hand| hand.name(joystick::STICK).is_some());
+    let pushed = |axis: usize, way: f64| stick && pad.axes.get(axis).is_some_and(|v| v * way > PRESSED);
     list_down(pad, button)
         || match button {
             12 => pushed(3, -1.0),
@@ -252,6 +253,9 @@ pub struct Tracking {
     pub origin: Option<Origin>,
     /// The ids of connected pads whose layout is not known.
     pub strangers: Vec<String>,
+    /// Each lever connected, by its device's number, and where it was
+    /// when one was last moved; the one moved last is the first.
+    pub levers: Vec<(u32, f64)>,
 }
 
 /// Follows the pads from one frame to the next. `pads` are the connected
@@ -291,6 +295,11 @@ pub fn poll_tuned(previous: &Tracking, pads: &[Pad], saved: &Saved, tunings: &Tu
         let flies = pad.index;
         throttles.iter().filter(|t| t.index != flies).fold(pad, |pad, t| joystick::add(pad, t))
     });
+    let levers = levers(&previous.levers, &known);
+    let pad = pad.map(|pad| match levers.first() {
+        Some(&lever) => joystick::with_lever(pad, lever),
+        None => pad,
+    });
     let origin = pad
         .as_ref()
         .and_then(|pad| known.iter().find(|(known, _)| known.index == pad.index))
@@ -313,9 +322,29 @@ pub fn poll_tuned(previous: &Tracking, pads: &[Pad], saved: &Saved, tunings: &Tu
                 ..pad.clone()
             })
         });
-    let next = Tracking { pad, before, origin, strangers };
+    let next = Tracking { pad, before, origin, strangers, levers };
     let commands = commands(Duty::Flight, &next);
     (next, commands)
+}
+
+/// The levers of the pads connected, as `Tracking::levers` has them. One
+/// that is moved takes over from the first; until one is, a throttle's
+/// comes before a stick's.
+fn levers(before: &[(u32, f64)], pads: &[(Pad, Origin)]) -> Vec<(u32, f64)> {
+    let now: Vec<(u32, f64)> = pads.iter().filter_map(|(pad, _)| Some((pad.index, pad.hand.as_ref()?.lever?))).collect();
+    let was = |of: u32| before.iter().position(|(b, _)| *b == of);
+    let throttle = |of: u32| pads.iter().any(|(pad, _)| pad.index == of && joystick::of(pad).is_some_and(|m| m.role == Role::Throttle));
+    let first = now
+        .iter()
+        // The first follows its lever; another has to be moved.
+        .find(|(of, at)| was(*of).is_some_and(|i| i > 0 && (before[i].1 - at).abs() > crate::lever::TAKES))
+        .or_else(|| now.iter().find(|(of, _)| was(*of) == Some(0)))
+        .or_else(|| now.iter().find(|(of, _)| throttle(*of)))
+        .or(now.first());
+    let Some(&first) = first else { return Vec::new() };
+    let taken = was(first.0) != Some(0);
+    let rest = now.iter().filter(|(of, _)| *of != first.0).map(|&(of, at)| (of, was(of).filter(|_| !taken).map_or(at, |i| before[i].1)));
+    std::iter::once(first).chain(rest).collect()
 }
 
 /// The throttles that are part of a pad.

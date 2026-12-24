@@ -6,7 +6,8 @@
 //! wherever it was left. The throttle then runs to the lever at `RATE`,
 //! so that nothing jumps, and from there on is the lever, position for
 //! position. Anything else that sets the throttle takes it back until the
-//! lever is moved again.
+//! lever is moved again. Of several levers, the one moved last is given
+//! (`gamepad::poll`); a new one takes the throttle in the same way.
 
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +21,8 @@ pub const RATE: f64 = 2.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Lever {
+    /// The device the lever is on.
+    of: u32,
     /// Where the lever was when the throttle was last something else's.
     rest: Option<f64>,
     /// The throttle as the lever last set it, while the lever has it.
@@ -30,23 +33,24 @@ pub struct Lever {
 
 /// The throttle `dt` seconds on: `throttle` is where everything else
 /// leaves it, `lever` where the lever is, if it is there and says so.
-pub fn advance(state: Lever, throttle: f64, lever: Option<f64>, dt: f64) -> (Lever, f64) {
-    let Some(at) = lever else {
+pub fn advance(state: Lever, throttle: f64, lever: Option<(u32, f64)>, dt: f64) -> (Lever, f64) {
+    let Some((of, at)) = lever else {
         // Gone, or silent since it came: the throttle stays, and the
         // lever has it still if it comes back where it was.
         return (state, throttle);
     };
+    let state = if state.of == of { state } else { Lever { of, ..Lever::default() } };
     let had = state.set.is_some_and(|set| set == throttle);
     if !had {
         let rest = if state.set.is_some() { at } else { state.rest.unwrap_or(at) };
         if (at - rest).abs() <= TAKES {
-            return (Lever { rest: Some(rest), set: None, met: false }, throttle);
+            return (Lever { of, rest: Some(rest), set: None, met: false }, throttle);
         }
     }
     let met = had && state.met;
     let step = RATE * if dt.is_finite() { dt.clamp(0.0, 0.25) } else { 0.0 };
     let next = if met { at } else { throttle + (at - throttle).clamp(-step, step) };
-    (Lever { rest: Some(at), set: Some(next), met: met || next == at }, next)
+    (Lever { of, rest: Some(at), set: Some(next), met: met || next == at }, next)
 }
 
 #[cfg(test)]
@@ -56,7 +60,7 @@ mod tests {
     const FRAME: f64 = 1.0 / 60.0;
 
     fn run(state: Lever, throttle: f64, lever: Option<f64>, frames: usize) -> (Lever, f64) {
-        (0..frames).fold((state, throttle), |(s, t), _| advance(s, t, lever, FRAME))
+        (0..frames).fold((state, throttle), |(s, t), _| advance(s, t, lever.map(|at| (0, at)), FRAME))
     }
 
     #[test]
@@ -74,9 +78,9 @@ mod tests {
         let (state, t) = run(state, t, Some(0.55), 30);
         assert_eq!(t, 0.55);
         // Met: a slam is there in the same frame, and small moves count.
-        let (state, t) = advance(state, t, Some(1.0), FRAME);
+        let (state, t) = advance(state, t, Some((0, 1.0)), FRAME);
         assert_eq!(t, 1.0);
-        assert_eq!(advance(state, t, Some(0.999), FRAME).1, 0.999);
+        assert_eq!(advance(state, t, Some((0, 0.999)), FRAME).1, 0.999);
     }
 
     #[test]
@@ -99,6 +103,6 @@ mod tests {
         let (state, t) = run(state, 0.0, Some(0.6), 60);
         let (state, t) = run(state, t, None, 60);
         assert_eq!(t, 0.6);
-        assert_eq!(advance(state, t, Some(0.6), FRAME).1, 0.6);
+        assert_eq!(advance(state, t, Some((0, 0.6)), FRAME).1, 0.6);
     }
 }

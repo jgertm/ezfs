@@ -102,7 +102,7 @@ The throttle adds its controls to that pad. If no pad is connected, the throttle
 
 | Control | Function |
 |---|---|
-| Levers | Throttle, with idle toward the pilot. The lever that is further forward sets the throttle. |
+| Levers | Throttle, with idle toward the pilot. Of the two, the lever that is further forward sets the throttle. |
 | BRK | Forward: airbrake in. Back: airbrake out. |
 | Stem lever | Gear up and gear down |
 | SW1 | Flaps |
@@ -115,6 +115,7 @@ The last 1 % of the travel at each end is the stop.
 
 `src/lever.rs` connects a lever to the throttle. A lever does not set the throttle until the pilot moves it by 2 % of its travel.
 The throttle then moves to the lever at a limited rate and follows it. A key or a button that sets the throttle disconnects the lever until the next movement.
+If the stick and the throttle are both connected, the lever that the pilot moved last sets the throttle. This is also true when a gamepad flies the aircraft.
 
 ## Add a joystick
 

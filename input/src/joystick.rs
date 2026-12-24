@@ -255,8 +255,11 @@ pub const GENERIC_MAPPING: &str = "joystick";
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Hand {
     /// The throttle lever, 0 idle to 1 full; none if there is none, or
-    /// it has not said where it is.
+    /// it has not said where it is. In the pad that flies, the lever of
+    /// all those connected that was moved last (`gamepad::poll`).
     pub lever: Option<f64>,
+    /// The number of the device that lever is on.
+    pub lever_of: u32,
     /// What each control is called, by our numbers.
     pub names: Vec<(usize, &'static str)>,
     /// The throttles added to the pad, by their numbers.
@@ -359,13 +362,24 @@ pub fn read(model: &Model, raw: &Pad) -> Pad {
     Pad {
         axes: vec![full(model.roll), full(model.pitch), full(model.look.map(|look| look[0])), full(model.look.map(|look| look[1])), full(model.twist)],
         buttons,
-        hand: Some(Hand { lever, names, parts: Vec::new() }),
+        hand: Some(Hand { lever, lever_of: raw.index, names, parts: Vec::new() }),
         ..raw.clone()
     }
 }
 
-/// The pad that flies with a throttle added: the throttle's lever in
-/// place of the pad's own, and its buttons beside the pad's.
+/// The pad that flies with the lever that has the throttle, whichever
+/// device it is on.
+pub fn with_lever(mut pad: Pad, (of, at): (u32, f64)) -> Pad {
+    let hand = pad.hand.get_or_insert_default();
+    (hand.lever, hand.lever_of) = (Some(at), of);
+    if hand.name(LEVER).is_none() {
+        hand.names.push((LEVER, "THROTTLE"));
+    }
+    pad
+}
+
+/// The pad that flies with a throttle added: the throttle's buttons
+/// beside the pad's.
 pub fn add(pad: Pad, throttle: &Pad) -> Pad {
     let (mut pad, Some(extra)) = (pad, throttle.hand.as_ref()) else { return throttle.clone() };
     pad.buttons.resize(pad.buttons.len().max(throttle.buttons.len()), 0.0);
@@ -373,10 +387,6 @@ pub fn add(pad: Pad, throttle: &Pad) -> Pad {
         *button = button.max(*other);
     }
     let hand = pad.hand.get_or_insert_default();
-    let named = |c: usize| extra.name(c).is_some();
-    // The lever that moves the throttle is the one named.
-    hand.lever = if named(LEVER) { extra.lever } else { hand.lever };
-    hand.names.retain(|(c, _)| *c != LEVER || !named(LEVER));
     let new: Vec<_> = extra.names.iter().filter(|(c, _)| !hand.names.iter().any(|(h, _)| h == c)).copied().collect();
     hand.names.extend(new);
     hand.parts.push(throttle.index);
