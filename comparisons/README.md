@@ -214,6 +214,12 @@ A slow view takes approximately 15 seconds. The flag needs `only` or `view`.
 
 The build also makes a picture of each view with each version, `<view>.kept.png` and `<view>.now.png`, and tells if they are the same.
 
+The views of the region have no aircraft. To time a view with the Cessna 172 and its lights, build `//comparisons:aircraft_views` with the flag `view`:
+
+```sh
+bazelisk build --config=rbe //comparisons:aircraft_views --//comparisons:turns=16 --//comparisons:view="town=lat=37.30&lon=-121.86&heading=310&agl=500&camera=chase&time=07:00"
+```
+
 To time all cells in turn, keep the timer, change the code, and build the map:
 
 ```sh

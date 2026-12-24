@@ -2,7 +2,7 @@ load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("//assets/aircraft:fleet.bzl", "FLEET")
 load("//gallery:browser.bzl", "browser_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
-load(":defs.bzl", "COMPARISON", "VISIBLE", "drawer", "drawer_inputs_test", "flight", "flight_comparison", "heatmap_comparison", "mac_cells", "number_flag", "optimised", "optimised_for_mac", "views_flag")
+load(":defs.bzl", "COMPARISON", "VISIBLE", "aircraft_views", "drawer", "drawer_inputs_test", "flight", "flight_comparison", "heatmap_comparison", "mac_cells", "number_flag", "optimised", "optimised_for_mac", "views_flag")
 
 _REPORTER_DEPS = [
     "//gallery",
@@ -401,6 +401,14 @@ heatmap_comparison(
         "scale=0.75",
     ]),
     timer = ":cell_timer",
+)
+
+# Views with the aircraft and its lights, which the region's views leave out:
+# README.md, "Before and after in one build".
+aircraft_views(
+    name = "aircraft_views",
+    aircraft = "c172sp",
+    query = _REGION.replace("hide-aircraft&", ""),
 )
 
 # The same views on the Mac of the user, whose GPU is of another kind, at the
