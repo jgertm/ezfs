@@ -13,6 +13,7 @@ mod film;
 #[cfg(target_os = "linux")]
 mod gamescope;
 mod heaps;
+mod live;
 mod log;
 mod pads;
 mod record;
@@ -206,6 +207,12 @@ pub struct Cli {
     /// With --video or --frame-times, how long the flight is, s
     #[arg(long, default_value_t = 10.0)]
     seconds: f64,
+
+    /// With --replay, fly the recorded inputs as a flight of now: at this
+    /// machine's own pace, with the levels its own controller chooses
+    /// (native/src/live.rs). --frame-log writes the frames
+    #[arg(long, conflicts_with_all = ["headless", "stills", "clip_every", "video", "replay_level"])]
+    live: bool,
 
     /// With --replay, hold this level in place of the recorded ones:
     /// render scale, detail rung, frame rate and reach, as 0.75,2,60,3

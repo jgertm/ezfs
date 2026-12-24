@@ -19,6 +19,7 @@ while (($#)); do
   case $1 in
     --stills|--clip-every) pictures+=("$1" "$2"); shift 2;;
     --video) pictures+=("$1" "$out/pictures/$2"); shift 2;;
+    --live) timing+=("$1" --frame-log "$out/timing/flight.csv"); shift;;
     *) timing+=("$1"); shift;;
   esac
 done

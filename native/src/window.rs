@@ -22,13 +22,14 @@ use winit::keyboard::NamedKey;
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 use crate::bench::{self, Bench, Step};
+use crate::live::Live;
 use crate::replay::Replayer;
 use crate::pads::Pads;
 use crate::scenes::Scene;
 use crate::Cli;
 
 enum Mode {
-    Fly { query: String, pads: Pads },
+    Fly { query: String, pads: Pads, live: Option<Box<Live>> },
     Bench { scenes: Vec<Scene>, out: PathBuf, bench: Option<Bench> },
     /// A session record replayed at its own pace (`replay`): the
     /// recorded frame times, from the real time of its first frame.
@@ -491,9 +492,16 @@ impl ApplicationHandler for Program {
                     }
                     return;
                 }
-                if let Mode::Fly { pads, .. } = &mut self.mode {
+                if let Mode::Fly { pads, live, .. } = &mut self.mode {
                     render::stage("pads");
-                    sim.set_pads(pads.read(app::native::now()));
+                    match live {
+                        None => sim.set_pads(pads.read(app::native::now())),
+                        Some(live) => match live.give(sim) {
+                            Ok(true) => {}
+                            Ok(false) => return event_loop.exit(),
+                            Err(e) => return self.fail(event_loop, e),
+                        },
+                    }
                     render::stage("fly");
                     sim.fly();
                     // A link the pilot followed: the desktop's browser.
@@ -584,7 +592,7 @@ fn run(program: Program) -> Result<(), String> {
             crate::record::send_at_end(&program.cli.record_dir.clone().unwrap_or_else(crate::record::root));
         }
     }
-    let ran = match (std::mem::replace(&mut program.mode, Mode::Fly { query: String::new(), pads: Pads::none() }), &program.sim) {
+    let ran = match (std::mem::replace(&mut program.mode, Mode::Fly { query: String::new(), pads: Pads::none(), live: None }), &program.sim) {
         (Mode::Replay { replayer, .. }, Some(sim)) => ran.and_then(|()| replayer.finish(sim).map(|said| println!("{said}"))),
         _ => ran,
     };
@@ -603,14 +611,21 @@ fn program(cli: Cli, root: PathBuf, mode: Mode) -> Program {
 /// Flies from the page's address's `query`.
 pub fn fly(cli: Cli, root: PathBuf, query: String) -> Result<(), String> {
     let frame_log = cli.frame_log.as_deref().map(FrameLog::open).transpose()?;
-    run(Program { frame_log, ..program(cli, root, Mode::Fly { query, pads: Pads::new() }) })
+    run(Program { frame_log, ..program(cli, root, Mode::Fly { query, pads: Pads::new(), live: None }) })
 }
 
 /// Replays a session record in a window at its recorded pace
-/// (`replay::Replayer`): for the frame times of this machine.
-pub fn replay(cli: Cli, root: PathBuf, path: PathBuf) -> Result<(), String> {
+/// (`replay::Replayer`): for the frame times of this machine. With
+/// `--live`, its inputs flown at this machine's own pace (`live::Live`).
+pub fn replay(mut cli: Cli, root: PathBuf, path: PathBuf) -> Result<(), String> {
     let out = cli.out.clone().unwrap_or_else(|| PathBuf::from("replay"));
     let replayer = Box::new(Replayer::load(&cli, &path, &out)?);
+    if cli.live {
+        let (key, items, query) = replayer.into_live();
+        cli.no_record = true;
+        let frame_log = cli.frame_log.as_deref().map(FrameLog::open).transpose()?;
+        return run(Program { frame_log, ..program(cli, root, Mode::Fly { query, pads: Pads::none(), live: Some(Box::new(Live::new(key, items))) }) });
+    }
     if replayer.pictures() {
         return Err("stills and clips need --headless: a window's picture is not read back".into());
     }
