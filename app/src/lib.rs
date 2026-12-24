@@ -268,8 +268,8 @@ struct App {
     /// A start made on the terrain that was loaded, to be made again on
     /// the finest once it has come: see `Placing`.
     placing: Option<Placing>,
-    /// The start at a runway made on that terrain, a part solved each
-    /// frame: see `place_again`.
+    /// The start made on that terrain, a part solved each frame: see
+    /// `place_again`.
     beginning: Option<flight::Beginning>,
     /// The round of Air Combat played, if one is, where its sight is, and
     /// where its display was last drawn, for a pointer (`air_combat`).
@@ -2688,8 +2688,8 @@ fn set_up_pad(app: &mut App) {
 /// at the points the start stands on, and the start made again on it.
 #[derive(Clone, Copy, Debug)]
 enum Placing {
-    /// `Command::StartOnRunway` or `Command::StartInAir`.
-    Command(Command),
+    /// At the site's runway.
+    Runway(flight::Runway),
     /// The start the page was asked for (`start::flight`), at the place
     /// it asks for.
     Start,
@@ -2703,7 +2703,7 @@ impl Placing {
     /// above; or the place asked for.
     fn points(self, start: &start::Start, site: &Site) -> Vec<(f64, f64)> {
         match self {
-            Placing::Command(_) => [site.start(), site.on_centreline(-site.length / 2.0)]
+            Placing::Runway(_) => [site.start(), site.on_centreline(-site.length / 2.0)]
                 .iter()
                 .map(|p| (p.lat.to_degrees(), p.lon.to_degrees()))
                 .collect(),
@@ -2719,28 +2719,26 @@ impl Placing {
     }
 }
 
-/// The start of `placing` made from `before`, on `earth`: what the
-/// command, or the page's start, makes, keeping what each keeps.
-fn placed(app: &App, earth: &Earth, before: &flight::Flight, placing: Placing) -> flight::Flight {
+/// The start of `placing`, nothing solved yet, which takes the time of
+/// several frames to solve; or None for the start the page was asked for,
+/// solved at once (`asked`).
+fn beginning(app: &App, earth: &Earth, placing: Placing) -> Option<flight::Beginning> {
     match placing {
-        Placing::Command(command) => flight::apply(&app.aircraft, earth, &app.site, before, command),
-        Placing::Round => air_combat::start(app, earth, before),
-        Placing::Start => flight::Flight {
-            camera: before.camera,
-            lights: before.lights,
-            loads: before.loads,
-            ..start::flight(&app.start, &app.aircraft, earth, &app.site, before.utc)
-        },
+        Placing::Runway(runway) => Some(flight::begin(&app.aircraft, earth, &app.site, runway)),
+        Placing::Round => Some(air_combat::start(app, earth)),
+        Placing::Start => None,
     }
 }
 
-/// The start at a runway, if `placing` is one, which takes the time of
-/// several frames to solve.
-fn at_runway(placing: Placing) -> Option<flight::Runway> {
-    match placing {
-        Placing::Command(Command::StartOnRunway) => Some(flight::Runway::LinedUp),
-        Placing::Command(Command::StartInAir) => Some(flight::Runway::Final),
-        _ => None,
+/// The start the page was asked for, with what it keeps of the flight
+/// before.
+fn asked(app: &App, earth: &Earth) -> flight::Flight {
+    let before = &app.flight;
+    flight::Flight {
+        camera: before.camera,
+        lights: before.lights,
+        loads: before.loads,
+        ..start::flight(&app.start, &app.aircraft, earth, &app.site, before.utc)
     }
 }
 
@@ -2751,33 +2749,21 @@ fn place_again(app: &mut App) {
     if !placing.all_points(app).iter().all(|&(lat, lon)| cache.tiles.is_complete(lat, lon) && app.geoid.has(terrain::GeoidTile::at(lat, lon))) {
         return;
     }
-    if let Some(runway) = at_runway(placing) {
-        let before = app.beginning;
-        let (beginning, made) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
-            let beginning = before.unwrap_or_else(|| flight::begin(&app.aircraft, earth, &app.site, runway)).advance(&app.aircraft, earth);
-            let made = beginning.outcome().map(|flight| {
-                let flight = flight::started_again(&app.flight, flight);
-                (flight, air_combat::begin(app, earth, &flight))
-            });
-            (beginning, made)
-        });
-        drop(cache);
-        let Some((flight, combat)) = made else {
-            app.beginning = Some(beginning);
-            return;
+    let (beginning, made) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
+        let beginning = app.beginning.or_else(|| beginning(app, earth, placing)).map(|b| b.advance(&app.aircraft, earth));
+        let flight = match &beginning {
+            Some(beginning) => beginning.outcome().map(|flight| flight::started_again(&app.flight, flight)),
+            None => Some(asked(app, earth)),
         };
-        (app.flight, app.combat) = (flight, combat);
-        (app.placing, app.beginning) = (None, None);
-        resume::save(app);
-        return;
-    }
-    let (flight, combat) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
-        let flight = placed(app, earth, &app.flight, placing);
-        (flight, air_combat::begin(app, earth, &flight))
+        (beginning, flight.map(|flight| (flight, air_combat::begin(app, earth, &flight))))
     });
     drop(cache);
+    let Some((flight, combat)) = made else {
+        app.beginning = beginning;
+        return;
+    };
     (app.flight, app.combat) = (flight, combat);
-    app.placing = None;
+    (app.placing, app.beginning) = (None, None);
     resume::save(app);
 }
 
@@ -2788,9 +2774,9 @@ pub(crate) fn place_for_now(app: &mut App, placing: Placing) {
     app.beginning = None;
     let cache = app.terrain.borrow();
     let (flight, combat) = with_earth_for_now(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
-        let flight = match at_runway(placing) {
-            Some(runway) => flight::started_again(&app.flight, flight::begin(&app.aircraft, earth, &app.site, runway).flight),
-            None => placed(app, earth, &app.flight, placing),
+        let flight = match beginning(app, earth, placing) {
+            Some(beginning) => flight::started_again(&app.flight, beginning.flight),
+            None => asked(app, earth),
         };
         (flight, air_combat::begin(app, earth, &flight))
     });
@@ -2840,7 +2826,8 @@ fn obey(app: &mut App, command: Command) {
     // A new start. In Air Combat each is a new round.
     let placing = match command {
         Command::StartOnRunway | Command::StartInAir | Command::NewRound if air_combat::plays(app) => Some(Placing::Round),
-        Command::StartOnRunway | Command::StartInAir => Some(Placing::Command(command)),
+        Command::StartOnRunway => Some(Placing::Runway(flight::Runway::LinedUp)),
+        Command::StartInAir => Some(Placing::Runway(flight::Runway::Final)),
         _ => None,
     };
     if placing.is_none() {

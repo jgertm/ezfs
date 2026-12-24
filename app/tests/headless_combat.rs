@@ -274,7 +274,15 @@ fn the_menu_changes_the_mode() {
     choose(&mut sim, "Mode");
     assert!(mode(&sim).contains("Air Combat"), "{}", mode(&sim));
     resume(&mut sim);
-    until(&mut sim, 900, "the round", |sim| sim.body("data-combat").is_some_and(|_| combat(sim)["ready"] == true));
+    // The start in the air is solved a part in each frame: solved at once,
+    // it takes the time of several. The round waits for the last part.
+    let began = flight(&sim)["utc"].clone();
+    let held = until(&mut sim, 900, "the round", |sim| {
+        let ready = combat(sim)["ready"] == true;
+        assert!(ready || flight(sim)["utc"] == began, "the flight waits");
+        ready
+    });
+    assert!((6..60).contains(&held), "solved over {held} frames");
     assert!(sim.address().contains("mode=combat"), "{}", sim.address());
     assert_eq!(combat(&sim)["left"], 10);
 

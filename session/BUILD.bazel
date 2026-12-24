@@ -146,6 +146,7 @@ rust_test(
     srcs = ["tests/level_trim.rs"],
     data = [
         "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pc21:flight",
         "//assets/airports:kpao_runways",
     ],
