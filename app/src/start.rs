@@ -75,7 +75,7 @@
 //! | `meter` | `off`: the exposure not metered; it stays where it is | metered |
 //! | `survey` | present, with `telemetry`: once the picture is complete the flight is held and the page steps by itself through the settings above, `SURVEY` in lib.rs, each drawn for 1.5 s and timed for 3.5, and telemetry labels each second with the step it timed; the panel says when it is done (README, "Telemetry"). `survey=quick`: 0.2 s and 1.0, a record every quarter second, for a test; `survey=quick:k/n`, every nth step from the kth | absent |
 //! | `scale` | the share of the canvas's size the scene is drawn at, from 0.25 to 1, the picture scaled up to the canvas, as `0.75`; `off` for the full size always, at full detail. Without it a flight's scale, detail and rate are chosen as it flies to hold the display's rate or a whole fraction of it, 30 at the least (`render::scale`, README "Render scale"); a still picture is drawn at the full size | chosen |
-//! | `fidelity` | `slow:K`: the GPU's times the fidelity is told are K times what they were, as on a GPU K times slower: for timing what it would choose on such a GPU (`//app:fidelity_trace_test`); `fed`: told nothing of the page's own frames, only what a test gives `window.ezfsFidelityFeed` (app/src/fidelity.rs); neither for flying | 1 |
+//! | `fidelity` | `slow:K`: the GPU's times the fidelity is told are K times what they were, as on a GPU K times slower: for timing what it would choose on such a GPU (`//app:fidelity_trace_test`); `fed`: told nothing of the page's own frames, only what a test gives `window.ezfsFidelityFeed` (app/src/fidelity.rs); neither for flying; `least:S`: the rate is kept down to a picture of S of the full size, 0.5 to 1 | `least:0.75` |
 //! | `telemetry` | present: the page sends the server it was loaded from what it runs on, once, and how it runs, about every second, and says `telemetry` in the panel at the top right (`beacon.rs`; README, "Telemetry"). Nothing is sent without it | absent |
 //! | `fresh` | present: the tab's recovery from a lost device (a smaller budget) and the flight a reload left are forgotten, and the page starts as in a new tab (`recover::forget`, `resume::forget`) | absent |
 //! | `freeze` | seconds the page's thread is held, once, as its picture is complete: for a test that the watchdog says so (`beacon::watch`) | none |
@@ -187,6 +187,8 @@ pub struct Start {
     /// (`fidelity=slow:K`); or the fidelity told only what a test feeds
     /// it (`fidelity=fed`).
     pub slow: f64,
+    /// The least scale at which a rate is kept (`fidelity=least:S`).
+    pub favoured: f64,
     pub fed: bool,
     /// Step through the settings that split a frame's time, once: how
     /// long each step is drawn before it is timed, how long it is timed,
@@ -257,6 +259,7 @@ impl Default for Start {
             detail: 1.0,
             reach: None,
             slow: 1.0,
+            favoured: render::scale::FAVOURED,
             fed: false,
             paving: None,
             no_far: false,
@@ -557,9 +560,13 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 _ => return Err(format!("scale={value}: a share from {PINNED_LEAST} to 1, or off")),
             },
             "fidelity" if value == "fed" => start.fed = true,
+            "fidelity" if value.starts_with("least:") => match value["least:".len()..].parse::<f64>() {
+                Ok(least) if (0.5..=1.0).contains(&least) => start.favoured = least,
+                _ => return Err(format!("fidelity={value}: least:S, S from 0.5 to 1")),
+            },
             "fidelity" => match value.strip_prefix("slow:").and_then(|k| k.parse::<f64>().ok()) {
                 Some(k) if k > 0.0 && k.is_finite() => start.slow = k,
-                _ => return Err(format!("fidelity={value}: slow:K, K above 0, or fed")),
+                _ => return Err(format!("fidelity={value}: slow:K, K above 0, least:S, or fed")),
             },
             "water" if value == "flat" => start.tuning.water_flat = true,
             "water" if value == "noclouds" => start.tuning.water_no_clouds = true,

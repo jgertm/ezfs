@@ -250,6 +250,9 @@ pub struct Bounds {
     pub least: f32,
     pub most: f32,
     pub start: f32,
+    /// The least scale, of the most, at which a rate is kept: `FAVOURED`
+    /// unless the address says another (`fidelity=least:S`).
+    pub favoured: f64,
     /// The farthest step of `REACH` the page may take: 0 where its cost
     /// cannot be seen or its tiles may not fit (`State` notes).
     pub reach: usize,
@@ -273,7 +276,7 @@ pub fn bounds((width, height): (u32, u32), ratio: f64) -> Bounds {
     let most = down_to_step((MOST_PER_CSS / ratio).min(1.0)).min(1.0);
     let least = up_to_step((LEAST_PER_CSS / ratio).max((LEAST_PIXELS / area).sqrt()).min(1.0)).min(most);
     let start = down_to_step((START_PIXELS / area).sqrt()).clamp(least, most);
-    Bounds { least, most, start, reach: REACH.len() - 1 }
+    Bounds { least, most, start, favoured: FAVOURED, reach: REACH.len() - 1 }
 }
 
 /// What the page draws at.
@@ -702,7 +705,7 @@ fn change(mut s: State, now: f64, level: Level, load: Load, why: Why) -> State {
     } else if level.rate < s.level.rate - 0.5 {
         // Tiles that came together say nothing about the next minute: a
         // rate that only the page's time took down is tried sooner.
-        let page = holds_at(&Load { cpu: 0.0, ..load }, s.level.scale, s.share, FAVOURED * s.bounds.most as f64, s.level.rate);
+        let page = holds_at(&Load { cpu: 0.0, ..load }, s.level.scale, s.share, s.bounds.favoured * s.bounds.most as f64, s.level.rate);
         s.rate_hold = match now - s.raised < RATE_KEPT {
             true if page => (s.rate_hold * 2.0).clamp(RATE_BURST, RATE_KEPT),
             true => RATE_KEPT,
@@ -820,7 +823,7 @@ fn down(s: State, load: Load, now: f64, rates: &[f64], lowest: f64) -> State {
     let (b, level) = (s.bounds, s.level);
     // The highest rate a favoured scale holds at this rung; else the
     // lowest.
-    let favoured = FAVOURED * b.most as f64;
+    let favoured = b.favoured * b.most as f64;
     let rate = rates
         .iter()
         .copied()
@@ -898,7 +901,7 @@ fn faster(s: &State, load: &Load, rates: &[f64], now: f64) -> Option<Level> {
         return None;
     }
     let &rate = rates.iter().filter(|&&r| r > level.rate + 0.5).last()?;
-    let favoured = FAVOURED * b.most as f64;
+    let favoured = b.favoured * b.most as f64;
     if let Some(sc) = scale_for(load, level.scale, s.share, AIM * 1000.0 / rate).filter(|&sc| down_to_step(sc) as f64 >= favoured + STEP as f64) {
         return Some(Level { scale: down_to_step(sc).clamp(b.least, b.most), rate, ..level });
     }
@@ -1007,7 +1010,7 @@ mod tests {
         }
     }
 
-    const MAC: Bounds = Bounds { least: 0.25, most: 1.0, start: 0.625, reach: 0 };
+    const MAC: Bounds = Bounds { least: 0.25, most: 1.0, start: 0.625, favoured: FAVOURED, reach: 0 };
 
     /// Flies `device` for `seconds` from `s`, `stall` adding to one frame
     /// at that time, ms, a pause of the tab from `pause` for a few
@@ -1086,7 +1089,7 @@ mod tests {
 
     /// A Steam Deck's 1280 by 720 at one pixel to a CSS pixel, with the
     /// reach.
-    const DECK: Bounds = Bounds { least: 0.5, most: 1.0, start: 1.0, reach: REACH.len() - 1 };
+    const DECK: Bounds = Bounds { least: 0.5, most: 1.0, start: 1.0, favoured: FAVOURED, reach: REACH.len() - 1 };
 
     fn start(bounds: Bounds) -> State {
         State::new(0.0, bounds, None)
@@ -1237,7 +1240,7 @@ mod tests {
     #[test]
     fn geometry_bound_climbs_the_ladder() {
         let d = device(60.0, 5.0, 38.0, 6.0);
-        let (s, levels) = fly(start(Bounds { least: 0.5, most: 1.0, start: 1.0, reach: 0 }), |_| d, 0.0, 60.0, &[]);
+        let (s, levels) = fly(start(Bounds { least: 0.5, most: 1.0, start: 1.0, favoured: FAVOURED, reach: 0 }), |_| d, 0.0, 60.0, &[]);
         println!("{levels:?} share {}", s.share);
         assert!(s.level.rung >= 1, "{:?}", s.level);
         assert!(s.share < PIXEL_BOUND);
@@ -1343,7 +1346,7 @@ mod tests {
         let saved = Level { scale: 0.8125, rung: 1, rate: 30.0, reach: 0 };
         let s = State::new(0.0, MAC, Some(saved));
         assert_eq!((s.level, s.why), (saved, Why::Saved));
-        let s = State::new(0.0, Bounds { least: 0.5, most: 0.75, start: 0.75, reach: 0 }, Some(saved));
+        let s = State::new(0.0, Bounds { least: 0.5, most: 0.75, start: 0.75, favoured: FAVOURED, reach: 0 }, Some(saved));
         assert_eq!(s.level.scale, 0.75);
         // And a device that holds it stays there.
         let d = device(60.0, 4.0, 4.0, 45.0);
@@ -1421,6 +1424,15 @@ mod tests {
         assert!(whole <= 60_000.0, "{levels:?}");
     }
 
+    /// The same night with a smaller picture asked for: 60 holds.
+    #[test]
+    fn a_smaller_picture_asked_for_holds_the_rate() {
+        let d = Device { governed: true, ..deck(12.0, 4.0, 24.0) };
+        let (s, levels) = fly(start(Bounds { favoured: 0.625, ..DECK }), |_| d, 0.0, 120.0, &[]);
+        println!("{levels:?}");
+        assert_eq!((s.level.rate, s.level.scale), (60.0, 0.625), "{levels:?}");
+    }
+
     /// San José at night on the Steam Deck: a GPU a little over the budget
     /// keeps the median and is late every tenth frame or so.
     #[test]
@@ -1466,7 +1478,7 @@ mod tests {
     fn it_does_not_hunt_at_the_edge() {
         for pixels in [13.0, 14.0, 15.0, 16.0, 17.0] {
             let d = device(60.0, 3.0, 1.5, pixels);
-            let (_, levels) = fly(start(Bounds { least: 0.5, most: 1.0, start: 1.0, reach: 0 }), |_| d, 0.0, 120.0, &[]);
+            let (_, levels) = fly(start(Bounds { least: 0.5, most: 1.0, start: 1.0, favoured: FAVOURED, reach: 0 }), |_| d, 0.0, 120.0, &[]);
             assert!(levels.len() <= 6, "{pixels}: {levels:?}");
             holds(&levels, 120_000.0, 60.0);
         }
