@@ -244,3 +244,23 @@ fn a_pad_that_disappears_with_a_button_held_leaves_nothing_held() {
     let flight = headless::json(&sim, "data-flight");
     assert_eq!((&flight["autopilot"], &flight["actions"]), (&false.into(), &false.into()), "{flight}");
 }
+
+/// A start at a runway is solved over several frames: the trim for level flight on final, the rest on the wheels on the
+/// runway. Solved at once, each takes the time of several frames. The flight waits for the last part.
+#[test]
+fn a_start_from_the_menu_is_solved_over_several_frames() {
+    let mut sim = airborne();
+    for (row, value) in [("Restart on final", "trim"), ("Restart on runway", "pitch")] {
+        headless::key(&mut sim, "Escape");
+        headless::choose(&mut sim, row);
+        headless::until(&mut sim, 600, "the menu closed", |sim| headless::menu(sim).is_empty());
+        let shown = |sim: &headless::Sim| {
+            let shown = headless::json(sim, if value == "trim" { "data-controls" } else { "data-flight" });
+            shown[value].as_f64().unwrap_or_else(|| panic!("no {value} in {shown}"))
+        };
+        let (began, first) = (utc(&sim), shown(&sim));
+        let held = headless::until(&mut sim, 600, row, |sim| shown(sim) != first);
+        assert!((3..60).contains(&held), "{row}: solved over {held} frames");
+        assert!(utc(&sim) - began <= 0.05, "{row}: the flight waits");
+    }
+}
