@@ -57,6 +57,7 @@ RUST_PACKAGES = [
     "landmark/power",
     "landmark/radome",
     "landmark/records",
+    "landmark/airliners",
     "landmark/refinery",
     "landmark/roofs",
     "landmark/rotunda",

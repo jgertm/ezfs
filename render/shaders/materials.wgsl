@@ -175,7 +175,7 @@ const HALL = 512u;
 // generator first uses a finish. Older renderers with this reservation draw
 // an unfamiliar finish as neutral matte grey, including after dusk.
 const UNUSED = Finish(0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, LOOK_WALLS[3]);
-const FINISHES = array<Finish, 114>(
+const FINISHES = array<Finish, 121>(
     Finish(0, .85, .18, PATCHES, vec4f(.085,0,0,0), METRIC, CLOSED, FLOOD_WARM, vec3f(.66,.48,.30)), // 19 Palace travertine
     Finish(0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE, vec3f(.73,.72,.69)), // 20 Floodlit concrete
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.43,.13,.055)), // 21 Terracotta
@@ -303,6 +303,15 @@ const FINISHES = array<Finish, 114>(
     Finish(0, .62, .14, PATCHES, vec4f(.09,0,0,0), METRIC, CLOSED, OFF, vec3f(.231,.253,.261)), // 130 Haze grey
     Finish(0, .90, .30, PATCHES, vec4f(.14,0,0,0), METRIC, CLOSED, OFF, vec3f(.165,.185,.200)), // 131 Flight deck
     Finish(0, .48, .18, RIBS, vec4f(1.45/3.,.055/1.45,-.42,1), SURVEY, vec4f(.97,10./14.75,OFFICE_GLASS,RECT), OCCUPIED | HALL, LOOK_ROOFS[1]), // 132 Terminal wall: sheet cladding and halls' glass
+    // Parked airliners (landmark/airliners): no airline's paint. A cabin
+    // window is a half of its pitch wide and most of its belt high.
+    Finish(0, .28, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.80,.81,.82)), // 133 Airliner white
+    Finish(0, .38, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.44,.46,.48)), // 134 Airliner grey
+    Finish(0, .28, 0, PLAIN, NONE, SURVEY, vec4f(.72,.48,GREY_GLASS,RECT), OFF, vec3f(.80,.81,.82)), // 135 Dark cabin
+    Finish(0, .28, 0, PLAIN, NONE, SURVEY, vec4f(.72,.48,GREY_GLASS,RECT), LIT_PANE, vec3f(.80,.81,.82)), // 136 Lit cabin
+    Finish(0, .28, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.017,.045,.15)), // 137 Airliner navy
+    Finish(0, .28, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.42,.018,.028)), // 138 Airliner red
+    Finish(0, .28, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.010,.16,.19)), // 139 Airliner teal
 );
 
 fn finish_of(id: u32) -> Finish {

@@ -144,7 +144,17 @@ pub mod material {
     /// A generator can assign a reserved row without changing this crate or
     /// either wire layout. IDs at and above COUNT are outside this format
     /// (the regional building draw uses 200).
-    pub const COUNT: u8 = TERMINAL_WALL + 1;
+    pub const COUNT: u8 = AIRLINER_TEAL + 1;
+    /// The glossy paints of parked airliners, and the belt of a cabin's
+    /// windows, dark or lit (`landmark/airliners`): one window for each
+    /// unit along the sweep.
+    pub const AIRLINER_WHITE: u8 = TERMINAL_WALL + 1;
+    pub const AIRLINER_GREY: u8 = TERMINAL_WALL + 2;
+    pub const AIRLINER_CABIN: u8 = TERMINAL_WALL + 3;
+    pub const AIRLINER_CABIN_LIT: u8 = TERMINAL_WALL + 4;
+    pub const AIRLINER_NAVY: u8 = TERMINAL_WALL + 5;
+    pub const AIRLINER_RED: u8 = TERMINAL_WALL + 6;
+    pub const AIRLINER_TEAL: u8 = TERMINAL_WALL + 7;
     /// An airport terminal's wall: closed below the texture's zero, its
     /// first storey a hall lit all night, offices above.
     pub const TERMINAL_WALL: u8 = FLIGHT_DECK + 1;
