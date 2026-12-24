@@ -40,7 +40,7 @@ const INVERT: [&str; 6] = ["Invert pitch", "Invert roll", "Invert rudder", "Inve
 /// the one stored for the pad.
 pub(crate) fn current(app: &App) -> Option<(String, Tuning)> {
     let pad = app.pads.pad.as_ref()?;
-    let given = app.start.settings.tuning.filter(|_| !input::joystick::is(&pad.id));
+    let given = app.start.settings.tuning.filter(|_| !input::device::joystick_of(&pad.id).is_some());
     let tuning = given.unwrap_or_else(|| tuning::of(&app.tunings, &pad.id));
     Some((pad.id.clone(), tuning))
 }
@@ -53,8 +53,8 @@ fn percent(v: f64) -> String {
 /// differs from the default. None without a pad that flies.
 pub(crate) fn rows(app: &App) -> Vec<(String, Knob, String, &'static str, bool)> {
     let Some((id, t)) = current(app) else { return Vec::new() };
-    let d = tuning::default_for(&id);
-    let joystick = input::joystick::is(&id);
+    let d = input::device::tuning_of(&id);
+    let joystick = input::device::joystick_of(&id).is_some();
     let touch = app.pads.pad.as_ref().is_some_and(|p| p.id == input::touch::ID);
     let mouse = app.pads.pad.as_ref().is_some_and(|p| p.id == input::mouse::ID);
     let feel = t.preset().map_or("Custom", |p| match p {
@@ -166,7 +166,7 @@ pub(crate) fn choose(app: &mut App, knob: Knob) {
         return mouse(app, knob, None);
     }
     let Some((id, _)) = current(app) else { return };
-    let d = tuning::default_for(&id);
+    let d = input::device::tuning_of(&id);
     set(app, |t| match knob {
         Knob::Feel => *t = t.with_preset(Preset::Standard),
         Knob::Deadzone => t.deadzone = d.deadzone,
@@ -195,7 +195,7 @@ pub(crate) fn hold(app: &mut App, held: bool) {
             // Done until let go: no second reset while it is held on.
             app.tune_hold = Some(f64::INFINITY);
             if let Some((id, _)) = current(app) {
-                crate::set_tuning(app, &id, tuning::default_for(&id));
+                crate::set_tuning(app, &id, input::device::tuning_of(&id));
                 if id == input::mouse::ID {
                     crate::set_mouse(app, input::mouse::Tuning::default());
                 }

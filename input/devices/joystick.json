@@ -1,0 +1,21 @@
+{
+  "kind": "joystick",
+  "name": "",
+  "source": "The HID usages X, Y, Rz, slider and hat, in the order that native/src/sticks.rs gives them. The tuning is every joystick's: a hand's stick has a spring, a long travel and thousands of positions, so it needs no curve and no snap.",
+  "controls": [
+    {"at": "axis 0", "name": "STICK", "does": ["roll"]},
+    {"at": "axis 1", "name": "STICK", "does": ["pitch"]},
+    {"at": "axis 2", "name": "TWIST", "does": ["yaw"]},
+    {"at": "axis 3 reversed", "name": "THROTTLE", "does": ["throttle"]},
+    {"at": "button 0", "name": "TRIGGER", "does": ["brake", "fire", "select"]},
+    {"at": "button 1", "name": "BUTTON 2", "does": ["next-target", "back"]},
+    {"at": "button 2", "name": "BUTTON 3", "does": ["actions"]},
+    {"at": "button 3", "name": "BUTTON 4", "does": ["camera"]},
+    {"at": "button 4", "name": "BUTTON 5", "does": ["pause"]},
+    {"at": "axis 5 low", "name": "HAT", "does": ["look-up", "up"]},
+    {"at": "axis 5 high", "name": "HAT", "does": ["look-down", "down"]},
+    {"at": "axis 4 low", "name": "HAT", "does": ["look-left", "left"]},
+    {"at": "axis 4 high", "name": "HAT", "does": ["look-right", "right"]}
+  ],
+  "tuning": {"deadzone": 0.02, "curve": 0.0, "snap": 0.0, "trigger": 0.05}
+}

@@ -10,7 +10,7 @@
 use serde::Serialize;
 
 use crate::gamepad::{self, Pad};
-use crate::joystick;
+use crate::Function;
 use crate::tuning::{self, Tuning};
 
 /// One stick: right and down positive, as the Gamepad API has them.
@@ -29,8 +29,8 @@ pub struct Trigger {
 
 /// What each control of the standard layout does, as the drawing of the
 /// pad says it beside the control: left of the pad, then right. A stick
-/// is `STICK_L` or `STICK_R`; the rest are buttons. `labels_follow_the_bindings`
-/// holds these to `BINDINGS`.
+/// is `STICK_L` or `STICK_R`; the rest are buttons. `labels_follow_the_file`
+/// holds these to `input/devices/gamepad.json`.
 pub const STICK_L: usize = 100;
 pub const STICK_R: usize = 101;
 pub const LEFT: [(usize, &str); 7] = [(6, "RUDDER ◄"), (4, "THROTTLE −"), (8, "RESTART"), (12, "TRIM"), (14, "FLAPS"), (STICK_L, "PITCH · ROLL"), (10, "LEVEL TRIM")];
@@ -67,25 +67,28 @@ pub struct Readout {
     pub lever: Option<f64>,
 }
 
-/// The controls of a joystick, as the drawing lists them: the ones that
-/// are named together (`joystick`), and what they do.
-pub const HAND: [(&[usize], &str); 14] = {
-    use crate::joystick::*;
-    [
-        (&[TWIST_NAME], "RUDDER"),
-        (&[LEVER], "THROTTLE"),
-        (&[TRIM_DOWN, TRIM_UP], "TRIM"),
-        (&[0], "BRAKES"),
-        (&[ROLL_LEFT, ROLL_RIGHT], "ROLL TRIM"),
-        (&[HAT_UP, HAT_DOWN], "LOOK"),
-        (&[10], "LEVEL TRIM"),
-        (&[11], "CENTRE VIEW"),
-        (&[FLAPS_UP, FLAPS_DOWN], "FLAPS"),
-        (&[3], "CAMERA"),
-        (&[GEAR_UP, GEAR_DOWN, GEAR], "GEAR"),
-        (&[2], "ACTIONS"),
-        (&[AIRBRAKE_OUT, AIRBRAKE_IN, AIRBRAKE], "AIRBRAKE"),
-        (&[9], "PAUSE"),
+/// The controls of a joystick, as the drawing lists them: what they do,
+/// and the functions that do it. The first that the joystick has a control
+/// for is named.
+pub const HAND: &[(&[Function], &str)] = {
+    use Function::*;
+    &[
+        (&[Yaw, YawLeft, YawRight], "RUDDER"),
+        (&[Throttle, ThrottleDown, ThrottleUp], "THROTTLE"),
+        (&[TrimDown, TrimUp], "TRIM"),
+        (&[Brake], "BRAKES"),
+        (&[RollTrimLeft, RollTrimRight], "ROLL TRIM"),
+        (&[LookUp, LookDown, LookLeft, LookRight, LookX, LookY], "LOOK"),
+        (&[LevelTrim], "LEVEL TRIM"),
+        (&[LookAhead], "CENTRE VIEW"),
+        (&[FlapsUp, FlapsDown], "FLAPS"),
+        (&[Camera], "CAMERA"),
+        (&[GearUp, GearDown, Gear], "GEAR"),
+        (&[Actions], "ACTIONS"),
+        (&[AirbrakeOut, AirbrakeIn, Airbrake], "AIRBRAKE"),
+        (&[Pause], "PAUSE"),
+        (&[Autopilot], "AUTOPILOT"),
+        (&[YawTrimLeft, YawTrimRight], "YAW TRIM"),
     ]
 };
 
@@ -109,8 +112,8 @@ pub fn of(pad: &Pad) -> Readout {
         triggers: [Trigger { out: trigger(l).out, ..trigger(6) }, Trigger { out: trigger(r).out, ..trigger(7) }],
         held: (0..raw.buttons.len().max(17)).map(|i| raw.buttons.get(i).is_some_and(|&b| b > gamepad::PRESSED)).collect(),
         tuning: pad.tuning,
-        twist: [axis(&raw, joystick::TWIST), gamepad::twist(pad)],
-        lever: pad.hand.as_ref().and_then(|hand| hand.lever),
+        twist: [axis(&raw, 4), gamepad::twist(pad)],
+        lever: pad.own.lever,
     }
 }
 
@@ -155,35 +158,27 @@ mod tests {
     }
 
 
-    /// The drawing says what the bindings do: each control it names is
-    /// bound, in `crate::BINDINGS`, to the action its label stands for.
+    /// The drawing says what the file does.
     #[test]
-    fn labels_follow_the_bindings() {
-        use crate::{Action, Command, PadInput};
-        let bound = |i: usize| {
-            crate::BINDINGS.iter().filter_map(|b| match b.pad {
-                Some(PadInput::Button(j)) if j == i => Some(b.action),
-                Some(PadInput::Buttons { positive, negative }) if positive == i || negative == i => Some(b.action),
-                Some(PadInput::Axis(a)) if (i == STICK_L && a < 2) || (i == STICK_R && (2..4).contains(&a)) => Some(b.action),
-                _ => None,
-            }).collect::<Vec<_>>()
-        };
-        let expect = |i: usize, a: Action| assert!(bound(i).contains(&a), "{i}: {:?}", bound(i));
-        expect(6, Action::Yaw);
-        expect(7, Action::Yaw);
-        expect(4, Action::Throttle);
-        expect(5, Action::Throttle);
-        expect(8, Action::Do(Command::StartOnRunway));
-        expect(12, Action::Trim);
-        expect(14, Action::Do(Command::FlapsUp));
-        expect(STICK_L, Action::Pitch);
-        expect(10, Action::Do(Command::LevelTrim));
-        expect(9, Action::Do(Command::TogglePause));
-        expect(3, Action::Do(Command::ToggleCamera));
-        expect(2, Action::Do(Command::ToggleActions));
-        expect(0, Action::Brake);
-        expect(STICK_R, Action::LookYaw);
-        expect(11, Action::Do(Command::RecenterLook));
+    fn labels_follow_the_file() {
+        let controls: Vec<_> = crate::device::gamepad().buttons().collect();
+        for (i, f) in [
+            (6, Function::YawLeft),
+            (7, Function::YawRight),
+            (4, Function::ThrottleDown),
+            (5, Function::ThrottleUp),
+            (8, Function::StartOnRunway),
+            (12, Function::TrimDown),
+            (14, Function::FlapsUp),
+            (10, Function::LevelTrim),
+            (9, Function::Pause),
+            (3, Function::Camera),
+            (2, Function::Actions),
+            (0, Function::Brake),
+            (11, Function::LookAhead),
+        ] {
+            assert!(controls[i].does.contains(&f), "{i}: {:?}", controls[i]);
+        }
     }
 
     #[test]

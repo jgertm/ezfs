@@ -45,7 +45,7 @@ pub fn family(app: &App) -> Family {
     match app.pads.pad.as_ref().map(|pad| pad.id.as_str()) {
         Some(input::touch::ID) => Family::Touch,
         Some(input::mouse::ID) => Family::Mouse,
-        Some(id) if input::joystick::is(id) => Family::Stick,
+        Some(id) if input::device::joystick_of(id).is_some() => Family::Stick,
         Some(_) => Family::Pad,
         None => Family::Keys,
     }
@@ -60,7 +60,7 @@ pub fn sentence(app: &App, run: &Run) -> Option<String> {
     let words = tutorial::words(id, run.family).or_else(|| tutorial::words(spec.id, run.family))?;
     Some(match (run.family, app.pads.pad.as_ref()) {
         (Family::Pad, Some(pad)) => tutorial::for_pad(words, input::family::Family::of(&pad.id)),
-        (Family::Stick, Some(pad)) => tutorial::for_stick(words, pad.hand.as_ref()),
+        (Family::Stick, Some(pad)) => tutorial::for_stick(words, &pad.own),
         _ => words.to_string(),
     })
 }
@@ -658,10 +658,10 @@ pub fn pads(app: &mut App) -> bool {
     if pad.id == input::touch::ID || pad.id == input::mouse::ID {
         return true;
     }
-    let pressed = |b: usize| {
-        input::gamepad::menu_down(pad, b) && !app.pads.before.as_ref().is_some_and(|p| input::gamepad::menu_down(p, b))
+    let pressed = |f: input::Function| {
+        input::gamepad::menu_held(pad, f) && !app.pads.before.as_ref().is_some_and(|p| input::gamepad::menu_held(p, f))
     };
-    let (up, down, a) = (pressed(12), pressed(13), pressed(0));
+    let (up, down, a) = (pressed(input::Function::Up), pressed(input::Function::Down), pressed(input::Function::Select));
     if up || down {
         app.tutorial_focus = 1 - app.tutorial_focus.min(1);
     }

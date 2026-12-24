@@ -2,6 +2,8 @@
 //! `Flight.actions.selected`. Input capture and mutations live here, so both
 //! platforms have exactly the same behaviour without pausing the simulation.
 use crate::flight::Flight;
+use input::Function;
+use input::function::MENU;
 use serde::{Deserialize, Serialize};
 use sim::Aircraft;
 
@@ -248,7 +250,8 @@ pub fn navigate(ac: &Aircraft, flight: &mut Flight, delta: i32) {
     }
 }
 
-pub const CAPTURE: u32 = (1 << 0) | (1 << 1) | (1 << 11) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) | (0b1111 << input::joystick::HAT_UP);
+/// The buttons that a menu has, a bit for each function of `MENU`.
+pub const CAPTURE: u32 = (1 << MENU.len()) - 1;
 
 /// Actions reads edges, but for a trim's left and right, which move it
 /// as long as they are held (`input::trim`). `captured` survives closing
@@ -259,9 +262,9 @@ pub const CAPTURE: u32 = (1 << 0) | (1 << 1) | (1 << 11) | (1 << 12) | (1 << 13)
 pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64) -> input::Tracking {
     let mut pad = inputs.pad.cloned();
     let mut before = inputs.pad_before.cloned();
-    let down = |p: Option<&input::Pad>, b| p.is_some_and(|p| input::gamepad::list_down(p, b));
+    let down = |p: Option<&input::Pad>, f| p.is_some_and(|p| input::gamepad::held(p, f));
     let pressed =
-        |b| down(inputs.pad, b) && inputs.pad_before.is_some() && !down(inputs.pad_before, b);
+        |f| down(inputs.pad, f) && inputs.pad_before.is_some() && !down(inputs.pad_before, f);
     let rest = |p: &input::Pad| input::gamepad::stick(p, 2) == 0.0 && input::gamepad::stick(p, 3) == 0.0;
     let at_rest = inputs.pad.is_none_or(rest);
     // The Actions button: a short press opens or closes the list, on
@@ -269,9 +272,9 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
     // it is (`input::press`).
     // A pad that is gone (disconnected, or taken by Steam's overlay) has
     // not let go of the button: its press ends with no gesture.
-    let was = inputs.pad_before.map(|p| down(Some(p), 2));
+    let was = inputs.pad_before.map(|p| down(Some(p), Function::Actions));
     let (press, gesture) = match inputs.pad {
-        Some(_) => input::press::advance(flight.actions.press, down(inputs.pad, 2), was, dt),
+        Some(_) => input::press::advance(flight.actions.press, down(inputs.pad, Function::Actions), was, dt),
         None => (input::press::Press::default(), None),
     };
     flight.actions.press = press;
@@ -283,7 +286,7 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
     if flight.actions.open && !flight.actions.tapped {
         flight.captured |= CAPTURE;
         flight.actions.stick_held = true;
-        if pressed(1) {
+        if pressed(Function::Back) {
             flight.actions.open = false;
         } else {
             flight.actions.stick_armed |= at_rest;
@@ -291,10 +294,10 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
             let (stick, (across, along)) = input::steps::advance(flight.actions.stick, (axis(2), axis(3)), dt);
             flight.actions.stick = stick;
             navigate(ac, flight, along);
-            if pressed(12) {
+            if pressed(Function::Up) {
                 navigate(ac, flight, -1);
             }
-            if pressed(13) {
+            if pressed(Function::Down) {
                 navigate(ac, flight, 1);
             }
             let selection = selected(ac, flight);
@@ -303,8 +306,8 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
                 if matches!(action, Action::PitchTrim | Action::RollTrim | Action::YawTrim) {
                     // A trim moves as its keys do: a step on a tap,
                     // faster the longer it is held.
-                    let held = |b| down(inputs.pad, b) as i32 as f64;
-                    let way = held(15) - held(14) + stick.direction.0 as f64;
+                    let held = |f| down(inputs.pad, f) as i32 as f64;
+                    let way = held(Function::Right) - held(Function::Left) + stick.direction.0 as f64;
                     let (hold, moved) = input::trim::advance(flight.actions.held, way, dt);
                     flight.actions.held = hold;
                     let c = &mut flight.controls;
@@ -316,17 +319,17 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
                     *trim = (*trim + moved).clamp(-1.0, 1.0);
                 } else {
                     flight.actions.held = Default::default();
-                    if pressed(14) {
+                    if pressed(Function::Left) {
                         change(ac, flight, action, -1);
                     }
-                    if pressed(15) {
+                    if pressed(Function::Right) {
                         change(ac, flight, action, 1);
                     }
                     for _ in 0..across.abs() {
                         change(ac, flight, action, across.signum());
                     }
                 }
-                if pressed(0) || pressed(11) {
+                if pressed(Function::Select) || pressed(Function::Apply) {
                     change(ac, flight, action, 0);
                 }
             }
@@ -350,15 +353,13 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
         }
     }
     let mask = flight.captured;
-    for b in 0..=input::joystick::HAT_RIGHT {
-        if mask & (1 << b) != 0 {
-            if !down(inputs.pad, b) && !flight.actions.open {
-                flight.captured &= !(1 << b);
+    for (i, function) in MENU.into_iter().enumerate() {
+        if mask & (1 << i) != 0 {
+            if !down(inputs.pad, function) && !flight.actions.open {
+                flight.captured &= !(1 << i);
             }
             for p in [&mut pad, &mut before].into_iter().flatten() {
-                if let Some(value) = p.buttons.get_mut(b) {
-                    *value = 0.0;
-                }
+                input::gamepad::without(p, function);
             }
         }
     }

@@ -23,7 +23,7 @@ pub fn saved_tuning(window: &Window, id: &str) -> Option<input::tuning::Tuning> 
 
 pub fn save_tuning(window: &Window, id: &str, tuning: &input::tuning::Tuning) {
     // A pad at the default has none, as in the page.
-    if *tuning == input::tuning::default_for(id) {
+    if *tuning == input::device::tuning_of(id) {
         window.layouts.borrow_mut().remove(&format!("tune:{id}"));
     } else if let Ok(json) = serde_json::to_string(tuning) {
         window.layouts.borrow_mut().insert(format!("tune:{id}"), json);

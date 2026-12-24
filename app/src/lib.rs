@@ -1025,7 +1025,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     app.flight.actions.tapped = touch::layout(app).is_some();
     for pad in &flying {
         if !app.tunings.contains_key(&pad.id) {
-            let tuning = gamepad::saved_tuning(&app.window, &pad.id).unwrap_or_else(|| input::tuning::default_for(&pad.id));
+            let tuning = gamepad::saved_tuning(&app.window, &pad.id).unwrap_or_else(|| input::device::tuning_of(&pad.id));
             app.tunings.insert(pad.id.clone(), tuning);
         }
     }
@@ -1033,7 +1033,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         Some(given) => {
             // The address speaks of a thumb's stick: a joystick keeps its
             // own.
-            let tunings = flying.iter().map(|pad| (pad.id.clone(), if input::joystick::is(&pad.id) { input::tuning::of(&app.tunings, &pad.id) } else { given })).collect();
+            let tunings = flying.iter().map(|pad| (pad.id.clone(), if input::device::joystick_of(&pad.id).is_some() { input::tuning::of(&app.tunings, &pad.id) } else { given })).collect();
             input::gamepad::poll_tuned(&app.pads, &flying, &app.saved, &tunings)
         }
         None => input::gamepad::poll_tuned(&app.pads, &flying, &app.saved, &app.tunings),
@@ -1047,7 +1047,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let pause_input = tutorial::pads(app) || pause::pads(app);
     // A button still held from a menu or the Actions list says nothing
     // until let go (`Flight::captures`).
-    if !pause_input { for command in commands { if !app.flight.captures(command) { obey(app, command); } } }
+    if !pause_input { for command in commands { if !app.flight.captures(command, app.pads.pad.as_ref()) { obey(app, command); } } }
     app.hud.set("pad", &input::gamepad::describe(&app.pads));
     app.hud.set_html("help-rows", &hud::help_table(&input::help(air_combat::taught(app), flying_pad(app))));
     let setup = match &app.setup {
@@ -2841,7 +2841,7 @@ fn set_tuning(app: &mut App, id: &str, tuning: input::tuning::Tuning) {
     let tuning = tuning.clamped();
     app.tunings.insert(id.to_string(), tuning);
     gamepad::save_tuning(&app.window, id, &tuning);
-    if input::joystick::is(id) {
+    if input::device::joystick_of(id).is_some() {
         return;
     }
     app.start.settings.tuning = (tuning != input::tuning::Tuning::default()).then_some(tuning);

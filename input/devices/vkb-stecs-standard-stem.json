@@ -1,0 +1,19 @@
+{
+  "kind": "joystick",
+  "name": "VKB STECS",
+  "ids": ["231d:012d"],
+  "named": "TECS MODERN THROTTLE STANDARD STEM",
+  "source": "Each control moved in turn on SteamOS, 2026-12-23 (app/tests/sticks/stecs.txt). The names are VKB's, as https://github.com/MobiFlight/MobiFlight-Connector gives them in Joysticks/vkbsim/s_tecs_modern_throttle_standard_stem.joystick.json.",
+  "controls": [
+    {"at": "axis 0", "name": "THROTTLE", "does": ["throttle"]},
+    {"at": "axis 1", "name": "THROTTLE", "does": ["throttle"]},
+    {"at": "button 42", "name": "SW1 ↑", "does": ["flaps-up"]},
+    {"at": "button 44", "name": "SW1 ↓", "does": ["flaps-down"]},
+    {"at": "button 56", "name": "LEVER ↑", "does": ["gear-up"]},
+    {"at": "button 57", "name": "LEVER ↓", "does": ["gear-down"]},
+    {"at": "button 27", "name": "BRK ↓", "does": ["airbrake-out"]},
+    {"at": "button 26", "name": "BRK ↑", "does": ["airbrake-in"]},
+    {"at": "button 51", "name": "EN1 →", "does": ["trim-up"]},
+    {"at": "button 50", "name": "EN1 ←", "does": ["trim-down"]}
+  ]
+}

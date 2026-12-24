@@ -49,7 +49,7 @@ Press `?` to show the controls. Open the pause menu to select an aircraft or [Ai
 | Change the camera | C |
 | Pause or resume | P |
 
-The [bindings table](input/src/bindings.rs) supplies the controls in the simulator.
+The [device files](input/README.md) supply the controls in the simulator.
 
 ## Native program
 

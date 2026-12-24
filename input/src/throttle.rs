@@ -1,5 +1,5 @@
 //! Bumper gestures use frame time, independent of platform clocks.
-use crate::{Pad, gamepad::PRESSED};
+use crate::{Function, Pad, gamepad::{PRESSED, held}};
 use serde::{Deserialize, Serialize};
 
 pub const STEP: f64 = 0.05;
@@ -16,6 +16,7 @@ pub struct Throttle {
     pad: Option<u32>,
 }
 
+/// Whether a button is down, by its number.
 pub fn down(pad: Option<&Pad>, button: usize) -> bool {
     pad.and_then(|p| p.buttons.get(button))
         .is_some_and(|v| *v > PRESSED)
@@ -36,12 +37,13 @@ impl Throttle {
         }
         let mut result = value;
         // Opposite bumpers cancel rather than allowing order to decide.
-        if down(pad, 4) && down(pad, 5) {
+        let down = |pad: Option<&Pad>, function| pad.is_some_and(|pad| held(pad, function));
+        if down(pad, Function::ThrottleDown) && down(pad, Function::ThrottleUp) {
             self.last = [None; 2];
             self.saturated = [true; 2];
             return value;
         }
-        for (i, button) in [4, 5].into_iter().enumerate() {
+        for (i, button) in [Function::ThrottleDown, Function::ThrottleUp].into_iter().enumerate() {
             if !down(pad, button) {
                 self.held[i] = 0.0;
                 self.saturated[i] = false;

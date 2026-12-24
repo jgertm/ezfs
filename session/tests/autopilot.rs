@@ -658,7 +658,7 @@ fn pad(buttons: &[usize], axes: &[(usize, f64)]) -> Pad {
 /// the flight ticked.
 fn frame(ac: &Aircraft, f: Flight, tracking: &mut Tracking, keys: &Keys, p: Pad) -> Flight {
     let (next, commands) = input::gamepad::poll(tracking, &[p], &Saved::new());
-    let f = commands.into_iter().filter(|&c| !f.captures(c)).fold(f, |f, c| flight::apply(ac, &Earth::SMOOTH, &site(), &f, c));
+    let f = commands.into_iter().filter(|&c| !f.captures(c, next.pad.as_ref())).fold(f, |f, c| flight::apply(ac, &Earth::SMOOTH, &site(), &f, c));
     let f = flight::tick(ac, &Earth::SMOOTH, &f, &Inputs::new(keys, &next), FRAME);
     *tracking = next;
     f

@@ -12,7 +12,7 @@ Format, kept stable so the edited file can be read back by a program:
   The game shows the name that the joystick in use has there. `[STICK]`, `[TWIST]` and `[THROTTLE]` stay.
 - `text:`: the same words on every device.
 - `[NAME]`: a control's label that the game reads from its own data (key and
-  button labels from `BINDINGS`, touch labels from `touch::Control::label`), drawn as a keycap.
+  button labels from `input/devices/`, touch labels from `touch::Control::label`), drawn as a keycap.
   Keep each bracket and its contents exactly; you may move it in the sentence.
   On `pad:` lines, `[A]` `[B]` `[X]` `[Y]` `[L1]` `[R1]` `[L2]` `[R2]` and `[START]` name a button
   by its place on a standard pad. The game shows the name that the pad in use prints there:

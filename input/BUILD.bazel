@@ -1,13 +1,31 @@
 load("//tools/rust:defs.bzl", "rust_library", "rust_test")
 load("//tools:rust.bzl", "DEVELOPMENT")
 
-# Keyboard and gamepad to pilot controls: pure functions over plain data,
-# with no browser in them, so the tests run on the build machine.
+# One file for each device: what its controls are and do (README,
+# "Devices"). A new one is found here.
+filegroup(
+    name = "device_files",
+    srcs = glob(["devices/*.json"]),
+)
+
+# The files as one list, which the library holds (src/device.rs).
+genrule(
+    name = "devices",
+    srcs = [":device_files"],
+    outs = ["devices.json"],
+    cmd = "(s='['; for f in $(SRCS); do printf '%s' \"$$s\"; cat $$f; s=','; done; echo ']') > $@",
+)
+
+# The pilot's devices to the aircraft's controls: pure functions over
+# plain data, with no browser in them, so the tests run on the build
+# machine.
 rust_library(
     name = "input",
     rustc_flags = DEVELOPMENT,
     srcs = glob(["src/**/*.rs"]),
+    compile_data = [":devices"],
     edition = "2024",
+    rustc_env = {"EZFS_DEVICES": "$(execpath :devices)"},
     visibility = ["//visibility:public"],
     deps = [
         "//sim",
@@ -19,14 +37,16 @@ rust_library(
 rust_test(
     name = "input_test",
     size = "small",
+    compile_data = [":devices"],
     crate = ":input",
     edition = "2024",
+    rustc_env = {"EZFS_DEVICES": "$(execpath :devices)"},
 )
 
 # Its sources, whose strings the build checks the menus' font can draw
 # (//render:glyphs_checked).
 filegroup(
     name = "drawn_strings",
-    srcs = glob(["src/**/*.rs"]),
+    srcs = glob(["src/**/*.rs"]) + [":device_files"],
     visibility = ["//render:__pkg__"],
 )

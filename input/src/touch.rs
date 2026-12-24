@@ -28,7 +28,7 @@ use crate::{Duty, Pad};
 pub mod view;
 
 /// What a touch control is. The face buttons and the d-pad are the
-/// standard layout's buttons (`bindings.rs`), named for what they do.
+/// standard layout's buttons (`input/devices/gamepad.json`), named for what they do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Control {
     /// The bottom face button: the brakes while flying, OK in a menu.
@@ -814,7 +814,7 @@ pub fn sample(touch: &Touch, layout: &Layout, ground: bool, index: u32, timestam
         taps: Vec::new(),
         throttle: touch.throttle,
     };
-    let pad = Pad { index, id: ID.into(), mapping: "standard".into(), timestamp, axes, buttons, tuning: Default::default(), hand: None };
+    let pad = Pad { index, id: ID.into(), mapping: "standard".into(), timestamp, axes, buttons, tuning: Default::default(), own: Default::default() };
     (next, pad, turned)
 }
 

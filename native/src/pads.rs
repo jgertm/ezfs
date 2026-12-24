@@ -1,6 +1,6 @@
 //! The gilrs adapter maps gamepads to the standard W3C Gamepad layout (see “Remapping”).
 //! Stick values increase to the right and down. Button values range from zero to one.
-//! The adapter uses `input::bindings`. Steam reports the Steam Deck controls as an Xbox gamepad.
+//! The files in `input/devices/` say what each control does. Steam reports the Steam Deck controls as an Xbox gamepad.
 //!
 //! Under Steam, the program reads only the pads that Steam gives to games.
 //! Steam lists the pads it reads itself in `SDL_GAMECONTROLLER_IGNORE_DEVICES`, as `0xVVVV/0xPPPP` USB ids.
@@ -54,7 +54,7 @@ pub fn pad(index: u32, name: &str, ids: Option<(u16, u16)>, standard: bool, time
         axes: AXES.iter().zip(axes).map(|(&(_, flip), &v)| if flip { -f64::from(v) } else { f64::from(v) }).collect(),
         buttons: buttons.iter().map(|&v| f64::from(v).clamp(0.0, 1.0)).collect(),
         tuning: Default::default(),
-        hand: None,
+        own: Default::default(),
     }
 }
 

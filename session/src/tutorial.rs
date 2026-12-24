@@ -678,14 +678,14 @@ pub fn for_pad(words: &str, pad: input::family::Family) -> String {
 }
 
 /// The names a `stick:` line has for the controls of a joystick that are
-/// called differently on each, and their numbers (`input::joystick`).
-pub const STICK_PLACES: [(&str, usize); 3] = [("TRIGGER", 0), ("ACTIONS", 2), ("PAUSE", 9)];
+/// called differently on each, and what they do.
+pub const STICK_PLACES: [(&str, input::Function); 3] = [("TRIGGER", input::Function::Brake), ("ACTIONS", input::Function::Actions), ("PAUSE", input::Function::Pause)];
 
 /// A `stick:` line with each control in brackets named as the joystick
 /// prints it: `[PAUSE]` is `[F3]` on a VKB Gladiator EVO.
-pub fn for_stick(words: &str, hand: Option<&input::joystick::Hand>) -> String {
-    STICK_PLACES.iter().fold(words.to_string(), |words, &(place, button)| {
-        let name = hand.and_then(|hand| hand.name(button)).unwrap_or(place);
+pub fn for_stick(words: &str, own: &input::device::Own) -> String {
+    STICK_PLACES.iter().fold(words.to_string(), |words, &(place, function)| {
+        let name = own.name(function).unwrap_or(place);
         words.replace(&format!("[{place}]"), &format!("[{name}]"))
     })
 }
@@ -704,13 +704,14 @@ mod tests {
     use super::*;
 
     /// Every `[NAME]` a family is shown is a name the game gives one of
-    /// its controls: a key bound in `BINDINGS`, a pad's input as its
-    /// label says it, a touch control's label.
+    /// its controls: a key of the keyboard, a pad's input as the
+    /// help says it, a touch control's label.
     #[test]
     fn every_control_the_words_name_is_one_the_game_has() {
-        use input::BINDINGS;
-        let keys: Vec<String> = BINDINGS.iter().flat_map(|b| b.keys.positive.iter().chain(b.keys.negative)).map(|c| key_name(c)).collect();
-        let pad: Vec<String> = BINDINGS.iter().map(|b| b.pad_label.to_uppercase().replace("LEFT STICK", "L STICK")).collect();
+        use input::device::{At, gamepad, keyboard};
+        let code = |at: &At| if let At::Key(code) = at { key_name(code) } else { String::new() };
+        let keys: Vec<String> = keyboard().controls.iter().map(|c| code(&c.at)).collect();
+        let pad: Vec<String> = input::help::ROWS.iter().map(|r| input::help::label(gamepad(), r).to_uppercase().replace("LEFT STICK", "L STICK")).collect();
         let touch: Vec<String> = input::touch::CONTROLS
             .iter()
             .map(|c| c.label(input::touch::Mode::Flight).replace('\n', " ").trim_matches(['<', '>', ' ']).to_string())

@@ -10,9 +10,11 @@
 //! reported, its dead zone marked, over a thick bar as taken.
 
 use input::family::Family;
-use input::joystick::Hand;
+use input::device::{Own, doing};
 use input::readout::{LEFT, RIGHT, Readout, STICK_L, STICK_R, signed, unsigned};
 use render::ui::{Font, Frame};
+
+use input::Function;
 
 use crate::App;
 
@@ -67,8 +69,8 @@ pub(crate) struct Shown {
     /// The family of the pad that flies; none for the touch controls and
     /// the mouse, which have no pad to draw.
     pub family: Option<Family>,
-    /// A joystick in place of a pad: its controls' names.
-    pub hand: Option<Hand>,
+    /// A joystick in place of a pad: its controls.
+    pub hand: Option<Own>,
 }
 
 pub(crate) fn shown(app: &App) -> Shown {
@@ -79,7 +81,7 @@ pub(crate) fn shown(app: &App) -> Shown {
     let controls = input::controls(&app.flight.controls, &app.flight.trim_holds, &inputs, 0.0).0;
     let name = app.pads.pad.as_ref().map_or(String::new(), |p| input::gamepad::name(&p.id).to_string());
     let family = app.pads.pad.as_ref().filter(|p| p.id != input::touch::ID && p.id != input::mouse::ID).map(|p| Family::of(&p.id));
-    let hand = app.pads.pad.as_ref().and_then(|p| p.hand.clone()).filter(|hand| hand.name(input::joystick::STICK).is_some());
+    let hand = app.pads.pad.as_ref().map(|p| p.own.clone()).filter(|own| own.kind == input::device::Kind::Joystick);
     let family = family.filter(|_| hand.is_none());
     Shown { readout, controls, name, graph: false, family, hand }
 }
@@ -303,32 +305,29 @@ fn drawing(frame: &mut Frame, family: Family, r: &Readout, [x0, y0, w]: [f32; 3]
 
 /// A joystick's controls by name, two columns of them, each lit while it
 /// is held, and what each does; the twist and the lever where they are.
-fn listing(frame: &mut Frame, hand: &Hand, r: &Readout, [x0, y0, w]: [f32; 3], ts: f32, u: f32, line: f32) {
-    use input::joystick::{LEVER, TWIST_NAME};
+fn listing(frame: &mut Frame, hand: &Own, r: &Readout, [x0, y0, w]: [f32; 3], ts: f32, u: f32, line: f32) {
     let font = Font::DepartureMono;
     let half = w / 2.0;
     let bw = half - 12.0 * u;
-    let mut n = 0;
-    for (controls, does) in input::readout::HAND {
-        let names: Vec<&str> = controls.iter().filter_map(|&c| hand.name(c)).collect();
-        let Some(first) = names.first() else { continue };
-        let control = first.trim_end_matches([' ', '↑', '↓', '←', '→']);
-        let on = controls.iter().any(|&c| match c {
-            TWIST_NAME => r.twist[1] != 0.0,
-            LEVER => r.lever.is_some_and(|lever| lever > 0.0),
-            // The hat's four ways are one control.
-            input::joystick::HAT_UP => (c..c + 4).any(|c| r.held.get(c) == Some(&true)),
-            _ => r.held.get(c) == Some(&true),
-        });
+    let controls = || hand.axes.iter().chain(hand.buttons()).copied();
+    let rows = input::readout::HAND.iter().filter_map(|(functions, does)| {
+        let named = functions.iter().find_map(|&f| doing(controls(), f))?;
+        Some((*functions, *does, named.name.trim_end_matches([' ', '↑', '↓', '←', '→'])))
+    });
+    for (n, (functions, does, control)) in rows.enumerate() {
+        let held = hand.buttons().iter().zip(&r.held).any(|(c, &held)| held && c.does.iter().any(|f| functions.contains(f)));
+        let axis = match functions[0] {
+            Function::Yaw => Some((r.twist[1], true)),
+            Function::Throttle => Some((r.lever.unwrap_or(0.0), false)),
+            _ => None,
+        };
+        let on = held || axis.is_some_and(|(v, _)| v != 0.0);
         let (x, y) = (x0 + half * (n % 2) as f32, y0 + line * (n / 2) as f32);
         frame.text(x, y, ts, control, if on { LIVE } else { INK });
         frame.text(x + bw - font.width(does, ts), y, ts, does, if on { LIVE } else { DIM });
-        match controls[0] {
-            TWIST_NAME => bar(frame, x, y + ts + 2.0 * u, bw, 3.0 * u, r.twist[1], true, LIVE),
-            LEVER => bar(frame, x, y + ts + 2.0 * u, bw, 3.0 * u, r.lever.unwrap_or(0.0), false, LIVE),
-            _ => {}
+        if let Some((v, centred)) = axis {
+            bar(frame, x, y + ts + 2.0 * u, bw, 3.0 * u, v, centred, LIVE);
         }
-        n += 1;
     }
 }
 

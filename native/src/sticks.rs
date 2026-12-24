@@ -9,12 +9,12 @@
 //! one shorter than a frame counts. It opens the devices to read only,
 //! and takes them from no one else.
 //!
-//! A device is a joystick here if `input::joystick::MODELS` has it, or if
+//! A device is a joystick here if it has a file in `input/devices/`, or if
 //! its first button is `BTN_JOYSTICK` and it is no gamepad: then its axes
-//! are given in the order of `input::joystick::GENERIC`, by their codes.
+//! are given in the order of `joystick.json` there, by their codes.
 //! The code numbers are those of `linux/input-event-codes.h`.
 
-use input::joystick;
+use input::device::{JOYSTICK_ID, joystick};
 
 /// The first button of a joystick, of a gamepad, and past a joystick's
 /// first sixteen.
@@ -59,7 +59,7 @@ pub struct Stick {
 
 impl Stick {
     pub fn known(&self) -> bool {
-        joystick::model(self.vendor, self.product, &self.name).is_some()
+        joystick(self.vendor, self.product, &self.name).is_some()
     }
 
     /// Where each axis is, -1..1.
@@ -84,7 +84,7 @@ impl Stick {
 
     /// As the browser's Gamepad API would give it: every axis and button
     /// in the order of its codes, as Chrome on Linux numbers them; or a
-    /// stick we do not know, in the order of `joystick::GENERIC`.
+    /// stick we do not know, in the order of `joystick.json`.
     pub fn pad(&self, index: u32, timestamp: f64) -> input::Pad {
         let known = self.known();
         let ids = format!("Vendor: {:04x} Product: {:04x}", self.vendor, self.product);
@@ -95,13 +95,13 @@ impl Stick {
         };
         input::Pad {
             index,
-            id: if known { format!("{} ({ids})", self.name) } else { format!("{} ({ids}) {}", self.name, joystick::GENERIC_ID) },
-            mapping: if known { String::new() } else { joystick::GENERIC_MAPPING.into() },
+            id: if known { format!("{} ({ids})", self.name) } else { format!("{} ({ids}) {}", self.name, JOYSTICK_ID) },
+            mapping: String::new(),
             timestamp,
             axes,
             buttons: self.buttons.iter().map(|&(_, down)| down as u8 as f64).collect(),
             tuning: Default::default(),
-            hand: None,
+            own: Default::default(),
         }
     }
 }
@@ -284,8 +284,8 @@ mod tests {
         assert!(evo.known() && evo.is_joystick());
         let pad = taken(&evo);
         // Right, forward, twisted right, the lever at full, the trigger.
-        assert_eq!((pad.axes[0], pad.axes[1], pad.axes[joystick::TWIST], pad.buttons[0]), (1.0, -1.0, 1.0, 1.0));
-        assert_eq!(pad.hand.and_then(|hand| hand.lever), Some(1.0));
+        assert_eq!((pad.axes[0], pad.axes[1], pad.axes[4], pad.buttons[0]), (1.0, -1.0, 1.0, 1.0));
+        assert_eq!(pad.own.lever, Some(1.0));
     }
 
     #[test]
@@ -295,9 +295,9 @@ mod tests {
         let some = stick("Some Joystick", (0x1234, 0x5678), &axes, &[BTN_JOYSTICK]);
         assert!(!some.known() && some.is_joystick());
         let pad = taken(&some);
-        assert_eq!((pad.axes[0], pad.axes[1], pad.axes[joystick::TWIST]), (-1.0, 1.0, 1.0));
-        assert_eq!((pad.buttons[0], pad.buttons[joystick::HAT_RIGHT]), (1.0, 1.0));
-        assert_eq!(pad.hand.and_then(|hand| hand.lever), Some(1.0));
+        assert_eq!((pad.axes[0], pad.axes[1], pad.axes[4]), (-1.0, 1.0, 1.0));
+        assert_eq!([input::Function::Brake, input::Function::LookRight].map(|f| input::gamepad::held(&pad, f)), [true, true]);
+        assert_eq!(pad.own.lever, Some(1.0));
     }
 
     #[test]
