@@ -11,6 +11,7 @@
 use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader};
 use std::net::TcpStream;
+use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -80,6 +81,8 @@ static LAUNCHES: AtomicU64 = AtomicU64::new(0);
 /// A running Chrome with one page open.
 pub struct Chrome {
     child: Child,
+    /// Closed when this process ends, however it does: see `guard`.
+    _alive: io::PipeWriter,
     /// The last `STDERR_LINES` lines Chrome wrote to its standard error,
     /// which say why it went away when it does.
     stderr: Arc<Mutex<VecDeque<String>>>,
@@ -94,6 +97,40 @@ pub struct Chrome {
 
 fn other(message: impl Into<String>) -> io::Error {
     io::Error::other(message.into())
+}
+
+/// Leaves a process in this one's group that kills the group when the
+/// other end of the pipe `ends` closes. A process that is killed drops
+/// nothing, and its Chrome would draw on without it: a test past its time,
+/// a capture stopped by hand.
+///
+/// # Safety
+///
+/// For a child between fork and exec: only system calls.
+unsafe fn guard(ends: RawFd) -> io::Result<()> {
+    unsafe {
+        match libc::fork() {
+            -1 => Err(io::Error::last_os_error()),
+            0 => {
+                // A `pkill` of the launcher's name reaches this copy of it too.
+                let mut all = std::mem::zeroed();
+                libc::sigfillset(&mut all);
+                libc::sigprocmask(libc::SIG_BLOCK, &all, std::ptr::null_mut());
+                // Hold nothing else open: not Chrome's standard error, nor
+                // what tells `spawn` that the exec went well.
+                let (first, last) = (ends as libc::c_uint, libc::c_uint::MAX);
+                if first > 0 {
+                    libc::syscall(libc::SYS_close_range, 0, first - 1, 0);
+                }
+                libc::syscall(libc::SYS_close_range, first + 1, last, 0);
+                let mut byte = 0u8;
+                while libc::read(ends, (&raw mut byte).cast(), 1) < 0 {}
+                libc::kill(0, libc::SIGKILL);
+                libc::_exit(0)
+            }
+            _ => Ok(()),
+        }
+    }
 }
 
 /// A fontconfig file naming the packaged fonts, so that text is drawn
@@ -169,9 +206,11 @@ impl Chrome {
             .env("LD_LIBRARY_PATH", library_path)
             .env("FONTCONFIG_FILE", fonts(&scratch, &libs.join("usr/share/fonts"))?);
         // Keep Chrome and its children in one process group. A surviving child can keep the test output open.
-        // SAFETY: Only the system call runs between fork and exec.
+        let (ends, alive) = io::pipe()?;
+        // SAFETY: Only system calls run between fork and exec.
         unsafe {
-            command.pre_exec(|| if libc::setpgid(0, 0) == 0 { Ok(()) } else { Err(io::Error::last_os_error()) });
+            let ends = ends.as_raw_fd();
+            command.pre_exec(move || if libc::setpgid(0, 0) == 0 { guard(ends) } else { Err(io::Error::last_os_error()) });
         }
         let mut child = command
             .args(SOFTWARE_WEBGPU)
@@ -246,6 +285,7 @@ impl Chrome {
 
         let mut chrome = Chrome {
             child,
+            _alive: alive,
             stderr: kept,
             socket,
             session: String::new(),

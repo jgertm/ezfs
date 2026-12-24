@@ -14,6 +14,9 @@ A test that starts the simulator thus needs a GPU. Give it `tags = NEEDS_GPU`. N
 - Use a [headless test](../app/headless/README.md) for a behaviour that does not need a browser.
 - Declare the test with `browser_test` from `gallery/browser.bzl`. The rule keeps the test off remote machines, where Chrome cannot use its sandbox.
 
+Chrome ends when the process that started it ends, also after a signal. `//browser:ends_test` checks this.
+After a signal, the scratch folder `ezfs-chrome-<pid>-<n>` stays in the temporary folder.
+
 `//app:smoke_test` is the smoke test of the shipped page, with the tag `needs-gpu`. It checks that the page starts, draws, flies, and opens its pause menu.
 It also checks keys, touch, gamepad, clicks, links, address, reload, storage, and pointer lock.
 
