@@ -43,6 +43,8 @@ fn line(points: &[[f64; 2]]) -> Vec<[f64; 2]> {
 
 fn join(parts: Vec<Value>, tiles: &[ChartTile]) -> Result<Value, String> {
     let (mut cells, mut spots, mut aircraft) = (Vec::new(), Vec::new(), Vec::new());
+    // A part whose views were not timed is `{}` (defs.bzl).
+    let parts: Vec<Value> = parts.into_iter().filter(|part| part.get("gpu").is_some()).collect();
     for part in &parts {
         // Times of two machines, or of two sizes, are not one map.
         if ["gpu", "size"].iter().any(|key| part[key] != parts[0][key]) {
@@ -52,9 +54,10 @@ fn join(parts: Vec<Value>, tiles: &[ChartTile]) -> Result<Value, String> {
             all.extend(part[key].as_array().into_iter().flatten().cloned());
         }
     }
-    if cells.is_empty() {
-        return Err("parts without cells".into());
+    if parts.is_empty() {
+        return Err("no part has times".into());
     }
+    let every = parts.iter().filter_map(|part| part["every"].as_u64()).max().unwrap_or(1);
     let mut roads: Vec<Vec<[f64; 2]>> = tiles.iter().flat_map(|t| &t.roads).filter(|r| r.motorway).map(|r| line(&r.points)).filter(|l| l.len() > 1).collect();
     // A road is whole in each tile that it reaches.
     roads.sort_by(|a, b| a.partial_cmp(b).expect("a road has numbers"));
@@ -62,7 +65,7 @@ fn join(parts: Vec<Value>, tiles: &[ChartTile]) -> Result<Value, String> {
     let mut towns: Vec<_> = tiles.iter().flat_map(|t| &t.towns).collect();
     towns.sort_by(|a, b| b.population.cmp(&a.population).then(a.name.cmp(&b.name)));
     let towns: Vec<Value> = towns.into_iter().map(|t| json!([t.name, round(t.lat), round(t.lon)])).collect();
-    Ok(json!({"gpu": parts[0]["gpu"], "size": parts[0]["size"], "cells": cells, "spots": spots, "aircraft": aircraft, "roads": roads, "towns": towns}))
+    Ok(json!({"gpu": parts[0]["gpu"], "size": parts[0]["size"], "every": every, "cells": cells, "spots": spots, "aircraft": aircraft, "roads": roads, "towns": towns}))
 }
 
 fn run(cli: &Cli) -> Result<(), String> {
@@ -104,6 +107,11 @@ mod tests {
         assert_eq!(map["aircraft"], json!([{"aircraft": "pc21"}]));
         assert_eq!(map["roads"], json!([[[1.0, 1.0], [1.0, 2.0]]]));
         assert_eq!(map["towns"], json!([["Large", 1.235, 2.0], ["Small", 1.235, 2.0]]));
+        assert_eq!(map["every"], json!(1));
         assert!(join(vec![part("a", 1), part("b", 2)], &tiles).is_err());
+        // The region is not timed.
+        let map = join(vec![json!({}), json!({"gpu": "a", "size": [1280, 800], "aircraft": [{"aircraft": "pc21"}]})], &tiles).unwrap();
+        assert_eq!((&map["cells"], &map["aircraft"]), (&json!([]), &json!([{"aircraft": "pc21"}])));
+        assert!(join(vec![json!({})], &tiles).is_err());
     }
 }

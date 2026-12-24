@@ -2,7 +2,7 @@ load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("//assets/aircraft:fleet.bzl", "FLEET")
 load("//gallery:browser.bzl", "browser_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
-load(":defs.bzl", "COMPARISON", "VISIBLE", "drawer", "drawer_inputs_test", "flight", "flight_comparison", "heatmap_comparison", "mac_cells", "optimised", "optimised_for_mac", "turns_flag", "views_flag")
+load(":defs.bzl", "COMPARISON", "VISIBLE", "drawer", "drawer_inputs_test", "flight", "flight_comparison", "heatmap_comparison", "mac_cells", "number_flag", "optimised", "optimised_for_mac", "views_flag")
 
 _REPORTER_DEPS = [
     "//gallery",
@@ -186,7 +186,43 @@ optimised(
     ]
 ]
 
-turns_flag(
+# The timer of main, which the presubmit times a change in turn with (ci.py):
+# what `differing` copied to main/.
+label_flag(
+    name = "main_timer",
+    build_setting_default = ":no_timer",
+)
+
+filegroup(name = "no_timer")
+
+py_binary(
+    name = "differing",
+    srcs = ["differing.py"],
+    legacy_create_init = 0,
+    tags = ["manual"],
+)
+
+py_test(
+    name = "differing_test",
+    size = "small",
+    srcs = [
+        "differing.py",
+        "differing_test.py",
+    ],
+    legacy_create_init = 0,
+)
+
+# Of how many cells one is timed in turn with main. Main takes as long again,
+# so a map of all cells takes twice the time of the Deck. Without main, all
+# cells are timed. 0 times nothing of the region (ci.py).
+number_flag(
+    name = "every",
+    build_setting_default = 3,
+)
+
+# How many times each version flies a view, that of now and that in kept/
+# (README.md). 0 times only that of now.
+number_flag(
     name = "turns",
     build_setting_default = 0,
 )

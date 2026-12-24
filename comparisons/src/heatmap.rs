@@ -54,6 +54,30 @@ struct Cell {
     query: String,
     /// `1` where there is water, in rows from the north.
     water: Vec<u8>,
+    /// Main, if one build timed both in turn.
+    main: Option<Box<Cell>>,
+}
+
+impl Cell {
+    fn read(v: &Value) -> Option<Cell> {
+        let n = |key: &str| v[key].as_f64();
+        Some(Cell {
+            frame: n("frame_ms").filter(|ms| *ms > 0.0)?,
+            gpu: n("gpu_ms").unwrap_or(f64::NAN),
+            cpu: n("cpu_ms")?,
+            passes: v["passes"].as_array().into_iter().flatten().filter_map(|p| Some((p[0].as_str()?.into(), p[1].as_f64()?))).collect(),
+            query: v["query"].as_str().unwrap_or("").into(),
+            water: v["water"].as_str().unwrap_or("").into(),
+            main: Cell::read(&v["main"]).map(Box::new),
+        })
+    }
+
+    /// The cell of main, which a build of the change timed: they had the same
+    /// clocks.
+    fn of_main(&self) -> Option<Cell> {
+        let main = self.main.as_ref()?;
+        Some(Cell { frame: main.frame, gpu: main.gpu, cpu: main.cpu, passes: main.passes.clone(), query: self.query.clone(), water: self.water.clone(), main: None })
+    }
 }
 
 /// A cell by its western tile: level, x from 180 W and y from 90 S, in the
@@ -94,7 +118,10 @@ impl Look {
 struct Map {
     gpu: String,
     looks: BTreeMap<Look, Cell>,
+    /// None if the change can make no place slower (ci.py).
     cells: BTreeMap<Tile, Cell>,
+    /// Of how many cells one is timed.
+    every: u64,
     roads: Vec<Vec<[f64; 2]>>,
     /// The largest first: name, latitude, longitude.
     towns: Vec<(String, f64, f64)>,
@@ -103,24 +130,22 @@ struct Map {
 impl Map {
     fn read(file: &[u8]) -> Result<Map, String> {
         let file: Value = serde_json::from_slice(file).map_err(|e| e.to_string())?;
-        let cell = |v: &Value| {
-            let n = |key: &str| v[key].as_f64();
-            Some(Cell { frame: n("frame_ms").filter(|ms| *ms > 0.0)?, gpu: n("gpu_ms").unwrap_or(f64::NAN), cpu: n("cpu_ms")?, passes: v["passes"].as_array().into_iter().flatten().filter_map(|p| Some((p[0].as_str()?.into(), p[1].as_f64()?))).collect(), query: v["query"].as_str()?.into(), water: v["water"].as_str().unwrap_or("").into() })
-        };
         let tile = |v: &Value| {
             let at = |k: usize| v["tile"][k].as_u64().and_then(|n| u32::try_from(n).ok());
-            Some(((at(0)?, at(1)?, at(2)?), cell(v)?))
+            Some(((at(0)?, at(1)?, at(2)?), Cell::read(v)?))
         };
-        let look = |v: &Value| Some((Look::read(v)?, cell(v)?));
+        let look = |v: &Value| Some((Look::read(v)?, Cell::read(v)?));
         let cells: BTreeMap<Tile, Cell> = file["cells"].as_array().into_iter().flatten().map(|v| tile(v).ok_or_else(|| format!("not a cell: {v}"))).collect::<Result<_, _>>()?;
-        if cells.is_empty() {
+        let looks: BTreeMap<Look, Cell> = ["spots", "aircraft"].iter().flat_map(|key| file[*key].as_array()).flatten().map(|v| look(v).ok_or_else(|| format!("not a spot or an aircraft: {v}"))).collect::<Result<_, _>>()?;
+        if cells.is_empty() && looks.is_empty() {
             return Err("a heat map without cells".into());
         }
         let point = |p: &Value| Some([p[0].as_f64()?, p[1].as_f64()?]);
         Ok(Map {
             gpu: file["gpu"].as_str().unwrap_or("").into(),
             cells,
-            looks: ["spots", "aircraft"].iter().flat_map(|key| file[*key].as_array()).flatten().map(|v| look(v).ok_or_else(|| format!("not a spot or an aircraft: {v}"))).collect::<Result<_, _>>()?,
+            looks,
+            every: file["every"].as_u64().unwrap_or(1),
             roads: file["roads"].as_array().into_iter().flatten().map(|road| road.as_array().into_iter().flatten().filter_map(point).collect()).collect(),
             towns: file["towns"].as_array().into_iter().flatten().filter_map(|t| Some((t[0].as_str()?.into(), t[1].as_f64()?, t[2].as_f64()?))).collect(),
         })
@@ -195,6 +220,9 @@ struct Frame {
 impl Frame {
     fn new(maps: &[&Map]) -> Frame {
         let tiles = || maps.iter().flat_map(|m| m.cells.keys()).map(|t| place(*t));
+        if tiles().next().is_none() {
+            return Frame { north: 0.0, west: 0.0, x: 0.0, y: 0.0, high: 0.0 };
+        }
         let least = |of: &dyn Fn((f64, f64, f64)) -> f64| tiles().map(of).fold(f64::INFINITY, f64::min);
         let (south, west) = (least(&|t| t.0), least(&|t| t.1));
         let (north, east) = (-least(&|t| -t.0 - t.2), -least(&|t| -t.1 - 2.0 * t.2));
@@ -234,6 +262,9 @@ fn spots(map: &Map, frame: &Frame) -> String {
 
 /// The shores, motorways and towns, which are over the colours of each map.
 fn ground(map: &Map, frame: &Frame) -> String {
+    if map.cells.is_empty() {
+        return String::new();
+    }
     let mut shore = String::new();
     for (&tile, cell) in &map.cells {
         let n = (cell.water.len() / 2).isqrt();
@@ -435,7 +466,10 @@ fn show(maps: &[(&str, &Map)]) -> String {
         format!("<tr><th>{name}</th>{cells}{change}</tr>")
     };
     let names: String = maps.iter().map(|(name, _)| format!("<th>{name}</th>")).collect();
-    let mut rows = [row("Frame rate, all cells", &Map::mean), row("95 % of the cells are above", &|m| m.frame(0.95)), row("Slowest cell", &|m| m.frame(1.0))].concat();
+    let mut rows = String::new();
+    if all.iter().all(|m| !m.cells.is_empty()) {
+        rows += &[row("Frame rate, all cells", &Map::mean), row("95 % of the cells are above", &|m| m.frame(0.95)), row("Slowest cell", &|m| m.frame(1.0))].concat();
+    }
     for look in last.looks.keys() {
         if all.iter().all(|m| m.looks.contains_key(look)) {
             rows += &row(&escape(&look.title()), &|m| m.looks[look].frame);
@@ -461,6 +495,11 @@ fn show(maps: &[(&str, &Map)]) -> String {
         listed = both.iter().filter(|c| c.3.abs() > CELL).map(|(tile, x, y, _)| (*tile, vec![x.frame, y.frame], y.query.as_str())).collect();
         listed.sort_by(|a, b| (b.1[1] / b.1[0]).ln().abs().total_cmp(&(a.1[1] / a.1[0]).ln().abs()));
     }
+    let sample = match last.every {
+        _ if last.cells.is_empty() => "The region is not timed, because the change is only in an aircraft.".into(),
+        1 => String::new(),
+        every => format!("One cell in {every} is timed, and all spots. A place that is slower between them does not show."),
+    };
     let title = if listed.is_empty() { "The slowest cells" } else { "The cells that changed the most" };
     if listed.is_empty() {
         listed = last.cells.iter().map(|(tile, c)| (*tile, all.iter().filter_map(|m| m.cells.get(tile)).map(|c| c.frame).collect(), c.query.as_str())).collect();
@@ -476,8 +515,9 @@ fn show(maps: &[(&str, &Map)]) -> String {
             format!("<tr><th>{}</th>{rates}{change}<td><code>{}</code></td></tr>", escape(&last.near(middle(*tile))), escape(query))
         })
         .collect();
+    let places = if listed.is_empty() { String::new() } else { format!(r#"<details><summary>{title}</summary><table class="numbers"><tr><td></td>{names}{difference}<th>Address</th></tr>{places}</table></details>"#) };
     format!(
-        r#"<form class="{}heatmap" autocomplete="off" onpointerover="this.querySelector('output').textContent = event.target.dataset.says ?? ''">{modes}<div class="pair">{figures}{line}</div><div class="under">{heat}{scale}<output></output></div><table class="numbers"><tr><td></td>{names}{difference}</tr>{rows}</table><details><summary>{title}</summary><table class="numbers"><tr><td></td>{names}{difference}<th>Address</th></tr>{places}</table></details>{}<p><small>{}</small></p></form>"#,
+        r#"<form class="{}heatmap" autocomplete="off" onpointerover="this.querySelector('output').textContent = event.target.dataset.says ?? ''">{modes}<div class="pair">{figures}{line}</div><div class="under">{heat}{scale}<output></output></div><p>{sample}</p><table class="numbers"><tr><td></td>{names}{difference}</tr>{rows}</table>{places}{}<p><small>{}</small></p></form>"#,
         if all.len() > 1 { "diff " } else { "" },
         passes(&all, &names),
         escape(&last.gpu),
@@ -490,7 +530,13 @@ pub fn whole(file: &[u8]) -> Result<String, String> {
 }
 
 pub fn changed(name: &str, before: &[u8], after: &[u8]) -> Result<Outcome, String> {
-    let [a, b] = [Map::read(before)?, Map::read(after)?];
+    let [mut a, b] = [Map::read(before)?, Map::read(after)?];
+    // Main's times of what a build of the change timed in turn are there, and
+    // main's own file has none of the region.
+    if b.cells.values().any(|cell| cell.main.is_some()) {
+        a.cells = b.cells.iter().filter_map(|(tile, cell)| Some((*tile, cell.of_main()?))).collect();
+    }
+    a.looks.extend(b.looks.iter().filter_map(|(look, cell)| Some((look.clone(), cell.of_main()?))));
     let (both, mut looks) = (both(&a.cells, &b.cells), both(&a.looks, &b.looks));
     let other = a.cells.len() + b.cells.len() - 2 * both.len() + a.looks.len() + b.looks.len() - 2 * looks.len();
     let all = both.len() + looks.len() + other;
@@ -500,13 +546,25 @@ pub fn changed(name: &str, before: &[u8], after: &[u8]) -> Result<Outcome, Strin
     // Of the cells in both: a cell that is new makes no other one slower.
     let mean = |of: fn(&(Tile, &Cell, &Cell, f64)) -> f64| both.iter().map(of).sum::<f64>() / both.len().max(1) as f64;
     let (x, y) = if both.is_empty() { (a.mean(), b.mean()) } else { (mean(|c| c.1.frame), mean(|c| c.2.frame)) };
-    if other + far + looks.len() == 0 && (y / x - 1.0).abs() <= MEAN {
+    let region = !a.cells.is_empty() && !b.cells.is_empty();
+    if other + far + looks.len() == 0 && (!region || (y / x - 1.0).abs() <= MEAN) {
         return Ok(Outcome::Same);
     }
     let amount = Amount { part: (far + looks.len() + other) as f64 / all as f64, difference: (away + other as f64) / all as f64 };
     let slower = both.iter().filter(|c| c.3 > CELL).count();
-    let what = format!("{:.1} fps on main, now {:.1} ({}); {slower} of {} cells are slower, {} faster{}", fps(x), fps(y), signed(faster(x, y)), both.len(), far - slower, looks.iter().map(|(look, x, y, _)| format!("; {} {}", look.name(), signed(faster(x.frame, y.frame)))).collect::<String>());
-    let rate = json!({"before": fps(x), "after": fps(y), "slow_before": a.frame(0.99), "slow_after": b.frame(0.99), "of": "cells", "looks": looks.iter().map(|(look, x, y, _)| json!([look.title(), fps(x.frame), fps(y.frame)])).collect::<Vec<_>>()});
+    let mut says = Vec::new();
+    if region {
+        says.push(format!("{:.1} fps on main, now {:.1} ({})", fps(x), fps(y), signed(faster(x, y))));
+        says.push(format!("{slower} of {} cells are slower, {} faster", both.len(), far - slower));
+    }
+    says.extend(looks.iter().map(|(look, x, y, _)| format!("{} {}", look.name(), signed(faster(x.frame, y.frame)))));
+    let what = says.join("; ");
+    let mut rate = json!({"looks": looks.iter().map(|(look, x, y, _)| json!([look.title(), fps(x.frame), fps(y.frame)])).collect::<Vec<_>>()});
+    if region {
+        for (key, value) in [("before", json!(fps(x))), ("after", json!(fps(y))), ("slow_before", json!(a.frame(0.99))), ("slow_after", json!(b.frame(0.99))), ("of", json!("cells"))] {
+            rate[key] = value;
+        }
+    }
     Ok(Outcome::Changed { amount, html: section(name, &what, &show(&[("main", &a), ("This change", &b)])), flight: Some(rate) })
 }
 
@@ -581,6 +639,39 @@ pub mod tests {
         assert!(html.contains("<summary>The cells that changed the most</summary>"));
         // Full red, and grey.
         assert_eq!((html.matches(r##"fill="#dc3c3d""##).count(), html.matches(r##"fill="#efefef""##).count()), (1, 8));
+    }
+
+    #[test]
+    fn main_has_the_times_of_the_build_that_timed_both() {
+        // The Deck was faster when a build of main timed it.
+        let mut file: Value = serde_json::from_slice(&map(MAIN)).unwrap();
+        for cell in file["cells"].as_array_mut().unwrap() {
+            cell["main"] = json!({"frame_ms": cell["frame_ms"], "gpu_ms": 4.0, "cpu_ms": 5.0, "passes": []});
+        }
+        assert_eq!(changed("a", &map(MAIN.map(|ms| ms * 0.93)), file.to_string().as_bytes()).unwrap(), Outcome::Same);
+        let cells = file["cells"].as_array_mut().unwrap();
+        cells.truncate(5);
+        file["spots"] = json!([{"spot": "The Bay", "query": "?a", "frame_ms": 4.0, "cpu_ms": 1.0, "main": {"frame_ms": 4.0, "cpu_ms": 1.0}}]);
+        file["every"] = json!(3);
+        // Main's own file has only its aircraft.
+        let aircraft = json!([{"aircraft": "pc21", "camera": "chase", "query": "?a", "frame_ms": 5.0, "cpu_ms": 1.0}]);
+        file["aircraft"] = aircraft.clone();
+        let main = json!({"gpu": "a GPU", "cells": [], "aircraft": aircraft}).to_string().into_bytes();
+        assert_eq!(changed("a", &main, file.to_string().as_bytes()).unwrap(), Outcome::Same);
+        file["cells"][4]["main"]["frame_ms"] = json!(5.0);
+        let Outcome::Changed { html, .. } = changed("a", &main, file.to_string().as_bytes()).unwrap() else { panic!("a slower cell is a change") };
+        assert!(html.contains("200.0 fps on main, now 100.0 (-50.0 %); GPU 4.0 ms, now 9.0"));
+        assert!(html.contains("One cell in 3 is timed"));
+    }
+
+    #[test]
+    fn a_change_of_an_aircraft_has_no_region() {
+        let file = |ms: f64| json!({"gpu": "a GPU", "cells": [], "aircraft": [{"aircraft": "pc21", "camera": "chase", "query": "?a", "frame_ms": ms, "gpu_ms": 3.0, "cpu_ms": 1.0}]}).to_string().into_bytes();
+        assert_eq!(changed("a", &file(5.0), &file(5.2)).unwrap(), Outcome::Same);
+        let Outcome::Changed { html, flight, .. } = changed("a", &file(5.0), &file(8.0)).unwrap() else { panic!("a slower aircraft is a change") };
+        assert_eq!(flight, Some(json!({"looks": [["pc21 alone, chase", 200.0, 125.0]]})));
+        assert!(html.contains("pc21 chase -37.5 %") && html.contains("The region is not timed"), "{html}");
+        assert!(!html.contains("NaN") && !html.contains("inf"), "{html}");
     }
 
     #[test]

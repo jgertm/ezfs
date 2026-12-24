@@ -38,7 +38,7 @@ The [presubmit](../.github/workflows/presubmit.yml) compares the merge of a pull
 
 | Job | Function |
 |---|---|
-| `generate-comparisons` | Finds the comparisons of both commits, makes them, and makes a report of each. A comparison that only one commit has is new or removed. |
+| `generate-comparisons` | Finds the comparisons of both commits, makes them, and makes a report of each. A comparison that only one commit has is new or removed. It times the heat map [in turn with `main`](#the-frame-rates-of-the-region). |
 | `report-comparisons` | Attaches the reports to the pull request, writes the summary of the job, and sets the label `review comparisons` and the commit status `comparisons`. |
 
 Open the reports from the **Artifacts** tab of the pull request.
@@ -157,6 +157,16 @@ Use the frame rates to compare places and commits. A continuous flight is faster
 If a person uses the Deck, only the action that runs starts again.
 [join_cells.rs](src/join_cells.rs) makes one file of their results, with the towns and motorways.
 
+The same version can be 7 % faster at a different time of the day, because the state of the Deck changes.
+Thus the presubmit does not compare the region with the times of an earlier build. One action times `main` and the change in turn, two flights each.
+[differing.py](differing.py) gives the action the files that `main` has different. If the files are the same, the action does not run, and the report has only the aircraft.
+
+It times one of three cells, and all spots, because a view in turn takes twice the time. It needs less of the Deck than a map of all cells.
+**The report can miss a slowdown in one small area**, if the area has no timed cell and no spot. The same cells are timed each time.
+Before you merge a change to one place, time that place or [all cells](#before-and-after-in-one-build).
+
+The aircraft alone have their own actions, and their times come from two builds.
+
 To work on the speed of one view, time only that view. Give the name of a spot, or a place in a cell.
 Repeat the flag for more views. The build prints the time of each view, the GPU time of each pass, and the triangles of each draw:
 
@@ -203,6 +213,14 @@ Two equal versions differed by 0.2 % or less in each view, with a noise of 0.2 %
 A slow view takes approximately 15 seconds. The flag needs `only` or `view`.
 
 The build also makes a picture of each view with each version, `<view>.kept.png` and `<view>.now.png`, and tells if they are the same.
+
+To time all cells in turn, keep the timer, change the code, and build the map:
+
+```sh
+bazelisk build --config=rbe //comparisons:heatmap_comparison_region_cells --//comparisons:main_timer=//comparisons:kept --//comparisons:every=1
+```
+
+This takes approximately ten minutes of the Deck.
 
 [turns.rs](src/turns.rs) tells how it excludes the clocks from the difference.
 `comparisons/kept/` holds what `keep` wrote. Git ignores it. Both versions read the data of the world as it is now.

@@ -291,14 +291,14 @@ views_flag = rule(
     build_setting = config.string_list(flag = True, repeatable = True),
 )
 
-def _turns_impl(ctx):
-    return TurnsInfo(turns = ctx.build_setting_value)
+def _number_impl(ctx):
+    return NumberInfo(number = ctx.build_setting_value)
 
-TurnsInfo = provider(doc = "How a change is timed.", fields = {"turns": "how many times each version flies a view, or 0"})
+NumberInfo = provider(doc = "How a change is timed.", fields = {"number": "the value of the flag"})
 
-turns_flag = rule(
-    implementation = _turns_impl,
-    doc = "A flag that times the program and the shaders of now in turn with those in kept/ (README.md), this many times. 0 times only those of now.",
+number_flag = rule(
+    implementation = _number_impl,
+    doc = "A flag with a number that says how a change is timed (BUILD.bazel).",
     build_setting = config.int(flag = True),
 )
 
@@ -307,7 +307,11 @@ def _choice(ctx):
     if not ctx.attr.only:
         return [], []
     arguments = ["--only=" + name for name in ctx.attr.only[ViewsInfo].views] + ["--view=" + view for view in ctx.attr.view[ViewsInfo].views]
-    turns = ctx.attr.turns[TurnsInfo].turns
+    turns = ctx.attr.turns[NumberInfo].number
+    if not arguments and ctx.files.main:
+        # At the top of the directory (differing.py).
+        program = sorted([file.path for file in ctx.files.main if file.basename == "time_cells"], key = len)[0]
+        return ["--main=" + program.rpartition("/")[0], "--every=%d" % ctx.attr.every[NumberInfo].number], ctx.files.main
     if not turns:
         return arguments, []
     if not arguments:
@@ -319,8 +323,11 @@ def _choice(ctx):
 
 def _cells_impl(ctx):
     choice, inputs = _choice(ctx)
+    if not choice and ctx.attr.every and ctx.attr.every[NumberInfo].number == 0:
+        ctx.actions.write(ctx.outputs.out, "{}\n")
+        return [DefaultInfo(files = depset([ctx.outputs.out]))]
     outputs = [ctx.outputs.out]
-    if choice:
+    if choice and not choice[0].startswith("--main="):
         pictures = ctx.actions.declare_directory(ctx.label.name + ".pictures")
         outputs.append(pictures)
         choice = choice + ["--pictures=" + pictures.path]
@@ -354,8 +361,10 @@ _CELLS_ATTRS = {
     "views": attr.string_list(mandatory = True, doc = "The arguments of the program that say what is timed: the region, or an aircraft."),
     "only": attr.label(providers = [ViewsInfo], doc = "For a region, the flag that names some of its views."),
     "view": attr.label(providers = [ViewsInfo], doc = "With it, the flag that has other views by their addresses."),
-    "turns": attr.label(providers = [TurnsInfo], doc = "With it, the flag that times a change."),
+    "turns": attr.label(providers = [NumberInfo], doc = "With it, the flag that times a change."),
     "kept": attr.label(allow_files = True, doc = "What the change is timed against."),
+    "main": attr.label(allow_files = True, doc = "The timer of main, to time the views in turn with it: the flag that names it (ci.py)."),
+    "every": attr.label(providers = [NumberInfo], doc = "With it, the flag that says of how many cells one is timed."),
     "out": attr.output(mandatory = True),
 }
 
@@ -424,6 +433,8 @@ def heatmap_comparison(name, maps, timer, aircraft = [], aircraft_query = "", sp
             view = "//comparisons:view",
             turns = "//comparisons:turns",
             kept = "//comparisons:kept",
+            main = "//comparisons:main_timer",
+            every = "//comparisons:every",
             out = cells + ".json",
             tags = ["manual"],
             **kwargs
