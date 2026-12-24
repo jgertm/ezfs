@@ -132,13 +132,29 @@ def fuselage_surface(airframe):
         (_, a, before), (b, _, after) = next(pair for pair in zip(runs, runs[1:]) if pair[0][1] < fs < pair[1][0])
         return g.lerp(before(a), after(b), (fs - a) / (b - a))
 
+    def widest(shape):
+        """The largest value of radius(phi) cos(phi). A search over fixed angles alone puts creases in the skin."""
+        def width(t):  # `t` is the angle from the keel, radians
+            return sum(c * math.cos(k * t) for k, c in enumerate(shape)) * math.sin(t)
+
+        def slope(t):
+            return sum(c * (math.cos(k * t) * math.cos(t) - k * math.sin(k * t) * math.sin(t)) for k, c in enumerate(shape))
+
+        step = math.radians(5.0)
+        best = max((math.radians(t) for t in range(30, 151, 5)), key=width)
+        a, b = best - step, best + step
+        for _ in range(40):
+            mid = (a + b) / 2
+            a, b = (mid, b) if slope(mid) > 0.0 else (a, mid)
+        return width((a + b) / 2)
+
     @functools.lru_cache(maxsize=None)
     def at(fs):
         hw, zm, high, low = half_width(fs), centre(fs), top(fs), bottom(fs)
         shape = [term(fs) for term in terms]
         radius = lambda phi: sum(c * math.cos(k * math.radians(phi + 90.0)) for k, c in enumerate(shape))
         # `half_width` is that of the widest point.
-        hw /= max(radius(phi) * math.cos(math.radians(phi)) for phi in range(-60, 61, 5))
+        hw /= widest(shape)
         # The front of the cowl is square to the thrust line.
         tilt = tan(shaft["down"]) * min(1.0, max(0.0, 1.0 - (fs - first) / 250.0))
 
