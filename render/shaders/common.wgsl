@@ -766,25 +766,27 @@ fn disc_lit(n: u32, at: vec3f, plane: vec2f, r: f32) -> f32 {
     return dot(lit, vec4f(1.0)) / dot(total, vec4f(1.0));
 }
 
-// The nine taps of `cascade_lit`, texels from the point, and their
-// weights.
-const TAPS = array<vec2f, 9>(
-    vec2f(-1.0, -1.0), vec2f(0.0, -1.0), vec2f(1.0, -1.0),
-    vec2f(-1.0, 0.0), vec2f(0.0, 0.0), vec2f(1.0, 0.0),
-    vec2f(-1.0, 1.0), vec2f(0.0, 1.0), vec2f(1.0, 1.0),
-);
-const TAP_WEIGHTS = array<f32, 9>(1.0, 2.0, 1.0, 2.0, 4.0, 2.0, 1.0, 2.0, 1.0);
-
-// How much of the sun a point at `at` in cascade `k` sees: nine
-// compared taps of the depth a texel apart, each between four texels,
-// which weigh the texels of a square four wide as 1, 3, 3, 1 each way;
-// times the share the faint parts let through.
+// How much of the sun a point at `at` in cascade `k` sees: compared
+// depths a texel apart, each between four texels, weighed 1, 2, 1 each
+// way, times the share the faint parts let through. That weighs the
+// texels of a square four wide, which four taps do as well as nine
+// (Castano, "Shadow Mapping Summary, Part 1", 2013): along one way, with
+// the point a fraction f past a texel's centre, the four weigh 1 - f,
+// 2 - f, 1 + f and f, and a tap between two of them takes them both.
 fn cascade_lit(k: u32, at: vec3f, own: f32) -> f32 {
-    let uv = vec2f(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5);
     let texel = cascades.cascades[k].texel.y;
+    let t = vec2f(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5) / texel - 0.5;
+    let f = fract(t);
+    let centre = floor(t) + 0.5;
+    let low = 3.0 - 2.0 * f;
+    let high = 1.0 + 2.0 * f;
+    let before = (centre - 1.0 + (2.0 - f) / low) * texel;
+    let after = (centre + 1.0 + f / high) * texel;
     var lit = 0.0;
-    for (var i = 0u; i < 9u; i++) {
-        lit += TAP_WEIGHTS[i] * textureSampleCompareLevel(cascade_depth, shadow_sampler, uv + TAPS[i] * texel, k, at.z);
+    for (var i = 0u; i < 4u; i++) {
+        let second = vec2<bool>((i & 1u) == 1u, (i & 2u) == 2u);
+        let weight = select(low, high, second);
+        lit += weight.x * weight.y * textureSampleCompareLevel(cascade_depth, shadow_sampler, select(before, after, second), k, at.z);
     }
     return lit / 16.0 * cascade_through(k, at, own);
 }

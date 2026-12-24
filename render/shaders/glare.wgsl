@@ -23,8 +23,16 @@
 @group(1) @binding(1) var halving_sampler: sampler;
 #endif
 
-fn clamped(t: texture_2d<f32>, at: vec2i) -> vec4f {
-    return textureLoad(t, clamp(at, vec2i(0), vec2i(textureDimensions(t)) - 1), 0);
+// The sums below are written out, not looped over an array of weights:
+// the M1 keeps such an array in memory, and reads it there for each texel.
+fn clamped(t: texture_2d<f32>, last: vec2i, at: vec2i) -> vec4f {
+    return textureLoad(t, clamp(at, vec2i(0), last), 0);
+}
+
+// Four texels to the right from `at`, weighed by `w`.
+fn weighed(t: texture_2d<f32>, last: vec2i, at: vec2i, w: vec4f) -> vec4f {
+    return w.x * clamped(t, last, at) + w.y * clamped(t, last, at + vec2i(1, 0))
+        + w.z * clamped(t, last, at + vec2i(2, 0)) + w.w * clamped(t, last, at + vec2i(3, 0));
 }
 
 // The weights of the four texels about a point of a cubic B-spline, `f`
@@ -42,15 +50,10 @@ fn bspline(t: texture_2d<f32>, c: vec2f) -> vec4f {
     let i = vec2i(floor(u));
     let wx = bspline_weights(u.x - f32(i.x));
     let wy = bspline_weights(u.y - f32(i.y));
-    var sum = vec4f(0.0);
-    for (var b = 0; b < 4; b++) {
-        var row = vec4f(0.0);
-        for (var a = 0; a < 4; a++) {
-            row += wx[a] * clamped(t, i + vec2i(a - 1, b - 1));
-        }
-        sum += wy[b] * row;
-    }
-    return sum;
+    let last = vec2i(textureDimensions(t)) - 1;
+    let first = i - 1;
+    return wy.x * weighed(t, last, first, wx) + wy.y * weighed(t, last, first + vec2i(0, 1), wx)
+        + wy.z * weighed(t, last, first + vec2i(0, 2), wx) + wy.w * weighed(t, last, first + vec2i(0, 3), wx);
 }
 
 @vertex
@@ -87,37 +90,36 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
 // point between them that their weights give: 1 and 7 at 7/8 of the
 // way, 21 and 35 at 5/8, 35 and 21 at 3/8, 7 and 1 at 1/8. Those are
 // eighths, which a filter's weights hold exactly. 16 fetches, not 64.
+fn halved_first(first: vec2f, size: vec2f, y: f32) -> vec4f {
+    return 8.0 * textureSampleLevel(source, halving_sampler, (first + vec2f(0.875, y)) / size, 0.0)
+        + 56.0 * textureSampleLevel(source, halving_sampler, (first + vec2f(2.625, y)) / size, 0.0)
+        + 56.0 * textureSampleLevel(source, halving_sampler, (first + vec2f(4.375, y)) / size, 0.0)
+        + 8.0 * textureSampleLevel(source, halving_sampler, (first + vec2f(6.125, y)) / size, 0.0);
+}
+
 @fragment
 fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
-    var pairs = array<f32, 4>(8.0, 56.0, 56.0, 8.0);
-    var offsets = array<f32, 4>(0.875, 0.625, 0.375, 0.125);
     let size = vec2f(textureDimensions(source));
     // The first texel's centre, as the loads below take them.
     let first = 2.0 * floor(at.xy) - 3.0 + 0.5;
-    var sum = vec4f(0.0);
-    for (var b = 0; b < 4; b++) {
-        var row = vec4f(0.0);
-        for (var a = 0; a < 4; a++) {
-            let c = first + vec2f(f32(2 * a) + offsets[a], f32(2 * b) + offsets[b]);
-            row += pairs[a] * textureSampleLevel(source, halving_sampler, c / size, 0.0);
-        }
-        sum += pairs[b] * row;
-    }
+    let sum = 8.0 * halved_first(first, size, 0.875) + 56.0 * halved_first(first, size, 2.625)
+        + 56.0 * halved_first(first, size, 4.375) + 8.0 * halved_first(first, size, 6.125);
     return sum / (128.0 * 128.0);
 }
 #else
+// A row of the binomial from the texel at `at`.
+fn halved_row(last: vec2i, at: vec2i) -> vec4f {
+    return weighed(source, last, at, vec4f(1.0, 7.0, 21.0, 35.0)) + weighed(source, last, at + vec2i(4, 0), vec4f(35.0, 21.0, 7.0, 1.0));
+}
+
 @fragment
 fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
-    var weights = array<f32, 8>(1.0, 7.0, 21.0, 35.0, 35.0, 21.0, 7.0, 1.0);
+    let last = vec2i(textureDimensions(source)) - 1;
     let first = 2 * vec2i(floor(at.xy)) - 3;
-    var sum = vec4f(0.0);
-    for (var b = 0; b < 8; b++) {
-        var row = vec4f(0.0);
-        for (var a = 0; a < 8; a++) {
-            row += weights[a] * clamped(source, first + vec2i(a, b));
-        }
-        sum += weights[b] * row;
-    }
+    let sum = halved_row(last, first) + 7.0 * halved_row(last, first + vec2i(0, 1))
+        + 21.0 * halved_row(last, first + vec2i(0, 2)) + 35.0 * halved_row(last, first + vec2i(0, 3))
+        + 35.0 * halved_row(last, first + vec2i(0, 4)) + 21.0 * halved_row(last, first + vec2i(0, 5))
+        + 7.0 * halved_row(last, first + vec2i(0, 6)) + halved_row(last, first + vec2i(0, 7));
     return sum / (128.0 * 128.0);
 }
 #endif
