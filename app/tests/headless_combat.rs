@@ -285,6 +285,9 @@ fn the_menu_changes_the_mode() {
     assert!((6..60).contains(&held), "solved over {held} frames");
     assert!(sim.address().contains("mode=combat"), "{}", sim.address());
     assert_eq!(combat(&sim)["left"], 10);
+    // A native program has made the pipelines of its targets at the start,
+    // not in a frame of the flight.
+    assert_eq!(sim.renderer().pipelines_made(), 0);
 
     // Back to free flight, in the air as it is.
     key(&mut sim, "Escape");
