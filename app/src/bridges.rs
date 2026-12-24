@@ -111,7 +111,7 @@ pub struct Bridges {
     /// renderer only while it is drawn (`on_gpu`): one looked through to
     /// its children is not, so the GPU holds what is drawn and little
     /// more.
-    meshes: HashMap<TileId, (Rc<render::bridges::Mesh>, u64)>,
+    meshes: HashMap<TileId, (Rc<render::bridges::Prepared>, u64)>,
     /// Tiles in the renderer, and the frame each was last drawn in.
     on_gpu: HashMap<TileId, u64>,
     in_flight: HashSet<TileId>,
@@ -376,7 +376,7 @@ async fn fetch(bridges: &Shared, node: Node) -> Result<(), Error> {
         if tile.id != id {
             return Err("not the tile its node names".into());
         }
-        let made = mesh(&tile);
+        let made = render::bridges::Prepared::new(mesh(&tile));
         Ok((tile, made))
     })
     .await?;

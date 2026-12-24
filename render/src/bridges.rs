@@ -50,6 +50,76 @@ pub struct Mesh {
     pub cells: Vec<u32>,
 }
 
+/// A tile with what `gpu::Renderer::upload_bridges` works out of it: made
+/// on another thread where there is one, as a tile of a town takes a
+/// Steam Deck tens of milliseconds.
+pub struct Prepared {
+    pub(crate) origin: DVec3,
+    pub(crate) vertices: Vec<Vertex>,
+    /// Cell by cell, each cell's in the order of its bands.
+    pub indices: Vec<u32>,
+    pub parts: Vec<Part>,
+    pub(crate) tallest: f32,
+    pub(crate) buildings: bool,
+    /// `Held`'s.
+    pub(crate) centre: glam::Vec3,
+    pub(crate) radius: f32,
+    pub(crate) around: f32,
+    pub(crate) cells: Vec<Cell>,
+}
+
+impl Prepared {
+    pub fn new(mesh: Mesh) -> Prepared {
+        use glam::Vec3;
+        let Mesh { origin, vertices, indices, parts, tallest, buildings, cells } = mesh;
+        // A sphere about the box of its vertices.
+        let (low, high) = vertices.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(l, h), v| {
+            let p = Vec3::from_array(v.position);
+            (l.min(p), h.max(p))
+        });
+        let (centre, radius) = if vertices.is_empty() { (Vec3::ZERO, 0.0) } else { ((low + high) / 2.0, (high - low).length() / 2.0) };
+        // The least half of anything in it a pixel may be wider than,
+        // across its cross-section or along it, and the least pixel any
+        // part of it begins to fade at (`Held::thinnest`, `fade_start`).
+        // Each cell's triangles (`Mesh::cells`), the thickest buildings'
+        // first, with its bands, sphere and highest point.
+        // A tile of decks is given its cells here (`bridges::deck_cells`),
+        // with no bands. A tile with no cells is one cell, of the tile's
+        // own sphere.
+        let cell_counts = if buildings { cells } else { deck_cells(indices.len()) };
+        let mut sorted = Vec::with_capacity(indices.len());
+        let mut held_cells = Vec::with_capacity(cell_counts.len());
+        let mut at = 0usize;
+        let thinnest = if buildings { thinnest(&vertices, parts.len(), 0) } else { Vec::new() };
+        for &count in &cell_counts {
+            let slice = &indices[at..(at + count as usize).min(indices.len())];
+            at += slice.len();
+            let points: Vec<Vec3> = slice.iter().map(|&i| Vec3::from_array(vertices[(i) as usize].position)).collect();
+            let (low, high_corner) = points.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(l, h), p| (l.min(*p), h.max(*p)));
+            let (middle, radius) = if points.is_empty() { (Vec3::ZERO, 0.0) } else { ((low + high_corner) / 2.0, (high_corner - low).length() / 2.0) };
+            let up = (origin + middle.as_dvec3()).normalize();
+            let high = points.iter().map(|p| p.as_dvec3().dot(up)).fold(f64::NEG_INFINITY, f64::max) as f32;
+            let offset = sorted.len() as u32;
+            let bands = if buildings {
+                let (s, b) = bands(&thinnest, &vertices, slice, &parts, 0, 0);
+                sorted.extend(s);
+                b
+            } else {
+                sorted.extend_from_slice(slice);
+                Vec::new()
+            };
+            let thickest = if !buildings { f32::INFINITY } else { slice.iter().map(|&i| parts.get(((vertices[(i) as usize].material >> 8)) as usize).map_or(f32::INFINITY, |p| p.fade[0] / 8.0)).fold(0.0, f32::max) };
+            held_cells.push(Cell { offset, count: slice.len() as u32, centre: middle, radius, high, bands, thickest });
+        }
+        sorted.extend_from_slice(&indices[at..]);
+        if held_cells.is_empty() {
+            held_cells.push(Cell { offset: 0, count: indices.len() as u32, centre, radius, high: f32::INFINITY, bands: Vec::new(), thickest: f32::INFINITY });
+        }
+        let around = held_cells.iter().map(|c| (c.centre - centre).length() + c.radius).fold(radius, f32::max);
+        Prepared { origin, vertices, indices: sorted, parts, tallest, buildings, centre, radius, around, cells: held_cells }
+    }
+}
+
 /// The cascades of the shadow maps a cell's houses cast into, its
 /// buildings no thicker than `crate::HOUSE_THICKNESS`: all but the
 /// coarsest, to 5.4 km. The fourth takes them from tiles of level 13 or
@@ -264,6 +334,9 @@ pub(crate) struct Held {
     /// radius, m. What casts into which cascade of the shadow maps.
     pub centre: glam::Vec3,
     pub radius: f32,
+    /// The radius of a sphere about the same middle that holds its cells'
+    /// spheres, m.
+    pub around: f32,
     pub vertices: (u32, u32),
     pub indices: (u32, u32),
     pub parts: (u32, u32),
