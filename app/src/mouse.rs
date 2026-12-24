@@ -43,6 +43,11 @@ impl Page {
     }
 }
 
+/// Whether a key is held that turns the view with the mouse.
+pub(crate) fn looks(app: &App) -> bool {
+    input::key_held(input::Duty::Flight, input::Function::Look, &app.keys)
+}
+
 /// The lock was granted.
 pub(crate) fn captured(app: &mut App, time: f64) {
     app.mouse.state = mouse::captured(&app.mouse.state, time);
@@ -75,8 +80,8 @@ pub(crate) fn wheel(app: &mut App, delta: f64, mode: u32, shift: bool, time: f64
 /// Escape lets go of it first, and says whether it did (and is then the
 /// mouse's, and pauses nothing).
 pub(crate) fn key(app: &mut App, code: &str, time: f64) -> Option<Escape> {
-    if let Some(action) = input::key_axis(code) {
-        app.mouse.state = mouse::key_takes(&app.mouse.state, action);
+    for function in input::key_functions(code) {
+        app.mouse.state = mouse::key_takes(&app.mouse.state, function);
     }
     if code != "Escape" {
         return None;
@@ -132,7 +137,7 @@ pub(crate) fn pad(app: &mut App, time: f64) -> Option<input::Pad> {
 pub(crate) fn after(app: &mut App) {
     let page = &app.mouse;
     let (x, y) = mouse::deflection(&page.state, &page.tuning);
-    let look = page.state.button_look || app.keys.contains("ShiftLeft") || app.keys.contains("ShiftRight");
+    let look = page.state.button_look || looks(app);
     let state = serde_json::json!({
         "captured": page.state.captured,
         "stick": [x, y],

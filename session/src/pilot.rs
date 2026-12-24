@@ -21,7 +21,9 @@ use std::f64::consts::{PI, TAU};
 
 use glam::DVec3;
 
-use input::{Action, BINDINGS, Inputs, Keys, THROTTLE_RATE};
+use input::device::{At, doing, keyboard};
+use input::function::{PITCH, Pair, ROLL, THROTTLE, YAW};
+use input::{Function, Inputs, Keys, THROTTLE_RATE};
 use sim::geodesy::local;
 use sim::{Aircraft, Controls, Earth, State, Telemetry, telemetry};
 
@@ -65,23 +67,22 @@ pub fn see(world: &World, flight: &Flight) -> Seen {
     }
 }
 
-/// The first key bound to an action, one way or the other.
-fn key(action: Action, positive: bool) -> &'static str {
-    let keys = BINDINGS
-        .iter()
-        .find(|binding| binding.action == action)
-        .map(|binding| if positive { binding.keys.positive } else { binding.keys.negative });
-    keys.and_then(|keys| keys.first()).unwrap_or_else(|| panic!("no key for {action:?}"))
+/// The first key with a function.
+fn key(function: Function) -> &'static str {
+    match doing(&keyboard().controls, function).map(|c| &c.at) {
+        Some(At::Key(code)) => code,
+        _ => panic!("no key for {function:?}"),
+    }
 }
 
 /// The key that takes a sprung control from `now` towards `wanted`, if
 /// one should be down: the one on `wanted`'s side of the centre while
 /// the control is short of it. Past it, letting go brings it back.
-fn stick_key(action: Action, wanted: f64, now: f64) -> Option<&'static str> {
+fn stick_key(pair: Pair, wanted: f64, now: f64) -> Option<&'static str> {
     if wanted > 0.0 && now < wanted {
-        Some(key(action, true))
+        Some(key(pair.more))
     } else if wanted < 0.0 && now > wanted {
-        Some(key(action, false))
+        Some(key(pair.less))
     } else {
         None
     }
@@ -93,9 +94,9 @@ fn stick_key(action: Action, wanted: f64, now: f64) -> Option<&'static str> {
 fn throttle_key(wanted: f64, now: f64) -> Option<&'static str> {
     let reach = THROTTLE_RATE * FRAME / 2.0;
     if wanted - now > reach || (wanted >= 1.0 && now < 1.0) {
-        Some(key(Action::Throttle, true))
+        Some(key(THROTTLE.more))
     } else if now - wanted > reach || (wanted <= 0.0 && now > 0.0) {
-        Some(key(Action::Throttle, false))
+        Some(key(THROTTLE.less))
     } else {
         None
     }
@@ -104,11 +105,11 @@ fn throttle_key(wanted: f64, now: f64) -> Option<&'static str> {
 /// The keys held this frame to take the controls from `now` to `wanted`.
 pub fn hands(wanted: &Wanted, now: &Controls) -> Keys {
     [
-        stick_key(Action::Pitch, wanted.pitch, now.pitch),
-        stick_key(Action::Roll, wanted.roll, now.roll),
-        stick_key(Action::Yaw, wanted.yaw, now.yaw),
+        stick_key(PITCH, wanted.pitch, now.pitch),
+        stick_key(ROLL, wanted.roll, now.roll),
+        stick_key(YAW, wanted.yaw, now.yaw),
         throttle_key(wanted.throttle, now.throttle),
-        wanted.brake.then(|| key(Action::Brake, true)),
+        wanted.brake.then(|| key(Function::Brake)),
     ]
     .into_iter()
     .flatten()

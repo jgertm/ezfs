@@ -38,11 +38,13 @@ pub enum Family {
     Keys,
     Mouse,
     Pad,
+    /// A joystick (`input::joystick`).
+    Stick,
     Touch,
 }
 
 /// One `## <id> <name>` section of the script, its lines in order as
-/// (kind, words): kind is `keys`, `mouse`, `pad`, `touch` or `text`.
+/// (kind, words): kind is `keys`, `mouse`, `pad`, `stick`, `touch` or `text`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Section {
     pub id: String,
@@ -64,7 +66,7 @@ pub fn parse(text: &str) -> Result<Vec<Section>, String> {
             continue;
         }
         let Some((kind, words)) = line.split_once(": ") else { continue };
-        if !matches!(kind, "keys" | "mouse" | "pad" | "touch" | "text") {
+        if !matches!(kind, "keys" | "mouse" | "pad" | "stick" | "touch" | "text") {
             continue;
         }
         let Some(section) = sections.last_mut() else {
@@ -94,6 +96,7 @@ pub fn words(id: &str, family: Family) -> Option<&'static str> {
         Family::Keys => "keys",
         Family::Mouse => "mouse",
         Family::Pad => "pad",
+        Family::Stick => "stick",
         Family::Touch => "touch",
     };
     let lines = &section(id).lines;
@@ -674,6 +677,19 @@ pub fn for_pad(words: &str, pad: input::family::Family) -> String {
     out
 }
 
+/// The names a `stick:` line has for the controls of a joystick that are
+/// called differently on each, and what they do.
+pub const STICK_PLACES: [(&str, input::Function); 3] = [("TRIGGER", input::Function::Brake), ("ACTIONS", input::Function::Actions), ("PAUSE", input::Function::Pause)];
+
+/// A `stick:` line with each control in brackets named as the joystick
+/// prints it: `[PAUSE]` is `[F3]` on a VKB Gladiator EVO.
+pub fn for_stick(words: &str, own: &input::device::Own) -> String {
+    STICK_PLACES.iter().fold(words.to_string(), |words, &(place, function)| {
+        let name = own.name(function).unwrap_or(place);
+        words.replace(&format!("[{place}]"), &format!("[{name}]"))
+    })
+}
+
 /// A key's name as a keycap shows it, from its code: `KeyS` is `S`.
 pub fn key_name(code: &str) -> String {
     match code {
@@ -688,13 +704,14 @@ mod tests {
     use super::*;
 
     /// Every `[NAME]` a family is shown is a name the game gives one of
-    /// its controls: a key bound in `BINDINGS`, a pad's input as its
-    /// label says it, a touch control's label.
+    /// its controls: a key of the keyboard, a pad's input as the
+    /// help says it, a touch control's label.
     #[test]
     fn every_control_the_words_name_is_one_the_game_has() {
-        use input::BINDINGS;
-        let keys: Vec<String> = BINDINGS.iter().flat_map(|b| b.keys.positive.iter().chain(b.keys.negative)).map(|c| key_name(c)).collect();
-        let pad: Vec<String> = BINDINGS.iter().map(|b| b.pad_label.to_uppercase().replace("LEFT STICK", "L STICK")).collect();
+        use input::device::{At, gamepad, keyboard};
+        let code = |at: &At| if let At::Key(code) = at { key_name(code) } else { String::new() };
+        let keys: Vec<String> = keyboard().controls.iter().map(|c| code(&c.at)).collect();
+        let pad: Vec<String> = input::help::ROWS.iter().map(|r| input::help::label(gamepad(), r).to_uppercase().replace("LEFT STICK", "L STICK")).collect();
         let touch: Vec<String> = input::touch::CONTROLS
             .iter()
             .map(|c| c.label(input::touch::Mode::Flight).replace('\n', " ").trim_matches(['<', '>', ' ']).to_string())
@@ -706,12 +723,13 @@ mod tests {
             words.windows(wanted.len()).any(|w| w == wanted.as_slice())
         };
         for (n, step) in STEPS.iter().enumerate() {
-            for family in [Family::Keys, Family::Mouse, Family::Pad, Family::Touch] {
+            for family in [Family::Keys, Family::Mouse, Family::Pad, Family::Stick, Family::Touch] {
                 let Some(words) = words(step.id, family).filter(|_| shown(n, family)) else { continue };
                 for name in keycaps(words) {
                     let known = match family {
                         Family::Keys | Family::Mouse => keys.iter().any(|k| k == name),
                         Family::Pad => PAD_PLACES.iter().any(|(n, _)| *n == name) || pad.iter().any(|l| in_label(name, l)),
+                        Family::Stick => ["STICK", "TWIST", "THROTTLE"].contains(&name) || STICK_PLACES.iter().any(|(n, _)| *n == name),
                         Family::Touch => touch.iter().any(|l| l == name),
                     };
                     assert!(known, "{} for {family:?}: [{name}] names no control the game has", step.id);
@@ -730,11 +748,11 @@ mod tests {
     #[test]
     fn every_step_has_words_for_every_family_that_sees_it() {
         for (n, step) in STEPS.iter().enumerate() {
-            for family in [Family::Keys, Family::Mouse, Family::Pad, Family::Touch] {
+            for family in [Family::Keys, Family::Mouse, Family::Pad, Family::Stick, Family::Touch] {
                 assert_eq!(words(step.id, family).is_some(), shown(n, family), "{} for {family:?}", step.id);
             }
         }
-        for family in [Family::Pad, Family::Touch] {
+        for family in [Family::Pad, Family::Stick, Family::Touch] {
             assert!(words("11b", family).is_some());
         }
         assert_eq!(for_pad("PRESS [START] OR [L STICK]", input::family::Family::Deck), "PRESS [≡] OR [L STICK]");

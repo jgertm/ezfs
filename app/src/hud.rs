@@ -9,7 +9,7 @@ use web_sys::{Document, Element};
 use crate::flight::{Camera, Flight};
 
 /// The help panel's table, as HTML, from the rows `input::help` gives.
-pub fn help_table(rows: &[Vec<&str>]) -> String {
+pub fn help_table(rows: &[Vec<String>]) -> String {
     let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;");
     rows.iter()
         .map(|row| {

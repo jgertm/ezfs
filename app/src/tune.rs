@@ -40,7 +40,8 @@ const INVERT: [&str; 6] = ["Invert pitch", "Invert roll", "Invert rudder", "Inve
 /// the one stored for the pad.
 pub(crate) fn current(app: &App) -> Option<(String, Tuning)> {
     let pad = app.pads.pad.as_ref()?;
-    let tuning = app.start.settings.tuning.unwrap_or_else(|| tuning::of(&app.tunings, &pad.id));
+    let given = app.start.settings.tuning.filter(|_| !input::device::joystick_of(&pad.id).is_some());
+    let tuning = given.unwrap_or_else(|| tuning::of(&app.tunings, &pad.id));
     Some((pad.id.clone(), tuning))
 }
 
@@ -51,8 +52,9 @@ fn percent(v: f64) -> String {
 /// Each row: its label, the knob, its value and unit, and whether it
 /// differs from the default. None without a pad that flies.
 pub(crate) fn rows(app: &App) -> Vec<(String, Knob, String, &'static str, bool)> {
-    let Some((_, t)) = current(app) else { return Vec::new() };
-    let d = Tuning::default();
+    let Some((id, t)) = current(app) else { return Vec::new() };
+    let d = input::device::tuning_of(&id);
+    let joystick = input::device::joystick_of(&id).is_some();
     let touch = app.pads.pad.as_ref().is_some_and(|p| p.id == input::touch::ID);
     let mouse = app.pads.pad.as_ref().is_some_and(|p| p.id == input::mouse::ID);
     let feel = t.preset().map_or("Custom", |p| match p {
@@ -70,6 +72,11 @@ pub(crate) fn rows(app: &App) -> Vec<(String, Knob, String, &'static str, bool)>
     ];
     // The touch controls have no triggers and look by a drag; their stick
     // has a size.
+    // A joystick has no feel to choose: the presets are for a thumb.
+    if joystick {
+        rows.retain(|r| r.1 != Knob::Feel);
+        rows.iter_mut().filter(|r| r.1 == Knob::Trigger).for_each(|r| r.0 = "Twist dead zone".into());
+    }
     if touch || mouse {
         rows.retain(|r| !matches!(r.1, Knob::Trigger | Knob::Look));
     }
@@ -158,7 +165,8 @@ pub(crate) fn choose(app: &mut App, knob: Knob) {
     if matches!(knob, Knob::Travel | Knob::Wheel) {
         return mouse(app, knob, None);
     }
-    let d = Tuning::default();
+    let Some((id, _)) = current(app) else { return };
+    let d = input::device::tuning_of(&id);
     set(app, |t| match knob {
         Knob::Feel => *t = t.with_preset(Preset::Standard),
         Knob::Deadzone => t.deadzone = d.deadzone,
@@ -187,7 +195,7 @@ pub(crate) fn hold(app: &mut App, held: bool) {
             // Done until let go: no second reset while it is held on.
             app.tune_hold = Some(f64::INFINITY);
             if let Some((id, _)) = current(app) {
-                crate::set_tuning(app, &id, Tuning::default());
+                crate::set_tuning(app, &id, input::device::tuning_of(&id));
                 if id == input::mouse::ID {
                     crate::set_mouse(app, input::mouse::Tuning::default());
                 }

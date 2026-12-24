@@ -67,7 +67,7 @@ impl Sim {
             tape.encoder().mouse_moved(dx, dy);
         }
         let app = &mut *self.app.borrow_mut();
-        let shift = app.keys.contains("ShiftLeft") || app.keys.contains("ShiftRight");
+        let shift = crate::mouse::looks(app);
         crate::mouse::moved(app, dx, dy, shift, platform::now());
     }
 
@@ -86,7 +86,7 @@ impl Sim {
             tape.encoder().mouse_wheel(delta, mode);
         }
         let app = &mut *self.app.borrow_mut();
-        let shift = app.keys.contains("ShiftLeft") || app.keys.contains("ShiftRight");
+        let shift = crate::mouse::looks(app);
         crate::mouse::wheel(app, delta, mode, shift, platform::now());
     }
 

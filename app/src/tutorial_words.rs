@@ -103,13 +103,15 @@ mod tests {
 
     /// The screens without touch: a desktop's window, a small one, and
     /// the Deck's; a pad in a small window too.
-    const SCREENS: [(&str, f32, Family); 6] = [
+    const SCREENS: [(&str, f32, Family); 8] = [
         ("desktop", 1440.0, Family::Keys),
         ("desktop", 1440.0, Family::Mouse),
         ("small window", 800.0, Family::Keys),
         ("small window", 800.0, Family::Mouse),
         ("Deck", 1280.0, Family::Pad),
         ("small window", 800.0, Family::Pad),
+        ("Deck", 1280.0, Family::Stick),
+        ("small window", 800.0, Family::Stick),
     ];
 
     /// The sentences that take more than `LINES` lines today, by screen

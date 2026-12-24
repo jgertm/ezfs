@@ -15,6 +15,7 @@
 //! - **Released**, by Escape, a menu, the page losing focus or the
 //!   browser taking the lock back: the stick centres at once
 //!   (`lost`), the trims and the throttle stay.
+//! - **Buttons and wheel.** What each does is in `input/devices/mouse.json`.
 //! - **Look.** With the right button or Shift held, movement turns the
 //!   view instead, `LOOK_PER_PX`, the view going where the hand goes.
 //! - **Wheel.** The wheel, or two fingers on a trackpad, trims the nose:
@@ -30,7 +31,8 @@
 //! to hold a force, and gives nothing to come back to.
 
 use crate::Pad;
-use crate::bindings::{Action, Duty};
+use crate::device::{At, Kind, Own, mouse as device};
+use crate::function::{Duty, Function, active};
 use crate::gamepad::STICK_DEADZONE;
 
 /// The mouse pad's id, as a gamepad's: it names it in the HUD.
@@ -154,6 +156,9 @@ pub fn wheel(state: &Wheel, time: f64, delta: f64, mode: u32, natural: bool) -> 
     (next, if next.coasting { 0.0 } else { toward })
 }
 
+/// How many buttons a browser tells apart (`MouseEvent.button`).
+const BUTTONS: usize = 5;
+
 /// The mouse, between frames.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Mouse {
@@ -166,10 +171,10 @@ pub struct Mouse {
     /// The stick's offset from centre, CSS pixels of movement, right and
     /// toward the player positive; within `Tuning::travel`.
     pub stick: (f64, f64),
-    /// The right button is held: movement looks.
+    /// The button to look is held: movement looks.
     pub button_look: bool,
-    /// The left button is held in combat: the guns' trigger.
-    pub trigger: bool,
+    /// The buttons held that `mouse.json` has, by their places there.
+    pub held: [bool; BUTTONS],
     /// The view's turn since the last frame, radians, yaw right and
     /// pitch up.
     pub turned: (f64, f64),
@@ -187,7 +192,7 @@ pub struct Mouse {
 
 /// The lock was granted: the stick starts at centre.
 pub fn captured(mouse: &Mouse, time: f64) -> Mouse {
-    Mouse { captured: true, used: true, stick: (0.0, 0.0), button_look: false, trigger: false, stamp: time, ..*mouse }
+    Mouse { captured: true, used: true, stick: (0.0, 0.0), button_look: false, held: [false; BUTTONS], stamp: time, ..*mouse }
 }
 
 /// The lock is gone, however: the stick centres and nothing is held. What
@@ -197,7 +202,7 @@ pub fn lost(mouse: &Mouse, time: f64) -> Mouse {
         captured: false,
         stick: (0.0, 0.0),
         button_look: false,
-        trigger: false,
+        held: [false; BUTTONS],
         turned: (0.0, 0.0),
         stamp: time,
         lost_at: Some(time),
@@ -224,27 +229,34 @@ pub fn moved(mouse: &Mouse, tuning: &Tuning, dx: f64, dy: f64, look: bool, time:
     next
 }
 
-/// A button went down (`MouseEvent.button`): the left centres the stick,
-/// the right looks while held. In combat the left is the trigger, and
-/// the wheel's button centres the stick.
+/// A button's place among those `mouse.json` has, and what it does.
+fn button_at(button: i16) -> Option<(usize, &'static [Function])> {
+    let at = At::Button(usize::try_from(button).ok()?);
+    device().buttons().enumerate().find(|(_, c)| c.at == at).map(|(i, c)| (i, &c.does[..]))
+}
+
+/// A button went down (`MouseEvent.button`). To centre the stick and to
+/// look are the mouse's own; the rest is the pad's (`sample`).
 pub fn pressed(mouse: &Mouse, button: i16, duty: Duty, time: f64) -> Mouse {
-    if !mouse.captured {
-        return *mouse;
+    let Some((i, does)) = button_at(button).filter(|_| mouse.captured) else { return *mouse };
+    let mut next = Mouse { stamp: time, ..*mouse };
+    next.held[i] = true;
+    for function in active(does, duty) {
+        match function {
+            Function::CentreStick => next.stick = (0.0, 0.0),
+            Function::Look => next.button_look = true,
+            _ => {}
+        }
     }
-    match button {
-        0 if duty == Duty::Combat => Mouse { trigger: true, stamp: time, ..*mouse },
-        0 | 1 if (button == 0) == (duty == Duty::Flight) => Mouse { stick: (0.0, 0.0), stamp: time, ..*mouse },
-        2 => Mouse { button_look: true, stamp: time, ..*mouse },
-        _ => *mouse,
-    }
+    next
 }
 
 pub fn let_go(mouse: &Mouse, button: i16) -> Mouse {
-    match button {
-        0 => Mouse { trigger: false, ..*mouse },
-        2 => Mouse { button_look: false, ..*mouse },
-        _ => *mouse,
-    }
+    let Some((i, does)) = button_at(button) else { return *mouse };
+    let mut next = *mouse;
+    next.held[i] = false;
+    next.button_look &= !does.contains(&Function::Look);
+    next
 }
 
 /// The wheel turned while captured: `delta` as `WheelEvent.deltaY`, or
@@ -258,11 +270,17 @@ pub fn scrolled(mouse: &Mouse, tuning: &Tuning, delta: f64, mode: u32, natural: 
     let mut next = Mouse { wheel, ..*mouse };
     if toward != 0.0 {
         next.stamp = time;
-        if look || mouse.button_look {
-            // A mouse's notch moves the throttle 5%, as a bumper's tap.
-            next.throttle -= toward / 2000.0;
-        } else {
-            next.trim += toward / tuning.trim_px * crate::trim::STEP;
+        let at = At::Wheel { look: look || mouse.button_look };
+        // A mouse's notch moves the throttle 5%, as a bumper's tap.
+        let (throttle, trim) = (toward / 2000.0, toward / tuning.trim_px * crate::trim::STEP);
+        for function in device().controls.iter().filter(|c| c.at == at).flat_map(|c| &c.does) {
+            match function {
+                Function::ThrottleUp => next.throttle += throttle,
+                Function::ThrottleDown => next.throttle -= throttle,
+                Function::TrimUp => next.trim += trim,
+                Function::TrimDown => next.trim -= trim,
+                _ => {}
+            }
         }
     }
     next
@@ -271,10 +289,10 @@ pub fn scrolled(mouse: &Mouse, tuning: &Tuning, delta: f64, mode: u32, natural: 
 /// A key for pitch or roll went down: it takes that axis from the mouse,
 /// whose stick centres along it, as a gamepad's stick let go of
 /// (`controls`); the other axis stays where the mouse holds it.
-pub fn key_takes(mouse: &Mouse, action: Action) -> Mouse {
-    match action {
-        Action::Roll => Mouse { stick: (0.0, mouse.stick.1), ..*mouse },
-        Action::Pitch => Mouse { stick: (mouse.stick.0, 0.0), ..*mouse },
+pub fn key_takes(mouse: &Mouse, function: Function) -> Mouse {
+    match function {
+        Function::RollLeft | Function::RollRight => Mouse { stick: (0.0, mouse.stick.1), ..*mouse },
+        Function::NoseUp | Function::NoseDown => Mouse { stick: (mouse.stick.0, 0.0), ..*mouse },
         _ => *mouse,
     }
 }
@@ -329,9 +347,6 @@ pub struct Taken {
     pub throttle: f64,
 }
 
-/// Buttons of the standard layout.
-const BUTTONS: usize = 17;
-
 /// The pad the mouse makes this frame, once it has been captured, and
 /// what the wheel and look did since the last frame, which are then
 /// taken out of the mouse.
@@ -357,10 +372,9 @@ pub fn sample(mouse: &Mouse, tuning: &Tuning, index: u32) -> (Mouse, Option<Pad>
         axes[0] = x / r * at;
         axes[1] = y / r * at;
     }
-    // The trigger is the pad's (`bindings::COMBAT`).
-    let mut buttons = vec![0.0; BUTTONS];
-    buttons[0] = mouse.trigger as i32 as f64;
-    let pad = Pad { index, id: ID.into(), mapping: "standard".into(), timestamp: mouse.stamp, axes, buttons, tuning: Default::default() };
+    let own = Own { kind: Kind::Mouse, buttons: device().buttons().collect(), ..Own::default() };
+    let buttons = mouse.held.iter().take(own.buttons.len()).map(|&held| f64::from(held as u8)).collect();
+    let pad = Pad { index, id: ID.into(), mapping: "standard".into(), timestamp: mouse.stamp, axes, buttons, tuning: Default::default(), own };
     (next, Some(pad), taken)
 }
 
@@ -470,9 +484,9 @@ mod tests {
     #[test]
     fn a_key_takes_its_axis_and_leaves_the_other() {
         let m = moved(&flying(), &T, 120.0, 80.0, false, 1.0);
-        assert_eq!(key_takes(&m, Action::Roll).stick, (0.0, 80.0));
-        assert_eq!(key_takes(&m, Action::Pitch).stick, (120.0, 0.0));
-        assert_eq!(key_takes(&m, Action::Yaw).stick, (120.0, 80.0));
+        assert_eq!(key_takes(&m, Function::RollLeft).stick, (0.0, 80.0));
+        assert_eq!(key_takes(&m, Function::NoseUp).stick, (120.0, 0.0));
+        assert_eq!(key_takes(&m, Function::YawLeft).stick, (120.0, 80.0));
     }
 
     #[test]

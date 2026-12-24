@@ -1,0 +1,11 @@
+{
+  "kind": "mouse",
+  "name": "Mouse",
+  "controls": [
+    {"at": "button 0", "name": "click", "does": ["centre-stick", "fire"]},
+    {"at": "button 1", "name": "wheel click", "does": ["centre-stick"]},
+    {"at": "button 2", "name": "right button", "does": ["look"]},
+    {"at": "wheel", "name": "wheel", "does": ["trim-up"]},
+    {"at": "look wheel", "name": "Shift + wheel", "does": ["throttle-down"]}
+  ]
+}

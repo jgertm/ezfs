@@ -2,7 +2,7 @@
 //! the controls page: the pause menu's "Controls" screen and its
 //! pages, the gamepad setup, the Aircraft Actions list and the `?pad`
 //! readout, on each family of input: keyboard at a desktop's size, a
-//! Steam Deck's pad at 1280 × 800, a phone in landscape and upright, and
+//! Steam Deck's pad and a joystick at 1280 × 800, a phone in landscape and upright, and
 //! a tablet, with the touch controls shown.
 //!
 //! Nothing is built from the pictures and nothing is checked of them
@@ -66,9 +66,9 @@ struct Shots {
 }
 
 impl Shots {
-    fn new(size: Size) -> io::Result<Shots> {
+    fn new(name: &str) -> io::Result<Shots> {
         let dir = std::env::var_os("TEST_UNDECLARED_OUTPUTS_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-        let dir = dir.join(size.name);
+        let dir = dir.join(name);
         std::fs::create_dir_all(&dir)?;
         Ok(Shots { dir, count: 0 })
     }
@@ -138,6 +138,25 @@ const DECK_PAD: &str = "
     };
     navigator.getGamepads = () => [window.fake, null, null, null];
     true";
+
+/// A VKB Gladiator EVO R as Chrome on Linux gives it.
+const STICK: &str = "
+    window.fake = {
+        id: 'VKBsim Gladiator EVO R (Vendor: 231d Product: 0200)',
+        index: 0, connected: true, mapping: '', timestamp: 0,
+        axes: [0, 0, -1, 0, 0, 0, 0, 0, 0, 0],
+        buttons: Array.from({length: 32}, () => ({pressed: false, touched: false, value: 0})),
+    };
+    navigator.getGamepads = () => [window.fake, null, null, null];
+    true";
+
+/// A pad: the script that makes it, and its buttons that open the
+/// Actions list and go back.
+struct Fake {
+    script: &'static str,
+    actions: usize,
+    back: usize,
+}
 
 fn pad_button(chrome: &mut Chrome, button: usize) -> io::Result<()> {
     for value in [1, 0] {
@@ -218,12 +237,12 @@ fn serve() -> io::Result<(gallery::Server, String)> {
     Ok((server, base))
 }
 
-fn run(size: Size, pad: bool) -> io::Result<()> {
+fn run(size: Size, name: &'static str, pad: Option<Fake>) -> io::Result<()> {
     let (_server, base) = serve()?;
-    let shots = &mut Shots::new(size)?;
+    let shots = &mut Shots::new(name)?;
     let chrome = &mut Chrome::launch(size.width, size.height)?;
     emulate(chrome, size)?;
-    let first = scene(if pad { "&pad" } else { "" });
+    let first = scene(if pad.is_some() { "&pad" } else { "" });
     page::fixed(&first);
     chrome.open(&format!("{base}?{first}"))?;
     chrome.wait_for(&format!("innerWidth === {} && innerHeight === {}", size.width, size.height), chrome.patience())?;
@@ -232,8 +251,8 @@ fn run(size: Size, pad: bool) -> io::Result<()> {
         touch_at(chrome, size.width as f64 / 2.0, 40.0)?;
         chrome.wait_for("JSON.parse(document.body.dataset.touch ?? '{}').shown === true", chrome.patience())?;
     }
-    if pad {
-        chrome.evaluate(DECK_PAD)?;
+    if let Some(pad) = &pad {
+        chrome.evaluate(pad.script)?;
         pad_button(chrome, 0)?;
         // The left stick pulled back and right, the right trigger half in:
         // what the `?pad` readout shows of a pad in use.
@@ -241,42 +260,47 @@ fn run(size: Size, pad: bool) -> io::Result<()> {
         page::frames(chrome, 3)?;
     }
     shots.take(chrome, "flight")?;
-    if pad {
+    if let Some(pad) = &pad {
         chrome.evaluate("fake.axes = [0, 0, 0, 0]; fake.buttons[7] = {pressed: false, touched: false, value: 0}; fake.timestamp = performance.now(); true")?;
-        pad_button(chrome, 2)?;
+        pad_button(chrome, pad.actions)?;
         shots.take(chrome, "actions")?;
-        pad_button(chrome, 1)?;
+        pad_button(chrome, pad.back)?;
     } else if size.touch {
         tap(chrome, "right", "actions")?;
         shots.take(chrome, "actions")?;
         tap(chrome, "right", "actions")?;
     }
-    controls(chrome, shots, size, pad)?;
+    controls(chrome, shots, size, pad.is_some())?;
     eprintln!("{} pictures in {}", shots.count, shots.dir.display());
     Ok(())
 }
 
 #[test]
 fn desktop() -> io::Result<()> {
-    run(DESKTOP, false)
+    run(DESKTOP, DESKTOP.name, None)
 }
 
 #[test]
 fn deck() -> io::Result<()> {
-    run(DECK, true)
+    run(DECK, DECK.name, Some(Fake { script: DECK_PAD, actions: 2, back: 1 }))
+}
+
+#[test]
+fn stick() -> io::Result<()> {
+    run(DECK, "stick", Some(Fake { script: STICK, actions: 4, back: 2 }))
 }
 
 #[test]
 fn phone_landscape() -> io::Result<()> {
-    run(PHONE, false)
+    run(PHONE, PHONE.name, None)
 }
 
 #[test]
 fn phone_portrait() -> io::Result<()> {
-    run(UPRIGHT, false)
+    run(UPRIGHT, UPRIGHT.name, None)
 }
 
 #[test]
 fn tablet() -> io::Result<()> {
-    run(TABLET, false)
+    run(TABLET, TABLET.name, None)
 }

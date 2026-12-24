@@ -28,6 +28,8 @@ Add the simulator to Steam
 
 Use the left stick for pitch and roll. Use the right stick to move the camera.
 Press Menu to pause. Open Controls in the pause menu to check the gamepad layout.
+A joystick can operate at the same time. The device that you used last flies the aircraft.
+Chrome reports only 32 buttons of a joystick. The native program reads all buttons.
 
 Set the refresh rate
 --------------------

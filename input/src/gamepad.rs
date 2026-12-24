@@ -1,21 +1,24 @@
-//! Gamepads: from what the browser reports to what the bindings ask for.
+//! Pads, which are gamepads, joysticks, the mouse and the touch controls:
+//! from what the browser reports to what the simulator asks for.
 //!
-//! A `Pad` is a snapshot of one gamepad as the Gamepad API gives it. The
+//! A `Pad` is a snapshot of one as the Gamepad API gives it. The
 //! page takes one of every connected pad each frame; `poll` puts each in
 //! the standard layout if its layout is known, picks the one in use and
 //! finds the buttons that went down since the frame before.
 //!
 //! A pad's layout is known if the user set it up on the page
-//! (`setup.rs`), if the browser reports it in the standard layout, or if
-//! it is in the table of `layout.rs`, in that order. A pad whose layout
+//! (`setup.rs`), if it is a joystick with a file (`device.rs`), if the
+//! browser reports it in the standard layout, or if it is a gamepad with
+//! a file, in that order. A pad whose layout
 //! is not known does not fly: every guess is wrong for some pad, and
 //! scrambled controls are worse than none. The page says so and offers
 //! the setup.
 
 use std::collections::HashMap;
 
-use crate::bindings::{Action, Command, Duty, PadInput, bindings};
-use crate::layout::{self, KNOWN, Layout, finite};
+use crate::device::{self, Kind, Own};
+use crate::function::{self, Command, Duty, Function, active};
+use crate::layout::{self, Layout, finite};
 use crate::tuning::{self, Tuning, Tunings};
 
 /// One gamepad at one moment.
@@ -30,13 +33,16 @@ pub struct Pad {
     pub mapping: String,
     /// When the pad's inputs last changed, ms, on the page's clock.
     pub timestamp: f64,
-    /// -1..1; sticks are pairs, right and down positive.
+    /// -1..1; sticks are pairs, right and down positive. The fifth, on
+    /// a joystick, is its twist, or pedals.
     pub axes: Vec<f64>,
     /// 0..1: how far each button is pressed. A switch reports 0 or 1.
     pub buttons: Vec<f64>,
     /// How its sticks and triggers are shaped: the default until `poll`
     /// gives the pad that flies its own (`tuning`).
     pub tuning: Tuning,
+    /// What its controls are, and its throttle lever. Set by `poll`.
+    pub own: Own,
 }
 
 /// A stick within this distance of its centre, of a travel of 1, is at
@@ -138,12 +144,55 @@ pub fn button(pad: &Pad, index: usize) -> f64 {
     rescale(value, pad.tuning.trigger).min(1.0)
 }
 
-/// What a gamepad control reads, -1..1, on a pad in the standard layout.
-pub fn value(input: PadInput, pad: &Pad) -> f64 {
-    match input {
-        PadInput::Axis(axis) => stick(pad, axis),
-        PadInput::Buttons { positive, negative } => button(pad, positive) - button(pad, negative),
-        PadInput::Button(index) => button(pad, index),
+/// The twist of a joystick's grip, or pedals, -1..1, right positive,
+/// without its dead zone: linear, for it has the travel of a wrist.
+pub fn twist(pad: &Pad) -> f64 {
+    let value = function::YAW.axis.and_then(|axis| pad.axes.get(axis)).copied().unwrap_or(0.0);
+    value.signum() * rescale(value.abs(), pad.tuning.trigger).min(1.0)
+}
+
+/// An axis as the simulator takes it.
+pub fn axis(pad: &Pad, axis: usize) -> f64 {
+    if Some(axis) == function::YAW.axis { twist(pad) } else { stick(pad, axis) }
+}
+
+/// The buttons that have a function, by their numbers on the pad.
+fn doing(pad: &Pad, function: Function) -> impl Iterator<Item = usize> + '_ {
+    pad.own.buttons().iter().enumerate().filter(move |(_, c)| c.does.contains(&function)).map(|(i, _)| i)
+}
+
+/// How far the buttons for a function are pressed at a duty, 0..1.
+pub fn value(pad: &Pad, duty: Duty, function: Function) -> f64 {
+    let counts = |&i: &usize| active(&pad.own.buttons()[i].does, duty).any(|f| f == function);
+    doing(pad, function).filter(counts).map(|i| button(pad, i)).fold(0.0, f64::max)
+}
+
+/// Whether a button for a function is down, whatever else it does.
+pub fn held(pad: &Pad, function: Function) -> bool {
+    doing(pad, function).any(|i| pad.buttons.get(i).is_some_and(|&v| v > PRESSED))
+}
+
+/// The same in a menu, where the hat of a joystick counts too while it is
+/// an analogue one.
+pub fn menu_held(pad: &Pad, function: Function) -> bool {
+    let pushed = |axis: usize, way: f64| pad.own.kind == Kind::Joystick && pad.axes.get(axis).is_some_and(|v| v * way > PRESSED);
+    held(pad, function)
+        || match function {
+            Function::Up => pushed(3, -1.0),
+            Function::Down => pushed(3, 1.0),
+            Function::Left => pushed(2, -1.0),
+            Function::Right => pushed(2, 1.0),
+            _ => false,
+        }
+}
+
+/// The pad with the buttons for a function let go of.
+pub fn without(pad: &mut Pad, function: Function) {
+    let buttons: Vec<usize> = doing(pad, function).collect();
+    for i in buttons {
+        if let Some(value) = pad.buttons.get_mut(i) {
+            *value = 0.0;
+        }
     }
 }
 
@@ -157,8 +206,10 @@ pub enum Origin {
     Saved,
     /// The browser reports the pad in the standard layout.
     Standard,
-    /// It is in the table of known layouts.
+    /// It is a gamepad with a file.
     BuiltIn,
+    /// It is a joystick (`device`).
+    Joystick,
 }
 
 /// A pad in the standard layout and how that is known, or nothing for a
@@ -168,6 +219,8 @@ pub fn standardise(pad: &Pad, saved: &Saved) -> Option<(Pad, Origin)> {
     let known = |origin, layout: &Layout| Some((layout::apply(layout, pad), origin));
     if let Some(layout) = saved.get(&pad.id) {
         known(Origin::Saved, layout)
+    } else if let Some(device) = device::joystick_of(&pad.id) {
+        Some((device::read(device, pad), Origin::Joystick))
     } else if pad.mapping == "standard" {
         let tidy = Pad {
             axes: pad.axes.iter().map(|&axis| finite(axis).clamp(-1.0, 1.0)).collect(),
@@ -176,13 +229,13 @@ pub fn standardise(pad: &Pad, saved: &Saved) -> Option<(Pad, Origin)> {
         };
         Some((tidy, Origin::Standard))
     } else {
-        known(Origin::BuiltIn, &layout::known_in(KNOWN, &pad.id)?)
+        known(Origin::BuiltIn, device::layout_of(&pad.id)?)
     }
 }
 
 /// Whether anything on a standard-layout pad is held or deflected.
 fn in_use(pad: &Pad) -> bool {
-    (0..pad.axes.len()).any(|axis| stick(pad, axis) != 0.0) || pad.buttons.iter().any(|&b| b > PRESSED)
+    (0..pad.axes.len()).any(|i| axis(pad, i) != 0.0) || pad.buttons.iter().any(|&b| b > PRESSED)
 }
 
 /// Which of the connected pads, all in the standard layout, flies: the
@@ -214,6 +267,9 @@ pub struct Tracking {
     pub origin: Option<Origin>,
     /// The ids of connected pads whose layout is not known.
     pub strangers: Vec<String>,
+    /// Each lever connected, by its device's number, and where it was
+    /// when one was last moved; the one moved last is the first.
+    pub levers: Vec<(u32, f64)>,
 }
 
 /// Follows the pads from one frame to the next. `pads` are the connected
@@ -244,8 +300,20 @@ pub fn poll_tuned(previous: &Tracking, pads: &[Pad], saved: &Saved, tunings: &Tu
         .filter(|pad| standardise(pad, saved).is_none())
         .map(|pad| pad.id.clone())
         .collect();
-    let standard: Vec<Pad> = known.iter().map(|(pad, _)| pad.clone()).collect();
-    let pad = choose(previous.pad.as_ref().map(|pad| pad.index), &standard).cloned();
+    // A throttle is no pad to choose: it is added to the one that flies,
+    // or stands for one where there is none.
+    let (throttles, standard): (Vec<Pad>, Vec<Pad>) = known.iter().map(|(pad, _)| pad.clone()).partition(|pad| pad.own.is_throttle());
+    let pad = choose(previous.pad.as_ref().map(|pad| pad.index), &standard).or(throttles.first()).cloned();
+    let pad = pad.map(|pad| {
+        let flies = pad.index;
+        throttles.iter().filter(|t| t.index != flies).fold(pad, |pad, t| device::add(pad, t))
+    });
+    let levers = levers(&previous.levers, &known);
+    let lever = levers.first().and_then(|(of, _)| known.iter().find(|(pad, _)| pad.index == *of));
+    let pad = pad.map(|pad| match lever {
+        Some((on, _)) => device::with_lever(pad, on),
+        None => pad,
+    });
     let origin = pad
         .as_ref()
         .and_then(|pad| known.iter().find(|(known, _)| known.index == pad.index))
@@ -257,31 +325,62 @@ pub fn poll_tuned(previous: &Tracking, pads: &[Pad], saved: &Saved, tunings: &Tu
     let before = previous
         .pad
         .clone()
-        .filter(|before| pad.as_ref().is_some_and(|pad| pad.index == before.index))
+        // A throttle plugged in is as a pad first seen: what it holds
+        // down is no press.
+        .filter(|before| pad.as_ref().is_some_and(|pad| pad.index == before.index && parts(pad) == parts(before)))
         .or_else(|| {
-            pad.as_ref().filter(|pad| pad.id == crate::touch::ID && previous.pad.is_some()).map(|pad| Pad {
+            let other = |pad: &Pad| previous.pad.as_ref().is_some_and(|before| before.index != pad.index);
+            pad.as_ref().filter(|pad| pad.id == crate::touch::ID && other(pad)).map(|pad| Pad {
                 axes: vec![0.0; pad.axes.len()],
                 buttons: vec![0.0; pad.buttons.len()],
                 ..pad.clone()
             })
         });
-    let next = Tracking { pad, before, origin, strangers };
+    let next = Tracking { pad, before, origin, strangers, levers };
     let commands = commands(Duty::Flight, &next);
     (next, commands)
 }
 
-/// The commands whose button went down since the frame before, by the
-/// bindings of a duty.
+/// The levers of the pads connected, as `Tracking::levers` has them. One
+/// that is moved takes over from the first; until one is, a throttle's
+/// comes before a stick's.
+fn levers(before: &[(u32, f64)], pads: &[(Pad, Origin)]) -> Vec<(u32, f64)> {
+    let now: Vec<(u32, f64)> = pads.iter().filter_map(|(pad, _)| Some((pad.index, pad.own.lever?))).collect();
+    let was = |of: u32| before.iter().position(|(b, _)| *b == of);
+    let throttle = |of: u32| pads.iter().any(|(pad, _)| pad.index == of && pad.own.is_throttle());
+    let first = now
+        .iter()
+        // The first follows its lever; another has to be moved.
+        .find(|(of, at)| was(*of).is_some_and(|i| i > 0 && (before[i].1 - at).abs() > crate::lever::TAKES))
+        .or_else(|| now.iter().find(|(of, _)| was(*of) == Some(0)))
+        .or_else(|| now.iter().find(|(of, _)| throttle(*of)))
+        .or(now.first());
+    let Some(&first) = first else { return Vec::new() };
+    let taken = was(first.0) != Some(0);
+    let rest = now.iter().filter(|(of, _)| *of != first.0).map(|&(of, at)| (of, was(of).filter(|_| !taken).map_or(at, |i| before[i].1)));
+    std::iter::once(first).chain(rest).collect()
+}
+
+/// The throttles that are part of a pad.
+fn parts(pad: &Pad) -> &[u32] {
+    &pad.own.parts
+}
+
+/// The commands whose button went down since the frame before, at a duty.
+/// The Actions button's waits to see how long it is held: a short press
+/// opens the list and a long one is the autopilot (`press`), which the
+/// session works out (`session::actions::input`).
 pub fn commands(duty: Duty, tracking: &Tracking) -> Vec<Command> {
     let (Some(before), Some(pad)) = (&tracking.before, &tracking.pad) else { return Vec::new() };
     let down = |pad: &Pad, index: usize| pad.buttons.get(index).is_some_and(|&b| b > PRESSED);
-    bindings(duty)
-        .filter_map(|binding| match (binding.action, binding.pad) {
-            (Action::Do(command), Some(PadInput::Button(index))) if !crate::bindings::held_apart(command) => {
-                (down(pad, index) && !down(before, index)).then_some(command)
-            }
-            _ => None,
-        })
+    pad.own
+        .buttons()
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| down(pad, *i) && !down(before, *i))
+        .flat_map(|(_, control)| active(&control.does, duty))
+        .filter(|f| *f != Function::Actions)
+        .filter_map(Function::command)
         .collect()
 }
 
@@ -324,6 +423,7 @@ pub fn readout(pads: &[Pad], saved: &Saved) -> String {
             Some((_, Origin::Saved)) => "set up here",
             Some((_, Origin::Standard)) => "standard",
             Some((_, Origin::BuiltIn)) => "built in",
+            Some((_, Origin::Joystick)) => "joystick",
             None => "unknown",
         };
         let axes: Vec<String> = pad.axes.iter().enumerate().map(|(i, value)| format!("{i}:{value:+.2}")).collect();
@@ -367,6 +467,7 @@ mod tests {
             axes: vec![0.0; 4],
             buttons: vec![0.0; 17],
             tuning: Tuning::default(),
+            own: Own::default(),
         }
     }
 

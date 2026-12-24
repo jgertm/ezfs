@@ -189,7 +189,7 @@ impl Sim {
             Item::MouseMoved { dx, dy } => self.mouse_moved(*dx, *dy),
             Item::MouseButton { button, down } => self.mouse_button(*button, *down),
             Item::MouseWheel { delta, mode } => self.mouse_wheel(*delta, *mode),
-            Item::Pads(pads) => self.set_pads(pads.iter().map(|p| input::Pad { index: p.index, id: p.id.clone(), mapping: p.mapping.clone(), timestamp: p.timestamp, axes: p.axes.clone(), buttons: p.buttons.clone(), tuning: Default::default() }).collect()),
+            Item::Pads(pads) => self.set_pads(pads.iter().map(|p| input::Pad { index: p.index, id: p.id.clone(), mapping: p.mapping.clone(), timestamp: p.timestamp, axes: p.axes.clone(), buttons: p.buttons.clone(), ..Default::default() }).collect()),
             Item::Resize { width, height } => self.resize(*width, *height),
             Item::Display { hz } => self.set_display(*hz),
             Item::Modes(modes) => self.set_modes(modes),

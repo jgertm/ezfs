@@ -1,3 +1,123 @@
+# Devices
+
+One system reads each keyboard, mouse, gamepad, and joystick. Each device has a file in `devices/`. The file gives the functions of each control.
+The code has no data about a model of a device. The build finds each file in the directory.
+
+| Term | Meaning |
+|---|---|
+| Control | A key, a button, an axis, one direction of a hat, or a wheel |
+| Function | One thing that a control can do, such as `flaps-up` |
+| Joystick | A stick, a throttle, or pedals |
+
+| File | Device |
+|---|---|
+| `keyboard.json` | Each keyboard |
+| `mouse.json` | Each mouse |
+| `gamepad.json` | Each gamepad in the standard layout, and the touch controls |
+| `joystick.json` | A joystick that has no file |
+| `8bitdo-ultimate-2c-firefox.json` | The layout of a gamepad that Firefox does not know |
+| `vkb-gladiator-evo-r.json` | VKB Gladiator EVO R |
+| `vkb-stecs-standard-stem.json` | VKB STECS, Modern Throttle, standard stem |
+
+## File format
+
+`Device` in `src/device.rs` is the format. `Function` in `src/function.rs` is the list of the functions.
+
+```json
+{
+  "kind": "joystick",
+  "name": "VKB STECS",
+  "ids": ["231d:012d"],
+  "named": "TECS MODERN THROTTLE",
+  "source": "Where the data is from",
+  "controls": [
+    {"at": "axis 0", "name": "THROTTLE", "does": ["throttle"]},
+    {"at": "button 42", "name": "SW1 ↑", "does": ["flaps-up"]}
+  ]
+}
+```
+
+- `ids` has the USB vendor and product. `named` is a part of the device name. The two select the file.
+- `at` is the position of the control. The table below gives the positions.
+- `name` is the label on the control. The help, the menus, and the tutorial show it.
+- `does` has the functions. A control can have one function for flight, one for Air Combat, and one for menus.
+- `labels` gives the help text for a function that has no control on the device.
+- `tuning` gives the dead zones and the response curve.
+
+| Position | Control |
+|---|---|
+| `KeyS`, `?` | A key, by its `KeyboardEvent.code` or its character |
+| `button 5` | A button |
+| `axis 2`, `axis 2 reversed` | An axis |
+| `axis 9 low`, `axis 9 high` | One direction of an axis, as a button |
+| `wheel`, `look wheel` | The mouse wheel, without and with the `look` function held |
+
+## Change a control
+
+1. Open the file of the device.
+2. Change `does` for the control.
+3. Run `bazelisk test //input:input_test`. The test finds an unknown function, a duplicate position, and a missing name.
+
+## Add a joystick
+
+1. Record the events of the device while you move each control. The [joystick test](../app/tests/headless_joystick.rs) gives the format.
+2. Save the recording in `app/tests/sticks/`.
+3. Write the file of the device in `devices/` from the recording.
+4. Run `bazelisk test //input:input_test`.
+5. Add the device to the joystick test.
+
+## Selection
+
+The pad that the pilot used last flies the aircraft. A pad is a gamepad, a stick, the mouse, or the touch controls.
+A stick at rest does not take control from a different pad. The keyboard always operates.
+A throttle or pedals add their controls to the pad that flies. If no pad is connected, they operate alone.
+
+## Gladiator controls
+
+| Control | Function |
+|---|---|
+| Stick, twist | Pitch, roll, and rudder |
+| Base lever | Throttle, with idle toward the pilot |
+| Trigger | Brakes. In Air Combat, the guns in the air. In a menu, select. |
+| Hat A1 | View and menu movement, in the digital and the analogue mode of the hat |
+| C1, pressed | View ahead |
+| Hat A3 | Pitch trim and aileron trim. Press it for level trim. |
+| Hat A4 | Up and down: flaps. Right: airbrake. Left: gear. |
+| A2 | Back |
+| B1 | Next camera |
+| D1 | Aircraft Actions. Hold it for the autopilot. |
+| F3 | Pause |
+
+## STECS controls
+
+| Control | Function |
+|---|---|
+| Levers | Throttle, with idle toward the pilot. Of the two, the lever that is further forward sets the throttle. |
+| BRK | Forward: airbrake in. Back: airbrake out. |
+| Stem lever | Gear up and gear down |
+| SW1 | Flaps |
+| EN1 | Pitch trim |
+
+## Joystick response
+
+The stick has a dead zone of 2 % and the twist has a dead zone of 5 %. The response is linear.
+The last 1 % of the travel at each end is the stop.
+
+`src/lever.rs` connects a lever to the throttle. A lever does not set the throttle until the pilot moves it by 2 % of its travel.
+The throttle then moves to the lever at a limited rate and follows it. A key or a button that sets the throttle disconnects the lever until the next movement.
+If the stick and the throttle are both connected, the lever that the pilot moved last sets the throttle. This is also true when a gamepad flies the aircraft.
+
+## Limits
+
+- The menus use fixed keys: the arrow keys, Enter, Escape, and P.
+- The movement of the mouse is always the stick or the view.
+- The native program on Linux flies an unknown joystick by the standard axis codes. An unknown throttle or set of pedals does nothing.
+- A browser needs the gamepad setup for an unknown joystick.
+- The files of the joysticks use the axis order of Linux. Other systems can use a different order.
+- Chrome on Linux reports only the first 32 buttons. The STECS flaps, gear lever, and trim encoder operate only in the native program.
+- Chrome on Linux uses the dead zone of the kernel. For the Gladiator this is one eighth of the travel, and the lever has it in the middle.
+- The model has no reverse thrust, so the levers have no reverse range.
+
 # Touch controls
 
 The touch controls make one gamepad from two thumbs (`src/touch.rs`, `../app/src/touch.rs`).

@@ -1,6 +1,6 @@
 //! Setting a gamepad up: finding its layout by asking.
 //!
-//! The page asks for each control the bindings use, one at a time ("push
+//! The page asks for each control that `gamepad.json` uses, one at a time ("push
 //! the left stick to the right, and let go"), and feeds a snapshot of
 //! the pad, as the browser reports it, to `advance` every frame. What
 //! moved while a control was asked for is that control. At the end
@@ -14,8 +14,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::bindings::{BINDINGS, PadInput};
+use crate::device::{At, gamepad};
 use crate::gamepad::{PRESSED, Pad, name};
+use crate::help::ROWS;
 use crate::layout::{Layout, Source, Stick, finite};
 
 /// A control of the standard layout, by its number there.
@@ -62,28 +63,19 @@ pub struct Step {
     pub what: &'static str,
 }
 
-/// Everything the bindings use, in the table's order.
+/// Every control with a function in flight, in the order of the help.
 pub fn steps() -> Vec<Step> {
-    let step = |control, what| Step {
-        control,
-        ask: match control {
-            Control::Axis(axis) => AXES.get(axis).copied().unwrap_or("Move that axis"),
-            Control::Button(button) => BUTTONS.get(button).copied().unwrap_or("Press that button"),
-        },
-        what,
-    };
-    BINDINGS
-        .iter()
-        .flat_map(|binding| {
-            let controls = match binding.pad {
-                Some(PadInput::Axis(axis)) => vec![Control::Axis(axis)],
-                Some(PadInput::Buttons { positive, negative }) => {
-                    vec![Control::Button(positive), Control::Button(negative)]
-                }
-                Some(PadInput::Button(button)) => vec![Control::Button(button)],
-                None => vec![],
+    // The positive way of a pair first: it is the second there.
+    let functions = ROWS.iter().flat_map(|row| row.does.iter().flat_map(|group| group.iter().rev()).map(|f| (*f, row.what)));
+    functions
+        .flat_map(|(f, what)| gamepad().controls.iter().filter(move |c| c.does.contains(&f)).map(move |c| (&c.at, what)))
+        .filter_map(|(at, what)| {
+            let (control, ask) = match *at {
+                At::Axis { axis, .. } => (Control::Axis(axis), AXES.get(axis).copied().unwrap_or("Move that axis")),
+                At::Button(button) => (Control::Button(button), BUTTONS.get(button).copied().unwrap_or("Press that button")),
+                _ => return None,
             };
-            controls.into_iter().map(move |control| step(control, binding.what))
+            Some(Step { control, ask, what })
         })
         .collect()
 }
@@ -524,14 +516,7 @@ mod tests {
     #[test]
     fn every_bound_control_is_asked_for_once() {
         let steps = steps();
-        let bound: usize = BINDINGS
-            .iter()
-            .map(|binding| match binding.pad {
-                Some(PadInput::Buttons { .. }) => 2,
-                Some(_) => 1,
-                None => 0,
-            })
-            .sum();
+        let bound = gamepad().controls.iter().filter(|c| !c.does.is_empty()).count();
         assert_eq!(steps.len(), bound);
         for (i, step) in steps.iter().enumerate() {
             assert!(steps[i + 1..].iter().all(|other| other.control != step.control));

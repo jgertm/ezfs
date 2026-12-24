@@ -24,6 +24,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::function::{THROTTLE, YAW};
 use crate::gamepad::Pad;
 
 /// Which of a pad's controls work the other way round.
@@ -287,27 +288,32 @@ fn percent(v: f64) -> String {
 pub type Tunings = HashMap<String, Tuning>;
 
 pub fn of(tunings: &Tunings, id: &str) -> Tuning {
-    tunings.get(id).copied().unwrap_or_default()
+    tunings.get(id).copied().unwrap_or_else(|| crate::device::tuning_of(id))
 }
 
 /// The pad as the simulator takes it: its tuning attached and the axes
 /// it inverts turned round. In the standard layout: pitch is axis 1,
-/// roll axis 0, the look axes 2 and 3; the rudder's two triggers (6, 7)
-/// and the throttle's two bumpers (4, 5) swap.
+/// roll axis 0, the look axes 2 and 3; the rudder's two triggers and the
+/// throttle's two bumpers swap. A joystick's twist and its
+/// lever turn round too.
 pub fn apply(pad: &Pad, tuning: Tuning) -> Pad {
     let mut out = Pad { tuning, ..pad.clone() };
     let i = tuning.invert;
-    for (on, axis) in [(i.roll, 0), (i.pitch, 1), (i.look_x, 2), (i.look_y, 3)] {
+    for (on, axis) in [(i.roll, 0), (i.pitch, 1), (i.look_x, 2), (i.look_y, 3), (i.yaw, 4)] {
         if on {
             if let Some(a) = out.axes.get_mut(axis) {
                 *a = -*a;
             }
         }
     }
-    for (on, a, b) in [(i.yaw, 6, 7), (i.throttle, 4, 5)] {
-        if on && out.buttons.len() > a.max(b) {
+    for (on, pair) in [(i.yaw, YAW), (i.throttle, THROTTLE)] {
+        let at = |f| pad.own.buttons().iter().position(|c| c.does.contains(&f)).filter(|&i| i < pad.buttons.len());
+        if let (true, Some(a), Some(b)) = (on, at(pair.less), at(pair.more)) {
             out.buttons.swap(a, b);
         }
+    }
+    if i.throttle {
+        out.own.lever = out.own.lever.map(|lever| 1.0 - lever);
     }
     out
 }

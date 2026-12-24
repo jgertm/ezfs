@@ -6,6 +6,8 @@
 //! Steam Deck bundle lays out `//server:opt`'s runfiles, or the working
 //! directory, as `bazel run` starts it.
 
+#[cfg(target_os = "linux")]
+mod awake;
 mod bench;
 mod film;
 #[cfg(target_os = "linux")]
@@ -16,6 +18,9 @@ mod pads;
 mod record;
 mod replay;
 mod scenes;
+// Only Linux has the devices it reads.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod sticks;
 mod watchdog;
 mod window;
 

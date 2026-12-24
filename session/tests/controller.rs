@@ -41,7 +41,7 @@ fn frame_at(ac: &Aircraft, f: Flight, previous: &mut Tracking, p: Pad, dt: f64) 
     let held = f;
     let f = commands
         .into_iter()
-        .filter(|&c| !held.captures(c))
+        .filter(|&c| !held.captures(c, tracking.pad.as_ref()))
         .fold(f, |f, c| flight::apply(ac, &Earth::SMOOTH, &site(), &f, c));
     let f = flight::tick(
         ac,
@@ -101,7 +101,7 @@ fn a_menu_s_capture_holds_the_pad_s_flaps_and_not_the_keys() {
     let ac = aircraft("c172sp");
     let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
     f.reset_menu_input();
-    assert!(f.captures(input::Command::FlapsDown));
+    assert!(f.captures(input::Command::FlapsDown, Some(&input::Pad::default())));
     let keyed = flight::apply(&ac, &Earth::SMOOTH, &site(), &f, input::Command::FlapsDown);
     assert_eq!(keyed.controls.flaps, 1.0 / 3.0);
     let mut tracking = Tracking::default();

@@ -49,7 +49,7 @@ Press `?` to show the controls. Open the pause menu to select an aircraft or [Ai
 | Change the camera | C |
 | Pause or resume | P |
 
-The [bindings table](input/src/bindings.rs) supplies the controls in the simulator.
+The [device files](input/README.md) supply the controls in the simulator.
 
 ## Native program
 
@@ -91,7 +91,8 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 | Light | The sky, shadows, and night lights use approximations. | [Image limits](render/README.md) |
 | Sound | The propeller, exhaust, and cabin use estimated parameters. | [Aircraft sound limits](sound/README.md) |
 | Moving map | The chart tiles cover only the San Francisco Bay Area. FAA data covers the United States only. Only checkpoints on the San Francisco TAC have names. Narrow water is not shown. | [Moving map](chart/README.md) |
-| Frame rate | The native program sets no display rate. A 90 Hz Steam Deck holds 90, 45, or 30 frames per second. | [Frame rate](render/README.md#frame-rate), [Deck guide](deck/README.txt) |
+| Frame rate | A 90 Hz Steam Deck holds 90, 45, or 30 frames per second. | [Frame rate](render/README.md#frame-rate), [Deck guide](deck/README.txt) |
+| Joysticks | Two devices, on Linux. | [Limits](input/README.md#limits) |
 | Replay | A replay cannot repeat the tile arrival order or the device load. A few pixels and all frame times can differ. | [Session records](record/README.md#limits) |
 | Build tools | Rust programs get the same maths results on each host. Python tools and Rust constants use the host C library. | [Hermetic maths](tools/rust/README.md#hermetic-maths) |
 | Game elements | The SLAC Klystron Gallery is a fly-through tunnel, about 1.6 times the real section. Only the tunnel walls crash an aircraft. Air Combat targets do not move or shoot. The guns have no recoil. | [SLAC tunnel](landmark/tunnel/README.md), [Air Combat](combat/README.md#limits) |
@@ -110,8 +111,8 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 
 ## Credits
 
-Open **Credits** in the simulator for the data sources and their licences.
-See the [credits guide](credits/README.md) for attribution, derived data, and sources with unresolved licence terms.
+Open **Credits** in the simulator for the data sources and licences.
+See the [credits guide](credits/README.md) for attribution, derived data, and unresolved licence terms.
 
 ## Layout
 

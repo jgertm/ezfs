@@ -3,7 +3,8 @@
 //! controls laid out as the page lays them out (`Sim::show_touch`),
 //! which narrow the menu to the column between them and are a pad of
 //! their own (so the bindings have their pad column, the longest); then
-//! without them, as a pad hides them, on a Deck and a phone upright.
+//! without them, as a pad or a joystick hides them, on a Deck and a
+//! phone upright.
 //! Every menu's first screen, and the tables behind them: the keys, a
 //! source's credit and the crates. Each screen's rows are checked
 //! whole, scrolled into view or not.
@@ -133,6 +134,15 @@ fn rows_fit_and_every_character_is_drawn() {
     for size in &PADDED {
         sim.resize(size.width, size.height);
         frames(&mut sim, 2);
+        out.extend(screens(&mut sim, size));
+    }
+    // A joystick's own names, and its keys at the foot.
+    let stick = headless::pad("VKBsim Gladiator EVO R (Vendor: 231d Product: 0200)", "");
+    sim.set_pads(vec![input::Pad { index: 1, axes: vec![0.0; 10], buttons: vec![0.0; 80], timestamp: 2.0, ..stick }]);
+    for size in &PADDED {
+        sim.resize(size.width, size.height);
+        frames(&mut sim, 2);
+        assert!(sim.text("help-rows").is_some_and(|help| help.contains("TWIST")), "the stick's names");
         out.extend(screens(&mut sim, size));
     }
     assert!(out.is_empty(), "{}", out.join("\n"));

@@ -52,7 +52,10 @@ _DEPS = [
     "@crates//:winit",
 ] + select({
     # The panel's rate under gamescope (src/gamescope.rs).
-    "@platforms//os:linux": ["@crates//:x11rb"],
+    "@platforms//os:linux": [
+        "@crates//:libc",
+        "@crates//:x11rb",
+    ],
     "//conditions:default": [],
 })
 

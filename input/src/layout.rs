@@ -2,10 +2,10 @@
 //! the browser does not report in it.
 //!
 //! A `Layout` says, for each axis and button of the standard layout
-//! (`bindings.rs` has the numbers), which of the pad's own axes or
+//! (`input/devices/gamepad.json`), which of the pad's own axes or
 //! buttons it is. It is plain data and is kept as JSON: the page saves
-//! the layout its setup finds (`setup.rs`), and `KNOWN` below is a table
-//! of such layouts for pads we have data for.
+//! the layout its setup finds (`setup.rs`), and the file of a gamepad that
+//! we know has one (`device`).
 
 use serde::{Deserialize, Serialize};
 
@@ -102,58 +102,6 @@ pub fn apply(layout: &Layout, raw: &Pad) -> Pad {
     }
 }
 
-/// A pad whose layout we know without asking.
-pub struct Known {
-    /// The entry is for pads whose id, as the browser gives it, contains
-    /// this. An id names the pad and its USB ids but not the operating
-    /// system or how the pad is connected, which can change what the
-    /// browser reports: say in `source` what the entry was read on. A
-    /// layout the user sets up on the page goes before this table.
-    pub id_contains: &'static str,
-    /// Where the layout comes from: who read it, from what, on which
-    /// browser and system.
-    pub source: &'static str,
-    /// The layout as JSON, as the page saves it and as its `?pad`
-    /// readout shows it once the pad has been set up there.
-    pub layout: &'static str,
-}
-
-/// Layouts of pads that browsers do not report in the standard layout.
-///
-/// To add one: set the pad up on the page (M), open the page with `?pad`
-/// and copy the id and the saved layout from the readout into an entry.
-///
-/// An entry holds for the browser and system it was read on: another
-/// browser may name the pad differently, which then does not match, or
-/// number its axes differently.
-pub const KNOWN: &[Known] = &[Known {
-    // Firefox's form of the id: vendor, product, name.
-    id_contains: "2dc8-301b-8BitDo Ultimate 2C Wireless",
-    source: "the owner's ?pad readout after setting the pad up, Firefox 160 on macOS, 2026-11-25, \
-             with the triggers' ends exchanged: the setup of that day took a trigger held down for \
-             its rest. They rest at -1 and go to +1, on axes 6 (left) and 5 (right); the d-pad is \
-             a hat on axis 0, of which only up and down were asked for. Left and right are where a \
-             hat of eight places has them, in sevenths of the axis from up at -1 clockwise: right at \
-             -3/7 and left at 5/7, each taken only when the hat is square on it, so a diagonal \
-             while trimming moves neither the gear nor the airbrake.",
-    layout: r#"{"axes":[{"axis":1,"invert":false},{"axis":2,"invert":false},{"axis":3,"invert":false},null],
-        "buttons":[{"Button":0},{"Button":1},{"Button":3},{"Button":4},{"Button":6},{"Button":7},
-        {"Axis":{"axis":6,"rest":-1.0,"full":1.0}},{"Axis":{"axis":5,"rest":-1.0,"full":1.0}},
-        {"Button":10},{"Button":11},null,null,
-        {"Hat":{"axis":0,"at":[-1.0],"within":0.2857142857142857}},
-        {"Hat":{"axis":0,"at":[0.1428571428571428],"within":0.2857142857142857}},
-        {"Hat":{"axis":0,"at":[0.7142857142857142],"within":0.1}},
-        {"Hat":{"axis":0,"at":[-0.4285714285714286],"within":0.1}},null]}"#,
-}];
-
-/// The layout `table` has for a pad with this id, if any.
-pub fn known_in(table: &[Known], id: &str) -> Option<Layout> {
-    table
-        .iter()
-        .find(|known| id.contains(known.id_contains))
-        .and_then(|known| serde_json::from_str(known.layout).ok())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,26 +184,5 @@ mod tests {
         };
         let json = serde_json::to_string(&layout).expect("JSON");
         assert_eq!(serde_json::from_str::<Layout>(&json).expect("a layout"), layout);
-    }
-
-    #[test]
-    fn the_table_is_looked_up_by_a_part_of_the_id() {
-        let table = [Known {
-            id_contains: "Vendor: 1234 Product: abcd",
-            source: "made up for this test",
-            layout: r#"{"axes":[{"axis":2,"invert":false}],"buttons":[{"Button":4}]}"#,
-        }];
-        let layout = known_in(&table, &raw(&[], &[]).id).expect("an entry");
-        assert_eq!(layout.axes, [Some(Stick { axis: 2, invert: false })]);
-        assert_eq!(layout.buttons, [Some(Source::Button(4))]);
-        assert_eq!(known_in(&table, "Another Pad"), None);
-    }
-
-    #[test]
-    fn every_entry_of_the_table_is_a_layout() {
-        for known in KNOWN {
-            assert!(!known.id_contains.is_empty() && !known.source.is_empty());
-            serde_json::from_str::<Layout>(known.layout).expect(known.id_contains);
-        }
     }
 }

@@ -56,19 +56,18 @@ impl Look {
             Camera::Observer => {},
         }
     }
-    pub fn advance(&mut self, camera: Camera, pad: Option<&input::Pad>, dt: f64) {
-        let Some(pad) = pad else { return };
-        let x = input::gamepad::stick(pad, 2);
-        // Up on the stick looks up; the pad's tuning may turn it round
+    pub fn advance(&mut self, camera: Camera, inputs: &input::Inputs, dt: f64) {
+        // Up looks up; the pad's tuning may turn it round
         // (`input::tuning`).
-        let y = -input::gamepad::stick(pad, 3);
+        let (x, down) = input::look(inputs);
+        let y = -down;
         let dt = if dt.is_finite() {
             dt.clamp(0.0, 0.25)
         } else {
             0.0
         };
         // The pad's look speed (`input::tuning`), 1 unless set.
-        let speed = pad.tuning.look;
+        let speed = inputs.pad.map_or(1.0, |pad| pad.tuning.look);
         self.turn(camera, x * 1.8 * speed * dt, y * 1.4 * speed * dt);
     }
 
@@ -123,14 +122,16 @@ mod tests {
             axes: vec![0.0, 0.0, 1.0, -1.0],
             ..Default::default()
         };
+        let keys = input::Keys::new();
+        let inputs = |pad| input::Inputs { keys: &keys, pad, pad_before: None, duty: Default::default() };
         for _ in 0..1000 {
-            look.advance(Camera::Cockpit, Some(&pad), 0.1);
+            look.advance(Camera::Cockpit, &inputs(Some(&pad)), 0.1);
         }
         assert!(look.cockpit.yaw.abs() <= std::f64::consts::PI);
         assert_eq!(look.cockpit.pitch, 80f64.to_radians());
         assert_eq!(look.chase.pitch, 0.0);
         let yaw = look.cockpit.yaw;
-        look.advance(Camera::Cockpit, None, 1.0);
+        look.advance(Camera::Cockpit, &inputs(None), 1.0);
         assert_eq!(look.cockpit.yaw, yaw);
         look.recenter(Camera::Chase);
         assert_eq!(look.chase.yaw, 0.0);

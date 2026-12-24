@@ -1,14 +1,19 @@
-//! Pilot input: from held keys and a gamepad to the simulation's
-//! controls. Pure functions over plain data; the page gathers the keys
-//! and the pads (`app/src/gamepad.rs`) and calls in here once a frame.
+//! Pilot input: from the devices to the simulation's controls. Pure
+//! functions over plain data; the page gathers the keys, the mouse and
+//! the pads (`app/src/gamepad.rs`) and calls in here once a frame.
 //!
-//! `bindings` is the table of what does what, `gamepad` reads a pad, and
-//! `controls` below combines the two devices.
+//! `function` is the list of what a control can do. The files in
+//! `input/devices/` say what does what, one for each keyboard, mouse,
+//! gamepad and joystick, and `device` reads them. `gamepad` follows the
+//! pads, and `controls` below combines them with the keys.
 
-pub mod bindings;
+pub mod device;
 pub mod family;
+pub mod function;
 pub mod gamepad;
+pub mod help;
 pub mod layout;
+pub mod lever;
 pub mod mouse;
 pub mod press;
 pub mod readout;
@@ -23,8 +28,11 @@ use std::collections::HashSet;
 
 use sim::Controls;
 
-pub use bindings::{Action, BINDINGS, Binding, Command, Duty, Menu, PadInput, bindings, help};
+use function::{Pair, active};
+
+pub use function::{Command, Duty, Function, Menu};
 pub use gamepad::{Pad, Saved, Tracking};
+pub use help::help;
 pub use layout::Layout;
 pub use setup::Setup;
 
@@ -72,53 +80,58 @@ impl<'a> Inputs<'a> {
     }
 }
 
-/// The stick or pedal axis a key moves, if it moves one: a key that
-/// goes down takes its axis from the mouse (`mouse::key_takes`).
-pub fn key_axis(code: &str) -> Option<Action> {
-    BINDINGS.iter().find_map(|binding| {
-        let bound = binding.keys.positive.iter().chain(binding.keys.negative).any(|k| *k == code);
-        (bound && matches!(binding.action, Action::Pitch | Action::Roll | Action::Yaw)).then_some(binding.action)
-    })
+/// The controls of the keyboard that a key is: by its code (the physical
+/// key) or the character it types (`KeyboardEvent.key`), as the file
+/// names it.
+fn key_controls<'a>(code: &'a str, key: &'a str) -> impl Iterator<Item = &'static device::Control> + 'a {
+    device::keyboard().controls.iter().filter(move |c| matches!(&c.at, device::At::Key(at) if at == code || at == key))
 }
 
-/// The command a key gives when it goes down, if any: by its code (the
-/// physical key) or the character it types (`KeyboardEvent.key`), as
-/// the binding names it.
+/// The functions a key has, by its code: one that goes down for pitch or
+/// roll takes its axis from the mouse (`mouse::key_takes`).
+pub fn key_functions(code: &str) -> impl Iterator<Item = Function> + '_ {
+    key_controls(code, code).flat_map(|c| c.does.iter().copied())
+}
+
+/// The command a key gives when it goes down, if any.
 pub fn key_command(code: &str, key: &str) -> Option<Command> {
     key_command_at(Duty::Flight, code, key)
 }
 
-/// `key_command`, by the bindings of a duty.
+/// `key_command`, at a duty.
 pub fn key_command_at(duty: Duty, code: &str, key: &str) -> Option<Command> {
-    bindings(duty).find_map(|binding| match binding.action {
-        Action::Do(command) if binding.keys.positive.iter().any(|k| *k == code || *k == key) => Some(command),
-        _ => None,
-    })
+    key_controls(code, key).flat_map(|c| active(&c.does, duty)).find_map(Function::command)
 }
 
-/// What the keys say about an action: -1, 0 or 1.
-fn from_keys(duty: Duty, action: Action, keys: &Keys) -> f64 {
-    let held = |codes: &[&str]| codes.iter().any(|code| keys.contains(*code)) as i32;
-    bindings(duty)
-        .filter(|binding| binding.action == action)
-        .map(|binding| (held(binding.keys.positive) - held(binding.keys.negative)) as f64)
-        .sum::<f64>()
-        .clamp(-1.0, 1.0)
+/// Whether a key held has a function.
+pub fn key_held(duty: Duty, function: Function, keys: &Keys) -> bool {
+    !keys.is_empty()
+        && device::keyboard().controls.iter().any(|c| {
+            matches!(&c.at, device::At::Key(at) if keys.contains(at)) && active(&c.does, duty).any(|f| f == function)
+        })
 }
 
-/// What a pad says about an action, -1..1; nothing if there is no pad.
-fn from_pad(duty: Duty, action: Action, pad: Option<&Pad>) -> f64 {
+/// What the keys say about a pair: -1, 0 or 1.
+fn from_keys(duty: Duty, pair: Pair, keys: &Keys) -> f64 {
+    f64::from(key_held(duty, pair.more, keys) as i32 - key_held(duty, pair.less, keys) as i32)
+}
+
+/// What a pad says about a pair, -1..1; nothing if there is no pad.
+fn from_pad(duty: Duty, pair: Pair, pad: Option<&Pad>) -> f64 {
     let Some(pad) = pad else { return 0.0 };
-    let value = bindings(duty)
-        .filter(|binding| binding.action == action)
-        .filter_map(|binding| binding.pad)
-        .map(|input| gamepad::value(input, pad))
-        .sum::<f64>()
-        .clamp(-1.0, 1.0);
+    let buttons = gamepad::value(pad, duty, pair.more) - gamepad::value(pad, duty, pair.less);
     // A trigger has much less travel than rudder pedals. Give small yaw
     // corrections more room while retaining both stops. This also makes
     // small nose-wheel steering corrections gentler when taxiing.
-    if action == Action::Yaw { 0.5 * value + 0.5 * value.powi(3) } else { value }
+    let buttons = if pair.more == Function::YawRight { 0.5 * buttons + 0.5 * buttons.powi(3) } else { buttons };
+    (buttons + pair.axis.map_or(0.0, |axis| gamepad::axis(pad, axis))).clamp(-1.0, 1.0)
+}
+
+/// Where the pilot turns the view, by the sticks, the hats and the keys:
+/// right and down positive, 1 at full speed.
+pub fn look(inputs: &Inputs) -> (f64, f64) {
+    let of = |pair| (from_keys(inputs.duty, pair, inputs.keys) + from_pad(inputs.duty, pair, inputs.pad)).clamp(-1.0, 1.0);
+    (of(function::LOOK_X), of(function::LOOK_Y))
 }
 
 fn toward(current: f64, target: f64, rate: f64, dt: f64) -> f64 {
@@ -127,7 +140,7 @@ fn toward(current: f64, target: f64, rate: f64, dt: f64) -> f64 {
 
 /// Whether the pilot holds the guns' trigger.
 pub fn trigger(inputs: &Inputs) -> bool {
-    from_keys(inputs.duty, Action::Fire, inputs.keys) > 0.0 || from_pad(inputs.duty, Action::Fire, inputs.pad) > gamepad::PRESSED
+    key_held(inputs.duty, Function::Fire, inputs.keys) || inputs.pad.is_some_and(|pad| gamepad::value(pad, inputs.duty, Function::Fire) > gamepad::PRESSED)
 }
 
 /// Turns what the pilot is doing into controls, `dt` seconds after
@@ -152,31 +165,33 @@ pub fn trigger(inputs: &Inputs) -> bool {
 /// law for how long they have been held (`holds`, returned with the
 /// controls). Bumper throttle gestures are applied separately by the
 /// session using `throttle::Throttle`. The brakes take the harder of the
-/// two devices.
+/// devices.
 pub fn controls(previous: &Controls, holds: &trim::Holds, inputs: &Inputs, dt: f64) -> (Controls, trim::Holds) {
-    let keys = |action| from_keys(inputs.duty, action, inputs.keys);
-    let pad = |action| from_pad(inputs.duty, action, inputs.pad);
-    let stick = |current: f64, action| {
-        let (held, deflected) = (keys(action), pad(action));
-        let pedals = action == Action::Yaw && inputs.pad.is_some_and(|p| gamepad::button(p,6) != 0.0 || gamepad::button(p,7) != 0.0);
+    let keys = |pair| from_keys(inputs.duty, pair, inputs.keys);
+    let pad = |pair| from_pad(inputs.duty, pair, inputs.pad);
+    let one = |function| inputs.pad.map_or(0.0, |pad| gamepad::value(pad, inputs.duty, function));
+    let stick = |current: f64, pair: Pair| {
+        let (held, deflected) = (keys(pair), pad(pair));
+        // Both pedals, or both ways of a pair, are the pilot's too.
+        let pedals = one(pair.more) != 0.0 || one(pair.less) != 0.0;
         if deflected != 0.0 || pedals {
             return deflected;
         }
-        let released = from_pad(inputs.duty, action, inputs.pad_before) != 0.0;
+        let released = from_pad(inputs.duty, pair, inputs.pad_before) != 0.0;
         let from = if released { 0.0 } else { current };
         toward(from, held, if held == 0.0 { KEY_RETURN_RATE } else { KEY_RATE }, dt)
     };
-    let rate = |action| (keys(action) + pad(action)).clamp(-1.0, 1.0);
-    let (pitch_hold, pitch_trim) = trim::advance(holds.pitch, rate(Action::Trim), dt);
-    let (roll_hold, roll_trim) = trim::advance(holds.roll, rate(Action::RollTrim), dt);
-    let (yaw_hold, yaw_trim) = trim::advance(holds.yaw, rate(Action::YawTrim), dt);
+    let rate = |pair| (keys(pair) + pad(pair)).clamp(-1.0, 1.0);
+    let (pitch_hold, pitch_trim) = trim::advance(holds.pitch, rate(function::TRIM), dt);
+    let (roll_hold, roll_trim) = trim::advance(holds.roll, rate(function::ROLL_TRIM), dt);
+    let (yaw_hold, yaw_trim) = trim::advance(holds.yaw, rate(function::YAW_TRIM), dt);
     let controls = Controls {
-        pitch: stick(previous.pitch, Action::Pitch),
-        roll: stick(previous.roll, Action::Roll),
-        yaw: stick(previous.yaw, Action::Yaw),
-        throttle: (previous.throttle + THROTTLE_RATE * dt * keys(Action::Throttle)).clamp(0.0, 1.0),
+        pitch: stick(previous.pitch, function::PITCH),
+        roll: stick(previous.roll, function::ROLL),
+        yaw: stick(previous.yaw, function::YAW),
+        throttle: (previous.throttle + THROTTLE_RATE * dt * keys(function::THROTTLE)).clamp(0.0, 1.0),
         trim: (previous.trim + pitch_trim).clamp(-TRIM_RANGE, TRIM_RANGE),
-        brake: keys(Action::Brake).max(pad(Action::Brake)),
+        brake: f64::from(key_held(inputs.duty, Function::Brake, inputs.keys) as i32).max(one(Function::Brake)),
         // Moved by commands, not held inputs.
         flaps: previous.flaps,
         cutoff: previous.cutoff,

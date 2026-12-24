@@ -3,6 +3,7 @@
 //! before committing the draft; failures leave the draft available to correct.
 use crate::{App, Command, Visual, assets, editors, menus, platform};
 use crate::settings::Mode;
+use input::Function;
 use render::ui::Frame;
 use std::collections::HashMap;
 
@@ -18,6 +19,17 @@ pub(crate) const SCRIM: [f32; 4] = [0.02, 0.035, 0.055, 0.58];
 /// The focused row's fill, #1E2B38, and the text on the amber chip.
 pub(crate) const FOCUS: [f32; 4] = [0.118, 0.169, 0.22, 1.0];
 pub(crate) const INK_ON_GOLD: [f32; 4] = [0.043, 0.067, 0.094, 1.0];
+
+/// What a joystick calls a control of the legend's.
+fn on_stick(own: &input::device::Own, key: &'static str) -> &'static str {
+    let function = match key {
+        "A" => Function::Select,
+        "B" => Function::Back,
+        "START" => Function::Pause,
+        _ => return if key == "D-PAD" { "HAT" } else { key },
+    };
+    own.name(function).unwrap_or(key)
+}
 
 /// The keycaps at the foot of a menu: the keys, or the pad's buttons
 /// once a pad flies; others while a value is typed, or a date's or a
@@ -979,12 +991,12 @@ fn screen_rows(app: &App) -> Vec<Row> {
         }
         // What each binding does, then its keys and, with a pad that
         // flies, its pad's.
-        Screen::Keys => input::help(crate::air_combat::taught(app), crate::gamepad_flies(app))
+        Screen::Keys => input::help(crate::air_combat::taught(app), crate::flying_pad(app))
             .into_iter()
             .map(|b| {
                 let (what, rest) = b.split_last().expect("a binding does something");
-                let mut cells = vec![cell(*what).flex()];
-                cells.extend(rest.iter().map(|c| cell(*c).dim()));
+                let mut cells = vec![cell(what.as_str()).flex()];
+                cells.extend(rest.iter().map(|c| cell(c.as_str()).dim()));
                 table_row(Action::None, cells)
             })
             .collect(),
@@ -1659,13 +1671,8 @@ pub(crate) fn pads(app: &mut App) -> bool {
     let mut edges = Vec::new();
     if let Some(pad) = &app.pads.pad {
         let before = app.pads.before.as_ref();
-        for button in [9, 1, 0, 12, 13, 14, 15] {
-            if pad.buttons.get(button).copied().unwrap_or(0.0) > 0.5
-                && before
-                    .and_then(|p| p.buttons.get(button))
-                    .copied()
-                    .unwrap_or(0.0)
-                    <= 0.5
+        for button in [Function::Pause, Function::Back, Function::Select, Function::Up, Function::Down, Function::Left, Function::Right] {
+            if input::gamepad::menu_held(pad, button) && !before.is_some_and(|p| input::gamepad::menu_held(p, button))
             {
                 edges.push(button);
             }
@@ -1677,13 +1684,13 @@ pub(crate) fn pads(app: &mut App) -> bool {
         let p = app.pause.as_ref().unwrap();
         let on_reset = p.screen == Screen::Pad && matches!(r.get(focus(p)).map(|r| &r.action), Some(Action::Tune(crate::tune::Knob::ResetAll)));
         let held = on_reset
-            && (app.pads.pad.as_ref().is_some_and(|pad| pad.buttons.get(0).copied().unwrap_or(0.0) > 0.5)
+            && (app.pads.pad.as_ref().is_some_and(|pad| input::gamepad::held(pad, Function::Select))
                 || app.keys.contains("Enter")
                 || app.keys.contains("NumpadEnter"));
         crate::tune::hold(app, held);
     }
     for button in edges {
-        if button == 9 {
+        if button == Function::Pause {
             if active {
                 resume(app)
             } else {
@@ -1694,28 +1701,28 @@ pub(crate) fn pads(app: &mut App) -> bool {
         if !active {
             continue;
         }
-        if button == 1 {
+        if button == Function::Back {
             back(app);
             break;
         }
-        if button == 0 && app.pause.as_ref().unwrap().edit.is_some() && !typing(app.pause.as_ref().unwrap()) {
+        if button == Function::Select && app.pause.as_ref().unwrap().edit.is_some() && !typing(app.pause.as_ref().unwrap()) {
             activate(app, Action::Done);
-        } else if button == 0 {
+        } else if button == Function::Select {
             let r = rows(app);
             let i = focus(app.pause.as_ref().unwrap()).min(r.len() - 1);
             activate(app, r[i].action.clone());
         } else if app.pause.as_ref().unwrap().edit.is_some() {
             edit_move(
                 app,
-                if button == 12 || button == 14 { -1 } else { 1 },
-                button == 12 || button == 13,
+                if matches!(button, Function::Up | Function::Left) { -1 } else { 1 },
+                matches!(button, Function::Up | Function::Down),
             );
         } else {
             match button {
-                12 => move_focus(app, -1),
-                13 => move_focus(app, 1),
-                14 => adjust(app, -1.0),
-                15 => adjust(app, 1.0),
+                Function::Up => move_focus(app, -1),
+                Function::Down => move_focus(app, 1),
+                Function::Left => adjust(app, -1.0),
+                Function::Right => adjust(app, 1.0),
                 _ => {}
             }
         }
@@ -3081,7 +3088,9 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             // Above the attribution, which keeps the foot.
             let y = h - 28.0 * u - ts;
             let mut x = pn.left;
+            let own = app.pads.pad.as_ref().map(|pad| &pad.own).filter(|own| own.is_stick());
             for (key, does) in legend {
+                let key = own.map_or(*key, |own| on_stick(own, key));
                 let kw = font.width(key, ts) + 8.0 * u;
                 let lw = font.width(does, ts) + 8.0 * u;
                 frame.rect(x, y - 4.0 * u, kw + lw, ts + 8.0 * u, PANEL);
