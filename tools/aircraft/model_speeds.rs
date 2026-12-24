@@ -9,7 +9,7 @@
 //!
 //! - `best_climb`: the speed of best rate of climb, Vy, at full throttle,
 //!   flaps up, at sea level, among whole knots from 1.05 times the stall
-//!   flaps up to three times it (`measure::best_climb`); and
+//!   flaps up to three times it, or to a jet's (`measure::best_climb`); and
 //!   `best_climb_fpm`, that rate;
 //! - `stall_clean`, `stall_full`: the stall flaps up and with full flap,
 //!   flown as a handbook's is, at 3000 ft (`measure::stall_flown`).

@@ -1,0 +1,28 @@
+load("//assets/aircraft:aircraft.bzl", "aircraft_flight", "aircraft_reference")
+load("//tools/rust:defs.bzl", "rust_sources")
+
+rust_sources()
+
+exports_files(["airframe.toml"])
+
+aircraft_reference(
+    name = "reference",
+    srcs = [
+        "reference/performance.toml",
+        "reference/specifications.toml",
+        "reference/stability.toml",
+    ],
+    documents = "reference/documents.toml",
+    visibility = ["//visibility:public"],
+)
+
+aircraft_flight(
+    name = "flight",
+    airframe = "airframe.toml",
+    fit = "fit.rs",
+    flight = "flight.toml",
+    handbook = "handbook.rs",
+    reference = ":reference",
+    test_srcs = ["flight_test.rs", "performance_test.rs"],
+    visibility = ["//visibility:public"],
+)

@@ -427,7 +427,7 @@ def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, 
             size = "medium",
             srcs = [src] + ([handbook] if handbook else []) + ([rigging] if rigging else []),
             crate_root = src,
-            data = [model, built] + ([reference] if reference else []),
+            data = [built] + ([model] if model else []) + ([reference] if reference else []),
             edition = "2024",
             # The handbook's checks are flown several at a time, on every
             # core (flightlab::fitting::outcomes): Bazel is told, so that
@@ -493,7 +493,7 @@ aircraft_flight = macro(
     attrs = {
         "airframe": attr.label(mandatory = True, configurable = False, doc = "The airframe TOML, whose [[flight_check]] entries say what the two files share."),
         "flight": attr.label(mandatory = True, configurable = False, doc = "The flight model TOML."),
-        "model": attr.label(mandatory = True, configurable = False, doc = "The aircraft_model target; the test finds its `.glb` among its data files."),
+        "model": attr.label(configurable = False, doc = "The aircraft_model target; the test finds its `.glb` among its data files. None for an aircraft without a visual model."),
         "reference": attr.label(configurable = False, doc = "The aircraft_reference target, for tests that fly against the published data."),
         "handbook": attr.label(configurable = False, doc = "Rust file listing the aircraft's checks against its reference data (`pub fn checks`); compiled into every test and the fit tool, which include it with `#[path]`."),
         "fit": attr.label(configurable = False, doc = "Rust file whose `main` is the fit tool, giving `:<name>_fit`."),

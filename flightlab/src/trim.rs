@@ -252,6 +252,8 @@ pub fn state(p: &Problem, x: &Steady, from: &State) -> State {
         flap: p.flap,
         gear: gear(p),
         airbrake: 0.0,
+        load_factor: 1.0,
+        pitching: 0.0,
         ..*from
     }
 }
