@@ -1,5 +1,6 @@
 //! Engines and propellers: a piston engine or a turboprop, turning a
-//! fixed-pitch or a governed (constant-speed) propeller.
+//! fixed-pitch or a governed (constant-speed) propeller. A jet is apart
+//! from them: see `jet`.
 //!
 //! **Propeller.** Blade-element theory: each blade is cut into stations
 //! with a chord and a pitch angle, and each station is an aerofoil
@@ -491,7 +492,34 @@ pub struct RotorLoads {
     pub induced_rate: f64,
 }
 
+/// The friction of no shaft, N m s, on its inertia of 1 kg m^2: it is at
+/// rest within seconds of any speed it is given.
+const NO_SHAFT: f64 = 1.0;
+
 impl Rotor {
+    /// No propeller: no blades, no force, no slipstream, and a shaft
+    /// that comes to rest and turns nothing (`direction` 0).
+    pub fn absent() -> Rotor {
+        Rotor {
+            hub: DVec3::ZERO,
+            axis: DVec3::X,
+            radius: 0.0,
+            blades: 0.0,
+            direction: 0.0,
+            inertia: 1.0,
+            swirl: 0.0,
+            governor: None,
+            section: Section::Subsonic(Default::default()),
+            elements: [Element::default(); ELEMENTS],
+            across: [DVec3::Y, DVec3::Z],
+        }
+    }
+
+    /// Whether there is a propeller at all.
+    pub fn present(&self) -> bool {
+        self.blades > 0.0
+    }
+
     pub fn new(p: &Propeller, section: Section) -> Result<Rotor, String> {
         if p.stations.len() < 2 {
             return Err("propeller: needs at least two blade stations".into());
@@ -542,6 +570,9 @@ impl Rotor {
     /// m/s), a shaft speed (rad/s), an induced velocity (m/s) and the
     /// blades turned `collective` (rad) from their stations' pitch.
     pub fn loads(&self, air: &Air, flow: DVec3, speed: f64, induced: f64, collective: f64) -> RotorLoads {
+        if !self.present() {
+            return RotorLoads { torque: NO_SHAFT * speed, induced_rate: 1.0, ..RotorLoads::default() };
+        }
         let through = -flow.dot(self.axis);
         let axial = through + induced;
         let mut force = DVec3::ZERO;
@@ -611,6 +642,9 @@ pub struct Slipstream {
 
 impl Slipstream {
     pub fn new(rotor: &Rotor, air: &Air, flow: DVec3, loads: &RotorLoads, induced: f64) -> Slipstream {
+        if !rotor.present() {
+            return Slipstream::default();
+        }
         // Torque = mass flow through the disc x swirl x radius, with the
         // swirl taken at two thirds of the tip radius.
         let through = (-flow.dot(rotor.axis) + induced).abs().max(5.0);

@@ -230,7 +230,7 @@ pub fn stall_speed_steady(ac: &Aircraft, earth: &Earth, altitude: f64, flap: f64
 // Coefficients and stability derivatives, for comparing with textbooks.
 
 /// Aerodynamic coefficients of the whole aircraft without the
-/// propeller's own forces, on the reference area, span and chord: lift
+/// propeller's own forces or the jets', on the reference area, span and chord: lift
 /// and drag in the plane of symmetry relative to the flight path, side
 /// force and the three moments in body axes about the centre of gravity.
 #[derive(Clone, Copy, Debug, Default)]
@@ -247,8 +247,8 @@ pub struct Coefficients {
 pub fn coefficients(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> (Coefficients, f64) {
     let s = settle(ac, earth, *s, c, 300);
     let e = rates(ac, earth, &s, c).evaluation;
-    let force = e.loads.force - e.rotor.force;
-    let moment = e.loads.moment - ac.rotor.hub.cross(e.rotor.force) - e.rotor.moment;
+    let force = e.loads.force - e.rotor.force - e.jet_loads.force;
+    let moment = e.loads.moment - ac.rotor.hub.cross(e.rotor.force) - e.rotor.moment - e.jet_loads.moment;
     let t = telemetry(ac, earth, &s);
     let density = earth.weather.air(t.altitude).density;
     let qs = 0.5 * density * t.tas * t.tas * ac.wing_area;

@@ -10,6 +10,7 @@ pub mod controls;
 pub mod dynamics;
 pub mod earth;
 pub mod ground;
+pub mod jet;
 pub mod loading;
 pub mod obstacle;
 pub mod propulsion;

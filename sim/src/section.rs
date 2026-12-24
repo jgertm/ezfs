@@ -67,7 +67,7 @@ pub enum Section {
 
 /// The subsonic section described at the top of this file. Angles in
 /// radians, coefficients per radian.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Subsonic {
     /// Lift curve slope in attached, incompressible flow. Thin-aerofoil
     /// theory gives 2 pi; measured sections 5.7 to 6.3.

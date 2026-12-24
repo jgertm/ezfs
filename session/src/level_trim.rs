@@ -328,8 +328,8 @@ impl Problem<'_> {
             blade_pitch,
             ..*from
         };
-        // A turboprop's gas generator is where the lever puts it.
-        let s = State { core: sim::rates(self.ac, self.earth, &s, &c).evaluation.core_target, ..s };
+        // A gas turbine is where the lever puts it.
+        let s = sim::dynamics::spooled(self.ac, self.earth, &s, &c);
         self.spent.set(self.spent.get() + rounds + 2);
         let s = (0..rounds).fold(s, |s, _| {
             sim::dynamics::relaxed(self.ac, &s, &sim::rates(self.ac, self.earth, &s, &c).evaluation, RELAX)
@@ -384,7 +384,7 @@ impl Problem<'_> {
             next[TAB] = next[TAB].clamp(-1.0, 1.0);
             next[ROLL] = next[ROLL].clamp(-1.0, 1.0);
             if engine == Engine::Speed {
-                next[ENGINE] = next[ENGINE].max(1.0);
+                next[ENGINE] = next[ENGINE].max(if self.ac.rotor.present() { 1.0 } else { 0.0 });
             }
             let fresh = jacobian.is_none();
             // On the stop already, and a fresh Jacobian asks for more.

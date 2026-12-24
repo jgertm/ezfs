@@ -107,8 +107,8 @@ impl Steady {
             Variable::Pitch => self.pitch = x.clamp(-1.0, 1.0),
             Variable::Throttle => self.throttle = x.clamp(0.0, 1.0),
             Variable::Gamma => self.gamma = x.clamp(-1.2, 1.2),
-            Variable::Speed => self.speed = x.clamp(5.0, 400.0),
-            Variable::EngineSpeed => self.engine_speed = x.clamp(10.0, 600.0),
+            Variable::Speed => self.speed = x.clamp(5.0, 800.0),
+            Variable::EngineSpeed => self.engine_speed = x.clamp(0.0, 600.0),
             Variable::Aileron => self.aileron = x.clamp(-1.0, 1.0),
             Variable::Rudder => self.rudder = x.clamp(-1.0, 1.0),
             Variable::BladePitch => self.blade_pitch = x.clamp(-0.5, 1.6),
@@ -129,6 +129,8 @@ pub struct Problem {
     pub tab: f64,
     /// Engine starved of fuel, the propeller turning it.
     pub cutoff: bool,
+    /// One jet starved of fuel, in the order of the aircraft's.
+    pub shut: [bool; sim::jet::MAX_JETS],
     /// The cockpit's aileron and rudder trims, held where they are: the
     /// trim's aileron and rudder are the stick and pedals from there.
     pub roll_trim: f64,
@@ -148,6 +150,7 @@ impl Problem {
             stick_free: true,
             tab: 0.0,
             cutoff: false,
+            shut: Default::default(),
             roll_trim: 0.0,
             yaw_trim: 0.0,
             given: [Variable::Speed, Variable::Gamma],
@@ -210,6 +213,7 @@ pub fn controls(p: &Problem, x: &Steady) -> Controls {
         brake: 0.0,
         flaps: p.flap,
         cutoff: p.cutoff,
+        shut: p.shut,
         gear: gear(p),
         airbrake: 0.0,
         roll_trim: p.roll_trim,
@@ -261,10 +265,10 @@ pub fn settle(ac: &Aircraft, earth: &Earth, s: State, c: &Controls, rounds: usiz
 /// The seven accelerations that must vanish, with the settled state.
 fn residual(ac: &Aircraft, earth: &Earth, p: &Problem, x: &Steady, from: &State, rounds: usize) -> ([f64; 7], State) {
     let c = controls(p, x);
-    // A turboprop's gas generator is where the lever puts it: in a
-    // steady flight it has long since spooled up.
+    // A gas turbine is where the lever puts it: in a steady flight it
+    // has long since spooled up.
     let s = state(p, x, from);
-    let s = State { core: rates(ac, earth, &s, &c).evaluation.core_target, ..s };
+    let s = sim::dynamics::spooled(ac, earth, &s, &c);
     let s = settle(ac, earth, s, &c, rounds);
     let r = rates(ac, earth, &s, &c);
     let a = s.att.conjugate() * r.acceleration;
@@ -306,6 +310,9 @@ fn solve(mut a: [[f64; 7]; 7], mut b: [f64; 7]) -> Option<[f64; 7]> {
 const STEADY: f64 = 1e-5;
 
 pub fn trim(ac: &Aircraft, earth: &Earth, p: &Problem) -> Trimmed {
+    // With no propeller the shaft's equation says that it is at rest.
+    let at_rest = Problem { start: Steady { engine_speed: 0.0, ..p.start }, ..*p };
+    let p = if ac.rotor.present() { p } else { &at_rest };
     let Some(governor) = ac.rotor.governor else {
         let fixed = Problem { start: Steady { blade_pitch: 0.0, ..p.start }, ..*p };
         return solve_with(ac, earth, &fixed, Variable::BladePitch);

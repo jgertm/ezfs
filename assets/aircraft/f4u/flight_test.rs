@@ -63,7 +63,7 @@ fn matches_the_reference_dimensions_and_power() {
     assert_eq!(ac.rotor.blades, value("blades"));
     let propeller_rpm = value("rpm") / book.value("engine", "gear_ratio");
     assert!((ac.rotor.governor.unwrap().rpm - propeller_rpm).abs() < 0.1);
-    assert!((ac.engine.rated_power() - value("power_hp") * 745.7).abs() < 1.0);
+    assert!((ac.engine.unwrap().rated_power() - value("power_hp") * 745.7).abs() < 1.0);
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn the_governor_holds_in_a_fast_climb() {
     day.earth(|earth| {
         let t = measure::climb(&ac, earth, 0., 239. * KNOT, 1., 0.);
         assert!(t.converged);
-        assert!((t.steady.engine_speed - ac.engine.rated_speed()).abs() < 0.1);
+        assert!((t.steady.engine_speed - ac.engine.unwrap().rated_speed()).abs() < 0.1);
         assert!(measure::rate_of_climb(&t) > 0.);
     });
 }

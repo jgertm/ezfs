@@ -195,6 +195,7 @@ pub fn controls(previous: &Controls, holds: &trim::Holds, inputs: &Inputs, dt: f
         // Moved by commands, not held inputs.
         flaps: previous.flaps,
         cutoff: previous.cutoff,
+        shut: previous.shut,
         gear: previous.gear,
         airbrake: previous.airbrake,
         roll_trim: (previous.roll_trim + roll_trim).clamp(-TRIM_RANGE, TRIM_RANGE),

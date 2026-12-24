@@ -3,7 +3,7 @@
     build_flight --airframe airframe.toml --flight flight.toml --out <id>.flight.json
 
 `airframe.toml` gives the geometry, in the manufacturer's stations and
-units, under [aero]: lifting surfaces, bodies and the propeller.
+units, under [aero]: lifting surfaces, bodies, the propeller and jets.
 `flight.toml` gives what geometry cannot: mass properties, section and
 flap behaviour, drag coefficients, the engine, the landing gear. The
 output is everything the simulation needs, in SI and body axes (x
@@ -281,6 +281,22 @@ def propeller(airframe, flight):
     }
 
 
+def jets(airframe, flight):
+    """The jets, from the left to the right: `[[aero.jet]]`'s places, a mirrored one on both sides, with `[jet]`'s engine."""
+    out = []
+    for spec in airframe["aero"].get("jet", []):
+        up, right = math.radians(spec.get("axis_up", 0.0)), math.radians(spec.get("axis_right", 0.0))
+        for side in (-1.0, 1.0) if spec.get("mirror") else (1.0,):
+            place = lambda p: (lambda x, y, z: (x, side * y, z))(*body(airframe, numbers(airframe, p)))
+            out.append({
+                "intake": place(spec["intake"]),
+                "nozzle": place(spec["nozzle"]),
+                "axis": unit((math.cos(up) * math.cos(right), side * math.sin(right), -math.sin(up))),
+                "engine": flight["jet"],
+            })
+    return sorted(out, key=lambda j: j["nozzle"][1])
+
+
 def loading(airframe):
     """The weight and balance data, `[loading]`, in SI and body axes; None if there is none."""
     spec = airframe.get("loading")
@@ -350,10 +366,12 @@ def armament(airframe, flight, spec):
 
 def build(airframe, flight):
     """The flight model file's contents."""
-    out = {k: v for k, v in flight.items() if k not in ("bodies", "fit", "guns")}
+    out = {k: v for k, v in flight.items() if k not in ("bodies", "fit", "guns", "jet")}
     out["strips"] = [s for surface in airframe["aero"]["surface"] for s in surface_strips(airframe, surface)]
     out["bodies"] = bodies(airframe, flight)
-    out["propeller"] = propeller(airframe, flight)
+    if "propeller" in airframe["aero"]:
+        out["propeller"] = propeller(airframe, flight)
+    out["jets"] = jets(airframe, flight)
     out["datum"] = body(airframe, (0.0, 0.0, 0.0))
     if "loading" in airframe:
         out["loading"] = loading(airframe)

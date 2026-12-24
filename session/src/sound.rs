@@ -170,10 +170,8 @@ pub fn table(flight_json: &str) -> Result<Option<Table>, String> {
     serde_json::from_str::<File>(flight_json).map(|f| f.sound).map_err(|e| e.to_string())
 }
 
-/// The aircraft's sound: its propeller's blades as the flight model has
-/// them, its wing, and the table's.
-pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
-    let p = &ac.description.propeller;
+/// The propeller's blades as the flight model has them.
+fn blades(ac: &Aircraft, p: &sim::propulsion::Propeller, table: &Table) -> sound::Propeller {
     let radius = p.radius;
     let stations = &p.stations;
     let n = stations.len().min(sound::model::STATIONS);
@@ -190,30 +188,37 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
             thickness: table.thickness[0] + t * (table.thickness[1] - table.thickness[0]),
         };
     }
+    sound::Propeller {
+        blades: p.blades,
+        radius,
+        stations: out,
+        count: n,
+        direction: p.direction,
+        nacelle: nacelle(ac, p.hub.x),
+        lift_slope: match ac.description.sections.get(&p.section) {
+            Some(sim::section::Section::Subsonic(s)) => s.lift_slope,
+            None => std::f64::consts::TAU,
+        },
+        ingestion: table.ingestion,
+    }
+}
+
+/// The aircraft's sound: its propeller's blades as the flight model has
+/// them, its wing, and the table's.
+pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
+    let propeller = ac.description.propeller.as_ref().map(|p| blades(ac, p, table));
+    let rated = ac.engine.map_or(1.0, |e| e.rated_power());
     let compressor = table.compressor.map(|c| {
-        let rated = ac.engine.rated_power();
         let idle = match &ac.engine {
-            sim::propulsion::Engine::Turboprop(t) => t.ground_idle_power.unwrap_or(t.idle_power),
-            sim::propulsion::Engine::Piston(_) => 0.0,
+            Some(sim::propulsion::Engine::Turboprop(t)) => t.ground_idle_power.unwrap_or(t.idle_power),
+            _ => 0.0,
         };
         sound::Compressor { blades: c.blades, rpm: c.rpm, idle_speed: c.idle_speed, idle_power: idle / rated, level: c.level, shaft_level: c.shaft_level, shaft_inside: c.shaft_inside }
     });
     // The wing's noise from the centre of gravity, relative to the hub.
     let wing = -ac.rotor.hub;
     sound::Aircraft {
-        propeller: (n > 0).then_some(sound::Propeller {
-            blades: p.blades,
-            radius,
-            stations: out,
-            count: n,
-            direction: p.direction,
-            nacelle: nacelle(ac),
-            lift_slope: match ac.description.sections.get(&p.section) {
-                Some(sim::section::Section::Subsonic(s)) => s.lift_slope,
-                None => std::f64::consts::TAU,
-            },
-            ingestion: table.ingestion,
-        }),
+        propeller,
         compressor,
         exhaust: table.exhaust.as_ref().map(|e| sound::exhaust::Exhaust {
             position: e.position,
@@ -224,14 +229,14 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
                 jet_temperature: t.jet_temperature,
                 nozzle_area: t.nozzle_area,
                 jet_thrust: match &ac.engine {
-                    sim::propulsion::Engine::Turboprop(t) => t.jet_thrust,
-                    sim::propulsion::Engine::Piston(_) => 0.0,
+                    Some(sim::propulsion::Engine::Turboprop(t)) => t.jet_thrust,
+                    _ => 0.0,
                 },
             }),
             piston: e.piston.as_ref().map(|p| sound::exhaust::Piston {
                 cylinders: p.cylinders,
                 displacement: p.displacement,
-                rated_torque: ac.engine.rated_power() / ac.engine.rated_speed(),
+                rated_torque: ac.engine.map_or(0.0, |e| e.rated_power() / e.rated_speed()),
                 exhaust_temperature: p.exhaust_temperature,
                 gearing: p.gearing,
                 decay: p.decay,
@@ -289,8 +294,7 @@ pub fn at_camera(ac: &Aircraft, earth: &Earth, flight: &Flight, camera: DVec3) -
 /// The radius of the body at the propeller: the first circle of the
 /// flight model's profile of its fuselage behind the disc (the cowling's
 /// front), 0 if it has none.
-fn nacelle(ac: &Aircraft) -> f64 {
-    let hub = ac.description.propeller.hub.x;
+fn nacelle(ac: &Aircraft, hub: f64) -> f64 {
     ac.description
         .bodies
         .iter()

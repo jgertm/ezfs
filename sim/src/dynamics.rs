@@ -10,7 +10,7 @@
 //! which is what the attitude integrates. The angular momentum is that
 //! of the airframe turning at w_i = w + W relative to inertial space
 //! (in body axes) plus the propeller and crankshaft spinning on the
-//! shaft, H = I w_i + h, so
+//! shaft and the jets' spools, H = I w_i + h, so
 //!
 //!     I dw_i/dt = M - dh/dt - w_i x (I w_i + h),    dw/dt = dw_i/dt + w x W
 //!
@@ -104,8 +104,19 @@ fn rates_after(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -
     // The shaft, and what it does to the airframe.
     let shaft = ac.rotor.axis * ac.rotor.direction;
     let shaft_acceleration = (e.engine_torque - e.rotor.torque) / ac.rotor.inertia;
-    let spin = shaft * (ac.rotor.inertia * s.engine_speed);
-    let moment = e.loads.moment + ground.moment - shaft * (ac.rotor.inertia * shaft_acceleration);
+    let spin = spin(ac, s);
+    // The gas turns a jet's spool, and leaves without swirl: what speeds
+    // it up is taken from the airframe.
+    let spools: DVec3 = ac
+        .jets
+        .iter()
+        .zip(e.jets.iter().zip(&s.jets))
+        .map(|(j, (run, now))| {
+            let change = crate::jet::Jet { speed: (run.target.speed - now.speed) * run.rate[0], ..*now };
+            j.axis * j.engine.momentum(&change)
+        })
+        .sum();
+    let moment = e.loads.moment + ground.moment - shaft * (ac.rotor.inertia * shaft_acceleration) - spools;
 
     let earth_rate = s.att.conjugate() * ROTATION;
     let w = s.omega + earth_rate;
@@ -125,11 +136,32 @@ fn rates_after(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -
     }
 }
 
+/// The angular momentum of what spins on board, body axes, N m s: the
+/// propeller and its shaft, and the jets' spools.
+pub fn spin(ac: &Aircraft, s: &State) -> DVec3 {
+    ac.rotor.axis * (ac.rotor.direction * ac.rotor.inertia * s.engine_speed)
+        + ac.jets.iter().zip(&s.jets).map(|(j, now)| j.axis * j.engine.momentum(now)).sum::<DVec3>()
+}
+
+/// `s` with its gas turbines where the levers leave them in the end: a
+/// turboprop's gas generator, and the jets.
+pub fn spooled(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> State {
+    let e = rates(ac, earth, s, c).evaluation;
+    State { core: e.core_target, jets: e.jets.map(|j| j.steady), ..*s }
+}
+
 /// The aerodynamic states of `s` after `dt`, given an evaluation of it.
 pub fn relaxed(ac: &Aircraft, s: &State, e: &Evaluation, dt: f64) -> State {
     let mut next = State {
         induced: relax(s.induced, e.rotor.induced_target, e.rotor.induced_rate, dt, 1.0),
         core: relax(s.core, e.core_target, e.core_rate, dt, 1.0),
+        jets: std::array::from_fn(|i| {
+            let (now, run) = (s.jets[i], &e.jets[i]);
+            crate::jet::Jet {
+                speed: relax(now.speed, run.target.speed, run.rate[0], dt, 1.0),
+                reheat: relax(now.reheat, run.target.reheat, run.rate[1], dt, 1.0),
+            }
+        }),
         elevator: e.elevator,
         stick: e.stick,
         aileron: e.inputs[crate::aircraft::Input::Aileron as usize],

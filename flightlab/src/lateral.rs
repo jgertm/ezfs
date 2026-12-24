@@ -58,9 +58,10 @@ pub struct Moments {
     /// the down-going blade's greater thrust at an angle of attack.
     pub p_factor: DVec3,
     /// The moment of the propeller's force (thrust, and its in-plane
-    /// force) about the centre of gravity: the thrust line's offset.
+    /// force) and the jets' about the centre of gravity: the thrust
+    /// line's offset.
     pub thrust_line: DVec3,
-    /// Gyroscopic: the spinning propeller turned with the airframe.
+    /// Gyroscopic: the spinning propeller and spools turned with the airframe.
     pub gyroscopic: DVec3,
     /// What the turning slipstream does to the surfaces behind it.
     pub swirl: DVec3,
@@ -75,7 +76,6 @@ pub struct Moments {
 pub fn breakdown(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Moments {
     let r = rates(ac, earth, s, c);
     let e = &r.evaluation;
-    let shaft = ac.rotor.axis * ac.rotor.direction;
     // The propeller's moment about its shaft is the air's torque on it;
     // in a steady flight the engine's torque is the same, and that is
     // what the airframe feels (see sim::dynamics).
@@ -83,11 +83,10 @@ pub fn breakdown(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Momen
     let about_shaft = axis * e.rotor.moment.dot(axis);
     let reaction = about_shaft;
     let p_factor = e.rotor.moment - about_shaft;
-    let jet = ac.rotor.axis * ac.engine.jet_thrust(&sim::aero::drive(&sim::aero::air_at(earth, s, &sim::geodesy::local(s.pos)), s, c, 0.0));
-    let thrust_line = ac.rotor.hub.cross(e.rotor.force + jet);
+    let jet = ac.rotor.axis * ac.engine.map_or(0.0, |e| e.jet_thrust(&sim::aero::drive(&sim::aero::air_at(earth, s, &sim::geodesy::local(s.pos)), s, c, 0.0)));
+    let thrust_line = ac.rotor.hub.cross(e.rotor.force + jet) + e.jet_loads.moment;
     let earth_rate = s.att.conjugate() * sim::geodesy::gravity::ROTATION;
-    let spin = shaft * (ac.rotor.inertia * s.engine_speed);
-    let gyroscopic = -(s.omega + earth_rate).cross(spin);
+    let gyroscopic = -(s.omega + earth_rate).cross(sim::dynamics::spin(ac, s));
     // The swirl: the same flight with a slipstream that does not turn.
     let mut still = ac.clone();
     still.rotor.swirl = 0.0;
