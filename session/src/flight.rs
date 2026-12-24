@@ -146,8 +146,13 @@ impl Flight {
     /// At rest on its parking brake at a place (radians) and a heading.
     /// The earth must have the place's terrain and geoid.
     pub fn parked(ac: &Aircraft, earth: &Earth, lat: f64, lon: f64, heading: f64) -> Flight {
+        Flight { state: State::at_rest(ac, earth, lat, lon, heading, &PARKED), ..Flight::standing(ac, earth, lat, lon, heading) }
+    }
+
+    /// As `parked`, but as on level ground, its rest not solved.
+    pub fn standing(ac: &Aircraft, earth: &Earth, lat: f64, lon: f64, heading: f64) -> Flight {
         Flight {
-            state: State::at_rest(ac, earth, lat, lon, heading, &PARKED),
+            state: State::parked(ac, earth, lat, lon, heading),
             controls: Controls::default(),
             camera: Camera::Chase,
             look: Default::default(), actions: Default::default(), captured: 0, trigger: false,
@@ -199,17 +204,23 @@ impl Flight {
     /// at the speed where it flies at a lift coefficient of 0.9, well
     /// short of any wing's stall.
     pub fn in_air(ac: &Aircraft, earth: &Earth, site: &Site) -> Flight {
+        solved(ac, earth, begin(ac, earth, site, Runway::Final))
+    }
+
+    /// As `in_air`, the trim not yet set for level flight: to solve it
+    /// at once takes the time of several frames (`level_trim`).
+    fn in_air_untrimmed(ac: &Aircraft, earth: &Earth, site: &Site) -> Flight {
         let threshold = site.on_centreline(-site.length / 2.0);
         let start = Geodetic {
             height: (earth.ground)(threshold.lat, threshold.lon) + 300.0,
             ..site.on_centreline(-5000.0 - site.length / 2.0)
         };
-        let (state, controls) = in_trim(ac, earth, State::at(start, site.heading, approach_speed(ac)), Controls { throttle: 0.5, ..Controls::default() });
+        let controls = Controls { throttle: 0.5, ..Controls::default() };
         Flight {
-            state,
+            state: State::at(start, site.heading, approach_speed(ac)).airborne(ac, &controls),
             controls,
             parking_brake: false,
-            ..Flight::on_runway(ac, earth, site)
+            ..Flight::standing(ac, earth, start.lat, start.lon, site.heading)
         }
     }
 
@@ -221,6 +232,96 @@ impl Flight {
         let (state, controls) = in_trim(ac, earth, State::at(at, heading, speed), Controls { throttle: 0.85, gear, ..Controls::default() });
         let (state, controls) = balanced(ac, earth, state, controls);
         Flight { state, controls, parking_brake: false, ..Flight::parked(ac, earth, at.lat, at.lon, heading) }
+    }
+}
+
+/// Where a start at a runway is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Runway {
+    /// Lined up on it (`Flight::on_runway`).
+    LinedUp,
+    /// On final for it (`Flight::in_air`).
+    Final,
+}
+
+/// A start being made: plain data, so that a page can solve a part of it
+/// in each frame (`advance`). To solve it at once takes the time of
+/// several frames.
+#[derive(Clone, Copy, Debug)]
+pub struct Beginning {
+    /// The flight with nothing solved: lined up as on level ground, or on
+    /// final out of trim.
+    pub flight: Flight,
+    left: Left,
+}
+
+/// What of a start is still solved.
+#[derive(Clone, Copy, Debug)]
+enum Left {
+    Rest(sim::state::Rest),
+    Trim(crate::level_trim::Solve),
+}
+
+/// A start at a runway, nothing solved yet.
+pub fn begin(ac: &Aircraft, earth: &Earth, site: &Site, runway: Runway) -> Beginning {
+    match runway {
+        Runway::LinedUp => {
+            let start = site.start();
+            Beginning {
+                flight: Flight::standing(ac, earth, start.lat, start.lon, site.heading),
+                left: Left::Rest(sim::state::Rest::start(ac, earth, start.lat, start.lon, site.heading, &PARKED)),
+            }
+        }
+        Runway::Final => {
+            let flight = Flight::in_air_untrimmed(ac, earth, site);
+            Beginning { flight, left: Left::Trim(crate::level_trim::start(ac, earth, &flight.state, flight.controls)) }
+        }
+    }
+}
+
+impl Beginning {
+    /// The start one part further on.
+    pub fn advance(self, ac: &Aircraft, earth: &Earth) -> Beginning {
+        let left = match self.left {
+            Left::Rest(rest) => Left::Rest(rest.advance(ac, earth)),
+            Left::Trim(solve) => Left::Trim(crate::level_trim::advance(ac, earth, &solve)),
+        };
+        Beginning { left, ..self }
+    }
+
+    /// The flight, once it is solved.
+    pub fn outcome(&self) -> Option<Flight> {
+        let flight = self.flight;
+        match self.left {
+            Left::Rest(rest) => rest.outcome().map(|state| Flight { state, ..flight }),
+            Left::Trim(solve) => solve.outcome().map(|level| {
+                let trim = level.map_or(flight.controls.trim, |level| level.tab);
+                Flight { controls: Controls { trim, ..flight.controls }, ..flight }
+            }),
+        }
+    }
+}
+
+/// The flight of a start, solved at once.
+fn solved(ac: &Aircraft, earth: &Earth, mut beginning: Beginning) -> Flight {
+    loop {
+        if let Some(flight) = beginning.outcome() {
+            return flight;
+        }
+        beginning = beginning.advance(ac, earth);
+    }
+}
+
+/// The start `made` with what a start keeps of the flight before.
+pub fn started_again(before: &Flight, made: Flight) -> Flight {
+    Flight {
+        camera: before.camera,
+        look: before.look,
+        utc: before.utc,
+        weather: before.weather,
+        loads: before.loads,
+        lights: before.lights,
+        ..made
     }
 }
 
@@ -291,24 +392,8 @@ pub fn apply(
             actions: crate::actions::State { level: None, ..flight.actions },
             ..*flight
         },
-        Command::StartOnRunway => Flight {
-            camera: flight.camera,
-            look: flight.look,
-            utc: flight.utc,
-            weather: flight.weather,
-            loads: flight.loads,
-            lights: flight.lights,
-            ..Flight::on_runway(ac, earth, site)
-        },
-        Command::StartInAir => Flight {
-            camera: flight.camera,
-            look: flight.look,
-            utc: flight.utc,
-            weather: flight.weather,
-            loads: flight.loads,
-            lights: flight.lights,
-            ..Flight::in_air(ac, earth, site)
-        },
+        Command::StartOnRunway => started_again(flight, Flight::on_runway(ac, earth, site)),
+        Command::StartInAir => started_again(flight, Flight::in_air(ac, earth, site)),
         Command::ToggleCamera => Flight {
             observer: None,
             camera: match flight.camera {

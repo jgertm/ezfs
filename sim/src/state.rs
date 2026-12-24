@@ -237,7 +237,40 @@ impl State {
     /// blades are at their low stop, where an idling governor leaves
     /// them. If nothing holds it (no brakes on a slope) there is no rest,
     /// and it is left where the forces were least.
+    ///
+    /// Solved at once it takes 500 evaluations of the forces. `Rest`
+    /// solves it a round at a time.
     pub fn at_rest(ac: &Aircraft, earth: &Earth, lat: f64, lon: f64, heading: f64, c: &Controls) -> State {
+        let mut rest = Rest::start(ac, earth, lat, lon, heading, c);
+        loop {
+            if let Some(state) = rest.outcome() {
+                return state;
+            }
+            rest = rest.advance(ac, earth);
+        }
+    }
+}
+
+/// `State::at_rest` being solved: plain data, so that a page can solve a
+/// round of it in each frame.
+#[derive(Clone, Copy, Debug)]
+pub struct Rest {
+    lat: f64,
+    lon: f64,
+    heading: f64,
+    controls: Controls,
+    /// The height of the ground under the centre of gravity, m.
+    ground: f64,
+    /// What is solved for: see `NUDGE`.
+    x: [f64; N],
+    base: State,
+    rounds: u32,
+    done: Option<State>,
+}
+
+impl Rest {
+    /// Nothing solved yet.
+    pub fn start(ac: &Aircraft, earth: &Earth, lat: f64, lon: f64, heading: f64, c: &Controls) -> Rest {
         let parked = State::parked(ac, earth, lat, lon, heading);
         let ground = (earth.ground)(lat, lon);
         let gravity = normal_gravity(to_ecef(Geodetic { lat, lon, height: ground })).length();
@@ -256,7 +289,7 @@ impl State {
         let length = ac.contacts.iter().map(|k| k.pos.x.abs()).fold(0.5, f64::max);
         let width = ac.contacts.iter().map(|k| k.pos.y.abs()).fold(0.5, f64::max);
         let (up_ahead, up_right) = (rise(forward, length).atan(), rise(right, width).atan());
-        let start = [
+        let x = [
             stance.height / (up_ahead.cos() * up_right.cos()),
             stance.pitch + up_ahead,
             stance.roll - up_right,
@@ -265,6 +298,21 @@ impl State {
             0.0,
             parked.engine_speed,
         ];
+        let blade_pitch = ac.rotor.governor.map_or(0.0, |g| g.low_stop(true, c.throttle));
+        let base = State { blade_pitch, ..parked };
+        let core = crate::dynamics::rates(ac, earth, &base, c).evaluation.core_target;
+        Rest { lat, lon, heading, controls: *c, ground, x, base: State { core, ..base }, rounds: 0, done: None }
+    }
+
+    /// The state at rest, once it is solved.
+    pub fn outcome(&self) -> Option<State> {
+        self.done
+    }
+
+    /// The solve one round further on.
+    pub fn advance(self, ac: &Aircraft, earth: &Earth) -> Rest {
+        let Rest { lat, lon, heading, ground, mut x, base, rounds, .. } = self;
+        let c = &self.controls;
         let level = ned_frame(lat, lon);
         let pose = |x: &[f64; N], base: &State| {
             let mut tyres = [DVec2::ZERO; MAX_CONTACTS];
@@ -289,15 +337,8 @@ impl State {
         };
         let size = |r: &[f64; N]| r.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
 
-        let mut x = start;
-        let blade_pitch = ac.rotor.governor.map_or(0.0, |g| g.low_stop(true, c.throttle));
-        let mut base = State { blade_pitch, ..parked };
-        base.core = crate::dynamics::rates(ac, earth, &base, c).evaluation.core_target;
-        for _ in 0..8 {
-            let mut r = residual(&pose(&x, &base));
-            if size(&r) < REST {
-                break;
-            }
+        let mut r = residual(&pose(&x, &base));
+        if rounds < ROUNDS && size(&r) >= REST {
             for _ in 0..40 {
                 if size(&r) < REST {
                     break;
@@ -334,12 +375,12 @@ impl State {
             }
             // The air's states settle where it stands, a second of them,
             // and the gas generator goes to what the engine asks of it.
-            let settled = (0..SETTLE).fold(pose(&x, &base), |s, _| {
+            let settled = (0..SETTLE.0).fold(pose(&x, &base), |s, _| {
                 let e = crate::dynamics::rates(ac, earth, &s, c).evaluation;
-                crate::dynamics::relaxed(ac, &s, &e, crate::dynamics::DT)
+                crate::dynamics::relaxed(ac, &s, &e, SETTLE.1)
             });
             let e = crate::dynamics::rates(ac, earth, &settled, c).evaluation;
-            base = State { core: e.core_target, ..settled };
+            return Rest { x, base: State { core: e.core_target, ..settled }, rounds: rounds + 1, ..self };
         }
         let s = pose(&x, &base);
         // A wheel off the ground has no deflection.
@@ -350,7 +391,7 @@ impl State {
                 *tyre = DVec2::ZERO;
             }
         }
-        State { tyres, ..s }
+        Rest { done: Some(State { tyres, ..s }), ..self }
     }
 }
 
@@ -365,8 +406,14 @@ const STRIDE: [f64; N] = [0.01, 0.01, 0.01, 0.002, 0.002, 0.002, 50.0];
 /// rad/s^2.
 const REST: f64 = 1e-6;
 
-/// Steps of `dynamics::DT` the air's states are let settle for.
-const SETTLE: usize = 250;
+/// The most rounds of a solve.
+const ROUNDS: u32 = 8;
+
+/// Steps the air's states are let settle for in a round, and the length
+/// of one, s. The length does not change where they settle: at 0.004 s
+/// (`dynamics::DT`) the rest is the same to 4e-8 m and 1e-7 rad. At
+/// 0.06 s a turbine's idle no longer settles.
+const SETTLE: (usize, f64) = (50, 0.02);
 
 /// Solves `a x = b` by Gaussian elimination with partial pivoting.
 fn solve(mut a: [[f64; N]; N], mut b: [f64; N]) -> Option<[f64; N]> {

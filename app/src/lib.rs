@@ -268,6 +268,9 @@ struct App {
     /// A start made on the terrain that was loaded, to be made again on
     /// the finest once it has come: see `Placing`.
     placing: Option<Placing>,
+    /// The start at a runway made on that terrain, a part solved each
+    /// frame: see `place_again`.
+    beginning: Option<flight::Beginning>,
     /// The round of Air Combat played, if one is, where its sight is, and
     /// where its display was last drawn, for a pointer (`air_combat`).
     combat: Option<::combat::Combat>,
@@ -2721,11 +2724,41 @@ fn placed(app: &App, earth: &Earth, before: &flight::Flight, placing: Placing) -
     }
 }
 
+/// The start at a runway, if `placing` is one, which takes the time of
+/// several frames to solve.
+fn at_runway(placing: Placing) -> Option<flight::Runway> {
+    match placing {
+        Placing::Command(Command::StartOnRunway) => Some(flight::Runway::LinedUp),
+        Placing::Command(Command::StartInAir) => Some(flight::Runway::Final),
+        _ => None,
+    }
+}
+
 /// Makes a start again once the finest terrain it stands on has come.
 fn place_again(app: &mut App) {
     let Some(placing) = app.placing else { return };
     let cache = app.terrain.borrow();
     if !placing.all_points(app).iter().all(|&(lat, lon)| cache.tiles.is_complete(lat, lon) && app.geoid.has(terrain::GeoidTile::at(lat, lon))) {
+        return;
+    }
+    if let Some(runway) = at_runway(placing) {
+        let before = app.beginning;
+        let (beginning, made) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
+            let beginning = before.unwrap_or_else(|| flight::begin(&app.aircraft, earth, &app.site, runway)).advance(&app.aircraft, earth);
+            let made = beginning.outcome().map(|flight| {
+                let flight = flight::started_again(&app.flight, flight);
+                (flight, air_combat::begin(app, earth, &flight))
+            });
+            (beginning, made)
+        });
+        drop(cache);
+        let Some((flight, combat)) = made else {
+            app.beginning = Some(beginning);
+            return;
+        };
+        (app.flight, app.combat) = (flight, combat);
+        (app.placing, app.beginning) = (None, None);
+        resume::save(app);
         return;
     }
     let (flight, combat) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
@@ -2742,9 +2775,13 @@ fn place_again(app: &mut App) {
 /// on the terrain that is loaded; it is made again when its own has come
 /// (`place_again`).
 pub(crate) fn place_for_now(app: &mut App, placing: Placing) {
+    app.beginning = None;
     let cache = app.terrain.borrow();
     let (flight, combat) = with_earth_for_now(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
-        let flight = placed(app, earth, &app.flight, placing);
+        let flight = match at_runway(placing) {
+            Some(runway) => flight::started_again(&app.flight, flight::begin(&app.aircraft, earth, &app.site, runway).flight),
+            None => placed(app, earth, &app.flight, placing),
+        };
         (flight, air_combat::begin(app, earth, &flight))
     });
     drop(cache);
@@ -3393,6 +3430,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         tutorial_end: None,
         flight_shown: String::new(),
         placing: None,
+        beginning: None,
         combat,
         sight: None,
         combat_hits: Default::default(),
