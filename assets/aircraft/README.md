@@ -107,17 +107,23 @@ Specify propeller rotation as seen from behind. Use radius and chord fractions f
 Give a variable-pitch blade the `pitch` for which it is twisted.
 Then use `turn` for the angle in degrees from there to the low pitch stop.
 
-## Guns
+## Armaments
 
-The `[armament]` table of `flight.toml` gives an aircraft its guns. An aircraft without the table cannot play [Air Combat](../../combat/README.md).
+An armament is one of the sets of weapons that an aircraft can carry. The aircraft carries one at a time.
+The first in the airframe file is the default. The Aircraft menu shows a row for the armament if there is more than one.
+An aircraft with no guns in any armament cannot play [Air Combat](../../combat/README.md).
 [armament.rs](../../sim/src/armament.rs) gives the units and the meaning of each value.
 
-| Record | Required information |
-|---|---|
-| `[armament]` | Rate, dispersion, convergence distance, useful range, and tracer ratio |
-| `[armament.round]` | Mass, calibre, muzzle velocity, damage, and drag coefficient by Mach number |
+| Record | File | Required information |
+|---|---|---|
+| `[[armament]]` | `airframe.toml` | `id`, name on the display, mass with ammunition, its position, and the position of each muzzle |
+| `[gunsight]` | `airframe.toml` | A point of the sight line |
+| `[guns.<id>]` | `flight.toml` | Lowest and highest rate of one gun, jitter, delay of the first shot, dispersion, convergence distance, useful range, and tracer ratio |
+| `[guns.<id>.round]` | `flight.toml` | Mass, calibre, muzzle velocity, damage, and drag coefficient by Mach number |
 
-The airframe file gives the position of each muzzle, the sight line, and the name on the display.
+Do not include the mass of an armament in the empty weight. The simulation adds the mass of the armament that the aircraft carries.
+An armament without `muzzles` has no guns.
+Give each armament a part of its own in `model.py`, with its `id` in the `armament` field. The simulator draws the part only with that armament.
 Put the sources in comments beside the values. Identify estimates.
 
 ## Reference data

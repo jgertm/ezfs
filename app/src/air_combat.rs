@@ -22,7 +22,7 @@ use input::Duty;
 use render::ui::{Font, Frame};
 use session::flight::Flight;
 use sim::Earth;
-use sim::armament::Armament;
+use sim::armament::Guns;
 
 use crate::App;
 use crate::settings::Mode;
@@ -46,8 +46,8 @@ const CALLED: f64 = 2.4;
 const HIT: f64 = 0.18;
 
 /// The aircraft's guns, if it has any.
-fn guns(app: &App) -> Option<&Armament> {
-    app.aircraft.description.armament.as_ref()
+fn guns(app: &App) -> Option<&Guns> {
+    app.aircraft.guns()
 }
 
 /// Whether a round is played: the mode is Air Combat, the aircraft has
@@ -104,11 +104,13 @@ pub(crate) fn start(app: &App, earth: &Earth, before: &Flight) -> Flight {
 /// A new round, if one is played; with `fight` in the address, as it is
 /// after so long a fight.
 pub(crate) fn begin(app: &App, earth: &Earth, flight: &Flight) -> Option<Combat> {
-    let guns = guns(app).filter(|_| plays(app))?;
-    let round = round::begin(earth, &place(&app.site), guns);
+    if !plays(app) {
+        return None;
+    }
+    let round = round::begin(&app.aircraft, earth, &place(&app.site));
     let round = Combat { chosen: round::next_target(&round.targets, None, &flight.state), ..round };
     Some(match app.start.fight {
-        Some(seconds) => round::rehearse(round, &app.aircraft, guns, earth, &flight.state, seconds),
+        Some(seconds) => round::rehearse(round, &app.aircraft, earth, &flight.state, seconds),
         None => round,
     })
 }
@@ -117,13 +119,13 @@ pub(crate) fn begin(app: &App, earth: &Earth, flight: &Flight) -> Option<Combat>
 /// `flight`, which a target flown into has wrecked; and where the sight
 /// is. `fight`: the guns fire whatever the pilot does.
 pub(crate) fn frame(ac: &sim::Aircraft, earth: &Earth, combat: Option<Combat>, before: &Flight, flight: &mut Flight, fight: bool) -> (Option<Combat>, Option<Sight>) {
-    let (Some(combat), Some(guns)) = (combat, ac.description.armament.as_ref()) else { return (None, None) };
+    let (Some(combat), Some(guns)) = (combat, ac.guns()) else { return (None, None) };
     // Counted by the clock: a wrecked aircraft's own has stopped.
     let steps = ((flight.utc - before.utc) / sim::DT).round().max(0.0) as usize;
     let combat = match steps {
         0 => combat,
         _ => {
-            round::tick(combat, ac, guns, earth, Flown { before: &before.state, after: &flight.state }, flight.trigger || fight, steps)
+            round::tick(combat, ac, earth, Flown { before: &before.state, after: &flight.state }, flight.trigger || fight, steps)
         }
     };
     flight.state.crashed |= combat.struck;
@@ -141,7 +143,7 @@ pub(crate) struct Sight {
     on: bool,
 }
 
-fn sight_at(guns: &Armament, earth: &Earth, combat: &Combat, flight: &Flight) -> Sight {
+fn sight_at(guns: &Guns, earth: &Earth, combat: &Combat, flight: &Flight) -> Sight {
     let from = flight.state.pos;
     let target = combat.chosen.map(|i| &combat.targets[i]);
     let distance = target.map(|t| t.pos.distance(from)).filter(|&d| d <= guns.range);
@@ -236,7 +238,7 @@ pub(crate) fn shown(app: &App, view: &render::View) -> Option<String> {
             "fired": c.fired,
             "hits": c.hits,
             "chosen": c.chosen,
-            "firing": guns(app).is_some_and(|g| c.firing(g)),
+            "firing": c.firing(),
             "fighting": duty(app) == Duty::Combat,
             "ready": app.placing.is_none(),
             "reticle": app.sight.and_then(|s| place(s.at)),
@@ -578,7 +580,7 @@ const POPS: (f64, f64) = (12_000.0, 0.012);
 /// What is heard of the round where the camera is: the guns, and what
 /// has exploded, once the sound of it has come.
 pub(crate) fn heard(ac: &sim::Aircraft, combat: Option<&Combat>, flight: &Flight, camera: DVec3, speed_of_sound: f64) -> sound::Blasts {
-    let (Some(c), Some(guns)) = (combat, ac.description.armament.as_ref()) else { return sound::Blasts::default() };
+    let (Some(c), Some(guns)) = (combat, ac.guns()) else { return sound::Blasts::default() };
     let now = c.time();
     let down = c.targets.iter().filter_map(|t| t.down.map(|time| (time, t.pos, if t.kind == Kind::Balloon { POPS } else { BURNS })));
     let lost = match c.over {
@@ -588,10 +590,9 @@ pub(crate) fn heard(ac: &sim::Aircraft, combat: Option<&Combat>, flight: &Flight
     let come = |&(time, pos, _): &(f64, DVec3, _)| now >= time + pos.distance(camera) / speed_of_sound.max(1.0);
     let bursts: Vec<_> = down.chain(lost).filter(come).collect();
     let last = bursts.iter().max_by(|a, b| a.0.total_cmp(&b.0));
-    let energy = 0.5 * guns.round.mass * guns.round.muzzle_velocity.powi(2);
     sound::Blasts {
-        rate: if c.firing(guns) { guns.rate * guns.muzzles.len() as f64 } else { 0.0 },
-        shot: sound::Blast::muzzle(energy, flight.state.pos.distance(camera)),
+        rate: if c.firing() { 0.5 * (guns.rate[0] + guns.rate[1]) * guns.muzzles.len() as f64 } else { 0.0 },
+        shot: sound::Blast::muzzle(guns.energy(), flight.state.pos.distance(camera)),
         bursts: bursts.len() as f64,
         burst: last.map_or(sound::Blast::default(), |&(_, pos, (peak, time))| sound::Blast::at(peak, time, pos.distance(camera))),
     }
@@ -625,9 +626,9 @@ pub(crate) fn picture(app: &App) -> Option<render::combat::Fight> {
         Sprite { from: s.pos - (s.vel - state.vel) * flown, to: s.pos, radius: 0.12, glow: Vec3::new(9.0, 3.2, 0.7), ..light }
     });
     let flashes = c.guns.iter().zip(&guns.muzzles).filter_map(|(gun, &muzzle)| {
-        let since = now - (gun.next - 1.0 / guns.rate);
+        let since = gun.since(now)?;
         let at = state.pos + state.att * (muzzle + DVec3::X * 0.35);
-        (gun.shots > 0 && (0.0..MUZZLE).contains(&since)).then(|| Sprite { look: Look::Flash, from: at, to: at, radius: 0.55, glow: Vec3::new(5.0, 3.0, 1.1), number: number(gun.next, DVec3::ZERO), age: (since / MUZZLE) as f32 * 0.6, ..light })
+        (0.0..MUZZLE).contains(&since).then(|| Sprite { look: Look::Flash, from: at, to: at, radius: 0.55, glow: Vec3::new(5.0, 3.0, 1.1), number: number(gun.last, muzzle), age: (since / MUZZLE) as f32 * 0.6, ..light })
     });
     let puffs = c.puffs.iter().flat_map(|p| {
         let since = now - p.born;

@@ -138,6 +138,8 @@ def build_scene(description, smooth_angle):
         )
         if part["articulation"] is not None:
             obj["articulation"] = desc.articulation_extras(part["articulation"], unit_scale)
+        if part.get("armament") is not None:
+            obj["armament"] = part["armament"]
         objects[part["name"]], pivots[part["name"]] = obj, pivot
     return root
 

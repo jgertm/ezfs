@@ -9,9 +9,9 @@
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 use glam::{DQuat, DVec3};
-use noise::{GUN_DISPERSION, xxh32};
+use noise::{GUN_DISPERSION, GUN_RATE, Stream, xxh32};
 use serde::{Deserialize, Serialize};
-use sim::armament::Armament;
+use sim::armament::{Guns, Round};
 use sim::geodesy;
 use sim::{Aircraft, DT, Earth, State};
 
@@ -128,14 +128,27 @@ pub struct Shot {
     /// Steps since it was fired.
     pub age: u32,
     pub tracer: bool,
+    /// Which of the aircraft's armaments fired it.
+    pub armament: usize,
 }
 
-/// A gun: when its next turn to fire is, on the round's clock, or was,
-/// and how many shots it has fired.
+/// A gun, by the round's clock.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Gun {
+    /// When it can next fire.
     pub next: f64,
+    /// When it last fired, if it has.
+    pub last: f64,
     pub shots: u32,
+    /// Its trigger is held.
+    pub held: bool,
+}
+
+impl Gun {
+    /// How long ago it last fired, s.
+    pub fn since(&self, now: f64) -> Option<f64> {
+        (self.shots > 0).then_some(now - self.last)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,7 +220,9 @@ pub struct Combat {
     /// Steps since the start.
     pub steps: u64,
     pub targets: Vec<Target>,
+    /// The guns of the armament the aircraft carries, `armament`.
     pub guns: Vec<Gun>,
+    pub armament: Option<usize>,
     pub shots: Vec<Shot>,
     pub puffs: Vec<Puff>,
     pub events: Vec<Event>,
@@ -237,10 +252,10 @@ impl Combat {
         self.score + if let Some(Over::Cleared { bonus, .. }) = self.over { bonus } else { 0 }
     }
 
-    /// Whether a gun has fired in the last twentieth of a second.
-    pub fn firing(&self, armament: &Armament) -> bool {
-        let now = self.time();
-        self.guns.iter().any(|g| g.shots > 0 && g.next - 1.0 / armament.rate > now - 0.05)
+    /// Whether a gun has fired in the last eighth of a second, within
+    /// which each one does while its trigger is held.
+    pub fn firing(&self) -> bool {
+        self.guns.iter().filter_map(|g| g.since(self.time())).any(|since| since < 0.125)
     }
 }
 
@@ -249,16 +264,21 @@ pub fn bonus(time: f64) -> u32 {
     ((BONUS as f64 * (1.0 - time / PAR).max(0.0)) / 10.0).round() as u32 * 10
 }
 
+/// The guns of the armament the aircraft carries, none of them fired.
+fn armed(ac: &Aircraft) -> Vec<Gun> {
+    vec![Gun::default(); ac.guns().map_or(0, |g| g.muzzles.len())]
+}
+
 /// A round about to start at a place.
-pub fn begin(earth: &Earth, place: &Place, armament: &Armament) -> Combat {
+pub fn begin(ac: &Aircraft, earth: &Earth, place: &Place) -> Combat {
     let targets: Vec<Target> = field::targets(earth, place).into_iter().map(|(kind, pos, att)| Target { kind, pos, att, damage: 0.0, down: None, gone: false }).collect();
     Combat {
         place: field::seed(place),
         steps: 0,
         chosen: (!targets.is_empty()).then_some(0),
         targets,
-        // The guns fire one after the other, not all at once.
-        guns: (0..armament.muzzles.len()).map(|i| Gun { next: i as f64 / (armament.rate * armament.muzzles.len() as f64), shots: 0 }).collect(),
+        guns: armed(ac),
+        armament: ac.description.fitted,
         shots: Vec::new(),
         puffs: Vec::new(),
         events: Vec::new(),
@@ -298,11 +318,14 @@ pub struct Flown<'a> {
 }
 
 /// Advances a round by `steps` steps of the simulation, in which the
-/// aircraft flew `flown`, its trigger held or not.
-pub fn tick(c: Combat, ac: &Aircraft, armament: &Armament, earth: &Earth, flown: Flown, trigger: bool, steps: usize) -> Combat {
+/// aircraft flew `flown`, its trigger held or not. One that carries
+/// another armament than before has its guns from here on; the rounds in
+/// flight stay as they were fired.
+pub fn tick(c: Combat, ac: &Aircraft, earth: &Earth, flown: Flown, trigger: bool, steps: usize) -> Combat {
+    let c = if c.armament == ac.description.fitted { c } else { Combat { guns: armed(ac), armament: ac.description.fitted, ..c } };
     let c = (0..steps).fold(c, |c, i| {
         let at = |i: usize| i as f64 / steps as f64;
-        one(c, ac, armament, earth, flown, trigger, (at(i), at(i + 1)))
+        one(c, ac, earth, flown, trigger, (at(i), at(i + 1)))
     });
     let now = c.time();
     let mut puffs = c.puffs;
@@ -322,11 +345,11 @@ pub fn tick(c: Combat, ac: &Aircraft, armament: &Armament, earth: &Earth, flown:
 /// A round as it is once the aircraft has flown `seconds` straight to
 /// where it is in `state`, its guns firing all the way: a fight under
 /// way, for a picture of one.
-pub fn rehearse(c: Combat, ac: &Aircraft, armament: &Armament, earth: &Earth, state: &State, seconds: f64) -> Combat {
+pub fn rehearse(c: Combat, ac: &Aircraft, earth: &Earth, state: &State, seconds: f64) -> Combat {
     let frames = (seconds * 60.0).round() as usize;
     let steps = (1.0 / (60.0 * DT)).round() as usize;
     let at = |n: usize| State { pos: state.pos - state.vel * ((frames - n) * steps) as f64 * DT, ..*state };
-    (0..frames).fold(c, |c, n| tick(c, ac, armament, earth, Flown { before: &at(n), after: &at(n + 1) }, true, steps))
+    (0..frames).fold(c, |c, n| tick(c, ac, earth, Flown { before: &at(n), after: &at(n + 1) }, true, steps))
 }
 
 /// The air's velocity over the earth at a place, ECEF.
@@ -334,16 +357,34 @@ fn wind(earth: &Earth, pos: DVec3) -> DVec3 {
     if earth.weather.wind == DVec3::ZERO { DVec3::ZERO } else { geodesy::local(pos).frame * earth.weather.wind }
 }
 
-/// A standard normal pair for a shot, from the world's seed (Box and
-/// Muller, 1958).
-fn normal(place: [u32; 3], gun: usize, shot: u32) -> (f64, f64) {
-    let random = |value: u32| (xxh32(GUN_DISPERSION.key().0, &[place[0], place[1], place[2], gun as u32, shot, value]) as f64 + 0.5) / 4_294_967_296.0;
-    let (sin, cos) = (TAU * random(1)).sin_cos();
-    let r = (-2.0 * random(0).ln()).sqrt();
+/// A number above 0 and below 1 for a gun's shot, from the world's seed.
+fn random(stream: Stream, place: [u32; 3], gun: usize, shot: u32, value: u32) -> f64 {
+    (xxh32(stream.key().0, &[place[0], place[1], place[2], gun as u32, shot, value]) as f64 + 0.5) / 4_294_967_296.0
+}
+
+/// A standard normal pair for a shot (Box and Muller, 1958).
+fn normal(stream: Stream, place: [u32; 3], gun: usize, shot: u32) -> (f64, f64) {
+    let (sin, cos) = (TAU * random(stream, place, gun, shot, 1)).sin_cos();
+    let r = (-2.0 * random(stream, place, gun, shot, 0).ln()).sqrt();
     (r * cos, r * sin)
 }
 
-fn one(mut c: Combat, ac: &Aircraft, armament: &Armament, earth: &Earth, flown: Flown, trigger: bool, share: (f64, f64)) -> Combat {
+/// The time from a gun's shot to its next, s: by the rate that is that
+/// gun's own, and by the shot. Nothing keeps two guns in step.
+fn interval(guns: &Guns, place: [u32; 3], gun: usize, shot: u32) -> f64 {
+    // Value 2 of the shots is not `normal`'s; the first stands for the gun.
+    let own = random(GUN_RATE, place, gun, 0, 2);
+    let rate = guns.rate[0] + (guns.rate[1] - guns.rate[0]) * own;
+    let uneven = normal(GUN_RATE, place, gun, shot).0.clamp(-3.0, 3.0);
+    (1.0 + guns.jitter * uneven) / rate
+}
+
+/// What a shot is.
+fn fired<'a>(ac: &'a Aircraft, shot: &Shot) -> Option<&'a Round> {
+    Some(&ac.description.armaments.get(shot.armament)?.guns.as_ref()?.round)
+}
+
+fn one(mut c: Combat, ac: &Aircraft, earth: &Earth, flown: Flown, trigger: bool, share: (f64, f64)) -> Combat {
     let (before, after) = (flown.before, flown.after);
     let pose = |t: f64| (before.pos.lerp(after.pos, t), before.att.slerp(after.att, t));
     let now = c.time();
@@ -358,12 +399,13 @@ fn one(mut c: Combat, ac: &Aircraft, armament: &Armament, earth: &Earth, flown: 
     // The rounds in flight, each along the line it covers in this step.
     let rounds = std::mem::take(&mut c.shots);
     for shot in rounds {
+        let Some(round) = fired(ac, &shot) else { continue };
         let (g, altitude) = mean(shot.pos);
         let air = earth.weather.air(altitude);
-        let (to, vel) = armament.round.fly(shot.pos, shot.vel, &air, wind, DT);
+        let (to, vel) = round.fly(shot.pos, shot.vel, &air, wind, DT);
         let struck = c.targets.iter().enumerate().filter(|(_, t)| t.up()).filter_map(|(i, t)| Some((i, t.crossed(shot.pos, to)?))).min_by(|a, b| a.1.total_cmp(&b.1));
         if let Some((i, at)) = struck {
-            c = hit(c, i, shot.pos.lerp(to, at), armament.round.damage, then, wind);
+            c = hit(c, i, shot.pos.lerp(to, at), round.damage, then, wind);
             continue;
         }
         if shot.age % GROUND_EVERY == 0 && g.height < (earth.ground)(g.lat, g.lon) {
@@ -376,27 +418,28 @@ fn one(mut c: Combat, ac: &Aircraft, armament: &Armament, earth: &Earth, flown: 
     }
 
     // The guns: each shot from where its muzzle is at its own instant.
-    // They fire in turn, and a gun that is silent keeps its turn.
-    let armed = trigger && !after.crashed && !matches!(c.over, Some(Over::Lost { .. }));
-    let every = 1.0 / armament.rate;
-    for i in 0..c.guns.len() {
+    // They begin almost together, and then each keeps its own time.
+    let held = trigger && !after.crashed && !matches!(c.over, Some(Over::Lost { .. }));
+    for (i, guns) in ac.guns().into_iter().flat_map(|g| (0..g.muzzles.len()).map(move |i| (i, g))) {
         let gun = c.guns[i];
-        let ready = (gun.next + ((now - gun.next) / every).ceil().max(0.0) * every).max(now);
-        if !armed || ready >= then {
+        let begins = now + guns.delay * random(GUN_RATE, c.place, i, gun.shots, 3);
+        let ready = if gun.held { gun.next.max(now) } else { gun.next.max(begins) };
+        c.guns[i] = Gun { next: if held { ready } else { gun.next }, held, ..gun };
+        if !held || ready >= then {
             continue;
         }
         let (pos, att) = pose(share.0 + (share.1 - share.0) * (ready - now) / DT);
-        let bore = armament.bore(i);
-        let (right, up) = normal(c.place, i, gun.shots);
-        let way = (bore + DVec3::new(0.0, right, up) * armament.dispersion).normalize();
-        let muzzle = armament.muzzles[i];
+        let bore = guns.bore(i);
+        let (right, up) = normal(GUN_DISPERSION, c.place, i, gun.shots);
+        let way = (bore + DVec3::new(0.0, right, up) * guns.dispersion).normalize();
+        let muzzle = guns.muzzles[i];
         let own = after.vel + att * after.omega.cross(muzzle);
         let from = pos + att * muzzle;
-        let vel = own + att * way * armament.round.muzzle_velocity;
+        let vel = own + att * way * guns.round.muzzle_velocity;
         let (_, altitude) = mean(from);
-        let (to, vel) = armament.round.fly(from, vel, &earth.weather.air(altitude), wind, then - ready);
-        c.shots.push(Shot { pos: to, vel, age: 0, tracer: gun.shots % armament.tracer == i as u32 % armament.tracer });
-        c.guns[i] = Gun { next: ready + every, shots: gun.shots + 1 };
+        let (to, vel) = guns.round.fly(from, vel, &earth.weather.air(altitude), wind, then - ready);
+        c.shots.push(Shot { pos: to, vel, age: 0, tracer: gun.shots % guns.tracer == i as u32 % guns.tracer, armament: c.armament.unwrap_or(0) });
+        c.guns[i] = Gun { next: ready + interval(guns, c.place, i, gun.shots), last: ready, shots: gun.shots + 1, held };
         c.fired += 1;
     }
 

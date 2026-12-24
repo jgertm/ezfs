@@ -327,26 +327,38 @@ def loading(airframe):
     }
 
 
-def armament(airframe, flight):
-    """The guns: their name, what `flight.toml` says of them, their muzzles where the
-    airframe's drawing has them, a pair for each entry, and the sight line
-    through the pilot's eye."""
-    guns = airframe["armament"]
-    muzzles = [body(airframe, (fs, side * bl, wl)) for bl, wl, fs, _ in guns["cannon"] for side in (-1, 1)]
-    return {"name": guns["name"], **flight["armament"], "muzzles": muzzles, "sight": body(airframe, (guns["sight"][0], 0.0, guns["sight"][1]))}
+def armament(airframe, flight, spec):
+    """One of the airframe's armaments: its name, its mass on the two sides, and its
+    guns, if it has them: what `flight.toml` says of them, their muzzles where the
+    airframe has them, a pair for each entry, and the sight line."""
+    kg = airframe["units"]["weight_kg"]
+    # A point on the centre line is one point.
+    sides = lambda p: [body(airframe, (p[2], side * p[0], p[1])) for side in ((-1, 1) if p[0] else (1,))]
+    guns = flight.get("guns", {}).get(spec["id"])
+    if ("muzzles" in spec) != (guns is not None):
+        raise ValueError("armament {}: the airframe's muzzles and the flight file's guns go together".format(spec["id"]))
+    out = {"id": spec["id"], "name": spec["name"], "mass": spec["mass"] * kg, "at": sides(spec["at"]) if "at" in spec else []}
+    if guns is None:
+        return out
+    sight = airframe["gunsight"]
+    return {**out, "guns": {
+        **guns,
+        "muzzles": [m for p in spec["muzzles"] for m in sides(p)],
+        "sight": body(airframe, (sight["fs"], 0.0, sight["wl"])),
+    }}
 
 
 def build(airframe, flight):
     """The flight model file's contents."""
-    out = {k: v for k, v in flight.items() if k not in ("bodies", "fit")}
+    out = {k: v for k, v in flight.items() if k not in ("bodies", "fit", "guns")}
     out["strips"] = [s for surface in airframe["aero"]["surface"] for s in surface_strips(airframe, surface)]
     out["bodies"] = bodies(airframe, flight)
     out["propeller"] = propeller(airframe, flight)
     out["datum"] = body(airframe, (0.0, 0.0, 0.0))
     if "loading" in airframe:
         out["loading"] = loading(airframe)
-    if "armament" in flight:
-        out["armament"] = armament(airframe, flight)
+    if "armament" in airframe:
+        out["armaments"] = [armament(airframe, flight, spec) for spec in airframe["armament"]]
     return out
 
 

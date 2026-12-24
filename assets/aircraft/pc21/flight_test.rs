@@ -66,7 +66,7 @@ fn stands_on_its_wheels_as_drawn() {
 fn springs_start_where_the_wheels_hang() {
     let ac = aircraft();
     let model = model();
-    let extended = model::pose(&model, |_, a| match a.control.as_str() {
+    let extended = model::pose(&model, None, |_, a| match a.control.as_str() {
         "nose_strut" | "main_strut" => -1.0,
         _ => 0.0,
     });

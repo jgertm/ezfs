@@ -14,8 +14,11 @@ The propeller hub is the origin. Stations increase aft in metres.
 The fuselage, the wing and the tail use the same tables for the pictures and for the flight model.
 The pictures add ribs at each round tip. One aerodynamic strip covers each tip.
 
-The wings carry the four 20 mm cannon of the F4U-1C, from the same drawing. The F4U-1D had six 0.50-inch guns.
-The cannon fire in [Air Combat](../../../combat/README.md). Their mass and drag are not included.
+The aircraft has the six 0.50-inch machine guns of the F4U-1D, or the four 20 mm cannon of the F4U-1C.
+The Navy data sheet gives their mass. The machine guns with their ammunition have a mass of 573 kg, and the cannon 707 kg.
+The drag is the same with each. The Navy data sheet shows a difference of 2 mph at sea level, which the model does not include.
+No source for the lateral position of the machine guns was found. The position is an estimate.
+The guns fire in [Air Combat](../../../combat/README.md).
 
 ## Geometry checks
 

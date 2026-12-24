@@ -506,9 +506,10 @@ fn no_clicks_when_the_state_steps() {
 fn the_guns_and_an_explosion() {
     let text = std::fs::read_to_string(std::env::var("F4U").unwrap()).unwrap();
     let ac = sim::Aircraft::from_json(&text).unwrap();
-    let guns = ac.description.armament.as_ref().expect("the F4U-1C's guns");
-    let rounds = guns.rate * guns.muzzles.len() as f64;
-    let energy = 0.5 * guns.round.mass * guns.round.muzzle_velocity.powi(2);
+    let ac = ac.armed(Some(1));
+    let guns = ac.guns().expect("the F4U-1C's guns");
+    let rounds = 0.5 * (guns.rate[0] + guns.rate[1]) * guns.muzzles.len() as f64;
+    let energy = guns.energy();
     let firing = |distance| sound::Blasts { rate: rounds, shot: sound::Blast::muzzle(energy, distance), ..Default::default() };
     let mut synth = Synth::new(RATE);
     let mut second = |blasts| {

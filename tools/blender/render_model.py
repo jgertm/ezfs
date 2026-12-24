@@ -94,6 +94,13 @@ def apply_pose(pose):
             obj.rotation_quaternion = Quaternion(axis, amount) @ obj.rotation_quaternion
 
 
+def drop_armaments():
+    """Leaves the usual armament's part of those the aircraft can carry, as its root names it."""
+    usual = {plain(obj["aircraft"]).get("armament") for obj in bpy.data.objects if "aircraft" in obj}
+    for obj in [obj for obj in bpy.data.objects if obj.get("armament", next(iter(usual), None)) not in usual]:
+        bpy.data.objects.remove(obj)
+
+
 def bounds(focus=()):
     """Box around the meshes, or around the nodes named in `focus` and their children."""
     bpy.context.view_layer.update()
@@ -266,6 +273,7 @@ def main(argv):
     args = parse_args(argv)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=os.path.abspath(args.model))
+    drop_armaments()
     apply_pose({name: float(value) for name, value in args.pose})
     ground_z = stand([obj for obj in bpy.data.objects if "aircraft" in obj])
     low, high = bounds(args.focus)

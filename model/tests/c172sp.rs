@@ -30,7 +30,7 @@ fn extreme(model: &Model, placed: &[Mat4], name: &str, direction: Vec3) -> Vec3 
 
 /// The pose with one input set and the rest at zero.
 fn with(model: &Model, control: &str, value: f32) -> Vec<Mat4> {
-    pose(model, |_, a: &Articulation| if a.control == control { value } else { 0.0 })
+    pose(model, None, |_, a: &Articulation| if a.control == control { value } else { 0.0 })
 }
 
 const AFT: Vec3 = Vec3::Z;

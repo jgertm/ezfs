@@ -121,7 +121,7 @@ fn split(whole: Piece, axis: usize, at: f32) -> [Piece; 2] {
 }
 
 /// At most `max` boxes that together contain the whole model in its rest
-/// pose, fitted as closely as that many boxes allow.
+/// pose, without the parts of any armament, fitted as closely as that many boxes allow.
 ///
 /// Starts from one box around everything and keeps cutting, in two,
 /// whichever box and plane leaves the least volume, with the triangles
@@ -130,6 +130,7 @@ fn split(whole: Piece, axis: usize, at: f32) -> [Piece; 2] {
 pub fn cover(model: &Model, max: usize) -> Vec<Aabb> {
     let placed = rest(model);
     let polygons: Vec<Polygon> = (0..model.nodes.len())
+        .filter(|&node| model.nodes[node].armament.is_none())
         .flat_map(|node| {
             let to_model = placed[node];
             triangles(model, node)

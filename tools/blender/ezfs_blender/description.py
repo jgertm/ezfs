@@ -15,6 +15,8 @@ A description is plain data:
                 "articulation": None  # or the part's [parts.<name>] table from
                                       # the airframe file plus "axis": the
                                       # hinge or slide direction, station frame
+                "armament": None      # optional: the id of the [[armament]] it is
+                                      # part of, and drawn with
                }, ...]}
 
 A part's name becomes its node's name. `metadata` must hold the root

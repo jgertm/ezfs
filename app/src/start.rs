@@ -319,7 +319,7 @@ pub const HOME: &str = "KPAO";
 /// reload without starting it afresh.
 pub const DEFINING: &[&str] = &[
     "airport", "runway", "mode", "lat", "lon", "agl", "heading", "pitch", "bank", "speed", "camera", "paused", "stepped", "carried", "turn", "sway", "date", "time",
-    "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds", "marine", "aircraft", "manifest", "load", "lights", "rpm",
+    "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds", "marine", "aircraft", "armament", "manifest", "load", "lights", "rpm",
     "propeller-angle", "gear", "chase",
 ];
 

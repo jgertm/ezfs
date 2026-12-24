@@ -206,3 +206,18 @@ fn a_numbers_row_by_its_ends() {
     tap(&mut sim, at);
     assert!((trim(&sim) - before).abs() < 1e-9, "◄: back to {before}, not {}", trim(&sim));
 }
+
+/// The armament's row on the Aircraft screen, tapped: the next one.
+#[test]
+fn the_armament_by_a_tap() {
+    let mut sim = start_with("aircraft=f4u&");
+    headless::key(&mut sim, "Escape");
+    tap_row(&mut sim, "Aircraft", 0.5);
+    let armament = |sim: &Sim| pause(sim)["actions"].as_array().unwrap().iter().find(|a| a["kind"] == "armament").unwrap()["value"].clone();
+    reveal(&mut sim, "Armament");
+    assert_eq!(armament(&sim), "browning");
+    tap_row(&mut sim, "Armament", 0.5);
+    assert_eq!(armament(&sim), "cannon");
+    tap_row(&mut sim, "Armament", 0.5);
+    assert_eq!(armament(&sim), "browning");
+}
