@@ -188,14 +188,20 @@ fn change(air: &Air, texels: &[(usize, usize)], sights: &[Path], made: &[f64], h
 }
 
 #[test]
-fn a_kept_sky_view_is_within_its_tolerance() {
-    let atmosphere: Atmosphere = serde_json::from_slice(&read("ATMOSPHERE")).unwrap();
-    let hazes = [
-        Aerosol::CLEAR,
+fn a_kept_sky_view_is_within_its_tolerance_in_clean_air() {
+    sky_view_by_day([Aerosol::CLEAR, Aerosol { visibility: 100_000.0, scale_height: 1200.0, kind: AerosolKind::ContinentalClean }]);
+}
+
+#[test]
+fn a_kept_sky_view_is_within_its_tolerance_in_haze() {
+    sky_view_by_day([
         Aerosol { visibility: 8_000.0, scale_height: 2000.0, kind: AerosolKind::Urban },
         Aerosol { visibility: 15_000.0, scale_height: 1000.0, kind: AerosolKind::MaritimePolluted },
-        Aerosol { visibility: 100_000.0, scale_height: 1200.0, kind: AerosolKind::ContinentalClean },
-    ];
+    ]);
+}
+
+fn sky_view_by_day(hazes: [Aerosol; 2]) {
+    let atmosphere: Atmosphere = serde_json::from_slice(&read("ATMOSPHERE")).unwrap();
     let heights = [0.1, 10.0, 100.0, 500.0, 1500.0, 3000.0, 8000.0, 15000.0, 25000.0, 40000.0];
     let elevations = [3.0, 3.5, 4.0, 5.0, 6.0, 8.0, 10.0, 13.0, 17.0, 22.0, 30.0, 40.0, 55.0, 70.0, 85.0, 89.0];
     let texels = texels();
@@ -296,6 +302,20 @@ fn a_kept_haze_volume_is_within_its_tolerance() {
         let lines: Vec<(Vec<Path>, Vec<(f64, Vec<Path>)>)> = laps::parallel::map(&heights, |_, &h| (segments(h, h), kept_heights(h, RADIUS, true).into_iter().map(|h2| (h2, segments(h, h2))).collect()));
         let changes = laps::parallel::map(&cases, |n, &(h, e)| {
             let (own, kept) = &lines[n / elevations.len()];
+            // The volume is made once and compared with each sky.
+            let made: Vec<Vec<(f64, f64)>> = own
+                .iter()
+                .enumerate()
+                .map(|(i, segment)| {
+                    columns
+                        .iter()
+                        .map(|&c| {
+                            let (mu, azimuth) = aerial_texel(c, i / slices.len(), h);
+                            haze(&air, segment, h, mu, azimuth, e)
+                        })
+                        .collect()
+                })
+                .collect();
             let mut most = 0.0f64;
             for (h2, theirs) in kept {
                 for turn in [sun_turn(e), -sun_turn(e - sun_turn(e))] {
@@ -303,11 +323,10 @@ fn a_kept_haze_volume_is_within_its_tolerance() {
                     if e2 < DAY_ELEVATION {
                         continue;
                     }
-                    for (i, (made, now)) in own.iter().zip(theirs).enumerate() {
+                    for (i, (made, now)) in made.iter().zip(theirs).enumerate() {
                         let row = i / slices.len();
-                        for &c in &columns {
+                        for (&c, &(a0, t0)) in columns.iter().zip(made) {
                             let (mu, azimuth) = aerial_texel(c, row, h);
-                            let (a0, t0) = haze(&air, made, h, mu, azimuth, e);
                             let (a1, t1) = haze(&air, now, *h2, mu, azimuth, e2);
                             let added = if a1 > 0.0 { (a0 / a1 - 1.0).abs() } else { 0.0 };
                             most = most.max(added).max((t0 - t1).abs());
@@ -348,24 +367,36 @@ fn airglow(sight: &Path, air: &Air, h: f64, mu: f64) -> f64 {
     AIRGLOW * (1.0 - t + beyond)
 }
 
+/// The table for a light of 1 lx at elevation `e` seen along `sights`
+/// from height `eye`, its texels those of the table made at height h:
+/// the light's own in each, and the night sky's.
+fn by_night(air: &Air, texels: &[(usize, usize)], sights: &[Path], h: f64, eye: f64, e: f64) -> Vec<(f64, f64)> {
+    let glows: Vec<f64> = sights.iter().enumerate().map(|(r, sight)| airglow(sight, air, eye, texel(0, r, h).0)).collect();
+    texels
+        .iter()
+        .map(|&(c, r)| {
+            let (mu, azimuth) = texel(c, r, h);
+            (air.seen(&sights[r], eye, mu, azimuth, e, DISC), glows[r])
+        })
+        .collect()
+}
+
 /// The most any texel changes, in steps of the picture, between the
-/// table made at height h for one light of `lux`, sun or moon, at
-/// elevation `e`, and the sky at height h2 with it at e2. The texels the
+/// table `made` at height h for one light of `lux`, sun or moon, and the
+/// sky `now` at height h2 (`by_night`). The texels the
 /// horizon passes over aside, as in `change`, and a change within the
 /// day's tolerance, which holds at night too.
-fn change_by_night(air: &Air, texels: &[(usize, usize)], [own, kept]: [&[Path]; 2], lux: f64, (h, e): (f64, f64), (h2, e2): (f64, f64)) -> f64 {
+fn change_by_night(texels: &[(usize, usize)], [made, now]: [&[(f64, f64)]; 2], lux: f64, h: f64, h2: f64) -> f64 {
     let (a, b) = (horizon(h).min(horizon(h2)), horizon(h).max(horizon(h2)));
-    let seen = |sights: &[Path], eye: f64, e: f64, (c, r): (usize, usize)| {
-        let (mu, azimuth) = texel(c, r, h);
-        lux * air.seen(&sights[r], eye, mu, azimuth, e, DISC) + airglow(&sights[r], air, eye, mu)
-    };
+    let seen = |&(light, glow): &(f64, f64)| lux * light + glow;
     let pairs: Vec<(usize, usize, f64, f64)> = texels
         .iter()
-        .filter(|&&(c, r)| {
+        .zip(made.iter().zip(now))
+        .filter(|&(&(c, r), _)| {
             let zenith = texel(c, r, h).0.clamp(-1.0, 1.0).acos();
             zenith < a - HORIZON_SHIFT || zenith > b + HORIZON_SHIFT
         })
-        .map(|&t| (t.0, t.1, seen(own, h, e, t), seen(kept, h2, e2, t)))
+        .map(|(&(c, r), (made, now))| (c, r, seen(made), seen(now)))
         .collect();
     let mean = mean(&pairs.iter().map(|&(c, r, _, now)| (weight(c, r, h), now)).collect::<Vec<_>>());
     pairs.iter().filter(|(_, _, made, now)| (made / now - 1.0).abs() > TOLERANCE).map(|&(_, _, made, now)| steps_between(made, now, mean)).fold(0.0, f64::max)
@@ -411,28 +442,29 @@ fn a_table_kept_at_night_is_within_a_step_of_the_picture() {
     ];
     let heights = [0.1, 100.0, 1000.0, 3000.0, 12000.0];
     // The sun from the edge of the day down to where it lights no air,
-    // and the moon at the same elevations and above.
+    // and the moon at the same elevations and above: where both are, the
+    // air is integrated once, and lit by each.
     let low = [-18.0, -15.0, -12.0, -9.0, -6.0, -4.0, -2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0];
-    let lights = low.iter().map(|&e| (SUNLIGHT, e)).chain(low.iter().chain(&[3.0, 10.0, 40.0, 80.0]).map(|&e| (MOONLIGHT, e))).collect::<Vec<_>>();
+    let lights: Vec<(f64, &[f64])> = low.iter().map(|&e| (e, &[SUNLIGHT, MOONLIGHT][..])).chain([3.0, 10.0, 40.0, 80.0].map(|e| (e, &[MOONLIGHT][..]))).collect();
     let texels = texels();
     let mut worst = (0.0, String::new());
     for aerosol in hazes {
         let air = Air::new(&atmosphere, &Weather { aerosol, ..Weather::STANDARD });
         let lines: Vec<(Vec<Path>, [Vec<Path>; 2])> = laps::parallel::map(&heights, |_, &h| (sights(&air, h, h), kept_at_night(h).map(|h2| sights(&air, h, h2))));
-        let cases: Vec<(usize, (f64, f64))> = (0..heights.len()).flat_map(|k| lights.iter().map(move |&l| (k, l))).collect();
-        let changes = laps::parallel::map(&cases, |_, &(k, (lux, e))| {
+        let cases: Vec<(usize, (f64, &[f64]))> = (0..heights.len()).flat_map(|k| lights.iter().map(move |&l| (k, l))).collect();
+        let changes = laps::parallel::map(&cases, |_, &(k, (e, luxes))| {
             let (h, (own, kept)) = (heights[k], &lines[k]);
+            let made = by_night(&air, &texels, own, h, h, e);
             // Up and on, and down and back.
-            kept_at_night(h)
-                .into_iter()
-                .zip(kept)
-                .zip([-NIGHT_TURN, NIGHT_TURN])
-                .map(|((h2, theirs), turn)| change_by_night(&air, &texels, [own, theirs], lux, (h, e), (h2, e + turn)))
-                .fold(0.0, f64::max)
+            let kept: Vec<(f64, Vec<(f64, f64)>)> =
+                kept_at_night(h).into_iter().zip(kept).zip([-NIGHT_TURN, NIGHT_TURN]).map(|((h2, theirs), turn)| (h2, by_night(&air, &texels, theirs, h, h2, e + turn))).collect();
+            luxes.iter().map(|&lux| kept.iter().map(|(h2, now)| change_by_night(&texels, [&made, now], lux, h, *h2)).fold(0.0, f64::max)).collect::<Vec<f64>>()
         });
-        for (&(k, (lux, e)), c) in cases.iter().zip(&changes) {
-            if *c > worst.0 {
-                worst = (*c, format!("{:?} at {} m, a light of {lux} lx at {e}°", aerosol.kind, heights[k]));
+        for (&(k, (e, luxes)), changes) in cases.iter().zip(&changes) {
+            for (lux, c) in luxes.iter().zip(changes) {
+                if *c > worst.0 {
+                    worst = (*c, format!("{:?} at {} m, a light of {lux} lx at {e}°", aerosol.kind, heights[k]));
+                }
             }
         }
     }
