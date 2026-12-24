@@ -1688,8 +1688,7 @@ enum Draw {
     /// disc (aircraft.wgsl, `BLADES`).
     Blades,
     /// Air Combat's targets, and its tracers, flashes, fire and smoke
-    /// (`crate::combat`): made when a view first has a fight
-    /// (`OF_COMBAT`).
+    /// (`crate::combat`, `OF_COMBAT`).
     Targets,
     Effects,
     /// The rotors as the disc their blades blur into turning, over all
@@ -1802,9 +1801,16 @@ enum Draw {
     GlareSum,
 }
 
-/// The draws whose pipelines are made when a view first has a fight, not
-/// at the start: free flight neither waits for them nor draws them.
+/// The draws of Air Combat alone: free flight draws none of them.
 const OF_COMBAT: [Draw; 2] = [Draw::Targets, Draw::Effects];
+
+/// Whether `draw`'s pipeline is made when a view first has a fight, not at
+/// the start: Air Combat's in a page, which makes it aside while the frames
+/// go on. A native program makes a pipeline there and then, and the frame
+/// waits, so it makes all of them at the start.
+fn waits_for_a_fight(draw: Draw) -> bool {
+    cfg!(target_arch = "wasm32") && OF_COMBAT.contains(&draw)
+}
 
 const DRAWS: [Draw; 68] = [
     Draw::Transmittance,
@@ -2492,13 +2498,14 @@ fn frame_passes() -> impl Iterator<Item = &'static Pass> {
 
 /// Every draw of the scene as it may be drawn now (`made_now`), once, in
 /// the order a frame draws them: the tables first, then the shadows,
-/// the scene, and what is laid over it; but for those of `OF_COMBAT`.
+/// the scene, and what is laid over it; but for those that wait for a
+/// fight (`waits_for_a_fight`).
 /// The order the start asks for their pipelines in.
 fn frame_order() -> Vec<Draw> {
     let mut order: Vec<Draw> = Vec::new();
     for pass in PASSES.iter().filter(|pass| made_now(pass)) {
         for &draw in pass.draws {
-            if !order.contains(&draw) && !OF_COMBAT.contains(&draw) {
+            if !order.contains(&draw) && !waits_for_a_fight(draw) {
                 order.push(draw);
             }
         }
@@ -11309,13 +11316,14 @@ impl Renderer {
         Drawn { draw_calls: 1, triangles: (2 * SEGMENTS * rotors) as u64 }
     }
 
-    /// The draws a frame may ask for: Air Combat's once it has begun.
+    /// The draws a frame may ask for: those that wait for a fight once it
+    /// has begun.
     fn draws(&self) -> Vec<Draw> {
-        DRAWS.into_iter().filter(|draw| self.fight.is_some() || !OF_COMBAT.contains(draw)).collect()
+        DRAWS.into_iter().filter(|&draw| self.fight.is_some() || !waits_for_a_fight(draw)).collect()
     }
 
     /// Makes ready what a view's fight draws: at the first, its meshes,
-    /// and its pipelines, aside in a browser (`make_aside`); then each
+    /// and its pipelines if they waited for it (`make_aside`); then each
     /// frame's instances. Whether there is a fight, and the rectangle its
     /// effects fall in, if any do.
     fn prepare_fight(&mut self, view: &View, view_proj: Mat4) -> (bool, Option<[f32; 4]>) {
@@ -11326,7 +11334,9 @@ impl Renderer {
             return (false, None);
         };
         if self.fight.is_none() {
-            let made: Vec<_> = OF_COMBAT.iter().map(|&draw| make_aside(&self.device, &self.layouts, self.config.format, &self.shaders, draw, self.tuning, None)).collect();
+            let missing = OF_COMBAT.into_iter().filter(|draw| !self.pipelines.pipelines.contains_key(draw));
+            let made: Vec<_> = missing.map(|draw| make_aside(&self.device, &self.layouts, self.config.format, &self.shaders, draw, self.tuning, None)).collect();
+            self.made_since += made.len() as u32;
             let mut making = Vec::new();
             for (pipelines, aside) in made {
                 match pipelines {
@@ -11336,7 +11346,7 @@ impl Renderer {
             }
             self.fight = Some(FightDrawn::new(&self.device, making));
             self.counting.pipelines = None;
-            self.note("Air Combat's pipelines asked".into());
+            self.note("Air Combat begins".into());
         }
         let fight = self.fight.as_mut().expect("made above");
         let mut failed = None;
