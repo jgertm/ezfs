@@ -115,7 +115,7 @@ fn shaded(counts: &perf::Counts, draw: &perf::Draw) -> Option<(f64, f64, f64)> {
 }
 
 /// The scene's passes, whose draws are counted.
-const SCENE_PASSES: [&str; 4] = ["scene", "scene solid", "scene thin", "scene lights"];
+const SCENE_PASSES: [&str; 5] = ["scene", "scene solid", "scene thin", "scene dark", "scene lights"];
 
 fn main() -> io::Result<()> {
     let cli = Cli::parse();

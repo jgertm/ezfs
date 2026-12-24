@@ -34,6 +34,7 @@ mod slots;
 pub mod terrain;
 mod terrain_order;
 mod buildings_order;
+mod dark;
 pub mod water;
 pub mod waves;
 

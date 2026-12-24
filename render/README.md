@@ -7,6 +7,10 @@ It also draws the large bodies of an airport with one sample: those four pixels 
 Thus the hybrid picture differs from the four-sample picture at the far buildings' edges. Elsewhere the two pictures are almost the same.
 It draws lights with one sample. The `samples` setting also accepts `1` or `4` for the whole scene.
 
+In the dark, the hybrid renderer draws the full scene with one sample per pixel and then smooths the edges.
+The dark starts when the Sun is 12° below the horizon and no point in view has sunlight. It stops when the Sun is above 11° below the horizon.
+A small lit window can then look harder or broken, and a thin part can have gaps. The setting `dark=hybrid` keeps the hybrid scene.
+
 ## Light and exposure
 
 - Terrain detail below the heightfield resolution does not cast shadows. Distant terrain and the Moon do not cast shadows.

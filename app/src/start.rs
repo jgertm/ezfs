@@ -52,6 +52,7 @@
 //! | `mirror` | `4`, `2`: of the water's 8 samples of the sky; `1`, `even` (the sky a constant) and `unshadowed` (its facets not shadowing each other) left out of its shaders | 8 |
 //! | `foam` | `off`: no whitecaps, left out of the water's shaders; `unread`: worked out without the waves' elevations read; `fixed`: its share a constant; `unlit`: its light a constant; `linear`: its share without the error function | on |
 //! | `registers` | `probe`: one more value held through the land's, the shore's, the open water's and the sea state's fragments, which costs nothing unless a fragment is at the GPU's limit of registers (`render::Tuning::live_probe`); `probeland`, `probeshore`, `probewater`, `probesea`: through that one alone | none |
+//! | `dark` | `hybrid`: the hybrid scene in the dark too, where the whole scene has one sample a pixel (render/README.md) | one sample |
 //! | `edges` | `off`: in the hybrid scene, the solid surfaces' edges left as drawn with one sample a pixel | on |
 //! | `prepass` | `on`, `off`: the terrain's depth drawn first, so that only the terrain in sight is shaded, or never | on where it saves time (`render::terrain_order`) |
 //! | `paving` | a level of the airports' pavement, the finest `0`: every chunk drawn at it, to look at what each level draws | each chunk's own |
@@ -581,6 +582,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "night" => return Err(format!("night={value}: no-points, no-pools or no-windows")),
             "day" if value == "off" => start.tuning.no_day = true,
             "day" => return Err(format!("day={value}: off")),
+            "dark" if value == "hybrid" => start.tuning.no_dark = true,
+            "dark" => return Err(format!("dark={value}: hybrid")),
             "spare" if value == "late" => start.tuning.spare_late = true,
             "spare" => return Err(format!("spare={value}: late")),
             "anisotropy" => {
