@@ -3416,6 +3416,8 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
             wgpu::BindGroupLayoutEntry { binding: 6, visibility: fragment, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
             filtered_entry(7, wgpu::TextureViewDimension::D2Array),
             wgpu::BindGroupLayoutEntry { binding: 8, visibility: fragment, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+            // The table of roads again, by fours (roads.wgsl, `road_quads`).
+            buffer_entry(9, fragment, wgpu::BufferBindingType::Storage { read_only: true }),
         ],
         // The aircraft's nodes and materials, read by the vertex shader,
         // and its rotors' materials, by the disc's fragments.
@@ -8407,6 +8409,7 @@ impl Renderer {
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: self.slots.binding(slot) },
                 wgpu::BindGroupEntry { binding: 1, resource: roads.buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 9, resource: roads.buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: self.road_styles.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.wave_tiles_view) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.wave_sampler) },
@@ -8590,6 +8593,7 @@ impl Renderer {
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: uniform },
                 wgpu::BindGroupEntry { binding: 1, resource: roads.0.buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 9, resource: roads.0.buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: styles.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(waves.0) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(waves.1) },

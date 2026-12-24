@@ -52,6 +52,9 @@ struct RoadStyles {
 }
 
 @group(1) @binding(1) var<storage, read> road_table: array<u32>;
+// The same words four at a time: a segment read as two of these is two
+// reads to the GPU, word by word it is seven.
+@group(1) @binding(9) var<storage, read> road_quads: array<vec4u>;
 @group(1) @binding(2) var<uniform> road_styles: RoadStyles;
 // The table's far field, the shares of dark and of light pavement, as
 // a texture whose levels are the table's (`render::gpu::road_far`).
@@ -196,6 +199,26 @@ fn street_lux(rank: u32, half_width: f32, across: f32, along: f32, first: f32, l
 
 fn road_float(at: u32) -> f32 {
     return bitcast<f32>(road_table[at]);
+}
+
+// A segment of the table, as `road::grid` packs it.
+struct RoadSegment {
+    // Its ends, units.
+    a: vec2f,
+    b: vec2f,
+    // Half its road's width, and where it begins along its chain, m.
+    half_width: f32,
+    begins: f32,
+    attributes: u32,
+    // Its chain, its route segment and whether it is lit.
+    chain: u32,
+}
+
+// The segment whose first word is `s`: a multiple of four (`road::grid`).
+fn road_segment(s: u32) -> RoadSegment {
+    let ends = bitcast<vec4f>(road_quads[s / 4u]);
+    let rest = road_quads[s / 4u + 1u];
+    return RoadSegment(ends.xy, ends.zw, bitcast<f32>(rest.x), bitcast<f32>(rest.y), rest.z, rest.w);
 }
 
 // How much of a class first held `above` levels over this tile's is
@@ -689,6 +712,7 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
         let words = walk;
         let first = road_table[2] + road_table[words];
         let count = road_table[words + 1u] & 1023u;
+        let segments = road_table[3];
         // The segment on top, and how much of the pixel segments of
         // other chains cover.
         var best = 0u;
@@ -697,15 +721,16 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
         var best_chain = 0u;
         var others = 0.0;
         for (var n = 0u; n < count; n++) {
-            let s = road_table[3] + road_table[first + n] * ROAD_SEGMENT;
-            let a = vec2f(road_float(s), road_float(s + 1u));
-            let b = vec2f(road_float(s + 2u), road_float(s + 3u));
+            let s = segments + road_table[first + n] * ROAD_SEGMENT;
+            let segment = road_segment(s);
+            let a = segment.a;
+            let b = segment.b;
             let d = (q - a) * metres;
             let e = (b - a) * metres;
             let t = clamp(dot(d, e) / dot(e, e), 0.0, 1.0);
             let off = d - e * t;
             let distance = length(off);
-            let half_width = road_float(s + 4u);
+            let half_width = segment.half_width;
             // Across the road: from the segment to the fragment, or
             // square to the segment where the fragment is on it.
             var normal = vec2f(-e.y, e.x) * inverseSqrt(dot(e, e));
@@ -713,15 +738,15 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
                 normal = off / distance;
             }
             let footprint = abs(dot(dx, normal)) + abs(dot(dy, normal));
-            let attributes = road_table[s + 6u];
+            let attributes = segment.attributes;
             let fade = road_fade(f32((attributes >> 12u) & 15u), pixel, spacing);
             // Its street lights, wherever their light falls within reach
             // of it: as far as the cells list it, fading out before.
-            if night && (road_table[s + 7u] >> 31u) == 1u {
+            if night && (segment.chain >> 31u) == 1u {
                 let length_e = length(e);
                 let tangent = e / length_e;
                 let across = tangent.y * d.x - tangent.x * d.y;
-                let begins = road_float(s + 5u);
+                let begins = segment.begins;
                 let beyond = max(abs(across) - half_width, 0.0);
                 let reach_m = ROAD_REACH * spacing;
                 let falls = 1.0 - smoothstep(0.6 * reach_m, reach_m, beyond);
@@ -746,7 +771,7 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
             let rank = f32((attributes >> 16u) & 15u);
             let score = select(cover, 1.0 + rank + cover, cover >= 0.5);
             // The chain, without the bit that says it is lit.
-            let chain = road_table[s + 7u] & 0xffffu;
+            let chain = segment.chain & 0xffffu;
             if score > best_score {
                 if chain != best_chain {
                     others = max(others, best_cover);
@@ -890,22 +915,24 @@ fn road_light(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, distance: f32, 
         let words = road_table[1] + cell.index * ROAD_CELL;
         let first = road_table[2] + road_table[words];
         let count = road_table[words + 1u] & 1023u;
+        let segments = road_table[3];
         for (var n = 0u; n < count; n++) {
-            let s = road_table[3] + road_table[first + n] * ROAD_SEGMENT;
-            if (road_table[s + 7u] >> 31u) != 1u {
+            let s = segments + road_table[first + n] * ROAD_SEGMENT;
+            let segment = road_segment(s);
+            if (segment.chain >> 31u) != 1u {
                 continue;
             }
-            let a = vec2f(road_float(s), road_float(s + 1u));
-            let b = vec2f(road_float(s + 2u), road_float(s + 3u));
+            let a = segment.a;
+            let b = segment.b;
             let d = (q - a) * metres;
             let e = (b - a) * metres;
-            let half_width = road_float(s + 4u);
-            let attributes = road_table[s + 6u];
+            let half_width = segment.half_width;
+            let attributes = segment.attributes;
             let fade = road_fade(f32((attributes >> 12u) & 15u), pixel, spacing);
             let length_e = length(e);
             let tangent = e / length_e;
             let across = tangent.y * d.x - tangent.x * d.y;
-            let begins = road_float(s + 5u);
+            let begins = segment.begins;
             let beyond = max(abs(across) - half_width, 0.0);
             let reach_m = ROAD_REACH * spacing;
             let falls = 1.0 - smoothstep(0.6 * reach_m, reach_m, beyond);
@@ -1084,6 +1111,7 @@ fn road_vehicles(walk: u32, q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, n
     }
     let first = road_table[2] + road_table[walk];
     let count = road_table[walk + 1u] & 1023u;
+    let segments = road_table[3];
     // The marked segments below 31, then each from 31 on where bit 31
     // is set, in the order of the cell's list.
     let routed = road_table[walk + 3u];
@@ -1100,25 +1128,26 @@ fn road_vehicles(walk: u32, q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, n
         } else {
             break;
         }
-        let s = road_table[3] + road_table[first + n] * ROAD_SEGMENT;
-        let entry = (road_table[s + 7u] >> 16u) & 0x7fffu;
+        let s = segments + road_table[first + n] * ROAD_SEGMENT;
+        let segment = road_segment(s);
+        let entry = (segment.chain >> 16u) & 0x7fffu;
         if entry == 0u {
             continue;
         }
-        let a = vec2f(road_float(s), road_float(s + 1u));
-        let b = vec2f(road_float(s + 2u), road_float(s + 3u));
+        let a = segment.a;
+        let b = segment.b;
         let d = (q - a) * metres;
         let e = (b - a) * metres;
         let t = clamp(dot(d, e) / dot(e, e), 0.0, 1.0);
         let off = d - e * t;
         let distance = length(off);
-        let half_width = road_float(s + 4u);
+        let half_width = segment.half_width;
         var normal = vec2f(-e.y, e.x) * inverseSqrt(dot(e, e));
         if distance > 1e-3 {
             normal = off / distance;
         }
         let footprint = abs(dot(dx, normal)) + abs(dot(dy, normal));
-        let fade = road_fade(f32((road_table[s + 6u] >> 12u) & 15u), pixel, spacing);
+        let fade = road_fade(f32((segment.attributes >> 12u) & 15u), pixel, spacing);
         let cover = material_cover(distance, -half_width, half_width, footprint) * fade;
         let reached = cover > 0.0 || distance - half_width < traffic_reach(halo, dx, dy, normal);
         // A loop that runs once or not at all, so that the count of what

@@ -551,6 +551,9 @@ fn paved(tile: &RoadTile) -> Table {
         cell_words.extend([references.len() as u32, cell.roads.len() as u32, cell.quarters, routed(&cell.roads, &route_of)]);
         references.extend(&cell.roads);
     }
+    // The segments begin at a multiple of four words (roads.wgsl,
+    // `road_quads`), as the header and the cells end at one.
+    references.resize(references.len().next_multiple_of(4), 0);
     let cells_at = HEADER;
     let references_at = cells_at + cell_words.len();
     let segments_at = references_at + references.len();
