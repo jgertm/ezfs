@@ -593,7 +593,9 @@ fn write_levels(trees: &[Crown], plan: Plan, origin: DVec3, band: usize, name: S
         ]
         .map(|v| v.to_array()),
         radius: half.length(),
-        thickness: trees.iter().map(|tree|tree.height).fold(0.,f64::max),
+        // Drawn until its widest crown spans `FAR_CROWN` pixels: a
+        // landmark is drawn to `GONE` of a pixel of its thickness.
+        thickness: trees.iter().chain(&far).map(|tree| 2. * tree.radius).fold(0., f64::max) * index::GONE / index::FAR_CROWN,
         tile: [tile.level as u32, tile.x, tile.y],
         levels: results.iter().map(|v| v.0.clone()).collect(),
         lights: None,

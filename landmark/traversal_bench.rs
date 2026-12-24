@@ -95,7 +95,7 @@ fn one_by_one(index: &Index, eye: &scene::Eye) -> usize {
 }
 
 fn walked(index: &Index, view: &scene::View) -> usize {
-    let tree = index::Tree { index, status: |_, _| scene::Status::Ready };
+    let tree = index::Tree { index, status: |_, _| scene::Status::Ready, only: None };
     scene::traverse(&tree, view, index::FLAT_ENOUGH, scene::Limits::default()).draws.len()
 }
 

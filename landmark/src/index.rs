@@ -128,6 +128,11 @@ pub const PAGE_LEVEL: u32 = 10;
 /// `render/shaders/landmark.wgsl`). The scene's, for everything drawn.
 pub use scene::{FLAT_ENOUGH, GONE};
 
+/// The crown of a tree, in pixels, at which the renderer has shrunk it to
+/// nothing (render/src/thin.rs): a tile of trees is drawn until its
+/// widest crown is as small.
+pub const FAR_CROWN: f64 = 0.5;
+
 /// How many pixels across a landmark's sphere must come to at its
 /// nearest point for it to be drawn at all: one, a choice. Smaller, it
 /// would be a speck fainter than its thickness makes it, under a pixel;
@@ -723,6 +728,8 @@ pub enum Item {
 pub struct Tree<'a, S> {
     pub index: &'a Index,
     pub status: S,
+    /// Which landmarks are looked at, where not all of them are.
+    pub only: Option<&'a dyn Fn(usize) -> bool>,
 }
 
 impl<S: Fn(usize, usize) -> scene::Status> scene::Tree for Tree<'_, S> {
@@ -767,7 +774,7 @@ impl<S: Fn(usize, usize) -> scene::Status> scene::Tree for Tree<'_, S> {
     fn children(&self, item: Item, out: &mut Vec<Item>) {
         if let Item::Cell(n) = item {
             let cell = &self.index.cells[n as usize];
-            out.extend(cell.landmarks.iter().map(|&n| Item::Landmark(n)));
+            out.extend(cell.landmarks.iter().filter(|&&n| self.only.is_none_or(|only| only(n as usize))).map(|&n| Item::Landmark(n)));
             out.extend(cell.cells.iter().map(|&n| Item::Cell(n)));
         }
     }
@@ -1175,14 +1182,14 @@ mod tests {
     #[test]
     fn a_page_still_to_come_is_wanted_and_holds_the_picture_back() {
         let (root, _) = bay_list().paged("p");
-        let tree = Tree { index: &root, status: |_: usize, _: usize| scene::Status::Ready };
+        let tree = Tree { index: &root, status: |_: usize, _: usize| scene::Status::Ready, only: None };
         let paged = root.cells.iter().position(|c| c.page.is_some()).unwrap() as u32;
         use scene::Tree as _;
         assert_eq!(tree.node(Item::Cell(paged)).levels, 1);
         assert_eq!(tree.status(Item::Cell(paged), 0), scene::Status::Missing);
         let mut failed = root.clone();
         failed.cells[paged as usize].page_failed = true;
-        let tree = Tree { index: &failed, status: |_: usize, _: usize| scene::Status::Ready };
+        let tree = Tree { index: &failed, status: |_: usize, _: usize| scene::Status::Ready, only: None };
         assert_eq!(tree.status(Item::Cell(paged), 0), scene::Status::Failed);
     }
 
@@ -1325,7 +1332,7 @@ mod tests {
             fn tolerance(&self, item: Item, level: usize) -> f64 { self.0.tolerance(item, level) }
             fn draw(&self, item: Item, level: usize, parts: u64) -> Option<(usize, usize)> { self.0.draw(item, level, parts) }
         }
-        let tree = Counting(Tree { index: &index, status: |_, _| scene::Status::Ready }, &looked);
+        let tree = Counting(Tree { index: &index, status: |_, _| scene::Status::Ready, only: None }, &looked);
         // Over the Alps, looking down.
         let at = geodesy::to_ecef(Geodetic::from_degrees(46.5, 8.0, 3000.0));
         let rotation = glam::DQuat::from_rotation_arc(DVec3::NEG_Z, -at.normalize());
@@ -1359,7 +1366,7 @@ mod tests {
         let tile = owner(centre, e.radius);
         e.tile = [tile.level as u32, tile.x, tile.y];
         let index = Index::new(vec![e], Vec::new());
-        let tree = Tree { index: &index, status: |_, _| scene::Status::Ready };
+        let tree = Tree { index: &index, status: |_, _| scene::Status::Ready, only: None };
         let seen_from = |lon: f64, height: f64| {
             let at = geodesy::to_ecef(Geodetic::from_degrees(37.755, lon, height));
             let rotation = glam::DQuat::from_rotation_arc(DVec3::NEG_Z, (centre - at).normalize());

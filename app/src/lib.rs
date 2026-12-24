@@ -1292,7 +1292,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let standing = landmarks.select(&eye, &ground, &casting, &cascades);
         let paving = landmarks.pavement(&standing.draws, &eye.view(), app.start.paving, !app.start.no_far);
         app.pavement_drawn = landmarks.pavement_tally(&paving);
-        let kept: Vec<landmarks::Level> = standing.casters.iter().chain(&paving.used).copied().collect();
+        let kept: Vec<landmarks::Level> = standing.draws.iter().chain(&standing.casters).chain(&paving.used).copied().collect();
         landmarks.settle(&mut app.renderer, &kept, app.frame);
         (standing, paving)
     };
@@ -1557,9 +1557,13 @@ fn frame(app: &mut App, now: f64) -> bool {
     // made at once, and the first of the scene's whole terrain, which
     // the first complete picture is drawn with; and so is each of a page
     // that waits for its picture, of a paused flight and of a start.
+    // The heights are the terrain's alone: in a flight flown, whether it
+    // has come in, not the trees and buildings that come with every
+    // kilometre.
     let moved = app.field.is_some_and(|(origin, _, _)| (view.camera_pos - origin).length() > heightfield::REACH);
-    let changed = app.field.is_none_or(|(_, was_complete, was_wind)| (complete && !was_complete) || turned(was_wind));
     let unhurried = flight.paused || app.driven || app.still || !app.completed || app.film == Film::Exact;
+    let whole = if unhurried { complete } else { terrain };
+    let changed = app.field.is_none_or(|(_, was_whole, was_wind)| (whole && !was_whole) || turned(was_wind));
     laps.lap("scenery: requests");
     let stale = moved || changed;
     let first = app.field.is_none() || (complete && !app.field_whole);
@@ -1571,7 +1575,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         Some((building.finish(), view.camera_pos, complete, wind))
     } else {
         if stale && app.field_building.is_none() && !app.still {
-            app.field_building = Some((heightfield::Building::new(view.camera_pos, wind), complete));
+            app.field_building = Some((heightfield::Building::new(view.camera_pos, wind), whole));
         }
         let done = app.field_building.as_mut().is_some_and(|(building, _)| {
             let before = building.spent();
@@ -1579,15 +1583,15 @@ fn frame(app: &mut App, now: f64) -> bool {
             turn::heights(building.spent() - before);
             done
         });
-        done.then(|| app.field_building.take()).flatten().map(|(building, complete)| {
+        done.then(|| app.field_building.take()).flatten().map(|(building, whole)| {
             let (around, wind) = (building.around, building.wind);
-            (building.finish(), around, complete, wind)
+            (building.finish(), around, whole, wind)
         })
     };
-    if let Some((field, around, complete, wind)) = made {
+    if let Some((field, around, whole, wind)) = made {
         app.renderer.set_heightfield(&field);
-        app.field = Some((around, complete, wind));
-        app.field_whole |= complete;
+        app.field = Some((around, whole, wind));
+        app.field_whole |= whole;
         app.field_plane = Some((field.origin, field.east, field.north, field.up, field.radius));
         app.heightfield = Some(field);
         // The marine layer's reach is worked out over it again.
