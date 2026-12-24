@@ -452,7 +452,8 @@ fn variants_beside(draw: Draw, light: Daylight) -> impl Iterator<Item = (Draw, D
 /// (`Renderer::day`). The landmarks' and the bridges' are not among
 /// them: on the user's Mac their day variants drew downtown 1.9 ms
 /// slower, not faster.
-const DAY_DRAWS: [Draw; 7] = [Draw::Terrain, Draw::Shore, Draw::Pavement, Draw::Buildings, Draw::BuildingsOpaque, Draw::BuildingsLarge, Draw::BuildingsSolid];
+const DAY_DRAWS: [Draw; 8] =
+    [Draw::Terrain, Draw::Shore, Draw::Pavement, Draw::Buildings, Draw::BuildingsOpaque, Draw::BuildingsCheap, Draw::BuildingsLarge, Draw::BuildingsSolid];
 
 /// The draws whose shaders have a night's variant (`NIGHT`,
 /// common.wgsl's `NIGHT_ONLY`): what the sun lights left out.
