@@ -443,8 +443,9 @@ impl Plans {
     pub fn new(index: &landmark_format::index::Index, meshes: &[PathBuf]) -> Result<Plans, String> {
         let mut plans = Plans::default();
         for entry in &index.landmarks {
-            // Crowns and rotating blades overhanging a building do not own its footprint.
-            if entry.is_vegetation() || entry.is_wind_farm() { continue; }
+            // A crown or a rotating blade over a building does not own its
+            // footprint, nor does an airliner beside it.
+            if entry.is_vegetation() || entry.is_wind_farm() || entry.is_airliners() { continue; }
             let Some(level) = entry.levels.last() else { continue };
             let file = meshes.iter().find(|m| m.to_string_lossy().ends_with(&level.path)).ok_or(format!("{}: no mesh {}", entry.name, level.path))?;
             // A level is one mesh, or one mesh placed many times (a row

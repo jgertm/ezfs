@@ -45,6 +45,7 @@ const NOISE_GUN_DISPERSION: u32 = 0x06a15cfeu; // stream 21, version 1
 const NOISE_COMBAT_LOOK: u32 = 0x0b97cbb3u; // stream 22, version 1
 const NOISE_GROUND_COVER: u32 = 0x7aa659e3u; // stream 23, version 1
 const NOISE_GUN_RATE: u32 = 0x30171010u; // stream 24, version 1
+const NOISE_PARKED_AIRCRAFT: u32 = 0x8d3e0c54u; // stream 25, version 1
 
 // XXH32 (Yann Collet, "xxHash fast digest algorithm", version 0.2.0,
 // https://github.com/Cyan4973/xxHash/blob/dev/doc/xxhash_spec.md) of

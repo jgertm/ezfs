@@ -116,6 +116,9 @@ streams! {
     /// the place the round of combat starts at, the gun and the number
     /// of the shot (`combat::round`).
     GUN_RATE = 24, version 1;
+    /// Which stands of an airport hold an airliner, of which type and
+    /// paint, by the stand's place (`landmark/airliners`).
+    PARKED_AIRCRAFT = 25, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

@@ -1,0 +1,29 @@
+load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
+
+# The airliners on an airport's stands (README.md).
+rust_binary(
+    name = "airliners",
+    srcs = ["main.rs", "kinds.rs", "shape.rs", "stands.rs"],
+    crate_root = "main.rs",
+    edition = "2024",
+    visibility = ["//assets/landmarks:__pkg__"],
+    deps = [
+        "//geodesy",
+        "//landmark/format",
+        "//landmark/records",
+        "//landmark:ground",
+        "//laps",
+        "//noise",
+        "@crates//:clap",
+        "@crates//:glam",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "airliners_test",
+    size = "small",
+    crate = ":airliners",
+    edition = "2024",
+)

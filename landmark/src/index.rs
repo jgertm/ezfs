@@ -506,6 +506,12 @@ impl Entry {
         self.levels.first().is_some_and(|level| level.path.starts_with("assets/landmarks/wind_turbines/"))
     }
 
+    /// Parked airliners (`assets/landmarks/airliners.bzl`): each airport's
+    /// are in a directory of their own.
+    pub fn is_airliners(&self) -> bool {
+        self.levels.first().and_then(|level| level.path.strip_prefix("assets/landmarks/")).and_then(|path| path.split('/').next()).is_some_and(|dir| dir.ends_with("_airliners"))
+    }
+
     pub fn is_ground_vegetation(&self) -> bool {
         self.levels.first().is_some_and(|level|
             level.path.starts_with("assets/landmarks/ground_vegetation/"))

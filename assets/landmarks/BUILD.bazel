@@ -3,6 +3,7 @@ load(":hospitals.bzl", "HOSPITALS", "HOSPITAL_LIGHTS", "HOSPITAL_POSITIONS", "ho
 load(":turbines.bzl", "turbines")
 load(":power_line.bzl", "power_line")
 load(":refinery.bzl", "industrial_site")
+load(":airliners.bzl", "parked_airliners")
 load(":billboards.bzl", "BILLBOARDS", "highway_billboards")
 load(":habitat.bzl", "habitat_clumps")
 load(":vegetation.bzl", "vegetation", "regional_vegetation")
@@ -175,6 +176,13 @@ regional_vegetation(name = "regional_trees")
 # level 8 tiles 81 to 83 east and 180 to 182 north): south, west, north,
 # east, degrees.
 BAY_AREA_BOX = ["36.5625", "-123.046875", "38.671875", "-120.9375"]
+
+# An airliner on most stands of each airport whose lead-in lines are mapped
+# (landmark/airliners).
+[
+    parked_airliners(name = name + "_airliners", title = title + " airliners", map = ":maps/" + name + "_map.osm.json", terrain = "//assets/terrain:bay_area", visibility = ["//visibility:public"])
+    for name, title in [("ksfo", "SAN FRANCISCO INTL")]
+]
 
 # Every wind turbine of the inventory in the box, and where the lit ones
 # carry their lights (landmark/turbines).
@@ -356,6 +364,7 @@ landmark_index(
         ":newark_slough",
         ":richmond_refinery",
         ":san_mateo_power",
+        ":ksfo_airliners",
         # The airports, surveyed or from their records alone: what
         # stands on them, and their pavement (assets/airports/airports.bzl).
     ] + ["//assets/airports:" + name for name in AIRPORTS] + [":" + site for site in HOSPITALS],
@@ -1761,6 +1770,15 @@ py_test(
     srcs = ["regional_trees_test.py"],
     data = [":regional_trees"],
     size = "small",
+)
+
+rust_test(
+    name = "airliners_test",
+    size = "small",
+    srcs = ["airliners_test.rs"],
+    data = [":" + name + "_airliners" for name in ["ksfo"]] + [":maps/" + name + "_map.osm.json" for name in ["ksfo"]],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark/format", "//landmark/records", "@crates//:glam", "@crates//:serde_json"],
 )
 
 rust_test(
