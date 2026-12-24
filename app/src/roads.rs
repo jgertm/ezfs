@@ -59,7 +59,7 @@ pub struct Roads {
     lit_by: Option<road::Jurisdiction>,
     /// What each tile of `GLOW_LEVEL` that has arrived sends up at
     /// night, kept when its table is dropped: the glow field is made from
-    /// it (`glow_at`).
+    /// it (`glow_of`).
     upward: HashMap<TileId, Vec<f32>>,
     /// Whether tiles of `GLOW_LEVEL` have arrived since `upward` was
     /// last read.
@@ -149,17 +149,22 @@ pub struct Selection {
     pub complete: bool,
 }
 
+/// The tile of `GLOW_LEVEL` that holds a place, degrees, and the place's
+/// cell of what the tile sends up.
+pub fn glow_cell(lat: f64, lon: f64) -> (TileId, usize) {
+    let id = TileId::containing(GLOW_LEVEL, lat, lon);
+    let side = road::grid::FAR;
+    let i = (((lon - id.west()) / id.size() * side as f64) as usize).min(side - 1);
+    let j = (((lat - id.south()) / id.size() * side as f64) as usize).min(side - 1);
+    (id, j * side + i)
+}
+
 impl Roads {
-    /// What the land sends up at a place, lm/m², from its tile of
-    /// `GLOW_LEVEL`: 0 where there is none, or it has not arrived
-    /// (`glow_needs` says when all have).
-    pub fn glow_at(&self, lat: f64, lon: f64) -> f32 {
-        let id = TileId::containing(GLOW_LEVEL, lat, lon);
-        let Some(cells) = self.upward.get(&id) else { return 0.0 };
-        let side = road::grid::FAR;
-        let i = (((lon - id.west()) / id.size() * side as f64) as usize).min(side - 1);
-        let j = (((lat - id.south()) / id.size() * side as f64) as usize).min(side - 1);
-        cells[j * side + i]
+    /// What the land sends up at a place (`glow_cell`), lm/m²: 0 where
+    /// there is none, or its tile has not arrived (`glow_needs` says when
+    /// all have).
+    pub fn glow_of(&self, tile: TileId, cell: usize) -> f32 {
+        self.upward.get(&tile).map_or(0.0, |cells| cells[cell])
     }
 
     /// The tiles of `GLOW_LEVEL` the glow field about a place may reach,

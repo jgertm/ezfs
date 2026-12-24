@@ -71,6 +71,9 @@ pub struct Lights {
     /// (`terrain::Tiles::changes`): the same until they make another.
     drawn: Vec<DVec3>,
     grounded_at: Option<u64>,
+    /// The first of `drawn` not put on that ground yet: a flight puts
+    /// `GROUNDED_A_FRAME` of them there a frame.
+    grounded: usize,
     /// What each steady light of `placed` sent when it was last worked
     /// out, and from where (`Kept`).
     kept: Vec<Option<Kept>>,
@@ -129,6 +132,10 @@ const GROUP_LEVEL: u8 = 9;
 
 use index::RELIEF;
 
+/// The most lights a frame of a flight puts on ground that has changed:
+/// all of the bay area's took the Steam Deck 4 ms.
+const GROUNDED_A_FRAME: usize = 512;
+
 /// A light that sends less than this to the eye, lx, is not drawn: a
 /// fortieth of a star of the sixth magnitude, which the renderer could
 /// not show.
@@ -186,29 +193,30 @@ impl Lights {
     /// terrain's tiles made `changes` changes. Each light that stands on
     /// the ground is put on it again only when that has changed, or it
     /// has just arrived: the bay area's 2,562 took 1.5 ms a frame on the
-    /// bench worker otherwise (2026-11-28). `laps` times the steps.
+    /// bench worker otherwise (2026-11-28). A flight does so over some
+    /// frames, all others `at_once`. `laps` times the steps.
     ///
     /// With `day`, every light's control has it in its day's mode
     /// (`render::Renderer::day`): the fixtures that send nothing in it
     /// are left out before anything is worked out for them. Most lights
     /// are roadway lights, which are among them.
-    pub fn lamps(&mut self, ground: &dyn Fn(f64, f64) -> f64, changes: u64, day: bool, eye: DVec3, utc: f64, out: &mut Vec<Lamp>, laps: &mut render::Laps) {
-        if self.grounded_at != Some(changes) || self.drawn.len() != self.placed.len() {
-            self.drawn = self
-                .placed
-                .iter()
-                .map(|light| {
-                    if light.ground {
-                        geodesy::to_ecef(geodesy::Geodetic { lat: light.lat, lon: light.lon, height: ground(light.lat, light.lon) + light.mount })
-                    } else {
-                        light.at
-                    }
-                })
-                .collect();
-            self.grounded_at = Some(changes);
+    pub fn lamps(&mut self, ground: &dyn Fn(f64, f64) -> f64, changes: u64, at_once: bool, day: bool, eye: DVec3, utc: f64, out: &mut Vec<Lamp>, laps: &mut render::Laps) {
+        let count = self.placed.len();
+        if self.grounded_at.is_none() || self.drawn.len() != count || (at_once && (self.grounded_at != Some(changes) || self.grounded < count)) {
             // The lights have moved with the ground, or more have come.
-            self.kept.clear();
-            self.kept.resize_with(self.placed.len(), || None);
+            self.drawn.resize(count, DVec3::ZERO);
+            self.kept.resize_with(count, || None);
+            self.grounded_at = Some(changes);
+            self.grounded = 0;
+            self.put_on(ground, count);
+        } else {
+            // Ground that changes again meanwhile waits for the next round,
+            // so that each round reaches the last light.
+            if self.grounded == count && self.grounded_at != Some(changes) {
+                self.grounded_at = Some(changes);
+                self.grounded = 0;
+            }
+            self.put_on(ground, GROUNDED_A_FRAME);
         }
         laps.lap("lamps: grounded");
         // The groups that may hold a light near enough, and their lights
@@ -249,6 +257,20 @@ impl Lights {
         }
         self.eye = eye;
         laps.lap("lamps: seen");
+    }
+
+    /// Puts the next `most` lights on the ground.
+    fn put_on(&mut self, ground: &dyn Fn(f64, f64) -> f64, most: usize) {
+        let from = self.grounded;
+        self.grounded = (from + most).min(self.placed.len());
+        for (n, light) in self.placed.iter().enumerate().take(self.grounded).skip(from) {
+            self.drawn[n] = if light.ground {
+                geodesy::to_ecef(geodesy::Geodetic { lat: light.lat, lon: light.lon, height: ground(light.lat, light.lon) + light.mount })
+            } else {
+                light.at
+            };
+            self.kept[n] = None;
+        }
     }
 
     /// Works every light out again: a new scene keeps nothing that a light

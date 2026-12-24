@@ -437,9 +437,8 @@ struct App {
     marine_for: Option<clouds::Marine>,
     /// What `data-clouds` last said.
     clouds_shown: String,
-    /// The heightfield's plane, which the glow field is made on: its
-    /// origin, east, north and up, and the earth's radius there.
-    field_plane: Option<(glam::DVec3, glam::DVec3, glam::DVec3, glam::DVec3, f64)>,
+    /// The glow field, on the heightfield's plane.
+    glow: Option<glowfield::Field>,
     /// The next heightfield as a flight makes it over several frames,
     /// and whether the terrain was complete when it began.
     field_building: Option<(heightfield::Building, bool)>,
@@ -898,6 +897,12 @@ fn unseen_now(app: &App) -> bool {
     app.unseen && app.settled && !app.still && !app.driven && app.frame as u64 % UNSEEN_EVERY != 0
 }
 
+/// Whether a frame may take the time that it needs: its picture is to be
+/// complete, and no flight waits for it.
+fn in_no_hurry(app: &App, paused: bool) -> bool {
+    paused || app.driven || app.still || !app.completed || app.film == Film::Exact
+}
+
 fn frame(app: &mut App, now: f64) -> bool {
     // The page's watchdog (web/page.html) hears that the loop runs.
     #[cfg(target_arch = "wasm32")]
@@ -1196,10 +1201,10 @@ fn frame(app: &mut App, now: f64) -> bool {
             // loaded depends on the scene before it.
             let drawn = terrain_view::Drawn::new(draws);
             let ground = |lat: f64, lon: f64| drawn.height(&cache.tiles, lat.to_degrees(), lon.to_degrees()).unwrap_or_else(|| sea(lat, lon));
-            lights.lamps(&ground, drawn.version(), day, view.camera_pos, flight.utc, &mut view.lamps, laps);
+            lights.lamps(&ground, drawn.version(), true, day, view.camera_pos, flight.utc, &mut view.lamps, laps);
         } else {
             let ground = |lat: f64, lon: f64| cache.tiles.height(lat.to_degrees(), lon.to_degrees()).unwrap_or_else(|| sea(lat, lon));
-            lights.lamps(&ground, cache.changes(), day, view.camera_pos, flight.utc, &mut view.lamps, laps);
+            lights.lamps(&ground, cache.changes(), in_no_hurry(app, flight.paused), day, view.camera_pos, flight.utc, &mut view.lamps, laps);
         }
     };
     if !unseen && !app.still {
@@ -1235,7 +1240,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // Where there are other threads, those make the meshes, and a frame
     // hands the GPU one and more on the same terms.
     laps.lap("terrain: needed");
-    let unhurried = flight.paused || app.driven || app.still || !app.completed || app.film == Film::Exact;
+    let unhurried = in_no_hurry(app, flight.paused);
     turn::frame(!unhurried, dt);
     let allowed = elapsed * 1000.0 * MESHING_SHARE;
     let meshing_from = clock(&app.window);
@@ -1582,7 +1587,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // has come in, not the trees and buildings that come with every
     // kilometre.
     let moved = app.field.is_some_and(|(origin, _, _)| (view.camera_pos - origin).length() > heightfield::REACH);
-    let unhurried = flight.paused || app.driven || app.still || !app.completed || app.film == Film::Exact;
+    let unhurried = in_no_hurry(app, flight.paused);
     let whole = if unhurried { complete } else { terrain };
     let changed = app.field.is_none_or(|(_, was_whole, was_wind)| (whole && !was_whole) || turned(was_wind));
     laps.lap("scenery: requests");
@@ -1613,7 +1618,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.renderer.set_heightfield(&field);
         app.field = Some((around, whole, wind));
         app.field_whole |= whole;
-        app.field_plane = Some((field.origin, field.east, field.north, field.up, field.radius));
+        app.glow = Some(glowfield::Field::new((field.origin, field.east, field.north, field.up, field.radius)));
         app.heightfield = Some(field);
         // The marine layer's reach is worked out over it again.
         app.marine_for = None;
@@ -1631,11 +1636,10 @@ fn frame(app: &mut App, now: f64) -> bool {
     laps.lap("clouds: setup");
     // The glow field on the heightfield's plane, made again when tiles
     // of roads have arrived, at most every half second of frames.
-    if let Some((origin, east, north, up, radius)) = app.field_plane {
+    if let Some(field) = &mut app.glow {
         let changed = app.roads.borrow().upward_changed;
-        if changed && (complete || app.frame % 30 == 0) {
-            let glow = glowfield::build(&app.roads.borrow(), origin, east, north, up, radius);
-            app.renderer.set_glow_field(&glow);
+        if changed && field.prepare(unhurried) && (complete || app.frame % 30 == 0) {
+            app.renderer.set_glow_field(&field.read(&app.roads.borrow()));
             app.roads.borrow_mut().upward_changed = false;
             redrawn(app);
         }
@@ -3467,7 +3471,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         marine: None,
         marine_for: None,
         clouds_shown: String::new(),
-        field_plane: None,
+        glow: None,
         field_building: None,
         field_whole: false,
         still: start.still,
