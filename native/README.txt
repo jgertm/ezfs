@@ -26,6 +26,7 @@ The home button opens the Steam menu. The flight continues while the Steam menu 
 Press Start to pause the flight first.
 
 On Linux, the program reads a joystick or a throttle from the kernel, not from Steam.
+While you use the joystick, the program prevents the screen saver and sleep. This stops 5 minutes after the last movement.
 Move the throttle lever to connect it to the throttle of the aircraft.
 Open Controls in the pause menu for the function of each control.
 See input/README.md for the known devices.

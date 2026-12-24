@@ -6,6 +6,8 @@
 //! Steam Deck bundle lays out `//server:opt`'s runfiles, or the working
 //! directory, as `bazel run` starts it.
 
+#[cfg(target_os = "linux")]
+mod awake;
 mod bench;
 mod film;
 #[cfg(target_os = "linux")]

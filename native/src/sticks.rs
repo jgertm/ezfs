@@ -62,6 +62,12 @@ impl Stick {
         joystick::model(self.vendor, self.product, &self.name).is_some()
     }
 
+    /// Where each axis is, -1..1.
+    #[cfg(target_os = "linux")]
+    pub fn positions(&self) -> Vec<f64> {
+        self.axes.iter().map(Axis::position).collect()
+    }
+
     fn axis(&self, code: usize) -> Option<&Axis> {
         self.axes.iter().find(|axis| axis.code == code)
     }

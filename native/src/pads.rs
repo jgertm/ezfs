@@ -75,6 +75,8 @@ pub struct Pads {
     ignored: Vec<(u16, u16)>,
     #[cfg(target_os = "linux")]
     sticks: Option<crate::sticks::Sticks>,
+    #[cfg(target_os = "linux")]
+    awake: crate::awake::Awake,
 }
 
 impl Pads {
@@ -85,6 +87,8 @@ impl Pads {
             ignored: Vec::new(),
             #[cfg(target_os = "linux")]
             sticks: None,
+            #[cfg(target_os = "linux")]
+            awake: Default::default(),
         }
     }
 
@@ -97,6 +101,8 @@ impl Pads {
             ignored,
             #[cfg(target_os = "linux")]
             sticks: Some(Default::default()),
+            #[cfg(target_os = "linux")]
+            awake: Default::default(),
         };
         if let Some(gilrs) = &pads.gilrs {
             for (_, gamepad) in gilrs.gamepads() {
@@ -122,7 +128,10 @@ impl Pads {
     /// may read one too, but gives the game a gamepad in its place.
     #[cfg(target_os = "linux")]
     fn joysticks(&mut self, now: f64) -> Vec<(crate::sticks::Stick, u32)> {
-        self.sticks.as_mut().map_or_else(Vec::new, |sticks| sticks.read(now))
+        let Some(sticks) = self.sticks.as_mut() else { return Vec::new() };
+        let sticks = sticks.read(now);
+        self.awake.frame(&sticks, now);
+        sticks
     }
 
     #[cfg(not(target_os = "linux"))]
