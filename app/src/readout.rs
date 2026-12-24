@@ -10,6 +10,7 @@
 //! reported, its dead zone marked, over a thick bar as taken.
 
 use input::family::Family;
+use input::joystick::Hand;
 use input::readout::{LEFT, RIGHT, Readout, STICK_L, STICK_R, signed, unsigned};
 use render::ui::{Font, Frame};
 
@@ -66,6 +67,8 @@ pub(crate) struct Shown {
     /// The family of the pad that flies; none for the touch controls and
     /// the mouse, which have no pad to draw.
     pub family: Option<Family>,
+    /// A joystick in place of a pad: its controls' names.
+    pub hand: Option<Hand>,
 }
 
 pub(crate) fn shown(app: &App) -> Shown {
@@ -76,7 +79,9 @@ pub(crate) fn shown(app: &App) -> Shown {
     let controls = input::controls(&app.flight.controls, &app.flight.trim_holds, &inputs, 0.0).0;
     let name = app.pads.pad.as_ref().map_or(String::new(), |p| input::gamepad::name(&p.id).to_string());
     let family = app.pads.pad.as_ref().filter(|p| p.id != input::touch::ID && p.id != input::mouse::ID).map(|p| Family::of(&p.id));
-    Shown { readout, controls, name, graph: false, family }
+    let hand = app.pads.pad.as_ref().and_then(|p| p.hand.clone()).filter(|hand| hand.name(input::joystick::STICK).is_some());
+    let family = family.filter(|_| hand.is_none());
+    Shown { readout, controls, name, graph: false, family, hand }
 }
 
 fn circle(frame: &mut Frame, c: [f32; 2], r: f32, width: f32, color: [f32; 4]) {
@@ -296,6 +301,37 @@ fn drawing(frame: &mut Frame, family: Family, r: &Readout, [x0, y0, w]: [f32; 3]
     }
 }
 
+/// A joystick's controls by name, two columns of them, each lit while it
+/// is held, and what each does; the twist and the lever where they are.
+fn listing(frame: &mut Frame, hand: &Hand, r: &Readout, [x0, y0, w]: [f32; 3], ts: f32, u: f32, line: f32) {
+    use input::joystick::{LEVER, TWIST_NAME};
+    let font = Font::DepartureMono;
+    let half = w / 2.0;
+    let bw = half - 12.0 * u;
+    let mut n = 0;
+    for (controls, does) in input::readout::HAND {
+        let names: Vec<&str> = controls.iter().filter_map(|&c| hand.name(c)).collect();
+        let Some(first) = names.first() else { continue };
+        let control = first.trim_end_matches([' ', '↑', '↓', '←', '→']);
+        let on = controls.iter().any(|&c| match c {
+            TWIST_NAME => r.twist[1] != 0.0,
+            LEVER => r.lever.is_some_and(|lever| lever > 0.0),
+            // The hat's four ways are one control.
+            input::joystick::HAT_UP => (c..c + 4).any(|c| r.held.get(c) == Some(&true)),
+            _ => r.held.get(c) == Some(&true),
+        });
+        let (x, y) = (x0 + half * (n % 2) as f32, y0 + line * (n / 2) as f32);
+        frame.text(x, y, ts, control, if on { LIVE } else { INK });
+        frame.text(x + bw - font.width(does, ts), y, ts, does, if on { LIVE } else { DIM });
+        match controls[0] {
+            TWIST_NAME => bar(frame, x, y + ts + 2.0 * u, bw, 3.0 * u, r.twist[1], true, LIVE),
+            LEVER => bar(frame, x, y + ts + 2.0 * u, bw, 3.0 * u, r.lever.unwrap_or(0.0), false, LIVE),
+            _ => {}
+        }
+        n += 1;
+    }
+}
+
 /// Draws the readout in `rect` ([x, y, width, height], renderer
 /// pixels), letters `ts` high, `u` a font pixel; the height it took.
 pub(crate) fn draw(frame: &mut Frame, shown: &Shown, ts: f32, u: f32, rect: [f32; 4]) -> f32 {
@@ -329,7 +365,7 @@ pub(crate) fn draw(frame: &mut Frame, shown: &Shown, ts: f32, u: f32, rect: [f32
     let sticks = |radius: f32| if single { 2.0 * radius + 16.0 * u } else { line + 2.0 * radius + 12.0 * u + 2.0 * line + 8.0 * u };
     let side = (w * 0.5).min(160.0 * u);
     let _ = (per_row, gap, ch);
-    let buttons_h = if shown.graph { side + line + 24.0 * u } else if shown.family.is_some() { 8.0 * line + 24.0 * u } else { 0.0 };
+    let buttons_h = if shown.graph { side + line + 24.0 * u } else if shown.family.is_some() || shown.hand.is_some() { 8.0 * line + 24.0 * u } else { 0.0 };
     let (triggers_h, aircraft_h) = (line + 18.0 * u, 7.0 * line + 4.0 * u);
     let room = rect[3] - (y - y0) - pad;
     let largest = if single { (w * 0.45 / 2.0).min(64.0 * u) } else { ((w / 2.0 - 16.0 * u) / 2.0).min(64.0 * u) };
@@ -394,6 +430,9 @@ pub(crate) fn draw(frame: &mut Frame, shown: &Shown, ts: f32, u: f32, rect: [f32
         y += buttons_h;
     } else if let (true, Some(family)) = (show_buttons, shown.family) {
         drawing(frame, family, r, [x0, y + 8.0 * u, w], ts, u, line);
+        y += buttons_h;
+    } else if let (true, Some(hand)) = (show_buttons, &shown.hand) {
+        listing(frame, hand, r, [x0, y + 8.0 * u, w], ts, u, line);
         y += buttons_h;
     }
     if show_aircraft {

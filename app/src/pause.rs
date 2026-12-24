@@ -19,6 +19,17 @@ pub(crate) const SCRIM: [f32; 4] = [0.02, 0.035, 0.055, 0.58];
 pub(crate) const FOCUS: [f32; 4] = [0.118, 0.169, 0.22, 1.0];
 pub(crate) const INK_ON_GOLD: [f32; 4] = [0.043, 0.067, 0.094, 1.0];
 
+/// What a joystick calls a control of the legend's.
+fn on_stick(hand: &input::joystick::Hand, key: &'static str) -> &'static str {
+    let button = match key {
+        "A" => 0,
+        "B" => 1,
+        "START" => 9,
+        _ => return if key == "D-PAD" { "HAT" } else { key },
+    };
+    hand.name(button).unwrap_or(key)
+}
+
 /// The keycaps at the foot of a menu: the keys, or the pad's buttons
 /// once a pad flies; others while a value is typed, or a date's or a
 /// time's parts are stepped.
@@ -979,12 +990,12 @@ fn screen_rows(app: &App) -> Vec<Row> {
         }
         // What each binding does, then its keys and, with a pad that
         // flies, its pad's.
-        Screen::Keys => input::help(crate::air_combat::taught(app), crate::gamepad_flies(app))
+        Screen::Keys => input::help(crate::air_combat::taught(app), crate::flying_pad(app))
             .into_iter()
             .map(|b| {
                 let (what, rest) = b.split_last().expect("a binding does something");
-                let mut cells = vec![cell(*what).flex()];
-                cells.extend(rest.iter().map(|c| cell(*c).dim()));
+                let mut cells = vec![cell(what.as_str()).flex()];
+                cells.extend(rest.iter().map(|c| cell(c.as_str()).dim()));
                 table_row(Action::None, cells)
             })
             .collect(),
@@ -1660,12 +1671,7 @@ pub(crate) fn pads(app: &mut App) -> bool {
     if let Some(pad) = &app.pads.pad {
         let before = app.pads.before.as_ref();
         for button in [9, 1, 0, 12, 13, 14, 15] {
-            if pad.buttons.get(button).copied().unwrap_or(0.0) > 0.5
-                && before
-                    .and_then(|p| p.buttons.get(button))
-                    .copied()
-                    .unwrap_or(0.0)
-                    <= 0.5
+            if input::gamepad::menu_down(pad, button) && !before.is_some_and(|p| input::gamepad::menu_down(p, button))
             {
                 edges.push(button);
             }
@@ -3081,7 +3087,9 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             // Above the attribution, which keeps the foot.
             let y = h - 28.0 * u - ts;
             let mut x = pn.left;
+            let hand = app.pads.pad.as_ref().and_then(|pad| pad.hand.as_ref()).filter(|hand| hand.name(input::joystick::STICK).is_some());
             for (key, does) in legend {
+                let key = hand.map_or(*key, |hand| on_stick(hand, key));
                 let kw = font.width(key, ts) + 8.0 * u;
                 let lw = font.width(does, ts) + 8.0 * u;
                 frame.rect(x, y - 4.0 * u, kw + lw, ts + 8.0 * u, PANEL);

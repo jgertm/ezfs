@@ -16,6 +16,9 @@ mod pads;
 mod record;
 mod replay;
 mod scenes;
+// Only Linux has the devices it reads.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod sticks;
 mod watchdog;
 mod window;
 

@@ -49,7 +49,7 @@ pub fn saved_tuning(window: &Window, id: &str) -> Option<input::tuning::Tuning> 
 pub fn save_tuning(window: &Window, id: &str, tuning: &input::tuning::Tuning) {
     let Some(storage) = storage(window) else { return };
     let key = format!("{TUNING_KEY}{id}");
-    if *tuning == input::tuning::Tuning::default() {
+    if *tuning == input::tuning::default_for(id) {
         let _ = storage.remove_item(&key);
     } else if let Ok(json) = serde_json::to_string(tuning) {
         let _ = storage.set_item(&key, &json);
@@ -115,6 +115,7 @@ pub fn read(window: &Window) -> Vec<Pad> {
                 })
                 .collect(),
             tuning: Default::default(),
+            hand: None,
         })
         .collect()
 }

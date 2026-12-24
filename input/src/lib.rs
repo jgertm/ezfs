@@ -8,7 +8,9 @@
 pub mod bindings;
 pub mod family;
 pub mod gamepad;
+pub mod joystick;
 pub mod layout;
+pub mod lever;
 pub mod mouse;
 pub mod press;
 pub mod readout;
@@ -115,10 +117,12 @@ fn from_pad(duty: Duty, action: Action, pad: Option<&Pad>) -> f64 {
         .map(|input| gamepad::value(input, pad))
         .sum::<f64>()
         .clamp(-1.0, 1.0);
+    let hand = joystick::BINDINGS.iter().filter(|(bound, _)| *bound == action).map(|&(_, input)| gamepad::value(input, pad)).sum::<f64>();
     // A trigger has much less travel than rudder pedals. Give small yaw
     // corrections more room while retaining both stops. This also makes
     // small nose-wheel steering corrections gentler when taxiing.
-    if action == Action::Yaw { 0.5 * value + 0.5 * value.powi(3) } else { value }
+    let value = if action == Action::Yaw { 0.5 * value + 0.5 * value.powi(3) } else { value };
+    (value + hand).clamp(-1.0, 1.0)
 }
 
 fn toward(current: f64, target: f64, rate: f64, dt: f64) -> f64 {
@@ -158,7 +162,7 @@ pub fn controls(previous: &Controls, holds: &trim::Holds, inputs: &Inputs, dt: f
     let pad = |action| from_pad(inputs.duty, action, inputs.pad);
     let stick = |current: f64, action| {
         let (held, deflected) = (keys(action), pad(action));
-        let pedals = action == Action::Yaw && inputs.pad.is_some_and(|p| gamepad::button(p,6) != 0.0 || gamepad::button(p,7) != 0.0);
+        let pedals = action == Action::Yaw && inputs.pad.is_some_and(|p| gamepad::button(p, 6) != 0.0 || gamepad::button(p, 7) != 0.0);
         if deflected != 0.0 || pedals {
             return deflected;
         }

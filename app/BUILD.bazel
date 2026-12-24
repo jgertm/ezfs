@@ -321,7 +321,7 @@ asked(
         crate_root = "tests/headless_%s.rs" % name,
         # The sound's library (cpal's ALSA), as //native links it: by
         # its soname, found beside the test when it runs.
-        compile_data = ["//native:libasound"],
+        compile_data = ["//native:libasound"] + (glob(["tests/sticks/*.txt"]) if name == "joystick" else []),
         data = [
             # The airports' index, read by the airport's test.
             "//assets/airports",
@@ -372,11 +372,16 @@ asked(
             "//input",
             "@crates//:serde_json",
         ],
+        "joystick": [
+            ":app_native",
+            "//input",
+        ],
         "map": [
             "@crates//:png",
             "@crates//:serde_json",
         ],
         "menu_fit": [
+            "//input",
             "@crates//:serde_json",
         ],
         "menu_touch": [
@@ -1300,7 +1305,7 @@ browser_test(
 )
 
 # Pictures of today's controls screens on each family of input (keys,
-# a Steam Deck's pad, a phone both ways, a tablet), for designing the
+# a Steam Deck's pad, a joystick, a phone both ways, a tablet), for designing the
 # controls page: in its outputs, a directory to each. Nothing is built
 # from them: manual.
 browser_test(
@@ -1309,7 +1314,7 @@ browser_test(
         "tests/controls_pictures.rs",
         "tests/page.rs",
     ],
-    apart = 5,
+    apart = 6,
     crate_root = "tests/controls_pictures.rs",
     data = ["//server:packed"],
     edition = "2024",

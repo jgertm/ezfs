@@ -360,7 +360,7 @@ pub fn sample(mouse: &Mouse, tuning: &Tuning, index: u32) -> (Mouse, Option<Pad>
     // The trigger is the pad's (`bindings::COMBAT`).
     let mut buttons = vec![0.0; BUTTONS];
     buttons[0] = mouse.trigger as i32 as f64;
-    let pad = Pad { index, id: ID.into(), mapping: "standard".into(), timestamp: mouse.stamp, axes, buttons, tuning: Default::default() };
+    let pad = Pad { index, id: ID.into(), mapping: "standard".into(), timestamp: mouse.stamp, axes, buttons, tuning: Default::default(), hand: None };
     (next, Some(pad), taken)
 }
 

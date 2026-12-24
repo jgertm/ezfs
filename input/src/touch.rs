@@ -814,7 +814,7 @@ pub fn sample(touch: &Touch, layout: &Layout, ground: bool, index: u32, timestam
         taps: Vec::new(),
         throttle: touch.throttle,
     };
-    let pad = Pad { index, id: ID.into(), mapping: "standard".into(), timestamp, axes, buttons, tuning: Default::default() };
+    let pad = Pad { index, id: ID.into(), mapping: "standard".into(), timestamp, axes, buttons, tuning: Default::default(), hand: None };
     (next, pad, turned)
 }
 

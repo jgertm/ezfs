@@ -23,6 +23,9 @@
 //! bottom one is A on an Xbox pad and B on a Nintendo-style one, which
 //! most 8BitDo pads are.
 
+use crate::gamepad::Pad;
+use crate::joystick::{self, Hand};
+
 /// One-shot actions, triggered when a key or button goes down.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Command {
@@ -58,6 +61,10 @@ pub enum Command {
     /// for an aircraft that has them.
     ToggleGear,
     ToggleAirbrake,
+    /// The same two put where a lever of a joystick's is, which has a
+    /// place for each (`joystick`). No key.
+    SetGear { up: bool },
+    SetAirbrake { out: bool },
     /// Mutes the engine's sound, or brings it back: the page's affair.
     ToggleSound,
     /// The switches of the aircraft's own lights: position and
@@ -484,18 +491,64 @@ impl Binding {
     }
 }
 
+/// What a joystick calls the controls that do an action, or nothing if
+/// it has none for it: a pair by its two ways, `A3 ↓ ↑`.
+fn hand_label(binding: &Binding, hand: &Hand) -> Option<String> {
+    let name = |input: PadInput| match input {
+        PadInput::Axis(0 | 1) => hand.name(joystick::STICK).map(String::from),
+        PadInput::Axis(joystick::TWIST) => hand.name(joystick::TWIST_NAME).map(String::from),
+        PadInput::Axis(_) => None,
+        PadInput::Button(button) => hand.name(button).map(String::from),
+        PadInput::Buttons { positive, negative } => {
+            let (one, other) = (hand.name(negative)?, hand.name(positive)?);
+            Some(match (one.rsplit_once(' '), other.rsplit_once(' ')) {
+                (Some((control, _)), Some((same, way))) if control == same => format!("{one} {way}"),
+                _ if one == other => one.to_string(),
+                _ => format!("{one} {other}"),
+            })
+        }
+    };
+    if binding.action == Action::Throttle {
+        return hand.name(joystick::LEVER).map(String::from);
+    }
+    // A lever with a place for each way goes before a button.
+    let lever = joystick::LEVERS.iter().filter(|(action, _)| *action == binding.action).find_map(|&(_, input)| name(input));
+    let own = lever.or_else(|| joystick::BINDINGS.iter().filter(|(action, _)| *action == binding.action).find_map(|&(_, input)| name(input)));
+    let hold = || (binding.action == Action::Do(Command::ToggleAutopilot)).then(|| hand.name(2).map(|n| format!("hold {n}")))?;
+    own.or_else(|| binding.pad.and_then(name)).or_else(hold)
+}
+
 /// The help panel's rows, a cell at a time: keys, what they do, and
-/// between the two the gamepad's control when a pad is connected.
-pub fn help(duty: Duty, with_pad: bool) -> Vec<Vec<&'static str>> {
-    let bindings = bindings(duty).map(|b| (b.keys_label, b.pad_label, b.what));
+/// between the two the control of the pad that flies, if one does.
+pub fn help(duty: Duty, pad: Option<&Pad>) -> Vec<Vec<String>> {
+    let with_pad = pad.is_some();
+    let hand = pad.and_then(|pad| pad.hand.as_ref());
+    let label = |b: &Binding| match hand {
+        None => b.pad_label.to_string(),
+        // A stick has its own names, and the list for the rest; a
+        // throttle beside a gamepad adds its own to the gamepad's.
+        Some(hand) if hand.name(joystick::STICK).is_some() => hand_label(b, hand).unwrap_or_else(|| match b.pad {
+            Some(PadInput::Button(button)) if joystick::missing(button) => "pause menu".into(),
+            Some(_) => String::new(),
+            None if b.pad_label.starts_with("Start / ") => b.pad_label.replacen("Start", hand.name(9).unwrap_or("Start"), 1),
+            None if b.pad_label.starts_with("X / ") => "Aircraft Actions".into(),
+            None => b.pad_label.into(),
+        }),
+        Some(hand) => match hand_label(b, hand) {
+            Some(own) => format!("{} / {own}", b.pad_label),
+            None => b.pad_label.to_string(),
+        },
+    };
+    let bindings = bindings(duty).map(|b| (b.keys_label.to_string(), label(b), b.what.to_string()));
     let mouse = MOUSE.iter().map(move |&(mouse, what)| match (duty, what) {
         (Duty::Combat, CENTRE) => ("wheel click", "", CENTRE),
         _ => (mouse, "", what),
     });
+    let text = |(keys, pad, what): (&str, &str, &str)| (keys.to_string(), pad.to_string(), what.to_string());
     let fire = (duty == Duty::Combat).then_some(("click", "", "fire"));
     bindings
-        .chain(fire)
-        .chain(mouse)
+        .chain(fire.map(text))
+        .chain(mouse.map(text))
         .map(|(keys, pad, what)| [Some(keys), with_pad.then_some(pad), Some(what)].into_iter().flatten().collect())
         .collect()
 }
@@ -518,16 +571,20 @@ pub const MOUSE: &[(&str, &str)] = &[
 mod tests {
     use super::*;
 
+    fn row(cells: &[&str]) -> Vec<String> {
+        cells.iter().map(|c| c.to_string()).collect()
+    }
+
     #[test]
     fn help_has_a_gamepad_column_only_with_a_pad() {
-        let without = help(Duty::Flight, false);
-        let with = help(Duty::Flight, true);
+        let without = help(Duty::Flight, None);
+        let with = help(Duty::Flight, Some(&Pad::default()));
         assert!(BINDINGS.iter().all(|b| !b.pad_label.is_empty()), "every action needs a Deck button or menu route");
         assert_eq!(without.len(), BINDINGS.len() + MOUSE.len());
         assert!(without.iter().all(|row| row.len() == 2));
         assert!(with.iter().all(|row| row.len() == 3));
-        assert!(with.contains(&vec!["R F", "R1 L1 (tap/hold; double tap full/idle)", "throttle up, down"]));
-        assert!(without.contains(&vec!["Space", "brakes"]));
+        assert!(with.contains(&row(&["R F", "R1 L1 (tap/hold; double tap full/idle)", "throttle up, down"])));
+        assert!(without.contains(&row(&["Space", "brakes"])));
     }
 
     /// What `COMBAT` takes the place of, and no more.
@@ -537,10 +594,10 @@ mod tests {
         let gone: Vec<Action> = BINDINGS.iter().map(|b| b.action).filter(|a| !in_force.contains(a)).collect();
         assert_eq!(gone, [Action::ListBack, Action::Brake, Action::Do(Command::StartOnRunway)]);
         assert_eq!(bindings(Duty::Flight).count(), BINDINGS.len());
-        let rows = help(Duty::Combat, true);
-        assert!(rows.contains(&vec!["Space", "A", "fire (on the ground: brakes)"]));
-        assert!(!rows.iter().any(|row| row.contains(&"brakes")), "{rows:?}");
-        assert!(!help(Duty::Flight, true).iter().flatten().any(|cell| cell.contains("fire")));
+        let rows = help(Duty::Combat, Some(&Pad::default()));
+        assert!(rows.contains(&row(&["Space", "A", "fire (on the ground: brakes)"])));
+        assert!(!rows.iter().any(|row| row.iter().any(|cell| cell == "brakes")), "{rows:?}");
+        assert!(!help(Duty::Flight, Some(&Pad::default())).iter().flatten().any(|cell| cell.contains("fire")));
     }
 
     #[test]

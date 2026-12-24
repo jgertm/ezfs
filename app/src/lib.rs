@@ -1025,13 +1025,15 @@ fn frame(app: &mut App, now: f64) -> bool {
     app.flight.actions.tapped = touch::layout(app).is_some();
     for pad in &flying {
         if !app.tunings.contains_key(&pad.id) {
-            let tuning = gamepad::saved_tuning(&app.window, &pad.id).unwrap_or_default();
+            let tuning = gamepad::saved_tuning(&app.window, &pad.id).unwrap_or_else(|| input::tuning::default_for(&pad.id));
             app.tunings.insert(pad.id.clone(), tuning);
         }
     }
     let (pads, commands) = match app.start.settings.tuning {
         Some(given) => {
-            let tunings = flying.iter().map(|pad| (pad.id.clone(), given)).collect();
+            // The address speaks of a thumb's stick: a joystick keeps its
+            // own.
+            let tunings = flying.iter().map(|pad| (pad.id.clone(), if input::joystick::is(&pad.id) { input::tuning::of(&app.tunings, &pad.id) } else { given })).collect();
             input::gamepad::poll_tuned(&app.pads, &flying, &app.saved, &tunings)
         }
         None => input::gamepad::poll_tuned(&app.pads, &flying, &app.saved, &app.tunings),
@@ -1047,7 +1049,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // until let go (`Flight::captures`).
     if !pause_input { for command in commands { if !app.flight.captures(command) { obey(app, command); } } }
     app.hud.set("pad", &input::gamepad::describe(&app.pads));
-    app.hud.set_html("help-rows", &hud::help_table(&input::help(air_combat::taught(app), gamepad_flies(app))));
+    app.hud.set_html("help-rows", &hud::help_table(&input::help(air_combat::taught(app), flying_pad(app))));
     let setup = match &app.setup {
         Some(setup) => input::setup::panel(setup, app.saved.contains_key(&setup.id)),
         None => app.setup_note.to_string(),
@@ -2729,7 +2731,12 @@ pub(crate) fn place_for_now(app: &mut App, placing: Placing) {
 /// Whether a gamepad flies, real or the touch controls': the help then
 /// has a column for its buttons. The mouse's pad has none.
 fn gamepad_flies(app: &App) -> bool {
-    app.pads.pad.as_ref().is_some_and(|pad| pad.id != input::mouse::ID)
+    flying_pad(app).is_some()
+}
+
+/// The gamepad, joystick or touch controls that fly, if any do.
+fn flying_pad(app: &App) -> Option<&input::Pad> {
+    app.pads.pad.as_ref().filter(|pad| pad.id != input::mouse::ID)
 }
 
 /// Whether the system scrolls the content with the fingers, as macOS
@@ -2834,6 +2841,9 @@ fn set_tuning(app: &mut App, id: &str, tuning: input::tuning::Tuning) {
     let tuning = tuning.clamped();
     app.tunings.insert(id.to_string(), tuning);
     gamepad::save_tuning(&app.window, id, &tuning);
+    if input::joystick::is(id) {
+        return;
+    }
     app.start.settings.tuning = (tuning != input::tuning::Tuning::default()).then_some(tuning);
     remember(app, &[]);
 }

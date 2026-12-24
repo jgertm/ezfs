@@ -10,6 +10,7 @@
 use serde::Serialize;
 
 use crate::gamepad::{self, Pad};
+use crate::joystick;
 use crate::tuning::{self, Tuning};
 
 /// One stick: right and down positive, as the Gamepad API has them.
@@ -60,7 +61,33 @@ pub struct Readout {
     /// reports it.
     pub held: Vec<bool>,
     pub tuning: Tuning,
+    /// A joystick's twist, as `Stick` has its two axes, and its lever,
+    /// 0 idle to 1 full.
+    pub twist: [f64; 2],
+    pub lever: Option<f64>,
 }
+
+/// The controls of a joystick, as the drawing lists them: the ones that
+/// are named together (`joystick`), and what they do.
+pub const HAND: [(&[usize], &str); 14] = {
+    use crate::joystick::*;
+    [
+        (&[TWIST_NAME], "RUDDER"),
+        (&[LEVER], "THROTTLE"),
+        (&[TRIM_DOWN, TRIM_UP], "TRIM"),
+        (&[0], "BRAKES"),
+        (&[ROLL_LEFT, ROLL_RIGHT], "ROLL TRIM"),
+        (&[HAT_UP, HAT_DOWN], "LOOK"),
+        (&[10], "LEVEL TRIM"),
+        (&[11], "CENTRE VIEW"),
+        (&[FLAPS_UP, FLAPS_DOWN], "FLAPS"),
+        (&[3], "CAMERA"),
+        (&[GEAR_UP, GEAR_DOWN, GEAR], "GEAR"),
+        (&[2], "ACTIONS"),
+        (&[AIRBRAKE_OUT, AIRBRAKE_IN, AIRBRAKE], "AIRBRAKE"),
+        (&[9], "PAUSE"),
+    ]
+};
 
 /// The readout of `pad`, the pad that flies, as `gamepad::poll_tuned`
 /// gives it: its tuning attached and its inverted axes turned round.
@@ -80,8 +107,10 @@ pub fn of(pad: &Pad) -> Readout {
         left: stick(0, 1),
         right: stick(2, 3),
         triggers: [Trigger { out: trigger(l).out, ..trigger(6) }, Trigger { out: trigger(r).out, ..trigger(7) }],
-        held: (0..17).map(|i| raw.buttons.get(i).is_some_and(|&b| b > gamepad::PRESSED)).collect(),
+        held: (0..raw.buttons.len().max(17)).map(|i| raw.buttons.get(i).is_some_and(|&b| b > gamepad::PRESSED)).collect(),
         tuning: pad.tuning,
+        twist: [axis(&raw, joystick::TWIST), gamepad::twist(pad)],
+        lever: pad.hand.as_ref().and_then(|hand| hand.lever),
     }
 }
 

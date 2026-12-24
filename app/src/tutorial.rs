@@ -45,6 +45,7 @@ pub fn family(app: &App) -> Family {
     match app.pads.pad.as_ref().map(|pad| pad.id.as_str()) {
         Some(input::touch::ID) => Family::Touch,
         Some(input::mouse::ID) => Family::Mouse,
+        Some(id) if input::joystick::is(id) => Family::Stick,
         Some(_) => Family::Pad,
         None => Family::Keys,
     }
@@ -59,6 +60,7 @@ pub fn sentence(app: &App, run: &Run) -> Option<String> {
     let words = tutorial::words(id, run.family).or_else(|| tutorial::words(spec.id, run.family))?;
     Some(match (run.family, app.pads.pad.as_ref()) {
         (Family::Pad, Some(pad)) => tutorial::for_pad(words, input::family::Family::of(&pad.id)),
+        (Family::Stick, Some(pad)) => tutorial::for_stick(words, pad.hand.as_ref()),
         _ => words.to_string(),
     })
 }
@@ -657,8 +659,7 @@ pub fn pads(app: &mut App) -> bool {
         return true;
     }
     let pressed = |b: usize| {
-        pad.buttons.get(b).copied().unwrap_or(0.0) > 0.5
-            && app.pads.before.as_ref().and_then(|p| p.buttons.get(b)).copied().unwrap_or(0.0) <= 0.5
+        input::gamepad::menu_down(pad, b) && !app.pads.before.as_ref().is_some_and(|p| input::gamepad::menu_down(p, b))
     };
     let (up, down, a) = (pressed(12), pressed(13), pressed(0));
     if up || down {

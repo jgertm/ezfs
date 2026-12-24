@@ -248,7 +248,7 @@ pub fn navigate(ac: &Aircraft, flight: &mut Flight, delta: i32) {
     }
 }
 
-pub const CAPTURE: u32 = (1 << 0) | (1 << 1) | (1 << 11) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15);
+pub const CAPTURE: u32 = (1 << 0) | (1 << 1) | (1 << 11) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) | (0b1111 << input::joystick::HAT_UP);
 
 /// Actions reads edges, but for a trim's left and right, which move it
 /// as long as they are held (`input::trim`). `captured` survives closing
@@ -259,7 +259,7 @@ pub const CAPTURE: u32 = (1 << 0) | (1 << 1) | (1 << 11) | (1 << 12) | (1 << 13)
 pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64) -> input::Tracking {
     let mut pad = inputs.pad.cloned();
     let mut before = inputs.pad_before.cloned();
-    let down = |p: Option<&input::Pad>, b| input::throttle::down(p, b);
+    let down = |p: Option<&input::Pad>, b| p.is_some_and(|p| input::gamepad::list_down(p, b));
     let pressed =
         |b| down(inputs.pad, b) && inputs.pad_before.is_some() && !down(inputs.pad_before, b);
     let rest = |p: &input::Pad| input::gamepad::stick(p, 2) == 0.0 && input::gamepad::stick(p, 3) == 0.0;
@@ -350,7 +350,7 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
         }
     }
     let mask = flight.captured;
-    for b in 0..17 {
+    for b in 0..=input::joystick::HAT_RIGHT {
         if mask & (1 << b) != 0 {
             if !down(inputs.pad, b) && !flight.actions.open {
                 flight.captured &= !(1 << b);

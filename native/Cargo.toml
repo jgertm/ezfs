@@ -9,6 +9,7 @@ app = { path = "../app" }
 clap = { workspace = true }
 gilrs = { workspace = true }
 input = { path = "../input" }
+libc = { workspace = true }
 perf = { path = "../perf" }
 png = { workspace = true }
 render = { path = "../render" }

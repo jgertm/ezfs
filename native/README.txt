@@ -25,6 +25,11 @@ Under Steam, the program reads the virtual gamepad that Steam gives to the game.
 The home button opens the Steam menu. The flight continues while the Steam menu is open.
 Press Start to pause the flight first.
 
+On Linux, the program reads a joystick or a throttle from the kernel, not from Steam.
+Move the throttle lever to connect it to the throttle of the aircraft.
+Open Controls in the pause menu for the function of each control.
+See input/README.md for the known devices.
+
 Report a problem
 ----------------
 

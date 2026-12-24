@@ -68,3 +68,66 @@ The instruments go where the picture is least important for the pilot:
 ## Pictures
 
 `bazelisk test //app:touch_pictures_test` (manual) writes pictures of the touch controls at the sizes of real phones and tablets, by day and by night, and of each view on approach and in cruise.
+
+# Joysticks
+
+A joystick is a stick or a throttle that the pilot holds in a hand. `src/joystick.rs` has the table of the joysticks (`MODELS`).
+The table gives the function and the name of each axis and button for one device. The vendor, the product, and the device name select the entry.
+
+| Device | Function |
+|---|---|
+| VKB Gladiator EVO R | Flies the aircraft |
+| VKB STECS, Modern Throttle, standard stem | Adds its levers and switches to the pad that flies |
+
+The pad that the pilot used last flies the aircraft. A stick at rest does not take control from a different pad.
+The throttle adds its controls to that pad. If no pad is connected, the throttle operates alone.
+
+## Stick controls
+
+| Control | Function |
+|---|---|
+| Stick, twist | Pitch, roll, and rudder |
+| Base lever | Throttle, with idle toward the pilot |
+| Trigger | Brakes. In Air Combat, the guns in the air. In a menu, select. |
+| Hat A1 | View and menu movement, in the digital and the analogue mode of the hat |
+| C1, pressed | View ahead |
+| Hat A3 | Pitch trim and aileron trim. Press it for level trim. |
+| Hat A4 | Up and down: flaps. Right: airbrake. Left: gear. |
+| A2 | Back |
+| B1 | Next camera |
+| D1 | Aircraft Actions. Hold it for the autopilot. |
+| F3 | Pause |
+
+## Throttle controls
+
+| Control | Function |
+|---|---|
+| Levers | Throttle, with idle toward the pilot. The lever that is further forward sets the throttle. |
+| BRK | Forward: airbrake in. Back: airbrake out. |
+| Stem lever | Gear up and gear down |
+| SW1 | Flaps |
+| EN1 | Pitch trim |
+
+## Response
+
+The stick has a dead zone of 2 % and the twist has a dead zone of 5 %. The response is linear.
+The last 1 % of the travel at each end is the stop.
+
+`src/lever.rs` connects a lever to the throttle. A lever does not set the throttle until the pilot moves it by 2 % of its travel.
+The throttle then moves to the lever at a limited rate and follows it. A key or a button that sets the throttle disconnects the lever until the next movement.
+
+## Add a joystick
+
+1. Record the events of the device while you move each control. The [joystick test](../app/tests/headless_joystick.rs) gives the format.
+2. Save the recording in `app/tests/sticks/`.
+3. Add the device to `MODELS` from the recording.
+4. Add the device to the test.
+
+## Limits
+
+- The native program on Linux flies an unknown joystick by the standard axis codes. An unknown throttle or set of pedals does nothing.
+- A browser needs the gamepad setup for an unknown joystick.
+- The entries of `MODELS` use the axis order of Linux. Other systems can use a different order.
+- Chrome on Linux reports only the first 32 buttons. The STECS flaps, gear lever, and trim encoder operate only in the native program.
+- Chrome on Linux uses the dead zone of the kernel. For the Gladiator this is one eighth of the travel, and the lever has it in the middle.
+- The model has no reverse thrust, so the levers have no reverse range.

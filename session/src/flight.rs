@@ -36,6 +36,9 @@ pub struct Flight {
     pub trigger: bool,
     #[serde(skip)]
     pub throttle_gesture: input::throttle::Throttle,
+    /// The throttle lever, if a device has one (`input::lever`).
+    #[serde(skip)]
+    pub lever: input::lever::Lever,
     /// How long each trim's input has been held (`input::trim`).
     #[serde(skip)]
     pub trim_holds: input::trim::Holds,
@@ -149,6 +152,7 @@ impl Flight {
             camera: Camera::Chase,
             look: Default::default(), actions: Default::default(), captured: 0, trigger: false,
             throttle_gesture: Default::default(),
+            lever: Default::default(),
             trim_holds: Default::default(),
             leveling: None,
             paused: false,
@@ -345,19 +349,25 @@ pub fn apply(
             controls: Controls { cutoff: !flight.controls.cutoff, ..flight.controls },
             ..*flight
         },
-        Command::ToggleGear if ac.gear_time.is_none() => *flight,
-        Command::ToggleGear => Flight {
-            controls: Controls { gear: if flight.controls.gear > 0.5 { 0.0 } else { 1.0 }, ..flight.controls },
-            ..*flight
-        },
-        Command::ToggleAirbrake if ac.airbrake_time.is_none() => *flight,
-        Command::ToggleAirbrake => Flight {
-            controls: Controls { airbrake: if flight.controls.airbrake > 0.5 { 0.0 } else { 1.0 }, ..flight.controls },
-            ..*flight
-        },
+        Command::ToggleGear => command_gear(ac, flight, flight.controls.gear <= 0.5),
+        Command::SetGear { up } => command_gear(ac, flight, up),
+        Command::ToggleAirbrake => command_airbrake(ac, flight, flight.controls.airbrake <= 0.5),
+        Command::SetAirbrake { out } => command_airbrake(ac, flight, out),
         Command::ToggleExteriorLights => Flight { lights: Switches { exterior: !flight.lights.exterior, ..flight.lights }, ..*flight },
         Command::ToggleLandingLights => Flight { lights: Switches { landing: !flight.lights.landing, ..flight.lights }, ..*flight },
     }
+}
+
+/// The gear lever put up or down, on an aircraft that has one.
+fn command_gear(ac: &Aircraft, flight: &Flight, up: bool) -> Flight {
+    let gear = if ac.gear_time.is_none() { flight.controls.gear } else { up as u8 as f64 };
+    Flight { controls: Controls { gear, ..flight.controls }, ..*flight }
+}
+
+/// The airbrake switch put out or in, on an aircraft that has one.
+fn command_airbrake(ac: &Aircraft, flight: &Flight, out: bool) -> Flight {
+    let airbrake = if ac.airbrake_time.is_none() { flight.controls.airbrake } else { out as u8 as f64 };
+    Flight { controls: Controls { airbrake, ..flight.controls }, ..*flight }
 }
 
 /// The speed a start in the air flies at, m/s.
@@ -431,6 +441,8 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
     next.look.advance(next.camera, inputs.pad, dt);
     let (mut controls, trim_holds) = input::controls(&next.controls, &next.trim_holds, inputs, dt);
     controls.throttle = next.throttle_gesture.advance(controls.throttle, inputs.pad, inputs.pad_before, dt);
+    let lever = inputs.pad.and_then(|pad| pad.hand.as_ref()).and_then(|hand| hand.lever);
+    (next.lever, controls.throttle) = input::lever::advance(next.lever, controls.throttle, lever, dt);
     // The pilot's hands against the autopilot's: a deliberate input
     // disconnects it; the throttle stays the pilot's.
     let (autopilot, controls) = crate::autopilot::hands(&next.autopilot, next.state.time, controls);

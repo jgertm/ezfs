@@ -1,5 +1,6 @@
 //! Persistent, independent camera offsets. Angles in radians.
 use crate::flight::Camera;
+use input::joystick::{HAT_DOWN, HAT_LEFT, HAT_RIGHT, HAT_UP};
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Offset {
@@ -58,10 +59,12 @@ impl Look {
     }
     pub fn advance(&mut self, camera: Camera, pad: Option<&input::Pad>, dt: f64) {
         let Some(pad) = pad else { return };
-        let x = input::gamepad::stick(pad, 2);
+        // A joystick's hat looks too (`input::joystick`).
+        let hat = |to, from| input::gamepad::button(pad, to) - input::gamepad::button(pad, from);
+        let x = input::gamepad::stick(pad, 2) + hat(HAT_RIGHT, HAT_LEFT);
         // Up on the stick looks up; the pad's tuning may turn it round
         // (`input::tuning`).
-        let y = -input::gamepad::stick(pad, 3);
+        let y = -input::gamepad::stick(pad, 3) + hat(HAT_UP, HAT_DOWN);
         let dt = if dt.is_finite() {
             dt.clamp(0.0, 0.25)
         } else {

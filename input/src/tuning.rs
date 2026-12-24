@@ -287,17 +287,24 @@ fn percent(v: f64) -> String {
 pub type Tunings = HashMap<String, Tuning>;
 
 pub fn of(tunings: &Tunings, id: &str) -> Tuning {
-    tunings.get(id).copied().unwrap_or_default()
+    tunings.get(id).copied().unwrap_or_else(|| default_for(id))
+}
+
+/// The tuning a pad has until its pilot sets one: a joystick's own
+/// (`joystick::TUNING`), or the Standard preset.
+pub fn default_for(id: &str) -> Tuning {
+    if crate::joystick::is(id) { crate::joystick::TUNING } else { Tuning::default() }
 }
 
 /// The pad as the simulator takes it: its tuning attached and the axes
 /// it inverts turned round. In the standard layout: pitch is axis 1,
 /// roll axis 0, the look axes 2 and 3; the rudder's two triggers (6, 7)
-/// and the throttle's two bumpers (4, 5) swap.
+/// and the throttle's two bumpers (4, 5) swap. A joystick's twist and its
+/// lever turn round too.
 pub fn apply(pad: &Pad, tuning: Tuning) -> Pad {
     let mut out = Pad { tuning, ..pad.clone() };
     let i = tuning.invert;
-    for (on, axis) in [(i.roll, 0), (i.pitch, 1), (i.look_x, 2), (i.look_y, 3)] {
+    for (on, axis) in [(i.roll, 0), (i.pitch, 1), (i.look_x, 2), (i.look_y, 3), (i.yaw, crate::joystick::TWIST)] {
         if on {
             if let Some(a) = out.axes.get_mut(axis) {
                 *a = -*a;
@@ -308,6 +315,9 @@ pub fn apply(pad: &Pad, tuning: Tuning) -> Pad {
         if on && out.buttons.len() > a.max(b) {
             out.buttons.swap(a, b);
         }
+    }
+    if let Some(hand) = out.hand.as_mut().filter(|_| i.throttle) {
+        hand.lever = hand.lever.map(|lever| 1.0 - lever);
     }
     out
 }
