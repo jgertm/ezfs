@@ -269,6 +269,13 @@ impl Ranges {
         Ranges { most, ..Default::default() }
     }
 
+    /// This empty run with `capacity` slots from the start.
+    pub fn with(mut self, capacity: u32) -> Ranges {
+        self.capacity = capacity;
+        self.give(0, capacity);
+        self
+    }
+
     /// A range of `n`, growing the run if it must: the new capacity is
     /// then larger, and what is held must be moved to a buffer as large.
     /// None if it cannot grow so far (`most`): nothing is changed.

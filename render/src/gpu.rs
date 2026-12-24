@@ -6451,9 +6451,19 @@ fn bridges_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, par
     })
 }
 
-/// The bridges' arenas, empty.
-fn bridges(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> crate::bridges::Bridges {
-    let buffers: Vec<wgpu::Buffer> = (0..5).map(|n| bridge_buffer(device, n, 0)).collect();
+/// The room for vertices, indices, parts, lines and tiles, MiB, that the
+/// native program makes at its start for the bridges and buildings of a
+/// dense city, and for its landmarks. An arena that grows in flight takes a
+/// new block of memory from the driver: 30 to 40 ms on the Steam Deck. It
+/// also holds the old and the new arena at once. A browser makes room as
+/// the scene needs it.
+const CITY_ROOM: [u64; 5] = [144, 28, 4, 1, 1];
+const LANDMARK_ROOM: [u64; 5] = [40, 4, 1, 1, 1];
+
+/// The bridges' arenas, empty, with `room` for what is to come.
+fn bridges(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, room: [u64; 5]) -> crate::bridges::Bridges {
+    let room = |n: usize| if cfg!(target_arch = "wasm32") { 0 } else { ((room[n] << 20) / crate::bridges::SLOT_BYTES[n]).min(u64::from(arena_slots(device, n))) as u32 };
+    let buffers: Vec<wgpu::Buffer> = (0..5).map(|n| bridge_buffer(device, n, room(n))).collect();
     let [vertices, indices, parts, lines, tiles]: [wgpu::Buffer; 5] = buffers.try_into().ok().expect("five arenas");
     let bind_group = bridges_bind_group(device, layout, &parts, &lines, &tiles);
     crate::bridges::Bridges {
@@ -6467,7 +6477,7 @@ fn bridges(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> crate::brid
         lines,
         tiles,
         bind_group,
-        ranges: std::array::from_fn(|n| crate::bridges::Ranges::limited(arena_slots(device, n))),
+        ranges: std::array::from_fn(|n| crate::bridges::Ranges::limited(arena_slots(device, n)).with(room(n))),
         held: HashMap::new(),
         refused: Default::default(),
     }
@@ -7415,8 +7425,8 @@ impl Renderer {
         let picture = scaled((config.width, config.height), scale);
         let targets = targets(&device, &layouts, picture, &tone_buffer, &tables, false);
         let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
-        let landmark_arena = bridges(&device, &layouts.bridges_group);
-        let bridges = bridges(&device, &layouts.bridges_group);
+        let landmark_arena = bridges(&device, &layouts.bridges_group, LANDMARK_ROOM);
+        let bridges = bridges(&device, &layouts.bridges_group, CITY_ROOM);
         loop {
             let Some((n, result)) = crate::aside::first(&mut making, &mut timer).await else {
                 if making.iter().all(Option::is_none) {
