@@ -152,18 +152,18 @@ pub struct SplitTriangles {
 pub fn split_triangles(triangles: &[u32], shares: &[i8]) -> SplitTriangles {
     let (mut open, mut land, mut shore) = (Vec::new(), Vec::new(), Vec::new());
     for triangle in triangles.chunks_exact(3) {
-        let at: Vec<(usize, usize)> = triangle.iter().map(|&v| grid_of(v as usize)).collect();
-        let (i0, i1) = (at.iter().map(|a| a.0).min().unwrap_or(0), at.iter().map(|a| a.0).max().unwrap_or(0));
-        let (j0, j1) = (at.iter().map(|a| a.1).min().unwrap_or(0), at.iter().map(|a| a.1).max().unwrap_or(0));
+        let at = [0, 1, 2].map(|n| grid_of(triangle[n] as usize));
+        let span = |of: [usize; 3]| (of[0].min(of[1]).min(of[2]), of[0].max(of[1]).max(of[2]));
+        let ((i0, i1), (j0, j1)) = (span(at.map(|a| a.0)), span(at.map(|a| a.1)));
         let width = (i1 - i0).max(j1 - j0).max(1);
-        let (mut all, mut none) = (true, true);
+        // The least and the most water of the samples about it.
+        let (mut least, mut most) = (i8::MAX, i8::MIN);
         for j in j0.saturating_sub(width)..=(j1 + width).min(GRID - 1) {
-            for i in i0.saturating_sub(width)..=(i1 + width).min(GRID - 1) {
-                let share = f32::from(shares[grid_vertex(i, j)]);
-                all &= share >= WET_ALL;
-                none &= share <= WET_FROM;
+            for &share in &shares[grid_vertex(i0.saturating_sub(width), j)..=grid_vertex((i1 + width).min(GRID - 1), j)] {
+                (least, most) = (least.min(share), most.max(share));
             }
         }
+        let (all, none) = (f32::from(least) >= WET_ALL, f32::from(most) <= WET_FROM);
         let into = if all { &mut open } else if none { &mut land } else { &mut shore };
         into.extend_from_slice(triangle);
     }
