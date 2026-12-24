@@ -216,11 +216,25 @@ class GitHub:
 
 
 def counts(report):
-    return {what: len(report[what]) for what in ("changed", "new", "removed")} | {"same": report["same"]}
+    return {what: len(report[what]) for what in ("changed", "new", "removed")} | {"not visible": len(report["not_visible"]), "same": report["same"]}
 
 
 def percent(part):
     return "< 0.01 %" if 0 < part < 0.0001 else f"{part * 100:.2f} %"
+
+
+def differs(report):
+    """Whether a person can see a difference, or read one."""
+    return any(report[what] for what in ("changed", "new", "removed"))
+
+
+def cells(report):
+    """The counts for the table, with the largest difference that is not visible."""
+    made = counts(report)
+    if hidden := report["not_visible"]:
+        # The report has them in the order of the color difference.
+        made["not visible"] = f"{len(hidden)}, max. ΔE {hidden[0]['color']:.2f} `{hidden[0]['name']}`"
+    return [str(cell) for cell in made.values()]
 
 
 def amounts(report):
@@ -245,18 +259,19 @@ def flights(report):
 
 
 def summary(rows, speeds, failed):
-    """The job's summary: a table with a row for each comparison that differs,
-    and the speeds of the flights."""
+    """The job's summary: a table with a row for each comparison that is not
+    the same in all files, and the speeds of the flights."""
     if failed:
         return "The comparisons were not made. Read the log of the job `generate-comparisons`, and run it again.\n"
     if not rows:
         return "Nothing differs from `main`.\n"
     lines = [
-        "| Report | Changed | New | Removed | Same | Pixels changed (median) | Difference (median) | Largest difference |",
-        "|---|--:|--:|--:|--:|--:|--:|---|",
+        "| Report | Changed | New | Removed | Not visible | Same | Pixels changed (median) | Difference (median) | Largest difference |",
+        "|---|--:|--:|--:|--:|--:|--:|--:|---|",
         *rows,
         "",
         "The statistics are of the changed files. The difference is the mean over all pixels: 100 % is from black to white.",
+        "The reports do not show a picture that changed by less than a person can see. ΔE is the largest color difference of one of its pixels.",
         "",
     ]
     if speeds:
@@ -271,7 +286,7 @@ def publish(args):
 
     artifacts, rows = [], []
     for name, report in reports.items():
-        if not report["pages"]:
+        if not differs(report) and not report["not_visible"]:
             continue
         links = []
         for n, page in enumerate(report["pages"], 1):
@@ -280,19 +295,24 @@ def publish(args):
             artifacts.append(artifact)
             shown = f"`{report['label']}`" + artifact.removeprefix(name)
             links.append(f"[{shown}]({github.page}/pull/{args.pull}/artifacts/{made['number']})")
-        rows.append(f"| {'<br>'.join(links)} | " + " | ".join([*map(str, counts(report).values()), *amounts(report)]) + " |")
+        # With nothing to see, a report has no page.
+        first = "<br>".join(links) or f"`{report['label']}`"
+        rows.append(f"| {first} | " + " | ".join([*cells(report), *amounts(report)]) + " |")
 
+    differing = sum(map(differs, reports.values()))
     speeds = [line for report in reports.values() for line in flights(report)]
     if not failed:
         for artifact in set(github.artifacts(args.pull)) - set(artifacts):
             github.call("DELETE", f"/pulls/{args.pull}/artifacts/{urllib.parse.quote(artifact)}")
-        github.label(args.pull, LABEL, bool(rows))
+        github.label(args.pull, LABEL, differing > 0)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
         out.write(summary(rows, speeds, failed))
     if failed:
         verdict = "failure", "The comparisons were not made"
+    elif differing:
+        verdict = "success", f"{differing} of {len(reports)} comparisons differ from main"
     elif rows:
-        verdict = "success", f"{len(rows)} of {len(reports)} comparisons differ from main"
+        verdict = "success", "No visible difference from main"
     else:
         verdict = "success", "Nothing differs from main"
     github.status(args.head, *verdict, f"{github.page}/actions/runs/{os.environ['GITHUB_RUN_ID']}")

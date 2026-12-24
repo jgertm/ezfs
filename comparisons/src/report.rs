@@ -7,10 +7,12 @@
 //! its frame times (flight.rs), a heat map its colours and where they
 //! changed (heatmap.rs), an aircraft's sound both to hear in turn
 //! (//sound:page), JSON a table of the values that changed, text its lines,
-//! and any other file its size and checksum.
+//! and any other file its size and checksum. A picture that changed by less
+//! than a person can see (visible.rs) is only counted.
 
 mod flight;
 mod heatmap;
+mod visible;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -43,8 +45,8 @@ struct Cli {
     after: Vec<(String, PathBuf)>,
 
     /// The JSON file to write: the files that changed with how much, the
-    /// names of those that are new or removed, how many are the same, and
-    /// the pages, HTML
+    /// names of those that are new or removed, the pictures whose change is
+    /// not visible, how many are the same, and the pages, HTML
     #[arg(long)]
     out: PathBuf,
 }
@@ -103,6 +105,9 @@ enum Outcome {
     Same,
     /// `flight` has the frame rates of a flight or a heat map, for the comment.
     Changed { amount: Amount, html: String, flight: Option<Value> },
+    /// A picture that changed by less than a person can see. `color` is the
+    /// largest change of a pixel, ΔE*ab.
+    NotVisible { amount: Amount, color: f64 },
     New { html: String },
     Removed { html: String },
 }
@@ -340,12 +345,16 @@ fn changed(name: &str, before: &[u8], after: &[u8]) -> Result<Outcome, String> {
             let html = image("whole", before)? + &image("whole", after)?;
             return Ok(Outcome::Changed { amount: Amount::FULL, flight: None, html: section(name, &format!("{}x{} on main, now {}x{}", a.0, a.1, b.0, b.1), &html) });
         }
-        // A drawing repeats to the last bit, so any other pixel is a change.
+        // A drawing repeats to the last bit, so only equal pictures are the same.
         let other = pixels_a.iter().zip(&pixels_b).filter(|(p, q)| p != q).count();
         if other == 0 {
             return Ok(Outcome::Same);
         }
         let amount = Amount { part: other as f64 / pixels_a.len() as f64, difference: mean_difference(&pixels_a, &pixels_b) };
+        let change = visible::change(&pixels_a, &pixels_b, width_a);
+        if !change.visible() {
+            return Ok(Outcome::NotVisible { amount, color: change.pixel });
+        }
         let what = format!("difference {}, {} of the pixels", percent(amount.difference), percent(amount.part));
         return Ok(Outcome::Changed { amount, flight: None, html: section(name, &what, &pair(before, after)?) });
     }
@@ -503,7 +512,7 @@ fn report(before: &Files, after: &Files) -> Result<Value, String> {
     let names: Vec<&String> = before.keys().chain(after.keys()).filter(|name| !timed(name)).collect::<BTreeSet<_>>().into_iter().collect();
     let within = directory(&names);
     let outcomes = laps::parallel::map_singly(&names, |_, name| outcome(within, name, before, after)).into_iter().collect::<Result<Vec<_>, _>>()?;
-    let (mut changed, mut new, mut removed, mut same) = (Vec::new(), Vec::new(), Vec::new(), 0);
+    let (mut changed, mut not_visible, mut new, mut removed, mut same) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), 0);
     // The largest difference first. A new or removed file differs in full.
     let mut sections = Vec::new();
     for (name, outcome) in names.into_iter().zip(outcomes) {
@@ -513,6 +522,7 @@ fn report(before: &Files, after: &Files) -> Result<Value, String> {
                 changed.push((amount, &name[within.len()..], flight));
                 sections.push((amount.difference, html));
             }
+            Outcome::NotVisible { amount, color } => not_visible.push((color, amount, &name[within.len()..])),
             Outcome::New { html } => {
                 new.push(name);
                 sections.push((1.0, html));
@@ -524,6 +534,7 @@ fn report(before: &Files, after: &Files) -> Result<Value, String> {
         }
     }
     changed.sort_by(|a, b| b.0.difference.total_cmp(&a.0.difference));
+    not_visible.sort_by(|a, b| b.0.total_cmp(&a.0));
     sections.sort_by(|a, b| b.0.total_cmp(&a.0));
     let sections: Vec<String> = sections.into_iter().map(|s| s.1).collect();
     Ok(json!({
@@ -534,6 +545,7 @@ fn report(before: &Files, after: &Files) -> Result<Value, String> {
             }
             file
         }).collect::<Vec<_>>(),
+        "not_visible": not_visible.iter().map(|(color, amount, name)| json!({"name": name, "part": amount.part, "difference": amount.difference, "color": color})).collect::<Vec<_>>(),
         "new": new,
         "removed": removed,
         "same": same,
@@ -609,7 +621,8 @@ mod tests {
         // By how much they differ: `faint` is all of the pixels by a little.
         let changed = report["changed"].as_array().unwrap();
         let names: Vec<&str> = changed.iter().map(|c| c["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["mesh.bin", "size.png", "counts.json", "list.txt", "a.png", "faint.png", "little.png", "least.png"]);
+        assert_eq!(names, ["mesh.bin", "size.png", "counts.json", "list.txt", "a.png", "faint.png", "little.png"]);
+        assert_eq!(report["not_visible"][0]["name"], "least.png");
         assert_eq!((&changed[4]["part"], &changed[5]["part"]), (&json!(0.5), &json!(1.0)));
         assert!((changed[5]["difference"].as_f64().unwrap() - 10.0 / 255.0).abs() < 1e-9);
         assert_eq!((&report["new"], &report["removed"]), (&json!(["come.txt"]), &json!(["gone.png"])));
@@ -629,7 +642,7 @@ mod tests {
         ] {
             assert!(page.contains(part), "no {part}");
         }
-        assert_eq!(page.matches("type=\"range\"").count(), 4);
+        assert_eq!(page.matches("type=\"range\"").count(), 3);
     }
 
     /// A binary glTF file with a part for each name, a triangle whose first
@@ -709,9 +722,43 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_shows_only_what_a_person_can_see() {
+        let paint = |level: &dyn Fn(usize) -> u8| {
+            let mut file = Vec::new();
+            let mut encoder = png::Encoder::new(&mut file, 200, 100);
+            encoder.set_color(png::ColorType::Rgb);
+            let pixels: Vec<u8> = (0..200 * 100).flat_map(|n| [level(n); 3]).collect();
+            encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+            file
+        };
+        // A step up or down in each pixel, as rounding does.
+        let rounded = |n: usize| if n * 7919 % 13 < 6 { 91 } else { 89 };
+        // In one of them, a lamp of two pixels goes out. The mean of its
+        // picture changes far less than that of the noise.
+        let lamp = |n: usize| if n == 9050 || n == 9051 { 200 } else { 90 };
+        let before = files(&[("noise.png", &paint(&|_| 90)), ("lamp.png", &paint(&lamp)), ("gone.png", &paint(&|_| 90)), ("same.png", &paint(&|_| 90))]);
+        let after = files(&[("noise.png", &paint(&rounded)), ("lamp.png", &paint(&|_| 90)), ("come.png", &paint(&|_| 90)), ("same.png", &paint(&|_| 90))]);
+        let made = report(&before, &after).unwrap();
+        assert_eq!((made["changed"].as_array().unwrap().len(), &made["changed"][0]["name"]), (1, &json!("lamp.png")));
+        assert_eq!((&made["new"], &made["removed"], &made["same"]), (&json!(["come.png"]), &json!(["gone.png"]), &json!(1)));
+        let noise = &made["not_visible"][0];
+        assert_eq!((&noise["name"], &noise["part"]), (&json!("noise.png"), &json!(1.0)));
+        assert!(noise["difference"].as_f64() > made["changed"][0]["difference"].as_f64());
+        assert!((0.3..0.5).contains(&noise["color"].as_f64().unwrap()), "{noise}");
+        let page = made["pages"][0].as_str().unwrap();
+        assert!(page.contains("<h2>lamp.png ") && page.contains("<h2>come.png ") && page.contains("<h2>gone.png ") && !page.contains("noise.png"));
+        assert_eq!(made, report(&before, &after).unwrap());
+
+        // With nothing else, there is no page.
+        let only = |files: &Files| Files::from([("noise.png".to_string(), files["noise.png"].clone())]);
+        let made = report(&only(&before), &only(&after)).unwrap();
+        assert_eq!((made["pages"].as_array().unwrap().len(), made["not_visible"].as_array().unwrap().len(), &made["same"]), (0, 1, &json!(0)));
+    }
+
+    #[test]
     fn nothing_changed_has_no_page() {
         let same = files(&[("a.png", &picture(100, 0))]);
-        assert_eq!(report(&same, &same).unwrap(), json!({"changed": [], "new": [], "removed": [], "same": 1, "pages": []}));
+        assert_eq!(report(&same, &same).unwrap(), json!({"changed": [], "not_visible": [], "new": [], "removed": [], "same": 1, "pages": []}));
     }
 
     #[test]
