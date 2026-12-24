@@ -11,7 +11,7 @@
 //! by as much, so none comes or goes at once. All shrink to nothing from
 //! `FADING_CROWN` to `FAR_CROWN` pixels.
 
-pub const NEAR_CROWN: f32 = 2.0;
+pub const NEAR_CROWN: f32 = 3.0;
 pub const FADING_CROWN: f32 = 0.65;
 pub const FAR_CROWN: f32 = 0.5;
 
@@ -98,8 +98,8 @@ mod tests {
         for (count, tall, down) in [(32, 2.0, 0.05), (32, 2.0, 0.5), (17, 1.2, 0.9), (5, 3.0, 0.0), (1, 2.0, 0.1)] {
             let (top, side) = (std::f32::consts::PI * down, 1.3 * tall * (1.0 - down * down as f32).sqrt());
             let mut before: Option<Vec<[f32; 2]>> = None;
-            for step in 0..=3000 {
-                let crown = 2.1 - 1.6 * step as f32 / 3000.0;
+            for step in 0..=8000 {
+                let crown = NEAR_CROWN + 0.1 - (NEAR_CROWN + 0.1 - FAR_CROWN) * step as f32 / 8000.0;
                 let trees: Vec<[f32; 2]> = match drawn(count, crown, tall, down) {
                     Drawn::Whole => vec![[1.0; 2]; count],
                     Drawn::Thinned(Thin(trees)) => trees[..count].to_vec(),
