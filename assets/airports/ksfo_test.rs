@@ -79,6 +79,8 @@ fn terminals_have_their_own_roofs_and_glass() {
         assert!(building.terraces.len() >= least, "{id}: {} roofs", building.terraces.len());
         let ground: f64 = building.terraces.iter().map(|t| t.bottom).fold(f64::MAX, f64::min);
         for t in &building.terraces {
+            // A roof's foot is on the ground or in a lower roof: no slit.
+            assert!(t.bottom <= ground || building.terraces.iter().any(|u| u.bottom < t.bottom && (0.0..1.0).contains(&(u.top - t.bottom))), "{id}: a roof at {} m floats", t.bottom);
             assert!(t.top > t.bottom && t.top - ground < 45., "{id}: a roof {} m up", t.top - ground);
         }
         let mapped = area(&[&[building.outline.clone()][..], &building.holes].concat());

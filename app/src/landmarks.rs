@@ -628,7 +628,7 @@ impl Landmarks {
 }
 
 /// A mesh as the renderer takes it.
-pub(crate) fn mesh(level: &PlacedLevel) -> Result<render::landmark::Mesh, String> {
+pub(crate) fn mesh(level: &PlacedLevel, airport: bool) -> Result<render::landmark::Mesh, String> {
     let mesh = level.model.mesh();
     if mesh.lines.len() > render::landmark::MAX_LINES {
         return Err(format!("{} lines; the renderer draws {}", mesh.lines.len(), render::landmark::MAX_LINES));
@@ -652,6 +652,7 @@ pub(crate) fn mesh(level: &PlacedLevel) -> Result<render::landmark::Mesh, String
     };
     let crowns = if level.placements.is_empty() { Vec::new() } else { level.model.crowns() };
     Ok(render::landmark::Mesh {
+        airport,
         placements: level.placements.iter().enumerate().map(|(n, p)| render::landmark::Placement {
             translation: p.translation.to_array(), rotation: p.rotation.to_array(),
             scale: p.scale.to_array(), ordinal: n as u32,
@@ -779,11 +780,11 @@ async fn fetch(landmarks: &Shared, level: Level, paved: bool) -> Result<(), Erro
     if landmarks.borrow().index.landmarks[level.0].levels.len() == level.1 {
         return fetch_far(landmarks, level).await;
     }
-    let (address, tolerance, paved) = {
+    let (address, tolerance, airport, paved) = {
         let l = &landmarks.borrow().index.landmarks[level.0].levels[level.1];
-        (format!("{}?v={}", l.path, l.digest), l.tolerance as f32, l.pavement.as_ref().filter(|_| paved).map(|p| format!("{}?v={}", p.path, p.digest)))
+        (format!("{}?v={}", l.path, l.digest), l.tolerance as f32, l.pavement.is_some(), l.pavement.as_ref().filter(|_| paved).map(|p| format!("{}?v={}", p.path, p.digest)))
     };
-    let mesh = assets::load_decoded(&address, move |bytes| Ok(render::PreparedLandmark::new(mesh(&PlacedLevel::decode(&bytes)?)?, tolerance))).await?;
+    let mesh = assets::load_decoded(&address, move |bytes| Ok(render::PreparedLandmark::new(mesh(&PlacedLevel::decode(&bytes)?, airport)?, tolerance))).await?;
     // An airport's pavement comes with its level, and is drawn with it.
     let pavement = match paved {
         Some(at) => Some(load_paving(&at).await?),

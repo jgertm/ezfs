@@ -1194,14 +1194,107 @@ pub fn pavement(airport: &Airport, plan: &Plan) -> Result<Pavement, String> {
 /// The glass of a terminal's walls, m: estimates from aerial photographs of
 /// San Francisco's boarding areas (Wikimedia Commons, "Aerial view of SFO
 /// from departing flight, September 2025"). The ramp's storey is closed.
-/// The glass is lit day and night, as a hospital's is.
+/// The page's finish leaves a sixth of each storey closed above and below
+/// its glass (`TERMINAL_WALL`).
 const RAMP_STOREY: f64 = 4.5;
-const SILL: f64 = 0.3;
-const FASCIA: f64 = 0.6;
 const TERMINAL_STOREY: f64 = 4.5;
 const TERMINAL_BAY: f64 = 3.0;
-/// The tolerance from which the glass is left out, m.
-const GLAZED: f64 = 3.0;
+/// The least height of a wall above its sill that has glass, m.
+const LEAST_GLASS: f64 = 1.9;
+
+/// The narrowest ledge between two roofs that a survey tells from none, m:
+/// `ON_WALL` of the surveyor's airport.rs.
+const LEAST_LEDGE: f64 = 2.5;
+
+/// A roof's outline with its walls on those of the lower roofs wherever it
+/// is within `reach` of them, by the same corners: no ledge is narrower.
+fn standing(ring: &[DVec2], below: &[&[DVec2]], reach: f64) -> Vec<DVec2> {
+    // The nearest wall below a corner: its ring, how far round it, in
+    // corners, and the place. A corner of it goes before its sides.
+    let on = |p: DVec2| {
+        let nearest = |places: &mut dyn Iterator<Item = (usize, f64, DVec2)>| places.min_by(|a, b| a.2.distance(p).total_cmp(&b.2.distance(p))).filter(|q| q.2.distance(p) < reach);
+        let corners = &mut below.iter().enumerate().flat_map(|(k, ring)| ring.iter().enumerate().map(move |(n, &q)| (k, n as f64, q)));
+        let sides = &mut below.iter().enumerate().flat_map(|(k, ring)| {
+            (0..ring.len()).map(move |n| {
+                let (a, b) = (ring[n], ring[(n + 1) % ring.len()]);
+                let t = ((p - a).dot(b - a) / (b - a).length_squared().max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
+                (k, n as f64 + t, a.lerp(b, t))
+            })
+        });
+        nearest(corners).or_else(|| nearest(sides))
+    };
+    // A side that passes a corner below has one there.
+    let split = (0..ring.len()).flat_map(|n| {
+        let (a, b) = (ring[n], ring[(n + 1) % ring.len()]);
+        let beside = |&c: &DVec2| {
+            let t = (c - a).dot(b - a) / (b - a).length_squared().max(f64::MIN_POSITIVE);
+            (t > 0.0 && t < 1.0 && a.lerp(b, t).distance(c) < reach).then_some(t)
+        };
+        let mut at: Vec<f64> = below.iter().flat_map(|ring| ring.iter()).filter_map(beside).collect();
+        at.sort_by(f64::total_cmp);
+        std::iter::once(a).chain(at.into_iter().map(move |t| a.lerp(b, t)))
+    });
+    let placed: Vec<_> = split.map(|p| (p, on(p))).collect();
+    let mut out: Vec<DVec2> = Vec::new();
+    for (n, &(p, at)) in placed.iter().enumerate() {
+        let (q, to) = placed[(n + 1) % placed.len()];
+        let (from, until) = (at.map_or(p, |a| a.2), to.map_or(q, |b| b.2));
+        out.push(from);
+        // Between two places on one ring, that ring's corners.
+        if let (Some((k, s, _)), Some((l, e, _))) = (at, to)
+            && k == l
+        {
+            // The one way round it, or the other.
+            let count = below[k].len();
+            let way = |s: f64, e: f64| -> Vec<DVec2> {
+                let e = if e < s { e + count as f64 } else { e };
+                (s.floor() as usize + 1..e.ceil() as usize).map(|c| below[k][c % count]).collect()
+            };
+            let back = way(e, s).into_iter().rev().collect();
+            let near = |c: &DVec2| {
+                let t = ((*c - from).dot(until - from) / (until - from).length_squared().max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
+                from.lerp(until, t).distance(*c) < reach
+            };
+            out.extend([way(s, e), back].into_iter().find(|between| between.iter().all(near)).into_iter().flatten());
+        }
+    }
+    out.dedup();
+    while out.len() > 1 && out.first() == out.last() {
+        out.pop();
+    }
+    out
+}
+
+/// A roof's triangles, as pieces of three or four corners anticlockwise:
+/// two that share a side are one where the four corners are convex. The
+/// fourth corner of a piece of three is its third.
+fn quads(corners: &[DVec2], triangles: &[usize]) -> Vec<[usize; 4]> {
+    let turn = |a: usize, b: usize, c: usize| (corners[b] - corners[a]).perp_dot(corners[c] - corners[a]);
+    let pieces: Vec<[usize; 3]> = triangles
+        .chunks_exact(3)
+        .map(|t| if turn(t[0], t[1], t[2]) < 0.0 { [t[0], t[2], t[1]] } else { [t[0], t[1], t[2]] })
+        .filter(|t| turn(t[0], t[1], t[2]) > 0.0)
+        .collect();
+    let sides: HashMap<(usize, usize), (usize, usize)> = pieces.iter().enumerate().flat_map(|(n, t)| (0..3).map(move |k| ((t[k], t[(k + 1) % 3]), (n, t[(k + 2) % 3])))).collect();
+    let mut taken = vec![false; pieces.len()];
+    let mut out = Vec::new();
+    for (n, t) in pieces.iter().enumerate() {
+        if std::mem::replace(&mut taken[n], true) {
+            continue;
+        }
+        let joined = (0..3).find_map(|k| {
+            let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+            // The other triangle on the side from a to b, and its far corner.
+            let &(other, d) = sides.get(&(b, a))?;
+            (!taken[other] && turn(c, a, d) > 0.0 && turn(d, b, c) > 0.0).then_some((other, [c, a, d, b]))
+        });
+        out.push(match joined {
+            Some((other, quad)) => { taken[other] = true; quad }
+            None => [t[0], t[1], t[2], t[2]],
+        });
+    }
+    out
+}
 
 fn middle(ring: &[[f64; 2]]) -> DVec2 {
     ring.iter().fold(DVec2::ZERO, |sum, p| sum + DVec2::from_array(*p)) / ring.len() as f64
@@ -1334,66 +1427,63 @@ impl Maker<'_> {
         self.sweep(profile, &places, space(right), plan.up().as_vec3(), true);
     }
 
-    /// The upright walls on rings, an outline anticlockwise in the plan and
-    /// its holes clockwise. `units` are the texture's units in a metre up
-    /// and round the walls.
-    fn walls(&mut self, rings: &[Vec<[f64; 2]>], bottom: f64, top: f64, walls: u8, units: [f64; 2]) {
-        let plan = &self.airport.plan;
-        let (north, east) = (plan.north().as_vec3(), plan.east().as_vec3());
+    /// A body on an outline, anticlockwise in the plan, and its holes,
+    /// clockwise: upright walls from `bottom` to `top` and a level roof. The
+    /// texture has `units` in a metre up from `foot` and round the walls. The
+    /// roof's corners are the walls' to the bit: no pixel falls between them.
+    /// So are those of two bodies with one box `(low, high)`.
+    #[allow(clippy::too_many_arguments)]
+    fn body(&mut self, rings: &[Vec<[f64; 2]>], (low, high): (DVec2, DVec2), [bottom, foot, top]: [f64; 3], walls: u8, units: [f64; 2], lid: u8) -> Result<(), String> {
+        let corners: Vec<DVec2> = rings.iter().flatten().map(|p| DVec2::from_array(*p)).collect();
+        let (centre, half) = ((low + high) / 2.0, ((high - low) / 2.0).max(DVec2::splat(1e-3)));
+        // Seen from above, with north as the ring's right and east as its up.
+        let uv = |p: DVec2| [((p.y - centre.y) / half.y) as f32, ((p.x - centre.x) / half.x) as f32];
+        let (north, east) = (self.airport.plan.north().as_vec3(), self.airport.plan.east().as_vec3());
+        let ring = |anchor, along: f64, shape| Ring { anchor, right: north, up: east, half: [half.y as f32, half.x as f32], along: along as f32, light: 1.0, shape, sky: Vec::new() };
+        let (under, over) = (self.local(centre, bottom), self.local(centre, top));
+        let reach = ((top - bottom) / 2.0) as f32;
+
+        let mut sides = Template::default();
         for ring in rings {
-            let centre = middle(ring);
-            // Seen from above with north as the profile's right and east
-            // as its up, an anticlockwise outline runs clockwise.
-            let corners = ring.iter().map(|p| [p[1] - centre.y, p[0] - centre.x]).collect();
-            let places = [(self.local(centre, bottom), 0.0), (self.local(centre, top), ((top - bottom) * units[0]) as f32)];
-            self.sweep(&Profile { corners, materials: vec![walls; ring.len()], closed: true, across: units[1] }, &places, north, east, false);
+            let mut around = 0.0;
+            for (n, a) in ring.iter().enumerate() {
+                let (a, b) = (DVec2::from_array(*a), DVec2::from_array(ring[(n + 1) % ring.len()]));
+                let length = a.distance(b);
+                if length == 0.0 {
+                    continue;
+                }
+                let out = (b - a) / length;
+                let first = sides.vertices.len() as u16;
+                for (at, across) in [(a, around), (b, around + length)] {
+                    let [u, v] = uv(at);
+                    sides.vertices.push(TemplateVertex { u, v, normal: [-out.x as f32, out.y as f32, 0.0], material: walls, light: 1.0, across: (across * units[1]) as f32 });
+                }
+                sides.edges.push([first, first + 1]);
+                around += length;
+            }
         }
-    }
+        let template = self.template(sides);
+        self.sweeps.push(Sweep { template, reach, rings: vec![ring(under, (bottom - foot) * units[0], Vec::new()), ring(over, (top - foot) * units[0], Vec::new())] });
 
-    /// A prism on an outline and its holes from `bottom` to `top`, with a
-    /// level lid.
-    fn prism(&mut self, rings: &[Vec<[f64; 2]>], bottom: f64, top: f64, walls: u8, lid: u8) -> Result<(), String> {
-        self.walls(rings, bottom, top, walls, [1.0, 1.0]);
-        self.lid(rings, top, (top - bottom) as f32, lid)
-    }
-
-    /// The level roof on an outline and its holes, `rise` over the foot of
-    /// its walls.
-    fn lid(&mut self, rings: &[Vec<[f64; 2]>], top: f64, rise: f32, lid: u8) -> Result<(), String> {
-        let plan = &self.airport.plan;
-        let outline: Vec<[f64; 2]> = rings.iter().flatten().copied().collect();
         let holes: Vec<usize> = rings.iter().scan(0, |at, ring| { *at += ring.len(); Some(*at) }).take(rings.len() - 1).collect();
-        let (north, east) = (plan.north().as_vec3(), plan.east().as_vec3());
-        // A fan for each of its triangles.
-        let flat: Vec<f64> = outline.iter().flatten().copied().collect();
+        let flat: Vec<f64> = corners.iter().flat_map(|p| p.to_array()).collect();
         let triangles = earcutr::earcut(&flat, &holes, 2).map_err(|e| format!("triangulating a roof: {e:?}"))?;
-        for t in triangles.chunks(3) {
-            let mut points = [outline[t[0]], outline[t[1]], outline[t[2]]];
-            let (a, b, c) = (DVec2::from_array(points[0]), DVec2::from_array(points[1]), DVec2::from_array(points[2]));
-            if (b - a).perp_dot(c - a) < 0.0 {
-                points.swap(1, 2);
+        // Each piece is a strip from its first side to the opposite one.
+        let mut roof = Template::default();
+        let (mut near, mut far) = (Vec::new(), Vec::new());
+        for [a, b, c, d] in quads(&corners, &triangles) {
+            let first = roof.vertices.len() as u16;
+            for (from, to) in [(a, d), (b, c)] {
+                let [u, v] = uv(corners[from]);
+                roof.vertices.push(TemplateVertex { u, v, normal: [0.0, 0.0, 1.0], material: lid, light: 1.0, across: 0.0 });
+                near.push([u, v]);
+                far.push(uv(corners[to]));
             }
-            let middle = (a + b + c) / 3.0;
-            let profile = Profile { corners: points.iter().map(|p| [p[1] - middle.y, p[0] - middle.x]).collect(), materials: vec![lid; 3], closed: true, across: 1.0 };
-            let (lo, hi) = profile.corners.iter().fold(([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]), |(lo, hi), c| ([lo[0].min(c[0]), lo[1].min(c[1])], [hi[0].max(c[0]), hi[1].max(c[1])]));
-            let offset = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
-            let half = [((hi[0] - lo[0]) / 2.0).max(1e-3) as f32, ((hi[1] - lo[1]) / 2.0).max(1e-3) as f32];
-            let mut template = Template::default();
-            for (n, c) in profile.corners.iter().enumerate() {
-                template.vertices.push(TemplateVertex {
-                    u: ((c[0] - offset[0]) / half[0] as f64) as f32,
-                    v: ((c[1] - offset[1]) / half[1] as f64) as f32,
-                    normal: [0.0, 0.0, 1.0],
-                    material: lid,
-                    light: 1.0,
-                    across: 0.0,
-                });
-                template.edges.push([n as u16, ((n + 1) % 3) as u16]);
-            }
-            let at = self.local(middle, top) + north * offset[0] as f32 + east * offset[1] as f32;
-            let ring = |half| Ring { anchor: at, right: north, up: east, half, along: rise, light: 1.0, shape: Vec::new(), sky: Vec::new() };
-            let t = self.template(template);
-            self.sweeps.push(Sweep { template: t, reach: rise / 2.0, rings: vec![ring(half), ring([0.0, 0.0])] });
+            roof.edges.push([first, first + 1]);
+        }
+        if !near.is_empty() {
+            let template = self.template(roof);
+            self.sweeps.push(Sweep { template, reach, rings: vec![ring(over, top - bottom, near), ring(over, top - bottom, far)] });
         }
         Ok(())
     }
@@ -1419,7 +1509,8 @@ impl Maker<'_> {
             let points: Vec<DVec2> = building.outline.iter().map(|p| DVec2::from_array(*p)).collect();
             let kept: Vec<[f64; 2]> = crate::airport::simplified(&points, tolerance / 2.0).iter().map(|p| p.to_array()).collect();
             let outline = if kept.len() >= 3 && crate::pavement::twice_area(&kept).signum() == crate::pavement::twice_area(&building.outline).signum() { kept } else { building.outline.clone() };
-            self.prism(&[outline], bottom, level, walls, roofing)?;
+            let within = outline.iter().map(|p| DVec2::from_array(*p)).fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(low, high), p| (low.min(p), high.max(p)));
+            self.body(&[outline], within, [bottom, bottom, level], walls, [1.0, 1.0], roofing)?;
         } else {
             let profile = |corners: Vec<[f64; 2]>| {
                 let sides = corners.len() - 1;
@@ -1457,40 +1548,62 @@ impl Maker<'_> {
         Ok(())
     }
 
+    /// The outlines of a building's roofs, each straightened to the
+    /// tolerance and then set on the lower ones.
+    fn outlines(building: &Building, tolerance: f64) -> Vec<Vec<Vec<[f64; 2]>>> {
+        let mut outlines: Vec<Vec<Vec<[f64; 2]>>> = Vec::new();
+        for terrace in &building.terraces {
+            let below: Vec<Vec<DVec2>> = outlines.iter().flatten().map(|ring| ring.iter().map(|p| DVec2::from_array(*p)).collect()).collect();
+            let below: Vec<&[DVec2]> = below.iter().map(|ring| &ring[..]).collect();
+            let whole = |kept: &[[f64; 2]], ring: &[[f64; 2]]| kept.len() >= 3 && crate::pavement::twice_area(kept).signum() == crate::pavement::twice_area(ring).signum();
+            let rings = terrace.rings.iter().enumerate().filter_map(|(k, ring)| {
+                let points: Vec<DVec2> = ring.iter().map(|p| DVec2::from_array(*p)).collect();
+                let kept = crate::airport::simplified(&points, tolerance);
+                let array = |ring: &[DVec2]| -> Vec<[f64; 2]> { ring.iter().map(|p| p.to_array()).collect() };
+                [array(&standing(&kept, &below, LEAST_LEDGE.max(tolerance))), array(&kept)].into_iter().find(|kept| whole(kept, ring)).or_else(|| (k == 0).then(|| ring.clone()))
+            }).collect();
+            outlines.push(rings);
+        }
+        outlines
+    }
+
     /// A building of several roofs, each standing on the one below it. A
-    /// terminal's walls are glass above the ramp and under each roof's edge.
+    /// terminal's walls have bands of glass above the ramp.
     fn terraces(&mut self, building: &Building, plan: &BuildingPlan, tolerance: f64) -> Result<(), String> {
         let (walls, roofing) = (plan.walls.value, plan.roofing.value);
+        // What a coarser level leaves out is less than its tolerance high.
+        // What stands on that has its foot where that had it.
+        let mut feet: Vec<Option<f64>> = Vec::new();
+        let mut out: Vec<[f64; 2]> = Vec::new();
+        for (n, terrace) in building.terraces.iter().enumerate() {
+            let foot = out.iter().rev().fold(terrace.bottom, |foot, &[from, to]| if foot > from && foot <= to { from } else { foot });
+            let kept = n == 0 || terrace.top - foot >= tolerance;
+            if !kept {
+                out.push([foot, terrace.top]);
+            }
+            feet.push(kept.then_some(foot));
+        }
         // The highest first: from above, its roof hides the ones below it
         // before the page shades them.
-        for (n, terrace) in building.terraces.iter().enumerate().rev() {
-            let (rise, grounded) = (terrace.top - terrace.bottom, terrace.bottom <= plan.ground.value);
-            // What a coarser level leaves out is less than its tolerance high.
-            if n > 0 && rise < tolerance {
-                continue;
-            }
-            let rings: Vec<Vec<[f64; 2]>> = terrace
-                .rings
-                .iter()
-                .enumerate()
-                .filter_map(|(k, ring)| {
-                    let points: Vec<DVec2> = ring.iter().map(|p| DVec2::from_array(*p)).collect();
-                    let kept: Vec<[f64; 2]> = crate::airport::simplified(&points, tolerance).iter().map(|p| p.to_array()).collect();
-                    let whole = kept.len() >= 3 && crate::pavement::twice_area(&kept).signum() == crate::pavement::twice_area(ring).signum();
-                    if whole { Some(kept) } else { (k == 0).then(|| ring.clone()) }
-                })
-                .collect();
-            let bottom = if grounded { terrace.bottom - EMBED } else { terrace.bottom };
-            let (sill, head) = (terrace.bottom + if grounded { RAMP_STOREY } else { SILL }, terrace.top - FASCIA);
-            if plan.kind == "terminal" && tolerance < GLAZED && head - sill >= 1.0 {
-                let storeys = ((head - sill) / TERMINAL_STOREY).round().max(1.0);
-                self.walls(&rings, bottom, sill, walls, [1.0, 1.0]);
-                self.walls(&rings, sill, head, material::HOSPITAL_CURTAIN, [storeys / (head - sill), 1.0 / TERMINAL_BAY]);
-                self.walls(&rings, head, terrace.top, walls, [1.0, 1.0]);
-                self.lid(&rings, terrace.top, rise as f32, roofing)?;
+        let outlines = Self::outlines(building, tolerance);
+        let within = outlines.iter().flatten().flatten().fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(low, high), p| (low.min(DVec2::from_array(*p)), high.max(DVec2::from_array(*p))));
+        for (n, (terrace, rings)) in building.terraces.iter().zip(&outlines).enumerate().rev() {
+            let Some(foot) = feet[n] else { continue };
+            let grounded = terrace.bottom <= plan.ground.value;
+            let bottom = if grounded { terrace.bottom - EMBED } else { foot };
+            let sill = terrace.bottom + if grounded { RAMP_STOREY } else { 0.0 };
+            // Its glass is a pattern on the wall, which the page filters.
+            let (foot, walls, units) = if plan.kind == "terminal" && terrace.top - sill >= LEAST_GLASS {
+                let storeys = ((terrace.top - sill) / TERMINAL_STOREY).round().max(1.0);
+                // The first storey above the ramp is the halls', whichever
+                // body it is of: the texture counts storeys from there.
+                let storey = (terrace.top - sill) / storeys;
+                let below = ((sill - plan.ground.value - RAMP_STOREY) / TERMINAL_STOREY).round().max(0.0);
+                (sill - below * storey, material::TERMINAL_WALL, [1.0 / storey, 1.0 / TERMINAL_BAY])
             } else {
-                self.prism(&rings, bottom, terrace.top, walls, roofing)?;
-            }
+                (bottom, walls, [1.0, 1.0])
+            };
+            self.body(rings, within, [bottom, foot, terrace.top], walls, units, roofing)?;
         }
         Ok(())
     }

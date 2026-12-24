@@ -144,7 +144,10 @@ pub mod material {
     /// A generator can assign a reserved row without changing this crate or
     /// either wire layout. IDs at and above COUNT are outside this format
     /// (the regional building draw uses 200).
-    pub const COUNT: u8 = FLIGHT_DECK + 1;
+    pub const COUNT: u8 = TERMINAL_WALL + 1;
+    /// An airport terminal's wall: closed below the texture's zero, its
+    /// first storey a hall lit all night, offices above.
+    pub const TERMINAL_WALL: u8 = FLIGHT_DECK + 1;
     pub const HAZE_GREY: u8 = ROSE_GRANITE + 1;
     pub const FLIGHT_DECK: u8 = HAZE_GREY + 1;
     pub const ROSE_GRANITE: u8 = OFFICE_CURTAIN + 1;
@@ -811,11 +814,14 @@ impl Model {
                 let (here, next) = (first + n as u32 * count, first + (n as u32 + 1) * count);
                 let point = |ring: &Ring| ring.half == [0.0, 0.0];
                 for &[a, b] in &template.edges {
+                    // Two corners of one place in the file make no triangle.
+                    let place = |ring: &Ring, n: u16| ring.shape.get(n as usize).map(|uv| uv.map(snorm16));
+                    let one = |ring: &Ring| place(ring, a).is_some_and(|at| Some(at) == place(ring, b));
                     let (a, b) = (a as u32, b as u32);
-                    if !point(&pair[0]) {
+                    if !point(&pair[0]) && !one(&pair[0]) {
                         indices.extend([here + a, here + b, next + b]);
                     }
-                    if !point(&pair[1]) {
+                    if !point(&pair[1]) && !one(&pair[1]) {
                         indices.extend([here + a, next + b, next + a]);
                     }
                 }

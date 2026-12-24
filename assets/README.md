@@ -35,7 +35,7 @@ Runway starts cover the conterminous United States. Other regions require differ
 Surveyed pavement follows the terrain. Lamps do not illuminate it.
 At a distance, coverage in two-metre cells replaces individual markings. Thin paint can lose coverage at an edge.
 A roof survey needs sufficient returns inside the footprint. Survey accuracy and ground samples limit the fit.
-A large building with stepped roofs gets level terraces from the lidar survey. A terrace has one height. The glass bands of a terminal have estimated heights.
+A large building with stepped roofs gets level terraces from the lidar survey. A terrace has one height. A terrace less than 2.5 m from a lower wall stands on that wall. The glass bands of a terminal have estimated heights. At night, all of the glass of the first storey above the ramp is lit. Above it, 5% is lit, as in an office.
 See the [airport tests](airports/) for individual runways, roofs, paint, and pavement.
 
 ## Regional buildings

@@ -843,11 +843,9 @@ fn terraces(samples: &[(f64, f64, f64)], ground: f64, frame: &Frame, walls: &[&[
         .map(|t| Terrace {
             rings: t.rings.iter().map(ring).filter(|ring| ring.len() >= 3).collect(),
             bottom: t.bottom,
-            // A shallow gable is level half way up.
-            top: t.gable.map_or(t.top, |(axis, ridge, slope)| {
-                let reach = t.rings[0].iter().map(|q| (q[axis] - ridge).abs()).fold(0.0, f64::max);
-                t.top + slope * reach / 2.0
-            }),
+            // A shallow gable is level half way up from its own eaves: not
+            // below the foot of a roof that stands on it.
+            top: if t.gable.is_some() { (t.top + t.low) / 2.0 } else { t.top },
         })
         .filter(|t| t.top > t.bottom && !t.rings.is_empty())
         .collect()

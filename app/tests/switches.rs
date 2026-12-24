@@ -40,6 +40,17 @@ fn each_switch_takes_effect() -> io::Result<()> {
     assert!(masked > 0.01 && terrain_on < terrain_off - 0.01, "the switch leaves out ground");
     assert_eq!(gallery::pixels(&off.png).map_err(io::Error::other)?, gallery::pixels(&on.png).map_err(io::Error::other)?, "the picture is the same");
 
+    // The same over an airport, whose large bodies are drawn before the
+    // ground in both orders. Only the GPU draws them.
+    let airport = format!("?paused&bare&still&overdraw&camera=cockpit&hide-aircraft&lat=37.6095&lon=-122.3795&agl=60&heading=318&pitch=-4&{}", page::NIGHT);
+    page::fixed(&airport);
+    let plain = gallery::draw_next(chrome, &server, &airport)?;
+    let first = gallery::draw_next(chrome, &server, &format!("{airport}&buildings=depthfirst"))?;
+    for picture in [&plain, &first] {
+        assert!(coverage(picture, "scene solid", "landmark large").is_some_and(|c| c > 0.001), "the terminals are drawn with one sample");
+    }
+    assert_eq!(gallery::pixels(&plain.png).map_err(io::Error::other)?, gallery::pixels(&first.png).map_err(io::Error::other)?, "the picture is the same");
+
     // The terrain's shader with the landing lights worked out once, the
     // light the same. What a fragment runs on average, every trip of its
     // loops counted (`work`), is printed: the count takes every

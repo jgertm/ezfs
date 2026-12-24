@@ -467,7 +467,7 @@ const DAY_DRAWS: [Draw; 8] =
 
 /// The draws whose shaders have a night's variant (`NIGHT`,
 /// common.wgsl's `NIGHT_ONLY`): what the sun lights left out.
-pub const NIGHT_DRAWS: [Draw; 12] = [
+pub const NIGHT_DRAWS: [Draw; 13] = [
     Draw::Terrain,
     Draw::Shore,
     Draw::Pavement,
@@ -477,6 +477,7 @@ pub const NIGHT_DRAWS: [Draw; 12] = [
     Draw::BuildingsLarge,
     Draw::BuildingsSolid,
     Draw::Landmark,
+    Draw::LandmarkLarge,
     Draw::Placed,
     Draw::Plants,
     Draw::Bridges,
@@ -967,6 +968,7 @@ impl Tuning {
         match draw {
             Draw::Pavement | Draw::PavementDepth => self.no_pavement,
             Draw::Landmark | Draw::Placed | Draw::Plants => self.no_landmarks,
+            Draw::LandmarkLarge | Draw::BodiesUnder => self.no_landmarks || !self.hybrid,
             Draw::Bridges => self.no_decks,
             Draw::Lights | Draw::GlareSplat => self.no_lights,
             Draw::Terrain | Draw::OpenWater | Draw::Shore => self.no_terrain,
@@ -1700,6 +1702,12 @@ enum Draw {
     Sky,
     /// Landmarks, blended over what is behind them: `landmark`.
     Landmark,
+    /// Of those, in the hybrid scene, an airport's bodies that are large on
+    /// screen (`BODY_PIXELS`): in its solid pass, with one sample, first, so
+    /// that the ground they hide is not shaded. Its level faces take the
+    /// water's side of the edges' pass (hybrid.wgsl), which smooths where a
+    /// roof meets a wall or the ground.
+    LandmarkLarge,
     /// The placed landmarks with nothing of their own to draw them by
     /// (`Landmark::batched`), blended as `Landmark` is: one draw for each
     /// prototype, from the landmarks' arena (`Renderer::placed`).
@@ -1748,6 +1756,8 @@ enum Draw {
     /// that its edges' pass reads (`Target::SolidUnder`); and that taken
     /// back where the pavement is drawn over it, blended.
     LargeUnder,
+    /// The depth of an airport's large bodies there (`Draw::LandmarkLarge`).
+    BodiesUnder,
     /// The far buildings' depth in the "scene under" pass, where they
     /// cover enough of a pixel to be drawn (`Draw::BuildingsSolid`).
     SolidUnder,
@@ -1796,7 +1806,7 @@ enum Draw {
 /// at the start: free flight neither waits for them nor draws them.
 const OF_COMBAT: [Draw; 2] = [Draw::Targets, Draw::Effects];
 
-const DRAWS: [Draw; 66] = [
+const DRAWS: [Draw; 68] = [
     Draw::Transmittance,
     Draw::MultipleScatteringSlices,
     Draw::MultipleScattering,
@@ -1830,6 +1840,7 @@ const DRAWS: [Draw; 66] = [
     Draw::RotorDecal,
     Draw::Sky,
     Draw::Landmark,
+    Draw::LandmarkLarge,
     Draw::Plants,
     Draw::Placed,
     Draw::Buildings,
@@ -1855,6 +1866,7 @@ const DRAWS: [Draw; 66] = [
     Draw::Glare6,
     Draw::GlareSum,
     Draw::LargeUnder,
+    Draw::BodiesUnder,
     Draw::SolidUnder,
     Draw::PavementUnder,
     Draw::LandUnder,
@@ -1906,6 +1918,7 @@ impl Draw {
             Draw::RotorDecal => "rotor decal",
             Draw::Sky => "sky",
             Draw::Landmark => "landmark",
+            Draw::LandmarkLarge => "landmark large",
             Draw::Placed => "placed landmarks",
             Draw::Plants => "plants",
             Draw::Buildings => "buildings",
@@ -1931,6 +1944,7 @@ impl Draw {
             Draw::Glare6 => "glare 6",
             Draw::GlareSum => "glare sum",
             Draw::LargeUnder => "buildings large under",
+            Draw::BodiesUnder => "landmark large under",
             Draw::SolidUnder => "buildings solid under",
             Draw::PavementUnder => "pavement depth under",
             Draw::LandUnder => "terrain under",
@@ -1973,7 +1987,7 @@ impl Draw {
             Draw::Targets => &["common", "atmosphere", "noise", "clouds", "targets"],
             Draw::Effects => &["common", "atmosphere", "noise", "clouds", "effects"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
-            Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::SolidUnder => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
+            Draw::Landmark | Draw::LandmarkLarge | Draw::Placed | Draw::Plants | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::BodiesUnder | Draw::SolidUnder => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
             Draw::Lights => &["common", "atmosphere", "noise", "clouds", "lights"],
             Draw::Stars => &["common", "atmosphere", "noise", "clouds", "stars"],
             Draw::Meter | Draw::MeterCells => &["common", "atmosphere", "noise", "clouds", "composite", "lut", "meter"],
@@ -2008,6 +2022,7 @@ impl Draw {
                 | Draw::RotorDecal
                 | Draw::Sky
                 | Draw::Landmark
+                | Draw::LandmarkLarge
                 | Draw::Placed
                 | Draw::Plants
                 | Draw::Buildings
@@ -2025,6 +2040,7 @@ impl Draw {
                 | Draw::LandmarkFaint
                 | Draw::BridgesShadow
                 | Draw::LargeUnder
+                | Draw::BodiesUnder
                 | Draw::SolidUnder
                 | Draw::PavementUnder
                 | Draw::LandUnder
@@ -2042,7 +2058,7 @@ impl Draw {
             Draw::OpenWater => "fs_water",
             Draw::TerrainDepth => "fs_depth",
             Draw::SeaState => "fs_sea",
-            Draw::LargeUnder | Draw::SolidUnder | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder | Draw::PavementUnflag => "fs_under",
+            Draw::LargeUnder | Draw::BodiesUnder | Draw::SolidUnder | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder | Draw::PavementUnflag => "fs_under",
             _ => "fs",
         }
     }
@@ -2063,6 +2079,8 @@ impl Draw {
     fn own_defines(self) -> &'static [&'static str] {
         match self {
             Draw::Landmark => &["PLACED", "DECK_PAINT", "BILLBOARD_ART"],
+            // A body has neither painted decks nor billboards.
+            Draw::LandmarkLarge => &["PLACED", "DRY"],
             Draw::Placed => &["BATCH", "PLACED"],
             Draw::Plants => &["BATCH", "PLACED", "PLANTS"],
             Draw::LandmarkShadow => &["BATCH", "PLACED"],
@@ -2095,6 +2113,7 @@ impl Draw {
             Draw::PavementDepth | Draw::PavementUnder => &["DEPTH_ONLY"],
             Draw::PavementUnflag => &["UNDER"],
             Draw::LargeUnder => &["BATCH", "BUILDING", "DRY", "UNDER"],
+            Draw::BodiesUnder => &["PLACED", "DRY", "UNDER"],
             Draw::SolidUnder => &["BATCH", "BUILDING", "SOLID", "UNDER"],
             Draw::LandUnder => &["UNDER"],
             Draw::OpenUnder => &["UNDER", "UNDER_OPEN"],
@@ -2329,7 +2348,7 @@ const PASSES: [Pass; 43] = [
         colors: &[Target::SolidUnder],
         resolve: &[],
         depth: Some(Target::SceneSolidDepth),
-        draws: &[Draw::LargeUnder, Draw::SolidUnder, Draw::PavementUnder, Draw::LandUnder, Draw::OpenUnder, Draw::ShoreUnder, Draw::PavementUnflag],
+        draws: &[Draw::LargeUnder, Draw::BodiesUnder, Draw::SolidUnder, Draw::PavementUnder, Draw::LandUnder, Draw::OpenUnder, Draw::ShoreUnder, Draw::PavementUnflag],
         when: When::Always,
         layer: None,
     },
@@ -2341,7 +2360,7 @@ const PASSES: [Pass; 43] = [
         colors: &[Target::SceneSolid, Target::SceneDistanceResolved],
         resolve: &[],
         depth: Some(Target::SceneSolidDepth),
-        draws: &[Draw::BuildingsLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Sky, Draw::BuildingsSolid, Draw::Stars],
+        draws: &[Draw::BuildingsLarge, Draw::LandmarkLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Sky, Draw::BuildingsSolid, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -2363,7 +2382,7 @@ const PASSES: [Pass; 43] = [
         colors: &[Target::SceneSolid, Target::SceneDistanceResolved],
         resolve: &[],
         depth: Some(Target::SceneSolidMasked),
-        draws: &[Draw::ThinMask, Draw::BuildingsLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Sky, Draw::BuildingsSolid, Draw::Stars],
+        draws: &[Draw::ThinMask, Draw::BuildingsLarge, Draw::LandmarkLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Sky, Draw::BuildingsSolid, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -3316,7 +3335,7 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         Draw::Aircraft | Draw::Blades | Draw::AircraftShadow | Draw::RotorShadow => &[Group::Frame, Group::Aircraft],
         // And what the thin pass covers, which hides it (`DISC_LAYER`).
         Draw::Rotor => &[Group::Frame, Group::Aircraft, Group::Lamps],
-        Draw::Landmark => &[Group::Frame, Group::Landmark],
+        Draw::Landmark | Draw::LandmarkLarge | Draw::BodiesUnder => &[Group::Frame, Group::Landmark],
         Draw::Placed | Draw::Plants | Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
         Draw::Tonemap => &[Group::Empty, Group::Tonemap],
         Draw::DepthPrime => &[Group::Empty, Group::Prime],
@@ -3903,7 +3922,7 @@ fn pipelines(
         };
         let depth_use = match draw {
             Draw::DepthPrime => Some(DepthUse::Prime),
-            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::Aircraft | Draw::Targets | Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => {
+            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::Aircraft | Draw::Targets | Draw::Landmark | Draw::LandmarkLarge | Draw::Placed | Draw::Plants | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => {
                 Some(DepthUse::Surface)
             }
             // The pavement's surface where it covers whole pixels, before
@@ -3911,7 +3930,7 @@ fn pipelines(
             Draw::PavementDepth => Some(DepthUse::Surface),
             // The solid pass's depth as it draws it, and where the
             // pavement is drawn over the terrain, blended.
-            Draw::LargeUnder | Draw::SolidUnder | Draw::PavementUnder | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => Some(DepthUse::Surface),
+            Draw::LargeUnder | Draw::BodiesUnder | Draw::SolidUnder | Draw::PavementUnder | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => Some(DepthUse::Surface),
             Draw::PavementUnflag => Some(DepthUse::Tested),
             // Nearest of all, over whatever is there, where it is not
             // discarded.
@@ -3982,7 +4001,7 @@ fn pipelines(
             None
         };
         // The parts drawn whole write depth alone.
-        let write_mask = if matches!(draw, Draw::LandmarkShadow | Draw::BridgesShadow | Draw::PavementDepth | Draw::TerrainDepth | Draw::DepthPrime | Draw::LargeUnder | Draw::SolidUnder | Draw::PavementUnder) { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
+        let write_mask = if matches!(draw, Draw::LandmarkShadow | Draw::BridgesShadow | Draw::PavementDepth | Draw::TerrainDepth | Draw::DepthPrime | Draw::LargeUnder | Draw::BodiesUnder | Draw::SolidUnder | Draw::PavementUnder) { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
         let targets: Vec<Option<wgpu::ColorTargetState>> = pass
             .colors
             .iter()
@@ -4093,7 +4112,7 @@ fn pipelines(
             Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => vec![Some(terrain_layout)],
             Draw::Pavement | Draw::PavementDepth | Draw::PavementUnder | Draw::PavementUnflag => vec![Some(pavement_layout)],
             Draw::Aircraft | Draw::Blades | Draw::AircraftShadow => vec![Some(model_layout)],
-            Draw::Landmark | Draw::Placed | Draw::Plants => vec![Some(landmark_layout), Some(placements)],
+            Draw::Landmark | Draw::LandmarkLarge | Draw::BodiesUnder | Draw::Placed | Draw::Plants => vec![Some(landmark_layout), Some(placements)],
             Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements), Some(cascade_layout)],
             Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow | Draw::LargeUnder | Draw::SolidUnder => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
@@ -4104,7 +4123,7 @@ fn pipelines(
         // so are a landmark's. A terrain skirt faces whichever way its
         // edge does. From the sun every face of a landmark is drawn:
         // a building stands on the ground without a floor.
-        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Blades | Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::SolidUnder).then_some(wgpu::Face::Back);
+        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Blades | Draw::Landmark | Draw::LandmarkLarge | Draw::Placed | Draw::Plants | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::BodiesUnder | Draw::SolidUnder).then_some(wgpu::Face::Back);
         // The rotors' shadow's cylinder from inside: each pixel it covers
         // once, the camera in it or not.
         let cull_mode = if draw == Draw::RotorDecal { Some(wgpu::Face::Front) } else { cull_mode };
@@ -5610,6 +5629,10 @@ const PLANTS: [std::ops::RangeInclusive<u32>; 2] = [84..=87, 92..=95];
 /// made on the thread that reads the mesh.
 pub struct PreparedLandmark {
     turbine: bool,
+    /// Of an airport, whose indices are in the order of the width of the
+    /// part each triangle is of, the widest first: each width, m, and how
+    /// many indices are of parts as wide or wider (`bodies`). Else none.
+    bodies: Vec<(f32, u32)>,
     /// Its own shape, then the coarser ones, in one range of the arena.
     ready: crate::bridges::Prepared,
     shapes: Vec<Shape>,
@@ -5641,7 +5664,8 @@ impl PreparedLandmark {
         let batched = !mesh.placements.is_empty() && mesh.lines.is_empty() && !mesh.vertices.iter().any(|v| matches!(v.material & 255, 60 | 77));
         let crowned = mesh.vertices.iter().any(|v| CROWNS.contains(&(v.material & 255)));
         let plants = |vertices: &[crate::landmark::Vertex]| vertices.iter().all(|v| PLANTS.iter().any(|finishes| finishes.contains(&(v.material & 255))));
-        let crate::landmark::Mesh { origin, mut vertices, mut indices, coarser, lines, placements } = mesh;
+        let crate::landmark::Mesh { origin, mut vertices, mut indices, coarser, lines, placements, airport } = mesh;
+        let bodies = if airport { bodies(&vertices, &mut indices) } else { Vec::new() };
         let mut shapes = vec![Shape { indices: 0..indices.len() as u32, error: 0.0, plants: plants(&vertices) }];
         for coarser in &coarser {
             let (first, from) = (vertices.len() as u32, indices.len() as u32);
@@ -5687,6 +5711,7 @@ impl PreparedLandmark {
         }
         PreparedLandmark {
             turbine,
+            bodies,
             ready,
             crown: crowned && shapes.last().is_some_and(|shape| shape.plants),
             shapes,
@@ -5704,6 +5729,28 @@ impl PreparedLandmark {
     }
 }
 
+/// Puts the triangles in the order of `PreparedLandmark::bodies`, else as
+/// they were, and gives that. A part's width is its cross-section's lesser
+/// way, by which the shader draws it whole or faint (parts.wgsl, `widened`).
+fn bodies(vertices: &[crate::landmark::Vertex], indices: &mut Vec<u32>) -> Vec<(f32, u32)> {
+    let width = |triangle: &[u32]| {
+        let v = &vertices[triangle[0] as usize];
+        2.0 * Vec3::from(v.reach_right).length().min(Vec3::from(v.reach_up).length())
+    };
+    let mut triangles: Vec<(f32, [u32; 3])> = indices.chunks_exact(3).map(|t| (width(t), [t[0], t[1], t[2]])).collect();
+    triangles.sort_by(|a, b| b.0.total_cmp(&a.0));
+    *indices = triangles.iter().flat_map(|t| t.1).collect();
+    let mut bodies: Vec<(f32, u32)> = Vec::new();
+    for (n, (width, _)) in triangles.iter().enumerate() {
+        let count = 3 * (n as u32 + 1);
+        match bodies.last_mut().filter(|body| body.0 == *width) {
+            Some(body) => body.1 = count,
+            None => bodies.push((*width, count)),
+        }
+    }
+    bodies
+}
+
 // Small contiguous runs keep instance order, while bounding shadow work
 // independently of a whole streaming tile.
 const PLACED_RUN: usize = crate::thin::RUN;
@@ -5713,6 +5760,8 @@ const INSTANCE_BYTES: u64 = size_of::<crate::landmark::Placement>() as u64;
 
 struct Landmark {
     turbine: bool,
+    /// `PreparedLandmark`'s.
+    bodies: Vec<(f32, u32)>,
     placed: Option<Placed>,
     origin: glam::DVec3,
     /// Where it is relative to the camera, rewritten every frame it is
@@ -6020,6 +6069,11 @@ const SPARE_INDICES: u32 = 12_288;
 const FAR_PIXEL: f32 = 3.2;
 
 const LARGE_PIXELS: f32 = 16.0;
+
+/// How many pixels across, by the lesser way of its cross-section, an
+/// airport's body must be at the airport's farthest from the camera to be
+/// drawn with one sample (`Draw::LandmarkLarge`).
+const BODY_PIXELS: f32 = 4.0;
 
 /// What a tile's surface is read with: where a pixel of it spans
 /// samples, filtered as anisotropically as `anisotropy` allows (16, the
@@ -8687,7 +8741,7 @@ impl Renderer {
     pub fn upload_landmark(&mut self, key: u64, landmark: PreparedLandmark) {
         self.note(format!("landmark {key:x}"));
         self.drop_landmark(key);
-        let PreparedLandmark { turbine, ready, shapes, lines, placements, prototype, crown, across, tall, batched, caster_groups, bounds, merged_groups, .. } = landmark;
+        let PreparedLandmark { turbine, bodies, ready, shapes, lines, placements, prototype, crown, across, tall, batched, caster_groups, bounds, merged_groups, .. } = landmark;
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.landmark_arena, key, &ready);
         // The landmark's one part's slot (`upload_parts`), for its shadows.
         let slot = self.landmark_arena.held.get(&key).map_or(0, |held| held.parts.0);
@@ -8719,6 +8773,7 @@ impl Renderer {
         });
         let landmark = Landmark {
             turbine,
+            bodies,
             placed,
             origin: ready.origin,
             bind_group: self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -10436,7 +10491,8 @@ impl Renderer {
             Draw::Rotor => Drawn::default(),
             Draw::Targets => self.draw_targets(pass),
             Draw::Effects => self.draw_effects(pass),
-            Draw::Landmark => self.draw_landmarks(pass, view.expect("a view")),
+            Draw::Landmark => self.draw_landmarks(pass, view.expect("a view"), false),
+            Draw::LandmarkLarge | Draw::BodiesUnder => self.draw_landmarks(pass, view.expect("a view"), true),
             Draw::Placed => self.draw_placed(pass, false),
             Draw::Plants => self.draw_placed(pass, true),
             Draw::Buildings => self.draw_buildings(pass, Section::Rest),
@@ -10687,11 +10743,31 @@ impl Renderer {
         drawn
     }
 
-    fn draw_landmarks(&self, pass: &mut wgpu::RenderPass, view: &View) -> Drawn {
+    /// How many of a landmark's indices, from its first, are of bodies that
+    /// `Draw::LandmarkLarge` draws: those at least `BODY_PIXELS` across where
+    /// the landmark is farthest from the camera, so that all of a body is
+    /// drawn in one way.
+    fn large_indices(&self, landmark: &Landmark, view: &View) -> u32 {
+        if !hybrid() {
+            return 0;
+        }
+        let far = (landmark.origin - view.camera_pos + landmark.bounds.0.as_dvec3()).length() + f64::from(landmark.bounds.1);
+        let pixel = 2.0 * f64::from(view.fov_y * 0.5).tan() / f64::from(self.picture.1);
+        let least = (f64::from(BODY_PIXELS) * pixel * far) as f32;
+        landmark.bodies.iter().rfind(|body| body.0 >= least).map_or(0, |body| body.1)
+    }
+
+    /// The landmarks drawn one by one: their `large` bodies, or the rest.
+    fn draw_landmarks(&self, pass: &mut wgpu::RenderPass, view: &View, large: bool) -> Drawn {
         let mut drawn = Drawn::default();
         for key in &view.landmarks {
             let Some(landmark) = self.landmarks.get(key).filter(|landmark| !self.is_batched(*key, landmark)) else { continue };
             let (first, count) = self.own_indices(*key);
+            let split = self.large_indices(landmark, view);
+            let (first, count) = if large { (first, split) } else { (first + split, count - split) };
+            if count == 0 {
+                continue;
+            }
             pass.set_bind_group(1, &landmark.bind_group, &[]);
             pass.set_vertex_buffer(0, self.landmark_arena.vertices.slice(..));
             pass.set_index_buffer(self.landmark_arena.indices.slice(..), wgpu::IndexFormat::Uint32);
