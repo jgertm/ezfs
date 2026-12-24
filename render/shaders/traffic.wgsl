@@ -71,13 +71,19 @@ fn traffic_chance(p: f32, octave: u32) -> f32 {
     return 1.0 - miss;
 }
 
-// `road::traffic::vehicle`: the vehicle in super-slot `k` of a lane.
-fn traffic_vehicle(route: u32, lane_word: u32, k: u32, p: f32, outer: bool) -> TrafficVehicle {
+// A lane's row of super-slots: the hash of `road::traffic::vehicle`
+// before its last word, the super-slot. A pixel looks in several slots
+// of a row, most of them empty, and works this out once.
+fn traffic_row(route: u32, lane_word: u32) -> u32 {
+    return noise_word(noise_word(vec4u(NOISE_TRAFFIC + NOISE_PRIME_5 + 12u), vec4u(route)), vec4u(lane_word)).x;
+}
+
+// `road::traffic::vehicle`: the vehicle in super-slot `k` of a lane's
+// `row` (`traffic_row`) at `octave`; `chance` is `traffic_chance` of `p`.
+fn traffic_vehicle(row: u32, octave: u32, k: u32, p: f32, chance: f32, outer: bool) -> TrafficVehicle {
     var out = TrafficVehicle(false, 0u, 0u, vec2f(0.0), 0.0, 0.0);
-    let octave = lane_word >> 8u;
-    let chance = traffic_chance(clamp(p, 0.0, 1.0), octave);
     let threshold = u32(chance * 65536.0);
-    let hash = noise_hash3(NOISE_TRAFFIC, vec3u(route, lane_word, k));
+    let hash = noise_avalanche(noise_word(vec4u(row), vec4u(k))).x;
     if (hash >> 16u) >= threshold {
         return out;
     }

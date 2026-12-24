@@ -345,25 +345,39 @@ fn land_octave(at: NoiseAt3, octave: u32, up: vec3f, e1: vec3f, e2: vec3f, to_pi
             cells |= near << (3u * y + 9u * z);
         }
     }
+    // Most turns below end at the distance, so all that a turn up to
+    // there can share is worked out here: the first cell; where its
+    // corner is from the pixel, in pixels, and its middle above the
+    // ground, in cells; 256ths of a cell in pixels, of which a turn
+    // counts whole ones; and the hash of each x (`noise_hash3`'s first
+    // word). No corner is as far as the bound in `max`: it keeps the
+    // Deck's compiler from working the corner out again in each turn.
+    let start = bitcast<vec3u>(cell) - 1u;
+    let corner = max(edges * (0.5 / 256.0 - 1.0 - frac), vec2f(-1e9));
+    let above = dot(-0.5 - frac, up);
+    let steps = edges * (1.0 / 256.0);
+    let lines = noise_word(vec4u(key + NOISE_PRIME_5 + 12u), vec4u(start.x, start.x + 1u, start.x + 2u, 0u));
     var sum = vec3f(0.0);
     for (var turn = 0u; turn < 27u && cells != 0u; turn++) {
-        // The bit's number is x + 3 y + 9 z.
-        let bit = f32(countTrailingZeros(cells));
+        // The bit's number is x + 3 y + 9 z, below 27: the divisions by 9
+        // and by 3 as whole numbers.
+        let bit = countTrailingZeros(cells) & 31u;
         cells &= cells - 1u;
-        let layer = floor((bit + 0.5) / 9.0);
-        let line = floor((bit - 9.0 * layer + 0.5) / 3.0);
-        let along = vec3f(bit - 9.0 * layer - 3.0 * line, line, layer) - 1.0;
-        let n = vec3i(along);
-        let corner = along - frac;
-        let window = max(0.0, 1.0 - abs(dot(corner + 0.5, up)));
-        let hash = noise_hash3(key, bitcast<vec3u>(cell + n));
-        let h = (vec4f(vec4u(hash & 255u, (hash >> 8u) & 255u, (hash >> 16u) & 255u, hash >> 24u)) + 0.5) / 256.0;
-        let pixels = edges * (corner + h.xyz);
+        let z = (bit * 57u) >> 9u;
+        let rest = (bit - 9u * z) & 15u;
+        let y = (rest * 11u) >> 5u;
+        let n = vec3u(rest - 3u * y, y, z);
+        let line = select(select(lines.x, lines.y, n.x == 1u), lines.z, n.x == 2u);
+        let hash = noise_avalanche(noise_word(noise_word(vec4u(line), vec4u(start.y + n.y)), vec4u(start.z + n.z))).x;
+        let place = (n << vec3u(8u)) | vec3u(hash & 255u, (hash >> 8u) & 255u, (hash >> 16u) & 255u);
+        let pixels = corner + steps * vec3f(place);
         let away = dot(pixels, pixels);
         if away > LAND_REACH {
             continue;
         }
-        sum += window * -log(h.w) * exp(-away / (2.0 * LAND_SIGMA * LAND_SIGMA)) * land_lamp(cell + n, octave, other);
+        let window = max(0.0, 1.0 - abs(above + dot(vec3f(n), up)));
+        let strength = -log((f32(hash >> 24u) + 0.5) / 256.0);
+        sum += window * strength * exp(-away / (2.0 * LAND_SIGMA * LAND_SIGMA)) * land_lamp(bitcast<vec3i>(start + n), octave, other);
     }
     return sum * size * size / (2.0 * PI * LAND_SIGMA * LAND_SIGMA * area);
 }
@@ -1318,8 +1332,10 @@ fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2
             let i0 = max(i32(floor((within - reach) / unit)), -2);
             let i1 = min(i32(floor((within + reach) / unit)), 2);
             let mask = select((1u << (32u - bits)) - 1u, 0xffffffffu, bits == 0u);
+            let row = traffic_row(route, traffic_lane_word(lane, travel_s, octave));
+            let chance = traffic_chance(p, octave);
             for (var i = i0; i <= i1; i++) {
-                let v = traffic_vehicle(route, traffic_lane_word(lane, travel_s, octave), (k + bitcast<u32>(i)) & mask, p, outer);
+                let v = traffic_vehicle(row, octave, (k + bitcast<u32>(i)) & mask, p, chance, outer);
                 if !v.occupied {
                     continue;
                 }
