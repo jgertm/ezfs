@@ -6,16 +6,19 @@
 //! The clips and the spectra are all brought to one A-weighted level: a
 //! camera's recording has none of its own.
 
-use base64::Engine;
-use cases::{Audio, Recordings, cases, heard};
+use audio::Audio;
+use cases::{Recordings, cases, heard};
 use clap::Parser;
-use flights::{Listeners, RATE, spectrogram, wav};
-use page::{BANDS, Clip, Look, Recorded, Round, Sound, centre};
-use sound::spectrum::{a_weight, level_a};
+use flights::{Listeners, RATE, wav};
+use looks::{amplified, apart, ended, level, spectrum};
+use page::{Clip, Recorded, Round, Sound};
+use sound::spectrum::level_a;
 use std::path::{Path, PathBuf};
 
+mod audio;
 mod cases;
 mod flights;
+mod looks;
 
 #[derive(Parser)]
 struct Args {
@@ -27,7 +30,7 @@ struct Args {
     flight: PathBuf,
     #[arg(long)]
     model: PathBuf,
-    #[arg(long)]
+    #[arg(long, requires = "recordings")]
     list: Option<PathBuf>,
     /// Where to write <name>.sound.json, the clips as WAV files, and
     /// index.html.
@@ -45,60 +48,6 @@ struct Args {
     /// Seconds of each flight.
     #[arg(long, default_value_t = 7.0)]
     seconds: f64,
-}
-
-/// The A-weighted level the clips are brought to, of full scale.
-const CLIP: f64 = 0.08;
-
-/// Where a recording and the synthesizer beside it end, Hz: past it a
-/// camera's and a video's own sound is most of it. And their samples a second.
-const END: f64 = 5000.0;
-const THIN: usize = 3;
-
-/// The power in each third octave, and the A-weighted power.
-fn spectrum(x: &[f32]) -> ([f64; BANDS], f64) {
-    const N: usize = 1 << 15;
-    let (mut bands, mut weighted) = ([0.0; BANDS], 0.0);
-    let frames: Vec<_> = (0..).map(|k| k * N / 2).take_while(|a| a + N <= x.len()).collect();
-    for a in &frames {
-        for (k, p) in sound::spectrum::power(&x[*a..a + N]).iter().enumerate().skip(1) {
-            let f = k as f64 * RATE / N as f64;
-            weighted += p * 10f64.powf(a_weight(f) / 10.0) / frames.len() as f64;
-            let i = (3.0 * (f / 1000.0).log2()).round() + 16.0;
-            if (0.0..BANDS as f64).contains(&i) {
-                bands[i as usize] += p / frames.len() as f64;
-            }
-        }
-    }
-    (bands, weighted)
-}
-
-/// What brings a sound to `CLIP`, and its picture.
-fn level(x: &[f32]) -> (f64, Look) {
-    let (bands, weighted) = spectrum(x);
-    let gain = CLIP / weighted.sqrt().max(1e-12);
-    // As pressure, at 90 dB(A).
-    let shown: Vec<f32> = x.iter().take((SHOWN * RATE) as usize).map(|v| v * (gain * 0.632 / CLIP) as f32).collect();
-    let mut png = Vec::new();
-    spectrogram(&mut png, &shown, WINDOW, 1024, 300).expect("the spectrogram");
-    let look = Look {
-        spectrogram: base64::engine::general_purpose::STANDARD.encode(png),
-        seconds: shown.len() as f64 / RATE,
-        // To a hundredth: more would only make the file longer.
-        bands: bands.iter().map(|p| (1000.0 * (p / weighted).max(1e-9).log10()).round() / 100.0).collect(),
-    };
-    (gain, look)
-}
-
-fn amplified(x: &[f32], gain: f64) -> Vec<f32> {
-    x.iter().take((SHOWN * RATE) as usize).map(|v| sound::synth::limit(*v as f64 * gain) as f32).collect()
-}
-
-/// A sound to `END`, at `CLIP`.
-fn ended(x: &[f32]) -> Clip {
-    let x = sound::spectrum::between(x, RATE, 0.0, END);
-    let gain = CLIP / spectrum(&x).1.sqrt().max(1e-12);
-    Clip::new(RATE as u32 / THIN as u32, &amplified(&x, gain).into_iter().step_by(THIN).collect::<Vec<_>>())
 }
 
 /// How far from the hub the directivity is worked out, m, and at how many
@@ -136,20 +85,6 @@ fn round(ac: &sound::Aircraft, s: &sound::Inputs) -> Round {
     }
 }
 
-/// How far apart two spectra are over 50 Hz to 5 kHz: the root mean
-/// square of the bands' differences, dB, their mean taken out.
-fn apart(a: &[f64], b: &[f64]) -> f64 {
-    let d: Vec<f64> = (0..BANDS).filter(|i| (45.0..5500.0).contains(&centre(*i))).map(|i| a[i].max(-50.0) - b[i].max(-50.0)).collect();
-    let mean = d.iter().sum::<f64>() / d.len() as f64;
-    (d.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / d.len() as f64).sqrt()
-}
-
-/// The spectrogram's window, samples: 5.9 Hz, to part a radial's orders.
-const WINDOW: usize = 8192;
-
-/// The longest part of a clip that is kept, s.
-const SHOWN: f64 = 6.0;
-
 fn main() {
     let args = Args::parse();
     let absolute = |p: &PathBuf| match std::env::var_os("BUILD_WORKING_DIRECTORY") {
@@ -170,13 +105,13 @@ fn main() {
         let pa = heard(&sound, c);
         let last = c.frames.last().unwrap();
         let (gain, look) = level(&pa);
-        let beside = list.of(c.power, c.place).filter(|_| args.audio.given()).map(|r| {
+        let beside = list.of(c.power, c.place).map(|r| {
             // Heard as the camera was: through as much air, and in its place.
             let mut there = r.distance.map_or(pa.clone(), |metres| sound::spectrum::through_air(&pa, RATE, metres));
             if !r.colour.is_empty() {
                 there = sound::spectrum::coloured(&there, RATE, &r.colour);
             }
-            let real = args.audio.of(r);
+            let real = args.audio.of(&r.video, r.from, r.to);
             let look = level(&real).1;
             println!("{} {} {}: {:.1} dB from the recording", args.name, c.power, c.place, apart(&level(&there).1.bands, &look.bands));
             Recorded { source: format!("https://www.youtube.com/watch?v={}&t={:.0}s", r.video, r.from), recording: ended(&real), synthesizer: ended(&there), look }

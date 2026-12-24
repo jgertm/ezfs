@@ -82,6 +82,44 @@ The ground observer stands still while the aircraft passes. The pitch thus decre
 Each shot has a fixed gain. At the closest point of the pass, the aircraft is as loud as from a distance of two wingspans.
 The sound becomes louder and then quieter through the shot. This gain is in addition to the level of the aircraft.
 
+## The guns
+
+Each shot of the simulation makes its own sound at its own time. The [sound of a round](../combat/src/heard.rs) gives the shots to the synthesizer.
+A shot comes to the listener by different [ways](src/gunfire.rs), each with its own delay:
+
+| Way | Heard |
+|---|---|
+| Report | The blast at the muzzle. It is loudest ahead of the gun. |
+| Echo | The report from the ground, quieter and duller |
+| Crack | The shock wave of a round that is faster than sound, only ahead of the gun |
+| Crack from the ground | The same shock wave from the ground |
+| Structure | The recoil and the bolt, only in the cockpit |
+
+The calibre, the muzzle energy, the speed, and the rate of the gun set the levels, the lengths, and the times.
+A round that bursts on a target has a sound of its own, from that place.
+
+Between 40 m and 160 m, the sound changes from near to far. Four effects make the far sound:
+
+| Effect | Result |
+|---|---|
+| Air | It absorbs high frequencies, as ISO 9613-1 gives. |
+| Turbulence | It changes the level of each shot. The change increases with distance. |
+| Position of each gun | The shots come at uneven times, and the cracks have different levels. |
+| Scatter from the land | A roll follows each shot. It fills the time between the crack and the report, and continues after the last shot. |
+
+At a time t after a shot from a distance R, the energy that remains in the roll is in proportion to 1/(R + ct)².
+The roll of a far gun thus lasts longer. The A-10 recording gives the constant of this law.
+
+1. Run `bazelisk run --config=rbe //sound:guns -- --out <dir>`.
+2. Open `index.html` in the output directory.
+
+The page plays the F4U's guns beside recordings of real guns. The [list of cases](guns.toml) gives the videos.
+It shows a spectrogram, the level in time, and the third octaves of each sound.
+The `camera` of a case applies the limit and the low frequencies of the camera to the synthesizer. The simulator does not.
+The [A-10 recording](../third_party/gun_recordings/MODULE.bazel) is in the public domain.
+No recording of a 20 mm M2 or Hispano gun was found from near its target. The cockpit and the chase position also have none.
+Use `--before <dir>` with the output of a different run. The page then tells which cases have the same samples.
+
 ## The level in the game
 
 Aircraft differ in loudness by approximately 25 dB. A quiet aircraft would be too weak at the volume for a loud one.
@@ -131,8 +169,14 @@ The model limits the flight speed to Mach 0.95. It does not include a sonic boom
 
 The [blast waves](src/blasts.rs) of guns and explosions have the shape and the scale law of published models.
 Their levels are estimates, because the real pressure is much higher than a loudspeaker can give.
-The guns fire at one fixed interval, not at the time of each shell.
+Above 20 Pa the level increases more slowly than the pressure.
+The echo uses one flat surface below the listener. Its loss is an estimate near the gun, and that of grass far from it.
+The scatter uses one constant for all land. Real hills give separate echoes, and water gives a shorter roll.
+The turbulence is that of a day near the ground. A far gun has no wind or temperature layers, which can hide or amplify it.
+The explosion of a target has no absorption and no roll.
+The levels of the recoil and the bolt in the cockpit are estimates.
+All guns of the aircraft have one position for the sound. Far from them, only the times and the levels include their places. The wind does not change the travel time.
 
-The model omits atmospheric absorption, reflected ground sound, and the jet noise of a piston exhaust.
+For the aircraft, the model omits atmospheric absorption and reflected ground sound. It also omits the jet noise of a piston exhaust.
 Compressor blade count, gas-generator speed, blade thickness, and canopy properties use estimates.
 The vortex-noise method comes from helicopter rotors and has an accuracy of approximately 10 dB.

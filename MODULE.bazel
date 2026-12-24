@@ -123,6 +123,13 @@ local_path_override(
     path = "third_party/chrome",
 )
 
+# Guns heard from afar, for //sound:guns, likewise.
+bazel_dep(name = "gun_recordings")
+local_path_override(
+    module_name = "gun_recordings",
+    path = "third_party/gun_recordings",
+)
+
 # three.js, for the models in the reports of the comparisons, likewise.
 bazel_dep(name = "three")
 local_path_override(

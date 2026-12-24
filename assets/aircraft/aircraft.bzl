@@ -269,7 +269,7 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
     rust_binary(
         symbolic = True,
         name = name + "_sound",
-        srcs = ["//sound:tools/cases.rs", "//sound:tools/compare.rs", "//sound:tools/flights.rs"],
+        srcs = ["//sound:tools/audio.rs", "//sound:tools/cases.rs", "//sound:tools/compare.rs", "//sound:tools/flights.rs", "//sound:tools/looks.rs"],
         crate_root = "//sound:tools/compare.rs",
         args = [
             "--name",

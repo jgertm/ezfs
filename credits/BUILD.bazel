@@ -15,6 +15,7 @@ SOURCES = [
     "@faa_nasr//:credits.toml",
     "@fhwa_nbi//:credits.toml",
     "@geoids//:credits.toml",
+    "@gun_recordings//:credits.toml",
     "@macos_sdk//:credits.toml",
     "@microsoft_buildings//:credits.toml",
     "@nasa_bmng//:credits.toml",

@@ -4,8 +4,6 @@
 use crate::flights::{FRAME, Listeners, RATE};
 use serde::Deserialize;
 use sim::{Controls, DT, State, step};
-use std::path::{Path, PathBuf};
-use std::process::Command;
 
 #[derive(Default, Deserialize)]
 pub struct Recordings {
@@ -36,52 +34,6 @@ pub struct Recording {
 impl Recordings {
     pub fn of(&self, power: &str, place: &str) -> Option<&Recording> {
         self.recording.iter().find(|r| (&*r.power, &*r.place) == (power, place))
-    }
-}
-
-/// The recordings' sound, and what reads it.
-#[derive(clap::Args)]
-pub struct Audio {
-    /// The files of the recordings, each <video>.audio (sound/defs.bzl).
-    #[arg(long, num_args = 1.., requires = "ffmpeg")]
-    recordings: Vec<PathBuf>,
-    /// The ffmpeg program.
-    #[arg(long)]
-    ffmpeg: Option<PathBuf>,
-}
-
-/// A path as the target's own arguments give it, from the runfiles, or as a
-/// person does, from where they are.
-pub fn found(path: &Path) -> PathBuf {
-    match std::env::var_os("BUILD_WORKING_DIRECTORY") {
-        Some(dir) if !path.exists() => PathBuf::from(dir).join(path),
-        _ => path.into(),
-    }
-}
-
-impl Audio {
-    pub fn given(&self) -> bool {
-        !self.recordings.is_empty()
-    }
-
-    /// The recording's samples.
-    pub fn of(&self, r: &Recording) -> Vec<f32> {
-        let path = self
-            .recordings
-            .iter()
-            .find(|p| p.file_stem().is_some_and(|s| *s == *r.video))
-            .unwrap_or_else(|| panic!("{} is not among the recordings: name it in the aircraft's `videos`", r.video));
-        let made = Command::new(found(self.ffmpeg.as_ref().expect("--ffmpeg")))
-            .args(["-nostdin", "-v", "error", "-ss", &r.from.to_string(), "-t", &(r.to - r.from).to_string(), "-i"])
-            .arg(found(path))
-            .args(["-ac", "1", "-ar", &RATE.to_string(), "-f", "f32le", "-"])
-            .output()
-            .expect("ffmpeg");
-        assert!(made.status.success(), "{}: {}", path.display(), String::from_utf8_lossy(&made.stderr));
-        let x: Vec<f32> = made.stdout.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
-        let short = (r.to - r.from) - x.len() as f64 / RATE;
-        assert!(short < 0.1, "{} ends {short:.1} s before {} s", r.video, r.to);
-        x
     }
 }
 

@@ -71,6 +71,9 @@ pub struct Round {
     pub drag: Vec<[f64; 2]>,
     /// What it does to a target, in 20 mm explosive shells.
     pub damage: f64,
+    /// The energy with which it bursts where it hits, J.
+    #[serde(default)]
+    pub burst: f64,
 }
 
 impl Round {

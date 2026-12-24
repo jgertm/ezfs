@@ -1,0 +1,13 @@
+# Who is credited for this module's downloads: README, "Credits".
+# Each `licence_statement` is the source's own wording, read at
+# `licence_source` on `licence_checked`.
+
+[[source]]
+name = "422nd TES A-10 Strafe"
+provider = "U.S. Air Force, video by Airman 1st Class Makenna Gott, on DVIDS"
+licence = "Public domain"
+licence_statement = "The video's page: \"PUBLIC DOMAIN This work, 422nd TES A-10 Strafe, by SSgt Makenna Patterson, identified by DVIDS, must comply with the restrictions shown on https://www.dvidshub.net/about/copyright\". It is a work of the U.S. Government: 17 U.S.C. § 105(a)."
+licence_source = "https://www.dvidshub.net/video/858493/422nd-tes-10-strafe"
+licence_checked = "2026-12-24"
+url = "https://www.dvidshub.net/video/858493/422nd-tes-10-strafe"
+use = "The sound of guns from afar is compared with it. The simulator does not contain it."

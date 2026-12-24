@@ -119,7 +119,7 @@ An aircraft with no guns in any armament cannot play [Air Combat](../../combat/R
 | `[[armament]]` | `airframe.toml` | `id`, name on the display, mass with ammunition, its position, and the position of each muzzle |
 | `[gunsight]` | `airframe.toml` | A point of the sight line |
 | `[guns.<id>]` | `flight.toml` | Lowest and highest rate of one gun, jitter, delay of the first shot, dispersion, convergence distance, useful range, and tracer ratio |
-| `[guns.<id>.round]` | `flight.toml` | Mass, calibre, muzzle velocity, damage, and drag coefficient by Mach number |
+| `[guns.<id>.round]` | `flight.toml` | Mass, calibre, muzzle velocity, damage, burst energy, and drag coefficient by Mach number |
 
 Do not include the mass of an armament in the empty weight. The simulation adds the mass of the armament that the aircraft carries.
 An armament without `muzzles` has no guns.
