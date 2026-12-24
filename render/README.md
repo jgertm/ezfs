@@ -19,6 +19,7 @@ It draws lights with one sample. The `samples` setting also accepts `1` or `4` f
 - Ground plants cast no shadows.
 - Landmark shadows get the solar penumbra from the mean distance of the nearby blockers. Coarse map texels limit its shape.
 - A blocker that a coarse map omits gets no penumbra. Terrain and aircraft shadows omit the solar penumbra.
+- The shadows on a plant less than eight pixels wide omit the solar penumbra.
 - Ambient light at a landmark depends on its own geometry. Nearby terrain and other landmarks do not screen the sky.
 - Exposure follows the whole image. The model omits slow dark adaptation. It responds to the mean brightness of a flashing light.
 - With four samples, foreground ground can hide part of the glare around a runway light.
