@@ -291,10 +291,10 @@ mod tests {
 
 /// How built up the land is at a place, 0 to 1, from the tiles that
 /// hold it: the grid's cells interpolated.
-pub fn built_at(tiles: &[ChartTile], lat: f64, lon: f64) -> f32 {
+pub fn built_at(tiles: &[impl std::borrow::Borrow<ChartTile>], lat: f64, lon: f64) -> f32 {
     let size = 180.0 / (1u64 << LEVEL) as f64;
     let (x, y) = (((lon + 180.0) / size).floor(), ((lat + 90.0) / size).floor());
-    let Some(tile) = tiles.iter().find(|t| t.x as f64 == x && t.y as f64 == y && t.built.len() == BUILT * BUILT) else { return 0.0 };
+    let Some(tile) = tiles.iter().map(|t| t.borrow()).find(|t| t.x as f64 == x && t.y as f64 == y && t.built.len() == BUILT * BUILT) else { return 0.0 };
     let fx = ((lon + 180.0) / size - x) * BUILT as f64 - 0.5;
     let fy = ((lat + 90.0) / size - y) * BUILT as f64 - 0.5;
     let cell = |i: f64, j: f64| tile.built[(j.clamp(0.0, BUILT as f64 - 1.0) as usize) * BUILT + i.clamp(0.0, BUILT as f64 - 1.0) as usize] as f32 / 255.0;

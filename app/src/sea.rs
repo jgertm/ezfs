@@ -9,6 +9,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use terrain::{Geoid, GeoidTile};
 
@@ -75,10 +76,10 @@ impl Sea {
 
     /// Takes the tiles that have come into `geoid`: all of them, or one
     /// for a frame of a flight flown, each a millisecond or two to read.
-    pub fn take(&mut self, geoid: &mut Geoid, one: bool) -> Result<(), String> {
+    pub fn take(&mut self, geoid: &mut Arc<Geoid>, one: bool) -> Result<(), String> {
         loop {
             let Some((tile, file)) = self.come.borrow_mut().pop() else { return Ok(()) };
-            geoid.insert(&file?).map_err(|e| format!("{}: {e}", path(tile, &self.digest)))?;
+            Arc::make_mut(geoid).insert(&file?).map_err(|e| format!("{}: {e}", path(tile, &self.digest)))?;
             if one {
                 return Ok(());
             }
@@ -87,7 +88,7 @@ impl Sea {
 
     /// Whether `geoid` has every one of `tiles`; those it has not are
     /// asked for, and taken as soon as they have come.
-    pub fn there(&mut self, geoid: &mut Geoid, tiles: &[GeoidTile]) -> Result<bool, String> {
+    pub fn there(&mut self, geoid: &mut Arc<Geoid>, tiles: &[GeoidTile]) -> Result<bool, String> {
         if tiles.iter().all(|&tile| geoid.has(tile)) {
             return Ok(true);
         }

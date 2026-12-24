@@ -108,6 +108,7 @@ pub mod turn;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsCast;
@@ -276,7 +277,7 @@ struct App {
     /// Whether the last frame left the aircraft on its wheels.
     on_ground: bool,
     visual: Visual,
-    geoid: Geoid,
+    geoid: Arc<Geoid>,
     /// The sun's illuminance at one astronomical unit outside the air,
     /// lx, as linear sRGB: from the atmosphere the build worked out.
     sun_illuminance: glam::Vec3,
@@ -3347,7 +3348,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     }
     let app = Rc::new(RefCell::new(App {
         flight,
-        geoid,
+        geoid: Arc::new(geoid),
         sun_illuminance: glam::DVec3::from_array(atmosphere.sun_illuminance).as_vec3(),
         atmosphere,
         terrain,
