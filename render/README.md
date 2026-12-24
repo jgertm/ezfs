@@ -39,7 +39,7 @@ It draws lights with one sample. The `samples` setting also accepts `1` or `4` f
 - Haze has one aerosol type and one height profile for the scene. It omits humidity growth and high-altitude background aerosols.
 - The atmosphere follows a sphere fitted at the camera. It uses a fixed ground reflectance and an approximate ozone profile.
 - Haze between the camera and a surface uses a table of 32 by 32 directions fixed to the world. The directions are dense near the horizon and the Sun.
-- The haze table is kept with the sky-view table. A kept table can be up to 0.5% off the haze that it stands for.
+- The haze table is kept with the sky-view table. By day, a kept table can be up to 0.5% off the haze that it stands for. At night, a kept table can be up to one step of 255 off in the picture. Below clouds, the renderer makes the two tables for each frame.
 - Land reads the haze table at its vertices. Open water reads it at each pixel, because its triangles are kilometres wide.
 - The table's rays continue below sea level through air at sea-level density. Land beyond the sea-level point of a ray then gets smooth haze.
 - Away from the Sun, the table has steps of up to 22 degrees in azimuth. Haze that the Moon lights can show these steps.

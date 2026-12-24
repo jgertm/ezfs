@@ -408,6 +408,13 @@ impl Sky {
 
     /// What the air along a path from radius `r` sends to its start.
     pub fn along(&self, path: &Path, r: f64, mu_s: f64, nu: f64) -> Transfer {
+        self.along_of_disc(path, r, mu_s, nu, 0.0)
+    }
+
+    /// The same from a sun or moon of angular `radius`, rad, that the
+    /// horizon cuts as it sets, as the renderer has it
+    /// (atmosphere.wgsl, `above_horizon`).
+    pub fn along_of_disc(&self, path: &Path, r: f64, mu_s: f64, nu: f64, radius: f64) -> Transfer {
         let m = &self.medium;
         let nl = self.lambdas();
         let (pr, pm) = (rayleigh_phase(nu), mie_phase(nu, m.mie_g));
@@ -416,10 +423,17 @@ impl Sky {
         for (s, &(t, r_t)) in path.at.iter().enumerate() {
             let h_t = r_t - RADIUS;
             let mu_t = (r * mu_s + t * nu) / r_t;
-            let sun = self.columns_to_top(h_t, mu_t).map(|c| self.depth(c));
+            let sin_h = RADIUS / r_t.max(RADIUS);
+            let horizon = -(1.0 - sin_h * sin_h).sqrt();
+            // The share of the disc in sight, and what is left of its
+            // light at the horizon where its centre is below it.
+            let x = if radius > 0.0 { ((mu_t - horizon) / (2.0 * sin_h * radius) + 0.5).clamp(0.0, 1.0) } else { 1.0 };
+            let seen = x * x * (3.0 - 2.0 * x);
+            let mu_seen = if radius > 0.0 && seen > 0.0 { mu_t.max(horizon + 1e-9) } else { mu_t };
+            let sun = if seen > 0.0 { self.columns_to_top(h_t, mu_seen).map(|c| self.depth(c)) } else { None };
             self.multiple(h_t, mu_t, &mut ms);
             for l in 0..nl {
-                let ts = sun.as_ref().map_or(0.0, |depth| (-depth[l]).exp());
+                let ts = sun.as_ref().map_or(0.0, |depth| seen * (-depth[l]).exp());
                 let rayleigh = path.rayleigh[s * nl + l] * self.rayleigh_to_eye[l];
                 let mie = path.mie[s * nl + l];
                 light[l] += path.through[s * nl + l] * (rayleigh * (pr * ts + ms[l]) + mie * (pm * ts + ms[l]));
