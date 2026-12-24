@@ -181,7 +181,7 @@ BAY_AREA_BOX = ["36.5625", "-123.046875", "38.671875", "-120.9375"]
 # (landmark/airliners).
 [
     parked_airliners(name = name + "_airliners", title = title + " airliners", map = ":maps/" + name + "_map.osm.json", terrain = "//assets/terrain:bay_area", visibility = ["//visibility:public"])
-    for name, title in [("ksfo", "SAN FRANCISCO INTL")]
+    for name, title in [("ksfo", "SAN FRANCISCO INTL"), ("koak", "OAKLAND SAN FRANCISCO BAY"), ("ksjc", "SAN JOSE MINETA INTL")]
 ]
 
 # Every wind turbine of the inventory in the box, and where the lit ones
@@ -365,6 +365,8 @@ landmark_index(
         ":richmond_refinery",
         ":san_mateo_power",
         ":ksfo_airliners",
+        ":koak_airliners",
+        ":ksjc_airliners",
         # The airports, surveyed or from their records alone: what
         # stands on them, and their pavement (assets/airports/airports.bzl).
     ] + ["//assets/airports:" + name for name in AIRPORTS] + [":" + site for site in HOSPITALS],
@@ -1776,7 +1778,7 @@ rust_test(
     name = "airliners_test",
     size = "small",
     srcs = ["airliners_test.rs"],
-    data = [":" + name + "_airliners" for name in ["ksfo"]] + [":maps/" + name + "_map.osm.json" for name in ["ksfo"]],
+    data = [":" + name + "_airliners" for name in ["ksfo", "koak", "ksjc"]] + [":maps/" + name + "_map.osm.json" for name in ["ksfo", "koak", "ksjc"]],
     edition = "2024",
     deps = ["//geodesy", "//landmark/format", "//landmark/records", "@crates//:glam", "@crates//:serde_json"],
 )

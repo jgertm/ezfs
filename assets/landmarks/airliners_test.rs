@@ -13,7 +13,7 @@ use landmark_format::{
 use landmark_records::osm::Extract;
 use serde_json::Value;
 
-const AIRPORTS: [&str; 1] = ["ksfo"];
+const AIRPORTS: [&str; 3] = ["ksfo", "koak", "ksjc"];
 
 fn read(path: &str) -> String {
     fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"))
@@ -63,7 +63,7 @@ fn every_level_has_the_makers_size() {
 
 #[test]
 fn the_gates_are_nearly_full() {
-    for (airport, least, wide) in [("ksfo", 130, 20)] {
+    for (airport, least, wide) in [("ksfo", 130, 20), ("koak", 50, 0), ("ksjc", 30, 0)] {
         let survey = survey(airport);
         let widebodies = survey.iter().filter(|a| a["span"].as_f64().unwrap() > 52.0).count();
         assert!(survey.len() >= least && widebodies >= wide, "{airport}: {} airliners, {widebodies} of them wide", survey.len());
