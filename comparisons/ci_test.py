@@ -69,10 +69,10 @@ class Api(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def report(changed=(), new=(), pages=()):
+def report(changed=(), new=(), pages=(), not_visible=()):
     # A tenth of the first file differs, a hundredth of the second, and so on.
     changed = [{"name": name, "part": 0.5, "difference": 0.1**n} for n, name in enumerate(changed, 1)]
-    return {"label": "//a:b", "changed": changed, "new": list(new), "removed": [], "same": 3, "pages": list(pages)}
+    return {"label": "//a:b", "changed": changed, "not_visible": [{"name": name, "part": 1.0, "difference": 0.00001, "color": 1.0 / n} for n, name in enumerate(not_visible, 1)], "new": list(new), "removed": [], "same": 3, "pages": list(pages)}
 
 
 class Comparisons(unittest.TestCase):
@@ -156,7 +156,7 @@ class Comparisons(unittest.TestCase):
         self.assertEqual(self.github.artifacts["weather 1 of 2"], {"type": "embedded_html", "body": "p", "commit_oid": "two"})
         self.assertIn("[`//a:b` 1 of 2](", summary)
         self.assertIn("/o/r/pull/7/artifacts/1)", summary)
-        self.assertIn(" | 3 | 1 | 0 | 3 | 50.00 % | 1.00 % | 10.00 % `a.png` |", summary)
+        self.assertIn(" | 3 | 1 | 0 | 0 | 3 | 50.00 % | 1.00 % | 10.00 % `a.png` |", summary)
 
         # The reports of a later commit replace the old.
         self.publish("three", {"weather": report(), "pc21": report(changed=["a.png"], pages=["r"])})
@@ -173,6 +173,23 @@ class Comparisons(unittest.TestCase):
         self.publish("five", {"weather": report(), "pc21": report()})
         self.assertEqual(self.github.artifacts, {})
         self.assertEqual(self.github.labels, ["bug"])
+
+    def test_a_difference_that_nobody_can_see_is_only_counted(self):
+        summary = self.publish("one", {"weather": report(not_visible=["a.png", "b.png"]), "pc21": report()})
+        self.assertIn("| `//a:b` | 0 | 0 | 0 | 2, max. ΔE 1.00 `a.png` | 3 |  |  |  |", summary)
+        self.assertEqual(self.github.statuses["one"][:2], ("success", "No visible difference from main"))
+        self.assertEqual(self.github.artifacts, {})
+        self.assertEqual(self.github.labels, ["bug"])
+
+        # Beside one that a person can see, it does not count.
+        self.publish("two", {"weather": report(not_visible=["a.png"]), "pc21": report(changed=["c.png"], not_visible=["b.png"], pages=["p"])})
+        self.assertEqual(self.github.statuses["two"][:2], ("success", "1 of 2 comparisons differ from main"))
+        self.assertEqual(sorted(self.github.artifacts), ["pc21"])
+        self.assertEqual(self.github.labels, ["bug", "review comparisons"])
+
+        # A new file is a difference.
+        self.publish("three", {"weather": report(new=["a.png"], pages=["p"]), "pc21": report()})
+        self.assertEqual(self.github.statuses["three"][:2], ("success", "1 of 2 comparisons differ from main"))
 
     def test_the_summary_tells_the_speed_of_a_flight(self):
         made = report(changed=["a.mp4", "b.png"], pages=["p"])

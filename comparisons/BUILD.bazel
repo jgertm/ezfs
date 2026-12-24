@@ -427,6 +427,7 @@ rust_binary(
         "src/flight.rs",
         "src/heatmap.rs",
         "src/report.rs",
+        "src/visible.rs",
     ],
     compile_data = [
         "src/flight.js",

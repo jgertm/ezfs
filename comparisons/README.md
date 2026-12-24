@@ -42,11 +42,11 @@ The [presubmit](../.github/workflows/presubmit.yml) compares the merge of a pull
 | `report-comparisons` | Attaches the reports to the pull request, writes the summary of the job, and sets the label `review comparisons` and the commit status `comparisons`. |
 
 Open the reports from the **Artifacts** tab of the pull request.
-The status `comparisons` tells how many comparisons differ. Its link opens the run, which shows the summary.
+The status `comparisons` tells how many comparisons differ [visibly](#what-a-person-can-see). Its link opens the run, which shows the summary.
 A merge does not require this status.
 
-The label `review comparisons` marks a pull request with a comparison that differs. Remove the label after you review the reports.
-The next commit sets the label again if a comparison differs, and removes it if nothing differs. A failed job does not change it.
+The label `review comparisons` marks a pull request with a comparison that differs visibly. Remove the label after you review the reports.
+The next commit sets the label again if a comparison differs visibly, and removes it if none does. A failed job does not change it.
 
 If the Steam Deck is asleep or off, the job waits a maximum of five hours. Then it fails.
 Wake the Deck and run the failed job again. The pictures that it drew before are in the cache.
@@ -82,11 +82,29 @@ An aircraft has one level of detail. A landmark has more, and `//comparisons:lev
 A flight has the modes **Side by side**, **Slider**, and **Blink**.
 A heat map also has the mode **Difference**, which comes first.
 
-Two pictures are the same if all their pixels are equal. A scene gives the same pixels each time, after any other scene.
+Two pictures are the same only if all their pixels are equal. A scene gives the same pixels each time, after any other scene.
 `//app:headless_scene_order_test` examines the causes of a difference that were found.
 JSON files are the same if their values are equal.
 An artifact has the label of its comparison, with dots for the slashes and the colon, which GitHub does not permit.
 GitHub limits the size of an artifact, so a long report has more than one page.
+
+### What a person can see
+
+A report does not show a picture that changed by less than a person can see. A report with only such pictures has no page.
+The summary counts these pictures in the column `Not visible`, with the largest color difference of one pixel.
+They do not count for the status and the label. `Same` counts only equal files.
+
+ΔE is the distance between two colors in CIELAB. A report shows a picture that exceeds one of these limits:
+
+| Limit | ΔE | Reason |
+|---|--:|---|
+| Each pixel | 2.3 | A just noticeable difference. Thus the report shows a small object that vanishes. |
+| The mean of each square of 16x16 pixels | 1.0 | Approximately one 8-bit step in all pixels. The eye sees a fainter change if it is wide. |
+
+[visible.rs](src/visible.rs) has the source of each limit. The limits are for pictures only, not for the video of a flight.
+A new file, a removed file, and a picture with a new size are always in the report.
+
+### Statistics
 
 The largest difference comes first. The summary shows these statistics of the changed files:
 
