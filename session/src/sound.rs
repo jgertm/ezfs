@@ -5,7 +5,7 @@
 
 use glam::DVec3;
 use serde::Deserialize;
-use sim::{Aircraft, Earth, State};
+use sim::{Aircraft, Earth, State, geodesy};
 
 use crate::flight::{Camera, Flight};
 use crate::observer::Observer;
@@ -348,15 +348,64 @@ pub fn inputs(ac: &Aircraft, earth: &Earth, s: &State, listener: DVec3, inside: 
         inflow: h.inflow.to_array(),
         induced: h.induced,
         blasts: Default::default(),
+        ground: Default::default(),
     }
 }
 
+/// The ground's flow resistivity at a latitude and longitude, rad, Pa s/m^2
+/// (`sound::ground`'s `GRASS`, `PAVED` and `WATER`).
+pub type Resistivity<'a> = &'a dyn Fn(f64, f64) -> f64;
+
+/// The ground that returns the aircraft's sound to a `camera` outside (ECEF,
+/// m): its plane where the straight way between the camera and the propeller's
+/// mirror image meets it, with the terrain's slope there.
+fn below(ac: &Aircraft, earth: &Earth, s: &State, camera: DVec3, resistivity: Resistivity) -> sound::ground::Below {
+    let hub = s.pos + s.att * ac.rotor.hub;
+    let over = |p: DVec3| {
+        let g = geodesy::from_ecef(p);
+        g.height - (earth.ground)(g.lat, g.lon)
+    };
+    let mut heights = [over(hub), over(camera)];
+    // So high that nothing would come back in time to be heard.
+    let none = sound::ground::Below::default();
+    if heights[0].min(heights[1]) * 2.0 - hub.distance(camera) > HIGH {
+        return none;
+    }
+    let mut found = none;
+    // The second time with the plane that the first has found.
+    for _ in 0..2 {
+        let [from, to] = heights;
+        if from <= 0.0 || to <= 0.0 {
+            return none;
+        }
+        let place = geodesy::local(camera + (hub - camera) * (to / (from + to)));
+        let g = place.geodetic;
+        // The slope of as much ground as takes part, not of its last bump.
+        let reach = ((from + to) / 4.0).clamp(5.0, 50.0);
+        let rise = |way: DVec3| {
+            let [a, b] = [way, -way].map(|way| place.offset(way * reach));
+            ((earth.ground)(a.lat, a.lon) - (earth.ground)(b.lat, b.lon)) / (2.0 * reach)
+        };
+        let up = place.frame * DVec3::new(-rise(DVec3::X), -rise(DVec3::Y), -1.0).normalize();
+        let on = geodesy::to_ecef(geodesy::Geodetic { height: (earth.ground)(g.lat, g.lon), ..g });
+        heights = [hub, camera].map(|p| (p - on).dot(up));
+        found = sound::ground::Below { up: (s.att.conjugate() * up).to_array(), height: heights[0], resistivity: resistivity(g.lat, g.lon) };
+    }
+    found
+}
+
+/// The least way more, m, from which on no return is looked for.
+const HIGH: f64 = 150.0;
+
 /// What the camera of a flight at `camera` (ECEF, m) hears, and the gain of
 /// its recording: the ground observer stands still while the aircraft
-/// passes, and sets its level for each shot (`Observer::gain`).
-pub fn at_camera(ac: &Aircraft, earth: &Earth, flight: &Flight, camera: DVec3) -> (sound::Inputs, f64) {
+/// passes, and sets its level for each shot (`Observer::gain`). Outside, the
+/// ground of that `resistivity` returns the sound.
+pub fn at_camera(ac: &Aircraft, earth: &Earth, flight: &Flight, camera: DVec3, resistivity: Resistivity) -> (sound::Inputs, f64) {
     let s = &flight.state;
-    let heard = inputs(ac, earth, s, camera, flight.camera == Camera::Cockpit);
+    let inside = flight.camera == Camera::Cockpit;
+    let ground = if inside { Default::default() } else { below(ac, earth, s, camera, resistivity) };
+    let heard = sound::Inputs { ground, ..inputs(ac, earth, s, camera, inside) };
     if flight.camera != Camera::Observer {
         return (heard, 1.0);
     }

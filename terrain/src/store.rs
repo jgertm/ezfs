@@ -130,6 +130,18 @@ impl Tiles {
     pub fn water(&self, lat: f64, lon: f64) -> Option<f64> {
         self.finest_loaded(lat, lon).map(|tile| tile.water(lat, lon))
     }
+
+    /// The ground cover of the sample nearest to a point given in degrees, as
+    /// a place on the scale of covers (`//ground`), 0 to 1.
+    pub fn cover(&self, lat: f64, lon: f64) -> Option<f64> {
+        let tile = self.finest_loaded(lat, lon)?;
+        let nearest = |from: f64, at: f64| {
+            let (i, along) = crate::surface::along(tile, from, at);
+            i + (along >= 0.5) as usize
+        };
+        let (i, j) = (nearest(tile.id.west(), lon), nearest(tile.id.south(), lat));
+        Some((-tile.cover_at(i, j)).max(0.0))
+    }
 }
 
 #[cfg(test)]

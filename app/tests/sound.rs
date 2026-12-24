@@ -63,6 +63,8 @@ fn the_engine_is_heard() -> io::Result<()> {
             const inputs = Float64Array.from(s.last);
             inputs.set([0, 20, 0], 13);
             inputs[19] = 0;
+            // And no ground, which would make a dip or a rise of the tone.
+            inputs[inputs.length - 2] = 0;
             const node = new AudioWorkletNode(context, 'engine', {
                 numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1],
                 processorOptions: { wasm: wasm.slice(0), aircraft: s.words, inputs },

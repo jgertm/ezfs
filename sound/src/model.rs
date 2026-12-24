@@ -320,6 +320,8 @@ pub struct Inputs {
     pub blasts: crate::Blasts,
     /// The turbojets, in the order of the aircraft's.
     pub jets: [crate::exhaust::Jet; crate::exhaust::JETS],
+    /// The ground that returns its sound to a listener outside.
+    pub ground: crate::ground::Below,
 }
 
 /// A tone, as p(t) = cos_part cos(phase) + sin_part sin(phase), Pa.
@@ -405,6 +407,8 @@ pub struct Voices {
     pub structure: [Tone; HARMONICS],
     /// Guns and explosions, outside the cabin.
     pub blasts: crate::Blasts,
+    /// Outside, what the ground returns of all but the blasts.
+    pub ground: crate::ground::Echo,
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -626,6 +630,13 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
     let mach = (along / c).min(MACH_LIMIT);
     let g = geometry(s.listener, s.axis, mach);
     let heard = doppler(&g, s.axis, s.listener, s.listener_velocity, mach, c);
+    if !s.inside {
+        // From the running jets' nozzles, or the propeller.
+        let thrust: f64 = s.jets.iter().map(|j| j.thrust.max(0.0)).sum();
+        let source = std::array::from_fn(|i| s.jets.iter().map(|j| j.nozzle[i] * j.thrust.max(0.0)).sum::<f64>() / thrust.max(1.0));
+        let slow = (MACH_LIMIT * c / speed.max(1e-9)).min(1.0) / c;
+        v.ground = s.ground.echo(source, s.listener, scale(s.velocity, slow), c);
+    }
 
     if let Some(p) = &ac.propeller {
         let b = p.blades as f64;

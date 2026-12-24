@@ -74,6 +74,26 @@ fn golden_gate() {
     // The strait under the bridge is water.
     let water = map["water"][0].as_f64().unwrap_or(0.0);
     assert!(water > 0.5, "the Golden Gate is not water: {}", map["water"]);
+    assert_eq!(map["resistivity"], sound::ground::WATER);
+}
+
+/// What the ground returns an aircraft's sound from: the runway in use and
+/// another airport's are hard, and so are a city's streets; a meadow is not.
+/// Water: `golden_gate`.
+#[test]
+fn the_ground_under_a_sound() {
+    use sound::ground::{GRASS, PAVED};
+    for (name, lat, lon, want) in [
+        ("Palo Alto's runway", 37.461111, -122.115, PAVED),
+        // The middle of San Carlos's 12-30.
+        ("San Carlos's runway", 37.51186, -122.24952, PAVED),
+        ("downtown San Francisco", 37.7897, -122.4000, PAVED),
+        ("the hills over Portola Valley", 37.3560, -122.2190, GRASS),
+    ] {
+        let mut sim = paused(&format!("?paused&lat={lat}&lon={lon}&agl=600&heading=0&date=2026-04-20&time=19:00"), DECK);
+        let map = map(&mut sim, true);
+        assert_eq!(map["resistivity"], want, "{name}");
+    }
 }
 
 /// A narrow water: the Carquinez Strait is water under the aircraft.
