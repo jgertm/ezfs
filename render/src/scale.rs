@@ -48,6 +48,10 @@
 //! row: tiles that arrive together take a second or two. Where the
 //! median holds and more than `LATE` of the frames do not, a rung.
 //!
+//! A window is a second, and what comes into view can be too much at
+//! once. So the scale also falls after `HOT` frames in a row that are
+//! each over the budget on the GPU, as far as `FAVOURED` (`hot`).
+//!
 //! **Up.** Where the level has held for `State::hold`, one step back up,
 //! if the model says the frame would still be under `AIM` of its budget
 //! (or, for the scale, no longer than it is: a frame the page's own time
@@ -147,6 +151,16 @@ pub const RATE_KEPT: f64 = 60_000.0;
 /// The rate, Hz, up to which a higher rate is worth a smaller picture: a
 /// choice.
 pub const SMOOTH: f64 = 60.0;
+/// The frames in a row, each with a GPU time of its own over the budget,
+/// that lower the scale before the window's end: a choice. One long frame
+/// does not.
+pub const HOT: u32 = 3;
+/// How long after a change such frames count, ms: those begun before it
+/// have come back. A choice.
+pub const HOT_FROM: f64 = 150.0;
+/// A scale that such frames lower within this of its rise waits twice as
+/// long for the next, ms: a choice.
+pub const HOT_AGAIN: f64 = 10_000.0;
 /// The least scale, of the most there may be, at which a rate is kept:
 /// below it the page holds a lower rate at a larger picture.
 pub const FAVOURED: f64 = 0.75;
@@ -373,6 +387,8 @@ pub enum Why {
     Rate,
     Up,
     TakenBack,
+    /// A smaller scale at once (`hot`).
+    Hot,
     Futile,
     Resized,
     /// A step of the reach out, and one back in.
@@ -417,6 +433,13 @@ pub struct State {
     fell: f64,
     /// The windows in a row that the page's own time missed the rate.
     over: u32,
+    /// The frames in a row over the budget on the GPU, what they took, and
+    /// the last frame's time there, ms (`hot`).
+    hot: u32,
+    heat: f64,
+    last_gpu: f64,
+    /// When the scale last rose, ms.
+    grew: f64,
     /// The last tick, and the gaps between the last ticks.
     tick: Option<f64>,
     ticks: Vec<f64>,
@@ -471,6 +494,10 @@ impl State {
             raised: f64::NEG_INFINITY,
             fell: f64::NEG_INFINITY,
             over: 0,
+            hot: 0,
+            heat: 0.0,
+            last_gpu: 0.0,
+            grew: f64::NEG_INFINITY,
             tick: None,
             ticks: Vec::new(),
             frames: Vec::new(),
@@ -669,7 +696,46 @@ fn interrupt(mut s: State, now: f64) -> State {
     s
 }
 
+/// The scale lowered at once, where the last `HOT` frames were each over
+/// the budget on the GPU: more came into view than the scale was set for,
+/// and each frame until the window's end would be late. Never below the
+/// scale of `FAVOURED`, and by a step at least; `down` does the rest.
+fn hot(mut s: State, sample: Sample) -> State {
+    let gpu = sample.gpu.unwrap_or(0.0);
+    // The time of a frame that is not known yet is that of the one before.
+    // After an interruption nothing counts for as long as for `frame`.
+    let from = if s.from > s.changed + SETTLE { s.from } else { s.changed + HOT_FROM };
+    if gpu == s.last_gpu || sample.now < from {
+        return s;
+    }
+    s.last_gpu = gpu;
+    if gpu <= 1000.0 / s.level.rate {
+        (s.hot, s.heat) = (0, 0.0);
+        return s;
+    }
+    (s.hot, s.heat) = (s.hot + 1, s.heat + gpu);
+    let b = s.bounds;
+    let least = up_to_step(b.favoured * b.most as f64).clamp(b.least, b.most);
+    if s.hot < HOT || s.level.scale <= least {
+        return s;
+    }
+    let load = Load { gpu: s.heat / s.hot as f64, cpu: 0.0, interval: 0.0, late: 0.0 };
+    let wanted = scale_for(&load, s.level.scale, s.share, AIM * 1000.0 / s.level.rate).unwrap_or(0.0);
+    let scale = down_to_step(wanted).clamp(least, s.level.scale - STEP);
+    if sample.now - s.grew < HOT_AGAIN {
+        s.hold = (s.hold * 2.0).min(LONGEST_HOLD);
+    }
+    let level = Level { scale, ..s.level };
+    let load = Load { cpu: s.load.map_or(0.0, |l| l.cpu), ..load };
+    s = change(s, sample.now, level, load, Why::Hot);
+    // The view changed with the scale: what the frames after take does
+    // not say what the scale bought.
+    s.before = None;
+    s
+}
+
 fn frame(mut s: State, sample: Sample) -> State {
+    s = hot(s, sample);
     if sample.now < s.from {
         return s;
     }
@@ -714,6 +780,10 @@ fn change(mut s: State, now: f64, level: Level, load: Load, why: Why) -> State {
         s.fell = now;
     }
     s.over = 0;
+    (s.hot, s.heat) = (0, 0.0);
+    if level.scale > s.level.scale {
+        s.grew = now;
+    }
     s.level = level;
     s.why = why;
     s.changed = now;
@@ -1410,6 +1480,35 @@ mod tests {
         println!("{levels:?}");
         let low: Vec<f64> = levels.windows(2).filter(|w| w[0].1.rate != w[1].1.rate).map(|w| w[1].0).collect();
         assert!(matches!(low[..], [a, b, c, d] if b - a < RATE_BURST + 3000.0 && d - c < 2.0 * RATE_BURST + 3000.0), "{levels:?}");
+    }
+
+    /// The city comes into view: the scale falls within a few frames, not
+    /// after a window. The rate stays.
+    #[test]
+    fn the_scale_falls_at_once_where_much_comes_into_view() {
+        // Each time a little different, as measured times are.
+        let d = |now: f64| if now < 30_000.0 { deck(10.0, 3.0, 9.0) } else { deck(10.0, 4.0 + (now % 7.0) * 0.001, 16.5) };
+        let (_, levels) = fly(start(DECK), d, 0.0, 60.0, &[]);
+        println!("{levels:?}");
+        let after: Vec<_> = levels.iter().filter(|(at, _)| *at > 30_000.0).collect();
+        assert!(after[0].0 < 30_000.0 + 10.0 * 1000.0 / 60.0 && after[0].1.scale < 1.0, "{levels:?}");
+        assert!(after.iter().all(|(_, l)| l.rate == 60.0 && l.scale >= 0.75), "{levels:?}");
+    }
+
+    /// One long frame, or two, of the GPU, and any number of the page's
+    /// alone, are not a reason for a smaller picture.
+    #[test]
+    fn a_long_frame_does_not_lower_the_scale() {
+        let mut s = State::new(0.0, DECK, None);
+        for n in 0..1200 {
+            let now = n as f64 * 1000.0 / 60.0;
+            s = step(s, Input::Tick(now));
+            // Each time a little different, as measured times are.
+            let gpu = if n % 100 < 2 { 40.0 } else { 9.0 } + (n % 7) as f64 * 0.01;
+            let cpu = if n % 100 > 80 { 30.0 } else { 8.0 };
+            s = step(s, Input::Frame(Sample { now, interval: 16.7, cpu, gpu: Some(gpu) }));
+            assert_eq!(s.level.scale, 1.0, "frame {n}: {:?}", s.why);
+        }
     }
 
     /// San Francisco at night on the Steam Deck: 60 does not hold at the
