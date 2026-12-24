@@ -143,6 +143,34 @@ pub fn meshes(tiles: &[(&Tile, Option<&Tile>)], geoid: &Geoid) -> Vec<(TileMesh,
 /// and a skirt hanging from its edges; and how far it strays from its
 /// `parent`'s surface, if that is loaded.
 pub fn mesh(tile: &Tile, geoid: &Geoid, parent: Option<&Tile>) -> (TileMesh, Bounds) {
+    mesh_over(tile, &SeaLevel::under(tile.id, geoid), parent)
+}
+
+/// Sea level at each sample of a tile, taken out of the geoid: what
+/// `mesh_over` needs of it, on another thread (`meshing.rs`).
+pub struct SeaLevel {
+    /// For each parallel of the samples, the one of `lines` that it is
+    /// between, and how far past its southern row, 0 to 1.
+    parallels: Vec<(usize, f64)>,
+    /// Sea level under each meridian on two rows of the geoid's grid that
+    /// are next to each other, the southern first, m.
+    lines: Vec<Vec<(f64, f64)>>,
+}
+
+impl SeaLevel {
+    pub fn under(id: TileId, geoid: &Geoid) -> SeaLevel {
+        let columns: Vec<(usize, f64)> = (0..GRID).map(|i| geoid.column(id.sample_position(i, 0).1)).collect();
+        let rows: Vec<(usize, f64)> = (0..GRID).map(|j| geoid.row(id.sample_position(0, j).0)).collect();
+        let mut distinct: Vec<usize> = rows.iter().map(|row| row.0).collect();
+        distinct.dedup();
+        let line = |&row: &usize| columns.iter().map(|&column| (geoid.on_row(column, row), geoid.on_row(column, row + 1))).collect();
+        let place = |row: usize| distinct.iter().position(|&r| r == row).expect("one of them");
+        SeaLevel { parallels: rows.iter().map(|&(row, past)| (place(row), past)).collect(), lines: distinct.iter().map(line).collect() }
+    }
+}
+
+/// `mesh` over its `sea`.
+pub fn mesh_over(tile: &Tile, sea: &SeaLevel, parent: Option<&Tile>) -> (TileMesh, Bounds) {
     let id = tile.id;
     // Each sample's height, m.
     let heights: Vec<f64> = tile.heights.iter().map(|&h| h as f64 * terrain::UNIT).collect();
@@ -171,20 +199,10 @@ pub fn mesh(tile: &Tile, geoid: &Geoid, parent: Option<&Tile>) -> (TileMesh, Bou
     let position = |i: usize, j: usize| WGS84.on_graticule(parallels[j].1, parallels[j].2, meridians[i].1, heights[grid_vertex(i, j)]);
     let positions: Vec<DVec3> = (0..GRID * GRID).map(|n| position(n % GRID, n / GRID)).collect();
     let origin = positions[grid_vertex(GRID / 2, GRID / 2)];
-    // Where each meridian and each parallel is on the geoid's grid.
-    let sea_columns: Vec<(usize, f64)> = meridians.iter().map(|m| geoid.column(m.0)).collect();
-    let sea_rows: Vec<(usize, f64)> = parallels.iter().map(|p| geoid.row(p.0)).collect();
-
     let mut vertices = vec![TerrainVertex::new([0.0; 3], [0.0; 3], 0.0, 0.0); VERTICES];
-    // Sea level under each meridian on the geoid's rows south and north
-    // of a parallel: the same for every parallel between those rows.
-    let mut sea: Option<(usize, Vec<(f64, f64)>)> = None;
     for j in 0..GRID {
-        let (row, past) = sea_rows[j];
-        if sea.as_ref().is_none_or(|(of, _)| *of != row) {
-            sea = Some((row, sea_columns.iter().map(|&column| (geoid.on_row(column, row), geoid.on_row(column, row + 1))).collect()));
-        }
-        let sea = &sea.as_ref().expect("set above").1;
+        let (line, past) = sea.parallels[j];
+        let sea = &sea.lines[line];
         for i in 0..GRID {
             let at = |i: usize, j: usize| positions[grid_vertex(i, j)];
             // East across north is up. At an edge there is no sample

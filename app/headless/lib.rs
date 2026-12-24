@@ -63,9 +63,19 @@ fn open_site() -> site::Site {
     site::Site::open_indexed(&root, &tars).unwrap_or_else(|e| panic!("the site: {e}"))
 }
 
+static ASIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Has other threads prepare the files and the meshes, as the native
+/// program does: for a test in a program of its own, before its first start.
+pub fn prepare_aside() {
+    ASIDE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn start_site(query: &str, (width, height): (u32, u32), site: site::Site) -> Result<Sim, String> {
     // As the page does: a count of frames is then the same on any machine.
-    app::native::prepare_inline();
+    if !ASIDE.load(std::sync::atomic::Ordering::Relaxed) {
+        app::native::prepare_inline();
+    }
     let options = app::native::Options { target: render::NativeTarget::Null, present: wgpu::PresentMode::Fifo, size: (width, height), site };
     Sim::start(options, query)
 }

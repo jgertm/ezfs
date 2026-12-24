@@ -251,6 +251,15 @@ pub async fn load_decoded<T: Send + 'static>(
     }
 }
 
+/// What `make` makes, on a thread that prepares the assets where there is
+/// one (`elsewhere`).
+pub async fn aside<T: Send + 'static>(make: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return crate::platform::worker::run(move || Ok(make())).await;
+    #[cfg(target_arch = "wasm32")]
+    Ok(make())
+}
+
 /// `load_decoded` for what takes a page so little time that it waits for
 /// no turn (`turn::heavy`).
 pub async fn load_light<T: Send + 'static>(
