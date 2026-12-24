@@ -64,6 +64,8 @@ def replay_args(args):
         out += ["--video", "window.mp4"]
     if args.level:
         out += ["--replay-level", args.level]
+    if args.live:
+        out += ["--live"]
     if args.query:
         out += ["--replay-query", args.query]
     return out
@@ -144,6 +146,7 @@ def main():
     parser.add_argument("--clip-every", type=int, help="write every Nth frame of the window as a clip")
     parser.add_argument("--video", action="store_true", help="with --on deck: write a video of the window, window.mp4")
     parser.add_argument("--level", help="hold this level, not the recorded ones: SCALE,RUNG,RATE,REACH")
+    parser.add_argument("--live", action="store_true", help="with --on deck: fly the recorded inputs at the Deck's own pace, at the levels its controller chooses (native/src/live.rs)")
     parser.add_argument("--query", help="add these words to the recorded address, for a debug view")
     parser.add_argument("--build", choices=["session", "checkout"], default="session", help="on the Deck: the session's own build, or this checkout's")
     parser.add_argument("--program", help="on the Deck: this program, relative to its home, as Games/ezfs-flights/ezfs-native for a timed flight's record")
@@ -154,6 +157,8 @@ def main():
     args = parser.parse_args()
     if args.video and args.on != "deck":
         parser.error("--video needs --on deck")
+    if args.live and (args.on == "software" or args.stills or args.clip_every or args.video or args.level):
+        parser.error("--live is a flight on the Deck at its own levels: no pictures, no --level")
     checkout = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
     if not checkout:
         parser.error("run with bazelisk run //deck/flights:replay")

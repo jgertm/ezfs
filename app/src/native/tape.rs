@@ -214,10 +214,9 @@ impl Sim {
         }
     }
 
-    /// Puts the simulator where a key item says: its flight, the keys
-    /// held, and the time of the frame before. The simulator must have
-    /// started with the key's address.
-    pub fn replay_key(&mut self, key: &Key) -> Result<(), String> {
+    /// Puts the flight of now where a key item says, with the keys held:
+    /// the clock, the level and the exposure stay this simulator's.
+    pub fn fly_from(&mut self, key: &Key) -> Result<(), String> {
         let flight: session::flight::Flight = serde_json::from_str(&key.flight).map_err(|e| format!("the key item's flight: {e}"))?;
         let round: Round = serde_json::from_str(&key.flight).map_err(|e| format!("the key item's round: {e}"))?;
         let mut app = self.app.borrow_mut();
@@ -225,6 +224,15 @@ impl Sim {
         app.combat = round.combat;
         app.placing = None;
         app.keys = key.keys.iter().cloned().collect();
+        Ok(())
+    }
+
+    /// Puts the simulator where a key item says: its flight, the keys
+    /// held, and the time of the frame before. The simulator must have
+    /// started with the key's address.
+    pub fn replay_key(&mut self, key: &Key) -> Result<(), String> {
+        self.fly_from(key)?;
+        let mut app = self.app.borrow_mut();
         app.last_frame = Some(key.last_frame);
         // Everything the flight's place asks for is loaded again.
         app.completed = false;

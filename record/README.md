@@ -165,6 +165,7 @@ bazelisk run //deck/flights:replay -- 14:05:30 --on software --level 0.75,2,60,3
 | `--stills`, `--clip-every` | Writes stills at these times, and each Nth frame of the window as a clip |
 | `--video` | Writes a video of the window, `window.mp4`. Only with `--on deck` |
 | `--level` | Holds this level, not the recorded levels: scale, rung, rate, reach |
+| `--live` | Flies the recorded inputs at the pace of this Deck. Its fidelity controller chooses the levels |
 | `--query` | Adds these words to the recorded address, for a debug view: `shadows=off`, `buildings=none` |
 | `--build checkout` | On the Deck, uses this checkout's build, not the session's |
 
@@ -184,6 +185,17 @@ Each replay writes `frames.csv` and `replay.json`. `frames.csv` gives each frame
 The replay measures its CPU time with the machine clock, because the page clock is held at the recorded time.
 It also gives the distance and the angle between the replayed and the recorded aircraft.
 `replay.json` gives the largest distance and angle, both GPUs, the final flight, and notes.
+
+### Fly the inputs again
+
+A replay draws the recorded frames and no other frames. It cannot show how a different fidelity controller changes a flight.
+With `--live`, the program gives the recorded inputs to a usual flight at their recorded times (`native/src/live.rs`).
+
+1. The flight starts when the picture at the key item is complete.
+2. Each input goes into the first frame at or after its recorded time.
+3. The time steps are not the recorded time steps, so the aircraft drifts. Each key item sets the flight state again.
+
+The Deck writes `<out>/deck/timing/flight.csv`: each frame's interval, and the level and the place once a second. The first seconds after the start are not part of the flight.
 
 ### How a replay works
 

@@ -148,6 +148,16 @@ impl Replayer {
         Ok(Replayer { items, at: at + 1, key, header, from, to, stills, clip_every: cli.clip_every, video, out: out.to_path_buf(), rows: Vec::new(), flown: 0, waits: 0, waiting_since: None, last: None, pictures, level, extra, sized: cli.size.is_some(), second: None, stills_tiles: Vec::new(), last_utc: f64::NAN, notes: Vec::new() })
     }
 
+    /// The items after the key item, up to the end of the window, for a
+    /// flight at this machine's own pace (`live::Live`), and its address.
+    pub fn into_live(self) -> (Key, Vec<Item>, String) {
+        let extra = self.extra.trim_start_matches(['?', '&']);
+        let address = format!("{}&sound=off{}{extra}", self.key.address, if extra.is_empty() { "" } else { "&" });
+        let to = self.to;
+        let items = self.items.into_iter().skip(self.at).take_while(|i| !matches!(i, Item::Frame(f) if f.utc > to)).collect();
+        (self.key, items, address)
+    }
+
     /// The recorded clock time of the next frame to fly, and of the
     /// last flown.
     pub fn next_now(&self) -> Option<f64> {
