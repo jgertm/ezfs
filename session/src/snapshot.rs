@@ -27,6 +27,10 @@ pub const KEY: &str = "ezfs.flight";
 /// Increase the format version when the meaning of a stored value changes.
 pub const FORMAT: u32 = 9;
 
+/// The oldest format the reader accepts. A round of Air Combat in format 8
+/// has no armament, and its guns have fewer fields: the defaults replace them.
+const OLDEST: u32 = 8;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Snapshot {
     pub format: u32,
@@ -104,7 +108,7 @@ pub fn restore(json: &str, page: &Page) -> Result<(Flight, Option<Combat>), Refu
         format: Option<u32>,
     }
     let format = serde_json::from_str::<Format>(json).map_err(|_| Refused::Unreadable)?.format;
-    if format != Some(FORMAT) {
+    if !format.is_some_and(|format| (OLDEST..=FORMAT).contains(&format)) {
         return Err(Refused::Format);
     }
     let snapshot: Snapshot = serde_json::from_str(json).map_err(|_| Refused::Unreadable)?;

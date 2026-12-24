@@ -133,6 +133,7 @@ pub struct Shot {
     pub age: u32,
     pub tracer: bool,
     /// Which of the aircraft's armaments fired it.
+    #[serde(default)]
     pub armament: usize,
 }
 
@@ -142,9 +143,11 @@ pub struct Gun {
     /// When it can next fire.
     pub next: f64,
     /// When it last fired, if it has.
+    #[serde(default)]
     pub last: f64,
     pub shots: u32,
     /// Its trigger is held.
+    #[serde(default)]
     pub held: bool,
 }
 
@@ -224,8 +227,11 @@ pub struct Combat {
     /// Steps since the start.
     pub steps: u64,
     pub targets: Vec<Target>,
-    /// The guns of the armament the aircraft carries, `armament`.
+    /// The guns of the armament the aircraft carries, `armament`. A round
+    /// saved without one has the aircraft's guns from its next step on
+    /// (`tick`).
     pub guns: Vec<Gun>,
+    #[serde(default)]
     pub armament: Option<usize>,
     pub shots: Vec<Shot>,
     pub puffs: Vec<Puff>,
