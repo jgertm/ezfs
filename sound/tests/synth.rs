@@ -4,7 +4,7 @@
 //! the same samples. And the PC-21 at the levels it is heard at, against
 //! a published certification level of a comparable aircraft.
 
-use sound::model::{BANDS, VORTEX, WALL, WING, mixed};
+use sound::model::{BANDS, SHOCK, VORTEX, WALL, WING, mixed};
 use sound::spectrum::{level_a, power};
 use sound::{Aircraft, Inputs, Synth, Volume, voices};
 
@@ -271,14 +271,14 @@ fn the_whine_tracks_the_gas_generator() {
         let s = Inputs { core, ..inputs(1995.0, 0.0, 0.0) };
         let v = voices(&ac, &s);
         let want = c.blades as f64 * c.rpm / 60.0 * c.speed(core);
-        assert!((v.whine_frequency - want).abs() < 1e-9);
-        assert!(v.whine_frequency > last);
-        last = v.whine_frequency;
+        assert!((v.whines[0].frequency - want).abs() < 1e-9);
+        assert!(v.whines[0].frequency > last);
+        last = v.whines[0].frequency;
         let p = power(&render(&ac, &s));
         let peak = (bin(want) - 5..=bin(want) + 5).max_by(|a, b| p[*a].total_cmp(&p[*b])).unwrap();
         assert!((peak as f64 - want * N as f64 / RATE).abs() <= 1.0, "the whine at bin {peak}, not {want} Hz");
         let got = tone_power(&p, want);
-        assert!((10.0 * (got / (v.whine.powi(2) / 2.0)).log10()).abs() < 0.3);
+        assert!((10.0 * (got / (v.whines[0].level.powi(2) / 2.0)).log10()).abs() < 0.3);
     }
     assert!((c.speed(c.idle_power) - c.idle_speed).abs() < 1e-12 && (c.speed(1.0) - 1.0).abs() < 1e-12);
 }
@@ -325,7 +325,7 @@ fn the_broadband_levels_rise_with_airspeed_by_their_laws() {
         v.cycle = 0.0;
         v.shaft = 0.0;
         v.engine = 0.0;
-        v.whine = 0.0;
+        v.whines = Default::default();
         v.cabin = 0.0;
         for (i, other) in v.bands.iter_mut().enumerate() {
             if i != band {
@@ -333,6 +333,11 @@ fn the_broadband_levels_rise_with_airspeed_by_their_laws() {
             }
         }
         let want = v.bands[band].rms;
+        if band == SHOCK {
+            // A propeller aircraft has none.
+            assert_eq!(want, 0.0);
+            continue;
+        }
         let mut synth = Synth::new(RATE);
         let mut settle = vec![0.0f32; (0.3 * RATE) as usize];
         synth.render(&v, &mut settle);
@@ -707,7 +712,7 @@ fn the_t38s_levels() {
                 let heard = mixed(&sound, &session::sound::inputs(&ac, earth, &s, s.pos + s.att * at, inside));
                 let out = render_voices(&heard);
                 let peak = out.iter().fold(0.0f32, |a, x| a.max(x.abs())) as f64 / sound::synth::FULL_SCALE;
-                println!("{name}, {place}: {:.1} dB, {:.1} dB(A), peak {peak:.2} of full scale, whine at {:.0} Hz", spl(rms(&out)), level_a(&heard), heard.whine_frequency);
+                println!("{name}, {place}: {:.1} dB, {:.1} dB(A), peak {peak:.2} of full scale, whine at {:.0} Hz", spl(rms(&out)), level_a(&heard), heard.whines[0].frequency);
                 // From 0.7 on the limiter begins (`sound::synth::limit`).
                 assert!(peak < 0.7, "{name}, {place}: {peak:.2} of full scale");
                 spl(rms(&out))
@@ -719,28 +724,99 @@ fn the_t38s_levels() {
     }
 }
 
-/// As in recordings of the T-38: behind it at idle the whine and its overtone
-/// stand out, and at full power the jets hide them.
-#[test]
-fn the_t38s_whine_is_heard_at_idle_and_not_at_full_power() {
+/// The T-38A on its brakes at a throttle, heard from a place: the voices, the
+/// samples and the turns a second of its first engine.
+fn t38(throttle: f64, at: glam::DVec3, inside: bool) -> (sound::Voices, Vec<f32>, f64) {
     let (ac, sound) = of("T38A");
-    assert_eq!(Aircraft::from_words(&sound.words()), sound);
     flightlab::Day::STANDARD.earth(|earth| {
         let site = flightlab::site();
-        for (throttle, stands_out) in [(0.0, true), (1.0, false)] {
-            let set = sim::Controls { throttle, brake: 1.0, ..Default::default() };
-            let s = sim::State::at_rest(&ac, earth, site.lat, site.lon, 0.0, &set);
-            let heard = mixed(&sound, &session::sound::inputs(&ac, earth, &s, s.pos + s.att * T38_CHASE, false));
-            let p = power(&render_voices(&heard));
-            for f in [heard.whine_frequency, 2.0 * heard.whine_frequency] {
-                let mean = |from: usize, to: usize| p[from..to].iter().sum::<f64>() / (to - from) as f64;
-                let k = bin(f);
-                let rise = 10.0 * (mean(k - 3, k + 4) / mean(k + 50, k + 350)).log10();
-                println!("throttle {throttle}: {f:.0} Hz is {rise:.1} dB over the noise beside it");
-                assert!(if stands_out { rise > 10.0 } else { rise < 6.0 }, "throttle {throttle}: {f:.0} Hz, {rise:.1} dB");
+        let set = sim::Controls { throttle, brake: 1.0, ..Default::default() };
+        let s = sim::State::at_rest(&ac, earth, site.lat, site.lon, 0.0, &set);
+        let heard = mixed(&sound, &session::sound::inputs(&ac, earth, &s, s.pos + s.att * at, inside));
+        let turns = heard.whines[0].frequency / 31.0;
+        (heard, render_voices(&heard), turns)
+    })
+}
+
+/// The bands that stand out in recordings of the T-38 (assets/aircraft/t38a/recordings.toml)
+/// stand out here, at the frequencies that their causes give at another
+/// throttle too. The least of each is what the recordings have less 4 dB.
+#[test]
+fn the_t38s_bands() {
+    let (_, sound) = of("T38A");
+    assert_eq!(Aircraft::from_words(&sound.words()), sound);
+    let stands = |what: &str, x: &[f32], at: f64, width: f64, least: f64| {
+        let out = sound::spectrum::prominence(x, RATE, at, width);
+        println!("{what}: {at:.0} Hz stands out by {out:.1} dB");
+        assert!(out > least, "{what}: {at:.0} Hz, {out:.1} dB, wanted {least}");
+    };
+    // Behind it at idle and a little above: the rotors' tones go with the
+    // engine's turns, and its roars stay.
+    let mut turns = Vec::new();
+    for throttle in [0.0, 0.1] {
+        let (_, x, n) = t38(throttle, T38_CHASE, false);
+        for (blades, width, least) in [(31.0, 200.0, 2.3), (60.0, 300.0, 4.1), (87.0, 420.0, 2.7), (120.0, 600.0, 2.6)] {
+            // The middle of the two engines'.
+            stands("behind", &x, blades * n * 0.99, width, least);
+        }
+        stands("behind", &x, 160.0, 70.0, 3.4);
+        stands("behind", &x, 1800.0, 350.0, 3.1);
+        turns.push(n);
+    }
+    assert!((turns[0] - 132.0).abs() < 3.0 && turns[1] > turns[0] * 1.03, "{turns:?}");
+
+    // In the cockpit: the gearboxes' tones, below and above their shift.
+    let mut shifted = Vec::new();
+    for throttle in [0.0, 0.1, 0.35] {
+        let (v, x, n) = t38(throttle, T38_EYE, true);
+        let above = n / 275.0 > 0.7;
+        let order = 2.91 * if above { 0.63 } else { 1.0 };
+        assert!((v.whines[5].frequency - order * n).abs() < 1.0, "{} at {n} turns a second", v.whines[5].frequency);
+        shifted.push(above);
+        if throttle == 0.0 {
+            stands("cockpit", &x, order * n * 0.99, 36.0, 6.9);
+            stands("cockpit", &x, 31.0 * n * 0.99, 300.0, 5.8);
+            stands("cockpit", &x, 60.0 * n * 0.99, 700.0, 2.6);
+        }
+    }
+    assert_eq!(shifted, [false, false, true]);
+
+    // The cockpit's own bands, at idle and at full power, which hides the tones.
+    for throttle in [0.0, 1.0] {
+        let (_, x, _) = t38(throttle, T38_EYE, true);
+        for (at, width, least) in [(40.0, 14.0, 1.8), (134.0, 30.0, 2.5), (1840.0, 130.0, 1.8), (3830.0, 130.0, 1.1), (5285.0, 250.0, 1.0)] {
+            // At idle a rotor's tone is beside this one.
+            if throttle == 1.0 || at != 3830.0 {
+                stands("cockpit", &x, at, width, least);
             }
         }
-    });
+    }
+    for (at, inside) in [(T38_CHASE, false), (T38_EYE, true)] {
+        let (_, x, n) = t38(1.0, at, inside);
+        for blades in [31.0, 60.0] {
+            let out = sound::spectrum::prominence(&x, RATE, blades * n, 200.0);
+            assert!(out < 2.0, "at full power {blades} times a turn stands out by {out:.1} dB");
+        }
+    }
+}
+
+/// Behind an afterburner, less what the ground and the air do, the recording of a
+/// T-38 that flies away (RtKuFjLUrzM, 111 to 117 s) has a strong low band, and above
+/// 1 kHz a slope of 5.3 dB an octave. At its side there is less of both.
+#[test]
+fn the_waves_of_an_afterburner_are_heard_behind_it() {
+    let densities = |at: glam::DVec3| {
+        let p = power(&t38(1.0, at, false).1);
+        [270.0, 1000.0, 2000.0, 8000.0].map(|f: f64| {
+            let range = bin(f / 1.12)..bin(f * 1.12);
+            10.0 * (p[range.clone()].iter().sum::<f64>() / range.len() as f64).log10()
+        })
+    };
+    let (behind, beside) = (densities(glam::DVec3::new(-60.0, 0.0, -5.0)), densities(glam::DVec3::new(-5.0, 60.0, 0.0)));
+    let slope = |d: [f64; 4]| (d[2] - d[3]) / 2.0;
+    println!("270 to 1000 Hz falls by {:.1} dB behind, {:.1} dB beside; an octave from 2 to 8 kHz by {:.1} and {:.1}", behind[0] - behind[1], beside[0] - beside[1], slope(behind), slope(beside));
+    assert!((6.0..12.0).contains(&(behind[0] - behind[1])) && beside[0] - beside[1] < behind[0] - behind[1] - 3.0);
+    assert!((3.5..7.0).contains(&slope(behind)) && slope(beside) > slope(behind) + 2.0);
 }
 
 /// A complex number, for the tests' own transcription of eq. (26).

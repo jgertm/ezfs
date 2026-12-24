@@ -7,10 +7,10 @@
 //! camera's recording has none of its own.
 
 use base64::Engine;
-use cases::{Audio, Recordings, cases, heard};
+use cases::{Audio, ROUND, Recording, Recordings, cases, heard};
 use clap::Parser;
 use flights::{Listeners, RATE, spectrogram, wav};
-use page::{BANDS, Clip, Look, Recorded, Round, Sound, centre};
+use page::{BANDS, Band, Clip, Look, Recorded, Round, Sound, centre};
 use sound::spectrum::{a_weight, level_a};
 use std::path::{Path, PathBuf};
 
@@ -52,8 +52,8 @@ const CLIP: f64 = 0.08;
 
 /// Where a recording and the synthesizer beside it end, Hz: past it a
 /// camera's and a video's own sound is most of it. And their samples a second.
-const END: f64 = 5000.0;
-const THIN: usize = 3;
+const END: f64 = 10_000.0;
+const THIN: usize = 2;
 
 /// The power in each third octave, and the A-weighted power.
 fn spectrum(x: &[f32]) -> ([f64; BANDS], f64) {
@@ -101,9 +101,7 @@ fn ended(x: &[f32]) -> Clip {
     Clip::new(RATE as u32 / THIN as u32, &amplified(&x, gain).into_iter().step_by(THIN).collect::<Vec<_>>())
 }
 
-/// How far from the hub the directivity is worked out, m, and at how many
-/// angles.
-const ROUND: f64 = 30.0;
+/// At how many angles the directivity is worked out.
 const ANGLES: usize = 72;
 
 /// The level all round the aircraft at the hub's height, by source.
@@ -124,8 +122,8 @@ fn round(ac: &sound::Aircraft, s: &sound::Inputs) -> Round {
         all: levels(|_| ()),
         propeller: levels(|v| {
             v.exhaust = Default::default();
-            (v.whine, v.shaft) = (0.0, 0.0);
-            for i in [sound::model::WING, sound::model::CORE, sound::model::JET] {
+            (v.whines, v.rings, v.shaft) = Default::default();
+            for i in [sound::model::WING, sound::model::CORE, sound::model::JET, sound::model::SHOCK] {
                 v.bands[i].rms = 0.0;
             }
         }),
@@ -144,6 +142,18 @@ fn apart(a: &[f64], b: &[f64]) -> f64 {
     let d: Vec<f64> = (0..BANDS).filter(|i| (45.0..5500.0).contains(&centre(*i))).map(|i| a[i].max(-50.0) - b[i].max(-50.0)).collect();
     let mean = d.iter().sum::<f64>() / d.len() as f64;
     (d.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / d.len() as f64).sqrt()
+}
+
+/// The part of a clip that has a band.
+fn during(x: &[f32], b: &cases::Stands) -> Vec<f32> {
+    let at = |t: f64| ((t * RATE) as usize).min(x.len());
+    b.during.map_or(x.to_vec(), |[from, to]| x[at(from)..at(to)].to_vec())
+}
+
+/// A recording's bands: how far each stands out in it and in the synthesizer.
+fn bands(r: &Recording, real: &[f32], there: &[f32]) -> Vec<Band> {
+    let out = |x: &[f32], b: &cases::Stands| (10.0 * sound::spectrum::prominence(&during(x, b), RATE, b.at, b.width)).round() / 10.0;
+    r.bands.iter().map(|b| Band { at: b.at, width: b.width, cause: b.cause.clone(), recording: out(real, b), change: out(there, b) }).collect()
 }
 
 /// The spectrogram's window, samples: 5.9 Hz, to part a radial's orders.
@@ -179,15 +189,30 @@ fn main() {
         let last = c.frames.last().unwrap();
         let (gain, look) = level(&pa);
         let beside = list.of(c.power, c.place).filter(|_| args.audio.given()).map(|r| {
-            // Heard as the camera was: through as much air, and in its place.
-            let mut there = r.distance.map_or(pa.clone(), |metres| sound::spectrum::through_air(&pa, RATE, metres));
+            // Heard as the camera was: from its side, through as much air,
+            // and in its place.
+            let mut there = r.angle.map_or_else(|| pa.clone(), |degrees| heard(&sound, &c.from_angle(degrees)));
+            if let Some(metres) = r.distance {
+                there = sound::spectrum::through_air(&there, RATE, metres);
+            }
             if !r.colour.is_empty() {
                 there = sound::spectrum::coloured(&there, RATE, &r.colour);
             }
+            if let Some(low) = r.low_cut {
+                there = sound::spectrum::above(&there, RATE, low);
+            }
+            if let Some(g) = &r.ground {
+                there = g.heard().heard(&there, RATE);
+            }
             let real = args.audio.of(r);
-            let look = level(&real).1;
-            println!("{} {} {}: {:.1} dB from the recording", args.name, c.power, c.place, apart(&level(&there).1.bands, &look.bands));
-            Recorded { source: format!("https://www.youtube.com/watch?v={}&t={:.0}s", r.video, r.from), recording: ended(&real), synthesizer: ended(&there), look }
+            // As long as each other, to look at.
+            let (look, there_look) = (level(&real).1, level(&there[..there.len().min(real.len())]).1);
+            println!("{} {} {}: {:.1} dB from the recording", args.name, c.power, c.place, apart(&there_look.bands, &look.bands));
+            let bands = bands(r, &real, &there);
+            for b in &bands {
+                println!("  {:.0} Hz: {:.1} dB, {:.1} in the recording", b.at, b.change, b.recording);
+            }
+            Recorded { source: format!("https://www.youtube.com/watch?v={}&t={:.0}s", r.video, r.from), recording: ended(&real), synthesizer: ended(&there), look, there: Some(there_look), bands }
         });
         page::Case {
             power: c.power.into(),
@@ -210,7 +235,17 @@ fn main() {
     let Some(out) = out else { return };
     let name = format!("{}{}", args.name, page::SUFFIX);
     std::fs::create_dir_all(&out).expect("the output directory");
-    let before: Option<Sound> = before.map(|d| serde_json::from_str(&read(&d.join(&name))).expect("the earlier run's data"));
+    let before: Option<Sound> = before.map(|d| {
+        let mut s: Sound = serde_json::from_str(&read(&d.join(&name))).expect("the earlier run's data");
+        for c in &mut s.cases {
+            // Measured now if the earlier run did not.
+            if let (Some(r), Some(o)) = (list.of(&c.power, &c.place), c.recorded.as_mut().filter(|o| o.bands.is_empty())) {
+                let x: Vec<f32> = c.clip.bytes().chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32).collect();
+                o.bands = bands(r, &x, &x);
+            }
+        }
+        s
+    });
     std::fs::write(out.join(&name), &json).expect("the data");
     for (c, made) in cases.iter().zip(&now.cases) {
         let file = |what: &str| out.join(format!("{}-{}-{}-{what}.wav", args.name, c.power, c.place));

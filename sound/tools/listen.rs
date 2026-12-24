@@ -148,7 +148,7 @@ fn main() {
             db(last.bands[sound::model::WALL].rms),
             db(last.bands[sound::model::CORE].rms), last.bands[sound::model::CORE].low, last.bands[sound::model::CORE].high,
             db(last.bands[sound::model::JET].rms), last.bands[sound::model::JET].low, last.bands[sound::model::JET].high,
-            db(last.whine / 2f64.sqrt()),
+            db(last.whines[0].level / 2f64.sqrt()),
         );
         let (wav_path, png_path) = (out.join(format!("{name}.wav")), out.join(format!("{name}.png")));
         wav(&wav_path, RATE as u32, &output.iter().flat_map(|x| ((x.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes()).collect::<Vec<u8>>()).expect("the WAV");
