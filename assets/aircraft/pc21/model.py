@@ -613,15 +613,14 @@ def exhausts(airframe):
     """A stack on each side: oval sections from the cowl to the outlet, with a dark bore."""
     rows = airframe["fuselage"]["exhaust"]["sections"]
 
-    def ring(row, size=1.0, back=0.0):
+    def ring(row, size=1.0):
         (x0, y0), (x1, y1), wl, half = row
         middle = ((x0 + x1) / 2, (y0 + y1) / 2, wl)
         across = (size * (x0 - x1) / 2, size * (y0 - y1) / 2, 0.0)
-        inward = g.unit((-across[1], across[0], 0.0))
-        inward = inward if inward[0] < 0.0 else g.scale(inward, -1.0)
-        return [g.add(g.add(middle, g.scale(inward, back)), p) for p in g.ellipse(across, UP, 1.0, size * half, 20)]
+        return [g.add(middle, p) for p in g.ellipse(across, UP, 1.0, size * half, 20)]
 
-    tube = g.loft([ring(r) for r in rows] + [ring(rows[-1], 0.93), ring(rows[-1], 0.88, 90.0)])
+    # The bore goes back to the section before the outlet, so that it follows the bend and stays in the stack.
+    tube = g.loft([ring(r) for r in rows] + [ring(rows[-1], 0.93), ring(rows[-2], 0.88)])
     bore = 20 * len(rows)   # the faces from the lip inwards
     materials = ["exhaust_metal" if i < bore else "cockpit_dark" for i in range(len(tube["faces"]) - 2)] + ["exhaust_metal", "cockpit_dark"]
     pieces = [with_faces(tube, materials)]
