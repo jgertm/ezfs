@@ -12,6 +12,7 @@ rust_library(
     deps = [
         "//noise",
         "//sim",
+        "//sound",
         "@crates//:glam",
         "@crates//:serde",
     ],
@@ -31,5 +32,22 @@ rust_test(
         "//sim",
         "@crates//:glam",
         "@crates//:serde_json",
+    ],
+)
+
+# What is heard of the guns' shots, from the simulation to the samples.
+rust_test(
+    name = "sound_test",
+    size = "small",
+    srcs = ["tests/sound.rs"],
+    data = ["//assets/aircraft/f4u:flight"],
+    edition = "2024",
+    deps = [
+        ":combat",
+        "//flightlab",
+        "//session",
+        "//sim",
+        "//sound",
+        "@crates//:glam",
     ],
 )

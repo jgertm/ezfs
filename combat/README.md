@@ -1,7 +1,7 @@
 # Air Combat
 
 Air Combat is the second game mode. The player shoots down floating targets with the guns of the aircraft.
-The crate `combat` holds the rules, the targets, and the rounds in flight. It has no drawing, sound, or browser code.
+The crate `combat` holds the rules, the targets, and the rounds in flight. It also gives the shots and the hits to the synthesizer. It has no drawing or browser code.
 
 | Term | Meaning |
 |---|---|

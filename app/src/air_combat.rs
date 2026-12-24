@@ -572,30 +572,12 @@ const STREAK: f64 = 1.0 / 30.0;
 /// How long a gun's flash lasts, s.
 const MUZZLE: f64 = 0.022;
 
-/// How loud an explosion is at 1 m, Pa, and how long, s (`sound::Blast`):
-/// for the ear, as the guns are.
-const BURNS: (f64, f64) = (40_000.0, 0.03);
-const POPS: (f64, f64) = (12_000.0, 0.012);
-
-/// What is heard of the round where the camera is: the guns, and what
-/// has exploded, once the sound of it has come.
-pub(crate) fn heard(ac: &sim::Aircraft, combat: Option<&Combat>, flight: &Flight, camera: DVec3, speed_of_sound: f64) -> sound::Blasts {
-    let (Some(c), Some(guns)) = (combat, ac.guns()) else { return sound::Blasts::default() };
-    let now = c.time();
-    let down = c.targets.iter().filter_map(|t| t.down.map(|time| (time, t.pos, if t.kind == Kind::Balloon { POPS } else { BURNS })));
-    let lost = match c.over {
-        Some(Over::Lost { time }) => Some((time, flight.state.pos, BURNS)),
-        _ => None,
-    };
-    let come = |&(time, pos, _): &(f64, DVec3, _)| now >= time + pos.distance(camera) / speed_of_sound.max(1.0);
-    let bursts: Vec<_> = down.chain(lost).filter(come).collect();
-    let last = bursts.iter().max_by(|a, b| a.0.total_cmp(&b.0));
-    sound::Blasts {
-        rate: if c.firing() { 0.5 * (guns.rate[0] + guns.rate[1]) * guns.muzzles.len() as f64 } else { 0.0 },
-        shot: sound::Blast::muzzle(guns.energy(), flight.state.pos.distance(camera)),
-        bursts: bursts.len() as f64,
-        burst: last.map_or(sound::Blast::default(), |&(_, pos, (peak, time))| sound::Blast::at(peak, time, pos.distance(camera))),
-    }
+/// What is heard of the round where the camera is.
+pub(crate) fn heard(ac: &sim::Aircraft, earth: &Earth, combat: Option<&Combat>, flight: &Flight, camera: DVec3, speed_of_sound: f64) -> sound::Blasts {
+    // The ground observer stands still; the others ride with the aircraft.
+    let moves = if flight.camera == session::flight::Camera::Observer { DVec3::ZERO } else { flight.state.vel };
+    let who = round::Listener { at: camera, moves, speed_of_sound };
+    combat.map_or(sound::Blasts::default(), |c| round::heard(c, ac, earth, &flight.state, &who))
 }
 
 /// What the renderer draws of the round, seen from the aircraft.

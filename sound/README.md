@@ -82,6 +82,29 @@ The ground observer stands still while the aircraft passes. The pitch thus decre
 Each shot has a fixed gain. At the closest point of the pass, the aircraft is as loud as from a distance of two wingspans.
 The sound becomes louder and then quieter through the shot. This gain is in addition to the level of the aircraft.
 
+## The guns
+
+Each shot of the simulation makes its own sound at its own time. The [sound of a round](../combat/src/heard.rs) gives the shots to the synthesizer.
+A shot comes to the listener by different [ways](src/gunfire.rs), each with its own delay:
+
+| Way | Heard |
+|---|---|
+| Report | The blast at the muzzle. It is loudest ahead of the gun. |
+| Echo | The report from the ground, quieter and duller |
+| Crack | The shock wave of a round that is faster than sound, only ahead of the gun |
+| Structure | The recoil and the bolt, only in the cockpit |
+
+The calibre, the muzzle energy, the speed, and the rate of the gun set the levels, the lengths, and the times.
+A round that bursts on a target has a sound of its own, from that place.
+
+1. Run `bazelisk run --config=rbe //sound:guns -- --out <dir>`.
+2. Open `index.html` in the output directory.
+
+The page plays the F4U's guns beside recordings of real guns. The [list of cases](guns.toml) gives the videos.
+It shows a spectrogram, the level in time, and the third octaves of each sound.
+The `camera` of a case applies the limit and the low frequencies of the camera to the synthesizer. The simulator does not.
+The cockpit and the chase position have no recording, because none was found.
+
 ## The level in the game
 
 Aircraft differ in loudness by approximately 25 dB. A quiet aircraft would be too weak at the volume for a loud one.
@@ -131,7 +154,10 @@ The model limits the flight speed to Mach 0.95. It does not include a sonic boom
 
 The [blast waves](src/blasts.rs) of guns and explosions have the shape and the scale law of published models.
 Their levels are estimates, because the real pressure is much higher than a loudspeaker can give.
-The guns fire at one fixed interval, not at the time of each shell.
+Above 20 Pa the level increases more slowly than the pressure.
+The echo uses one flat surface below the listener, and an estimated loss for grass.
+The levels of the recoil and the bolt in the cockpit are estimates.
+All guns of the aircraft have one position for the sound. The wind does not change the travel time.
 
 The model omits atmospheric absorption, reflected ground sound, and the jet noise of a piston exhaust.
 Compressor blade count, gas-generator speed, blade thickness, and canopy properties use estimates.

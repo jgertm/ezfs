@@ -1,5 +1,5 @@
 load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_shared_library", "rust_test")
-load(":defs.bzl", "wasm_module")
+load(":defs.bzl", "recordings", "wasm_module")
 
 # An aircraft's sound from its state: the model of what is heard and the
 # synthesiser. No browser: README, "Sound".
@@ -73,9 +73,11 @@ rust_shared_library(
 # Each aircraft's sound comparison is built from these: aircraft_model
 # (assets/aircraft/aircraft.bzl).
 exports_files([
+    "tools/audio.rs",
     "tools/cases.rs",
     "tools/compare.rs",
     "tools/flights.rs",
+    "tools/looks.rs",
 ])
 
 # How an aircraft's sound is shown beside recordings and beside main's:
@@ -115,6 +117,7 @@ wasm_module(
 rust_binary(
     name = "rhythm",
     srcs = [
+        "tools/audio.rs",
         "tools/cases.rs",
         "tools/flights.rs",
         "tools/rhythm.rs",
@@ -172,5 +175,64 @@ rust_binary(
         "@crates//:clap",
         "@crates//:glam",
         "@crates//:png",
+    ],
+)
+
+# Real guns, for the comparison of the guns' sound.
+recordings(
+    name = "gun_recordings",
+    videos = [
+        "A_vAJ0TF7mM",
+        "bW0ob523z7k",
+        "nT5hBem7Zrc",
+    ],
+)
+
+# The F4U's guns beside them: README.md, "The guns".
+rust_binary(
+    name = "guns",
+    srcs = [
+        "tools/audio.rs",
+        "tools/flights.rs",
+        "tools/guns.rs",
+        "tools/looks.rs",
+    ],
+    args = [
+        "--flight",
+        "$(rootpath //assets/aircraft/f4u:flight)",
+        "--model",
+        "$(rootpath //assets/aircraft/f4u)",
+        "--list",
+        "$(rootpath guns.toml)",
+        "--recordings",
+        "$(rootpaths :gun_recordings)",
+        "--ffmpeg",
+        "$(rootpath @multitool//tools/ffmpeg)",
+    ],
+    crate_root = "tools/guns.rs",
+    data = [
+        "guns.toml",
+        ":gun_recordings",
+        "//assets/aircraft/f4u",
+        "//assets/aircraft/f4u:flight",
+        "@multitool//tools/ffmpeg",
+    ],
+    edition = "2024",
+    tags = ["manual"],
+    deps = [
+        ":page",
+        ":sound",
+        "//combat",
+        "//flightlab",
+        "//laps",
+        "//model",
+        "//session",
+        "//sim",
+        "@crates//:base64",
+        "@crates//:clap",
+        "@crates//:glam",
+        "@crates//:png",
+        "@crates//:serde",
+        "@crates//:toml",
     ],
 )

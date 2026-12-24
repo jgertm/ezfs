@@ -499,46 +499,6 @@ fn no_clicks_when_the_state_steps() {
 
 /// Output is finite and within full scale whatever the pressure, and the
 /// same voices make the same samples.
-/// The F4U-1C's guns: as many blasts a second as rounds, the first at
-/// once, and silence soon after the last. In the cockpit at full power
-/// they stand well over the engine. An explosion is heard once.
-#[test]
-fn the_guns_and_an_explosion() {
-    let text = std::fs::read_to_string(std::env::var("F4U").unwrap()).unwrap();
-    let ac = sim::Aircraft::from_json(&text).unwrap();
-    let ac = ac.armed(Some(1));
-    let guns = ac.guns().expect("the F4U-1C's guns");
-    let rounds = 0.5 * (guns.rate[0] + guns.rate[1]) * guns.muzzles.len() as f64;
-    let energy = guns.energy();
-    let firing = |distance| sound::Blasts { rate: rounds, shot: sound::Blast::muzzle(energy, distance), ..Default::default() };
-    let mut synth = Synth::new(RATE);
-    let mut second = |blasts| {
-        let mut out = vec![0.0f32; RATE as usize];
-        synth.render(&sound::Voices { blasts, ..Default::default() }, &mut out);
-        out
-    };
-    let out = second(firing(15.0));
-    // A blast's front is a jump over a sample.
-    let peak = sound::Blast::muzzle(energy, 15.0).peak;
-    let fronts = std::iter::once(out[0]).chain(out.windows(2).map(|w| w[1] - w[0])).filter(|&d| f64::from(d) > 0.6 * peak).count();
-    assert!(out[0] as f64 > 0.4 * peak && (fronts as f64 - rounds).abs() <= 2.0, "{fronts} blasts of {rounds}, first {}", out[0]);
-    let after = second(Default::default());
-    assert!(rms(&after[RATE as usize / 2..]) < 1e-3 * rms(&out), "the guns sound on");
-
-    let burst = sound::Blasts { bursts: 1.0, burst: sound::Blast::at(40_000.0, 0.03, 500.0), ..Default::default() };
-    let (first, still) = ([second(burst), second(burst), second(burst)].concat(), second(burst));
-    assert!(rms(&first) > 5.0 && rms(&still) < 0.02 * rms(&first), "{} {}", rms(&first), rms(&still));
-
-    let table = session::sound::table(&text).unwrap().unwrap();
-    let heard = session::sound::aircraft(&ac, &table);
-    let cockpit = Inputs { inside: true, listener: [-3.0, 0.0, -0.9], velocity: [120.0, 0.0, 0.0], ..inputs(1350.0, 6_000.0, 10_500.0) };
-    let engine = render_voices(&mixed(&heard, &cockpit));
-    let both = render_voices(&mixed(&heard, &Inputs { blasts: firing(3.0), ..cockpit }));
-    println!("in the cockpit: engine {:.1} dB, with the guns {:.1} dB", spl(rms(&engine)), spl(rms(&both)));
-    println!("at 15 m: guns {:.1} dB, zeppelin at 500 m {:.1} dB", spl(rms(&out)), spl(rms(&first[..RATE as usize / 2])));
-    assert!(rms(&both) > 1.3 * rms(&engine) && rms(&both) < 60.0);
-}
-
 #[test]
 fn bounded_and_deterministic() {
     let (_, ac) = pc21();

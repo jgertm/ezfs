@@ -11,6 +11,7 @@ pub mod bessel;
 pub mod blasts;
 pub mod spectrum;
 pub mod exhaust;
+pub mod gunfire;
 pub mod model;
 pub mod near;
 pub mod scatter;
@@ -18,7 +19,7 @@ pub mod synth;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
-pub use blasts::{Blast, Blasts};
+pub use blasts::{Blast, Blasts, Guns, Hits, Wave};
 pub use model::{Aircraft, Airframe, Cabin, Compressor, Inputs, Propeller, Station, Voices, mixed, voices};
 pub use synth::{Synth, Volume};
 
@@ -174,8 +175,8 @@ impl Inputs {
         w[19] = if self.inside { 1.0 } else { 0.0 };
         w[20..23].copy_from_slice(&self.inflow);
         w[23] = self.induced;
-        w[24..30].copy_from_slice(&self.blasts.words());
-        w[30] = volume;
+        w[24..INPUT_WORDS - 1].copy_from_slice(&self.blasts.words());
+        w[INPUT_WORDS - 1] = volume;
         w
     }
 
@@ -199,6 +200,6 @@ impl Inputs {
             induced: w[23],
             blasts: Blasts::from_words(std::array::from_fn(|i| w[24 + i])),
         };
-        (inputs, w[30])
+        (inputs, w[INPUT_WORDS - 1])
     }
 }

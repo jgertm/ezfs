@@ -31,6 +31,10 @@ const GROUND_EVERY: u32 = 8;
 /// How long what happened is kept, s.
 const REMEMBERED: f64 = 8.0;
 
+/// How many of the last shots' times are kept, for the sound: more than
+/// leave in a slow frame.
+pub const RECENT: usize = 16;
+
 /// The most puffs there are at once.
 const PUFFS: usize = 500;
 
@@ -231,6 +235,9 @@ pub struct Combat {
     /// Rounds fired, and rounds that hit.
     pub fired: u32,
     pub hits: u32,
+    /// When the last `RECENT` rounds left, the newest last.
+    #[serde(default)]
+    pub recent: Vec<f64>,
     /// The target the player has chosen, by its place in `targets`.
     pub chosen: Option<usize>,
     pub over: Option<Over>,
@@ -285,6 +292,7 @@ pub fn begin(ac: &Aircraft, earth: &Earth, place: &Place) -> Combat {
         score: 0,
         fired: 0,
         hits: 0,
+        recent: Vec::new(),
         over: None,
         struck: false,
     }
@@ -328,6 +336,9 @@ pub fn tick(c: Combat, ac: &Aircraft, earth: &Earth, flown: Flown, trigger: bool
         one(c, ac, earth, flown, trigger, (at(i), at(i + 1)))
     });
     let now = c.time();
+    let mut recent = c.recent;
+    recent.sort_by(f64::total_cmp);
+    recent.drain(..recent.len().saturating_sub(RECENT));
     let mut puffs = c.puffs;
     puffs.retain(|p| now - p.born < p.what.life());
     let extra = puffs.len().saturating_sub(PUFFS);
@@ -339,7 +350,7 @@ pub fn tick(c: Combat, ac: &Aircraft, earth: &Earth, flown: Flown, trigger: bool
         Some(i) if c.targets[i].up() => Some(i),
         _ => next_target(&c.targets, None, flown.after),
     };
-    Combat { puffs, events, chosen, ..c }
+    Combat { puffs, events, chosen, recent, ..c }
 }
 
 /// A round as it is once the aircraft has flown `seconds` straight to
@@ -441,6 +452,7 @@ fn one(mut c: Combat, ac: &Aircraft, earth: &Earth, flown: Flown, trigger: bool,
         c.shots.push(Shot { pos: to, vel, age: 0, tracer: gun.shots % guns.tracer == i as u32 % guns.tracer, armament: c.armament.unwrap_or(0) });
         c.guns[i] = Gun { next: ready + interval(guns, c.place, i, gun.shots), last: ready, shots: gun.shots + 1, held };
         c.fired += 1;
+        c.recent.push(ready);
     }
 
     // The targets that go down.

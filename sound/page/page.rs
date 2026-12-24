@@ -132,11 +132,11 @@ pub fn difference(before: &Sound, after: &Sound) -> Result<Option<(f64, f64)>, S
 }
 
 /// The names of the sounds, with the class that gives each its colour.
-const RECORDING: (&str, &str) = ("Recording", "recording");
+pub const RECORDING: (&str, &str) = ("Recording", "recording");
 const MAIN: (&str, &str) = ("main", "main");
-const CHANGE: (&str, &str) = ("This change", "change");
+pub const CHANGE: (&str, &str) = ("This change", "change");
 
-fn chart(lines: &[((&str, &str), &Look)]) -> String {
+pub fn chart(lines: &[((&str, &str), &Look)]) -> String {
     let (w, h) = (520.0, 190.0);
     let x = |i: usize| 34.0 + (w - 44.0) * i as f64 / (BANDS - 1) as f64;
     let y = |db: f64| 8.0 + (h - 30.0) * (8.0 - db.clamp(-52.0, 8.0)) / 60.0;
@@ -186,12 +186,12 @@ fn polar(name: &str, r: &Round) -> String {
 }
 
 /// A sound for page.js: its name, its samples and its gain.
-fn clip(((name, class), clip, gain): ((&str, &str), &Clip, f64)) -> String {
+pub fn clip(((name, class), clip, gain): ((&str, &str), &Clip, f64)) -> String {
     format!("<data class='{class}' value='{}' data-rate='{}' data-gain='{gain:.4}' data-name='{name}'></data>", clip.samples, clip.rate)
 }
 
 /// A button that plays two sounds in turn.
-fn switch(a: ((&str, &str), &Clip, f64), b: ((&str, &str), &Clip, f64)) -> String {
+pub fn switch(a: ((&str, &str), &Clip, f64), b: ((&str, &str), &Clip, f64)) -> String {
     format!("<button type='button'>{} ⇄ {}{}{}</button>", a.0.0, b.0.0, clip(a), clip(b))
 }
 

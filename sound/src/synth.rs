@@ -323,7 +323,7 @@ impl Synth {
         let audible = |t: &Tone| t.cos.abs() + t.sin.abs() > 1e-9;
         let firing = aim.exhaust.0.iter().any(audible) || self.now.exhaust.0.iter().any(audible);
 
-        self.blasts.begin(&target.blasts);
+        self.blasts.begin(&target.blasts, rate, self.blast_noise);
         let quiet = self.blasts.silent();
 
         let aim_swells = aim.swells;
@@ -463,20 +463,26 @@ impl Synth {
                 }
             }
             p += e;
+            let mut shaken = 0.0;
             if !quiet {
-                p += self.blasts.next(&target.blasts, rate, self.blast_noise, self.sample);
+                let (outside, inside) = self.blasts.next(&target.blasts, rate, self.blast_noise, self.sample);
+                p += outside;
+                shaken = inside;
             }
 
             let through = lowpass(p, &mut self.cabin, cabin_gain);
             // The wall's pressure reaches the cockpit by the cabin's own
             // paths (`Cabin::wall`), with its own spectrum: not through the
             // canopy's mass law.
-            let mut y = p + self.inside * (through - p) + now.engine * e + wall + structure + shaft;
+            let mut y = p + self.inside * (through - p) + now.engine * e + wall + structure + shaft + self.inside * shaken;
             for (state, b) in self.room.iter_mut().zip(bells).filter(|(_, b)| b[0] > 0.0) {
                 y += self.inside * (bell(y, state, b) - y);
             }
             *o = y as f32;
             self.sample += 1;
+        }
+        if quiet {
+            self.blasts.pass(out.len() as f64 / rate);
         }
     }
 }

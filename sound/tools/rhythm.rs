@@ -8,7 +8,8 @@
 //! own, so a cycle begun elsewhere has another table and the same sound.
 //! sound/README.md says how to run it.
 
-use cases::{Audio, Recordings, cases, found, heard};
+use audio::{Audio, found};
+use cases::{Recordings, cases, heard};
 use clap::Parser;
 use flights::{Listeners, RATE};
 use sound::exhaust::{ORDERS, Orders, Rhythm, SWELLS};
@@ -19,6 +20,7 @@ use std::path::PathBuf;
 
 // Both have more than this needs.
 #[allow(dead_code)]
+mod audio;
 mod cases;
 #[allow(dead_code)]
 mod flights;
@@ -212,7 +214,7 @@ fn main() {
         let Some(r) = list.of("idle", name) else { continue };
         let case = cases.iter().find(|c| (c.power, c.place) == ("idle", name)).unwrap();
         let speed = case.frames[0].shaft_speed / TAU * piston.gearing / 2.0;
-        let real = mean(&args.audio.of(r), speed, None);
+        let real = mean(&args.audio.of(&r.video, r.from, r.to), speed, None);
         let plain = Rhythm { orders: Orders(piston.orders.map(|a| Tone { cos: a, sin: 0.0 })), swells: Default::default(), hiss: Band::default(), rumble: Band::default(), propeller: 1.0 };
         let mut now = piston.idle.map_or(plain, |places| places[place]);
         let sum = |z: &mut dyn Iterator<Item = f64>| z.map(|a| a * a).sum::<f64>().sqrt();
