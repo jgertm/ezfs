@@ -71,17 +71,17 @@
  },
  "buildings solid | ": {
   "vgprs": 96,
-  "pre_sched": 96,
+  "pre_sched": 95,
   "groups": 10
  },
  "buildings solid | DAY": {
   "vgprs": 96,
-  "pre_sched": 89,
+  "pre_sched": 88,
   "groups": 10
  },
  "buildings solid | NIGHT": {
   "vgprs": 72,
-  "pre_sched": 68,
+  "pre_sched": 67,
   "groups": 14
  },
  "buildings | DAY,SAMPLE_MASK": {

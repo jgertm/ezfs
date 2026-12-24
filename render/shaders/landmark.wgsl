@@ -546,6 +546,17 @@ fn vs(in: VsIn) -> VsOut {
     cover *= 1.0 - low * smoothstep(12.8, 25.6, pixel / frame.viewport.w);
 #endif
     position += moved;
+#if SOLID
+    // The far buildings in the hybrid scene's solid pass, one sample a
+    // pixel (`Draw::BuildingsSolid`): what covers too little of a pixel to
+    // be drawn with four samples is not drawn, so that it hides nothing
+    // behind it and sets no distance. Its corners are all put on its axis,
+    // where it has no area. Not with a `discard`: an M1 Pro then drew far
+    // buildings before each other differently in every frame.
+    if cover < 1.0 / 16.0 {
+        position = middle;
+    }
+#endif
 
 #if PLACED
     let crown_material = in.material & 255u;
@@ -1020,15 +1031,6 @@ fn fs(in: VsOut) -> FsOut {
     // The hybrid scene's solid pass: whole, and no water (`Draw::BuildingsLarge`).
     return FsOut(vec4f(compressed(seen), 0.0), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
 #else
-#if SOLID
-    // The far buildings in the hybrid scene's solid pass, one sample a
-    // pixel (`Draw::BuildingsSolid`): what covers too little of a pixel to
-    // be drawn with four samples is not drawn, so that it hides nothing
-    // behind it and sets no distance.
-    if cover < 1.0 / 16.0 {
-        discard;
-    }
-#endif
     return FsOut(vec4f(compressed(seen) * cover, cover), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
 #endif
 #endif
@@ -1040,22 +1042,10 @@ fn fs(in: VsOut) -> FsOut {
 
 #if UNDER
 // The large buildings' depth alone, in the depth-first hybrid scene's
-// "scene under" pass (`render::gpu::Draw::LargeUnder`): drawn with `vs`,
-// nothing written but the depth.
-#if SOLID
-// The far buildings' depth alone (`render::gpu::Draw::SolidUnder`), where
-// they cover enough of a pixel for `fs` to draw them.
-@fragment
-fn fs_under(in: VsOut) -> @location(0) vec4f {
-    if clamp(in.cover_light.x, 0.0, 1.0) < 1.0 / 16.0 {
-        discard;
-    }
-    return vec4f(0.0);
-}
-#else
+// "scene under" pass (`render::gpu::Draw::LargeUnder`), and the far ones'
+// (`Draw::SolidUnder`): drawn with `vs`, nothing written but the depth.
 @fragment
 fn fs_under() -> @location(0) vec4f {
     return vec4f(0.0);
 }
-#endif
 #endif
