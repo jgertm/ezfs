@@ -284,6 +284,16 @@ fn land_lamp(cell: vec3i, octave: u32, other: f32) -> vec3f {
     return road_styles.light_colours[4].rgb;
 }
 
+// Whether the ground passes through the cell `along` from the pixel on the
+// lattice's x, and its lights may reach the pixel. `row` is the rest of the
+// cell's place: in pixels, and above the ground. One cell at a time: three
+// as a vector took the shore at night, and the pavement, to more registers
+// (deck/flights/README.md, "Read the shader registers"). And written out,
+// not a loop: Apple's compiler keeps the loop.
+fn land_near(along: f32, x: vec3f, row: vec3f, reach: vec2f) -> u32 {
+    return select(0u, 1u, all(abs(along * x + row) < vec3f(reach, 1.0)));
+}
+
 // The lights of one octave of the lattice, as exitance at the pixel per
 // unit of the land's exitance. `to_pixels` takes an offset on the
 // level ground, along `e1` and `e2`, into pixels; `area` is the
@@ -304,16 +314,15 @@ fn land_octave(at: NoiseAt3, octave: u32, up: vec3f, e1: vec3f, e2: vec3f, to_pi
     // before any is worked out: pixels run in step, and so take as many
     // turns below as one of them has cells, not one for each cell that
     // any of them has.
-    let x = vec3f(-0.5, 0.5, 1.5) - frac.x;
+    let x = vec3f(edges[0], up.x);
+    let first = -0.5 - frac.x;
     var cells = 0u;
     for (var z = 0u; z < 3u; z++) {
         for (var y = 0u; y < 3u; y++) {
-            let row = vec2f(f32(y), f32(z)) - 0.5 - frac.yz;
-            let above = abs(x * up.x + dot(row, up.yz));
-            let right = abs(x * edges[0].x + row.x * edges[1].x + row.y * edges[2].x);
-            let down = abs(x * edges[0].y + row.x * edges[1].y + row.y * edges[2].y);
-            let near = select(vec3u(0u), vec3u(1u, 2u, 4u), max(above, max(right / reach.x, down / reach.y)) < vec3f(1.0));
-            cells |= (near.x | near.y | near.z) << (3u * y + 9u * z);
+            let to = vec2f(f32(y), f32(z)) - 0.5 - frac.yz;
+            let row = vec3f(to.x * edges[1] + to.y * edges[2], dot(to, up.yz));
+            let near = land_near(first, x, row, reach) | (land_near(first + 1.0, x, row, reach) << 1u) | (land_near(first + 2.0, x, row, reach) << 2u);
+            cells |= near << (3u * y + 9u * z);
         }
     }
     var sum = vec3f(0.0);

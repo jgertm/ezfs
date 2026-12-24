@@ -245,9 +245,9 @@
   "groups": 10
  },
  "pavement | NIGHT": {
-  "vgprs": 128,
-  "pre_sched": 97,
-  "groups": 8
+  "vgprs": 96,
+  "pre_sched": 82,
+  "groups": 10
  },
  "placed landmarks | ": {
   "vgprs": 128,
@@ -295,14 +295,14 @@
   "groups": 8
  },
  "shore | NIGHT,WET_ALPHA": {
-  "vgprs": 168,
-  "pre_sched": 129,
-  "groups": 6
+  "vgprs": 128,
+  "pre_sched": 124,
+  "groups": 8
  },
  "shore | WET_ALPHA": {
-  "vgprs": 168,
-  "pre_sched": 129,
-  "groups": 6
+  "vgprs": 128,
+  "pre_sched": 128,
+  "groups": 8
  },
  "sky view | ": {
   "vgprs": 256,
