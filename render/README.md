@@ -93,6 +93,11 @@ A 90 Hz display thus gives 90, 45, or 30. A 60 Hz display gives 60 or 30.
 
 - The program can tell the controller the display rates that it can set (`Input::Modes`). The controller then also uses the fractions of each of these rates.
 - The controller uses one rule for all rates. It keeps the highest rate that a picture of at least 0.75 of full size holds.
+- At a lower rate, the picture is as large as the rate permits.
+- A GPU can decrease its clock at a lower rate. The controller measures this change before it tries a higher rate again.
+- When three frames in a row are over the budget on the GPU, the controller decreases the picture size at once.
+- When more than one frame in 20 is late, the controller decreases the detail by one step.
+- The native program keeps the last level in `fidelity.json`, in its data directory. The next flight starts at this level.
 - `State::wanted` gives the display rate for the level. The program sets that rate.
 - No program sets a display rate at this time. The browser cannot. Gamescope on the Steam Deck has no request for the rate of one program ([Deck guide](../deck/README.txt)).
 - The native program makes the meshes of the ground on other threads ([meshing.rs](../app/src/meshing.rs)). It also prepares buildings, landmarks, and the shores of the ground there.

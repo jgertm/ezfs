@@ -31,9 +31,9 @@
 //! only one of them paces, and `wanted` says the display to set.
 //!
 //! **Saved.** The level the page settles at is kept in local storage,
-//! `ezfs.fidelity.v2`, with the adapter and the canvas's size it
-//! was found for; a page on the same adapter at the same size starts
-//! there. Storage that cannot be read or written is as if empty.
+//! `ezfs.fidelity.v2`, or in the native program's data, with the adapter
+//! and the canvas's size it was found for; a page on the same adapter at
+//! the same size starts there. Storage that cannot be read or written is as if empty.
 
 use render::scale::{self, Input, Level, Sample, State};
 
@@ -80,6 +80,8 @@ pub struct Fidelity {
     /// The most the picture may be, as a share of the canvas across: a
     /// device's memory's (`render::memory::plan`); 1 for none.
     most: f32,
+    /// The least share of that at which a rate is kept (`scale::Bounds`).
+    favoured: f64,
     /// Whether the buildings may reach out (`render::scale`, "Reach"):
     /// the GPU's time measured, and no reach held by the address.
     far: bool,
@@ -96,10 +98,11 @@ pub struct Fidelity {
 }
 
 /// The fidelity's bounds kept within `most` (`render::memory::Plan`),
-/// with the reach only where it may go `far`.
-pub fn capped(bounds: scale::Bounds, most: f32, far: bool) -> scale::Bounds {
+/// with the reach only where it may go `far`, and a rate kept down to
+/// `favoured` of the most.
+pub fn capped(bounds: scale::Bounds, most: f32, favoured: f64, far: bool) -> scale::Bounds {
     let most = bounds.most.min(most);
-    scale::Bounds { least: bounds.least.min(most), most, start: bounds.start.min(most), reach: if far { bounds.reach } else { 0 } }
+    scale::Bounds { favoured, least: bounds.least.min(most), most, start: bounds.start.min(most), reach: if far { bounds.reach } else { 0 } }
 }
 
 /// An input as a test feeds it (`fidelity=fed`): `{"tick": ms}`,
@@ -146,13 +149,13 @@ pub fn key(adapter: &str, (width, height): (u32, u32)) -> String {
 
 impl Fidelity {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(now: f64, size: (u32, u32), ratio: f64, adapter: &str, base_detail: f64, slow: f64, fed: bool, most: f32, far: bool) -> Fidelity {
+    pub fn new(now: f64, size: (u32, u32), ratio: f64, adapter: &str, base_detail: f64, slow: f64, fed: bool, most: f32, favoured: f64, far: bool) -> Fidelity {
         let key = key(adapter, size);
         let saved = load(&key);
-        let bounds = capped(scale::bounds(size, ratio), most, far);
+        let bounds = capped(scale::bounds(size, ratio), most, favoured, far);
         let state = State::new(now, bounds, saved);
         let first = (state.level, saved.is_some());
-        Fidelity { state, applied: None, base_detail, key, saved, last_done: None, slow, size, gpu_timed: None, first, applied_at: now, incomplete: false, fed, most, far, behind_since: None, display: None, ticked: None }
+        Fidelity { state, applied: None, base_detail, key, saved, last_done: None, slow, size, gpu_timed: None, first, applied_at: now, incomplete: false, fed, most, favoured, far, behind_since: None, display: None, ticked: None }
     }
 
     /// A call for a frame at `now`; `measuring` false until the picture
@@ -162,7 +165,16 @@ impl Fidelity {
             self.size = size;
             self.key = key(adapter, size);
             self.saved = load(&self.key);
-            self.step(Input::Resized(now, capped(scale::bounds(size, ratio), self.most, self.far)));
+            let bounds = capped(scale::bounds(size, ratio), self.most, self.favoured, self.far);
+            self.step(Input::Resized(now, bounds));
+            // A window that comes to its size only after it opened: the
+            // level saved for that size, where none was found before.
+            if self.saved.is_some() && self.state.load.is_none() {
+                let mut state = State::new(now, bounds, self.saved);
+                (state.display, state.modes) = (self.state.display, std::mem::take(&mut self.state.modes));
+                self.state = state;
+                self.first = (self.state.level, true);
+            }
             self.last_done = None;
         }
         if self.fed {
@@ -414,12 +426,23 @@ fn store(saved: &Saved) {
     }
 }
 
-/// The native program keeps nothing: the Steam Deck's level is found
-/// again each flight.
+/// Where the native program keeps the level, if it told one
+/// (`native::keep_level_in`): a flight with no window keeps none.
 #[cfg(not(target_arch = "wasm32"))]
-fn load(_: &str) -> Option<Level> {
-    None
-}
+pub static KEPT_IN: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
 #[cfg(not(target_arch = "wasm32"))]
-fn store(_: &Saved) {}
+fn load(key: &str) -> Option<Level> {
+    let saved: Saved = serde_json::from_slice(&std::fs::read(KEPT_IN.get()?).ok()?).ok()?;
+    (saved.key == key && saved.scale.is_finite() && saved.rate.is_finite()).then_some(Level { scale: saved.scale, rung: saved.rung, rate: saved.rate, reach: saved.reach })
+}
+
+/// On a thread of its own: a disk may take longer than a frame has.
+#[cfg(not(target_arch = "wasm32"))]
+fn store(saved: &Saved) {
+    let (Some(path), Ok(json)) = (KEPT_IN.get(), serde_json::to_vec(saved)) else { return };
+    std::thread::spawn(move || {
+        let part = path.with_extension("part");
+        let _ = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&part, json)).and_then(|()| std::fs::rename(&part, path));
+    });
+}

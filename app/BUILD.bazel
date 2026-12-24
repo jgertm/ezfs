@@ -405,6 +405,10 @@ asked(
             "//record",
             "@crates//:serde_json",
         ],
+        "saved_level": [
+            ":app_native",
+            "@crates//:serde_json",
+        ],
         "scene_order": [
             ":app_native",
         ],

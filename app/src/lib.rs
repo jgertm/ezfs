@@ -830,7 +830,7 @@ struct InFlight {
 fn fidelity_for(start: &start::Start, renderer: &Renderer, size: (u32, u32), ratio: f64, now: f64, most: f32) -> Option<fidelity::Fidelity> {
     let far = renderer.times_passes() && start.reach.is_none();
     chooses_fidelity(start)
-        .then(|| fidelity::Fidelity::new(now, size, ratio, &adapter_name(renderer), start.detail, start.slow, start.fed, most, far))
+        .then(|| fidelity::Fidelity::new(now, size, ratio, &adapter_name(renderer), start.detail, start.slow, start.fed, most, start.favoured, far))
 }
 
 /// The scale a flight is first drawn at, its targets made at it: the
@@ -839,7 +839,7 @@ fn fidelity_for(start: &start::Start, renderer: &Renderer, size: (u32, u32), rat
 /// first frame); else the most the plan allows, the full size where
 /// there is no budget.
 fn first_scale(start: &start::Start, size: (u32, u32), ratio: f64, most: f32) -> f32 {
-    start.scale.unwrap_or(if chooses_fidelity(start) { fidelity::capped(render::scale::bounds(size, ratio), most, false).start } else { most })
+    start.scale.unwrap_or(if chooses_fidelity(start) { fidelity::capped(render::scale::bounds(size, ratio), most, start.favoured, false).start } else { most })
 }
 
 /// The most canvas pixels to a CSS pixel on a device with a memory

@@ -610,6 +610,7 @@ fn program(cli: Cli, root: PathBuf, mode: Mode) -> Program {
 
 /// Flies from the page's address's `query`.
 pub fn fly(cli: Cli, root: PathBuf, query: String) -> Result<(), String> {
+    app::native::keep_level_in(crate::data_dir().join("fidelity.json"));
     let frame_log = cli.frame_log.as_deref().map(FrameLog::open).transpose()?;
     run(Program { frame_log, ..program(cli, root, Mode::Fly { query, pads: Pads::new(), live: None }) })
 }
