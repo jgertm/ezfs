@@ -378,7 +378,7 @@ pub fn headless(cli: &Cli, root: &Path, path: &Path) -> Result<(), String> {
     let out = cli.out.clone().unwrap_or_else(|| PathBuf::from("replay"));
     let mut replayer = Replayer::load(cli, path, &out)?;
     let size = cli.size.unwrap_or((replayer.header.size[0], replayer.header.size[1]));
-    let options = Options { target: render::NativeTarget::Offscreen, present: wgpu::PresentMode::Fifo, size, site: crate::open_site(root)? };
+    let options = Options { target: render::NativeTarget::Offscreen, present: wgpu::PresentMode::Fifo, size, live: false, site: crate::open_site(root)? };
     let mut sim = Sim::start(options, &replayer.query())?;
     app::native::hold_clock();
     replayer.begin(&mut sim)?;
@@ -393,7 +393,7 @@ pub fn headless(cli: &Cli, root: &Path, path: &Path) -> Result<(), String> {
 /// stills are.
 pub fn fly(cli: &Cli, root: &Path, query: &str, frames: u32) -> Result<(), String> {
     let size = cli.size.unwrap_or((1280, 720));
-    let options = Options { target: render::NativeTarget::Offscreen, present: wgpu::PresentMode::Fifo, size, site: crate::open_site(root)? };
+    let options = Options { target: render::NativeTarget::Offscreen, present: wgpu::PresentMode::Fifo, size, live: false, site: crate::open_site(root)? };
     let mut sim = Sim::start(options, query)?;
     let records = cli.record_dir.clone().unwrap_or_else(crate::record::root);
     let out = cli.out.clone().unwrap_or_else(|| PathBuf::from("."));

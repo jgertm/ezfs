@@ -109,7 +109,7 @@ pub fn film(cli: &Cli, root: &Path, query: &str) -> Result<(), String> {
     let query = address(query);
     let frames = (cli.seconds * f64::from(RATE)).round().max(1.0) as u32;
     let size = cli.size.unwrap_or((1280, 800));
-    let options = Options { target: render::NativeTarget::Offscreen, present: wgpu::PresentMode::Fifo, size, site: crate::open_with(root, cli.tars.as_deref())? };
+    let options = Options { target: render::NativeTarget::Offscreen, present: wgpu::PresentMode::Fifo, size, live: false, site: crate::open_with(root, cli.tars.as_deref())? };
     let began = Instant::now();
     app::native::load_wide();
     let mut sim = Sim::start(options, &query)?;

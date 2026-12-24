@@ -376,7 +376,7 @@ pub fn table(report: &perf::Report) -> String {
 
 /// The site for a run: opened from the program's.
 fn options(root: &Path, size: (u32, u32), target: render::NativeTarget, present: wgpu::PresentMode) -> Result<Options, String> {
-    Ok(Options { target, present, size, site: crate::open_site(root)? })
+    Ok(Options { target, present, size, live: false, site: crate::open_site(root)? })
 }
 
 /// Times `scenes` with no window.

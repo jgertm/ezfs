@@ -848,6 +848,15 @@ fn chooses_fidelity(start: &start::Start) -> bool {
     start.scale.is_none() && !start.still && !start.driven && start.survey.is_none()
 }
 
+impl start::Start {
+    /// Whether a pilot's flight started so may draw its buildings in
+    /// the order that the GPU's times choose (`render::Tuning::depth_timed`):
+    /// one that chooses its fidelity, its order not said.
+    pub fn times_order(&self) -> bool {
+        chooses_fidelity(self) && !self.order_fixed
+    }
+}
+
 /// The adapter as WebGPU describes it, for what a level is saved under.
 fn adapter_name(renderer: &Renderer) -> String {
     let info = renderer.adapter_info();
@@ -3685,6 +3694,8 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     // among them.
     // The samples the device's memory chose, unless the address says.
     let tuning = if start.samples_asked { start.tuning } else { app.renderer.tuning().scene_samples().tuning(start.tuning) };
+    // And the buildings' order timed on where it was.
+    let tuning = render::Tuning { depth_timed: tuning.depth_timed || (app.renderer.tuning().depth_timed && start.times_order()), ..tuning };
     app.renderer.set_tuning(tuning).map_err(error)?;
     app.stepped = start.stepped;
     app.shutter = start.shutter;
