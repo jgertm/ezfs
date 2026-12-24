@@ -132,11 +132,6 @@ pub fn albedo(kind: Kind) -> [f32; 2] {
     }
 }
 
-/// How much a building's albedo is varied from its kind's, either way,
-/// by `noise` of its place (`noise::BUILDING_LOOK`): a quarter, a
-/// choice that keeps every value inside Oke's ranges.
-pub const ALBEDO_SPREAD: f32 = 0.25;
-
 /// How much of a storey and of a bay of a wall is window, by kind, in
 /// the order of `Kind::ALL`: choices. The ordinary buildings' are their
 /// walls' now (`look::Wall`); these stand for a kind's where a wall is

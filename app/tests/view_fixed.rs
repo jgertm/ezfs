@@ -25,7 +25,6 @@ use std::path::Path;
 use std::{env, io};
 
 use browser::Chrome;
-use serde_json::Value;
 
 /// The size of a bin of directions, degrees: at least one and a half
 /// pixels high and four across at `SIZE`, small against the pattern.

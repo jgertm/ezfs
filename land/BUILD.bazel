@@ -45,7 +45,6 @@ rust_binary(
         "//terrain:format",
         "//tiler:indexing",
         "@crates//:clap",
-        "@crates//:osmpbf",
         "@crates//:serde_json",
         "@crates//:zune-jpeg",
     ],

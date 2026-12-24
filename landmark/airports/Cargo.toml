@@ -15,7 +15,5 @@ landmark_format = { path = "../format" }
 landmark_records = { path = "../records" }
 laps = { path = "../../laps" }
 lights = { package = "light_records", path = "../../lights/records" }
-miniz_oxide = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-terrain = { path = "../../terrain" }

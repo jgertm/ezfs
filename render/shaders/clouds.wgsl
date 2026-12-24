@@ -129,7 +129,6 @@ const CUMULUS_BULGES = 0.15;
 const CUMULUS_BASE_SOFTNESS = 0.02;
 const MARINE_LUMPS = 40.0;
 const MARINE_SOFT_TOP = 30.0;
-const MARINE_UNREACHED = 1.0e4;
 // optics.rs.
 const CLOUD_WATER_GRADIENT = 1e-6;
 const CLOUD_MAX_WATER = 1e-3;
@@ -415,7 +414,7 @@ fn cloud_sheet(kind: f32, column: f32, billow: f32, y: f32, cover: f32, billows:
     return smoothstep(0.0, edge, s) * cloud_profile(kind, y + billows * (billow - clouds.aircraft.y));
 }
 
-// `field::eroded`: the detail eating into the edges, in wisps near the
+// Nubis's erosion: the detail eating into the edges, in wisps near the
 // base and billows higher up; the inside, where `d0` is 1, is left.
 fn cloud_eroded(d0: f32, detail: f32, y: f32, erosion: f32) -> f32 {
     if erosion <= 0.0 {
@@ -471,7 +470,7 @@ fn cloud_billow_at(l: CloudLayer, p: vec3f, lod: f32) -> f32 {
     return cloud_blend_about(l, vec2f(a, b), clouds.aircraft.y);
 }
 
-// The detail at `p` (`field::detail_at`).
+// The detail at `p`.
 fn cloud_detail_at(l: CloudLayer, p: vec3f, lod: f32) -> f32 {
     let t = cloud_bend(p);
     let a = cloud_billows(cloud_high_at(l.detail0.xyz + cloud_drifted(p, t, l.carry0.xyz) / l.scales.z, lod).rgb);

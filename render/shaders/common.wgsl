@@ -766,10 +766,6 @@ fn disc_lit(n: u32, at: vec3f, plane: vec2f, r: f32) -> f32 {
     return dot(lit, vec4f(1.0)) / dot(total, vec4f(1.0));
 }
 
-fn cascade_at(k: u32, p: vec3f) -> vec3f {
-    return (cascades.cascades[k].light * vec4f(p, 1.0)).xyz;
-}
-
 // How much of the sun a point at `at` in cascade `k` sees: compared
 // depths a texel apart, each between four texels, weighed 1, 2, 1 each
 // way, times the share the faint parts let through. That weighs the

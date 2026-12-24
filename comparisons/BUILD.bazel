@@ -12,7 +12,6 @@ _REPORTER_DEPS = [
     "@crates//:base64",
     "@crates//:clap",
     "@crates//:image-webp",
-    "@crates//:png",
     "@crates//:serde_json",
     "@crates//:sha2",
     "@crates//:similar",
@@ -446,6 +445,7 @@ rust_test(
     size = "small",
     crate = ":reporter",
     edition = "2024",
+    deps = ["@crates//:png"],
 )
 
 # The ways to look at a picture that changed, in the pinned Chrome: only a

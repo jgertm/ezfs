@@ -212,7 +212,6 @@ enum Action {
     Preset(&'static str),
     Restart(bool),
     Tutorial(crate::tutorial::Row),
-    Back,
     Char(char),
     Erase,
     Done,
@@ -728,7 +727,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
             })
             .collect::<Vec<_>>()
     };
-    let mut out = match p.screen {
+    let out = match p.screen {
         Screen::Root => {
             let staged = staged_screens(app, d).len();
             // On a desktop the groups are kept apart by an empty row;
@@ -1087,7 +1086,6 @@ fn activate(app: &mut App, action: Action) {
         Action::Fullscreen => crate::fullscreen::toggle(app),
         Action::Resume => resume(app),
         Action::Mode => turn_mode(app),
-        Action::Back => back(app),
         Action::Discard => {
             let d = draft(app);
             let p = app.pause.as_mut().unwrap();
@@ -3365,7 +3363,7 @@ pub(crate) fn publish(app: &App) {
             let (kind,value)=match &r.action {
                 Action::Field(id)=>("field",id.clone()),Action::Aircraft(i)=>("aircraft",app.entries[*i].id.clone()),Action::Runway(id)=>("runway",id.clone()),
                 Action::Preset(name)=>("preset",(*name).into()),Action::Resume=>("resume",String::new()),Action::Discard=>("discard",String::new()),Action::Mode=>("mode",p.draft.mode.id().into()),
-                Action::Back=>("back",String::new()),Action::Lookup=>("lookup",String::new()),
+                Action::Lookup=>("lookup",String::new()),
                 Action::NearbyAirport(code) => ("nearby-airport", code.clone()),
                 _ => ("row", r.label.clone()),
             };

@@ -153,7 +153,7 @@
         const flicker = new Array(511).fill(0);
         const state = { frames: 0, width: 0, height: 0, identical: 0, flickering: 0, change, flicker, means: [], before: null, last: null };
         // More than this, in half levels, makes a pixel count as
-        // flickering: `gallery::FLICKERING`.
+        // flickering (`gallery::Temporal::flickering`).
         const FLICKERING = 16;
         state.push = (luma, width, height) => {
             const { before, last } = state;

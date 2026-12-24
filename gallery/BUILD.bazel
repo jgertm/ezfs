@@ -141,7 +141,6 @@ browser_test(
     ],
     deps = [
         ":gallery",
-        "//browser",
         "@crates//:serde_json",
     ],
 )
@@ -164,7 +163,6 @@ browser_test(
     tags = ["manual"],
     deps = [
         ":gallery",
-        "//browser",
         "@crates//:serde_json",
     ],
 )
@@ -242,7 +240,6 @@ rust_binary(
     deps = [
         ":gallery",
         "//browser",
-        "//perf",
         "@crates//:clap",
         "@crates//:serde_json",
     ],
@@ -292,7 +289,6 @@ rust_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":gallery",
-        "//browser",
         "@crates//:clap",
         "@crates//:serde_json",
     ],

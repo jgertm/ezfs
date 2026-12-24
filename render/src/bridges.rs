@@ -39,8 +39,7 @@ pub struct Mesh {
     pub tallest: f32,
     /// Whether it is a tile of buildings, drawn before the terrain
     /// (`gpu::Draw::Buildings`), rather than of decks, drawn over it.
-    /// Every face of it is then of the buildings' one material
-    /// (`BUILDING_WALL`), the only one that their shaders draw, and no
+    /// Every face of it is then of the buildings' one material, the only one that their shaders draw, and no
     /// face of a tile of decks is.
     pub buildings: bool,
     /// How many of `indices` are in each cell of the tile, in order

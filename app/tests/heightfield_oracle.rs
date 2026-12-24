@@ -12,13 +12,9 @@
 mod fetch;
 
 use glam::DVec3;
-use render::{HEIGHTFIELD_SIZE, HEIGHTFIELD_SPACING, Heightfield};
+use render::{HEIGHTFIELD_SIZE, Heightfield};
 use sim::geodesy;
 use terrain::{Geoid, Tiles};
-
-/// How far the camera may move from the heightfield's origin before it
-/// is made again, m.
-pub const REACH: f64 = HEIGHTFIELD_SPACING[0] * HEIGHTFIELD_SIZE as f64 / 8.0;
 
 /// The heightfield around a point (ECEF), from what the tiles hold, and
 /// sea level where they hold nothing.

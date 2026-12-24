@@ -57,7 +57,6 @@ fn aloft(pressure_altitude_ft: f64, day: Day) -> (Day, f64) {
 
 pub fn checks(r: &Reference) -> Vec<Check> {
     let mut checks = Vec::new();
-    let gross = r.value("weights", "max_takeoff_normal_lb");
 
     // Engine speed on the ground at full throttle: a range.
     let (low, high) = (r.value("engine", "static_rpm_min"), r.value("engine", "static_rpm_max"));

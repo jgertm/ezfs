@@ -57,7 +57,6 @@ fn turn(ac: &Aircraft, keas: f64, g: f64, wander: f64) -> Turn {
     assert!(t.converged, "no trim at {keas} KEAS");
     let mut f = Flight { state: t.state, controls: flightlab::measure::forces(ac, &t), ..Flight::in_air(ac, &earth, &site()) };
     let mut tracking = Tracking::default();
-    let (mut right, mut back) = (0.0, 0.0);
     let mut back_sum = 0.0;
     let (mut held_right, mut held_back, mut count) = (0.0, 0.0, 0.0);
     let mut bank = Vec::new();
@@ -66,6 +65,7 @@ fn turn(ac: &Aircraft, keas: f64, g: f64, wander: f64) -> Turn {
     for i in 0..frames {
         let time = i as f64 * FRAME;
         let tel = sim::telemetry(ac, &earth, &f.state);
+        let (right, back): (f64, f64);
         if time < settle {
             let ramp = (time / 2.0).min(1.0);
             right = (1.2 * (60f64.to_radians() * ramp - tel.roll) - 0.3 * f.state.omega.x).clamp(-1.0, 1.0);

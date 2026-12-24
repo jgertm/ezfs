@@ -11,7 +11,6 @@ DEPS = [
     "@crates//:clap",
     "@crates//:serde_json",
     "@crates//:sha2",
-    "@crates//:tar",
     "@crates//:tokio",
     "@crates//:tower-http",
 ]

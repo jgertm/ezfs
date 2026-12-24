@@ -1,6 +1,9 @@
 load("@rules_python//python:defs.bzl", "py_test")
 load(":aircraft.bzl", "aircraft_fleet")
 load(":fleet.bzl", "FLEET")
+load("//tools/rust:defs.bzl", "rust_sources")
+
+rust_sources()
 
 # The skin of the F4U's windscreen bow is between the panes at stations 4.09 and 4.16.
 COCKPIT_VIEW_ARGS = {"f4u": ["--bow 4.09 4.16 0.66"]}

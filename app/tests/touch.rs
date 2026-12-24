@@ -133,14 +133,6 @@ fn at(chrome: &mut Chrome, side: Side, control: &str) -> io::Result<(f64, f64)> 
     centre(chrome, &selector)
 }
 
-/// Whether a control is not shown now, asked at once: `at` waits for
-/// one to come.
-fn hidden(chrome: &mut Chrome, side: Side, control: &str) -> io::Result<bool> {
-    let selector = format!("#touch .tc[data-side={}][data-control={control}]", side_name(side));
-    let shown = chrome.evaluate(&format!("(() => {{ const e = document.querySelector({selector:?}); return !!e && !e.hidden && !e.hasAttribute('data-unplaced'); }})()"))?;
-    Ok(shown.as_bool() != Some(true))
-}
-
 fn centre(chrome: &mut Chrome, selector: &str) -> io::Result<(f64, f64)> {
     // A control comes with its mode a frame or two after the mode's
     // change (a menu opening): waited for, not taken for missing. A

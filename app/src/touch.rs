@@ -161,10 +161,6 @@ fn mode_of(app: &App) -> Mode {
 const SIDES: [(Side, &str); 2] = [(Side::Left, "left"), (Side::Right, "right")];
 const CONTROLS: [Control; 15] = touch::CONTROLS;
 
-fn side_name(side: Side) -> &'static str {
-    SIDES.iter().find(|(s, _)| *s == side).unwrap().1
-}
-
 /// The elements, once: every control of every mode, placed or hidden
 /// by `place`.
 fn build(window: &Window) {

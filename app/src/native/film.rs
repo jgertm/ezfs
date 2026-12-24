@@ -73,8 +73,7 @@ impl Sim {
         self.completed() && self.unfinished().is_empty()
     }
 
-    /// Flies a step and draws it. Gives the number of its frame, as
-    /// `film_times` has it.
+    /// Flies a step and draws it. Gives the number of its frame.
     pub fn film_frame(&mut self) -> u64 {
         let number = self.renderer().frame();
         self.film_call(true, true);
@@ -88,13 +87,9 @@ impl Sim {
         number
     }
 
-    /// The GPU's times that have come since the last call, ms, by the
-    /// frame's number; none where the GPU's time is not measured.
-    pub fn film_times(&mut self) -> Vec<(u64, f64)> {
-        self.film_pass_times().into_iter().map(|(number, ms, _)| (number, ms)).collect()
-    }
-
-    /// The same, with the time of each pass.
+    /// The GPU's times that have come since the last call, by the frame's
+    /// number, with the time of each pass; none where the GPU's time is
+    /// not measured.
     fn film_pass_times(&mut self) -> Vec<render::FrameTime> {
         self.app.borrow_mut().renderer.take_gpu_frame_times()
     }

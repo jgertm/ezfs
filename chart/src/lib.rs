@@ -548,36 +548,6 @@ fn box_blur(v: &[f32], w: usize, h: usize, reach: usize) -> Vec<f32> {
     pass(&rows, w, h, w)
 }
 
-/// A polygon clipped to a rectangle (Sutherland and Hodgman).
-pub fn clip_polygon(points: &[[f32; 2]], r: &Rect) -> Vec<[f32; 2]> {
-    let mut out = points.to_vec();
-    let edges: [(usize, f32, bool); 4] = [(0, r.x, true), (0, r.x + r.w, false), (1, r.y, true), (1, r.y + r.h, false)];
-    for (axis, at, low) in edges {
-        let inside = |p: &[f32; 2]| if low { p[axis] >= at } else { p[axis] <= at };
-        let input = std::mem::take(&mut out);
-        for (k, cur) in input.iter().enumerate() {
-            let prev = input[(k + input.len() - 1) % input.len()];
-            let cross = |a: [f32; 2], b: [f32; 2]| {
-                let s = (at - a[axis]) / (b[axis] - a[axis]);
-                [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s]
-            };
-            match (inside(&prev), inside(cur)) {
-                (true, true) => out.push(*cur),
-                (true, false) => out.push(cross(prev, *cur)),
-                (false, true) => {
-                    out.push(cross(prev, *cur));
-                    out.push(*cur);
-                }
-                (false, false) => {}
-            }
-        }
-        if out.is_empty() {
-            break;
-        }
-    }
-    out
-}
-
 /// A segment clipped to a rectangle (Liang and Barsky).
 pub fn clip_segment(a: [f32; 2], b: [f32; 2], r: &Rect) -> Option<([f32; 2], [f32; 2])> {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);

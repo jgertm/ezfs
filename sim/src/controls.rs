@@ -121,11 +121,6 @@ impl Controller {
     }
 }
 
-/// The forces 14 CFR 23.143(c) allows for "prolonged application",
-/// lbf: 10 in pitch, 5 in roll, 20 in yaw. What a trimmed aircraft may
-/// ask of a pilot for long, and so what a trim must be able to take out.
-pub const PROLONGED: [f64; 3] = [10.0, 5.0, 20.0];
-
 /// Hinge moment coefficients of a control surface, per radian, on the
 /// surface's own area and chord behind its hinge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]

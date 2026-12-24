@@ -347,6 +347,5 @@ rust_test(
         "//session",
         "//sim",
         "//terrain",
-        "@crates//:serde_json",
     ],
 )

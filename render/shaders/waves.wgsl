@@ -64,12 +64,10 @@ fn wave_region(base: NoiseAt3, b: u32) -> NoiseAt3 {
 }
 
 // The sine and cosine of the angle a region's corner turns the tile it
-// reads by, from its hash: `tiles::corner_turn`, within WAVE_TURN either
-// way.
-const WAVE_TURN = 0.2;
-// tan WAVE_TURN.
+// reads by, from its hash: `tiles::corner_turn`, within 0.2 rad either
+// way. The constant is tan 0.2.
 const WAVE_TURN_TAN = 0.20271003550867248;
-// Use a tangent uniformly distributed between -tan(WAVE_TURN) and tan(WAVE_TURN).
+// Use a tangent uniformly distributed between -WAVE_TURN_TAN and WAVE_TURN_TAN.
 // Derive the cosine from 1 / sqrt(1 + t²) at the point of use. Only the tangent must survive the corner reads.
 fn wave_turn(hash: u32) -> f32 {
     let r = (hash * 0x9E3779B9u) >> 8u;

@@ -42,7 +42,6 @@
 //! two or more fixtures that ring a structure at a level are seen as
 //! one from afar.
 
-use glam::DVec3;
 use lights::{Fixture, Light};
 
 const FOOT: f64 = 0.3048;
@@ -144,12 +143,6 @@ pub fn within(text: &str, bounds: [f64; 4]) -> Result<Vec<Obstacle>, String> {
         }
     }
     Ok(out)
-}
-
-/// The centre of a light's level above its foot, ECEF: for tests.
-pub fn position(light: &Light, ground: f64) -> DVec3 {
-    let foot = geodesy::from_ecef(DVec3::from_array(light.at));
-    geodesy::to_ecef(geodesy::Geodetic { height: ground + light.mount as f64, ..foot })
 }
 
 #[cfg(test)]

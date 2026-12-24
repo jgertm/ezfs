@@ -949,25 +949,21 @@ enum Source {
 }
 
 /// Makes the levels of an airport's pavement, one for each of
-/// `tolerances`, finest first, on the finest ground of `ground`.
-pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<Vec<Paving>, String> {
-    pave_with(pavement, ground, tolerances, |_, _| {})
-}
-
-/// `pave`, giving each level to `done`, with its index, as soon as it is
-/// final: once the next level has said whether it is this one (`pave`'s
-/// levels that share a file), and the last at the end. What is made of
+/// `tolerances`, finest first, on the finest ground of `ground`. It gives
+/// each level to `done`, with its index, as soon as it is final: once the
+/// next level has said whether it is this one (levels that share a file),
+/// and the last at the end. What is made of
 /// a level, its file, can then be made while the coarser levels are cut.
 pub fn pave_with(pavement: &Pavement, ground: &Ground, tolerances: &[f64], done: impl FnMut(usize, &Paving)) -> Result<Vec<Paving>, String> {
     pave_levels(pavement, ground, tolerances, None, done).map(|(out, _)| out)
 }
 
-/// One level of `pave`, the `k`th of `tolerances`, by itself: a build
+/// One level of `pave_with`, the `k`th of `tolerances`, by itself: a build
 /// step of its own (`modeller pave-level`). The level as cut from its
 /// own outline, and whether it is the finer level itself, whose file
-/// `pave` makes this level's mesh (`same_as_finer`): what a step that
+/// `pave_with` makes this level's mesh (`same_as_finer`): what a step that
 /// has every level then decides the files by (`modeller pave-join`).
-/// The same level `pave` gives, to the byte.
+/// The same level `pave_with` gives, to the byte.
 pub fn pave_level(pavement: &Pavement, ground: &Ground, tolerances: &[f64], k: usize) -> Result<(Paving, bool), String> {
     let (mut out, same) = pave_levels(pavement, ground, tolerances, Some(k), |_, _| {})?;
     Ok((out.pop().ok_or("no such level")?, same))

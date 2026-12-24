@@ -263,11 +263,6 @@ impl Tables {
         let high = texels(8 + texture_bytes(LOW), HIGH);
         Ok(Tables { low, high, bytes: bytes.to_vec() })
     }
-
-    /// Where the detail's levels begin in the file.
-    pub fn high_offset() -> usize {
-        8 + texture_bytes(LOW)
-    }
 }
 
 static INSTALLED: OnceLock<Tables> = OnceLock::new();

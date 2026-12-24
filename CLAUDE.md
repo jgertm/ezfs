@@ -42,6 +42,7 @@ The toolchains are hermetic. The NixOS host has no system C compiler.
 - Load a browser test page once. Set subsequent scenes with `window.ezfsScene`. Use `chrome.patience()` for waits.
 - Do not wait for minutes. Wait for image completion only when the test checks the image.
 - Mark a target `manual` if nothing uses its output to build another target.
+- Delete dead code. The [dead code check](tools/dead_code/README.md) finds it.
 - Compare output files before and after a speed change. Diagnose each failure. Do not retry a failed action.
 - Save complete build and test output when you might need it. Use `set -o pipefail` and `2>&1 | tee <log>`.
 - Read the saved log. Use `--test_arg=--nocapture --test_output=all` to show output from passing Rust tests.

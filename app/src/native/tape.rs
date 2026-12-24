@@ -316,11 +316,6 @@ impl Sim {
             serde_json::to_string(&Kept { flight: &app.flight, combat: app.combat.as_ref() }).unwrap_or_default()
         }
     }
-
-    /// The flight's state as plain numbers: for a test to compare.
-    pub fn flight_state(&self) -> sim::State {
-        self.app.borrow().flight.state
-    }
 }
 
 fn write_level(tape: &mut Tape, fidelity: &crate::fidelity::Fidelity) {

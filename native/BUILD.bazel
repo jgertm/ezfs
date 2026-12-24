@@ -50,8 +50,11 @@ _DEPS = [
     "@crates//:toml",
     "@crates//:wgpu",
     "@crates//:winit",
-    "@crates//:x11rb",
-]
+] + select({
+    # The panel's rate under gamescope (src/gamescope.rs).
+    "@platforms//os:linux": ["@crates//:x11rb"],
+    "//conditions:default": [],
+})
 
 # libudev, which the gamepads read on Linux (gilrs): linked by its
 # soname, Debian 12's, as Chrome's libraries have it; the system's is

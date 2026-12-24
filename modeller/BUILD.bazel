@@ -49,16 +49,16 @@ ALL_DEPS = [
     "@crates//:tar",
 ]
 
-CORE = ["//laps", "@crates//:clap", "@crates//:serde", "@crates//:serde_json"]
+CORE = ["@crates//:clap", "@crates//:serde", "@crates//:serde_json"]
 
 TOOL_ALIASES = {"//terrain:format": "terrain", "//road/design": "road"}
 
 TOOL_DEPS = {
-    "airports": ["//geodesy", "//lights/records", "//session:airfield", "//terrain:format", "@crates//:glam"],
-    "buildings": ["//building", "//terrain:format", "@crates//:glam", "@crates//:tar", "//landmark/format"],
-    "girders": ["//geodesy", "//lights/records", "@crates//:glam"],
+    "airports": ["//geodesy", "//laps", "//lights/records", "//session:airfield", "@crates//:glam"],
+    "buildings": ["//building", "//laps", "//terrain:format", "@crates//:glam", "@crates//:tar", "//landmark/format"],
+    "girders": ["//geodesy", "//lights/records"],
     "index": ["//lights/records"],
-    "spans": ["//geodesy", "//road/design", "//terrain:format", "@crates//:glam"],
+    "spans": ["//geodesy", "//laps", "//road/design", "//terrain:format", "@crates//:glam"],
 }
 
 [

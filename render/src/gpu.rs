@@ -283,7 +283,7 @@ const SEA_TARGETS: [Target; 2] = [Target::SeaSlopes, Target::SeaFoam];
 
 /// The draws `Tuning::live_probe` may hold one more value through, by
 /// its bits.
-pub const PROBED: [Draw; 4] = [Draw::Terrain, Draw::Shore, Draw::OpenWater, Draw::SeaState];
+const PROBED: [Draw; 4] = [Draw::Terrain, Draw::Shore, Draw::OpenWater, Draw::SeaState];
 
 /// The draws whose shaders are made without the counter that naga adds
 /// to each loop to end it if nothing else does
@@ -295,7 +295,7 @@ pub const PROBED: [Draw; 4] = [Draw::Terrain, Draw::Shore, Draw::OpenWater, Draw
 /// more, as the compiler unrolls their loops (deck/flights/README.md,
 /// "Read the shader registers"). A browser makes its own modules: the
 /// list is for a native device.
-pub const UNBOUNDED_LOOPS: [Draw; 3] = [Draw::Terrain, Draw::Shore, Draw::Clouds];
+const UNBOUNDED_LOOPS: [Draw; 3] = [Draw::Terrain, Draw::Shore, Draw::Clouds];
 
 /// The targets only the hybrid scene draws into, a texel each otherwise.
 const HYBRID_TARGETS: [Target; 5] = [Target::SceneSolid, Target::SceneSolidDepth, Target::SceneThin, Target::SceneDistanceThin, Target::RotorDisc];
@@ -450,7 +450,7 @@ fn variants_beside(draw: Draw, light: Daylight) -> impl Iterator<Item = (Draw, D
 /// (`Renderer::day`). The landmarks' and the bridges' are not among
 /// them: on the user's Mac their day variants drew downtown 1.9 ms
 /// slower, not faster.
-pub const DAY_DRAWS: [Draw; 7] = [Draw::Terrain, Draw::Shore, Draw::Pavement, Draw::Buildings, Draw::BuildingsOpaque, Draw::BuildingsLarge, Draw::BuildingsSolid];
+const DAY_DRAWS: [Draw; 7] = [Draw::Terrain, Draw::Shore, Draw::Pavement, Draw::Buildings, Draw::BuildingsOpaque, Draw::BuildingsLarge, Draw::BuildingsSolid];
 
 /// The draws whose shaders have a night's variant (`NIGHT`,
 /// common.wgsl's `NIGHT_ONLY`): what the sun lights left out.
@@ -4075,7 +4075,7 @@ fn pipelines(
         // so are a landmark's. A terrain skirt faces whichever way its
         // edge does. From the sun every face of a landmark is drawn:
         // a building stands on the ground without a floor.
-        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Blades | Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::SolidUnder).then_some(wgpu::Face::Back);
+        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Blades | Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::SolidUnder).then_some(wgpu::Face::Back);
         // The rotors' shadow's cylinder from inside: each pixel it covers
         // once, the camera in it or not.
         let cull_mode = if draw == Draw::RotorDecal { Some(wgpu::Face::Front) } else { cull_mode };
@@ -6285,7 +6285,6 @@ pub struct Renderer {
     wave_tiles_view: wgpu::TextureView,
     wave_sampler: wgpu::Sampler,
     surface_sampler: wgpu::Sampler,
-    no_surface: wgpu::Texture,
     no_surface_view: wgpu::TextureView,
     land: LandAtlas,
     no_triangle: wgpu::Buffer,
@@ -7224,7 +7223,6 @@ impl Renderer {
             wave_tiles_view,
             wave_sampler,
             surface_sampler,
-            no_surface,
             no_surface_view,
             land,
             no_triangle,
@@ -7407,15 +7405,6 @@ impl Renderer {
                 texture.destroy();
                 *texture = offscreen(&self.device, &self.config);
             }
-        }
-    }
-
-    /// How a native window's frames are shown (`new_native`): with
-    /// `Immediate` or `Mailbox` nothing waits for the display.
-    pub fn set_present_mode(&mut self, mode: wgpu::PresentMode) {
-        if self.config.present_mode != mode {
-            self.config.present_mode = mode;
-            self.reconfigure();
         }
     }
 
@@ -8192,10 +8181,6 @@ impl Renderer {
         }
     }
 
-    pub fn has_land(&self, key: u64) -> bool {
-        self.land.cells.contains_key(&key)
-    }
-
     /// Puts a tile of roads on the GPU under `key`: its table, as
     /// `road::grid` lays it out.
     pub fn upload_roads(&mut self, key: u64, table: &[u32]) {
@@ -8224,10 +8209,6 @@ impl Renderer {
             }
         }
         table.destroy();
-    }
-
-    pub fn has_roads(&self, key: u64) -> bool {
-        self.roads.contains_key(&key)
     }
 
     /// What each style of road is painted with, by its number.
@@ -9053,18 +9034,10 @@ impl Renderer {
         }
     }
 
-    pub fn has_landmark(&self, key: u64) -> bool {
-        self.landmarks.contains_key(&key)
-    }
-
     pub fn drop_tile(&mut self, key: u64) {
         if let Some(tile) = self.tiles.remove(&key) {
             tile.destroy();
         }
-    }
-
-    pub fn has_tile(&self, key: u64) -> bool {
-        self.tiles.contains_key(&key)
     }
 
     pub fn tile_count(&self) -> usize {

@@ -9,32 +9,6 @@ use browser::Chrome;
 
 mod page;
 
-const ID: &str = "Fake Pad (STANDARD GAMEPAD Vendor: 2dc8 Product: 6003)";
-
-/// A pad at rest, reported by `getGamepads`, under `id`.
-fn fake(id: &str) -> String {
-    format!(
-        "window.fake = {{ id: {id:?}, index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0], \
-           buttons: Array.from({{length: 17}}, () => ({{pressed: false, touched: false, value: 0}})) }};
-         window.press = (b, v) => {{ fake.buttons[b] = {{pressed: v > 0, touched: v > 0, value: v}}; fake.timestamp = performance.now(); }};
-         window.push = (a, v) => {{ fake.axes[a] = v; fake.timestamp = performance.now(); }};
-         navigator.getGamepads = () => [window.fake, null, null, null];
-         true"
-    )
-}
-
-/// Opens the page with `query`, and a pad that has been woken by a press.
-fn open(chrome: &mut Chrome, port: u16, query: &str, id: &str) -> io::Result<()> {
-    chrome.open(&format!("http://localhost:{port}/?still&{}{query}", page::DAY))?;
-    chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
-    chrome.evaluate(&fake(id))?;
-    chrome.evaluate("press(2, 1); true")?;
-    page::frames(chrome, 3)?;
-    chrome.evaluate("press(2, 0); true")?;
-    page::frames(chrome, 3)?;
-    Ok(())
-}
-
 fn readout(chrome: &mut Chrome) -> io::Result<serde_json::Value> {
     chrome.evaluate("JSON.parse(document.body.dataset.readout ?? 'null')")
 }

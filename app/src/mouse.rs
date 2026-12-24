@@ -150,7 +150,10 @@ pub(crate) fn after(app: &mut App) {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) use web::{install, request};
+pub(crate) use web::install;
+// The scene page has no menu, which asks for the mouse.
+#[cfg(all(target_arch = "wasm32", not(stage)))]
+pub(crate) use web::request;
 
 #[cfg(target_arch = "wasm32")]
 mod web {

@@ -386,7 +386,6 @@ fn reports(kind: &str) -> Vec<serde_json::Value> {
 /// it: the tiles in the blocks' tars, by path, and what the walk from
 /// the roots saw of them.
 struct Walked {
-    root: Root,
     /// The tiles in the tars that no tile names.
     unnamed: usize,
     files: usize,
@@ -485,7 +484,7 @@ fn walk() -> Walked {
         light.extend(lit);
     }
     tiles.retain(|path, _| !named.contains(path));
-    Walked { root, unnamed: tiles.len(), files, named: named.len(), bytes, largest, light }
+    Walked { unnamed: tiles.len(), files, named: named.len(), bytes, largest, light }
 }
 
 /// How far the light of a tile's lit windows may differ from its

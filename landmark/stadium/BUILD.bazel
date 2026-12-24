@@ -16,5 +16,5 @@ rust_binary(
     crate_root = "main.rs",
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = [":stadium", "//landmark/format", "//laps", "@crates//:clap", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
+    deps = [":stadium", "//landmark/format", "//laps", "@crates//:clap", "@crates//:glam", "@crates//:serde_json"],
 )
