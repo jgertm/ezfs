@@ -143,6 +143,16 @@ fn coarser_levels_never_sink_into_the_ground_and_float_by_half_their_tolerance_a
     }
 }
 
+/// The airfield is flat but for its banks, so a level that is coarse
+/// wherever the ground lets it has half the triangles of the one before.
+#[test]
+fn a_level_is_coarse_wherever_the_ground_is_flat() {
+    let counts: Vec<usize> = levels().iter().map(|level| level.triangles()).collect();
+    println!("triangles by level: {counts:?}");
+    assert!(2 * counts[1] <= counts[0], "the level of 0.4 m has {} triangles of the finest's {}", counts[1], counts[0]);
+    assert!(2 * counts[2] <= counts[1], "the level of 1.6 m has {} triangles of the finer one's {}", counts[2], counts[1]);
+}
+
 /// The plan area of a level's triangles of pavement, and of its paint,
 /// and the paint's triangles in the plan.
 fn areas(pavement: &Pavement, level: &Paving) -> (f64, f64, Vec<[DVec2; 3]>) {
