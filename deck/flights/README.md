@@ -68,7 +68,7 @@ A small change to a long shader can thus slow every pixel that the shader draws.
    ```
 
 2. Read `stderr.log` of the flight in the raw directory. Each `*** SHADER STATS ***` block gives one compiled shader.
-3. Find the line `ezfs pipeline: <draw> | <defines>` before the block. The program writes it before the driver compiles that draw.
+3. Find the line `ezfs pipeline: <draw> | <defines>` before the block. The line `ezfs pipeline made:` with the same name follows the block.
 4. Compare `Pre-Sched VGPRs`, `VGPRs` and `Subgroups per SIMD` of the pixel shaders with those of the base commit.
 
 The driver writes the statistics only when it compiles, so the option turns off its shader cache. The frame times of such a flight are not valid.
@@ -103,6 +103,7 @@ Thus a shader can grow by some registers before the check fails. A shader at its
 4. Record the values after you add a draw. The check does not read a draw that `registers.json` does not have.
 5. Record the values after an update of the Deck's driver.
 
+With `--shader-stats`, the program compiles one draw at a time. The check refuses a log in which the lines of two draws are mixed.
 A check flight saves no report and adds no line to the trend file.
 The check needs the Deck's driver. Thus it is not in `bazelisk test //...`. `registers_test` checks only how the log is read.
 
