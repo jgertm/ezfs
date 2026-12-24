@@ -259,8 +259,12 @@ fn a_start_from_the_menu_is_solved_over_several_frames() {
             shown[value].as_f64().unwrap_or_else(|| panic!("no {value} in {shown}"))
         };
         let (began, first) = (utc(&sim), shown(&sim));
-        let held = headless::until(&mut sim, 600, row, |sim| shown(sim) != first);
+        // The frame that ends the solve flies, for as long as the last frame took: a slow machine's is long.
+        let held = headless::until(&mut sim, 600, row, |sim| {
+            let solved = shown(sim) != first;
+            assert!(solved || utc(sim) == began, "{row}: the flight waits");
+            solved
+        });
         assert!((3..60).contains(&held), "{row}: solved over {held} frames");
-        assert!(utc(&sim) - began <= 0.05, "{row}: the flight waits");
     }
 }
