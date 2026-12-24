@@ -45,7 +45,7 @@ pub struct Landmarks {
     casting: Vec<Casting>,
     /// Meshes that have arrived and are not yet in the renderer, with
     /// the pavement of an airport's level.
-    arrived: Vec<(Level, render::landmark::Mesh, Option<(render::pavement::Mesh, Vec<Chunk>)>)>,
+    arrived: Vec<(Level, render::PreparedLandmark, Option<(render::pavement::Mesh, Vec<Chunk>)>)>,
     /// Airports' far meshes that have arrived, with their far fields:
     /// each under the level one past the airport's last (`far_level`).
     arrived_far: Vec<(Level, render::pavement::Mesh, Vec<Chunk>)>,
@@ -584,17 +584,14 @@ impl Landmarks {
         let mut deferred = Vec::new();
         for (level, mesh, pavement) in self.arrived.drain(..) {
             if Entry::is_vegetation(&self.index.landmarks[level.0]) {
-                let bytes = mesh.placements.len() * size_of::<render::landmark::Placement>()
-                    + mesh.vertices.len() * size_of::<render::landmark::Vertex>()
-                    + mesh.indices.len() * size_of::<u32>();
-                if bytes > budget && budget < 256 * 1024 {
+                if mesh.bytes > budget && budget < 256 * 1024 {
                     deferred.push((level, mesh, pavement));
                     continue;
                 }
-                budget = budget.saturating_sub(bytes);
+                budget = budget.saturating_sub(mesh.bytes);
                 self.in_flight.remove(&level);
             }
-            renderer.upload_landmark(key(level), &mesh, self.index.landmarks[level.0].levels[level.1].tolerance as f32);
+            renderer.upload_landmark(key(level), mesh);
             match pavement {
                 Some((pavement, chunks)) => {
                     renderer.upload_pavement(key(level), &pavement);
@@ -782,13 +779,11 @@ async fn fetch(landmarks: &Shared, level: Level, paved: bool) -> Result<(), Erro
     if landmarks.borrow().index.landmarks[level.0].levels.len() == level.1 {
         return fetch_far(landmarks, level).await;
     }
-    let (address, paved) = {
+    let (address, tolerance, paved) = {
         let l = &landmarks.borrow().index.landmarks[level.0].levels[level.1];
-        (format!("{}?v={}", l.path, l.digest), l.pavement.as_ref().filter(|_| paved).map(|p| format!("{}?v={}", p.path, p.digest)))
+        (format!("{}?v={}", l.path, l.digest), l.tolerance as f32, l.pavement.as_ref().filter(|_| paved).map(|p| format!("{}?v={}", p.path, p.digest)))
     };
-    let mesh = assets::load_decoded(&address, |bytes| {
-        mesh(&PlacedLevel::decode(&bytes)?)
-    }).await?;
+    let mesh = assets::load_decoded(&address, move |bytes| Ok(render::PreparedLandmark::new(mesh(&PlacedLevel::decode(&bytes)?)?, tolerance))).await?;
     // An airport's pavement comes with its level, and is drawn with it.
     let pavement = match paved {
         Some(at) => Some(load_paving(&at).await?),

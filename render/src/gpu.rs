@@ -5559,6 +5559,104 @@ const CROWNS: std::ops::RangeInclusive<u32> = 84..=87;
 /// roughness, with no grain, metal, panes or light of its own.
 const PLANTS: [std::ops::RangeInclusive<u32>; 2] = [84..=87, 92..=95];
 
+/// A landmark's mesh with what `Renderer::upload_landmark` works out of it:
+/// made on the thread that reads the mesh.
+pub struct PreparedLandmark {
+    turbine: bool,
+    /// Its own shape, then the coarser ones, in one range of the arena.
+    ready: crate::bridges::Prepared,
+    shapes: Vec<Shape>,
+    lines: Vec<crate::landmark::Line>,
+    placements: Vec<crate::landmark::Placement>,
+    /// `Placed`'s.
+    prototype: u64,
+    crown: bool,
+    across: Vec<f32>,
+    tall: Vec<f32>,
+    /// `Landmark`'s.
+    batched: bool,
+    caster_groups: Vec<CasterGroup>,
+    bounds: (Vec3, f32),
+    merged_groups: Vec<CasterGroup>,
+    /// The bytes of its placements and of its own shape.
+    pub bytes: usize,
+}
+
+impl PreparedLandmark {
+    /// Takes a landmark's mesh at one level, whose geometric error is
+    /// at most `tolerance` m.
+    pub fn new(mesh: crate::landmark::Mesh, tolerance: f32) -> PreparedLandmark {
+        let turbine = !mesh.placements.is_empty() && mesh.vertices.iter().any(|vertex| vertex.material == 79);
+        let bytes = mesh.placements.len() * size_of::<crate::landmark::Placement>() + mesh.vertices.len() * size_of::<crate::landmark::Vertex>() + mesh.indices.len() * size_of::<u32>();
+        let mut prototype_groups = caster_groups(&mesh);
+        // Billboard faces and concrete decks (landmark.wgsl,
+        // `BILLBOARD_FACE`, `DECK_PAINT`) need `Draw::Landmark`.
+        let batched = !mesh.placements.is_empty() && mesh.lines.is_empty() && !mesh.vertices.iter().any(|v| matches!(v.material & 255, 60 | 77));
+        let crowned = mesh.vertices.iter().any(|v| CROWNS.contains(&(v.material & 255)));
+        let plants = |vertices: &[crate::landmark::Vertex]| vertices.iter().all(|v| PLANTS.iter().any(|finishes| finishes.contains(&(v.material & 255))));
+        let crate::landmark::Mesh { origin, mut vertices, mut indices, coarser, lines, placements } = mesh;
+        let mut shapes = vec![Shape { indices: 0..indices.len() as u32, error: 0.0, plants: plants(&vertices) }];
+        for coarser in &coarser {
+            let (first, from) = (vertices.len() as u32, indices.len() as u32);
+            vertices.extend(&coarser.vertices);
+            indices.extend(coarser.indices.iter().map(|i| i + first));
+            shapes.push(Shape { indices: from..indices.len() as u32, error: coarser.error, plants: plants(&coarser.vertices) });
+        }
+        let ready = crate::bridges::Prepared::new(crate::bridges::Mesh {
+            origin,
+            vertices,
+            indices,
+            parts: vec![crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }],
+            tallest: 0.0,
+            buildings: false,
+            cells: Vec::new(),
+        });
+        let mut prototype = 0;
+        let mut caster_groups = if placements.is_empty() {
+            prototype_groups
+        } else {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            bytemuck::cast_slice::<_, u8>(&ready.vertices).hash(&mut hasher);
+            ready.indices.hash(&mut hasher);
+            prototype = hasher.finish();
+            // A rotating blade can occupy any point on its disc, and the
+            // nacelle yaws. Enclose all orientations about the prototype hub.
+            if turbine {
+                for group in &mut prototype_groups {
+                    group.radius += group.centre.length();
+                    group.centre = Vec3::ZERO;
+                }
+            }
+            placed_caster_groups(&placements, &prototype_groups, origin.normalize().as_vec3())
+        };
+        // A cascade can draw a coarser level in place of the level in
+        // sight. Each level is within its tolerance of the true shape, so
+        // bounds grown by it hold the true shape, and a coarser level is
+        // culled only where no finer level's shadow can reach the view.
+        for group in &mut caster_groups {
+            group.radius += tolerance;
+            group.high += tolerance;
+        }
+        PreparedLandmark {
+            turbine,
+            ready,
+            crown: crowned && shapes.last().is_some_and(|shape| shape.plants),
+            shapes,
+            lines,
+            prototype,
+            across: placements.chunks(PLACED_RUN).map(|run| run.iter().map(|p| p.scale[0]).fold(0.0, f32::max)).collect(),
+            merged_groups: if placements.is_empty() { merged_groups(&caster_groups) } else { Vec::new() },
+            tall: placements.chunks(PLACED_RUN).map(|run| run.iter().map(|p| p.scale[2]).sum::<f32>() / run.iter().map(|p| p.scale[0]).sum::<f32>().max(1e-3)).collect(),
+            placements,
+            batched,
+            bounds: about(&caster_groups),
+            caster_groups,
+            bytes,
+        }
+    }
+}
+
 // Small contiguous runs keep instance order, while bounding shadow work
 // independently of a whole streaming tile.
 const PLACED_RUN: usize = crate::thin::RUN;
@@ -8517,43 +8615,10 @@ impl Renderer {
     }
 
     /// Puts a landmark's mesh on the GPU under `key`.
-    /// Takes a landmark's mesh at one level, whose geometric error is
-    /// at most `tolerance` m.
-    pub fn upload_landmark(&mut self, key: u64, mesh: &crate::landmark::Mesh, tolerance: f32) {
+    pub fn upload_landmark(&mut self, key: u64, landmark: PreparedLandmark) {
         self.note(format!("landmark {key:x}"));
-        let turbine = !mesh.placements.is_empty() && mesh.vertices.iter().any(|vertex| vertex.material == 79);
-        let buffer = |label, contents: &[u8], usage| {
-            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(label),
-                contents,
-                usage,
-            })
-        };
-        let uniform = buffer(
-            "landmark",
-            bytemuck::bytes_of(&crate::landmark::uniform(&mesh.lines, None, 0.0, mesh.origin)),
-            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        );
         self.drop_landmark(key);
-        // Its own shape, then the coarser ones, in one range of the arena.
-        let plants = |vertices: &[crate::landmark::Vertex]| vertices.iter().all(|v| PLANTS.iter().any(|finishes| finishes.contains(&(v.material & 255))));
-        let (mut vertices, mut indices) = (mesh.vertices.clone(), mesh.indices.clone());
-        let mut shapes = vec![Shape { indices: 0..indices.len() as u32, error: 0.0, plants: plants(&vertices) }];
-        for coarser in &mesh.coarser {
-            let (first, from) = (vertices.len() as u32, indices.len() as u32);
-            vertices.extend(&coarser.vertices);
-            indices.extend(coarser.indices.iter().map(|i| i + first));
-            shapes.push(Shape { indices: from..indices.len() as u32, error: coarser.error, plants: plants(&coarser.vertices) });
-        }
-        let ready = crate::bridges::Prepared::new(crate::bridges::Mesh {
-            origin: mesh.origin,
-            vertices,
-            indices,
-            parts: vec![crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }],
-            tallest: 0.0,
-            buildings: false,
-            cells: Vec::new(),
-        });
+        let PreparedLandmark { turbine, ready, shapes, lines, placements, prototype, crown, across, tall, batched, caster_groups, bounds, merged_groups, .. } = landmark;
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.landmark_arena, key, &ready);
         // The landmark's one part's slot (`upload_parts`), for its shadows.
         let slot = self.landmark_arena.held.get(&key).map_or(0, |held| held.parts.0);
@@ -8564,54 +8629,29 @@ impl Renderer {
                 usage,
             })
         };
-        let prototype = caster_groups(mesh);
-        let (placed, mut caster_groups) = if mesh.placements.is_empty() {
-            (None, prototype)
-        } else {
+        let uniform = buffer(
+            "landmark",
+            bytemuck::bytes_of(&crate::landmark::uniform(&lines, None, 0.0, ready.origin)),
+            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        );
+        let placed = (!placements.is_empty()).then(|| {
             let mut table = vec![crate::landmark::Placement::zeroed(); INSTANCE_PREFIX];
-            table.extend(mesh.placements.iter().map(|p| crate::landmark::Placement { ordinal: slot, ..*p }));
-            let digest = {
-                use std::hash::{Hash, Hasher};
-                let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                bytemuck::cast_slice::<_, u8>(&ready.vertices).hash(&mut hasher);
-                ready.indices.hash(&mut hasher);
-                hasher.finish()
-            };
-            let placed = Placed {
+            table.extend(placements.iter().map(|p| crate::landmark::Placement { ordinal: slot, ..*p }));
+            Placed {
                 records: table[INSTANCE_PREFIX..].to_vec(),
                 buffer: buffer("placed landmark", bytemuck::cast_slice(&table), wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC),
-                count: mesh.placements.len() as u32,
-                prototype: digest,
-                crown: shapes.last().unwrap().plants && mesh.vertices.iter().any(|v| CROWNS.contains(&(v.material & 255))),
+                count: placements.len() as u32,
+                prototype,
+                crown,
                 shapes,
-                across: mesh.placements.chunks(PLACED_RUN).map(|run| run.iter().map(|p| p.scale[0]).fold(0.0, f32::max)).collect(),
-                tall: mesh.placements.chunks(PLACED_RUN).map(|run| run.iter().map(|p| p.scale[2]).sum::<f32>() / run.iter().map(|p| p.scale[0]).sum::<f32>().max(1e-3)).collect(),
-            };
-            // A rotating blade can occupy any point on its disc, and the
-            // nacelle yaws. Enclose all orientations about the prototype hub.
-            let mut prototype = prototype;
-            if turbine {
-                for group in &mut prototype {
-                    group.radius += group.centre.length();
-                    group.centre = Vec3::ZERO;
-                }
+                across,
+                tall,
             }
-            let groups = placed_caster_groups(&mesh.placements, &prototype, mesh.origin.normalize().as_vec3());
-            (Some(placed), groups)
-        };
-        // A cascade can draw a coarser level in place of the level in
-        // sight. Each level is within its tolerance of the true shape, so
-        // bounds grown by it hold the true shape, and a coarser level is
-        // culled only where no finer level's shadow can reach the view.
-        for group in &mut caster_groups {
-            group.radius += tolerance;
-            group.high += tolerance;
-        }
-        let merged_groups = if placed.is_none() { merged_groups(&caster_groups) } else { Vec::new() };
+        });
         let landmark = Landmark {
             turbine,
             placed,
-            origin: mesh.origin,
+            origin: ready.origin,
             bind_group: self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("landmark"),
                 layout: &self.layouts.landmark_group,
@@ -8622,11 +8662,9 @@ impl Renderer {
                 ],
             }),
             uniform,
-            lines: mesh.lines.clone(),
-            // Billboard faces and concrete decks (landmark.wgsl,
-            // `BILLBOARD_FACE`, `DECK_PAINT`) need `Draw::Landmark`.
-            batched: !mesh.placements.is_empty() && mesh.lines.is_empty() && !mesh.vertices.iter().any(|v| matches!(v.material & 255, 60 | 77)),
-            bounds: about(&caster_groups),
+            lines,
+            batched,
+            bounds,
             caster_groups,
             merged_groups,
         };
