@@ -42,9 +42,11 @@ fn mach_2_in_a_bank() {
 
 /// What stays in sight stays in the renderer, far beyond where it casts a
 /// shadow: a level is dropped some 600 frames after it was last drawn.
+/// The scale is fixed: a slow machine would choose a smaller picture, which
+/// needs fewer trees.
 #[test]
 fn trees_in_sight_are_kept() {
-    let sim = &mut headless::loaded(&format!("?{PALO_ALTO}&agl=229&paused&hide-aircraft&camera=cockpit&date=2026-04-20&time=18:30"), DECK);
+    let sim = &mut headless::loaded(&format!("?{PALO_ALTO}&agl=229&paused&scale=off&hide-aircraft&camera=cockpit&date=2026-04-20&time=18:30"), DECK);
     sim.draw_every_frame();
     let first = {
         headless::frames(sim, 10);
