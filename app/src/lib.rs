@@ -1682,7 +1682,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     if let Some(field) = &mut app.glow {
         let changed = app.roads.borrow().upward_changed;
         if changed && field.prepare(unhurried) && (complete || app.frame % 30 == 0) {
-            app.renderer.set_glow_field(&field.read(&app.roads.borrow()));
+            app.renderer.set_glow_field(field.plane(), &field.read(&app.roads.borrow()));
             app.roads.borrow_mut().upward_changed = false;
             redrawn(app);
         }

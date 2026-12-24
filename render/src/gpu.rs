@@ -2692,6 +2692,9 @@ struct FrameUniform {
     field_east: [f32; 4],
     field_north: [f32; 4],
     field_up: [f32; 4],
+    glow_origin: [f32; 4],
+    glow_east: [f32; 4],
+    glow_north: [f32; 4],
     noise_cell: [i32; 4],
     noise_frac: [f32; 4],
     spot_at: [[f32; 4]; 2],
@@ -2990,6 +2993,17 @@ struct FieldFrame {
     radius: f64,
 }
 
+/// The plane that a glow field is made on (`Renderer::set_glow_field`): its
+/// origin, ECEF, and its axes. Its own, not the heightfield's in use: a
+/// glow field takes some frames to make after a new heightfield, and until
+/// then the one in use lies where it was made.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GlowPlane {
+    pub origin: glam::DVec3,
+    pub east: glam::DVec3,
+    pub north: glam::DVec3,
+}
+
 /// The aircraft's shadow map's projection, from camera-relative world:
 /// square across the sphere that holds the model, centred `centre` from
 /// the camera, looking along the sunlight.
@@ -3030,7 +3044,7 @@ fn turbine_angles(wind: glam::DVec2, utc: f64) -> [[f32; 4]; TURBINE_SLOTS / 4] 
     std::array::from_fn(|k| [slots[4 * k], slots[4 * k + 1], slots[4 * k + 2], slots[4 * k + 3]])
 }
 
-fn frame_uniform(view: &View, width: u32, rows: u32, detail: f32, bounds: (Vec3, f32), field: &FieldFrame) -> FrameUniform {
+fn frame_uniform(view: &View, width: u32, rows: u32, detail: f32, bounds: (Vec3, f32), field: &FieldFrame, glow: &GlowPlane) -> FrameUniform {
     let aspect = width as f32 / rows as f32;
     let tan = (view.fov_y / 2.0).tan();
     let model = Mat4::from_rotation_translation(
@@ -3102,6 +3116,9 @@ fn frame_uniform(view: &View, width: u32, rows: u32, detail: f32, bounds: (Vec3,
         field_east: field.east.extend(0.0).to_array(),
         field_north: field.north.extend(0.0).to_array(),
         field_up: field.up.extend(field.radius as f32).to_array(),
+        glow_origin: (glow.origin - view.camera_pos).as_vec3().extend(0.0).to_array(),
+        glow_east: glow.east.as_vec3().extend(0.0).to_array(),
+        glow_north: glow.north.as_vec3().extend(0.0).to_array(),
         noise_cell: [noise_origin.cell[0], noise_origin.cell[1], noise_origin.cell[2], 0],
         noise_frac: [noise_origin.frac[0] as f32, noise_origin.frac[1] as f32, noise_origin.frac[2] as f32, 0.0],
         spot_at: std::array::from_fn(|n| view.spots.get(n).map_or([0.0; 4], |s| s.offset.extend(s.peak.dot(crate::LUMINANCE)).to_array())),
@@ -6823,6 +6840,8 @@ pub struct Renderer {
     lamp_count: u32,
     /// Where the heightfield in use is.
     field: FieldFrame,
+    /// Where the glow field in use is.
+    glow: GlowPlane,
     /// The shaders in use, for building the counting pipelines.
     shaders: Shaders,
     /// How the paint is drawn (`show_paint_cover`).
@@ -7704,6 +7723,7 @@ impl Renderer {
             fight: None,
             made_since: 0,
             field: FieldFrame::default(),
+            glow: GlowPlane::default(),
             timing,
             clock: None,
             counting: Counting {
@@ -8211,8 +8231,6 @@ impl Renderer {
     /// from.
     pub fn set_heightfield(&mut self, field: &Heightfield) {
         self.note("heightfield".into());
-        // The glow field lies on this field's plane (`set_glow_field`).
-        self.sky_view_made = None;
         let size = HEIGHTFIELD_SIZE as u32;
         assert_eq!(field.heights.len(), 2 * HEIGHTFIELD_SIZE * HEIGHTFIELD_SIZE, "two levels of heights");
         let texture = &self.tables.held.iter().find(|h| h.target == Target::Heightfield).expect("the heightfield").texture;
@@ -8284,15 +8302,16 @@ impl Renderer {
         );
     }
 
-    /// The light the land sends up around the heightfield's origin, in
-    /// its frame: `GLOW_FIELD_SIZE` squared cells `GLOW_FIELD_CELL`
+    /// The light the land sends up around the origin of `plane`, on it:
+    /// `GLOW_FIELD_SIZE` squared cells `GLOW_FIELD_CELL`
     /// metres across, rows from the south, each from the west, lm/m².
     /// The coarser levels are made here, each cell the mean of four, and
     /// written below the heights in the heightfield's table
     /// (`GLOW_FIELD_TEXELS`); lumens a square metre, which 16-bit floats
     /// hold to a thousandth.
-    pub fn set_glow_field(&mut self, glow: &[f32]) {
+    pub fn set_glow_field(&mut self, plane: GlowPlane, glow: &[f32]) {
         self.note("glow field".into());
+        self.glow = plane;
         // The city's glow is in the sky-view table.
         self.sky_view_made = None;
         let n = crate::GLOW_FIELD_SIZE;
@@ -9762,7 +9781,7 @@ impl Renderer {
         self.prepare_bridges(&view.bridges, &view.bridge_casters, view.camera_pos, pixel);
         laps.lap("render: bridges");
         self.write_lamps(&view.lamps);
-        let mut uniform = frame_uniform(view, self.picture.0, self.picture.1, self.buildings_detail, self.aircraft.bounds, &self.field);
+        let mut uniform = frame_uniform(view, self.picture.0, self.picture.1, self.buildings_detail, self.aircraft.bounds, &self.field, &self.glow);
         // At night no surface looks its shadows up: they are the sun's.
         let no_shadows = self.tuning.no_shadows || sunless(sun_elevation(view), view.ground.altitude, view.ground.radius);
         uniform.tuning[0] = Tuning { no_shadows, ..self.tuning }.bits();

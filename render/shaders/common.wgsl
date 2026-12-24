@@ -80,6 +80,11 @@ struct Frame {
     field_east: vec4f,
     field_north: vec4f,
     field_up: vec4f,
+    // The plane the glow field in use was made on, as the heightfield's:
+    // `render::GlowPlane`.
+    glow_origin: vec4f,
+    glow_east: vec4f,
+    glow_north: vec4f,
     // The camera's place on the noise lattice in cells of 4096 m
     // (`noise::Point`, worked out in f64): the cell's whole numbers, and
     // the fraction of the way through it. A fragment's place is
@@ -172,7 +177,7 @@ const ROTOR_BANDS = 24u;
 // The heights the terrain's shadows are marched over, and the result:
 // sun_shadow.wgsl. Then the aircraft's shadow map: aircraft_shadow.wgsl.
 @group(0) @binding(9) var heightfield: texture_2d<f32>;
-// The light the land sends up around the heightfield's origin, lm/m²:
+// The light the land sends up around the glow field's origin, lm/m²:
 // its levels one above the other, each half as many cells a side as
 // the one before, in the heightfield's table below its heights
 // (`Renderer::set_glow_field`).
@@ -203,8 +208,8 @@ fn glow_field_level(plane: vec2f, level: u32) -> f32 {
 // well beyond the half-power radius, and a coarser level keeps the glow
 // over a bay between two shores from going dark at once.
 fn city_glow(p: vec3f, height: f32) -> f32 {
-    let rel = p - frame.field_origin.xyz;
-    let plane = vec2f(dot(rel, frame.field_east.xyz), dot(rel, frame.field_north.xyz));
+    let rel = p - frame.glow_origin.xyz;
+    let plane = vec2f(dot(rel, frame.glow_east.xyz), dot(rel, frame.glow_north.xyz));
     let level = clamp(log2(max(4.0 * height, 1.0) / GLOW_FIELD_CELL), 0.0, 7.0);
     let low = u32(floor(level));
     return mix(glow_field_level(plane, low), glow_field_level(plane, min(low + 1u, 7u)), fract(level));
