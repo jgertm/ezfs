@@ -1,7 +1,7 @@
 //! Shared pause transaction, navigation and GPU layout for browser and native.
 //! Screen navigation never mutates the flight. Resume prepares every asset
 //! before committing the draft; failures leave the draft available to correct.
-use crate::{App, Command, Visual, assets, editors, menus, platform};
+use crate::{App, Visual, assets, editors, menus, platform};
 use crate::settings::Mode;
 use input::Function;
 use render::ui::Frame;
@@ -1442,9 +1442,9 @@ fn resume(app: &mut App) {
                 } else if d.airport.is_none() && d.aircraft_restart && !d.restart {
                     crate::Placing::Start
                 } else if field(&d, "start-air") == "true" {
-                    crate::Placing::Command(Command::StartInAir)
+                    crate::Placing::Runway(session::flight::Runway::Final)
                 } else {
-                    crate::Placing::Command(Command::StartOnRunway)
+                    crate::Placing::Runway(session::flight::Runway::LinedUp)
                 };
                 crate::place_for_now(app, placing);
             }

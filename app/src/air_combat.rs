@@ -20,7 +20,7 @@ use ::combat::{self as round, Combat, Flown, Happened, Kind, Over, Smoke, Target
 use glam::{DVec3, Vec3};
 use input::Duty;
 use render::ui::{Font, Frame};
-use session::flight::Flight;
+use session::flight::{Beginning, Flight};
 use sim::Earth;
 use sim::armament::Guns;
 
@@ -87,18 +87,10 @@ pub(crate) fn place(site: &session::airport::Site) -> field::Place {
     field::Place { lat: threshold.lat, lon: threshold.lon, heading: site.heading }
 }
 
-/// The start of a round in the air, with what `before` keeps.
-pub(crate) fn start(app: &App, earth: &Earth, before: &Flight) -> Flight {
+/// The start of a round in the air, nothing solved yet.
+pub(crate) fn start(app: &App, earth: &Earth) -> Beginning {
     let start = field::start(&app.aircraft, earth, &place(&app.site));
-    Flight {
-        camera: before.camera,
-        look: before.look,
-        utc: before.utc,
-        weather: before.weather,
-        loads: before.loads,
-        lights: before.lights,
-        ..Flight::aloft(&app.aircraft, earth, start.at, start.heading, start.speed)
-    }
+    session::flight::begin_aloft(&app.aircraft, earth, start.at, start.heading, start.speed)
 }
 
 /// A new round, if one is played; with `fight` in the address, as it is

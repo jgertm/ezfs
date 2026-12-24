@@ -194,7 +194,8 @@ impl State {
     }
 
     /// The same flight in the air with the engine's states at what the
-    /// controls ask for and the gear up if it retracts: a start aloft.
+    /// controls ask for, a governor's blades near where they hold its speed,
+    /// and the gear up if it retracts: a start aloft.
     pub fn airborne(self, ac: &Aircraft, c: &Controls) -> State {
         let air = crate::atmosphere::air(0.0, 0.0);
         let drive = crate::propulsion::Drive {
@@ -220,6 +221,7 @@ impl State {
                 ac.jets.get(i).map_or(Jet::default(), |j| j.engine.steady(&air, mach, c.throttle, !c.cutoff && !c.shut[i]))
             }),
             engine_speed,
+            blade_pitch: ac.rotor.pitch_along(self.vel.length(), engine_speed),
             gear: if ac.gear_time.is_some() { c.gear.clamp(0.0, 1.0) } else { 0.0 },
             ..self
         }

@@ -566,6 +566,17 @@ impl Rotor {
         std::f64::consts::PI * self.radius * self.radius
     }
 
+    /// The turn of the blades from their low pitch stop, rad, at which
+    /// they meet the air along their chord at three quarters of the
+    /// radius, within a governor's travel: near where it holds them in
+    /// flight at `through`, m/s, and a shaft speed, rad/s.
+    pub fn pitch_along(&self, through: f64, speed: f64) -> f64 {
+        let Some(governor) = self.governor else { return 0.0 };
+        let off = |e: &&Element| (e.radius - 0.75 * self.radius).abs();
+        let Some(e) = self.elements.iter().min_by(|a, b| off(a).total_cmp(&off(b))) else { return 0.0 };
+        (through.atan2(speed * e.radius) - e.pitch).clamp(0.0, governor.travel)
+    }
+
     /// Loads for air moving at `flow` relative to the hub (body axes,
     /// m/s), a shaft speed (rad/s), an induced velocity (m/s) and the
     /// blades turned `collective` (rad) from their stations' pitch.

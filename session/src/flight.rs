@@ -224,16 +224,6 @@ impl Flight {
             ..Flight::standing(ac, earth, start.lat, start.lon, site.heading)
         }
     }
-
-    /// In the air at a place, level, at a true airspeed, m/s, its gear up
-    /// and its throttle well open: the start of a round of Air Combat.
-    /// It flies on so, hands off: its trims are where they hold it.
-    pub fn aloft(ac: &Aircraft, earth: &Earth, at: Geodetic, heading: f64, speed: f64) -> Flight {
-        let gear = if ac.gear_time.is_some() { 1.0 } else { 0.0 };
-        let (state, controls) = in_trim(ac, earth, State::at(at, heading, speed), Controls { throttle: 0.85, gear, ..Controls::default() });
-        let (state, controls) = balanced(ac, earth, state, controls);
-        Flight { state, controls, parking_brake: false, ..Flight::parked(ac, earth, at.lat, at.lon, heading) }
-    }
 }
 
 /// Where a start at a runway is.
@@ -250,8 +240,8 @@ pub enum Runway {
 /// several frames.
 #[derive(Clone, Copy, Debug)]
 pub struct Beginning {
-    /// The flight with nothing solved: lined up as on level ground, or on
-    /// final out of trim.
+    /// The flight with nothing solved: lined up as on level ground, or in
+    /// the air out of trim.
     pub flight: Flight,
     left: Left,
 }
@@ -261,6 +251,9 @@ pub struct Beginning {
 enum Left {
     Rest(sim::state::Rest),
     Trim(crate::level_trim::Solve),
+    /// The trim, then the balance of the flight trimmed.
+    TrimThenBalance(crate::level_trim::Solve),
+    Balance(Balance),
 }
 
 /// A start at a runway, nothing solved yet.
@@ -280,12 +273,34 @@ pub fn begin(ac: &Aircraft, earth: &Earth, site: &Site, runway: Runway) -> Begin
     }
 }
 
+/// A start in the air at a place, nothing solved yet: level, at a true
+/// airspeed, m/s, its gear up and its throttle well open, as a round of Air
+/// Combat starts. It flies on so, hands off: its trims are where they hold
+/// it.
+pub fn begin_aloft(ac: &Aircraft, earth: &Earth, at: Geodetic, heading: f64, speed: f64) -> Beginning {
+    let gear = if ac.gear_time.is_some() { 1.0 } else { 0.0 };
+    let controls = Controls { throttle: 0.85, gear, ..Controls::default() };
+    let state = State::at(at, heading, speed).airborne(ac, &controls);
+    Beginning {
+        flight: Flight { state, controls, parking_brake: false, ..Flight::standing(ac, earth, at.lat, at.lon, heading) },
+        left: Left::TrimThenBalance(crate::level_trim::start(ac, earth, &state, controls)),
+    }
+}
+
 impl Beginning {
     /// The start one part further on.
     pub fn advance(self, ac: &Aircraft, earth: &Earth) -> Beginning {
         let left = match self.left {
             Left::Rest(rest) => Left::Rest(rest.advance(ac, earth)),
             Left::Trim(solve) => Left::Trim(crate::level_trim::advance(ac, earth, &solve)),
+            Left::TrimThenBalance(solve) => {
+                let solve = crate::level_trim::advance(ac, earth, &solve);
+                match solve.outcome() {
+                    Some(level) => Left::Balance(Balance::start(trimmed(self.flight, level))),
+                    None => Left::TrimThenBalance(solve),
+                }
+            }
+            Left::Balance(balance) => Left::Balance(balance.advance(ac, earth)),
         };
         Beginning { left, ..self }
     }
@@ -295,12 +310,17 @@ impl Beginning {
         let flight = self.flight;
         match self.left {
             Left::Rest(rest) => rest.outcome().map(|state| Flight { state, ..flight }),
-            Left::Trim(solve) => solve.outcome().map(|level| {
-                let trim = level.map_or(flight.controls.trim, |level| level.tab);
-                Flight { controls: Controls { trim, ..flight.controls }, ..flight }
-            }),
+            Left::Trim(solve) => solve.outcome().map(|level| trimmed(flight, level)),
+            Left::TrimThenBalance(_) => None,
+            Left::Balance(balance) => balance.solved,
         }
     }
+}
+
+/// `flight` with the tab of the level flight found for it, if there is one.
+fn trimmed(flight: Flight, level: Option<crate::level_trim::Level>) -> Flight {
+    let trim = level.map_or(flight.controls.trim, |level| level.tab);
+    Flight { controls: Controls { trim, ..flight.controls }, ..flight }
 }
 
 /// The flight of a start, solved at once.
@@ -334,40 +354,65 @@ pub fn in_trim(ac: &Aircraft, earth: &Earth, state: State, controls: Controls) -
     (state, Controls { trim, ..controls })
 }
 
-/// A start aloft at the angle of attack that carries the weight, with the
-/// aileron's and the rudder's trims against the propeller, its blades
-/// where they hold the governor's speed, wings level:
-/// Newton's method on the accelerations up, in roll and in yaw, the
-/// aerodynamic states run to their steady values, as `level_trim` does.
-fn balanced(ac: &Aircraft, earth: &Earth, state: State, controls: Controls) -> (State, Controls) {
-    let up = state.pos.normalize();
-    let at = |x: DVec3| {
-        let c = Controls { roll_trim: x.x, yaw_trim: x.y, ..controls };
-        let s = State { att: state.att * DQuat::from_rotation_y(x.z), ..state };
-        let s = (0..12).fold(s, |s, _| {
-            let r = sim::rates(ac, earth, &s, &c);
-            // A governor's blades, by the same method, a round at a time.
-            const TURN: f64 = 0.002;
-            let turned = |by: f64| State { blade_pitch: s.blade_pitch + by, ..s };
-            let slope = (sim::rates(ac, earth, &turned(TURN), &c).shaft_acceleration - r.shaft_acceleration) / TURN;
-            let by = if ac.rotor.governor.is_some() && slope < 0.0 { (-r.shaft_acceleration / slope).clamp(-0.1, 0.1) } else { 0.0 };
-            sim::dynamics::relaxed(ac, &turned(by), &r.evaluation, 1.0)
-        });
-        let r = sim::rates(ac, earth, &s, &c);
-        (s, c, DVec3::new(r.angular_acceleration.x, r.angular_acceleration.z, r.acceleration.dot(up)))
-    };
-    let solved = (0..4).fold(DVec3::ZERO, |x, _| {
-        let off = at(x).2;
-        let slope = [DVec3::X * 0.05, DVec3::Y * 0.05, DVec3::Z * 0.005].map(|d| (at(x + d).2 - off) / d.length());
+/// A start in the air being brought to the angle of attack that carries the
+/// weight, with the aileron's and the rudder's trims against the propeller,
+/// its blades where they hold the governor's speed, wings level: Newton's
+/// method on the accelerations up, in roll and in yaw, a step at a time,
+/// the aerodynamic states run to their steady values, as `level_trim` does.
+#[derive(Clone, Copy, Debug)]
+struct Balance {
+    /// The flight in trim, not balanced.
+    from: Flight,
+    /// The roll trim, the yaw trim, and the turn nose up, rad, so far.
+    x: DVec3,
+    steps: u32,
+    /// The flight balanced, once `NEWTON` steps are made.
+    solved: Option<Flight>,
+}
+
+/// The steps of Newton's method a balance takes.
+const NEWTON: u32 = 4;
+
+impl Balance {
+    fn start(from: Flight) -> Balance {
+        Balance { from, x: DVec3::ZERO, steps: 0, solved: None }
+    }
+
+    /// One step further on.
+    fn advance(self, ac: &Aircraft, earth: &Earth) -> Balance {
+        let at = |x| balance_at(ac, earth, &self.from, x);
+        if self.steps == NEWTON {
+            return Balance { solved: Some(at(self.x).0), ..self };
+        }
+        let steps = self.steps + 1;
+        let off = at(self.x).1;
+        let slope = [DVec3::X * 0.05, DVec3::Y * 0.05, DVec3::Z * 0.005].map(|d| (at(self.x + d).1 - off) / d.length());
         let slopes = DMat3::from_cols(slope[0], slope[1], slope[2]);
         if slopes.determinant().abs() < 1e-9 {
-            return x;
+            return Balance { steps, ..self };
         }
-        let next = x - slopes.inverse() * off;
-        next.clamp(DVec3::new(-1.0, -1.0, -0.1), DVec3::new(1.0, 1.0, 0.2))
+        let x = (self.x - slopes.inverse() * off).clamp(DVec3::new(-1.0, -1.0, -0.1), DVec3::new(1.0, 1.0, 0.2));
+        Balance { x, steps, ..self }
+    }
+}
+
+/// `from` with the trims and the turn `x` (`Balance::x`), and its
+/// accelerations in roll, in yaw and up.
+fn balance_at(ac: &Aircraft, earth: &Earth, from: &Flight, x: DVec3) -> (Flight, DVec3) {
+    let c = Controls { roll_trim: x.x, yaw_trim: x.y, ..from.controls };
+    let s = State { att: from.state.att * DQuat::from_rotation_y(x.z), ..from.state };
+    let s = (0..12).fold(s, |s, _| {
+        let r = sim::rates(ac, earth, &s, &c);
+        // A governor's blades, by the same method, a round at a time.
+        const TURN: f64 = 0.002;
+        let turned = |by: f64| State { blade_pitch: s.blade_pitch + by, ..s };
+        let slope = (sim::rates(ac, earth, &turned(TURN), &c).shaft_acceleration - r.shaft_acceleration) / TURN;
+        let by = if ac.rotor.governor.is_some() && slope < 0.0 { (-r.shaft_acceleration / slope).clamp(-0.1, 0.1) } else { 0.0 };
+        sim::dynamics::relaxed(ac, &turned(by), &r.evaluation, 1.0)
     });
-    let (state, controls, _) = at(solved);
-    (state, controls)
+    let r = sim::rates(ac, earth, &s, &c);
+    let up = from.state.pos.normalize();
+    (Flight { state: s, controls: c, ..*from }, DVec3::new(r.angular_acceleration.x, r.angular_acceleration.z, r.acceleration.dot(up)))
 }
 
 pub fn apply(

@@ -203,3 +203,26 @@ fn where_the_power_cannot_hold_level_nothing_is_trimmed() {
     let (after, _) = by_frames(&ac, flight::apply(&ac, &Earth::SMOOTH, &site, &idle, Command::LevelTrim));
     assert_eq!(after.controls.trim, 0.05);
 }
+
+/// A start in the air at speed puts a governor's blades near where they
+/// hold its speed: from the low pitch stop the solve finds another pitch at
+/// which the propeller's torque is the engine's, past the stop, and no
+/// level flight, in five times the work.
+#[test]
+fn a_fast_start_in_the_air_is_trimmed() {
+    for (id, speed) in [("f4u", 127.0), ("pc21", 130.0)] {
+        let ac = aircraft(id);
+        let controls = Controls { throttle: 0.85, gear: 1.0, ..Controls::default() };
+        let at = sim::Geodetic { height: 900.0, ..site().start() };
+        let state = State::at(at, 0.5, speed).airborne(&ac, &controls);
+        let mut solve = level_trim::start(&ac, &Earth::SMOOTH, &state, controls);
+        let mut most = 0;
+        while solve.outcome().is_none() {
+            solve = level_trim::advance(&ac, &Earth::SMOOTH, &solve);
+            most = most.max(solve.spent());
+        }
+        let level = solve.outcome().flatten().unwrap_or_else(|| panic!("{id}: no level flight found, a step of {most} evaluations"));
+        eprintln!("{id} from {speed} m/s: {level:?}, at most {most} evaluations a step");
+        assert!(most <= 600, "{id}: a step of {most} evaluations");
+    }
+}
