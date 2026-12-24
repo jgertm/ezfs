@@ -54,6 +54,7 @@ The last trees shrink to nothing between 0.65 and 0.5 pixels. A crown 8 m wide t
 It draws each remaining group with the coarsest of three crowns that differs from the finest by half a pixel or less.
 The two coarser crowns have five sides and four sides, and no trunk. `Model::crowns` in [mesh.rs](../../landmark/src/mesh.rs) makes them, so the tile files do not contain them.
 A coarser crown has the same mean area in the picture as the finest crown. The groups cast shadows with the crown of their level.
+A tree with a crown less than eight pixels wide gets shadows without the solar penumbra. `FAR_PLANT` in [landmark.wgsl](../../render/shaders/landmark.wgsl) sets this limit.
 The grid uses degrees, so tiles become narrower near the poles. `TILES` in [main.rs](../../landmark/vegetation/main.rs) sets the grid.
 The corridor trees use one tile set for each band of species. The regional trees use one tile set for each crown form.
 

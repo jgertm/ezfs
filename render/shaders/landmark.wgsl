@@ -464,7 +464,8 @@ struct VsOut {
     // casts into the shadow maps of itself (`landmark_shadow`).
     @location(10) own: f32,
 #if PLANTS
-    // A plant's finish is its colour and roughness.
+    // A plant's finish is its colour and roughness, the roughness below 0
+    // on a far one (`FAR_PLANT`).
     @location(11) @interpolate(flat) base: vec4f,
 #else
 #if PLACED
@@ -483,6 +484,12 @@ struct VsOut {
 fn landmark_up(position: vec3f) -> vec3f {
     return normalize(position + frame.up.xyz * frame.sphere.x);
 }
+
+#if PLANTS
+// A plant less than this many pixels wide has its shadows without the
+// sun's penumbra: the search for it is most of what a fragment costs.
+const FAR_PLANT = 8.0;
+#endif
 
 @vertex
 #if PLACED
@@ -637,7 +644,7 @@ fn vs(in: VsIn) -> VsOut {
         haze.transmittance,
         half_thickness(in, -frame.sun_dir.xyz, normalize(cross(frame.sun_dir.xyz, frame.cam_up.xyz + vec3f(1e-6, 2e-6, 0.0)))),
 #if PLANTS
-        vec4f(record.color, record.roughness),
+        vec4f(record.color, select(record.roughness, -record.roughness, 2.0 * p.scale.x < FAR_PLANT * pixel)),
 #else
 #if PLACED
         vec4f(record.color, record.roughness), vec2f(record.metallic, record.grain),
@@ -655,9 +662,9 @@ fn fs(in: VsOut) -> FsOut {
     let up = landmark_up(in.position);
     let normal = normalize(in.normal);
     let height = camera_radius() - ground_radius() + dot(in.position, frame.up.xyz);
-    let surface = Surface(in.base.rgb, 0.0, in.base.w, 0.04);
-    let sunlit = terrain_shadow(in.position, above_ground(in.position)) * aircraft_shadow(in.position + normal * 0.02)
-        * landmark_shadow(in.position, normal, in.own, 1.0) * cloud_shadow(in.position, height);
+    let surface = Surface(in.base.rgb, 0.0, abs(in.base.w), 0.04);
+    let sunlit = terrain_shadow_at(in.position) * aircraft_shadow(in.position + normal * 0.02)
+        * landmark_shadow_of(in.position, normal, in.own, 1.0, in.base.w >= 0.0) * cloud_shadow(in.position, height);
     let light = lighting_of(in.sun, in.moon, in.sky * in.cover_light.y, up);
     let to_eye = normalize(-in.position);
     let luminance = lit(surface, light, normal, to_eye, up, sunlit) + spot_light(surface, normal, to_eye, in.position);

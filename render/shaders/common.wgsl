@@ -405,6 +405,26 @@ fn terrain_shadow(p: vec3f, above: f32) -> f32 {
     return 1.0 - shade * coarse;
 }
 
+// The same for a point `p` on something that stands on the ground, at
+// its own height (`above_ground`): both from the same reads.
+fn terrain_shadow_at(p: vec3f) -> f32 {
+    if NIGHT_ONLY || tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_HILL_SHADOW) {
+        return 1.0;
+    }
+    let rel = p - frame.field_origin.xyz;
+    let plane = vec2f(dot(rel, frame.field_east.xyz), dot(rel, frame.field_north.xyz));
+    let near = sun_shadow_uv(plane, 0u);
+    let far = sun_shadow_uv(plane, 1u);
+    let in_near = textureSampleLevel(sun_shadow, lut_sampler, near.xy, 0.0).rgb;
+    let in_far = textureSampleLevel(sun_shadow, lut_sampler, far.xy, 0.0).rgb;
+    let fine = 1.0 - smoothstep(0.42, 0.48, near.z);
+    let coarse = 1.0 - smoothstep(0.42, 0.48, far.z);
+    let height = dot(rel, frame.field_up.xyz) + dot(plane, plane) / (2.0 * frame.field_up.w) - frame.field_origin.w;
+    let above = height - mix(in_far.b, in_near.b, fine);
+    let needed = mix(in_far.r, max(in_near.r, in_far.r), fine);
+    return 1.0 - smoothstep(-2.0, 2.0, needed - above) * coarse;
+}
+
 // Sample the aircraft shadow map at four points for a soft edge.
 // The map excludes rotor blades. Aircraft surfaces use `rotor_through`. The ground receives the rotor decal after the solid pass.
 fn aircraft_shadow(p: vec3f) -> f32 {
@@ -538,6 +558,13 @@ fn rotor_cover(n: u32, r: f32, theta: f32, across: f32, blur: f32) -> f32 {
 // itself (Holbert, "Normal Offset Shadows", 2011); the terrain and the
 // aircraft, which are not in them, are looked up where they are.
 fn landmark_shadow(p: vec3f, normal: vec3f, own: f32, offset: f32) -> f32 {
+    return landmark_shadow_of(p, normal, own, offset, true);
+}
+
+// The same, with the shadows' edges as soft as the sun makes them
+// (`penumbra_lit`), or only as soft as the maps' own (`cascade_lit`), for
+// what is too small in the picture to show an edge.
+fn landmark_shadow_of(p: vec3f, normal: vec3f, own: f32, offset: f32, penumbra: bool) -> f32 {
     if NIGHT_ONLY || tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_LANDMARK_SHADOW) {
         return 1.0;
     }
@@ -588,7 +615,11 @@ fn landmark_shadow(p: vec3f, normal: vec3f, own: f32, offset: f32) -> f32 {
         }
         var here = 1.0;
         if k + j < CASCADES {
-            here = penumbra_lit(k + j, along, out, own, plane);
+            if penumbra {
+                here = penumbra_lit(k + j, along, out, own, plane);
+            } else {
+                here = cascade_lit(k + j, cascade_place(k + j, along, out), own);
+            }
         }
         lit += weight * here;
     }
