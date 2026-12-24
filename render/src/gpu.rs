@@ -5910,9 +5910,9 @@ struct Tile {
     surface_view: wgpu::TextureView,
     /// How much of each quadrant is water (`terrain::water_of_quadrants`).
     water: [terrain::QuadrantWater; 4],
-    /// The water's share at each vertex, for sorting the triangles of a
-    /// tile that is partly water (`terrain::split_triangles`).
-    shares: Vec<i8>,
+    /// For a tile partly water and partly land, what is under each triangle
+    /// of each of `terrain::index_lists`; empty for others.
+    triangle_waters: Vec<Vec<terrain::TriangleWater>>,
     /// For a tile partly water and partly land, its triangles at the
     /// strides its quadrants were last drawn at (`TileDraw::strides`),
     /// sorted (`Renderer::prepare_shores`).
@@ -5939,11 +5939,6 @@ impl Tile {
         if let Some((_, shores)) = &self.shores {
             destroy(&shores.indices);
         }
-    }
-
-    /// Whether the tile is partly water and partly land.
-    fn is_shore(&self) -> bool {
-        self.water.iter().any(|q| q.some) && !self.water.iter().all(|q| q.all)
     }
 }
 
@@ -6002,15 +5997,19 @@ const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Snorm;
 pub struct PreparedTile {
     levels: Vec<(u32, Vec<[i8; 4]>)>,
     water: [terrain::QuadrantWater; 4],
-    shares: Vec<i8>,
+    triangle_waters: Vec<Vec<terrain::TriangleWater>>,
 }
 
 impl PreparedTile {
     pub fn new(mesh: &TileMesh) -> PreparedTile {
+        let water = terrain::water_of_quadrants(&mesh.vertices);
+        let shore = water.iter().any(|q| q.some) && !water.iter().all(|q| q.all);
+        let shares: Vec<i8> = mesh.vertices.iter().map(|v| v.normal_water[3]).collect();
+        let lists = if shore { terrain::index_lists() } else { &[] };
         PreparedTile {
             levels: surface_levels(&mesh.vertices),
-            water: terrain::water_of_quadrants(&mesh.vertices),
-            shares: mesh.vertices.iter().map(|v| v.normal_water[3]).collect(),
+            water,
+            triangle_waters: lists.iter().map(|triangles| terrain::triangle_waters(triangles, &shares)).collect(),
         }
     }
 }
@@ -6557,8 +6556,6 @@ pub struct Renderer {
     tile_indices: Vec<(wgpu::Buffer, u32)>,
     /// The size of those buffers together, bytes.
     tile_index_bytes: u64,
-    /// The same, here, for sorting a shore's (`prepare_shores`).
-    tile_index_lists: Vec<Vec<u32>>,
     frame_buffer: wgpu::Buffer,
     /// The landmarks' shadow maps' uniform, and the cascades of the
     /// frame being drawn.
@@ -7279,20 +7276,18 @@ impl Renderer {
             decal_group,
         };
         let mut tile_index_bytes = 0;
-        let tile_indices = STRIDES
+        let tile_indices = terrain::index_lists()
             .iter()
-            .map(|&stride| {
-                let indices = terrain::indices(stride);
+            .map(|indices| {
                 tile_index_bytes += size_of_val(indices.as_slice()) as u64;
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("tile indices"),
-                    contents: bytemuck::cast_slice(&indices),
+                    contents: bytemuck::cast_slice(indices),
                     usage: wgpu::BufferUsages::INDEX,
                 });
-                (buffer, indices.len() as u32 / 4, indices)
+                (buffer, indices.len() as u32 / 4)
             })
             .collect::<Vec<_>>();
-        let (tile_indices, tile_index_lists): (Vec<_>, Vec<_>) = tile_indices.into_iter().map(|(buffer, per, list)| ((buffer, per), list)).unzip();
 
         // Every pipeline the scene draws with, asked for in the order a
         // frame draws with them (`frame_order`), each made aside in a
@@ -7494,7 +7489,6 @@ impl Renderer {
             no_triangle,
             tile_indices,
             tile_index_bytes,
-            tile_index_lists,
             frame_buffer,
             cascades_buffer,
             rotors_buffer,
@@ -8353,7 +8347,7 @@ impl Renderer {
             usage: wgpu::BufferUsages::VERTEX,
         });
         let slot = self.slots.take(&self.device);
-        let PreparedTile { levels, water, shares } = prepared;
+        let PreparedTile { levels, water, triangle_waters } = prepared;
         let surface = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("tile surface"),
             size: wgpu::Extent3d { width: levels[0].0, height: levels[0].0, depth_or_array_layers: 1 },
@@ -8385,7 +8379,7 @@ impl Renderer {
                 surface,
                 surface_view,
                 water,
-                shares,
+                triangle_waters,
                 shores: None,
             },
         );
@@ -10410,19 +10404,16 @@ impl Renderer {
             let Some(tile) = self.tiles.get_mut(&draw.key) else {
                 continue;
             };
-            if !tile.is_shore() || tile.shores.as_ref().is_some_and(|(strides, _)| *strides == draw.strides) {
+            if tile.triangle_waters.is_empty() || tile.shores.as_ref().is_some_and(|(strides, _)| *strides == draw.strides) {
                 continue;
             }
-            let mut triangles = Vec::new();
-            for (quadrant, stride) in draw.strides.iter().enumerate() {
-                let Some(n) = STRIDES.iter().position(|s| s == stride) else {
-                    continue;
-                };
-                let all = &self.tile_index_lists[n];
-                let per = all.len() / 4;
-                triangles.extend_from_slice(&all[quadrant * per..(quadrant + 1) * per]);
-            }
-            let split = terrain::split_triangles(&triangles, &tile.shares);
+            let quadrants = draw.strides.iter().enumerate().filter_map(|(quadrant, stride)| {
+                let n = STRIDES.iter().position(|s| s == stride)?;
+                let (all, waters) = (&terrain::index_lists()[n], &tile.triangle_waters[n]);
+                let (per, count) = (all.len() / 4, waters.len() / 4);
+                Some((&all[quadrant * per..(quadrant + 1) * per], &waters[quadrant * count..(quadrant + 1) * count]))
+            });
+            let split = terrain::split_triangles(&quadrants.collect::<Vec<_>>());
             let indices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("shore indices"),
                 contents: bytemuck::cast_slice(&split.indices),
