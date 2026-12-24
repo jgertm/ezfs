@@ -382,6 +382,34 @@ mac_cells = rule(
     exec_compatible_with = ON_MAC,
 )
 
+def aircraft_views(name, aircraft, query, level = 11, frames = 16, width = 1280, height = 800):
+    """The frame times of the views that the flag `view` names, with an aircraft drawn (README.md). Not a comparison.
+
+    Args:
+      name: the target's name.
+      aircraft: the id of the aircraft.
+      query: the address that a view has beside its own.
+      level: the level of the cells that a view can start with, as for `heatmap_comparison`.
+      frames: how many are timed in each view.
+      width: pixels.
+      height: pixels. The default is the Deck's display.
+    """
+    _cells(
+        name = name,
+        query = query,
+        drawer = "//assets/aircraft/{0}:{0}_timer".format(aircraft),
+        width = width,
+        height = height,
+        frames = frames,
+        views = ["--level=%d" % level],
+        only = "//comparisons:only",
+        view = "//comparisons:view",
+        turns = "//comparisons:turns",
+        kept = "//comparisons:kept",
+        out = name + ".json",
+        tags = ["manual"],
+    )
+
 def heatmap_comparison(name, maps, timer, aircraft = [], aircraft_query = "", spots = {}, level = 11, frames = 16, width = 1280, height = 800, visibility = VISIBLE, **kwargs):
     """A comparison of the frame rates over the built region: `:<name>`, with the files `<name>/<map>.heatmap.json`.
 

@@ -202,14 +202,15 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
         visibility = visibility,
     )
     # What times the aircraft for the heat map of //comparisons.
-    drawer(
-        name = name + "_timer",
-        aircraft = name + "_alone_flight",
-        manifest = name + "_alone_manifest",
-        program = "//comparisons:time_cells",
-        tags = ["manual"],
-        visibility = ["//comparisons:__pkg__"],
-    )
+    for timer, program in [("timer", "time_cells"), ("timer_mac", "time_cells_mac")]:
+        drawer(
+            name = "{}_{}".format(name, timer),
+            aircraft = name + "_alone_flight",
+            manifest = name + "_alone_manifest",
+            program = "//comparisons:" + program,
+            tags = ["manual"],
+            visibility = ["//comparisons:__pkg__"],
+        )
     drawer_inputs_test(
         name = name + "_drawer_inputs_test",
         aircraft = name,

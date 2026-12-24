@@ -392,6 +392,11 @@ asked(
             "//input",
             "@crates//:serde_json",
         ],
+        "own_lights": [
+            "//render:render_lean",
+            "@crates//:glam",
+            "@crates//:serde_json",
+        ],
         "pause": [
             "@crates//:serde_json",
         ],

@@ -65,8 +65,9 @@ struct VsOut {
     // In the scene, the pixel the light is at and log2 of how far it is,
     // brought towards the camera, m.
     @location(8) @interpolate(flat) seen_at: vec3f,
-    // 1 where the light is within GLARE_EYE of the eye and its quad draws
-    // all its glare.
+    // Over 0 where the light's quad draws all its glare (`whole` in `vs`):
+    // the most that the kernel may be there, for the
+    // glare to be no brighter than LAMP_BRIGHTEST.
     @location(9) @interpolate(flat) whole: f32,
     // The light's depth, brought towards the camera, reversed: what
     // hides it in the hybrid scene (`hidden`).
@@ -124,9 +125,22 @@ const GLARE_NEAR_FADE = 8.0;
 // its cockpit or its chase camera, draws all its glare with its own quad,
 // as far as GLARE_REACH pixels, fading out over its last quarter, and is
 // not splatted into the pyramid: a handful of quads, and the pyramid's
-// passes are not run for them alone (`glare::EYE`).
+// passes are not run for them alone (`glare::EYE`). So does any light in a
+// picture where few have glare to see (`glare::few`).
 const GLARE_EYE = 20.0;
 const GLARE_REACH = 160.0;
+// Its quad reaches no farther than its glare can be seen: `glare::FAINTEST`,
+// exposed.
+const GLARE_FAINTEST = 1.0 / 2048.0;
+
+// An aircraft's own light so near is a lamp of some pixels, a thousand times
+// as bright as the picture's white: the tone curve makes a white disc of it,
+// whatever its colour. Its core and its glare are each drawn no brighter than
+// this, exposed, in the lamp's colour: a choice. The meter counts all of it.
+const LAMP_BRIGHTEST = 2.0;
+// The control's level of a light that is always on, which an aircraft's are
+// (`Fixture::switch`, lights/src/fixture.rs), lx.
+const ALWAYS_ON = 1e9;
 
 // What the pyramid draws of a light of 1 lx `r` pixels from it, within
 // GLARE_NEAR: the frame's table of it at radii of half a pixel.
@@ -247,13 +261,25 @@ fn vs(@builtin(vertex_index) index: u32, lamp: LampIn) -> VsOut {
     let radius = lamp.radius / distance / pixel_angle;
     let sigma = sqrt(LAMP_SIGMA * LAMP_SIGMA + 0.25 * radius * radius);
     // A Gaussian blur gathers 2π σ² pixels' worth of its peak.
-    let peak = illuminance / (2.0 * PI * sigma * sigma * frame.viewport.z);
+    var peak = illuminance / (2.0 * PI * sigma * sigma * frame.viewport.z);
 
     // The quad reaches as far as the blur and the near part of the glare,
     // or all the glare of a light by the eye.
     let pixel_degrees = degrees(pixel_angle);
-    let whole = distance < GLARE_EYE;
-    let reach = max(3.0 * sigma, select(GLARE_NEAR, GLARE_REACH, whole));
+    // Beyond GLARE_NEAR, 0.7 degrees or more, the kernel is under 20 / θ².
+    let brightest = max(max(illuminance.r, max(illuminance.g, illuminance.b)), mean_illuminance) * share * frame.exposure.x;
+    let seen_to = clamp(sqrt(20.0 * brightest / GLARE_FAINTEST) / pixel_degrees, GLARE_NEAR, GLARE_REACH);
+    // Or of any light, where so few have glare to see that the pyramid is not
+    // run (`glare::few`).
+    let whole = distance < GLARE_EYE || (frame.glare_weights[0].x < 0.5 && seen_to > GLARE_NEAR);
+    let reach = max(3.0 * sigma, select(GLARE_NEAR, seen_to, whole));
+    var most = select(0.0, 1e9, whole);
+    if whole && lamp.switches.x >= ALWAYS_ON {
+        // Without a limit at GLARE_EYE, as beyond it.
+        let limit = LAMP_BRIGHTEST * exp2(16.0 * smoothstep(0.8, 1.0, distance / GLARE_EYE));
+        most = limit / max(brightest, 1e-9);
+        peak *= min(limit / max(max(peak.r, max(peak.g, peak.b)) * frame.exposure.x, 1e-9), 1.0);
+    }
     // Brought towards the camera: half a metre and a hundredth of the
     // distance, never more than half of it.
     let pulled = lamp.offset * (1.0 - min(0.5 + 0.01 * distance, 0.5 * distance) / distance);
@@ -280,7 +306,7 @@ fn vs(@builtin(vertex_index) index: u32, lamp: LampIn) -> VsOut {
     // Where it is, and log2 of how far in front of the camera, brought
     // towards it, as the splat has it: for what hides it.
     let seen = vec3f(pixel, log2(max(clip.w, 1e-3)));
-    return VsOut(clip, offset, peak, sigma, illuminance, pixel_degrees, reach, share, mean_illuminance, seen, select(0.0, 1.0, whole), depth);
+    return VsOut(clip, offset, peak, sigma, illuminance, pixel_degrees, reach, share, mean_illuminance, seen, most, depth);
 #endif
 }
 
@@ -369,8 +395,9 @@ fn fs(in: VsOut) -> FsOut {
     // The near part of the glare (`glare_near`); the far part is the
     // pyramid's, which the tone curve adds (composite.wgsl).
     let all = veil(r * in.pixel_degrees) * (1.0 - smoothstep(0.75 * in.reach, in.reach, r));
-    let spread = in.glare * select(glare_near(r, in.pixel_degrees), all, in.whole > 0.5);
-    let glare = in.illuminance * spread;
+    let own = in.whole > 0.0;
+    let spread = in.glare * select(glare_near(r, in.pixel_degrees), all, own);
+    let glare = in.illuminance * select(spread, min(spread, in.glare * in.whole), own);
     // The same of its mean, for the meter: the core's blur gathers
     // 2π σ² pixels' worth of its peak (`vs`); and its veil apart.
     let veil_mean = in.mean * spread;

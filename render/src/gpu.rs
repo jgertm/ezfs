@@ -2554,8 +2554,23 @@ fn pass_stats(pass: &Pass, surface: wgpu::TextureFormat, width: u32, height: u32
 /// erosion of the clouds' edges. The lights are taken brightest first,
 /// each march stopping once what is left of it is too faint, and the
 /// first that could be seen ends it. That light: where it is from the
-/// eye, m, and how many times the faintest drawn its glare is.
-fn glare_drawn(view: &View, atmosphere: Option<&Atmosphere>, exposure: f64, pixel_degrees: f64) -> Option<(Vec3, f64)> {
+/// eye, m, how many times the faintest drawn its glare is, and whether the
+/// glare's passes draw it. They do not where the lights are few enough for
+/// their own quads (`glare::few`): lights.wgsl takes the same rule from
+/// `glare_weights`. With four samples the ground hides a quad pixel by pixel,
+/// so the passes draw them all.
+fn glare_drawn(view: &View, atmosphere: Option<&Atmosphere>, exposure: f64, picture: (u32, u32), hybrid: bool) -> Option<(Vec3, f64, bool)> {
+    let half_up = (view.fov_y as f64 / 2.0).tan();
+    let pixel_degrees = (2.0 * half_up / picture.1 as f64).to_degrees();
+    // The field that the splat takes, wider than the picture (`GLARE_FIELD`):
+    // a light outside it veils nothing in the picture.
+    let field = half_up * GLARE_FIELD.0 as f64 / GLARE_FIELD.1 as f64;
+    let field = (field * picture.0 as f64 / picture.1 as f64 + 0.01, field + 0.01);
+    let to_camera = view.camera_rot.as_dquat().conjugate();
+    let in_field = |offset: glam::DVec3| {
+        let at = to_camera * offset;
+        at.z < 0.0 && at.x.abs() <= -at.z * field.0 && at.y.abs() <= -at.z * field.1
+    };
     let up = view.ground.up.as_dvec3();
     let sun_up = view.sun.direction.dot(view.ground.up).clamp(-1.0, 1.0).asin().to_degrees() as f64;
     let luminance = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722)) as f64;
@@ -2575,9 +2590,9 @@ fn glare_drawn(view: &View, atmosphere: Option<&Atmosphere>, exposure: f64, pixe
         .lamps
         .iter()
         .map(|lamp| {
-            let modes = [(lamp.day, lamp.glare[0]), (lamp.twilight, lamp.glare[1]), (lamp.night, lamp.glare[2])];
+            let modes = [(lamp.day, lamp.mean[0], lamp.glare[0]), (lamp.twilight, lamp.mean[1], lamp.glare[1]), (lamp.night, lamp.mean[2], lamp.glare[2])];
             let modes = if sun_up >= crate::glare::DAY_SUN { &modes[..1] } else { &modes[..] };
-            let cd = modes.iter().map(|(c, share)| luminance(*c) * *share as f64).fold(0.0, f64::max);
+            let cd = modes.iter().map(|(c, mean, share)| luminance(*c).max(*mean as f64) * *share as f64).fold(0.0, f64::max);
             let offset = lamp.offset.as_dvec3();
             let d = offset.length();
             let high = view.ground.altitude + up.dot(offset).max(0.0);
@@ -2586,9 +2601,18 @@ fn glare_drawn(view: &View, atmosphere: Option<&Atmosphere>, exposure: f64, pixe
         .filter(|&(e, _)| crate::glare::drawn(e, exposure, pixel_degrees))
         // A light by the eye draws its own (`glare::EYE`).
         .filter(|&(_, offset)| offset.length() >= crate::glare::EYE)
+        .filter(|&(_, offset)| in_field(offset))
         .collect();
     lights.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let seen = |(e, offset): (f64, glam::DVec3)| (offset.as_vec3(), crate::glare::drawn_ratio(e, exposure, pixel_degrees));
+    // Few, whatever hides them: the clouds need no march.
+    let few = hybrid && lights.len() <= crate::glare::FEW && {
+        let seen_to: Vec<f64> = lights.iter().map(|&(e, _)| crate::glare::seen_to(e, exposure, pixel_degrees)).collect();
+        crate::glare::few(&seen_to, picture.0 as f64 * picture.1 as f64)
+    };
+    let seen = |(e, offset): (f64, glam::DVec3)| (offset.as_vec3(), crate::glare::drawn_ratio(e, exposure, pixel_degrees), !few);
+    if few {
+        return lights.first().copied().map(seen);
+    }
     let Some(setup) = view.clouds.as_ref() else { return lights.first().copied().map(seen) };
     lights.into_iter().find(|&(e, offset)| {
         // The optical depth it may go through and still be seen.
@@ -9720,10 +9744,9 @@ impl Renderer {
         // The glare's passes, where any light's glare could be seen
         // (`glare::drawn`); the tone curve and the meter are told.
         let glare_drawn = {
-            let pixel_degrees = (2.0 * (view.fov_y as f64 / 2.0).tan() / self.picture.1 as f64).to_degrees();
-            let light = glare_drawn(view, self.atmosphere.as_ref(), uniform.exposure[0] as f64, pixel_degrees);
+            let light = glare_drawn(view, self.atmosphere.as_ref(), uniform.exposure[0] as f64, self.picture, self.tuning.hybrid);
             stats.glare_light = light;
-            light.is_some()
+            light.is_some_and(|(_, _, passes)| passes)
         };
         uniform.glare_weights[0][0] = if glare_drawn { 1.0 } else { 0.0 };
 

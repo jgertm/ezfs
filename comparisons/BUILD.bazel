@@ -2,7 +2,7 @@ load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("//assets/aircraft:fleet.bzl", "FLEET")
 load("//gallery:browser.bzl", "browser_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
-load(":defs.bzl", "COMPARISON", "VISIBLE", "drawer", "drawer_inputs_test", "flight", "flight_comparison", "heatmap_comparison", "mac_cells", "number_flag", "optimised", "optimised_for_mac", "views_flag")
+load(":defs.bzl", "COMPARISON", "VISIBLE", "aircraft_views", "drawer", "drawer_inputs_test", "flight", "flight_comparison", "heatmap_comparison", "mac_cells", "number_flag", "optimised", "optimised_for_mac", "views_flag")
 
 _REPORTER_DEPS = [
     "//gallery",
@@ -403,6 +403,14 @@ heatmap_comparison(
     timer = ":cell_timer",
 )
 
+# Views with the aircraft and its lights, which the region's views leave out:
+# README.md, "Before and after in one build".
+aircraft_views(
+    name = "aircraft_views",
+    aircraft = "c172sp",
+    query = _REGION.replace("hide-aircraft&", ""),
+)
+
 # The same views on the Mac of the user, whose GPU is of another kind, at the
 # size of its canvas: README.md, "On the Mac". Not a comparison: the Mac is
 # asleep or in use most of the time, and the presubmit cannot wait for it.
@@ -410,6 +418,7 @@ optimised_for_mac(
     name = "time_cells_mac",
     program = ":time_cells",
     tags = ["manual"],
+    visibility = ["//assets/aircraft:__subpackages__"],
 )
 
 drawer(
@@ -521,4 +530,20 @@ py_test(
         "ci_test.py",
     ],
     legacy_create_init = 0,
+)
+
+mac_cells(
+    name = "aircraft_views_mac",
+    drawer = "//assets/aircraft/c172sp:c172sp_timer_mac",
+    frames = 16,
+    height = 1724,
+    kept = ":kept_mac",
+    only = ":only",
+    out = "aircraft_views_mac.json",
+    query = _REGION.replace("hide-aircraft&", ""),
+    tags = ["manual"],
+    turns = ":turns",
+    view = ":view",
+    views = ["--level=11"],
+    width = 3024,
 )

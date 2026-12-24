@@ -1881,18 +1881,19 @@ fn frame(app: &mut App, now: f64) -> bool {
         let probe_view = (view.camera_pos, view.camera_rot, view.fov_y, view.sun.direction, view.moon.direction, app.exposure.ev100);
         // The number the renderer gives this frame: a survey's GPU times
         // arrive later by it.
-        // Each of the aircraft's lights lights the ground only if some
-        // quarter of a terrain tile drawn comes within its reach of it,
-        // reckoned for the ground's smoothest surface: from a few
-        // hundred metres up by day, none does (`render::Spot::ground`).
+        // Each of the aircraft's lights lights the ground only if its beam
+        // shows on some quarter of a terrain tile drawn: from a few hundred
+        // metres up, none does, by night too (`render::Spot::ground`).
         let exposure = render::exposure(app.exposure.ev100);
         let mut view = view;
         for spot in &mut view.spots {
-            let reach = (render::spot_reach_squared(spot.peak, exposure) * render::spot_response(render::GROUND_ROUGHNESS)).sqrt() as f64;
+            let reach = (render::spot_reach_squared(spot.peak, exposure) * render::GROUND_RESPONSE).sqrt();
+            let below = spot.below(view.ground.up);
+            let altitude = view.ground.altitude + view.ground.up.dot(spot.offset) as f64;
             let at = view.camera_pos + spot.offset.as_dvec3();
             spot.ground = selection.draws.iter().any(|draw| {
                 app.meshes.get(&terrain_view::tile(draw.key)).is_some_and(|bounds| {
-                    bounds.quadrants.iter().zip(draw.strides).any(|(q, stride)| stride != 0 && at.distance(q.centre) - q.radius <= reach)
+                    bounds.quadrants.iter().zip(draw.strides).any(|(q, stride)| stride != 0 && spot.reaches(reach, below, (q.centre - at).as_vec3(), q.radius as f32, (altitude - q.highest) as f32))
                 })
             });
         }
@@ -1935,12 +1936,12 @@ fn frame(app: &mut App, now: f64) -> bool {
             fight: air_combat::picture(app),
             ..view
         });
-        // Which light has the glare's passes run, if any, for a test or a
-        // shot to say: its distance and place from the eye, and how far
-        // over the faintest glare drawn it is.
+        // The light of the brightest glare, if any, for a test or a shot to
+        // say: its distance and place from the eye, how far over the
+        // faintest glare drawn it is, and what draws it.
         let glare = stats.glare_light.map_or_else(
             || "none".to_string(),
-            |(at, ratio)| format!("{:.1} m at {:.1},{:.1},{:.1}, {:.2} times the faintest", at.length(), at.x, at.y, at.z, ratio),
+            |(at, ratio, passes)| format!("{:.1} m at {:.1},{:.1},{:.1}, {:.2} times the faintest, by {}", at.length(), at.x, at.y, at.z, ratio, if passes { "the passes" } else { "its quad" }),
         );
         if platform::body(&app.window, "data-glare").as_deref() != Some(glare.as_str()) {
             set_body(&app.window, "data-glare", Some(&glare));
