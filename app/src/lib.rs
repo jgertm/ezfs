@@ -76,6 +76,7 @@ mod credits;
 #[cfg(not(stage))]
 mod editors;
 mod menus;
+mod meshing;
 mod mouse;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
@@ -297,6 +298,8 @@ struct App {
     land: land::Shared,
     /// The bounds of every tile that has a mesh in the renderer.
     meshes: HashMap<TileId, terrain_view::Bounds>,
+    /// The tiles whose meshes are made on other threads.
+    meshes_aside: meshing::Aside,
     /// When each loaded tile was last of use, as a frame count.
     last_used: HashMap<TileId, u64>,
     frame: u64,
@@ -1229,6 +1232,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     // still picture, which is not drawn until it is complete, or before
     // the picture has first been complete: then up to
     // `MESHES_WHILE_PAUSED` are given theirs whatever the time.
+    // Where there are other threads, those make the meshes, and a frame
+    // hands the GPU one and more on the same terms.
     laps.lap("terrain: needed");
     let unhurried = flight.paused || app.driven || app.still || !app.completed || app.film == Film::Exact;
     turn::frame(!unhurried, dt);
@@ -1236,21 +1241,35 @@ fn frame(app: &mut App, now: f64) -> bool {
     let meshing_from = clock(&app.window);
     let unmeshed = selection.mesh.iter().take(MESHES_WHILE_PAUSED).filter_map(|&id| cache.tiles.get(id)).map(|tile| {
         let parent = (tile.id.level > 0).then(|| cache.tiles.get(tile.id.ancestor(tile.id.level - 1))).flatten();
-        (&**tile, parent.map(|p| &**p))
+        (tile, parent)
     });
     if unhurried {
         // All of them, each on a thread of its own where there are threads.
-        let unmeshed: Vec<_> = unmeshed.collect();
+        let unmeshed: Vec<_> = unmeshed.map(|(tile, parent)| (&**tile, parent.map(|p| &**p))).collect();
         for ((tile, _), (mesh, prepared, bounds)) in unmeshed.iter().zip(terrain_view::meshes(&unmeshed, &app.geoid)) {
             app.renderer.upload_prepared_tile(terrain_view::key(tile.id), &mesh, prepared);
             app.meshes.insert(tile.id, bounds);
+        }
+    } else if assets::elsewhere() {
+        app.meshes_aside.ask(unmeshed, &app.geoid);
+        let mut given = 0;
+        while given == 0 || clock(&app.window) - meshing_from <= allowed {
+            let Some((id, made)) = app.meshes_aside.take() else { break };
+            // Let go of since, or given one by a frame in no hurry.
+            if !cache.tiles.is_loaded(id) || app.meshes.contains_key(&id) {
+                continue;
+            }
+            let (mesh, prepared, bounds) = made.expect("a tile's mesh");
+            app.renderer.upload_prepared_tile(terrain_view::key(id), &mesh, prepared);
+            app.meshes.insert(id, bounds);
+            given += 1;
         }
     } else {
         for (n, (tile, parent)) in unmeshed.enumerate() {
             if n > 0 && clock(&app.window) - meshing_from > allowed {
                 break;
             }
-            let (mesh, bounds) = terrain_view::mesh(tile, &app.geoid, parent);
+            let (mesh, bounds) = terrain_view::mesh(tile, &app.geoid, parent.map(|p| &**p));
             app.renderer.upload_tile(terrain_view::key(tile.id), &mesh);
             app.meshes.insert(tile.id, bounds);
         }
@@ -3335,6 +3354,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         roads,
         land,
         meshes: HashMap::new(),
+        meshes_aside: Default::default(),
         last_used: HashMap::new(),
         frame: 0,
         code,

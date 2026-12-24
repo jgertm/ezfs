@@ -340,6 +340,7 @@ asked(
         deps = [":headless"] + deps,
     )
     for name, deps in {
+        "aside": [],
         "aircraft": [
             "@crates//:serde_json",
         ],
