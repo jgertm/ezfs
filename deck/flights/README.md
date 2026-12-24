@@ -80,7 +80,7 @@ The driver gives each wave of 32 fragments its registers in blocks of 8. The gro
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Groups | 32 | 24 | 20 | 18 | 16 | 14 | 12 | 10 | 8 | 6 | 4 |
 
-The night shore shader needs 128 VGPRs, the most for eight groups. One more register gives it six groups.
+The shore shader needs 128 VGPRs at dusk, the most for eight groups. One more register gives it six groups.
 
 ## Check the shader registers
 
@@ -90,7 +90,7 @@ The night shore shader needs 128 VGPRs, the most for eight groups. One more regi
 - holds more `VGPRs` after scheduling,
 - keeps fewer than 4 free registers, or fewer than it had where it had fewer than 4.
 
-Thus a shader can grow by some registers before the check fails. A shader at its limit, as the night shore at 128 of 128, cannot grow.
+Thus a shader can grow by some registers before the check fails. A shader at its limit, as the shore at dusk at 128 of 128, cannot grow.
 
 1. Run the check before you merge a change to a shader.
 
