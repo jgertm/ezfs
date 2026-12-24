@@ -32,6 +32,7 @@ pub mod shadow;
 pub mod sky_view;
 mod slots;
 pub mod terrain;
+mod terrain_order;
 pub mod water;
 pub mod waves;
 

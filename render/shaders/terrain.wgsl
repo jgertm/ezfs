@@ -104,15 +104,25 @@ fn up_at(position: vec3f) -> vec3f {
     return normalize(position + frame.up.xyz * frame.sphere.x);
 }
 
-// The terrain's depth alone (`render::gpu::Draw::TerrainDepth`): the
-// same position as `vs`, which `@invariant` keeps to the last bit.
+// The terrain's depth alone (`render::gpu::Draw::TerrainDepth`), from the
+// position `vs` has, and `AHEAD` of the distance farther than it: at a
+// kilometre 24 cm. So each surface, drawn after it, is nearer than its own
+// depth here by far more than a depth is rounded by, and the surfaces hide
+// each other as they do without it, the first of two at one depth included.
+// In the shader, not by the pipeline's depth bias: with that, on Apple's
+// GPU, the terrain was hidden by its own depth at the horizon.
+const AHEAD = 1.0 / 4096.0;
+
 struct DepthOut {
     @builtin(position) @invariant clip: vec4f,
 }
 
 @vertex
 fn vs_depth(in: VsIn) -> DepthOut {
-    return DepthOut(frame.view_proj * vec4f(in.position + tile.offset.xyz, 1.0));
+    var clip = frame.view_proj * vec4f(in.position + tile.offset.xyz, 1.0);
+    // The depth is the near plane's distance over the point's.
+    clip.z *= 1.0 - AHEAD;
+    return DepthOut(clip);
 }
 
 @fragment
