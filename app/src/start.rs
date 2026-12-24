@@ -53,7 +53,7 @@
 //! | `foam` | `off`: no whitecaps, left out of the water's shaders; `unread`: worked out without the waves' elevations read; `fixed`: its share a constant; `unlit`: its light a constant; `linear`: its share without the error function | on |
 //! | `registers` | `probe`: one more value held through the land's, the shore's, the open water's and the sea state's fragments, which costs nothing unless a fragment is at the GPU's limit of registers (`render::Tuning::live_probe`); `probeland`, `probeshore`, `probewater`, `probesea`: through that one alone | none |
 //! | `edges` | `off`: in the hybrid scene, the solid surfaces' edges left as drawn with one sample a pixel | on |
-//! | `prepass` | `on`: the terrain's depth drawn first and the terrain shaded where its depth is equal, to time whether a GPU shades what is hidden | off |
+//! | `prepass` | `on`, `off`: the terrain's depth drawn first, so that only the terrain in sight is shaded, or never | on where it saves time (`render::terrain_order`) |
 //! | `paving` | a level of the airports' pavement, the finest `0`: every chunk drawn at it, to look at what each level draws | each chunk's own |
 //! | `detail` | a share, as `0.25`: the terrain chosen as for a picture that share as tall, far fewer triangles at the same pixels, to time what they cost; not for looking at | 1 |
 //! | `reach` | a factor from 1 to 1.25, as `1.2`: the ordinary buildings chosen as for a picture that factor as tall, the houses drawn that much further out, and held there (`render::scale`, "Reach"). Without it a flight's reach is chosen as it flies where the GPU has room, and a still picture has none | chosen |
@@ -593,8 +593,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "foam" if value == "fixed" => start.tuning.foam_fixed = true,
             "foam" if value == "unlit" => start.tuning.foam_unlit = true,
             "foam" if value == "linear" => start.tuning.foam_linear = true,
-            "prepass" if value == "on" => start.tuning.prepass = true,
-            "prepass" => return Err(format!("prepass={value}: on")),
+            "prepass" if value == "on" || value == "off" => start.tuning.prepass = Some(value == "on"),
+            "prepass" => return Err(format!("prepass={value}: on or off")),
             "paving" => match value.parse::<usize>() {
                 Ok(level) => start.paving = Some(level),
                 _ => return Err(format!("paving={value}: a level of the pavement, the finest 0")),

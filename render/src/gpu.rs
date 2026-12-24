@@ -611,10 +611,9 @@ pub struct Tuning {
     pub no_sky_view: bool,
     pub no_aerial_table: bool,
     pub no_sun_shadow: bool,
-    /// The terrain's depth drawn first, and the terrain shaded where its
-    /// depth is equal (`Draw::TerrainDepth`), to time whether a GPU
-    /// shades what is hidden.
-    pub prepass: bool,
+    /// The terrain's depth drawn first (`Draw::TerrainDepth`), or never;
+    /// None is where it saves time (`terrain_order::depth_first`).
+    pub prepass: Option<bool>,
     /// No roads on the terrain and the pavement at all; or only their far
     /// field, no fragment looking at the segments of its cell.
     pub roads_off: bool,
@@ -791,7 +790,7 @@ impl Default for Tuning {
             no_cloud_resolve: false,
             no_cloud_weather: false,
             narrow: 0,
-            prepass: false,
+            prepass: None,
             hybrid: true,
             no_edges: false,
             edge_mask: false,
@@ -945,7 +944,7 @@ impl Tuning {
             Draw::Lights | Draw::GlareSplat => self.no_lights,
             Draw::Terrain | Draw::OpenWater | Draw::Shore => self.no_terrain,
             Draw::SeaState => self.no_terrain,
-            Draw::TerrainDepth => self.no_terrain || !self.prepass,
+            Draw::TerrainDepth => self.no_terrain,
             Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap => self.no_buildings || (self.hybrid && self.solid_buildings),
             Draw::BuildingsLarge | Draw::LargeUnder => self.no_buildings || !self.hybrid || self.solid_buildings,
             Draw::PavementUnder | Draw::PavementUnflag => self.no_pavement,
@@ -1645,10 +1644,9 @@ enum Draw {
     /// mixed with its neighbour across by how much of it the edge leaves
     /// that side (hybrid.wgsl, `EDGES`).
     Edges,
-    /// The terrain's depth alone, before it is shaded, to time whether a
-    /// GPU shades what is hidden (`Tuning::prepass`): then the terrain's,
-    /// the open water's and the shore's draws shade where their depth is
-    /// equal to what is there.
+    /// The terrain's depth alone, before it is shaded, in the frames where
+    /// that saves time (`terrain_order::depth_first`): then only the
+    /// terrain, the open water and the shore in sight are shaded.
     TerrainDepth,
     /// An airport's pavement and paint, over the terrain: `pavement`.
     Pavement,
@@ -3656,9 +3654,6 @@ enum DepthUse {
     /// Drawn where it is closer than what is there, without writing
     /// its own depth.
     Tested,
-    /// Drawn where it is as near as what is there, its depth drawn
-    /// before (`Draw::TerrainDepth`), without writing it.
-    Same,
     /// Written everywhere, whatever is there (`Draw::DepthPrime`).
     Prime,
     /// Drawn whatever is there, which it reads to hide itself
@@ -3790,17 +3785,15 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
 }
 
 /// What the tuning chooses of the pipelines: each draw's defines
-/// (`draw_defines`), and what else of a pipeline it sets: the depth
-/// prepass's use of the depth, the buildings' cover as alpha to coverage,
-/// the hybrid scene's passes, the scene's samples and narrowed targets,
-/// the buildings in the solid pass. The pipelines are
-/// made again where it changes.
+/// (`draw_defines`), and what else of a pipeline it sets: the buildings'
+/// cover as alpha to coverage, the hybrid scene's passes, the scene's
+/// samples and narrowed targets, the buildings in the solid pass. The
+/// pipelines are made again where it changes.
 fn pipeline_key(tuning: Tuning) -> String {
     let defines: Vec<String> = DRAWS.iter().map(|&draw| format!("{}: {}", draw.name(), draw_defines(draw, false, PaintShown::Lit, tuning).join(" "))).collect();
     format!(
-        "{} | prepass {} coverage {} hybrid {} samples {} narrow {} solid buildings {} depth first {} edge mask {}",
+        "{} | coverage {} hybrid {} samples {} narrow {} solid buildings {} depth first {} edge mask {}",
         defines.join("; "),
-        tuning.prepass,
         tuning.coverage,
         tuning.hybrid,
         tuning.samples,
@@ -3874,7 +3867,6 @@ fn pipelines(
             device.create_shader_module(descriptor)
         };
         let depth_use = match draw {
-            Draw::Terrain | Draw::OpenWater | Draw::Shore if tuning.prepass => Some(DepthUse::Same),
             Draw::DepthPrime => Some(DepthUse::Prime),
             Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::Aircraft | Draw::Targets | Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => {
                 Some(DepthUse::Surface)
@@ -3909,7 +3901,6 @@ fn pipelines(
                 DepthUse::Surface => (true, CLOSER),
                 DepthUse::Behind => (false, UNTOUCHED),
                 DepthUse::Tested => (false, CLOSER),
-                DepthUse::Same => (false, wgpu::CompareFunction::Equal),
                 DepthUse::Prime => (true, wgpu::CompareFunction::Always),
                 DepthUse::Read => (false, wgpu::CompareFunction::Always),
             };
@@ -9598,6 +9589,7 @@ impl Renderer {
         let discs = view.aircraft_drawn && !self.tuning.no_rotor_discs && self.rotor_turn.iter().take(self.aircraft.rotors.len()).any(|&k| k > 0.0);
         let disc_drawn = hybrid() && (discs || effects_rect.is_some());
         self.queue.write_buffer(&self.rotors_buffer, 0, bytemuck::bytes_of(&RotorsUniform { rotors }));
+        let depth_first = self.tuning.prepass.unwrap_or_else(|| crate::terrain_order::depth_first(self.adapter_info.vendor, view.camera_rot * Vec3::NEG_Z, view.ground.up));
         // The sky-view table, kept while it stands for the sky within its
         // tolerance (`sky_view`), and read as it was made.
         let sky_now = crate::sky_view::Made {
@@ -9912,7 +9904,7 @@ impl Renderer {
                     pass_stats(desc, self.config.format, self.picture.0, self.picture.1)
                 }
             };
-            for &draw in desc.draws.iter().filter(|draw| fighting || !OF_COMBAT.contains(draw)) {
+            for &draw in desc.draws.iter().filter(|draw| (fighting || !OF_COMBAT.contains(draw)) && (depth_first || **draw != Draw::TerrainDepth)) {
                 let Drawn { draw_calls, triangles } = self.draw(&mut pass, &self.pipelines, draw, Some(view), desc.layer);
                 drawn.draw_calls += draw_calls;
                 drawn.triangles += triangles;
@@ -11778,7 +11770,7 @@ mod tests {
             ("no_sky_view", Tuning { no_sky_view: !base.no_sky_view, ..base }),
             ("no_aerial_table", Tuning { no_aerial_table: !base.no_aerial_table, ..base }),
             ("no_sun_shadow", Tuning { no_sun_shadow: !base.no_sun_shadow, ..base }),
-            ("prepass", Tuning { prepass: !base.prepass, ..base }),
+            ("prepass", Tuning { prepass: Some(true), ..base }),
             ("roads_off", Tuning { roads_off: !base.roads_off, ..base }),
             ("far_roads", Tuning { far_roads: !base.far_roads, ..base }),
             ("roads_far", Tuning { roads_far: 20, ..base }),
