@@ -15,7 +15,8 @@ use crate::observer::Observer;
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Table {
     /// The propeller blades' thickness over chord at the root station and
-    /// at the tip, straight between.
+    /// at the tip, straight between; not needed without one.
+    #[serde(default)]
     pub thickness: [f64; 2],
     /// How unsteady the propeller's thrust is at rest (`sound::Propeller::ingestion`).
     #[serde(default = "ingestion")]
@@ -40,7 +41,12 @@ pub struct Table {
     /// The cockpit's resonances: Hz, dB and Q (`sound::Cabin::resonances`).
     #[serde(default)]
     pub resonances: Vec<[f64; 3]>,
-    /// A turbine's gas generator, if the engine is one.
+    /// Bands of the jets' noise: Hz, Q, and the level ahead and behind
+    /// (`sound::model::Roar`).
+    #[serde(default)]
+    pub roars: Vec<[f64; 4]>,
+    /// A turbine's gas generator, if the engine is one, or the spool of
+    /// the jets.
     #[serde(default)]
     pub compressor: Option<CompressorTable>,
     /// The engine's exhaust, if it is heard.
@@ -142,7 +148,7 @@ impl RhythmTable {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct CompressorTable {
     /// Blades of the first rotor.
     pub blades: u32,
@@ -151,13 +157,48 @@ pub struct CompressorTable {
     /// Speed at ground idle (the engine's `ground_idle_power`, else its
     /// `idle_power`), as a fraction of 100 %.
     pub idle_speed: f64,
-    /// The whine at 1 m and 100 %, Pa rms.
+    /// The speed at which the whine is loudest, as a fraction of 100 %
+    /// (`sound::Compressor::loudest`); 1 if not given.
+    #[serde(default = "one")]
+    pub loudest: f64,
+    /// The whine at 1 m at that speed, Pa rms, ahead of the engine.
     pub level: f64,
+    /// The same behind it; by `sound::model::WHINE_BEHIND` if not given.
+    #[serde(default)]
+    pub level_behind: Option<f64>,
+    /// The other tones: how many times a turn, and the levels ahead and behind
+    /// (`sound::Compressor::tones`).
+    #[serde(default)]
+    pub tones: Vec<[f64; 3]>,
+    /// `sound::Compressor::uneven` and `haze`.
+    #[serde(default)]
+    pub uneven: f64,
+    #[serde(default)]
+    pub haze: f64,
+    /// The gearbox, if its tones are heard.
+    #[serde(default)]
+    pub gearbox: Option<GearboxTable>,
+    /// The compressor's hiss, ahead and behind.
+    #[serde(default)]
+    pub hiss: [f64; 2],
     /// The shaft's tone, likewise (`sound::model::SHAFT_ORDER`).
     #[serde(default)]
     pub shaft_level: f64,
     #[serde(default)]
     pub shaft_inside: f64,
+}
+
+/// `sound::model::Gearbox`, its tones as `CompressorTable::tones`.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct GearboxTable {
+    pub shift: f64,
+    pub ratio: f64,
+    pub tones: Vec<[f64; 3]>,
+}
+
+/// As many tones as the model takes, of those listed.
+fn rotors<const N: usize>(tones: &[[f64; 3]]) -> [sound::model::Rotor; N] {
+    std::array::from_fn(|i| tones.get(i).map_or_else(Default::default, |t| sound::model::Rotor { blades: t[0], level: [t[1], t[2]] }))
 }
 
 /// The `[sound]` table of a flight model file, if it has one.
@@ -208,18 +249,34 @@ fn blades(ac: &Aircraft, p: &sim::propulsion::Propeller, table: &Table) -> sound
 pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
     let propeller = ac.description.propeller.as_ref().map(|p| blades(ac, p, table));
     let rated = ac.engine.map_or(1.0, |e| e.rated_power());
-    let compressor = table.compressor.map(|c| {
+    let compressor = table.compressor.as_ref().map(|c| {
         let idle = match &ac.engine {
             Some(sim::propulsion::Engine::Turboprop(t)) => t.ground_idle_power.unwrap_or(t.idle_power),
             _ => 0.0,
         };
-        sound::Compressor { blades: c.blades, rpm: c.rpm, idle_speed: c.idle_speed, idle_power: idle / rated, level: c.level, shaft_level: c.shaft_level, shaft_inside: c.shaft_inside }
+        let behind = c.level_behind.unwrap_or(c.level * 10f64.powf(sound::model::WHINE_BEHIND / 20.0));
+        sound::Compressor {
+            blades: c.blades,
+            rpm: c.rpm,
+            idle_speed: c.idle_speed,
+            idle_power: idle / rated,
+            loudest: c.loudest,
+            level: [c.level, behind],
+            tones: rotors(&c.tones),
+            gearbox: c.gearbox.as_ref().map_or_else(Default::default, |g| sound::model::Gearbox { shift: g.shift, ratio: g.ratio, tones: rotors(&g.tones) }),
+            uneven: c.uneven,
+            haze: c.haze,
+            hiss: c.hiss,
+            shaft_level: c.shaft_level,
+            shaft_inside: c.shaft_inside,
+        }
     });
     // The wing's noise from the centre of gravity, relative to the hub.
     let wing = -ac.rotor.hub;
     sound::Aircraft {
         propeller,
         compressor,
+        roars: std::array::from_fn(|i| table.roars.get(i).map_or_else(Default::default, |r| sound::model::Roar { frequency: r[0], q: r[1], level: [r[2], r[3]] })),
         exhaust: table.exhaust.as_ref().map(|e| sound::exhaust::Exhaust {
             position: e.position,
             turbine: e.turbine.map(|t| sound::exhaust::Turbine {
@@ -258,7 +315,24 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
 pub fn inputs(ac: &Aircraft, earth: &Earth, s: &State, listener: DVec3, inside: bool) -> sound::Inputs {
     let h = sim::heard(ac, earth, s);
     let body = s.att.conjugate() * (listener - s.pos) - ac.rotor.hub;
+    let jet = |i: usize| {
+        let (Some(at), out) = (ac.jets.get(i), h.jets[i]) else {
+            return sound::exhaust::Jet::default();
+        };
+        sound::exhaust::Jet {
+            nozzle: (at.nozzle - ac.rotor.hub).to_array(),
+            speed: s.jets[i].speed,
+            thrust: out.gross,
+            velocity: out.jet_velocity,
+            temperature: out.jet_temperature,
+            flow: out.airflow,
+            delivery_pressure: out.delivery_pressure,
+            delivery_temperature: out.delivery_temperature,
+            rise: out.turbine_temperature - out.delivery_temperature,
+        }
+    };
     sound::Inputs {
+        jets: std::array::from_fn(jet),
         shaft_speed: h.shaft_speed,
         thrust: h.thrust,
         torque: h.torque,

@@ -30,6 +30,13 @@ A part of the aircraft that the sources do not show is an estimate:
 
 The wheel doors stay closed when the gear is down. The nozzles do not change their size, and the afterburner has no visible flame.
 
+## Sound
+
+The [sound](../../../sound/README.md) comes from the state of the two engines. A NASA measurement of a J85 confirms the noise of the jet.
+The levels of the compressor, the gearboxes, and the cockpit resonances come from [recordings](recordings.toml). The other cabin values are estimates.
+The recordings file gives the cause of each band that you can hear. Some bands come from the location, and the simulator does not have them.
+The recordings have no known levels. Cameras change them, and the airspeeds are estimates.
+
 ## Flight checks
 
 The [handbook checks](handbook.rs) compare 44 published figures with the simulation. All agree within their tolerances.
@@ -58,6 +65,7 @@ The [flight checks](flight_test.rs) also compare the lateral derivatives with th
 - The two inertia tables of NASA CR-96008 disagree about roll. The model uses the smaller value, which agrees with the thin wing.
 - The springs, the bobweight, the trim travel, and the aileron angles are estimates.
 - A full pull at Mach 0.9 and sea level gives more than the limit of 7.33 g. The model has no structural limit.
+- The autopilot has no autothrottle. If you engage it in a climb with military thrust, it passes the altitude by up to 1,000 ft.
 - Fuel use does not change the load or centre of gravity.
 - The angle of the flaps is an estimate, because the manual gives only the percentage.
 

@@ -10,6 +10,13 @@ aircraft_model(
     airframe = "airframe.toml",
     flight = ":flight",
     reference = ":reference",
+    recordings = "recordings.toml",
+    # The videos that recordings.toml names.
+    videos = [
+        "DX12tBlFxPg",
+        "RtKuFjLUrzM",
+        "m-s4qlg29C4",
+    ],
     deflected_pose = {
         "aileron": "1",
         "elevator": "-1",

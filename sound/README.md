@@ -9,6 +9,9 @@ The synthesizer makes the sound of an aircraft from its state. It plays no recor
 | Clatter | The noise of the valves as they close |
 | Third octave | A frequency band. Three bands double the frequency. |
 | Chase | The position of the chase camera |
+| Band | A narrow range of frequencies that is louder than the ranges beside it |
+| Haze | The noise around a compressor tone |
+| Roar | A band of jet engine noise that does not follow the engine speed |
 
 ## Compare with recordings
 
@@ -26,12 +29,13 @@ A button on the page plays two sounds in turn, two seconds each. The page shows 
 
 | Button | Loudness | Frequencies |
 |---|---|---|
-| Recording ⇄ This change | The same for both sounds | Below 5 kHz |
+| Recording ⇄ This change | The same for both sounds | Below 10 kHz |
 | main ⇄ This change | As in the simulator | All |
 
 The page also shows these plots:
 
-- A spectrogram of each clip
+- A spectrogram of each clip, with the synthesizer directly below the recording
+- A table of the bands, with the level and the cause of each band
 - The third-octave spectra
 - The sound level around the aircraft, for the propeller and the engine
 
@@ -43,14 +47,31 @@ If a video is not available and the cache does not have it, the build fails. Use
 The `speed` of a recording is its propeller speed as heard, in rev/min. The comparison uses this speed.
 In the simulator, the propeller speed can be different. Its pitch can thus be different from the comparison.
 
+The `airspeed` of a recording is an airspeed in metres per second. The comparison at full power flies at this airspeed.
+Without it, the comparison uses the speed of the best climb.
+
 The `distance` of a recording is the distance to a distant aircraft, in metres. Air absorbs high frequencies.
 The comparison applies the same absorption to the synthesizer. The simulator does not.
 
 The `colour` of a recording is a list of resonances of the camera and its mount. Each one has a frequency in Hz, a gain in dB, and a Q.
 The comparison applies them to the synthesizer. The simulator does not.
 Use `colour` only for narrow resonances. Correct a broad difference in the `[sound]` table.
+The `low_cut` of a recording is a frequency in Hz. Below it, the camera hears little.
 
-A camera changes the level, the low frequencies, and the frequencies above approximately 5 kHz of a recording. Use a recording for the tones and the shape of the spectrum.
+The `angle` of a recording is the direction from the nose to the camera, in degrees. Without it, the comparison uses the chase camera.
+
+The `ground` of a recording is the [reflection of the ground](src/ground.rs) at the camera. The reflection makes bands, which move with the aircraft.
+It has the height of the `microphone` in metres, and the flow `resistivity` of the ground in Pa s/m².
+A thin soft ground on a hard ground has the thickness `layer` in metres.
+Its `source` is a list of the time in seconds, the distance in metres, and the height in metres.
+The `air` between a distant aircraft and the camera has a `temperature` in °C. It absorbs the high frequencies.
+Its `turbulence` makes the reflection less exact with distance and frequency. Its `flutter` is the variation of the level at 2 kHz, in dB.
+
+A `[[recording.band]]` table gives the frequency, the width, the time, and the cause of a band.
+The page compares the mean level in the band with the mean level in the two ranges beside it.
+Put a band from the engine or the cockpit in the `[sound]` table. Put a band from the location in the recording.
+
+A camera changes the level, the low frequencies, and the frequencies above approximately 10 kHz of a recording. Use a recording for the tones and the shape of the spectrum.
 Use published levels for the loudness. Do not add a recording to the repository, because its author owns it.
 
 ## The rhythm of an idle
@@ -125,8 +146,22 @@ Use `--before <dir>` with the output of a different run. The page then tells whi
 Aircraft differ in loudness by approximately 25 dB. A quiet aircraft would be too weak at the volume for a loud one.
 The `recording_level` of each aircraft in `flight.toml` thus increases its sound: first outside, then in the cockpit.
 At full power, each aircraft is as loud as the F4U. The comparison does not include this level.
+In slow cruise, the T-38A is approximately 22 dB quieter outside than the F4U. A jet with an afterburner has a larger range.
 
 ## Limits
+
+The noise of a turbojet uses the same two methods as a turbine exhaust. The simulation supplies the state of the engine.
+`//sound:synth_test` compares it with a J85 at 122 m ([NASA TP-3053](https://ntrs.nasa.gov/citations/19910010510), figure 21).
+From 90 to 160 degrees from the intake, the levels agree within 2 dB. Nearer the intake, they are up to 6 dB low.
+There, the measurements contain internal noise and shock noise, which the model omits.
+The model also omits the crackle of an afterburner. The change of its direction with the speed of the jet is an estimate.
+Behind an afterburner, the low frequencies are louder, and shocks add high frequencies. One recording of a T-38 gives this change.
+The first two jets have their own tones. More jets make these tones louder. A jet without fuel is audible until it is below its idle speed.
+Outside, the sound of a jet aircraft is 20 dB below the calculated level. An afterburner is otherwise louder than the output permits.
+The compressor of a jet makes tones, their haze, and a hiss. The gearbox of each engine makes two tones, which change at the gear shift.
+Recordings of the T-38 at idle give the levels and frequencies. The cause of the tone at 87 times the shaft speed is not known.
+The T-38 has roars at 160 Hz and 1,800 Hz. Their cause is not known. Their level follows the core noise, which is an estimate.
+In the simulator, the whine is loudest at half speed, because the recordings at full power have none. Its decrease is an estimate.
 
 The synthesizer estimates piston and turbine exhaust levels. The turbine core spectrum has a fixed 400 Hz peak.
 The jet model uses an estimated peak Strouhal number of 0.2.
@@ -158,7 +193,7 @@ The tones that the wing and the cowling cause in flight use an estimated thrust 
 The load of the blades at ground idle is an estimate.
 The noise of a piston exhaust uses an estimated decrease above 4500 Hz.
 The F4U cockpit has resonances from one recording. The camera can cause a part of them.
-The model omits helmet attenuation, and the cabin resonances of the other aircraft.
+The model omits helmet attenuation, and the cabin resonances of the other propeller aircraft.
 
 Blade forces use an estimated radial distribution.
 The first tone is weak behind the propeller. Point forces can overestimate sound near the blade tips.

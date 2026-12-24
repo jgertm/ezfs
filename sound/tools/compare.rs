@@ -7,11 +7,11 @@
 //! camera's recording has none of its own.
 
 use audio::Audio;
-use cases::{Recordings, cases, heard};
+use cases::{ROUND, Recording, Recordings, cases, heard};
 use clap::Parser;
 use flights::{Listeners, RATE, wav};
 use looks::{amplified, apart, ended, level, spectrum};
-use page::{Clip, Recorded, Round, Sound};
+use page::{Band, Clip, Recorded, Round, Sound};
 use sound::spectrum::level_a;
 use std::path::{Path, PathBuf};
 
@@ -50,9 +50,7 @@ struct Args {
     seconds: f64,
 }
 
-/// How far from the hub the directivity is worked out, m, and at how many
-/// angles.
-const ROUND: f64 = 30.0;
+/// At how many angles the directivity is worked out.
 const ANGLES: usize = 72;
 
 /// The level all round the aircraft at the hub's height, by source.
@@ -62,7 +60,9 @@ fn round(ac: &sound::Aircraft, s: &sound::Inputs) -> Round {
             let (sin, cos) = (k as f64 / ANGLES as f64 * std::f64::consts::TAU).sin_cos();
             let mut v = sound::mixed(ac, &sound::Inputs { listener: [ROUND * cos, ROUND * sin, 0.0], inside: false, ..*s });
             keep(&mut v);
-            (100.0 * level_a(&v)).round() / 100.0
+            // A source that an aircraft does not have, as the propeller of a
+            // jet, is at 0 dB: JSON has no infinity.
+            (100.0 * level_a(&v).max(0.0)).round() / 100.0
         };
         (0..ANGLES).map(level).collect::<Vec<f64>>()
     };
@@ -71,8 +71,8 @@ fn round(ac: &sound::Aircraft, s: &sound::Inputs) -> Round {
         all: levels(|_| ()),
         propeller: levels(|v| {
             v.exhaust = Default::default();
-            (v.whine, v.shaft) = (0.0, 0.0);
-            for i in [sound::model::WING, sound::model::CORE, sound::model::JET] {
+            (v.whines, v.rings, v.shaft) = Default::default();
+            for i in [sound::model::WING, sound::model::CORE, sound::model::JET, sound::model::SHOCK] {
                 v.bands[i].rms = 0.0;
             }
         }),
@@ -83,6 +83,18 @@ fn round(ac: &sound::Aircraft, s: &sound::Inputs) -> Round {
             }
         }),
     }
+}
+
+/// The part of a clip that has a band.
+fn during(x: &[f32], b: &cases::Stands) -> Vec<f32> {
+    let at = |t: f64| ((t * RATE) as usize).min(x.len());
+    b.during.map_or(x.to_vec(), |[from, to]| x[at(from)..at(to)].to_vec())
+}
+
+/// A recording's bands: how far each stands out in it and in the synthesizer.
+fn bands(r: &Recording, real: &[f32], there: &[f32]) -> Vec<Band> {
+    let out = |x: &[f32], b: &cases::Stands| (10.0 * sound::spectrum::prominence(&during(x, b), RATE, b.at, b.width)).round() / 10.0;
+    r.bands.iter().map(|b| Band { at: b.at, width: b.width, cause: b.cause.clone(), recording: out(real, b), change: out(there, b) }).collect()
 }
 
 fn main() {
@@ -112,15 +124,30 @@ fn main() {
         let last = c.frames.last().unwrap();
         let (gain, look) = level(&pa);
         let beside = list.of(c.power, c.place).map(|r| {
-            // Heard as the camera was: through as much air, and in its place.
-            let mut there = r.distance.map_or(pa.clone(), |metres| sound::spectrum::through_air(&pa, RATE, metres));
+            // Heard as the camera was: from its side, through as much air,
+            // and in its place.
+            let mut there = r.angle.map_or_else(|| pa.clone(), |degrees| heard(&sound, &c.from_angle(degrees)));
+            if let Some(metres) = r.distance {
+                there = sound::spectrum::through_air(&there, RATE, metres);
+            }
             if !r.colour.is_empty() {
                 there = sound::spectrum::coloured(&there, RATE, &r.colour);
             }
+            if let Some(low) = r.low_cut {
+                there = sound::spectrum::above(&there, RATE, low);
+            }
+            if let Some(g) = &r.ground {
+                there = g.heard().heard(&there, RATE);
+            }
             let real = args.audio.of(&r.video, r.from, r.to);
-            let look = level(&real).1;
-            println!("{} {} {}: {:.1} dB from the recording", args.name, c.power, c.place, apart(&level(&there).1.bands, &look.bands));
-            Recorded { source: format!("https://www.youtube.com/watch?v={}&t={:.0}s", r.video, r.from), recording: ended(&real), synthesizer: ended(&there), look }
+            // As long as each other, to look at.
+            let (look, there_look) = (level(&real).1, level(&there[..there.len().min(real.len())]).1);
+            println!("{} {} {}: {:.1} dB from the recording", args.name, c.power, c.place, apart(&there_look.bands, &look.bands));
+            let bands = bands(r, &real, &there);
+            for b in &bands {
+                println!("  {:.0} Hz: {:.1} dB, {:.1} in the recording", b.at, b.change, b.recording);
+            }
+            Recorded { source: format!("https://www.youtube.com/watch?v={}&t={:.0}s", r.video, r.from), recording: ended(&real), synthesizer: ended(&there), look, there: Some(there_look), bands }
         });
         page::Case {
             power: c.power.into(),
@@ -143,7 +170,17 @@ fn main() {
     let Some(out) = out else { return };
     let name = format!("{}{}", args.name, page::SUFFIX);
     std::fs::create_dir_all(&out).expect("the output directory");
-    let before: Option<Sound> = before.map(|d| serde_json::from_str(&read(&d.join(&name))).expect("the earlier run's data"));
+    let before: Option<Sound> = before.map(|d| {
+        let mut s: Sound = serde_json::from_str(&read(&d.join(&name))).expect("the earlier run's data");
+        for c in &mut s.cases {
+            // Measured now if the earlier run did not.
+            if let (Some(r), Some(o)) = (list.of(&c.power, &c.place), c.recorded.as_mut().filter(|o| o.bands.is_empty())) {
+                let x: Vec<f32> = c.clip.bytes().chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32).collect();
+                o.bands = bands(r, &x, &x);
+            }
+        }
+        s
+    });
     std::fs::write(out.join(&name), &json).expect("the data");
     for (c, made) in cases.iter().zip(&now.cases) {
         let file = |what: &str| out.join(format!("{}-{}-{}-{what}.wav", args.name, c.power, c.place));

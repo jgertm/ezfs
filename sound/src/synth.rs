@@ -10,7 +10,7 @@
 
 use crate::blasts::Sounding;
 use crate::exhaust::ORDERS;
-use crate::model::{BANDS, Band, CORE, JET, RESONANCES, Tone, Voices, WALL};
+use crate::model::{self, BANDS, Band, CORE, HISS, JET, RESONANCES, SHOCK, Tone, Voices, WALL, WHINES};
 
 /// How long the voices take to follow a change, s: the time constant.
 pub const SMOOTHING: f64 = 0.02;
@@ -68,16 +68,24 @@ const PROMPT: f64 = 0.0017;
 
 /// The noise of the broadband sources, a stream of its own.
 const KEY: noise::Key = noise::ENGINE_SOUND.key();
+/// Its parts after those of the bands, which share one between two: a new
+/// band leaves the other sounds as they were.
+const PULSES: u32 = 5;
+const _: () = assert!(BANDS.div_ceil(2) <= PULSES as usize);
 
 pub struct Synth {
     rate: f64,
     /// Samples made since the start: the noise's clock.
     sample: u64,
-    /// The blade-passing tone's and the whine's phase, in cycles.
+    /// The blade-passing tone's phase and the whines', in cycles.
     phase: f64,
     /// The blades that have passed since the start.
     passes: u64,
-    whine_phase: f64,
+    whine_phases: [f64; WHINES],
+    /// The band-passes of the engines' haze and roars (`Voices::rings`), and
+    /// the noise of each two.
+    roar: [[f64; 2]; model::RINGS],
+    roar_noise: [u32; model::RINGS.div_ceil(2)],
     shaft_phase: f64,
     /// The piston engine's cycle's phase, and the cycles since the start.
     cycle_phase: f64,
@@ -134,7 +142,7 @@ pub(crate) fn white(hash: u32, i: usize) -> f64 {
 
 /// A smooth random value of unit variance at each whole `t`, from the one to
 /// the next between: the `part`th of its kind.
-fn now_and_next(key: u32, t: f64, part: u32) -> f64 {
+pub(crate) fn now_and_next(key: u32, t: f64, part: u32) -> f64 {
     let n = t as u64;
     let at = |n: u64| white(noise::xxh32(key, &[n as u32, (n >> 32) as u32, part]), 0);
     let t = t.fract();
@@ -148,9 +156,9 @@ fn turned(along: f64, across: f64) -> impl Fn(&Tone) -> Tone {
 }
 
 /// One step of a two-pole band-pass of unit gain at its peak, g = tan(pi f /
-/// rate) (Zavalishin, ch. 4), its state `s`.
-fn bandpass(x: f64, s: &mut [f64; 2], g: f64) -> f64 {
-    let k = 1.0 / RING_Q;
+/// rate), and of sharpness `q` (Zavalishin, ch. 4), its state `s`.
+fn bandpass(x: f64, s: &mut [f64; 2], g: f64, q: f64) -> f64 {
+    let k = 1.0 / q;
     let v1 = (s[0] + g * (x - s[1])) / (1.0 + g * (g + k));
     let v2 = s[1] + g * v1;
     *s = [2.0 * v1 - s[0], 2.0 * v2 - s[1]];
@@ -203,7 +211,9 @@ impl Synth {
             sample: 0,
             phase: 0.0,
             passes: 0,
-            whine_phase: 0.0,
+            whine_phases: [0.0; WHINES],
+            roar: [[0.0; 2]; model::RINGS],
+            roar_noise: std::array::from_fn(|i| noise::xxh32(KEY.0, &[PULSES + 4 + i as u32])),
             shaft_phase: 0.0,
             cycle_phase: 0.0,
             cycles: 0,
@@ -219,11 +229,11 @@ impl Synth {
             contact: 0.0,
             rings: [[0.0; 2]; RINGS.len()],
             keys: std::array::from_fn(|i| noise::xxh32(KEY.0, &[i as u32])),
-            pulses: noise::xxh32(KEY.0, &[BANDS as u32]),
-            valves: noise::xxh32(KEY.0, &[BANDS as u32 + 1]),
-            gusts: noise::xxh32(KEY.0, &[BANDS as u32 + 2]),
+            pulses: noise::xxh32(KEY.0, &[PULSES]),
+            valves: noise::xxh32(KEY.0, &[PULSES + 1]),
+            gusts: noise::xxh32(KEY.0, &[PULSES + 2]),
             blasts: Sounding::default(),
-            blast_noise: noise::xxh32(KEY.0, &[BANDS as u32 + 3]),
+            blast_noise: noise::xxh32(KEY.0, &[PULSES + 3]),
             follow: 1.0 - (-1.0 / (SMOOTHING * rate)).exp(),
         }
     }
@@ -248,7 +258,12 @@ impl Synth {
             *tone = turn(tone);
             *inside = turn(inside);
         }
-        aim.whine *= alias(target.whine_frequency, rate);
+        for tone in &mut aim.whines {
+            tone.level *= alias(tone.frequency, rate);
+        }
+        for ring in &mut aim.rings {
+            ring.level *= alias(ring.frequency, rate);
+        }
         aim.shaft *= alias(SHAFT_HARMONICS.len() as f64 * target.shaft_frequency, rate);
         for (i, tone) in aim.exhaust.0.iter_mut().enumerate() {
             let w = alias((i + 1) as f64 * target.cycle, rate);
@@ -323,6 +338,15 @@ impl Synth {
         let audible = |t: &Tone| t.cos.abs() + t.sin.abs() > 1e-9;
         let firing = aim.exhaust.0.iter().any(audible) || self.now.exhaust.0.iter().any(audible);
 
+        // The haze follows its tones at once, and noise through a band-pass
+        // keeps pi f / (Q rate) of its mean square.
+        let roaring: [bool; model::RINGS] = std::array::from_fn(|i| aim.rings[i].level.max(self.now.rings[i].level) > 1e-9);
+        for (now, aim) in self.now.rings.iter_mut().zip(&aim.rings).filter(|(_, aim)| aim.level > 0.0) {
+            (now.frequency, now.q) = (aim.frequency, aim.q);
+        }
+        let roar_gains = self.now.rings.map(|r| (std::f64::consts::PI * (r.frequency / rate).min(0.49)).tan());
+        let roar_levels = self.now.rings.map(|r| (r.q * rate / (std::f64::consts::PI * r.frequency.max(1.0))).sqrt());
+
         self.blasts.begin(&target.blasts, rate, self.blast_noise);
         let quiet = self.blasts.silent();
 
@@ -333,8 +357,6 @@ impl Synth {
         for o in out.iter_mut() {
             let now = &mut self.now;
             now.blade_passing += k * (aim.blade_passing - now.blade_passing);
-            now.whine_frequency += k * (aim.whine_frequency - now.whine_frequency);
-            now.whine += k * (aim.whine - now.whine);
             now.shaft_frequency += k * (aim.shaft_frequency - now.shaft_frequency);
             now.shaft += k * (aim.shaft - now.shaft);
             now.engine += k * (aim.engine - now.engine);
@@ -362,9 +384,28 @@ impl Synth {
                 structure += inside.cos * c + inside.sin * s;
             }
 
-            self.whine_phase = (self.whine_phase + now.whine_frequency / rate).fract();
             // The engine's own sound, apart: the structure carries it in.
-            let mut e = now.whine * (std::f64::consts::TAU * self.whine_phase).sin();
+            let mut e = 0.0;
+            for ((tone, aim), phase) in now.whines.iter_mut().zip(&aim.whines).zip(&mut self.whine_phases) {
+                tone.frequency += k * (aim.frequency - tone.frequency);
+                tone.level += k * (aim.level - tone.level);
+                *phase = (*phase + tone.frequency / rate).fract();
+                if tone.level > 1e-9 {
+                    e += tone.level * (std::f64::consts::TAU * *phase).sin();
+                }
+            }
+            for (pair, key) in self.roar_noise.iter().enumerate() {
+                let pair = 2 * pair..(2 * pair + 2).min(model::RINGS);
+                if !roaring[pair.clone()].contains(&true) {
+                    continue;
+                }
+                let h = noise::xxh32(*key, &[self.sample as u32, (self.sample >> 32) as u32]);
+                for i in pair.filter(|i| roaring[*i]) {
+                    let ring = &mut now.rings[i];
+                    ring.level += k * (aim.rings[i].level - ring.level);
+                    e += ring.level * roar_levels[i] * bandpass(white(h, i), &mut self.roar[i], roar_gains[i], ring.q);
+                }
+            }
             let mut shaft = 0.0;
             if now.shaft > 1e-9 {
                 self.shaft_phase = (self.shaft_phase + now.shaft_frequency / rate).fract();
@@ -430,7 +471,7 @@ impl Synth {
                 }
                 let blow = lowpass(blow, &mut self.contact, contact_gain);
                 for ((state, g), level) in self.rings.iter_mut().zip(ring_gains).zip(ring_levels) {
-                    e += level * bandpass(blow, state, g);
+                    e += level * bandpass(blow, state, g, RING_Q);
                 }
             }
 
@@ -458,7 +499,7 @@ impl Synth {
                     WALL => wall += y,
                     CORE if firing => e += swell * y,
                     CORE => e += y,
-                    JET => e += y,
+                    JET | HISS | SHOCK => e += y,
                     _ => p += y,
                 }
             }

@@ -103,7 +103,7 @@ pub fn absorption(f: f64) -> f64 {
     absorption_at(f, 288.15, 70.0)
 }
 
-fn absorption_at(f: f64, kelvin: f64, humidity: f64) -> f64 {
+pub fn absorption_at(f: f64, kelvin: f64, humidity: f64) -> f64 {
     let t = kelvin / 293.15;
     let h = humidity * 10f64.powf(-6.8346 * (273.16 / kelvin).powf(1.261) + 4.6151);
     let oxygen = 24.0 + 4.04e4 * h * (0.02 + h) / (0.391 + h);
@@ -125,6 +125,33 @@ pub fn coloured(x: &[f32], rate: f64, resonances: &[[f64; 3]]) -> Vec<f32> {
         20.0 * ((1.0 - x * x).hypot(x * a / q) / (1.0 - x * x).hypot(x / (a * q))).log10()
     };
     filtered(x, rate, |f| resonances.iter().map(|r| bell(f, *r)).sum())
+}
+
+/// `x` as a camera hears it that leaves out what is below `low`, Hz: 24 dB an octave.
+pub fn above(x: &[f32], rate: f64, low: f64) -> Vec<f32> {
+    filtered(x, rate, |f| -10.0 * (1.0 + (low / f.max(1.0)).powi(8)).log10())
+}
+
+/// How far a band stands out, dB: its mean density over that of the two bands
+/// beside it, each as wide as it.
+pub fn prominence(x: &[f32], rate: f64, at: f64, width: f64) -> f64 {
+    const N: usize = 8192;
+    let (mut inside, mut beside) = ((0.0, 0), (0.0, 0));
+    for a in (0..).map(|k| k * N / 4).take_while(|a| a + N <= x.len()) {
+        for (k, p) in power(&x[a..a + N]).iter().enumerate() {
+            let off = (k as f64 * rate / N as f64 - at).abs();
+            let sum = if off <= width / 2.0 {
+                &mut inside
+            } else if off <= 1.5 * width {
+                &mut beside
+            } else {
+                continue;
+            };
+            *sum = (sum.0 + p, sum.1 + 1);
+        }
+    }
+    let mean = |(sum, n): (f64, i32)| (sum / n.max(1) as f64).max(1e-30);
+    10.0 * (mean(inside) / mean(beside)).log10()
 }
 
 /// `x` with only what is from `low` to `high`, Hz.
@@ -169,7 +196,8 @@ pub fn level_a(v: &crate::Voices) -> f64 {
     }
     // The engine's reaches a listener inside by the structure as well.
     let engine = |f: f64| weight(f) + v.engine * v.engine * 10f64.powf(a_weight(f) / 10.0);
-    energy += v.whine.powi(2) / 2.0 * engine(v.whine_frequency.max(1.0));
+    energy += v.whines.iter().map(|t| t.level.powi(2) / 2.0 * engine(t.frequency.max(1.0))).sum::<f64>();
+    energy += v.rings.iter().map(|t| t.level.powi(2) * engine(t.frequency.max(1.0))).sum::<f64>();
     for (i, t) in v.exhaust.0.iter().enumerate() {
         energy += t.amplitude().powi(2) / 2.0 * engine(((i + 1) as f64 * v.cycle).max(1.0));
     }
@@ -190,7 +218,7 @@ pub fn level_a(v: &crate::Voices) -> f64 {
         // through the canopy.
         let weight = |f: f64| match i {
             crate::model::WALL => 10f64.powf(a_weight(f) / 10.0),
-            crate::model::CORE | crate::model::JET => engine(f),
+            crate::model::CORE | crate::model::JET | crate::model::HISS | crate::model::SHOCK => engine(f),
             _ => weight(f),
         };
         // The band's shape on a log grid, normalised to its rms.

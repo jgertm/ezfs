@@ -1,0 +1,210 @@
+# Recordings of the aircraft for its sound comparison: sound/README.md.
+# The bands are those that stand out in each, with what makes them.
+
+[[recording]]
+power = "idle"
+place = "chase"
+video = "RtKuFjLUrzM" # Mason McCall: taxis past at Kansas City, seen from behind
+from = 65.5
+to = 70.5
+angle = 150 # from the nose, an estimate
+low_cut = 50
+# The bands from 1 to 6 kHz move up as the aircraft goes away. The reflection of a
+# firm ground gives them: a fit of the distance to each half second makes it grow evenly.
+ground = { microphone = 1.6, resistivity = 1e6, source = [[1.25, 10.8, 1.0], [2.25, 12.7, 1.0], [3.25, 15.2, 1.0], [4.75, 17.6, 1.0]] }
+
+[[recording.band]]
+at = 160
+width = 70
+cause = "Aircraft: rumble, on two aircraft"
+[[recording.band]]
+at = 1800
+width = 350
+during = [2.5, 5.0]
+cause = "Aircraft: seen from behind; near the cockpits' 1,840 Hz"
+[[recording.band]]
+at = 4110
+width = 200
+during = [0.0, 1.5]
+cause = "Aircraft: first rotor, 31 blades"
+[[recording.band]]
+at = 7900
+width = 300
+during = [1.0, 5.0]
+cause = "Aircraft: second rotor, 60 blades"
+[[recording.band]]
+at = 11450
+width = 420
+during = [1.0, 5.0]
+cause = "Aircraft: compressor, 87 times a turn"
+[[recording.band]]
+at = 15800
+width = 600
+during = [1.0, 5.0]
+cause = "Aircraft: second rotor, twice its blades"
+[[recording.band]]
+at = 1100
+width = 600
+during = [1.0, 2.2]
+cause = "Camera: ground reflection, first band"
+[[recording.band]]
+at = 2400
+width = 600
+during = [1.5, 2.5]
+cause = "Camera: ground reflection, second band"
+[[recording.band]]
+at = 2950
+width = 600
+during = [2.7, 4.5]
+cause = "Camera: the same band, 1.5 s later"
+[[recording.band]]
+at = 57
+width = 16
+cause = "Another engine: there before and after the aircraft"
+[[recording.band]]
+at = 7285
+width = 100
+during = [1.0, 2.0]
+cause = "Not in the model: heard for 1 s, 55.3 times a turn"
+
+[[recording]]
+power = "full"
+place = "chase"
+video = "RtKuFjLUrzM" # climbs away after its take-off with afterburners
+from = 111.0
+to = 117.0
+airspeed = 90.0 # the fit gives 91 m/s over the ground
+angle = 170 # from the nose, an estimate
+low_cut = 50
+# The bands move down as the aircraft climbs. The reflection of grass gives them. One fit of the
+# way of the aircraft, the camera, the ground, and the air to all 6 s gives nearly the same way from 96
+# different starts: from 240 to 790 m away and from 7 to 13 degrees over the horizon. The high frequencies go
+# as the aircraft does: the air takes them. At 20 degrees C the speed is that of a take-off.
+ground = { microphone = 0.85, resistivity = 1e4, layer = 0.028, source = [[0, 243, 28.2], [1, 334, 39.7], [2, 425, 57.2], [3, 516, 80.7], [4, 607, 110.2], [5, 698, 145.7], [6, 789, 187.2]], air = { temperature = 20.0, turbulence = 2.4e-10, flutter = 3.2 } }
+
+[[recording.band]]
+at = 110
+width = 110
+cause = "Camera: below the reflection's first cancellation"
+[[recording.band]]
+at = 640
+width = 400
+during = [1.0, 5.0]
+cause = "Camera: ground reflection, first band"
+[[recording.band]]
+at = 2150
+width = 600
+during = [1.0, 2.0]
+cause = "Camera: ground reflection, second band"
+[[recording.band]]
+at = 2000
+width = 400
+during = [3.0, 4.0]
+cause = "Camera: the same band, 2 s later"
+[[recording.band]]
+at = 1550
+width = 350
+during = [4.0, 6.0]
+cause = "Camera: the same band, 3.5 s later"
+[[recording.band]]
+at = 2850
+width = 400
+during = [3.4, 4.4]
+cause = "Camera: ground reflection, third band"
+
+[[recording]]
+power = "idle"
+place = "cockpit"
+video = "m-s4qlg29C4" # Gregory Grabowski: taxis with the canopy closed
+from = 0.4
+to = 3.6
+# Not in the other recordings. The noise at 234 Hz stops at 3.6 s, and the engines do not.
+colour = [[234, 8, 6], [609, 6, 10]]
+
+[[recording.band]]
+at = 4180
+width = 300
+cause = "Aircraft: first rotors of the two engines, and their haze"
+[[recording.band]]
+at = 7950
+width = 700
+cause = "Aircraft: second rotors, and their haze"
+[[recording.band]]
+at = 383
+width = 36
+cause = "Aircraft: gearboxes of the two engines, 2.9 times a turn"
+[[recording.band]]
+at = 112
+width = 14
+cause = "Aircraft: gearboxes, 0.84 times a turn"
+[[recording.band]]
+at = 135
+width = 20
+cause = "Aircraft: cockpit resonance"
+[[recording.band]]
+at = 41
+width = 12
+cause = "Aircraft: cockpit resonance"
+[[recording.band]]
+at = 1850
+width = 500
+cause = "Aircraft: cockpit resonance"
+[[recording.band]]
+at = 234
+width = 40
+cause = "This recording alone"
+[[recording.band]]
+at = 609
+width = 60
+cause = "This recording alone"
+
+[[recording]]
+power = "full"
+place = "cockpit"
+video = "DX12tBlFxPg" # spacecadet2011: low over the runway after its take-off with afterburners
+from = 47.0
+to = 53.0
+airspeed = 130.0 # an estimate, from the time since the aircraft left the ground
+# Not in SZpUVjXAx4w, another T-38 at full power: of this cockpit, or its camera.
+colour = [[138, 7, 14], [357, 6, 15], [504, 8, 14], [760, 5, 20], [1068, 5, 22], [1307, 5, 25]]
+
+[[recording.band]]
+at = 138
+width = 30
+cause = "Aircraft: cockpit resonance"
+[[recording.band]]
+at = 39
+width = 14
+cause = "Aircraft: cockpit resonance"
+[[recording.band]]
+at = 1840
+width = 130
+cause = "Aircraft: cockpit resonance"
+[[recording.band]]
+at = 3830
+width = 130
+cause = "Aircraft: cockpit resonance"
+[[recording.band]]
+at = 5285
+width = 250
+cause = "Aircraft: cockpit resonance"
+[[recording.band]]
+at = 357
+width = 30
+cause = "This recording alone"
+[[recording.band]]
+at = 504
+width = 40
+cause = "This recording alone"
+[[recording.band]]
+at = 760
+width = 40
+cause = "This recording alone"
+[[recording.band]]
+at = 1068
+width = 50
+cause = "This recording alone"
+[[recording.band]]
+at = 1307
+width = 60
+cause = "This recording alone"

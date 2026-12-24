@@ -13,7 +13,7 @@
 //! | `heading` | true heading, degrees | the runway's |
 //! | `pitch` | pitch when airborne, degrees up: from the cockpit, where the camera looks | 0 |
 //! | `bank` | bank when airborne, degrees right, -180 to 180, after `pitch` | 0 |
-//! | `speed` | true airspeed when airborne, m/s | 60 |
+//! | `speed` | true airspeed when airborne, m/s | 60, or more for an aircraft that needs it (`session::flight::approach_speed`) |
 //! | `camera` | `chase`, `cockpit` or `observer` | `chase` |
 //! | `paused` | present: the flight starts paused | absent |
 //! | `bare` | present: no panels over the picture | absent |
@@ -110,7 +110,7 @@ pub struct Start {
     pub pitch: f64,
     /// Degrees right, when airborne.
     pub bank: f64,
-    pub speed: f64,
+    pub speed: Option<f64>,
     pub camera: Camera,
     pub paused: bool,
     pub bare: bool,
@@ -246,7 +246,7 @@ impl Default for Start {
             heading: None,
             pitch: 0.0,
             bank: 0.0,
-            speed: 60.0,
+            speed: None,
             camera: Camera::Chase,
             paused: false,
             bare: false,
@@ -394,7 +394,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                     .map(|p| pixel(p).ok_or_else(|| format!("probe={value}: pixels, as 10,20;30,40")))
                     .collect::<Result<_, _>>()?;
             }
-            "speed" => start.speed = number(key, value)?,
+            "speed" => start.speed = Some(number(key, value)?),
             "camera" => {
                 start.camera = match value {
                     "chase" => Camera::Chase,
@@ -782,12 +782,13 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
     let heading = start.heading.map_or(site.heading, f64::to_radians);
     let (lat, lon) = place(start, site);
     let (lat, lon) = (lat.to_radians(), lon.to_radians());
+    let speed = start.speed.unwrap_or_else(|| session::flight::approach_speed(ac).max(60.0));
     // The start's own place: a start far from the site has no tiles there.
     let on_runway = Flight::standing(ac, earth, lat, lon, heading);
     let placed = if start.agl > 0.0 {
         let height = (earth.ground)(lat, lon) + start.agl;
         let controls = Controls { throttle: 0.6, gear: if start.gear_up { 1.0 } else { 0.0 }, ..Controls::default() };
-        let (state, controls) = session::flight::in_trim(ac, earth, State::at(Geodetic { lat, lon, height }, heading, start.speed), controls);
+        let (state, controls) = session::flight::in_trim(ac, earth, State::at(Geodetic { lat, lon, height }, heading, speed), controls);
         // Nose up is a turn about the body's right, its y axis; a bank
         // to the right then one about its forward x axis.
         let att = state.att * glam::DQuat::from_rotation_y(start.pitch.to_radians()) * glam::DQuat::from_rotation_x(start.bank.to_radians());
@@ -796,7 +797,7 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         Flight {
             state: State {
                 att,
-                vel: along * glam::DVec3::new(start.speed, 0.0, 0.0),
+                vel: along * glam::DVec3::new(speed, 0.0, 0.0),
                 ..state
             },
             controls,
@@ -807,7 +808,7 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         // On its parking brake, at rest; carried, it rolls the way it
         // faces, standing on its wheels as `flight::carry` stands it.
         let state = if start.carried {
-            let rolling = State::at(Geodetic { lat, lon, height: 0.0 }, heading, start.speed).vel;
+            let rolling = State::at(Geodetic { lat, lon, height: 0.0 }, heading, speed).vel;
             State { vel: rolling, ..State::parked(ac, earth, lat, lon, heading) }
         } else {
             State::at_rest(ac, earth, lat, lon, heading, &session::flight::PARKED)
