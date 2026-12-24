@@ -414,6 +414,24 @@ impl PlacedLevel {
 /// The finishes of trees' crowns (`render/shaders/materials.wgsl`).
 const CROWNS: std::ops::RangeInclusive<u8> = 84..=87;
 
+/// How a crown's surface faces at a ring, and the share of the sky's light
+/// that its other leaves let reach it there: `out` from the middle and `up`.
+/// The leaves of a crown face every way, and the light on them is that on a
+/// round crown and not on its few flat sides: an ellipsoid's above the widest
+/// ring, and one's below it. Without it the top of a tree is lit as its sides.
+/// The light at the foot is an ESTIMATE.
+fn crown_facing(rings: &[Ring], ring: &Ring) -> (f32, f32, f32) {
+    let widest = rings.iter().max_by(|a, b| a.half[0].total_cmp(&b.half[0])).unwrap_or(ring).anchor.z;
+    let (foot, top) = (rings[0].anchor.z, rings[rings.len() - 1].anchor.z);
+    let height = (if ring.anchor.z >= widest { top - widest } else { widest - foot }).max(1e-3);
+    let t = ((ring.anchor.z - widest) / height).clamp(-1.0, 1.0);
+    let light = CROWN_FOOT + (1.0 - CROWN_FOOT) * ((ring.anchor.z - foot) / (top - foot).max(1e-3)).clamp(0.0, 1.0);
+    ((1.0 - t * t).sqrt(), t / height, light)
+}
+
+/// The share of the sky's light at the foot of a crown. ESTIMATE.
+const CROWN_FOOT: f32 = 0.5;
+
 /// The sides of a crown in a tile's finest level.
 const FINEST: f32 = 8.0;
 
@@ -758,6 +776,7 @@ impl Model {
             let template = &self.templates[sweep.template as usize];
             let count = template.vertices.len() as u32;
             let first = vertices.len() as u32;
+            let crown = template.vertices.iter().all(|v| CROWNS.contains(&v.material));
             for (r, ring) in sweep.rings.iter().enumerate() {
                 let axis = ring.up.cross(ring.right);
                 // A ring that is a point is part of the cross-section it
@@ -769,14 +788,20 @@ impl Model {
                 for (n, vertex) in template.vertices.iter().enumerate() {
                     let uv = if point { [0.0, 0.0] } else { ring.shape.get(n).copied().unwrap_or([vertex.u, vertex.v]) };
                     let [nr, nu, na] = vertex.normal;
+                    let (normal, light) = if crown {
+                        let (out, up, light) = crown_facing(&sweep.rings, ring);
+                        ((ring.right * vertex.u + ring.up * vertex.v) * out + Vec3::Z * up, light)
+                    } else {
+                        (ring.right * nr + ring.up * nu + axis * na, vertex.light * ring.light)
+                    };
                     vertices.push(Vertex {
                         position: ring.anchor + reach_right * uv[0] + reach_up * uv[1],
                         uv,
                         reach_right,
                         reach_up,
                         reach: sweep.reach,
-                        normal: (ring.right * nr + ring.up * nu + axis * na).normalize_or_zero(),
-                        light: ring.sky.get(n).copied().unwrap_or(vertex.light * ring.light),
+                        normal: normal.normalize_or_zero(),
+                        light: ring.sky.get(n).copied().unwrap_or(light),
                         material: vertex.material,
                         texture: [ring.along, vertex.across],
                     });
@@ -968,6 +993,32 @@ mod tests {
         let t = (z - pair[0].anchor.z) / (pair[1].anchor.z - pair[0].anchor.z);
         let (half, lean) = (pair[0].half[0] + t * (pair[1].half[0] - pair[0].half[0]), pair[0].anchor.x + t * (pair[1].anchor.x - pair[0].anchor.x));
         lean * x + half * model.templates[0].vertices.iter().map(|v| v.u * x + v.v * y).fold(f32::MIN, f32::max)
+    }
+
+    /// The top of a crown faces the sky and its widest ring faces out, at
+    /// each level and as tall as a tree stands: a tree 10 m tall and 3 m
+    /// in radius, as `placed_vertex` in parts.wgsl stretches its normals.
+    #[test]
+    fn the_top_of_a_crown_faces_the_sky() {
+        let scale = Vec3::new(3.0, 3.0, 10.0);
+        for shape in TREES {
+            let finest = crown_of(&tree(8, shape));
+            let coarser = finest.crowns().into_iter().map(|(crown, _)| crown);
+            for crown in std::iter::once(finest.clone()).chain(coarser) {
+                let widest = crown.sweeps[0].rings.iter().max_by(|a, b| a.half[0].total_cmp(&b.half[0])).unwrap().anchor.z;
+                for vertex in crown.mesh().vertices {
+                    let up = (vertex.normal / scale).normalize().z;
+                    let z = vertex.position.z;
+                    if z == 1.0 {
+                        assert!(up > 0.99 && vertex.light == 1.0, "{up} at the top");
+                    } else if z == widest {
+                        assert!(up.abs() < 0.01, "{up} at the widest ring");
+                    } else {
+                        assert_eq!(up > 0.0, z > widest, "{up} at {z}");
+                    }
+                }
+            }
+        }
     }
 
     /// Each coarser crown covers as much of the picture as the finest, has
