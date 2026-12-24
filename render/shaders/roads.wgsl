@@ -461,7 +461,7 @@ fn road_paved_near(q: vec2f) -> bool {
 // The illuminance of the far field's lit roads, lx, at one level,
 // between its cells, for each of the four groups of fading: from the
 // table, each cell's made a square of its byte before they are mixed.
-fn road_far_street(q: vec2f, level: u32) -> vec4f {
+fn road_far_street_level(q: vec2f, level: u32) -> vec4f {
     let side = ROAD_FAR >> level;
     // Cells before this level: 64² + 32² + ... down to twice its side.
     let before = (ROAD_FAR * ROAD_FAR * 4u - side * side * 4u) / 3u;
@@ -475,6 +475,16 @@ fn road_far_street(q: vec2f, level: u32) -> vec4f {
     let nw = glow_value(unpack4x8unorm(road_table[base + 3u * (high.y * side + low.x)]), GLOW_MOST.x);
     let ne = glow_value(unpack4x8unorm(road_table[base + 3u * (high.y * side + high.x)]), GLOW_MOST.x);
     return mix(mix(sw, se, f.x), mix(nw, ne, f.x), f.y);
+}
+
+// The same at a level that need not be whole: between the two levels
+// beside it, the coarser read only where some of it is mixed in.
+fn road_far_street(q: vec2f, level: f32) -> vec4f {
+    var street = road_far_street_level(q, u32(floor(level)));
+    if fract(level) > 0.0 {
+        street = mix(street, road_far_street_level(q, min(u32(floor(level)) + 1u, 6u)), fract(level));
+    }
+    return street;
 }
 
 // `road::tile::GLOW` and `GLOW_MOST`: cells along a side of a tile's
@@ -526,7 +536,12 @@ fn road_land_light(q: vec2f, longest: f32, spacing: f32, street: f32, distance: 
     var land = 0.0;
     if road_table[ROAD_GLOW_WORD] != 0u {
         let level = clamp(log2(longest / (4.0 * spacing)), 0.0, 6.0);
-        let glow = mix(road_glow_level(q, u32(floor(level))), road_glow_level(q, min(u32(floor(level)) + 1u, 6u)), fract(level));
+        var glow = road_glow_level(q, u32(floor(level)));
+        // The coarser level only where some of it is mixed in: near the
+        // camera, where the segments are walked, none is.
+        if fract(level) > 0.0 {
+            glow = mix(glow, road_glow_level(q, min(u32(floor(level)) + 1u, 6u)), fract(level));
+        }
         // These are the street lights of road classes too fine for this
         // tile. Match the attenuation of the explicitly drawn roads.
         points += select(0.0, 0.5 * glow.x, night);
@@ -845,9 +860,7 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
         let dark = dot(shares[0], fades);
         let light = dot(shares[1], fades);
         if night {
-            let low = road_far_street(q, u32(floor(level)));
-            let high = road_far_street(q, min(u32(floor(level)) + 1u, 6u));
-            far_street = 0.5 * dot(mix(low, high, fract(level)), fades);
+            far_street = 0.5 * dot(road_far_street(q, level), fades);
         }
         far_cover = min(dark + light, 1.0);
         // Asphalt, and between concrete and gravel: materials.wgsl.
@@ -947,15 +960,13 @@ fn road_light(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, distance: f32, 
     var far_street = 0.0;
     if far > 0.0 {
         let level = clamp(log2(longest / (4.0 * spacing)), 0.0, 6.0);
-        let low = road_far_street(q, u32(floor(level)));
-        let high = road_far_street(q, min(u32(floor(level)) + 1u, 6u));
         let fades = vec4f(
             road_fade(0.0, pixel, spacing),
             road_fade(1.0, pixel, spacing),
             road_fade(2.0, pixel, spacing),
             road_fade(3.0, pixel, spacing),
         );
-        far_street = 0.5 * dot(mix(low, high, fract(level)), fades);
+        far_street = 0.5 * dot(road_far_street(q, level), fades);
     }
     return vec3f(near_street.x * (1.0 - far), road_land_light(q, longest, spacing, mix(near_street.y, far_street, far), distance, true, windows));
 }
