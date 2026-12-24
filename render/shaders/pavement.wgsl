@@ -426,9 +426,17 @@ fn fs(in: VsOut) -> PavementOut {
     if night && !tuned(TUNED_PAVEMENT_FLAT) {
         // The street lights' pools on it and the light seen as points,
         // from the tile of roads it lies on, as the terrain has them.
-        let shed = road_light(road_at, road_dx, road_dy, road_metres, length(in.position), windows_on(dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))));
+        // Both by the pixel's footprint on the level ground along the line
+        // of sight, whatever way the triangle here lies: seen at a slant, a
+        // degree of its slope is a fifth of the footprint, and a point's
+        // light would change with the level of detail drawn.
+        let steep = dot(in.position, up);
+        let slide = select(in.position / steep, vec3f(0.0), abs(steep) < 1e-3 * length(in.position));
+        let off = vec2f(dot(position_dx, up), dot(position_dy, up));
+        let road_slide = vec2f(dot(slide, chunk.grid_east.xyz), dot(slide, chunk.grid_north.xyz)) * chunk.road_place.xy;
+        let shed = road_light(road_at, road_dx - road_slide * off.x, road_dy - road_slide * off.y, road_metres, length(in.position), windows_on(dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))));
         let land_at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
-        let points = land_points(land_at, up, position_dx, position_dy, shed.yz);
+        let points = land_points(land_at, up, position_dx - slide * off.x, position_dy - slide * off.y, shed.yz);
         colour += surface.color / PI * shed.x * road_styles.light_colours[0].rgb + points / PI;
         unmeant = (points - land_mean(shed.yz)) / PI;
     }

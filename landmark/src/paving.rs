@@ -17,14 +17,15 @@
 //!   in one cell's triangle, and each corner is at the height of the
 //!   finest ground there. So it is exactly the finest ground drawn, and
 //!   exactly what the wheels stand on.
-//! - **Coarser levels** are cut along a coarser lattice of the same
-//!   lines, every 2, 4, ... cells, square by square of the coarsest's
-//!   cells: the coarsest whose triangles in the square stray from the
-//!   finest ground by no more than half the level's tolerance, as every
-//!   finer one's do;
-//!   each corner is lifted so that no triangle is below the finest
-//!   ground anywhere (`lift`): a coarse level floats on the ground by a
-//!   fraction of a pixel where it is drawn, and never sinks into it.
+//! - **Coarser levels** are cut along coarser lattices of the same
+//!   lines, every 2, 4, ... up to 32 cells. Each square of the lattice is
+//!   as coarse as holds it: no more than half the level's tolerance off
+//!   the finest ground and with its slope, or with all the squares of the
+//!   32 cells about it within that height. Each corner is lifted so that
+//!   no triangle is below the finest ground anywhere (`lift`), and a fine
+//!   square's edge is bent up to its coarser neighbour's (`settled`): a
+//!   coarse level floats on the ground by a fraction of a pixel where it
+//!   is drawn, and never sinks into it.
 //!
 //! The page draws the pavement after the terrain and tests it against
 //! the terrain's depth with a window of a pixel of height
@@ -77,7 +78,7 @@
 //! `landmark::paving` (`//landmark/format`) has the file, which the page
 //! reads without this.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glam::{DVec2, DVec3};
@@ -181,6 +182,12 @@ pub fn fitted(ring: &[DVec2], bound: f64) -> Vec<DVec2> {
 /// The least length of the two runs a fitted corner is moved between, m:
 /// a run of a few cells is the trace's own noise, not an edge to fit.
 const LONG_RUN: f64 = 10.0;
+
+/// How far the normals of a square cut coarsely by itself may be from the
+/// finest ground's, as the length of the difference of unit vectors: 2.3
+/// degrees. The light on it is shaded by them, and seen at a slant the
+/// slope sets the pixel's footprint its paint and lamps are drawn by.
+const NORMAL_ERROR: f64 = 0.04;
 
 /// The coarsest lattice a level is cut along, in cells of the finest.
 const COARSEST_STRIDE: i64 = 32;
@@ -1048,47 +1055,34 @@ fn pave_levels(pavement: &Pavement, ground: &Ground, tolerances: &[f64], only: O
         // The coarsest lattice that holds it, which the level is then
         // cut along, as it was found: no second search.
         // Each stride tried, from 2 to `COARSEST_STRIDE`: the level cut
-        // along it, its corners' lifts, and how far it strays from the
-        // finest ground in each square of `COARSEST_STRIDE` cells, which
-        // no piece of any stride straddles. A square is cut along the
-        // coarsest stride that holds it to half the tolerance, and every
-        // finer one does: a lattice twice as coarse strays as far or
-        // further, as the ground goes. So a seawall at one edge of an
-        // airport, or the edge of an embankment, holds the squares it is
-        // in to a fine lattice, and the rest of the level is as coarse as
-        // its own ground allows. Squares of two strides meet on the
-        // coarser one's lines, welded (`mended`). The search stops at the
-        // first stride that holds no square.
+        // along it, its corners' lifts, and the squares of one cell of it
+        // that stray from the finest ground by no more than half the
+        // tolerance (`Held`). A square is drawn at the coarsest stride at
+        // which its normals hold too, or at which the whole square of
+        // `COARSEST_STRIDE` cells about it holds in height (`settled`).
+        // So a seawall
+        // or a ditch takes a fine lattice where it is and nowhere else.
+        // Squares of two strides meet on the coarser one's lines, welded
+        // (`mended`). The search stops at the first stride that holds no
+        // square.
         let gone_at = tolerances.get(k + 1).copied().unwrap_or(0.0) as f32;
-        let mut tried: Vec<(i64, Vec<Piece>, HashMap<(i64, i64), f64>, HashMap<(i64, i64), f64>)> = Vec::new();
+        let bounds = Bounds { height: tolerance / 2.0, normal: NORMAL_ERROR };
+        let mut tried: Vec<(i64, Vec<Piece>, Held)> = Vec::new();
         // The finest level is the finest ground itself: no coarser lattice
         // is tried for it.
         let mut stride = if k == 0 { COARSEST_STRIDE * 2 } else { 2 };
         while stride <= COARSEST_STRIDE {
             let pieces = pieces(&levels[k], levels.get(k + 1), gone_at, &rings_of(&levels[k]), stride, &to_uv, &to_plan, &triangulations)?;
-            let (lifts, errors) = lift(&lattice, &pieces, stride);
-            let mut by_chunk: HashMap<(i64, i64), f64> = HashMap::new();
-            for (cell, error) in errors {
-                let e = by_chunk.entry(square_of(cell.corners(stride)[0])).or_insert(0.0);
-                *e = e.max(error);
-            }
-            if !by_chunk.values().any(|&e| e <= tolerance / 2.0) {
+            let held = lift(&lattice, &normals, &pieces, stride, bounds);
+            if held.squares.is_empty() {
                 break;
             }
-            tried.push((stride, pieces, lifts, by_chunk));
+            tried.push((stride, pieces, held));
             stride *= 2;
         }
-        // Each chunk's stride, as an index into `tried`: absent for the
-        // finest.
-        let mut chosen: HashMap<(i64, i64), usize> = HashMap::new();
-        if let Some((_, _, _, first)) = tried.first() {
-            for &chunk in first.keys() {
-                let held = tried.iter().take_while(|t| t.3.get(&chunk).is_none_or(|&e| e <= tolerance / 2.0)).count();
-                if held > 0 {
-                    chosen.insert(chunk, held - 1);
-                }
-            }
-        }
+        let lifts: HashMap<i64, HashMap<(i64, i64), f64>> = tried.iter_mut().map(|(stride, _, held)| (*stride, std::mem::take(&mut held.lifts))).collect();
+        let surface = settled(&lattice, &tried.iter().map(|(stride, _, held)| (*stride, held)).collect::<Vec<_>>(), lifts, bounds);
+        let chosen = &surface.chosen;
         let same_as_finer = k > 0 && chosen.is_empty() && levels[k] == levels[k - 1];
         laps::lap("paving: whether a coarser lattice holds the level");
         let drawn = &levels[k];
@@ -1110,7 +1104,7 @@ fn pave_levels(pavement: &Pavement, ground: &Ground, tolerances: &[f64], only: O
         // The finest lattice, for the chunks no coarser one holds: the
         // finer level's cut, when this level is the finer one, faded for
         // its own next level, or its own.
-        let all_coarse = tried.first().is_some_and(|(_, _, _, first)| first.keys().all(|c| chosen.contains_key(c)));
+        let all_coarse = tried.first().is_some_and(|(stride, first, _)| first.iter().all(|p| chosen.contains_key(&p.cell.corners(*stride)[0])));
         let finest_pieces: Vec<Piece> = if all_coarse {
             Vec::new()
         } else {
@@ -1121,27 +1115,14 @@ fn pave_levels(pavement: &Pavement, ground: &Ground, tolerances: &[f64], only: O
             finest_cut = Some(cut.clone());
             fanned(faded(cut, drawn, next, gone_at, &to_plan))
         };
-        let mut error = 0.0f64;
-        let mut lifts_at: HashMap<i64, HashMap<(i64, i64), f64>> = HashMap::new();
-        let mut pieces: Vec<Piece> = finest_pieces.into_iter().filter(|p| !chosen.contains_key(&square_of(p.cell.corners(1)[0]))).collect();
-        let mut strides_used: std::collections::BTreeMap<i64, usize> = std::collections::BTreeMap::new();
-        let tried_strides: Vec<i64> = tried.iter().map(|t| t.0).collect();
-        for (n, (stride, cut, lifts, by_chunk)) in tried.into_iter().enumerate() {
-            let mine: Vec<Piece> = cut.into_iter().filter(|p| chosen.get(&square_of(p.cell.corners(stride)[0])) == Some(&n)).collect();
-            if mine.is_empty() {
-                continue;
-            }
-            for (chunk, e) in &by_chunk {
-                if chosen.get(chunk) == Some(&n) {
-                    error = error.max(*e);
-                }
-            }
-            *strides_used.entry(stride).or_insert(0) += chosen.values().filter(|&&c| c == n).count();
+        let mut pieces: Vec<Piece> = finest_pieces.into_iter().filter(|p| !chosen.contains_key(&p.cell.corners(1)[0])).collect();
+        let mut by_stride: std::collections::BTreeMap<i64, usize> = std::collections::BTreeMap::from([(1, pieces.len())]);
+        for (stride, cut, _) in tried {
+            let mine: Vec<Piece> = cut.into_iter().filter(|p| chosen.get(&p.cell.corners(stride)[0]) == Some(&stride)).collect();
+            by_stride.insert(stride, mine.len());
             pieces.extend(mine);
-            lifts_at.insert(stride, lifts);
         }
-        let finest_chunks = pieces.iter().filter(|p| p.stride == 1).map(|p| square_of(p.cell.corners(1)[0])).collect::<std::collections::HashSet<_>>().len();
-        eprintln!("pavement at {tolerance} m: squares of {COARSEST_STRIDE} cells by stride: {finest_chunks} at 1, {strides_used:?}");
+        eprintln!("pavement at {tolerance} m: pieces by stride: {by_stride:?}");
         laps::lap("paving: cut, and lifted at each stride tried");
         let mut pieces = mended(pieces);
         laps::lap("paving: mended");
@@ -1159,45 +1140,6 @@ fn pave_levels(pavement: &Pavement, ground: &Ground, tolerances: &[f64], only: O
             }
         }
         laps::lap("paving: cut along the lattice");
-
-        // A point's height: on its square's lattice, lifted as that
-        // lattice is. On the side or corner squares of different lattices
-        // share, the highest of what each square's lattice gives there,
-        // so that the two meet in height as in the plan, the finer
-        // square's edge bent up to the coarser one's side or the coarser
-        // side's points raised to the finer edge. Each square only rises
-        // from its own lifted surface, which is above the finest ground.
-        let square_stride = |sq: (i64, i64)| chosen.get(&sq).map_or(1, |&n| tried_strides[n]);
-        let squares = |x: f64| {
-            let k = (x / COARSEST_STRIDE as f64).floor() as i64;
-            if (x - (k * COARSEST_STRIDE) as f64).abs() < 1e-6 { vec![k - 1, k] } else { vec![k] }
-        };
-        let in_square = |uv: DVec2, (i, j): (i64, i64)| -> f64 {
-            let stride = square_stride((i, j));
-            if stride == 1 {
-                return lattice.height(uv);
-            }
-            let lifts = &lifts_at[&stride];
-            let origin = DVec2::new((i * COARSEST_STRIDE) as f64, (j * COARSEST_STRIDE) as f64);
-            let s = stride as f64;
-            let last = (COARSEST_STRIDE / stride - 1) as f64;
-            let cell = ((uv - origin) / s).floor().clamp(DVec2::ZERO, DVec2::splat(last));
-            let c0 = (origin + cell * s).as_i64vec2();
-            let f = (uv - c0.as_dvec2()) / s;
-            on_triangles(f.clamp(DVec2::ZERO, DVec2::ONE), |di, dj| {
-                let (u, v) = (c0.x + di * stride, c0.y + dj * stride);
-                lattice.sample(u, v) + lifts.get(&(u, v)).copied().unwrap_or(0.0)
-            })
-        };
-        let height = |uv: DVec2, _cell: Cell, _own: i64| -> f64 {
-            let mut h = f64::NEG_INFINITY;
-            for i in squares(uv.x) {
-                for &j in &squares(uv.y) {
-                    h = h.max(in_square(uv, (i, j)));
-                }
-            }
-            h
-        };
 
         // Each piece's vertices, into its tile's chunk.
         struct Building {
@@ -1233,7 +1175,7 @@ fn pave_levels(pavement: &Pavement, ground: &Ground, tolerances: &[f64], only: O
             let vertex = |p: &Point, pushed: bool| {
                     let uv = p.uv;
                     let (lat, lon) = lattice.degrees(uv);
-                    let h = height(uv, piece.cell, piece.stride);
+                    let h = surface.height(uv);
                     let ecef = geodesy::to_ecef(geodesy::Geodetic::from_degrees(lat, lon, h));
                     let at = plan_of(uv);
                     let local = local_of(uv);
@@ -1368,12 +1310,12 @@ fn pave_levels(pavement: &Pavement, ground: &Ground, tolerances: &[f64], only: O
         if same_as_finer && only.is_none() {
             let finer: &mut Paving = &mut out[k - 1];
             finer.chunks = chunks.clone();
-            finer.error = error;
+            finer.error = surface.error;
         }
         if k > 0 && only.is_none() {
             done(k - 1, &out[k - 1]);
         }
-        out.push(Paving { tolerance, error, chunks });
+        out.push(Paving { tolerance, error: surface.error, chunks });
     }
     if let Some(last) = out.last() {
         done(out.len() - 1, last);
@@ -2022,28 +1964,148 @@ fn triangulated(outline: &[Point], holes: &[&Vec<Point>]) -> Option<Vec<Vec<Poin
     Some(out)
 }
 
-/// The square of `COARSEST_STRIDE` cells a corner of the lattice is in,
-/// which a level's stride is chosen for (`pave_levels`).
-fn square_of(c: (i64, i64)) -> (i64, i64) {
-    (c.0.div_euclid(COARSEST_STRIDE), c.1.div_euclid(COARSEST_STRIDE))
+/// How far a square of the lattice may stray from the finest ground: in
+/// height, m, and its normal, as the length of the difference of unit
+/// vectors.
+#[derive(Clone, Copy)]
+struct Bounds {
+    height: f64,
+    normal: f64,
+}
+
+/// What of a level cut along one lattice holds to the finest ground.
+struct Held {
+    /// How far each corner of the lattice is lifted, m.
+    lifts: HashMap<(i64, i64), f64>,
+    /// The squares of one cell that hold in height, by the cell.
+    squares: HashMap<(i64, i64), Strays>,
+    /// The squares of `COARSEST_STRIDE` cells in which every one holds.
+    whole: HashSet<(i64, i64)>,
+}
+
+/// How a square that holds in height strays from the finest ground.
+struct Strays {
+    /// How far above it it is at most, m.
+    above: f64,
+    /// Whether its normals hold too.
+    close: bool,
+}
+
+/// The ground a level's pavement is laid on: each cell of the finest
+/// lattice drawn at a stride of its own.
+struct Surface<'a> {
+    lattice: &'a Lattice<'a>,
+    /// The stride each cell is drawn at, where that is not the finest.
+    chosen: HashMap<(i64, i64), i64>,
+    /// How far each corner of each stride's lattice is lifted, m.
+    lifts: HashMap<i64, HashMap<(i64, i64), f64>>,
+    /// How far above the finest ground it is at most, m.
+    error: f64,
+}
+
+impl Surface<'_> {
+    /// The height at a point as the square a cell is in gives it.
+    fn in_square(&self, uv: DVec2, cell: (i64, i64)) -> f64 {
+        let Some(&stride) = self.chosen.get(&cell) else {
+            return self.lattice.height(uv);
+        };
+        let lifts = &self.lifts[&stride];
+        let c0 = (cell.0.div_euclid(stride) * stride, cell.1.div_euclid(stride) * stride);
+        let f = (uv - DVec2::new(c0.0 as f64, c0.1 as f64)) / stride as f64;
+        on_triangles(f.clamp(DVec2::ZERO, DVec2::ONE), |di, dj| {
+            let (u, v) = (c0.0 + di * stride, c0.1 + dj * stride);
+            self.lattice.sample(u, v) + lifts.get(&(u, v)).copied().unwrap_or(0.0)
+        })
+    }
+
+    /// A point's height: on its square's lattice, lifted as that lattice
+    /// is. On the side or corner squares of different lattices share, the
+    /// highest of what each square's lattice gives there, so that the two
+    /// meet in height as in the plan, the finer square's edge bent up to
+    /// the coarser one's side or the coarser side's points raised to the
+    /// finer edge. Each square only rises from its own lifted surface,
+    /// which is above the finest ground.
+    fn height(&self, uv: DVec2) -> f64 {
+        touching(uv).map(|cell| self.in_square(uv, cell)).fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    /// How far a square's neighbours raise its edge above its own
+    /// surface at most, m: the edge is straight between the samples. A
+    /// cell of the finest lattice is the ground, and raises none.
+    fn raised(&self, (a, b): (i64, i64), stride: i64) -> f64 {
+        let (u, v) = (a * stride, b * stride);
+        (0..stride)
+            .flat_map(|n| [(u + n, v), (u + stride, v + n), (u + stride - n, v + stride), (u, v + stride - n)])
+            .map(|(i, j)| DVec2::new(i as f64, j as f64))
+            .flat_map(|uv| touching(uv).filter(|cell| self.chosen.contains_key(cell)).map(move |cell| self.in_square(uv, cell) - self.in_square(uv, (u, v))))
+            .fold(0.0, f64::max)
+    }
+}
+
+/// The cells of the finest lattice a point is in or on the side of; one
+/// is given more than once where they are fewer than four.
+fn touching(uv: DVec2) -> impl Iterator<Item = (i64, i64)> {
+    let sides_of = |x: f64| {
+        let k = x.round();
+        if (x - k).abs() < 1e-6 { [k as i64 - 1, k as i64] } else { [x.floor() as i64; 2] }
+    };
+    let (across, along) = (sides_of(uv.x), sides_of(uv.y));
+    (0..4).map(move |n| (across[n % 2], along[n / 2]))
+}
+
+/// The surface of the coarsest squares of `tried`, by stride, finest
+/// first, that hold: each by its own slope, or with the whole square of
+/// `COARSEST_STRIDE` cells about it. A square whose neighbours raise its
+/// edge so far that it would float more than `bounds` lets it is refused,
+/// and cut finer, until none is.
+fn settled<'a>(lattice: &'a Lattice<'a>, tried: &[(i64, &Held)], lifts: HashMap<i64, HashMap<(i64, i64), f64>>, bounds: Bounds) -> Surface<'a> {
+    let mut refused: HashSet<(i64, (i64, i64))> = HashSet::new();
+    let mut surface = Surface { lattice, chosen: HashMap::new(), lifts, error: 0.0 };
+    loop {
+        surface.chosen.clear();
+        let mut squares: Vec<(i64, (i64, i64), f64)> = Vec::new();
+        for &(stride, held) in tried.iter().rev() {
+            for (&(a, b), strays) in &held.squares {
+                let corner = (a * stride, b * stride);
+                let holds = strays.close || held.whole.contains(&square_of(corner));
+                if holds && !surface.chosen.contains_key(&corner) && !refused.contains(&(stride, (a, b))) {
+                    surface.chosen.extend((0..stride * stride).map(|n| ((corner.0 + n % stride, corner.1 + n / stride), stride)));
+                    squares.push((stride, (a, b), strays.above));
+                }
+            }
+        }
+        let floats = laps::parallel::map(&squares, |_, &(stride, square, above)| above + surface.raised(square, stride));
+        let before = refused.len();
+        refused.extend(squares.iter().zip(&floats).filter(|(_, float)| **float > bounds.height).map(|(&(stride, square, _), _)| (stride, square)));
+        if refused.len() == before {
+            surface.error = floats.into_iter().fold(0.0, f64::max);
+            return surface;
+        }
+    }
+}
+
+/// The square of `COARSEST_STRIDE` cells a cell of the finest lattice is in.
+fn square_of((u, v): (i64, i64)) -> (i64, i64) {
+    (u.div_euclid(COARSEST_STRIDE), v.div_euclid(COARSEST_STRIDE))
 }
 
 /// How far to lift each corner of a lattice of `stride` cells for no
-/// triangle with pieces in it to be below the finest ground, and how far
-/// above it any is then at most.
-fn lift(lattice: &Lattice, pieces: &[Piece], stride: i64) -> (HashMap<(i64, i64), f64>, Vec<(Cell, f64)>) {
-    let mut cells: Vec<Cell> = pieces.iter().map(|p| p.cell).collect();
-    cells.sort_by_key(|c| (c.a, c.b, c.upper));
-    cells.dedup();
+/// square of it that holds within `bounds` to be below the finest ground.
+/// A square that cannot hold however it is lifted lifts none of its
+/// neighbours' corners.
+fn lift(lattice: &Lattice, normals: &HashMap<TileId, Normals>, pieces: &[Piece], stride: i64, bounds: Bounds) -> Held {
     let s = stride as f64;
     let mut in_cell: HashMap<Cell, Vec<&Piece>> = HashMap::new();
     for piece in pieces {
         in_cell.entry(piece.cell).or_default().push(piece);
     }
+    let mut cells: Vec<Cell> = in_cell.keys().copied().collect();
+    cells.sort_by_key(|c| (c.a, c.b, c.upper));
     // For each cell: the finest ground less the plane through its
     // corners, wherever there is pavement in it: at every sample within
-    // a piece, and at each piece's corners.
-    let below: Vec<(f64, f64)> = laps::parallel::map(&cells, |_, cell| {
+    // a piece, and at each piece's corners, with where in the cell that
+    // is; and whether its normals hold.
+    let below: Vec<(Vec<(DVec2, f64)>, bool)> = laps::parallel::map(&cells, |_, cell| {
         let [c0, ..] = cell.corners(stride);
         let corner = |di: i64, dj: i64| lattice.sample(c0.0 + di * stride, c0.1 + dj * stride);
         let origin = DVec2::new(c0.0 as f64, c0.1 as f64);
@@ -2052,17 +2114,19 @@ fn lift(lattice: &Lattice, pieces: &[Piece], stride: i64) -> (HashMap<(i64, i64)
         let covers = |p: DVec2| {
             mine.iter().any(|piece| (0..piece.points.len()).all(|n| (piece.points[(n + 1) % piece.points.len()].uv - piece.points[n].uv).perp_dot(p - piece.points[n].uv) >= -1e-9))
         };
-        let (mut most, mut least) = (0.0f64, f64::MAX);
-        let mut at = |uv: DVec2, ground: f64| {
-            let d = ground - plane(uv);
-            most = most.max(d);
-            least = least.min(d);
-        };
+        let (tile, shift) = lattice.tile_of(c0);
+        let (normals, base) = (&normals[&tile], origin + shift);
+        let normal = |di: i64, dj: i64| normals.at((base.x as i64 + di) as usize, (base.y as i64 + dj) as usize);
+        let corners = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(i, j)| normal(i * stride, j * stride));
+        let between = |f: DVec2| DVec3::from_array(std::array::from_fn(|c| on_triangles(f, |i, j| corners[(i + 2 * j) as usize][c])));
+        let (mut points, mut turned) = (Vec::new(), 0.0f64);
+        let mut at = |uv: DVec2, ground: f64| points.push((((uv - origin) / s).clamp(DVec2::ZERO, DVec2::ONE), ground - plane(uv)));
         for dj in 0..=stride {
             for di in 0..=stride {
                 let uv = origin + DVec2::new(di as f64, dj as f64);
                 if covers(uv) {
                     at(uv, lattice.sample(c0.0 + di, c0.1 + dj));
+                    turned = turned.max(normal(di, dj).distance(between(DVec2::new(di as f64, dj as f64) / s)));
                 }
             }
         }
@@ -2071,23 +2135,37 @@ fn lift(lattice: &Lattice, pieces: &[Piece], stride: i64) -> (HashMap<(i64, i64)
                 at(p.uv, lattice.height(p.uv));
             }
         }
-        (most, least.min(0.0))
+        (points, turned <= bounds.normal)
     });
+    // The most the ground is above each cell's plane, and the least.
+    let range: Vec<(f64, f64)> = below.iter().map(|(points, _)| points.iter().fold((0.0, 0.0), |(most, least), &(_, d)| (f64::max(most, d), f64::min(least, d)))).collect();
+    let mut squares: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (n, cell) in cells.iter().enumerate() {
+        squares.entry((cell.a, cell.b)).or_default().push(n);
+    }
+    let paved: Vec<(i64, i64)> = squares.keys().copied().collect();
+    squares.retain(|_, of| of.iter().all(|&n| range[n].0 - range[n].1 <= bounds.height));
     let mut lifts: HashMap<(i64, i64), f64> = HashMap::new();
-    for (cell, (most, _)) in cells.iter().zip(&below) {
-        for (u, v) in cell.corners(stride) {
-            let l = lifts.entry((u, v)).or_insert(0.0);
-            *l = l.max(*most);
+    for &n in squares.values().flatten() {
+        for corner in cells[n].corners(stride) {
+            let l = lifts.entry(corner).or_insert(0.0);
+            *l = l.max(range[n].0);
         }
     }
-    // Above the ground, once lifted: the most a corner is lifted less
-    // the least the ground is below the plane.
-    let errors = cells
+    // How far above the ground a cell is at most, once lifted.
+    let above = |n: usize| {
+        let (a, b) = (cells[n].a * stride, cells[n].b * stride);
+        below[n].0.iter().map(|&(f, d)| on_triangles(f, |di, dj| lifts.get(&(a + di * stride, b + dj * stride)).copied().unwrap_or(0.0)) - d).fold(0.0, f64::max)
+    };
+    let held: HashMap<(i64, i64), Strays> = squares
         .iter()
-        .zip(&below)
-        .map(|(cell, (_, least))| (*cell, cell.corners(stride).iter().map(|c| lifts[c]).fold(0.0, f64::max) - least.min(0.0)))
+        .map(|(&square, of)| (square, Strays { above: of.iter().map(|&n| above(n)).fold(0.0, f64::max), close: of.iter().all(|&n| below[n].1) }))
+        .filter(|(_, strays)| strays.above <= bounds.height)
         .collect();
-    (lifts, errors)
+    let around = |&(a, b): &(i64, i64)| square_of((a * stride, b * stride));
+    let broken: HashSet<(i64, i64)> = paved.iter().filter(|square| !held.contains_key(square)).map(around).collect();
+    let whole = held.keys().map(around).filter(|square| !broken.contains(square)).collect();
+    Held { lifts, squares: held, whole }
 }
 
 #[cfg(test)]

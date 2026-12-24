@@ -73,19 +73,18 @@ pub const EXCEPTIONS: &[Exception] = &[
     // as the page holds it; ten draws; 1,258 lights.
     Exception {
         name: "SAN FRANCISCO INTL airport",
-        budget: Budget { triangles: &[560_000, 545_000, 330_000, 72_000, 24_000], draws: 11, bytes: 37 << 20, lights: 1400 },
+        budget: Budget { triangles: &[560_000, 370_000, 230_000, 68_000, 24_000], draws: 11, bytes: 37 << 20, lights: 1400 },
     },
     // San Carlos and Palo Alto airports: their pavement's paint is in
     // the gallery's runway scenes, at a tolerance of 0.1 m: 69,072 and
-    // 61,600 triangles in their finest levels, 52,688 and 51,598 in their
-    // second.
+    // 61,600 triangles in their finest levels.
     Exception {
         name: "SAN CARLOS airport",
-        budget: Budget { triangles: &[76_000, 58_000, 30_000, 6_000, 3_000], ..BUDGET },
+        budget: Budget { triangles: &[76_000, 45_000, 30_000, 6_000, 3_000], ..BUDGET },
     },
     Exception {
         name: "PALO ALTO airport",
-        budget: Budget { triangles: &[68_000, 57_000, 30_000, 6_000, 3_000], ..BUDGET },
+        budget: Budget { triangles: &[68_000, 45_000, 30_000, 6_000, 3_000], ..BUDGET },
     },
     // The closed airfield at Alameda Point: 1.9 km² of pavement, whose
     // finest level is cut along the terrain's lattice of 10 m: 127,000
