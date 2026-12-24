@@ -45,6 +45,7 @@ fn inputs(rpm: f64, thrust: f64, torque: f64) -> Inputs {
         induced: 0.0,
         blasts: Default::default(),
         jets: Default::default(),
+        ground: Default::default(),
     }
 }
 
@@ -1120,12 +1121,23 @@ fn what_the_voices_cost() {
     }
     let scatter = started.elapsed().as_secs_f64() / n as f64;
     println!("of which the near field at one place {:.3} ms; 300 Bessel functions {:.3} ms; 16 cylinders {:.3} ms", near * 1e3, bessel * 1e3, scatter * 1e3);
+    let over = |height: f64| sound::ground::Below { up: [0.0, 0.0, -1.0], height, resistivity: 2e5 }.echo([0.0; 3], [0.0, 20.0, 5.0], [0.3, 0.0, 0.0], 340.0);
     let mut synth = Synth::new(RATE);
     let v = voices(&ac, &s);
     let mut out = vec![0.0f32; RATE as usize];
     let started = std::time::Instant::now();
     synth.render(&v, &mut out);
     let render = started.elapsed().as_secs_f64();
+    let on = sound::Voices { ground: over_ground(sound::ground::GRASS, 10.0, 20.0, 5.0).ground, ..v };
+    let started = std::time::Instant::now();
+    synth.render(&on, &mut out);
+    let returned = started.elapsed().as_secs_f64();
+    let started = std::time::Instant::now();
+    for i in 0..n {
+        sink += over(10.0 + 1e-3 * i as f64).gains[0];
+    }
+    let echo = started.elapsed().as_secs_f64() / n as f64;
+    println!("the ground's return: {:.3} ms an instant, rendering {:.1} ms a second more", echo * 1e3, (returned - render) * 1e3);
     println!("the voices: {:.3} ms each, {:.1} ms a second at 60 a second; rendering: {:.1} ms a second ({sink:.1e})", each * 1e3, each * 60e3, render * 1e3);
 }
 
@@ -1173,7 +1185,7 @@ fn the_172s_take_off_level() {
 fn the_ground_observer_hears_the_pass() {
     use session::flight::{Camera, Flight, tick};
     const FRAME: usize = 800;
-    for (name, speed, height) in [("PC21", 105.0, 130.0), ("PC21", 105.0, 1500.0), ("C172", 50.0, 130.0), ("F4U", 120.0, 300.0)] {
+    for (name, speed, height) in [("PC21", 105.0, 130.0), ("PC21", 105.0, 1500.0), ("C172", 50.0, 130.0), ("F4U", 120.0, 300.0), ("F4U", 120.0, 30.0)] {
         let text = std::fs::read_to_string(std::env::var(name).unwrap()).unwrap();
         let ac = sim::Aircraft::from_json(&text).unwrap();
         let heard = session::sound::aircraft(&ac, &session::sound::table(&text).unwrap().unwrap());
@@ -1202,7 +1214,7 @@ fn the_ground_observer_hears_the_pass() {
             };
             let behind = flight.state.pos + flight.state.att * glam::DVec3::new(-1.5 * ac.wing_span, 0.0, -0.3 * ac.wing_span);
             let chase = Flight { camera: Camera::Chase, ..flight };
-            let chase = db(rms(&play(&[session::sound::at_camera(&ac, earth, &chase, behind); 60])[24_000..]));
+            let chase = db(rms(&play(&[session::sound::at_camera(&ac, earth, &chase, behind, &|_, _| sound::ground::GRASS); 60])[24_000..]));
 
             flight = tick(&ac, earth, &flight, &hands, 1.0 / 60.0);
             for _ in 0..3 {
@@ -1210,7 +1222,7 @@ fn the_ground_observer_hears_the_pass() {
                 let mut frames = Vec::new();
                 while flight.observer.unwrap().shot == shot {
                     let (eye, _, _) = flight.observer.unwrap().view(earth, flight.state.pos);
-                    frames.push(session::sound::at_camera(&ac, earth, &flight, eye));
+                    frames.push(session::sound::at_camera(&ac, earth, &flight, eye, &|_, _| sound::ground::GRASS));
                     flight = tick(&ac, earth, &flight, &hands, 1.0 / 60.0);
                     assert!(frames.len() < 3000, "{shot:?}: no cut");
                 }
@@ -1300,4 +1312,180 @@ fn no_aircraft_is_lost_beside_another() {
             assert!((0..3).all(|state| other[state][place] > levels[0][state][place] - weaker(state)), "{levels:.0?}");
         }
     }
+}
+
+/// White noise from the hub, `height` m over a ground, to a listener `distance` m
+/// off along it and `ear` m over it.
+fn over_ground(resistivity: f64, height: f64, distance: f64, ear: f64) -> sound::Voices {
+    let ground = sound::ground::Below { up: [0.0, 0.0, -1.0], height, resistivity };
+    let s = Inputs { listener: [0.0, distance, height - ear], ground, ..inputs(0.0, 0.0, 0.0) };
+    let mut v = sound::Voices { ground: sound::mixed(&Aircraft { propeller: None, exhaust: None, compressor: None, ..pc21().1 }, &s).ground, ..Default::default() };
+    v.bands[VORTEX] = sound::model::Band { low: 0.0, high: 20_000.0, end: 0.0, rms: 1.0 };
+    v
+}
+
+/// What the ground adds to each bin of a noise, as a ratio of powers over
+/// `half` bins to each side.
+fn added(v: &sound::Voices, half: usize) -> Vec<f64> {
+    let [with, without] = [*v, sound::Voices { ground: Default::default(), ..*v }].map(|v| sound::spectrum::power(&render_voices(&v)));
+    let near = |p: &[f64], i: usize| p[i.saturating_sub(half)..(i + half + 1).min(p.len())].iter().sum::<f64>();
+    (0..with.len()).map(|i| near(&with, i) / near(&without, i)).collect()
+}
+
+/// Water, an almost perfect mirror: the sound and its image cancel where their
+/// ways differ by an odd number of half waves, f = (2 n + 1) c / 2 (r' - r),
+/// and add where they differ by whole ones.
+#[test]
+fn a_hard_ground_makes_the_dips_of_the_mirror_image() {
+    for (height, distance, ear) in [(3.0, 20.0, 1.7), (10.0, 60.0, 1.7), (12.0, 25.0, 6.0), (2.0, 15.0, 5.0)] {
+        let added = added(&over_ground(sound::ground::WATER, height, distance, ear), 8);
+        let more = f64::hypot(distance, height + ear) - f64::hypot(distance, height - ear);
+        for n in 0..3 {
+            let dip = (n as f64 + 0.5) * 340.294 / more;
+            // Not below the hearing, nor where water is no longer hard.
+            if !(50.0..4000.0).contains(&dip) {
+                continue;
+            }
+            let about = bin(dip * (1.0 - 0.4 / (n as f64 + 0.5)))..bin(dip * (1.0 + 0.4 / (n as f64 + 0.5)));
+            let lowest = about.min_by(|a, b| added[*a].total_cmp(&added[*b])).unwrap();
+            let (found, top) = (lowest as f64 * RATE / N as f64, added[bin(2.0 * dip * (n as f64 + 1.0) / (2.0 * n as f64 + 1.0))]);
+            println!("{height} m high, {distance} m off, ear at {ear} m: a dip at {found:.0} Hz of {:.1} dB, by the image at {dip:.0}; {:.1} dB above it", db(added[lowest]) / 2.0, db(top) / 2.0);
+            assert!((found / dip - 1.0).abs() < 0.03, "{found} Hz, not {dip}");
+            assert!(added[lowest] < 0.15 && top > 2.0);
+        }
+    }
+}
+
+/// The independent reference for grass: ISO 9613-2 (1996), table 3, for a porous
+/// ground, whose octave levels come from measurements in a light wind to the listener.
+/// It is a mean over places and weathers, with neither the lobes of one way nor its
+/// dips: the octave that loses most is its, and each is within 7 dB.
+#[test]
+fn grass_takes_the_octaves_that_iso_9613_says() {
+    let (height, ear) = (3.0f64, 1.7f64);
+    for d in [50.0f64, 100.0] {
+        let added = added(&over_ground(sound::ground::GRASS, height, d, ear), 0);
+        let mut lost = Vec::new();
+        let end = |h: f64| {
+            let near = 1.0 - (-d / 50.0).exp();
+            let a = 1.5 + 3.0 * (-0.12 * (h - 5.0).powi(2)).exp() * near + 5.7 * (-0.09 * h * h).exp() * (1.0 - (-2.8e-6 * d * d).exp());
+            let of = |k: f64, q: f64| 1.5 + k * (-q * h * h).exp() * near;
+            [0.0, a, of(8.6, 0.09), of(14.0, 0.46), of(5.0, 0.9), 1.5].map(|x| x - 1.5)
+        };
+        for (i, f) in [63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0f64].into_iter().enumerate() {
+            let octave = &added[bin(f / 2f64.sqrt())..bin(f * 2f64.sqrt())];
+            let got = -db(octave.iter().sum::<f64>() / octave.len() as f64) / 2.0;
+            let want = end(height)[i] + end(ear)[i];
+            println!("grass, {d} m: {f} Hz loses {got:.1} dB, by ISO 9613-2 {want:.1}");
+            assert!((got - want).abs() < 7.0, "{d} m, {f} Hz: {got:.1} dB, not {want:.1}");
+            lost.push(got);
+        }
+        let most = (0..lost.len()).max_by(|a, b| lost[*a].total_cmp(&lost[*b])).unwrap();
+        assert!((2..=3).contains(&most), "{lost:.1?}");
+    }
+}
+
+/// The return comes by the shortest way off the ground, wherever on the earth and
+/// whatever its slope: against a search of the ground for that way, which knows
+/// of no mirror. And from where a moving aircraft was, as heard.
+#[test]
+fn the_return_comes_by_the_shortest_way() {
+    use session::flight::{Camera, Flight};
+    use sim::geodesy::{self, Geodetic};
+    let (ac, heard) = pc21();
+    // Latitude, longitude, the ground's height and its rise north and east.
+    for (lat, lon, base, north, east) in [(37.4, -122.1, -30.0, 0.0, 0.0), (29.7, 91.1, 3600.0, 0.15, -0.1), (-17.7, 179.9999, 60.0, -0.05, 0.2), (-77.9, 166.7, 5.0, 0.02, 0.03)] {
+        let site = Geodetic::from_degrees(lat, lon, 0.0);
+        let ground = move |a: f64, o: f64| {
+            let o = (o - site.lon + 3.0 * std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+            base + (a - site.lat) * geodesy::meridian_radius(site.lat) * north + o * geodesy::normal_radius(site.lat) * site.lat.cos() * east
+        };
+        let earth = sim::Earth { ground: &ground, ..sim::Earth::SMOOTH };
+        let place = |n: f64, e: f64, up: Option<f64>| {
+            let on = geodesy::local(geodesy::to_ecef(site)).offset(glam::DVec3::new(n, e, 0.0));
+            geodesy::to_ecef(Geodetic { height: ground(on.lat, on.lon) + up.unwrap_or(0.0), ..on })
+        };
+        for (aircraft, camera) in [([0.0, 0.0, 12.0], [-15.0, 3.0, 9.0]), ([0.0, 0.0, 60.0], [400.0, 250.0, 1.7]), ([0.0, 0.0, 700.0], [2500.0, -900.0, 1.7])] {
+            let at = |[n, e, up]: [f64; 3]| place(n, e, Some(up));
+            let flight = Flight { camera: Camera::Chase, ..Flight::parked(&ac, &earth, site.lat, site.lon, 0.0) };
+            let state = sim::State { pos: at(aircraft), vel: glam::DVec3::ZERO, ..flight.state };
+            let (hub, eye) = (state.pos + state.att * ac.rotor.hub, at(camera));
+            let (s, _) = session::sound::at_camera(&ac, &earth, &Flight { state, ..flight }, eye, &|_, _| sound::ground::PAVED);
+            let echo = mixed(&heard, &s).ground;
+            // Nearer by thirds, from all about the two.
+            let (mut n, mut e, mut step) = (camera[0] / 2.0, camera[1] / 2.0, 3000.0f64);
+            let long = |n: f64, e: f64| { let p = place(n, e, None); p.distance(hub) + p.distance(eye) };
+            while step > 0.01 {
+                let best = (-3..=3).flat_map(|i| (-3..=3).map(move |j| (i, j))).map(|(i, j)| (n + i as f64 * step / 3.0, e + j as f64 * step / 3.0)).min_by(|a, b| long(a.0, a.1).total_cmp(&long(b.0, b.1))).unwrap();
+                (n, e) = best;
+                step /= 1.5;
+            }
+            let want = (long(n, e) - hub.distance(eye)) / s.speed_of_sound;
+            println!("{lat}, {lon}, {:?} m from {:?} m: {:.3} ms later, by the search {:.3}", camera, aircraft, echo.delay * 1e3, want * 1e3);
+            assert!((echo.delay - want).abs() < 0.02e-3 + 0.01 * want, "{} ms, not {}", echo.delay * 1e3, want * 1e3);
+        }
+    }
+    // Going up at Mach 0.5 past a listener on the ground, 100 m off: the times of
+    // arrival, step by step.
+    let (c, mach, height, off, ear) = (340.294, [0.4, 0.0, -0.3], 80.0, 100.0, 2.0);
+    let ground = sound::ground::Below { up: [0.0, 0.0, -1.0], height, resistivity: sound::ground::PAVED };
+    let echo = ground.echo([0.0; 3], [0.0, off, height - ear], mach, c);
+    let arrives = |ear: f64| {
+        let mut r = 0.0;
+        for _ in 0..200 {
+            r = (0.4 * r as f64).hypot(off).hypot(height - 0.3 * r - ear);
+        }
+        r / c
+    };
+    let want = arrives(-ear) - arrives(ear);
+    assert!((echo.delay / want - 1.0).abs() < 1e-6, "{} s, not {want}", echo.delay);
+}
+
+/// The camera cuts, its height changes at once, and it goes in and out: the
+/// return neither clicks nor bends a tone. High up, inside and without a ground
+/// there is none, to the bit; and the blocks' lengths change nothing.
+#[test]
+fn the_return_comes_and_goes_without_a_click() {
+    let at = |resistivity: f64, height: f64, ear: f64| over_ground(resistivity, height, 20.0, ear).ground;
+    let mut v = sound::Voices { ground: at(sound::ground::PAVED, 3.0, 2.0), ..Default::default() };
+    v.whines[0] = sound::model::Whine { frequency: 500.0, level: 1.0 };
+    let (low, high, grass) = (v.ground, at(sound::ground::PAVED, 40.0, 38.0), at(sound::ground::GRASS, 3.0, 2.0));
+    let mut synth = Synth::new(RATE);
+    let mut block = |ground, seconds: f64| {
+        let mut out = vec![0.0f32; (seconds * RATE) as usize];
+        out.chunks_mut(128).for_each(|b| synth.render(&sound::Voices { ground, ..v }, b));
+        out
+    };
+    block(low, 0.5);
+    let none = sound::ground::Echo::default();
+    let mut all = Vec::new();
+    for ground in [low, high, low, grass, none, low, high, none, high] {
+        all.extend(block(ground, 0.3));
+    }
+    // A steady tone's bend is its amplitude times (2 pi f / rate)^2: at most
+    // twice the direct one's, and a click's is many times that.
+    let bend = all.windows(3).map(|w| (w[0] - 2.0 * w[1] + w[2]).abs() as f64).fold(0.0, f64::max);
+    let steady = (std::f64::consts::TAU * 500.0 / RATE).powi(2);
+    println!("the sharpest bend is {:.2} of the tone's", bend / steady);
+    assert!(bend < 2.1 * steady, "{}", bend / steady);
+
+    let noise = over_ground(sound::ground::GRASS, 20.0, 30.0, 10.0);
+    let play = |v: &sound::Voices, block: usize| {
+        let mut synth = Synth::new(RATE);
+        let mut out = vec![0.0f32; 12_288];
+        out.chunks_mut(block).for_each(|b| synth.render(v, b));
+        out
+    };
+    assert!(play(&noise, 128) == play(&noise, 512));
+    let bare = sound::Voices { ground: none, ..noise };
+    assert!(play(&bare, 128) != play(&noise, 128));
+    let far = over_ground(sound::ground::GRASS, 500.0, 15.0, 505.0);
+    assert!(far.ground == none && play(&far, 128) == play(&bare, 128));
+    let s = Inputs { ground: sound::ground::Below { up: [0.0, 0.0, -1.0], height: 3.0, resistivity: 2e5 }, inside: true, ..inputs(0.0, 0.0, 0.0) };
+    assert!(mixed(&pc21().1, &s).ground == none);
+    // Weaker with the height, without a step.
+    let level = |h: f64| at(sound::ground::WATER, h, h + 5.0).gains.iter().sum::<f64>();
+    let levels: Vec<f64> = (2..80).map(|h| level(h as f64)).collect();
+    println!("from 2 m up: {levels:.2?}");
+    assert!(levels.windows(2).all(|w| w[1] <= w[0] && w[1] > w[0] - 0.1) && *levels.last().unwrap() == 0.0);
 }

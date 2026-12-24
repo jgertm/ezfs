@@ -373,6 +373,7 @@ asked(
             "@crates//:serde_json",
         ],
         "map": [
+            "//sound",
             "@crates//:png",
             "@crates//:serde_json",
         ],

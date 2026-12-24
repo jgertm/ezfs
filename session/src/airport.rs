@@ -74,6 +74,15 @@ pub struct Site {
     pub displaced: f64,
 }
 
+impl Site {
+    /// Whether a place is on the runway, whatever its height.
+    pub fn holds(&self, at: Geodetic) -> bool {
+        let from = self.frame.conjugate() * (geodesy::to_ecef(Geodetic { height: 0.0, ..at }) - self.centre);
+        let (sin, cos) = self.heading.sin_cos();
+        (from.x * cos + from.y * sin).abs() <= self.length / 2.0 && (from.y * cos - from.x * sin).abs() <= self.width / 2.0
+    }
+}
+
 /// How far down the runway from its end a flight starts, m: the whole
 /// aircraft on the pavement, its tail clear of the end.
 pub const DOWN_THE_RUNWAY: f64 = 30.0;

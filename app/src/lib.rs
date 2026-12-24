@@ -1136,7 +1136,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         // The g meter: one more evaluation of the flight a frame.
         let load_factor = sim::rates(&app.aircraft, earth, &flight.state, &flight.controls).load_factor();
         // What the engine sounds like where the camera is.
-        let mut heard = session::sound::at_camera(&app.aircraft, earth, &flight, view.camera_pos);
+        let mut heard = session::sound::at_camera(&app.aircraft, earth, &flight, view.camera_pos, &|lat, lon| map::resistivity(&app.map, &app.site, &cache.tiles, lat, lon));
         heard.0.blasts = air_combat::heard(&app.aircraft, combat.as_ref(), &flight, view.camera_pos, heard.0.speed_of_sound);
         (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, heard, run, combat, sight)
     });

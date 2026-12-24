@@ -120,9 +120,10 @@ impl Observer {
     /// recordist's level, set before the pass so that at its closest the
     /// aircraft is as loud as from `HEARD_FROM` away. It holds through
     /// the shot, so that the aircraft is heard to come and go; one that
-    /// comes nearer than was planned for is turned down.
+    /// comes nearer than was planned for is turned down. The ground at the
+    /// observer's feet returns as much again, which the level allows for.
     pub fn gain(self, ac: &Aircraft, distance: f64) -> f64 {
-        (self.pass_range.min(distance) / (HEARD_FROM * ac.wing_span)).max(1.0)
+        (self.pass_range.min(distance) / (HEARD_FROM * ac.wing_span)).max(1.0) / std::f64::consts::SQRT_2
     }
 
     pub(crate) fn advance(mut self, ac: &Aircraft, earth: &Earth, flight: &Flight, dt: f64) -> Self {

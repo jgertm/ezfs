@@ -144,6 +144,30 @@ rust_binary(
     ],
 )
 
+# A low pass of an aircraft with the ground's return of its sound and
+# without: README.md, "The ground reflection".
+rust_binary(
+    name = "pass",
+    srcs = [
+        "tools/flights.rs",
+        "tools/pass.rs",
+    ],
+    crate_root = "tools/pass.rs",
+    edition = "2024",
+    tags = ["manual"],
+    deps = [
+        ":sound",
+        "//flightlab",
+        "//input",
+        "//model",
+        "//session",
+        "//sim",
+        "@crates//:clap",
+        "@crates//:glam",
+        "@crates//:png",
+    ],
+)
+
 # WAV files and their spectrograms of the PC-21 flown through a scripted
 # sequence, heard from the cockpit and from the chase camera: for
 # listening and looking at. `bazelisk run //sound:listen -- --out <dir>`.
