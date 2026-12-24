@@ -32,6 +32,9 @@ struct Args {
     /// Where to write index.html and the clips as WAV files.
     #[arg(long)]
     out: PathBuf,
+    /// The directory of an earlier run, to say which cases are unchanged.
+    #[arg(long)]
+    before: Option<PathBuf>,
     #[command(flatten)]
     audio: Audio,
 }
@@ -58,6 +61,15 @@ struct Case {
     muzzles: Option<usize>,
     mass: Option<f64>,
     velocity: Option<f64>,
+    calibre: Option<f64>,
+    height: Option<f64>,
+    #[serde(default)]
+    engine: bool,
+    seconds: Option<f64>,
+    #[serde(default)]
+    sweep: Vec<f64>,
+    #[serde(default)]
+    bearing: f64,
     #[serde(default)]
     speed: f64,
     place: Option<String>,
@@ -84,6 +96,7 @@ fn armed(ac: &Aircraft, c: &Case) -> Aircraft {
     let guns = ac.description.armaments[number].guns.as_mut().expect("guns");
     guns.rate = c.rate.unwrap_or(guns.rate);
     guns.muzzles.truncate(c.muzzles.unwrap_or(usize::MAX));
+    guns.round.calibre = c.calibre.unwrap_or(guns.round.calibre);
     guns.round.mass = c.mass.unwrap_or(guns.round.mass);
     guns.round.muzzle_velocity = c.velocity.unwrap_or(guns.round.muzzle_velocity);
     ac
@@ -97,14 +110,13 @@ fn play(ac: &Aircraft, table: &session::sound::Table, listeners: &Listeners, c: 
     day.earth(|earth| {
         let riding = c.place.as_deref();
         let site = flightlab::site();
-        // In flight at full power, as in a fight; else on the ground or past
-        // the listener, the engine not heard.
-        let mut s = if riding.is_some() {
-            let t = flightlab::trim::trim(&ac, earth, &flightlab::trim::Problem::at_throttle(500.0, 140.0, 1.0));
+        // In flight at full power, as in a fight; else its guns alone.
+        let mut s = if riding.is_some() || c.engine {
+            let t = flightlab::trim::trim(&ac, earth, &flightlab::trim::Problem::at_throttle(c.height.unwrap_or(500.0), 140.0, 1.0));
             assert!(t.converged, "the flight did not trim");
             t.state
         } else {
-            State::at(sim::geodesy::Geodetic { height: if c.speed > 0.0 { 45.0 } else { 1.5 }, ..site }, 0.0, c.speed)
+            State::at(sim::geodesy::Geodetic { height: c.height.unwrap_or(1.5), ..site }, 0.0, c.speed)
         };
         let ear = s.pos + s.att * c.ear;
         let mut round = combat::begin(&ac, earth, &combat::field::Place { lat: site.lat, lon: site.lon, heading: 0.0 });
@@ -128,9 +140,10 @@ fn play(ac: &Aircraft, table: &session::sound::Table, listeners: &Listeners, c: 
             };
             let inputs = session::sound::inputs(&ac, earth, &s, at, riding == Some("cockpit"));
             let blasts = combat::heard(&round, &ac, earth, &s, &Listener { at, moves, speed_of_sound: inputs.speed_of_sound });
-            let voices = match riding {
-                Some(_) => sound::mixed(&voice, &sound::Inputs { blasts, ..inputs }),
-                None => sound::Voices { blasts, ..Default::default() },
+            let passing = if riding.is_some() { DVec3::ZERO } else { s.att.conjugate() * -s.vel };
+            let voices = match riding.is_some() || c.engine {
+                true => sound::mixed(&voice, &sound::Inputs { blasts, listener_velocity: passing.to_array(), ..inputs }),
+                false => sound::Voices { blasts, ..Default::default() },
             };
             let mut out = vec![0.0f32; block];
             // In the worklet's blocks.
@@ -141,6 +154,23 @@ fn play(ac: &Aircraft, table: &session::sound::Table, listeners: &Listeners, c: 
         }
         Played { pa, game, fired: round.fired }
     })
+}
+
+/// One listener after the other, as far away as `sweep` says.
+fn swept(ac: &Aircraft, table: &session::sound::Table, listeners: &Listeners, c: &Case, seconds: f64) -> Played {
+    if c.sweep.is_empty() {
+        return play(ac, table, listeners, c, seconds);
+    }
+    let (sin, cos) = c.bearing.to_radians().sin_cos();
+    let below = c.height.unwrap_or(1.5) - 1.5;
+    // From a fifth of a second before the first of it that comes.
+    let each = laps::parallel::map(&c.sweep, |_, far| {
+        let p = play(ac, table, listeners, &Case { ear: DVec3::new(far * cos, far * sin, below), ..c.clone() }, seconds + far / 330.0);
+        let first = p.pa.iter().position(|v| v.abs() > 1e-3).unwrap_or(0).saturating_sub((0.2 * RATE) as usize);
+        let heard = |x: &[f32]| x.iter().skip(first).take((seconds * RATE) as usize).copied().collect::<Vec<_>>();
+        Played { pa: heard(&p.pa), game: heard(&p.game), fired: p.fired }
+    });
+    Played { pa: each.iter().flat_map(|p| p.pa.clone()).collect(), game: each.iter().flat_map(|p| p.game.clone()).collect(), fired: each.iter().map(|p| p.fired).sum() }
 }
 
 /// A sound as a camera with a high-pass (Hz) that is driven into its limit by
@@ -221,18 +251,28 @@ fn main() {
     let table = session::sound::table(&text).expect("the [sound] table").expect("a [sound] table");
     let listeners = Listeners::new(&ac, &std::fs::read(found(&args.model)).expect("the model"));
 
-    let made = laps::parallel::map(&list.case, |n, c| {
-        let seconds = if c.video.is_some() { c.to - c.from } else { SECONDS };
-        let p = play(&ac, &table, &listeners, c, seconds);
+    let made = laps::parallel::map(&list.case, |_, c| {
+        let seconds = if c.video.is_some() { c.to - c.from } else { c.seconds.unwrap_or(SECONDS) };
+        let p = swept(&ac, &table, &listeners, c, seconds);
         let most = p.game.iter().fold(0.0f32, |a, v| a.max(v.abs()));
         let bent = p.game.iter().filter(|v| v.abs() > 0.7).count() as f64 / p.game.len() as f64;
         let mut told = format!("{}: {} rounds, {:.0} dB(A), peak {most:.2} of full scale, {:.1} % limited", c.name, p.fired, 10.0 * (spectrum(&p.pa).1 / 4e-10).log10(), 100.0 * bent);
         let from = (c.bursts[0][0] - 0.1).max(0.0);
-        let shown = c.shown.unwrap_or(SHORT);
+        let shown = if c.sweep.is_empty() { c.shown.unwrap_or(SHORT) } else { p.pa.len() as f64 / RATE };
+        let n: String = c.name.chars().map(|k| if k.is_ascii_alphanumeric() || k == '.' { k } else { '-' }).collect();
+        let before = args.before.as_ref().and_then(|dir| std::fs::read(found(&dir.join(format!("{n}-game.wav")))).ok());
         let write = |what: &str, x: &[f32]| wav(&out.join(format!("{n}-{what}.wav")), RATE as u32, &Clip::new(RATE as u32, x).bytes()).expect("the WAV");
         write("game", &p.game);
         let game = Clip::new(RATE as u32, &p.game);
-        let mut html = format!("<article><h3>{}</h3>", c.name);
+        // The same as it was, to the sample: the file is.
+        let same = before.map(|b| b == std::fs::read(out.join(format!("{n}-game.wav"))).expect("the WAV"));
+        let same = match same {
+            Some(true) => "<p><b>Unchanged: the same samples as before.</b></p>",
+            Some(false) => "<p>Changed.</p>",
+            None => "",
+        };
+        told += if same.contains("same") { ", unchanged" } else { "" };
+        let mut html = format!("<article><h3>{}</h3>{same}", c.name);
         match &c.video {
             Some(video) => {
                 let real = args.audio.of(video, c.from, c.to);
@@ -243,7 +283,11 @@ fn main() {
                 let look = |x: &[f32]| { let (gain, _) = level(x); amplified(x, gain) };
                 write("recording", &look(&real));
                 write("beside", &look(&there));
-                let _ = write!(html, "<p>Recording: {}. <a href='https://www.youtube.com/watch?v={video}&t={:.0}s'>source</a></p><div class='switches'>", c.about, c.from);
+                let source = match video.as_str() {
+                    "a10_strafe" => "https://www.dvidshub.net/video/858493/422nd-tes-10-strafe".to_string(),
+                    _ => format!("https://www.youtube.com/watch?v={video}&t={:.0}s", c.from),
+                };
+                let _ = write!(html, "<p>Recording: {}, from {:.0} s. <a href='{source}'>source</a></p><div class='switches'>", c.about, c.from);
                 html += &page::switch((RECORDING, &ended(&real), 1.0), (CHANGE, &ended(&there), 1.0));
                 for (name, x) in [(RECORDING, &real), (CHANGE, &there)] {
                     let _ = write!(html, "<button type='button'>{}{}</button>", name.0, page::clip((name, &ended(x), 1.0)));
@@ -256,7 +300,14 @@ fn main() {
             }
             None => {
                 let (_, look) = level(&p.pa);
-                let _ = write!(html, "<p>No recording</p><div class='switches'><button type='button'>In the game{}</button></div><output></output>", page::clip((("In the game", "change"), &game, 1.0)));
+                let _ = write!(html, "<p>No recording</p><div class='switches'><button type='button'>In the game{}</button>", page::clip((("In the game", "change"), &game, 1.0)));
+                if !c.sweep.is_empty() {
+                    let each = p.pa.chunks(p.pa.len().div_ceil(c.sweep.len()));
+                    let even: Vec<f32> = each.flat_map(|x| amplified(x, level(x).0)).collect();
+                    let _ = write!(html, "<button type='button'>Each distance equally loud{}</button>", page::clip((("Each distance equally loud", "change"), &Clip::new(RATE as u32, &even), 1.0)));
+                    write("even", &even);
+                }
+                html += "</div><output></output>";
                 html += &picture(CHANGE, &close(&p.pa, from, shown));
                 html += &traces(&[("change", &pattern(&p.pa))]);
                 html += &page::chart(&[(CHANGE, &look)]);
@@ -266,7 +317,7 @@ fn main() {
         html + "</article>"
     });
     let html = format!(
-        "<!DOCTYPE html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Guns</title><style>:root{{color-scheme:light dark;font:14px/1.4 system-ui}}body{{margin:1.5rem}}{}.sound{{grid-template-columns:repeat(auto-fit,minmax(min(100%,640px),1fr))}}</style><script>{}</script><h1>Guns</h1><p>“Recording ⇄ This change” plays two seconds of each in turn, equally loud, to 5 kHz, this change as the recording’s camera hears it. “In the game” is as loud as the game plays it. Spectrograms: from the trigger on, 20 Hz to 20 kHz. Below them: level over time, 40 dB; third octaves.</p><div class='sound'>{}</div></html>",
+        "<!DOCTYPE html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Guns</title><style>:root{{color-scheme:light dark;font:14px/1.4 system-ui}}body{{margin:1.5rem}}{}.sound{{grid-template-columns:repeat(auto-fit,minmax(min(100%,640px),1fr))}}</style><script>{}</script><h1>Guns</h1><p>“Recording ⇄ This change” plays two seconds of each in turn, equally loud, to 5 kHz, this change as the recording’s camera hears it. “In the game” is as loud as the game plays it. Spectrograms: from the trigger on, 20 Hz to 20 kHz. Below them: level over time, 40 dB; third octaves. The far cases come first, the near ones after them.</p><div class='sound'>{}</div></html>",
         page::STYLE,
         page::SCRIPT,
         made.concat()

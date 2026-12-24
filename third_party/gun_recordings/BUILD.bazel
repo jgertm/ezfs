@@ -1,0 +1,7 @@
+exports_files(["credits.toml"])
+
+alias(
+    name = "a10_strafe",
+    actual = "@a10_strafe//file",
+    visibility = ["//visibility:public"],
+)

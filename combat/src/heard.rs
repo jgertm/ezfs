@@ -5,7 +5,7 @@
 use glam::DVec3;
 use sim::armament::Guns;
 use sim::{Aircraft, Earth, State, geodesy};
-use sound::blasts::{Blast, Blasts, HITS, Hits};
+use sound::blasts::{Blast, Blasts, HITS};
 use sound::gunfire;
 
 use crate::{Combat, Happened, Kind, Over};
@@ -33,6 +33,7 @@ pub fn gun(guns: &Guns, density: f64, speed_of_sound: f64) -> gunfire::Gun {
     let round = &guns.round;
     let area = std::f64::consts::PI * round.calibre * round.calibre / 4.0;
     let drag = 0.5 * density * area * round.drag_coefficient(round.muzzle_velocity / speed_of_sound);
+    let middle = guns.muzzles.iter().map(|m| m.y).sum::<f64>() / guns.muzzles.len() as f64;
     gunfire::Gun {
         calibre: round.calibre,
         energy: guns.energy(),
@@ -40,6 +41,9 @@ pub fn gun(guns: &Guns, density: f64, speed_of_sound: f64) -> gunfire::Gun {
         slows: round.mass / drag.max(1e-9),
         impulse: RECOIL * round.mass * round.muzzle_velocity,
         every: 2.0 / (guns.rate[0] + guns.rate[1]),
+        across: (guns.muzzles.iter().map(|m| (m.y - middle).powi(2)).sum::<f64>() / guns.muzzles.len() as f64).sqrt(),
+        converge: guns.converge,
+        strays: guns.dispersion,
     }
 }
 
@@ -68,7 +72,6 @@ pub fn heard(c: &Combat, ac: &Aircraft, earth: &Earth, state: &State, who: &List
     // The rounds that hit, the last first, each heard from where it did.
     let struck = c.events.iter().rev().filter(|e| matches!(e.what, Happened::Hit | Happened::Down { .. }));
     let struck: Vec<_> = struck.take(HITS).map(|e| (e.time, gunfire::hit(guns.round.burst, (who.at - e.pos).to_array(), moves, speed_of_sound))).collect();
-    let hit = |i: usize| struck.get(i).copied().unwrap_or_default();
 
     let down = c.targets.iter().filter_map(|t| t.down.map(|time| (time, t.pos, if t.kind == Kind::Balloon { POPS } else { BURNS })));
     let lost = match c.over {
@@ -80,13 +83,7 @@ pub fn heard(c: &Combat, ac: &Aircraft, earth: &Earth, state: &State, who: &List
     let last = bursts.iter().max_by(|a, b| a.0.total_cmp(&b.0));
     Blasts {
         guns: gunfire::guns(&gun, &place, c.time(), c.fired, &c.recent),
-        hits: Hits {
-            count: f64::from(c.hits),
-            heard: std::array::from_fn(|i| hit(i).0 + hit(i).1.delay),
-            peaks: std::array::from_fn(|i| hit(i).1.peak),
-            time: hit(0).1.time,
-            corner: hit(0).1.corner,
-        },
+        hits: gunfire::hits(c.hits, &struck),
         bursts: bursts.len() as f64,
         burst: last.map_or(Blast::default(), |&(_, pos, (peak, time))| Blast::at(peak, time, pos.distance(who.at))),
     }

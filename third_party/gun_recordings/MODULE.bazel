@@ -1,0 +1,19 @@
+"""Recordings of guns from afar, to compare the synthesizer with (//sound:guns).
+
+a10_strafe: A-10s strafe a range in Nevada, filmed from the ground near the
+targets on 13 September 2022. U.S. Air Force video by Airman 1st Class
+Makenna Gott, 422nd Test and Evaluation Squadron. A work of the U.S.
+Government, in the public domain:
+https://www.dvidshub.net/video/858493/422nd-tes-10-strafe
+"""
+
+module(name = "gun_recordings")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_file(
+    name = "a10_strafe",
+    downloaded_file_path = "a10_strafe.mp4",
+    integrity = "sha256-LHuyc1DB0peeBBEhRydAj/spem7m92Y4ZTzaAxCQM68=",
+    url = "https://d34w7g4gy10iej.cloudfront.net/video/2209/DOD_109235367/DOD_109235367.mp4",
+)

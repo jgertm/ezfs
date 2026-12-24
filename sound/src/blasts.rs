@@ -4,7 +4,8 @@
 //! A blast is a pressure that jumps to its peak and falls through zero to
 //! an underpressure, p (1 - t/T) exp(-t/T) (F. G. Friedlander, "The
 //! diffraction of sound pulses", Proc. R. Soc. A 186, 1946), and after it
-//! what the hot gas does, a noise that dies away.
+//! what the hot gas does, a noise that dies away. From afar the land
+//! scatters it, and it rolls on for seconds (`Tail`).
 //!
 //! Each shot is one of the simulation's, heard at its own time. The page
 //! says once a frame when the last shots were fired, by the round's
@@ -41,6 +42,12 @@ impl Blast {
     }
 }
 
+/// The parts of what goes on after a sound: how fast each dies away, s,
+/// and from when on after the sound it is most of what is left, s. Four
+/// that fall evenly make one that falls ever more slowly, as 1 / t^2.
+pub const TAILS: usize = 4;
+pub const AFTER: [(f64, f64); TAILS] = [(0.02, 0.0), (0.1, 0.04), (0.5, 0.25), (3.0, 1.0)];
+
 /// A wave by one way: how long after its cause it is heard, s, its peak,
 /// Pa, its T, s, and what the air has left of it, a low-pass corner, Hz.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -49,6 +56,42 @@ pub struct Wave {
     pub peak: f64,
     pub time: f64,
     pub corner: f64,
+    /// The corner of three more low-passes, Hz; 0 for none.
+    pub others: f64,
+    /// How unlike two shots are by this way: their level, dB rms, and
+    /// when they come, s rms.
+    pub uneven: f64,
+    pub apart: f64,
+    /// What goes on after it, by `AFTER`: the rms at first, Pa, and the
+    /// air's low-pass corner, Hz.
+    pub tail: [f64; TAILS],
+    pub dark: [f64; TAILS],
+    /// How much of the short noise off the ground nearby is in it.
+    pub roll: f64,
+}
+
+/// The number of `Wave::words`.
+const WAVE: usize = 8 + 2 * TAILS;
+
+impl Wave {
+    fn words(&self) -> impl Iterator<Item = f64> {
+        [self.delay, self.peak, self.time, self.corner, self.others, self.uneven, self.apart, self.roll].into_iter().chain(self.tail).chain(self.dark)
+    }
+
+    fn from_words(mut one: impl FnMut() -> f64) -> Wave {
+        Wave {
+            delay: one(),
+            peak: one(),
+            time: one(),
+            corner: one(),
+            others: one(),
+            uneven: one(),
+            apart: one(),
+            roll: one(),
+            tail: std::array::from_fn(|_| one()),
+            dark: std::array::from_fn(|_| one()),
+        }
+    }
 }
 
 /// The last shots that are told each frame: more than any gun here fires
@@ -64,8 +107,9 @@ pub struct Guns {
     /// newest first.
     pub fired: f64,
     pub at: [f64; SHOTS],
-    /// From the muzzle, off the ground, and the round's own shock wave.
-    pub ways: [Wave; 3],
+    /// From the muzzle, off the ground, and the round's own shock wave
+    /// and that off the ground.
+    pub ways: [Wave; 4],
     /// What a shot is in the cockpit by the structure, Pa: the blow of
     /// its recoil and the bolt's metal.
     pub blow: f64,
@@ -75,15 +119,14 @@ pub struct Guns {
 }
 
 /// The rounds that hit: how many, when the last are heard, by the round's
-/// clock, and how loud each is there, the newest first; and their T and
-/// corner.
+/// clock, and how loud each is there, the newest first; and the newest's
+/// wave.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hits {
     pub count: f64,
     pub heard: [f64; HITS],
     pub peaks: [f64; HITS],
-    pub time: f64,
-    pub corner: f64,
+    pub wave: Wave,
 }
 
 /// What is heard of guns and explosions.
@@ -97,7 +140,7 @@ pub struct Blasts {
 }
 
 /// The number of `Blasts::words`.
-pub const WORDS: usize = 2 + SHOTS + 12 + 3 + 1 + 2 * HITS + 2 + 3;
+pub const WORDS: usize = 2 + SHOTS + 4 * WAVE + 3 + 1 + 2 * HITS + WAVE + 3;
 
 impl Blasts {
     pub fn words(&self) -> [f64; WORDS] {
@@ -105,11 +148,12 @@ impl Blasts {
         let mut all = [g.now, g.fired]
             .into_iter()
             .chain(g.at)
-            .chain(g.ways.into_iter().flat_map(|w| [w.delay, w.peak, w.time, w.corner]))
+            .chain(g.ways.iter().flat_map(Wave::words))
             .chain([g.blow, g.metal, g.every, h.count])
             .chain(h.heard)
             .chain(h.peaks)
-            .chain([h.time, h.corner, self.bursts, self.burst.peak, self.burst.time]);
+            .chain(h.wave.words())
+            .chain([self.bursts, self.burst.peak, self.burst.time]);
         std::array::from_fn(|_| all.next().unwrap_or(0.0))
     }
 
@@ -121,12 +165,12 @@ impl Blasts {
                 now: one(),
                 fired: one(),
                 at: std::array::from_fn(|_| one()),
-                ways: std::array::from_fn(|_| Wave { delay: one(), peak: one(), time: one(), corner: one() }),
+                ways: std::array::from_fn(|_| Wave::from_words(&mut one)),
                 blow: one(),
                 metal: one(),
                 every: one(),
             },
-            hits: Hits { count: one(), heard: std::array::from_fn(|_| one()), peaks: std::array::from_fn(|_| one()), time: one(), corner: one() },
+            hits: Hits { count: one(), heard: std::array::from_fn(|_| one()), peaks: std::array::from_fn(|_| one()), wave: Wave::from_words(&mut one) },
             bursts: one(),
             burst: Blast { peak: one(), time: one() },
         }
@@ -141,20 +185,40 @@ struct Pace {
     fades: f64,
     dark: f64,
     even: f64,
-    air: f64,
+    air: Air,
+}
+
+/// The air on a way, one step: the gain of its first low-pass and of the
+/// three others, 0 for none.
+#[derive(Clone, Copy, Default)]
+struct Air {
+    first: f64,
+    others: f64,
+}
+
+impl Air {
+    fn new(corner: f64, others: f64, rate: f64) -> Air {
+        Air { first: gain(corner.max(100.0), rate), others: if others > 0.0 { gain(others, rate) } else { 0.0 } }
+    }
+
+    fn through(&self, x: f64, states: &mut [f64; 4]) -> f64 {
+        let [first, others @ ..] = states;
+        let x = lowpass(x, first, self.first);
+        if self.others > 0.0 { others.iter_mut().fold(x, |x, s| lowpass(x, s, self.others)) } else { x }
+    }
 }
 
 impl Pace {
     /// For a T, s, and a low-pass corner of the way, Hz.
-    fn new(time: f64, lasts: f64, corner: f64, rate: f64) -> Pace {
+    fn new(time: f64, lasts: f64, air: Air, rate: f64) -> Pace {
         let time = time.max(1e-4);
         let step = 1.0 / (time * rate);
         let dark = gain(CORNER / time, rate);
-        Pace { step, left: (-step).exp(), fades: (-step / lasts).exp(), dark, even: 1.0 / dark.sqrt(), air: gain(corner.max(100.0), rate) }
+        Pace { step, left: (-step).exp(), fades: (-step / lasts).exp(), dark, even: 1.0 / dark.sqrt(), air }
     }
 
     fn of(wave: &Wave, lasts: f64, rate: f64) -> Pace {
-        Pace::new(wave.time, lasts, wave.corner, rate)
+        Pace::new(wave.time, lasts, Air::new(wave.corner, wave.others, rate), rate)
     }
 }
 
@@ -166,7 +230,7 @@ struct Dying {
     under: f64,
     noise: f64,
     state: f64,
-    air: f64,
+    air: [f64; 4],
 }
 
 impl Dying {
@@ -185,7 +249,7 @@ impl Dying {
         self.under = (self.under + self.fall * pace.step) * pace.left;
         self.fall *= pace.left;
         self.noise *= pace.fades;
-        lowpass(p, &mut self.air, pace.air)
+        pace.air.through(p, &mut self.air)
     }
 
     fn silent(&self) -> bool {
@@ -193,41 +257,116 @@ impl Dying {
     }
 }
 
-/// Waves on their way, in the order in which they come: when each is due,
-/// by the round's clock, and its peak.
+/// What a sample changes in a tail: how each part fades, the gains of the
+/// noise's low-pass and high-pass at the note of the wave's T, what makes
+/// its rms 1, and the air's low-pass.
+#[derive(Clone, Copy, Default)]
+struct Fall {
+    fades: [f64; TAILS],
+    note: f64,
+    even: f64,
+    air: [f64; TAILS],
+}
+
+impl Fall {
+    fn of(wave: &Wave, rate: f64) -> Fall {
+        let note = gain(1.0 / (std::f64::consts::TAU * wave.time.max(1e-5)), rate);
+        // Through both the noise has half the power that the low-pass
+        // leaves of it.
+        Fall { fades: AFTER.map(|(lasts, _)| (-1.0 / (lasts * rate)).exp()), note, even: (2.0 / note).sqrt(), air: wave.dark.map(|f| if f > 0.0 { gain(f, rate) } else { 0.0 }) }
+    }
+}
+
+/// What the land scatters of all the waves by one way, each part over the
+/// earlier shots' of the same: noise with the spectrum of the wave, a pulse
+/// that comes from everywhere.
+#[derive(Clone, Copy, Default)]
+struct Tail {
+    rms: [f64; TAILS],
+    low: f64,
+    high: f64,
+    air: [[f64; 2]; TAILS],
+}
+
+impl Tail {
+    fn strike(&mut self, tail: &[f64; TAILS], size: f64) {
+        self.rms.iter_mut().zip(tail).for_each(|(rms, a)| *rms = rms.hypot(a * size));
+    }
+
+    fn next(&mut self, fall: &Fall, noise: f64) -> f64 {
+        if self.rms.iter().all(|a| *a < 1e-5) {
+            *self = Tail::default();
+            return 0.0;
+        }
+        let low = lowpass(noise, &mut self.low, fall.note);
+        let shaped = (low - lowpass(low, &mut self.high, fall.note)) * fall.even;
+        let mut sum = 0.0;
+        for i in 0..TAILS {
+            let [first, second] = &mut self.air[i];
+            sum += lowpass(lowpass(shaped * self.rms[i], first, fall.air[i]), second, fall.air[i]);
+            self.rms[i] *= fall.fades[i];
+        }
+        sum
+    }
+
+    fn silent(&self) -> bool {
+        self.rms.iter().all(|a| *a == 0.0)
+    }
+}
+
+/// A wave on its way: when it is due, by the round's clock, its peak and
+/// its size over the way's own.
+#[derive(Clone, Copy, Default)]
+struct Due {
+    at: f64,
+    peak: f64,
+    size: f64,
+}
+
+/// Waves on their way, in the order in which they come.
 const WAITING: usize = 512;
 /// Below this no wave is heard, Pa: an echo from far below.
 const FAINT: f64 = 0.01;
 struct Waiting {
-    due: [(f64, f64); WAITING],
+    due: [Due; WAITING],
     first: usize,
     count: usize,
 }
 
 impl Default for Waiting {
     fn default() -> Waiting {
-        Waiting { due: [(0.0, 0.0); WAITING], first: 0, count: 0 }
+        Waiting { due: [Due::default(); WAITING], first: 0, count: 0 }
     }
 }
 
 impl Waiting {
     /// One long past at `now` is not heard any more: a replay was moved on.
     fn push(&mut self, at: f64, peak: f64, now: f64) {
-        if self.count < WAITING && peak > FAINT && at > now - APART {
-            self.due[(self.first + self.count) % WAITING] = (at, peak);
+        self.push_wave(Due { at, peak, size: 1.0 }, 0.0, now);
+    }
+
+    /// One with a tail that begins with `tail` Pa.
+    fn push_wave(&mut self, wave: Due, tail: f64, now: f64) {
+        if self.count < WAITING && wave.peak.abs().max(tail) > FAINT && wave.at > now - APART {
+            let mut i = self.count;
+            while i > 0 && self.due[(self.first + i - 1) % WAITING].at > wave.at {
+                self.due[(self.first + i) % WAITING] = self.due[(self.first + i - 1) % WAITING];
+                i -= 1;
+            }
+            self.due[(self.first + i) % WAITING] = wave;
             self.count += 1;
         }
     }
 
     /// The next that is due, if one is.
-    fn come(&mut self, now: f64) -> Option<f64> {
-        let (at, peak) = self.due[self.first];
-        if self.count == 0 || at > now {
+    fn come(&mut self, now: f64) -> Option<Due> {
+        let wave = self.due[self.first];
+        if self.count == 0 || wave.at > now {
             return None;
         }
         self.first = (self.first + 1) % WAITING;
         self.count -= 1;
-        Some(peak)
+        Some(wave)
     }
 }
 
@@ -298,7 +437,7 @@ pub(crate) struct Sounding {
     hits: f64,
     bursts: f64,
     shots: u32,
-    ways: [Waiting; 3],
+    ways: [Waiting; 4],
     inner: [Waiting; 3],
     struck: Waiting,
     muzzle: Dying,
@@ -308,13 +447,16 @@ pub(crate) struct Sounding {
     /// The N waves: how long each has lasted, s, and its peak.
     cracks: [(f64, f64); CRACKS],
     crack: usize,
-    air: f64,
+    air: [f64; 4],
+    /// Of the muzzle's blasts, the cracks and the hits.
+    tails: [Tail; 3],
+    falls: [Fall; 3],
     panels: Rings,
     metal: Rings,
     turns: [[[f64; 2]; 3]; 2],
     /// Of the muzzle's blasts, the ground's, the hits' and the explosions'.
     paces: [Pace; 4],
-    crack_air: f64,
+    crack_air: Air,
     busy: bool,
 }
 
@@ -335,9 +477,10 @@ impl Sounding {
             *self = Sounding { started: true, clock: g.now, told: g.now, late, fired: g.fired, hits: now.hits.count, bursts: left.bursts, shots: left.shots, explosions: left.explosions, ..Sounding::default() };
         }
         self.turns = [turns(&PANELS, rate), turns(&METAL, rate)];
-        let hit = Wave { time: now.hits.time, corner: now.hits.corner, ..Wave::default() };
-        self.paces = [Pace::of(&g.ways[0], LASTS, rate), Pace::of(&g.ways[1], ROLLS, rate), Pace::of(&hit, LASTS, rate), Pace::new(now.burst.time, LASTS, 20_000.0, rate)];
-        self.crack_air = gain(g.ways[2].corner.max(100.0), rate);
+        let hit = now.hits.wave;
+        self.falls = [&g.ways[1], &g.ways[3], &hit].map(|w| Fall::of(w, rate));
+        self.paces = [Pace::of(&g.ways[0], LASTS, rate), Pace::of(&g.ways[1], ROLLS, rate), Pace::of(&hit, LASTS, rate), Pace::new(now.burst.time, LASTS, Air::new(20_000.0, 0.0, rate), rate)];
+        self.crack_air = Air::new(g.ways[2].corner, g.ways[2].others, rate);
         if g.now != self.told {
             let frame = g.now - self.told;
             let off = g.now - self.clock;
@@ -354,8 +497,12 @@ impl Sounding {
             self.shots = self.shots.wrapping_add(1);
             let hash = noise::xxh32(key, &[self.shots]);
             let size = 1.0 + UNLIKE * white(hash, 0);
-            for (waiting, way) in self.ways.iter_mut().zip(&g.ways) {
-                waiting.push(g.at[i] + way.delay, way.peak * size, clock);
+            let (level, late) = (noise::xxh32(key, &[self.shots, 1]), noise::xxh32(key, &[self.shots, 2]));
+            for (n, (waiting, way)) in self.ways.iter_mut().zip(&g.ways).enumerate() {
+                let own = if way.uneven > 0.0 { 10f64.powf(way.uneven * white(level.rotate_left(8 * n as u32), 0) / 20.0) } else { 1.0 };
+                // The gun is as far off by both of a kind.
+                let at = g.at[i] + way.delay + way.apart * white(late, n / 2);
+                waiting.push_wave(Due { at, peak: way.peak * size * own, size }, way.tail[0], clock);
             }
             self.inner[0].push(g.at[i], g.blow * size, clock);
             for (waiting, [when, hard]) in self.inner[1..].iter_mut().zip(BOLT) {
@@ -365,14 +512,16 @@ impl Sounding {
         self.fired = g.fired;
         let h = &now.hits;
         for i in (0..((h.count - self.hits) as usize).min(HITS)).rev() {
-            self.struck.push(h.heard[i], h.peaks[i], clock);
+            let size = h.peaks[i] / h.wave.peak.max(1e-9);
+            self.struck.push_wave(Due { at: h.heard[i], peak: h.peaks[i], size }, h.wave.tail[0], clock);
         }
         self.hits = h.count;
         self.busy = self.ways.iter().chain(&self.inner).any(|w| w.count > 0)
             || self.struck.count > 0
             || ![self.muzzle, self.ground, self.hit, self.explosions].iter().all(Dying::silent)
             || !(self.panels.silent() && self.metal.silent())
-            || self.cracks.iter().any(|c| c.1 > 0.0);
+            || !self.tails.iter().all(Tail::silent)
+            || self.cracks.iter().any(|c| c.1 != 0.0);
     }
 
     /// Whether there is nothing to hear.
@@ -389,27 +538,33 @@ impl Sounding {
     /// structure: `key` and `sample` are the noise's.
     pub fn next(&mut self, now: &Blasts, rate: f64, key: u32, sample: u64) -> (f64, f64) {
         let clock = self.clock - self.late;
-        while let Some(peak) = self.ways[0].come(clock) {
-            self.muzzle.strike(peak, SHOT);
+        let ways = &now.guns.ways;
+        while let Some(wave) = self.ways[0].come(clock) {
+            self.muzzle.strike(wave.peak, SHOT);
         }
-        while let Some(peak) = self.ways[1].come(clock) {
-            self.ground.strike(peak, ROLL);
+        while let Some(wave) = self.ways[1].come(clock) {
+            self.ground.strike(wave.peak, ROLL * ways[1].roll);
+            self.tails[0].strike(&ways[1].tail, wave.size);
         }
-        while let Some(peak) = self.ways[2].come(clock) {
-            self.cracks[self.crack] = (0.0, peak);
-            self.crack = (self.crack + 1) % CRACKS;
+        for way in [2, 3] {
+            while let Some(wave) = self.ways[way].come(clock) {
+                self.cracks[self.crack] = (0.0, wave.peak);
+                self.crack = (self.crack + 1) % CRACKS;
+                self.tails[1].strike(&ways[way].tail, wave.size);
+            }
         }
-        while let Some(peak) = self.inner[0].come(clock) {
+        while let Some(Due { peak, .. }) = self.inner[0].come(clock) {
             self.panels.strike(peak, &PANELS);
             self.metal.strike(0.5 * peak * now.guns.metal / now.guns.blow.max(1e-9), &METAL);
         }
         for waiting in &mut self.inner[1..] {
-            while let Some(peak) = waiting.come(clock) {
+            while let Some(Due { peak, .. }) = waiting.come(clock) {
                 self.metal.strike(peak, &METAL);
             }
         }
-        while let Some(peak) = self.struck.come(clock) {
-            self.hit.strike(peak, FIRE);
+        while let Some(wave) = self.struck.come(clock) {
+            self.hit.strike(wave.peak, FIRE);
+            self.tails[2].strike(&now.hits.wave.tail, wave.size);
         }
         self.clock += 1.0 / rate;
 
@@ -417,7 +572,7 @@ impl Sounding {
         let other = noise::xxh32(key, &[sample as u32, (sample >> 32) as u32, 1]);
         let crack = &now.guns.ways[2];
         let mut shock = 0.0;
-        for (age, peak) in self.cracks.iter_mut().filter(|c| c.1 > 0.0) {
+        for (age, peak) in self.cracks.iter_mut().filter(|c| c.1 != 0.0) {
             // An N: from its peak down to as far below.
             let way = *age / crack.time.max(1e-4);
             if way < 1.0 {
@@ -427,11 +582,18 @@ impl Sounding {
                 *peak = 0.0;
             }
         }
-        let shock = lowpass(shock, &mut self.air, self.crack_air);
+        let shock = self.crack_air.through(shock, &mut self.air);
+        let mut rolls = 0.0;
+        if !self.tails.iter().all(Tail::silent) {
+            let last = noise::xxh32(key, &[sample as u32, (sample >> 32) as u32, 2]);
+            let noises = [white(last, 0), white(last, 1), white(last.wrapping_mul(0x9E37_79B1), 0)];
+            rolls = self.tails.iter_mut().zip(&self.falls).zip(noises).map(|((tail, fall), noise)| tail.next(fall, noise)).sum();
+        }
         let [muzzle, ground, hit, burst] = &self.paces;
         let outside = self.muzzle.next(muzzle, white(hash, 0))
             + self.ground.next(ground, white(hash, 1))
             + shock
+            + rolls
             + self.hit.next(hit, white(other, 0))
             + self.explosions.next(burst, white(other, 1));
         (outside, self.panels.next(&self.turns[0]) + self.metal.next(&self.turns[1]))

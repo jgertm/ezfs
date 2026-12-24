@@ -119,20 +119,48 @@ fn each_shot_is_heard_at_its_own_time() {
 }
 
 /// Six hundred metres ahead the rounds' cracks come first, and the guns'
-/// report after them by the difference of the ways; behind there is no crack.
+/// report after them by the difference of the ways, with what the land
+/// scatters of the cracks between them; behind there is no crack.
 #[test]
 fn a_target_hears_the_crack_and_then_the_report() {
     let ac = corsair(MACHINE_GUNS);
-    let ahead = Scene { ear: DVec3::new(600.0, 12.0, 0.0), held: 0.05, seconds: 3.0, ..BESIDE };
+    let ahead = Scene { ear: DVec3::new(600.0, 12.0, 48.5), height: 50.0, held: 0.05, seconds: 3.0, ..BESIDE };
     let h = listen(&ac, ahead, &[4, 4, 5]);
     // 600 m in about 0.86 s at the round's speed, and in 1.76 s at the sound's.
     let first = h.pa.iter().position(|p| p.abs() > 0.5).expect("a crack") as f64 / RATE - h.shots[0];
     assert!((0.8..1.0).contains(&first), "the first is heard after {first} s");
     let (crack, between, report) = (rms(span(&h, 1.1, 1.3)), rms(span(&h, 1.6, 2.0)), rms(span(&h, 2.05, 2.3)));
     println!("crack {crack:.2} Pa, between {between:.4} Pa, report {report:.2} Pa");
-    assert!(crack > 50.0 * between && report > 50.0 * between, "{crack} {between} {report}");
-    let behind = listen(&ac, Scene { ear: DVec3::new(-600.0, 12.0, 0.0), ..ahead }, &[4, 4, 5]);
+    assert!(crack > 4.0 * between && report > 1.5 * between && between > 0.002 * crack, "{crack} {between} {report}");
+    let behind = listen(&ac, Scene { ear: DVec3::new(-600.0, 12.0, 48.5), ..ahead }, &[4, 4, 5]);
     assert!(rms(span(&behind, 0.3, 2.0)) < 1e-3 && rms(span(&behind, 2.05, 2.3)) > 0.05);
+}
+
+/// A burst rolls on after its last shot, from 300 m to 3 km, and the longer
+/// the farther; and no two of its cracks are as loud.
+#[test]
+fn a_far_burst_rolls_on() {
+    for armament in [MACHINE_GUNS, CANNON] {
+        let ac = corsair(armament);
+        let falls = [300.0, 1000.0, 3000.0].map(|far| {
+            let end = 0.3 + 1.0 + far / 340.0 + 0.05;
+            let h = listen(&ac, Scene { ear: DVec3::new(0.0, far, 48.5), height: 50.0, held: 1.0, seconds: end + 2.6, ..BESIDE }, &[4, 4, 5]);
+            let db = |from: f64, to: f64| 20.0 * (rms(span(&h, end + from, end + to)) / rms(span(&h, end - 0.8, end - 0.1))).log10();
+            [db(0.15, 0.3), db(0.8, 1.2), db(1.8, 2.4)]
+        });
+        println!("armament {armament}: {falls:.1?} dB after the last shot");
+        for [soon, second, later] in falls {
+            assert!((-28.0..-6.0).contains(&soon) && second < soon && later < second, "{falls:?}");
+        }
+        // The recordings of an A-10 fall by 13 to 27 dB in a second.
+        assert!(falls.iter().all(|f| (-36.0..-12.0).contains(&f[1])), "{falls:?}");
+        assert!(falls[0][1] - falls[0][0] < falls[2][1] - falls[2][0], "{falls:?}");
+    }
+    let h = listen(&corsair(MACHINE_GUNS), Scene { ear: DVec3::new(600.0, 15.0, 48.5), height: 50.0, held: 0.6, seconds: 2.0, ..BESIDE }, &[4, 4, 5]);
+    let cracks: Vec<f64> = span(&h, 1.3, 1.7).chunks(480).map(|c| c.iter().fold(0.0f64, |a, p| a.max(f64::from(p.abs())))).collect();
+    let (most, least) = cracks.iter().fold((0.0f64, f64::MAX), |(a, b), p| (a.max(*p), b.min(*p)));
+    println!("the cracks' peaks in 10 ms: {least:.1} to {most:.1} Pa");
+    assert!(most > 2.0 * least && least > 0.0);
 }
 
 /// Sixty metres over the ground a burst comes back from it, quieter, and

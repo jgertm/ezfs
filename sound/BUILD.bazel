@@ -206,6 +206,7 @@ rust_binary(
         "$(rootpath guns.toml)",
         "--recordings",
         "$(rootpaths :gun_recordings)",
+        "$(rootpath @gun_recordings//:a10_strafe)",
         "--ffmpeg",
         "$(rootpath @multitool//tools/ffmpeg)",
     ],
@@ -213,6 +214,7 @@ rust_binary(
     data = [
         "guns.toml",
         ":gun_recordings",
+        "@gun_recordings//:a10_strafe",
         "//assets/aircraft/f4u",
         "//assets/aircraft/f4u:flight",
         "@multitool//tools/ffmpeg",
