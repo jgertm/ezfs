@@ -257,6 +257,8 @@ impl Ranges {
 
 /// A tile in the arenas.
 pub(crate) struct Held {
+    /// A number of its own, unlike any tile's held before it (`made`).
+    pub made: u64,
     pub origin: DVec3,
     /// A sphere about its vertices: the middle, from `origin`, and the
     /// radius, m. What casts into which cascade of the shadow maps.
@@ -395,71 +397,99 @@ fn bands_plainly(vertices: &[crate::landmark::Vertex], indices: &[u32], parts: &
 /// shadow is at most 50 times as long, the sun a degree up.
 pub const TALLEST: f32 = 30.0;
 
-/// Tiles' indices copied together, in order: nearest the camera first,
-/// when the set last changed, so that each cascade of the shadow maps
-/// draws a run from the beginning (`gpu::draw_bridge_casters`).
+/// The tiles of decks drawn, their indices copied together, the farthest
+/// from the camera first, when the set last changed (`gpu::pack`).
 pub(crate) struct Run {
     pub buffer: wgpu::Buffer,
     pub count: u32,
     pub keys: Vec<u64>,
-    /// Where each of them ends in `buffer`, indices.
-    pub ends: Vec<u32>,
-    /// How many of `keys` are tiles of decks, which come first, and
-    /// where in `buffer` the buildings' begin, indices (`gpu::pack`).
-    pub decks: usize,
-    pub split: u32,
-    /// A number new each time `buffer` is filled or cleared, unique among
-    /// all runs (`made`).
-    pub made: u64,
 }
 
-/// A number not given before, for `Run::made`.
+/// A number not given before, for `Held::made`.
 pub(crate) fn made() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
-/// The tiles of the run for the shadow maps whose shadows can reach the
-/// view in one cascade (`gpu::Renderer::prepare_bridge_casters`).
+/// The tiles whose shadows can reach the view in one cascade
+/// (`gpu::Renderer::prepare_bridge_casters`).
 #[derive(Default)]
 pub(crate) struct Casters {
-    /// The run's `made` when they were chosen.
-    pub made: u64,
-    /// Their ranges in the run's `buffer`, indices, adjacent ones joined.
+    /// `Held::made` of each tile with a range here.
+    pub tiles: Vec<u64>,
+    /// Their ranges in `Bridges::indices`, adjacent ones joined.
     pub ranges: Vec<std::ops::Range<u32>>,
     /// The ranges copied together, when there is more than one.
     pub packed: Option<wgpu::Buffer>,
 }
 
-/// The buildings drawn, as the scene draws them: every tile's opaque
-/// triangles, then the rest (`gpu::Renderer::split_buildings`).
+/// How a cell of buildings is drawn: how many of its indices are large
+/// buildings' and how many opaque ones', or one of `gpu::CHEAP_CELL` and
+/// `gpu::FAR_CELL` twice (`gpu::Renderer::opaque_buildings`).
+pub(crate) type CellDrawn = (u32, u32);
+
+/// The buildings drawn, as the scene draws them, a range of `buffer` for
+/// each way (`Section`). In a range each tile has a place of its own.
+/// From frame to frame a few cells change how they are drawn, and only
+/// their tiles are written again (`gpu::Renderer::split_buildings`): what a
+/// tile leaves of its place is zeros, triangles of no size.
 pub(crate) struct Split {
     pub buffer: wgpu::Buffer,
-    /// Where the large buildings end (`gpu::Draw::BuildingsLarge`), then
-    /// the rest of the opaque ones, then all.
-    pub large: u32,
-    pub opaque: u32,
-    /// Where the rest ends and the houses drawn cheaply begin
-    /// (`gpu::Draw::BuildingsCheap`), to `far`; then the far cells drawn
-    /// with one sample (`gpu::Draw::BuildingsSolid`), to `count`.
-    pub cheap: u32,
-    pub far: u32,
+    /// By `Section`.
+    pub sections: [Written; SECTIONS],
+    /// Each tile in it, by its key, and how its cells are drawn.
+    pub tiles: Vec<(u64, Vec<CellDrawn>)>,
+    /// Where each tile of `tiles` is in each section.
+    pub places: Vec<[Place; SECTIONS]>,
+    /// The tiles' keys in the order of their places, the nearest first from
+    /// where the camera was then.
+    pub order: Vec<u64>,
+    pub ordered: DVec3,
+}
+
+/// One way that buildings are drawn, and its place in `Split::sections`:
+/// the large ones (`gpu::Draw::BuildingsLarge`), the rest of the opaque
+/// ones, the rest, the houses drawn cheaply (`gpu::Draw::BuildingsCheap`),
+/// and the far cells drawn with one sample (`gpu::Draw::BuildingsSolid`).
+#[derive(Clone, Copy)]
+pub(crate) enum Section {
+    Large,
+    Opaque,
+    Rest,
+    Cheap,
+    Far,
+}
+pub(crate) const SECTIONS: usize = 5;
+
+/// A section of `Split::buffer`, indices.
+#[derive(Clone, Default)]
+pub(crate) struct Written {
+    /// What is drawn, places left empty among it.
+    pub range: std::ops::Range<u32>,
+    /// Where the room to put a tile that outgrows its place ends.
+    pub room: u32,
+    /// How many of the indices drawn are of buildings.
+    pub indices: u32,
+}
+
+/// A tile's place in a section, indices: where it starts, how many are
+/// written, and how many it can take.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Place {
+    pub at: u32,
     pub count: u32,
-    /// Each tile in it, and how many of its indices are large and how
-    /// many opaque.
-    pub tiles: Vec<(u64, Vec<(u32, u32)>)>,
+    pub room: u32,
 }
 
 impl Split {
     pub fn new(device: &wgpu::Device) -> Split {
         Split {
             buffer: device.create_buffer(&wgpu::BufferDescriptor { label: Some("buildings drawn"), size: 4096, usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
-            large: 0,
-            opaque: 0,
-            cheap: 0,
-            far: 0,
-            count: 0,
+            sections: Default::default(),
             tiles: Vec::new(),
+            places: Vec::new(),
+            order: Vec::new(),
+            ordered: DVec3::ZERO,
         }
     }
 
@@ -468,25 +498,50 @@ impl Split {
     /// nothing again.
     pub fn clear(&mut self) {
         self.tiles.clear();
-        (self.large, self.opaque, self.cheap, self.far, self.count) = (0, 0, 0, 0, 0);
+        self.places.clear();
+        self.order.clear();
+        self.sections = Default::default();
     }
+}
+
+/// What a cell has in a section, of its own indices.
+pub(crate) fn part(section: usize, cell: &Cell, drawn: CellDrawn) -> std::ops::Range<u32> {
+    let whole = |is: bool| 0..if is { cell.count } else { 0 };
+    let (large, opaque) = if drawn.0 >= crate::gpu::FAR_CELL { (0, 0) } else { drawn };
+    match section {
+        s if s == Section::Large as usize => 0..large,
+        s if s == Section::Opaque as usize => large..opaque,
+        s if s == Section::Rest as usize && drawn.0 < crate::gpu::FAR_CELL => opaque..cell.count,
+        s if s == Section::Cheap as usize => whole(drawn.0 == crate::gpu::CHEAP_CELL),
+        s if s == Section::Far as usize => whole(drawn.0 == crate::gpu::FAR_CELL),
+        _ => 0..0,
+    }
+}
+
+/// What a tile has in a section, ranges of `Bridges::indices`, cells
+/// beside each other as one.
+pub(crate) fn parts(section: usize, held: &Held, drawn: &[CellDrawn]) -> Vec<std::ops::Range<u32>> {
+    let mut runs: Vec<std::ops::Range<u32>> = Vec::new();
+    for (cell, &is) in held.cells.iter().zip(drawn) {
+        let part = part(section, cell, is);
+        if part.is_empty() {
+            continue;
+        }
+        let from = held.indices.0 + cell.offset;
+        match runs.last_mut().filter(|run| run.end == from + part.start) {
+            Some(run) => run.end = from + part.end,
+            None => runs.push(from + part.start..from + part.end),
+        }
+    }
+    runs
 }
 
 impl Run {
     pub fn new(device: &wgpu::Device) -> Run {
         Run {
-            buffer: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("bridges drawn"),
-                size: 4096,
-                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
-                mapped_at_creation: false,
-            }),
+            buffer: device.create_buffer(&wgpu::BufferDescriptor { label: Some("bridges drawn"), size: 4096, usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
             count: 0,
             keys: Vec::new(),
-            ends: Vec::new(),
-            decks: 0,
-            split: 0,
-            made: made(),
         }
     }
 
@@ -494,9 +549,6 @@ impl Run {
     pub fn clear(&mut self) {
         self.keys.clear();
         self.count = 0;
-        self.decks = 0;
-        self.split = 0;
-        self.made = made();
     }
 }
 
@@ -507,14 +559,13 @@ pub(crate) struct Bridges {
     pub parts: wgpu::Buffer,
     pub lines: wgpu::Buffer,
     pub tiles: wgpu::Buffer,
-    /// The tiles drawn, their indices copied together.
+    /// The tiles of decks drawn.
     pub drawn: Run,
     /// The buildings drawn, as the scene draws them (`Split`).
     pub split: Split,
-    /// With tiles out of sight that cast shadows into it, those drawn and
-    /// those together, for the shadow maps; none without (`drawn` then
-    /// serves).
-    pub casting: Option<Run>,
+    /// The tiles drawn this frame, in the order they are drawn, and those
+    /// out of sight that cast shadows into it.
+    pub casting: Vec<u64>,
     /// For each cascade, the tiles that cast there, of those chosen for
     /// it (`View::bridge_cascaded`): a texel there is 2.4 cm to 23 m.
     /// Only a part at least a texel thick casts into a cascade: the

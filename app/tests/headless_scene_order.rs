@@ -82,16 +82,17 @@ fn the_landmarks_are_drawn_in_the_same_order_after_another_scene() {
 }
 
 /// The tiles of buildings are ordered from the camera. Two scenes that
-/// draw the same tiles have an order each.
+/// draw the same tiles have an order each, though they are 90 m apart: a
+/// flight keeps its order for that long (`REORDERED`).
 #[test]
 fn the_buildings_are_drawn_in_the_same_order_after_another_scene() {
     let scene = |lat: f64| format!("{SCENE}&landmarks=off&lamps=off&roads=off&lat={lat}&lon=-121.89&agl=1500&heading=0&pitch=-89");
-    let (_, own) = drawn(&headless::settled(&scene(37.340), headless::SMALL));
-    let mut sim = headless::settled(&scene(37.336), headless::SMALL);
+    let (_, own) = drawn(&headless::settled(&scene(37.3464), headless::SMALL));
+    let mut sim = headless::settled(&scene(37.3456), headless::SMALL);
     let (_, former) = drawn(&sim);
     let sorted = |tiles: &[u64]| tiles.iter().copied().collect::<std::collections::BTreeSet<_>>();
     assert!(sorted(&former) == sorted(&own) && former != own, "{former:x?} and {own:x?} are the same tiles in another order");
-    then(&mut sim, &scene(37.340));
+    then(&mut sim, &scene(37.3464));
     assert_eq!(drawn(&sim).1, own);
 }
 
