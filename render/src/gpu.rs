@@ -12031,6 +12031,19 @@ mod tests {
         }
     }
 
+    /// The far buildings, which are blended and write their depth, discard
+    /// no fragment: with both, an M1 Pro drew them before each other
+    /// differently in every frame. What is too thin is left out by `vs`.
+    #[test]
+    fn the_far_buildings_discard_nothing() {
+        for draw in [Draw::BuildingsSolid, Draw::SolidUnder] {
+            for light in [&[][..], &["DAY"], &["NIGHT"]] {
+                let source = source(&shaders(), draw, light).unwrap().0;
+                assert!(!source.contains("discard"), "{} {light:?}", draw.name());
+            }
+        }
+    }
+
     /// The draws of the counted pass each have a channel, and its
     /// picture is one that `mean_counts` reads.
     #[test]
