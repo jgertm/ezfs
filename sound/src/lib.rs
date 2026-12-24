@@ -11,6 +11,7 @@ pub mod bessel;
 pub mod blasts;
 pub mod spectrum;
 pub mod exhaust;
+pub mod ground;
 pub mod gunfire;
 pub mod model;
 pub mod near;
@@ -25,11 +26,15 @@ pub use synth::{Synth, Volume};
 
 /// An aircraft's parameters as numbers, for the page to hand the
 /// worklet: `Aircraft::words` and `Aircraft::from_words`.
-pub const AIRCRAFT_WORDS: usize = SPOOL + 6;
+pub const AIRCRAFT_WORDS: usize = GEARBOX + 2 + 3 * model::GEARS + 4 * model::ROARS;
+/// Where the gearbox begins, and the roars after it.
+const GEARBOX: usize = SPOOL + 6 + 3 * model::ROTORS;
 /// Where the compressor's levels begin that `level` ahead is not.
 const SPOOL: usize = RHYTHM + 2 * RHYTHM_WORDS;
 /// Where the rhythms at idle begin, and the numbers of one.
-const RHYTHM: usize = 75 + 3 * model::RESONANCES + exhaust::ORDERS;
+const RHYTHM: usize = RESONANT + exhaust::ORDERS + 1;
+/// Where the cabin's resonances end.
+const RESONANT: usize = 74 + 3 * model::RESONANCES;
 const RHYTHM_WORDS: usize = 2 * (exhaust::ORDERS + exhaust::SWELLS) + 9;
 /// An instant's inputs, and the volume, as numbers: `Inputs::words`.
 /// The volume is the last.
@@ -52,7 +57,14 @@ impl Aircraft {
         }
         if let Some(c) = &self.compressor {
             w[28..34].copy_from_slice(&[1.0, c.blades as f64, c.rpm, c.idle_speed, c.idle_power, c.level[0]]);
-            w[SPOOL..].copy_from_slice(&[c.level[1], c.overtone[0], c.overtone[1], c.hiss[0], c.hiss[1], c.loudest]);
+            w[SPOOL..SPOOL + 6].copy_from_slice(&[c.level[1], c.uneven, c.haze, c.hiss[0], c.hiss[1], c.loudest]);
+            let tone = |(w, t): (&mut [f64], &model::Rotor)| w.copy_from_slice(&[t.blades, t.level[0], t.level[1]]);
+            w[SPOOL + 6..GEARBOX].chunks_exact_mut(3).zip(&c.tones).for_each(tone);
+            w[GEARBOX..GEARBOX + 2].copy_from_slice(&[c.gearbox.shift, c.gearbox.ratio]);
+            w[GEARBOX + 2..].chunks_exact_mut(3).zip(&c.gearbox.tones).for_each(tone);
+        }
+        for (w, r) in w[AIRCRAFT_WORDS - 4 * model::ROARS..].chunks_exact_mut(4).zip(&self.roars) {
+            w.copy_from_slice(&[r.frequency, r.q, r.level[0], r.level[1]]);
         }
         let a = &self.airframe;
         w[34..39].copy_from_slice(&[a.wing_area, a.wing_span, a.wing[0], a.wing[1], a.wing[2]]);
@@ -66,7 +78,7 @@ impl Aircraft {
         w[45] = self.cabin.transfer;
         w[46] = self.cabin.wall;
         w[70] = self.cabin.engine;
-        w[74..86].copy_from_slice(self.cabin.resonances.as_flattened());
+        w[74..RESONANT].copy_from_slice(self.cabin.resonances.as_flattened());
         w[71] = self.compressor.map_or(0.0, |c| c.shaft_level);
         w[72] = self.compressor.map_or(0.0, |c| c.shaft_inside);
         if let Some(e) = &self.exhaust {
@@ -92,7 +104,7 @@ impl Aircraft {
                     }
                 }
                 w[73] = p.clatter;
-                w[86..RHYTHM - 1].copy_from_slice(&p.orders);
+                w[RESONANT..RHYTHM - 1].copy_from_slice(&p.orders);
             }
         }
         w
@@ -109,13 +121,17 @@ impl Aircraft {
             lift_slope: w[44],
             ingestion: w[RHYTHM - 1],
         });
+        let tone = |at: usize| model::Rotor { blades: w[at], level: [w[at + 1], w[at + 2]] };
         let compressor = (w[28] != 0.0).then(|| Compressor {
             blades: w[29] as u32,
             rpm: w[30],
             idle_speed: w[31],
             idle_power: w[32],
             level: [w[33], w[SPOOL]],
-            overtone: [w[SPOOL + 1], w[SPOOL + 2]],
+            uneven: w[SPOOL + 1],
+            haze: w[SPOOL + 2],
+            tones: std::array::from_fn(|i| tone(SPOOL + 6 + 3 * i)),
+            gearbox: model::Gearbox { shift: w[GEARBOX], ratio: w[GEARBOX + 1], tones: std::array::from_fn(|i| tone(GEARBOX + 2 + 3 * i)) },
             hiss: [w[SPOOL + 3], w[SPOOL + 4]],
             loudest: w[SPOOL + 5],
             shaft_level: w[71],
@@ -124,6 +140,10 @@ impl Aircraft {
         Aircraft {
             propeller,
             compressor,
+            roars: std::array::from_fn(|i| {
+                let w = &w[AIRCRAFT_WORDS - 4 * (model::ROARS - i)..];
+                model::Roar { frequency: w[0], q: w[1], level: [w[2], w[3]] }
+            }),
             airframe: Airframe { wing_area: w[34], wing_span: w[35], wing: [w[36], w[37], w[38]] },
             exhaust: (w[47] != 0.0).then(|| exhaust::Exhaust {
                 position: [w[48], w[49], w[50]],
@@ -162,7 +182,7 @@ impl Aircraft {
                         })
                     }),
                     roughness: w[67],
-                    orders: std::array::from_fn(|i| w[86 + i]),
+                    orders: std::array::from_fn(|i| w[RESONANT + i]),
                     clatter: w[73],
                 }),
             }),

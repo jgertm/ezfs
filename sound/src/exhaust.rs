@@ -348,7 +348,8 @@ impl Place {
         let convection = -15.0 * (((1.0 + mc * self.theta.cos()).powi(2) + 0.04 * mc * mc) / (1.0 + 0.04 * mc * mc)).log10();
         let diameter = (4.0 * area / std::f64::consts::PI).sqrt();
         let peak = JET_STROUHAL * ve / diameter * heard;
-        Band { low: peak / 2.0, high: peak * 2.0, end: peak * 5.0, rms: 20e-6 * 10f64.powf((oaspl + convection) / 20.0) }
+        let k = large(self.theta, mc);
+        Band { low: LARGE[0].powf(k) * peak / 2.0, high: peak * 2.0, end: LARGE[1].powf(k) * peak * 5.0, rms: 20e-6 * 10f64.powf((oaspl + convection) / 20.0) }
     }
 }
 
@@ -358,12 +359,12 @@ const GAS: f64 = 287.05;
 const SEA_LEVEL: f64 = 101_325.0;
 const BURNT_CP: f64 = 1148.0;
 
-/// The core and jet bands of an aircraft's turbojets, `heard` the Doppler
+/// The core, jet and shock bands of an aircraft's turbojets, `heard` the Doppler
 /// factor.
-pub fn turbojets(s: &Inputs, heard: f64) -> [Band; 2] {
+pub fn turbojets(s: &Inputs, heard: f64) -> [Band; 3] {
     let bands = s.jets.map(|j| {
         if j.speed <= 0.05 || j.velocity <= 0.0 {
-            return [Band::default(); 2];
+            return [Band::default(); 3];
         }
         let place = Place::new(s, j.nozzle);
         let core = place.core(j.flow, j.delivery_pressure, j.delivery_temperature.max(1.0), j.rise, CORE_PEAK * j.speed.min(1.0) * heard);
@@ -373,9 +374,35 @@ pub fn turbojets(s: &Inputs, heard: f64) -> [Band; 2] {
         let area = j.thrust / (place.pressure / (GAS * expanded) * j.velocity * j.velocity).max(1.0);
         let mut mixing = place.mixing(j.velocity, expanded, area.max(1e-6), heard);
         mixing.rms *= 10f64.powf(-bent(place.theta, place.convective(j.velocity)) / 20.0);
-        [core, mixing]
+        // `mixing`'s highest corner is twice the peak.
+        let corner = SHOCK_CORNER * mixing.high / 2.0;
+        let level = SHOCK_LEVEL * large(place.theta, place.convective(j.velocity));
+        // The equation's level is that of both.
+        mixing.rms /= level.hypot(1.0);
+        let shocks = Band { low: corner, high: corner, end: 0.0, rms: level * mixing.rms };
+        [core, mixing, shocks]
     });
     std::array::from_fn(|i| together(bands.map(|b| b[i])))
+}
+
+/// The large eddies of a jet that go past the air faster than sound radiate
+/// behind it, in a band of their own (Tam, Golebiowski and Seiner, "On the two
+/// components of turbulent mixing noise from supersonic jets", AIAA 96-1716), and
+/// their strong waves steepen into shocks, whose spectrum falls by only 6 dB an
+/// octave (Gee et al., "The role of nonlinear effects in the propagation of noise
+/// from high-power jet aircraft", J. Acoust. Soc. Am. 123, 2008). The band's lower and
+/// last corners there over those elsewhere, the shocks' corner over the peak and
+/// their rms over the band's. Fitted to a T-38 as it flies away with its
+/// afterburners (RtKuFjLUrzM, 111 to 117 s), less what the ground and the air
+/// between do. A J85 without, at 545 m/s, has the same peak at all angles
+/// (NASA TP-3053). The change between is an estimate.
+const LARGE: [f64; 2] = [0.68, 0.41];
+const SHOCK_CORNER: f64 = 9.0;
+const SHOCK_LEVEL: f64 = 0.45;
+
+/// How much of that there is, 0 to 1.
+fn large(theta: f64, convective: f64) -> f64 {
+    ((theta.to_degrees() - 110.0) / 40.0).clamp(0.0, 1.0) * ((convective - 1.0) / 0.25).clamp(0.0, 1.0)
 }
 
 /// A jet bends its own sound away from its axis, dB lost at an angle from

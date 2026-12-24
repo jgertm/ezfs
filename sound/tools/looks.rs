@@ -11,8 +11,8 @@ pub const CLIP: f64 = 0.08;
 
 /// Where a recording and the synthesizer beside it end, Hz: past it a
 /// camera's and a video's own sound is most of it. And their samples a second.
-pub const END: f64 = 5000.0;
-pub const THIN: usize = 3;
+pub const END: f64 = 10_000.0;
+pub const THIN: usize = 2;
 
 /// The power in each third octave, and the A-weighted power.
 pub fn spectrum(x: &[f32]) -> ([f64; BANDS], f64) {

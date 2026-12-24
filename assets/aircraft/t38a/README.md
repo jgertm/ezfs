@@ -33,7 +33,8 @@ The wheel doors stay closed when the gear is down. The nozzles do not change the
 ## Sound
 
 The [sound](../../../sound/README.md) comes from the state of the two engines. A NASA measurement of a J85 confirms the noise of the jet.
-The levels of the compressor come from [recordings](recordings.toml) at idle. The cabin uses estimates.
+The levels of the compressor, the gearboxes, and the cockpit resonances come from [recordings](recordings.toml). The other cabin values are estimates.
+The recordings file gives the cause of each band that you can hear. Some bands come from the location, and the simulator does not have them.
 The recordings have no known levels. Cameras change them, and the airspeeds are estimates.
 
 ## Flight checks

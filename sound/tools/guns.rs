@@ -317,7 +317,7 @@ fn main() {
         html + "</article>"
     });
     let html = format!(
-        "<!DOCTYPE html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Guns</title><style>:root{{color-scheme:light dark;font:14px/1.4 system-ui}}body{{margin:1.5rem}}{}.sound{{grid-template-columns:repeat(auto-fit,minmax(min(100%,640px),1fr))}}</style><script>{}</script><h1>Guns</h1><p>“Recording ⇄ This change” plays two seconds of each in turn, equally loud, to 5 kHz, this change as the recording’s camera hears it. “In the game” is as loud as the game plays it. Spectrograms: from the trigger on, 20 Hz to 20 kHz. Below them: level over time, 40 dB; third octaves. The far cases come first, the near ones after them.</p><div class='sound'>{}</div></html>",
+        "<!DOCTYPE html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Guns</title><style>:root{{color-scheme:light dark;font:14px/1.4 system-ui}}body{{margin:1.5rem}}{}.sound{{grid-template-columns:repeat(auto-fit,minmax(min(100%,640px),1fr))}}</style><script>{}</script><h1>Guns</h1><p>“Recording ⇄ This change” plays two seconds of each in turn, equally loud, to 10 kHz, this change as the recording’s camera hears it. “In the game” is as loud as the game plays it. Spectrograms: from the trigger on, 20 Hz to 20 kHz. Below them: level over time, 40 dB; third octaves. The far cases come first, the near ones after them.</p><div class='sound'>{}</div></html>",
         page::STYLE,
         page::SCRIPT,
         made.concat()

@@ -6,7 +6,9 @@
 .sound button data { display: none }
 .sound output { background: #8882; border-radius: .3rem; display: block; font-size: 1.6rem; font-weight: 700; line-height: 3.2rem; margin: .5rem 0; min-height: 3.2rem; text-align: center }
 .sound output.recording { background: #1a1a1a; color: #fff } .sound output.main { background: var(--main); color: #fff } .sound output.change { background: var(--change); color: #fff }
-.sound figure { margin: 0 0 .5rem } .sound figcaption { display: block; font-weight: 600 } .sound img { display: block; height: 150px }
+.sound figure { margin: 0 0 .5rem } .sound figcaption { display: block; font-weight: 600 } .sound img { display: block; height: 220px }
+.sound table { border-collapse: collapse; margin: 0 0 .5rem; width: 100% } .sound th, .sound td { border-bottom: 1px solid #8884; padding: .15rem .5rem .15rem 0; text-align: right; vertical-align: top } .sound :is(th, td):last-child { text-align: left }
+.sound th.recording { color: var(--recording) } .sound th.main { color: var(--main) } .sound th.change { color: var(--change) }
 .sound figcaption.recording { color: var(--recording) } .sound figcaption.main { color: var(--main) } .sound figcaption.change { color: var(--change) }
 .sound svg { width: 100% } .sound text { fill: currentColor; font-size: 11px }
 .sound .grid { fill: none; stroke: #8886 } .sound .line { fill: none; stroke-width: 2 }

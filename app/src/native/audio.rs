@@ -145,6 +145,13 @@ fn stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
 }
 
 #[cfg(test)]
+fn tone() -> sound::Voices {
+    let mut v = sound::Voices::default();
+    v.whines[0] = sound::model::Whine { frequency: 440.0, level: 1.0 };
+    v
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -191,7 +198,7 @@ mod tests {
     fn callback_ramps_to_silence_and_resumes_at_device_rate() {
         for rate in [44100, 48000, 96000] {
             let shared = Arc::new(Mutex::new(Target {
-                voices: sound::Voices { whine_frequency: 440.0, whine: 1.0, ..Default::default() },
+                voices: tone(),
                 volume: 0.5,
             }));
             let mut renderer = Renderer::new(rate, 2, shared.clone());
@@ -247,7 +254,7 @@ mod sink_test {
     fn controlled_sink() {
         assert!(std::env::var_os("PULSE_SERVER").is_some());
         let target = Arc::new(Mutex::new(Target {
-            voices: sound::Voices { whine_frequency: 440.0, whine: 1.0, ..Default::default() },
+            voices: tone(),
             volume: 0.5,
         }));
         let stream = open(target.clone()).expect("controlled sink opens");

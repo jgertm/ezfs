@@ -65,6 +65,23 @@ pub struct Recorded {
     pub recording: Clip,
     pub synthesizer: Clip,
     pub look: Look,
+    /// The synthesizer's picture, heard as it was.
+    #[serde(default)]
+    pub there: Option<Look>,
+    #[serde(default)]
+    pub bands: Vec<Band>,
+}
+
+/// A band that stands out in the recording: its middle and width, Hz, what
+/// makes it, and how far it stands out over the bands beside it, dB, in the
+/// recording and in the synthesizer.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Band {
+    pub at: f64,
+    pub width: f64,
+    pub cause: String,
+    pub recording: f64,
+    pub change: f64,
 }
 
 /// The A-weighted level round the aircraft, dB(A), from ahead by the right,
@@ -195,6 +212,27 @@ pub fn switch(a: ((&str, &str), &Clip, f64), b: ((&str, &str), &Clip, f64)) -> S
     format!("<button type='button'>{} ⇄ {}{}{}</button>", a.0.0, b.0.0, clip(a), clip(b))
 }
 
+/// The bands that stand out in the recording, each with its number.
+fn bands(before: Option<&Case>, r: &Recorded) -> String {
+    if r.bands.is_empty() {
+        return String::new();
+    }
+    let old = before.and_then(|b| b.recorded.as_ref());
+    let mut s = String::from("<table><tr><th>Hz<th>Width<th class='recording'>Recording");
+    if old.is_some() {
+        s += "<th class='main'>main";
+    }
+    s += "<th class='change'>This change<th>Cause</tr>";
+    for b in &r.bands {
+        let _ = write!(s, "<tr><td>{:.0}<td>{:.0}<td>{:.1}", b.at, b.width, b.recording);
+        if let Some(old) = old {
+            s += &old.bands.iter().find(|o| (o.at, o.width) == (b.at, b.width)).map_or("<td>–".into(), |o| format!("<td>{:.1}", o.change));
+        }
+        let _ = write!(s, "<td>{:.1}<td>{}</tr>", b.change, b.cause);
+    }
+    s + "</table>"
+}
+
 fn case(before: Option<&Case>, c: &Case) -> String {
     let mut s = format!("<article><h3>{}, {}</h3><p>{:.0} dB(A)", c.power, c.place, c.dba);
     // A jet has no propeller.
@@ -223,18 +261,20 @@ fn case(before: Option<&Case>, c: &Case) -> String {
     let mut looks: Vec<((&str, &str), &Look)> = Vec::new();
     looks.extend(c.recorded.as_ref().map(|r| (RECORDING, &r.look)));
     looks.extend(before.map(|b| (MAIN, &b.look)));
-    looks.push((CHANGE, &c.look));
+    // Beside a recording, as heard in its place.
+    looks.insert(looks.len().min(1), (CHANGE, c.recorded.as_ref().and_then(|r| r.there.as_ref()).unwrap_or(&c.look)));
     let longest = looks.iter().map(|l| l.1.seconds).fold(0.1, f64::max);
     for ((name, class), look) in &looks {
         let _ = write!(s, "<figure><figcaption class='{class}'>{name}</figcaption><img alt='Spectrogram' src='data:image/png;base64,{}' style='width:{:.0}%'></figure>", look.spectrogram, 100.0 * look.seconds / longest);
     }
+    s += &c.recorded.as_ref().map_or(String::new(), |r| bands(before, r));
     s + &chart(&looks) + "</article>"
 }
 
 /// The cases of `after` beside those of `before`.
 pub fn html(before: Option<&Sound>, after: &Sound) -> String {
     let of = |c: &Case| before.and_then(|s| s.cases.iter().find(|b| (&b.power, &b.place) == (&c.power, &c.place)));
-    let mut s = String::from("<p>A button plays two sounds in turn, two seconds each. A recording and the synthesizer are equally loud and end at 5 kHz. main and this change are as loud as in the simulator. Spectrograms: 20 Hz to 20 kHz, lines at 100 Hz, 1 kHz and 10 kHz. Curves: third octaves, dB of the A-weighted level.</p><div class='sound'>");
+    let mut s = String::from("<p>A button plays two sounds in turn, two seconds each. A recording and the synthesizer are equally loud and end at 10 kHz. main and this change are as loud as in the simulator. Spectrograms: 20 Hz to 20 kHz, lines at 100 Hz, 1 kHz and 10 kHz. Beside a recording, this change is heard from the direction of its camera, with the reflection of its ground and the resonances of the camera. Curves: third octaves, dB of the A-weighted level. Tables: how far a band stands out over the bands beside it, dB.</p><div class='sound'>");
     after.cases.iter().for_each(|c| s += &case(of(c), c));
     for c in &after.cases {
         let Some(r) = &c.round else { continue };

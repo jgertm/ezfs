@@ -38,7 +38,7 @@
 //! - **The gas generator's whine**: its compressor's first rotor's
 //!   blade-passing tone. Its frequency is the gas generator's speed times
 //!   the rotor's blades; its level is an estimate (`Compressor::level`),
-//!   and so are its overtone and the compressor's broadband hiss.
+//!   and so are the other rotors' tones and the compressor's broadband hiss.
 //! - **The cabin**: a listener inside hears all of it through the canopy
 //!   by the field-incidence mass law, TL = 20 log10(m f) - 47 dB (Beranek
 //!   and Vér, Noise and Vibration Control Engineering, 1992, ch. 9), which
@@ -104,15 +104,21 @@ pub struct Compressor {
     pub idle_speed: f64,
     pub idle_power: f64,
     /// The speed, over that at 100 %, from which on the hiss rises no more and
-    /// the whine and its overtone fade (`FADE`): in recordings of the T-38 the whine of the taxiing
+    /// the tones fade (`FADE`): in recordings of the T-38 the whine of the taxiing
     /// aircraft fades as the engine speeds up (m-s4qlg29C4, 5 to 9 s), and at
     /// full power there is none (DX12tBlFxPg, SZpUVjXAx4w).
     pub loudest: f64,
     /// The whine's sound pressure, rms, at 1 m at that speed, Pa: ahead of the
-    /// engine and behind it, as the two below.
+    /// engine and behind it, as the two below. Of each engine, as the rest.
     pub level: [f64; 2],
-    /// Its overtone, at twice its frequency.
-    pub overtone: [f64; 2],
+    /// The tones after the whine.
+    pub tones: [Rotor; ROTORS],
+    /// How far apart the speeds of two jets are, over their mean: no two are
+    /// set quite alike.
+    pub uneven: f64,
+    /// The haze about the first two tones (`HAZE_Q`): its rms over the tone's.
+    pub haze: f64,
+    pub gearbox: Gearbox,
     /// The noise of the blades in the air's turbulence, about the whine's
     /// frequency (`HISS_LOW`).
     pub hiss: [f64; 2],
@@ -120,6 +126,77 @@ pub struct Compressor {
     /// the cockpit, where the structure brings it, Pa rms at 100 %.
     pub shaft_level: f64,
     pub shaft_inside: f64,
+}
+
+/// A tone of the compressor beside its whine: how many times a turn, and its
+/// level as `Compressor::level`. A later rotor's blades, or two rotors' together.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rotor {
+    pub blades: f64,
+    pub level: [f64; 2],
+}
+
+/// The most of these.
+pub const ROTORS: usize = 3;
+
+/// What an engine drives through a gearbox that changes gear, as a T-38's its
+/// generator and its pump: tones at so many times a turn of the engine below
+/// the speed `shift`, over that at 100 %, and at `ratio` times as many above it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gearbox {
+    pub shift: f64,
+    pub ratio: f64,
+    pub tones: [Rotor; GEARS],
+}
+
+pub const GEARS: usize = 2;
+
+/// All the tones of an engine: the whine, the other rotors' and the gearbox's.
+pub const TONES: usize = 1 + ROTORS + GEARS;
+
+/// The jets with tones of their own: the others are as the first two.
+pub const SPOOLS: usize = 2;
+pub const WHINES: usize = SPOOLS * TONES;
+/// The tones with a haze: the first two, over all engines together.
+pub const HAZES: usize = 2;
+
+/// A rotor's blades cut the long eddies that the intake draws in many times
+/// each, and none alike: this leaves noise about the tone. Its sharpness: in
+/// the T-38's cockpit at idle the haze is 200 Hz wide at 4.2 kHz, and moves with the
+/// engine's speed (m-s4qlg29C4, 0 to 7 s).
+pub const HAZE_Q: f64 = 21.0;
+
+/// A band of an engine's noise that stands out and does not follow its speed:
+/// Hz, its sharpness, and its rms over the core noise's, ahead of the engine
+/// and behind it. As a resonance of the burner or the tail pipe would be; what
+/// makes it is not known.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Roar {
+    pub frequency: f64,
+    pub q: f64,
+    pub level: [f64; 2],
+}
+
+/// The most of these.
+pub const ROARS: usize = 2;
+
+/// Noise through a band-pass, as heard: its middle, Hz, its sharpness, and its
+/// rms, Pa.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Ring {
+    pub frequency: f64,
+    pub q: f64,
+    pub level: f64,
+}
+
+/// The haze's, then the roars'.
+pub const RINGS: usize = HAZES + ROARS;
+
+/// A steady tone as heard: Hz, and its amplitude, Pa.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Whine {
+    pub frequency: f64,
+    pub level: f64,
 }
 
 /// The gas generator's shaft is heard at twice its speed, and at that
@@ -161,7 +238,7 @@ pub struct Airframe {
 }
 
 /// The most resonances a cabin may have.
-pub const RESONANCES: usize = 4;
+pub const RESONANCES: usize = 5;
 
 /// What a listener inside hears through.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -203,6 +280,8 @@ pub struct Aircraft {
     pub airframe: Airframe,
     pub cabin: Cabin,
     pub exhaust: Option<crate::exhaust::Exhaust>,
+    /// Of an aircraft with jets.
+    pub roars: [Roar; ROARS],
 }
 
 /// The state heard, at an instant: the simulation's, in body axes
@@ -277,7 +356,9 @@ pub const CORE: usize = 3;
 pub const JET: usize = 4;
 /// The compressor's (`Compressor::hiss`).
 pub const HISS: usize = 5;
-pub const BANDS: usize = 6;
+/// The shocks in the sound of a supersonic jet (`exhaust::turbojets`).
+pub const SHOCK: usize = 6;
+pub const BANDS: usize = 7;
 
 /// What the synthesiser makes, at an instant.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -287,11 +368,11 @@ pub struct Voices {
     pub harmonics: [Tone; HARMONICS],
     /// How far they waver, 0 to 1: at rest the propeller draws turbulence in.
     pub gusty: f64,
-    /// The compressor's tone as heard, Hz, and its amplitude, Pa.
-    pub whine_frequency: f64,
-    pub whine: f64,
-    /// Its overtone's amplitude, Pa.
-    pub overtone: f64,
+    /// The compressors' tones as heard: the whine first, then its engine's
+    /// other tones (`TONES`), then the second engine's.
+    pub whines: [Whine; WHINES],
+    /// The haze about the engines' first two tones, and their roars.
+    pub rings: [Ring; RINGS],
     pub bands: [Band; BANDS],
     /// The gas generator's shaft's tone as heard, Hz, and its amplitude
     /// where the listener is, Pa.
@@ -528,8 +609,8 @@ pub fn mixed(ac: &Aircraft, s: &Inputs) -> Voices {
         if s.jets.iter().any(|j| j.speed > 0.0) {
             let k = 10f64.powf(JET_ROAR / 20.0);
             v.bands.iter_mut().for_each(|b| b.rms *= k);
-            v.whine *= k;
-            v.overtone *= k;
+            v.whines.iter_mut().for_each(|t| t.level *= k);
+            v.rings.iter_mut().for_each(|r| r.level *= k);
         }
     }
     v
@@ -671,25 +752,46 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
         }
     }
 
+    // From the level ahead to that behind evenly in decibels.
+    let towards = |[ahead, behind]: [f64; 2]| if ahead > 0.0 { ahead * (behind / ahead).powf((1.0 - g.cos) / 2.0) } else { 0.0 };
     if let Some(comp) = &ac.compressor {
-        // Turbojets alike turn nearly alike: the fastest stands for all.
+        let running = s.jets.iter().filter(|j| j.speed > 0.0).count();
+        // A jet each, and none of them: the gas generator.
         let n = s.jets.iter().map(|j| j.speed).fold(comp.speed(s.core.clamp(0.0, 1.5)), f64::max);
-        v.whine_frequency = comp.blades as f64 * comp.rpm / 60.0 * n * heard;
+        let spools: [f64; SPOOLS] = if running == 0 {
+            std::array::from_fn(|i| if i == 0 { n } else { 0.0 })
+        } else {
+            std::array::from_fn(|i| s.jets[i].speed * (1.0 + comp.uneven * (0.5 - i as f64)))
+        };
         // The level: estimated at one speed, and up to it as the leading terms of
         // Heidmann's fan-tone method scale it, the temperature rise
         // squared (as the speed squared) times the mass flow (as the
         // speed): pressure as the speed to the 2.5. Spherical spreading
         // from the hub.
-        let over = n / comp.loudest;
-        let spread = std::f64::consts::SQRT_2 * over.min(1.0).powf(2.5) / g.distance.max(1.0);
-        let fade = over.max(1.0).powf(-FADE);
-        // From the level ahead to that behind evenly in decibels.
-        let towards = |[ahead, behind]: [f64; 2]| if ahead > 0.0 { ahead * (behind / ahead).powf((1.0 - g.cos) / 2.0) } else { 0.0 };
-        v.whine = towards(comp.level) * spread * fade;
-        v.overtone = towards(comp.overtone) * spread * fade;
-        let f = v.whine_frequency;
+        let spread = |n: f64| std::f64::consts::SQRT_2 * (n / comp.loudest).min(1.0).powf(2.5) / g.distance.max(1.0);
+        for (n, tones) in spools.into_iter().zip(v.whines.chunks_exact_mut(TONES)) {
+            if n <= 0.0 {
+                continue;
+            }
+            // Each of the first jets stands for its share of all.
+            let fade = (n / comp.loudest).max(1.0).powf(-FADE) * (running.max(SPOOLS) as f64 / SPOOLS as f64).sqrt();
+            let whine = Rotor { blades: comp.blades as f64, level: comp.level };
+            let gear = if n > comp.gearbox.shift { comp.gearbox.ratio } else { 1.0 };
+            let driven = comp.gearbox.tones.map(|t| Rotor { blades: t.blades * gear, ..t });
+            for (tone, r) in tones.iter_mut().zip(std::iter::once(&whine).chain(&comp.tones).chain(&driven)) {
+                *tone = Whine { frequency: r.blades * comp.rpm / 60.0 * n * heard, level: towards(r.level) * spread(n) * fade };
+            }
+        }
+        for (i, haze) in v.rings.iter_mut().take(HAZES).enumerate() {
+            let of = |f: fn(&Whine) -> f64| v.whines.iter().skip(i).step_by(TONES).map(f).sum::<f64>();
+            let power = of(|t| t.level * t.level / 2.0);
+            if comp.haze > 0.0 && power > 0.0 {
+                *haze = Ring { frequency: of(|t| t.frequency * t.level) / of(|t| t.level), q: HAZE_Q, level: comp.haze * power.sqrt() };
+            }
+        }
+        let f = comp.blades as f64 * comp.rpm / 60.0 * n * heard;
         if comp.hiss[0] > 0.0 {
-            v.bands[HISS] = Band { low: HISS_LOW * f, high: HISS_HIGH * f, end: HISS_END * f, rms: towards(comp.hiss) * spread / std::f64::consts::SQRT_2 };
+            v.bands[HISS] = Band { low: HISS_LOW * f, high: HISS_HIGH * f, end: HISS_END * f, rms: towards(comp.hiss) * spread(n) / std::f64::consts::SQRT_2 };
         }
         v.shaft_frequency = SHAFT_ORDER * comp.rpm / 60.0 * n * heard;
         let shaft = std::f64::consts::SQRT_2 * n.powf(SHAFT_POWER);
@@ -718,7 +820,10 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
     }
 
     if s.jets.iter().any(|j| j.speed > 0.0) {
-        [v.bands[CORE], v.bands[JET]] = crate::exhaust::turbojets(s, heard);
+        [v.bands[CORE], v.bands[JET], v.bands[SHOCK]] = crate::exhaust::turbojets(s, heard);
+        for (ring, r) in v.rings.iter_mut().skip(HAZES).zip(&ac.roars) {
+            *ring = Ring { frequency: r.frequency * heard, q: r.q, level: towards(r.level) * v.bands[CORE].rms };
+        }
     }
 
     if s.inside {

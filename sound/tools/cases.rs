@@ -28,10 +28,56 @@ pub struct Recording {
     /// much air, which takes the high frequencies. Its place stays the
     /// camera's.
     pub distance: Option<f64>,
+    /// The angle from the nose to the camera, degrees, if it is not where the
+    /// game's is: a jet does not sound alike all round.
+    pub angle: Option<f64>,
     /// The resonances of the camera and what holds it: Hz, dB and Q. The
     /// synthesizer's clip is heard through them too.
     #[serde(default)]
     pub colour: Vec<[f64; 3]>,
+    /// Below this the camera hears little, Hz.
+    pub low_cut: Option<f64>,
+    /// The ground's reflection at the camera, which the synthesizer's clip
+    /// has too.
+    pub ground: Option<Ground>,
+    /// What stands out in the recording: the page gives the level of each.
+    #[serde(default, rename = "band")]
+    pub bands: Vec<Stands>,
+}
+
+/// `sound::ground::Ground`: a table of the recording.
+#[derive(Clone, Deserialize)]
+pub struct Ground {
+    pub microphone: f64,
+    pub resistivity: f64,
+    pub layer: Option<f64>,
+    pub source: Vec<[f64; 3]>,
+    pub air: Option<Air>,
+}
+
+/// `sound::ground::Air`: a table of the ground.
+#[derive(Clone, Copy, Deserialize)]
+pub struct Air {
+    pub temperature: f64,
+    pub turbulence: f64,
+    pub flutter: f64,
+}
+
+impl Ground {
+    pub fn heard(&self) -> sound::ground::Ground {
+        let air = self.air.map(|a| sound::ground::Air { temperature: a.temperature, turbulence: a.turbulence, flutter: a.flutter });
+        sound::ground::Ground { microphone: self.microphone, resistivity: self.resistivity, layer: self.layer, source: self.source.clone(), air }
+    }
+}
+
+/// A band: its middle and width, Hz, the part of the clip that has it, s (all
+/// if not given), and what makes it.
+#[derive(Clone, Deserialize)]
+pub struct Stands {
+    pub at: f64,
+    pub width: f64,
+    pub during: Option<[f64; 2]>,
+    pub cause: String,
 }
 
 impl Recordings {
@@ -99,6 +145,23 @@ pub fn cases(ac: &sim::Aircraft, listeners: &Listeners, list: &Recordings, secon
         }).into()
     })
 }
+
+impl Case {
+    /// The case as heard from an angle from the nose, degrees, level with the
+    /// aircraft and `ROUND` from it, by one who stands still.
+    pub fn from_angle(&self, degrees: f64) -> Case {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let frames = self.frames.iter().map(|s| {
+            let ([x, y, z], across) = (s.axis, s.axis[0].hypot(s.axis[1]).max(1e-9));
+            let side = [-y / across, x / across, 0.0];
+            sound::Inputs { listener: std::array::from_fn(|i| ROUND * (cos * [x, y, z][i] + sin * side[i])), listener_velocity: s.velocity.map(|v| -v), ..*s }
+        });
+        Case { power: self.power, place: self.place, frames: frames.collect() }
+    }
+}
+
+/// How far from the hub, m: beyond the sources' distances from each other.
+pub const ROUND: f64 = 30.0;
 
 /// The case's sound as the synthesizer makes it, Pa, from the second on, when
 /// the voices have settled.
