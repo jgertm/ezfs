@@ -299,28 +299,42 @@ fn land_octave(at: NoiseAt3, octave: u32, up: vec3f, e1: vec3f, e2: vec3f, to_pi
     // its middle.
     let edges = to_pixels * mat3x2f(vec2f(e1.x, e2.x) * size, vec2f(e1.y, e2.y) * size, vec2f(e1.z, e2.z) * size);
     let reach = 0.5 * (abs(edges[0]) + abs(edges[1]) + abs(edges[2])) + sqrt(LAND_REACH);
-    var sum = vec3f(0.0);
-    for (var dz = -1; dz <= 1; dz++) {
-        for (var dy = -1; dy <= 1; dy++) {
-            for (var dx = -1; dx <= 1; dx++) {
-                let n = vec3i(dx, dy, dz);
-                let corner = vec3f(n) - frac;
-                let window = max(0.0, 1.0 - abs(dot(corner + 0.5, up)));
-                // The ground does not pass through the cell, or none of
-                // its lights reaches the pixel.
-                if window <= 0.0 || any(abs(edges * (corner + 0.5)) > reach) {
-                    continue;
-                }
-                let hash = noise_hash3(key, bitcast<vec3u>(cell + n));
-                let h = (vec4f(vec4u(hash & 255u, (hash >> 8u) & 255u, (hash >> 16u) & 255u, hash >> 24u)) + 0.5) / 256.0;
-                let pixels = edges * (corner + h.xyz);
-                let away = dot(pixels, pixels);
-                if away > LAND_REACH {
-                    continue;
-                }
-                sum += window * -log(h.w) * exp(-away / (2.0 * LAND_SIGMA * LAND_SIGMA)) * land_lamp(cell + n, octave, other);
-            }
+    // The cells that the ground passes through and whose lights may reach
+    // the pixel, a bit each, in the order of x, then y, then z. Found
+    // before any is worked out: pixels run in step, and so take as many
+    // turns below as one of them has cells, not one for each cell that
+    // any of them has.
+    let x = vec3f(-0.5, 0.5, 1.5) - frac.x;
+    var cells = 0u;
+    for (var z = 0u; z < 3u; z++) {
+        for (var y = 0u; y < 3u; y++) {
+            let row = vec2f(f32(y), f32(z)) - 0.5 - frac.yz;
+            let above = abs(x * up.x + dot(row, up.yz));
+            let right = abs(x * edges[0].x + row.x * edges[1].x + row.y * edges[2].x);
+            let down = abs(x * edges[0].y + row.x * edges[1].y + row.y * edges[2].y);
+            let near = select(vec3u(0u), vec3u(1u, 2u, 4u), max(above, max(right / reach.x, down / reach.y)) < vec3f(1.0));
+            cells |= (near.x | near.y | near.z) << (3u * y + 9u * z);
         }
+    }
+    var sum = vec3f(0.0);
+    for (var turn = 0u; turn < 27u && cells != 0u; turn++) {
+        // The bit's number is x + 3 y + 9 z.
+        let bit = f32(countTrailingZeros(cells));
+        cells &= cells - 1u;
+        let layer = floor((bit + 0.5) / 9.0);
+        let line = floor((bit - 9.0 * layer + 0.5) / 3.0);
+        let along = vec3f(bit - 9.0 * layer - 3.0 * line, line, layer) - 1.0;
+        let n = vec3i(along);
+        let corner = along - frac;
+        let window = max(0.0, 1.0 - abs(dot(corner + 0.5, up)));
+        let hash = noise_hash3(key, bitcast<vec3u>(cell + n));
+        let h = (vec4f(vec4u(hash & 255u, (hash >> 8u) & 255u, (hash >> 16u) & 255u, hash >> 24u)) + 0.5) / 256.0;
+        let pixels = edges * (corner + h.xyz);
+        let away = dot(pixels, pixels);
+        if away > LAND_REACH {
+            continue;
+        }
+        sum += window * -log(h.w) * exp(-away / (2.0 * LAND_SIGMA * LAND_SIGMA)) * land_lamp(cell + n, octave, other);
     }
     return sum * size * size / (2.0 * PI * LAND_SIGMA * LAND_SIGMA * area);
 }
