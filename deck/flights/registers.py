@@ -1,8 +1,8 @@
 """The registers of the program's pixel shaders on the Deck, and their check (README.md, "Check the shader registers").
 
 A flight with `--shader-stats` has Mesa's RADV write each compiled shader's statistics to its stderr.log, and the
-program writes the name and defines of each of its draws before RADV compiles the draw's pipeline
-(`render::gpu`, "ezfs pipeline:"). This module reads the first pixel shader after each of those lines.
+program writes the name and defines of each of its draws before and after RADV compiles the draw's pipeline
+(`render::gpu`, `reported`). This module reads the pixel shader between those two lines.
 """
 
 import argparse
@@ -13,36 +13,54 @@ from pathlib import Path
 
 HERE = Path(__file__).absolute().parent
 RECORDED = HERE / "registers.json"
-LABEL = re.compile(r"^ezfs pipeline: (.*?) \| ?(.*)$")
+LABEL = re.compile(r"^ezfs pipeline( made)?: (.*?) \| ?(.*)$")
 STAGE = re.compile(r"^(\w[\w ]* Shader)\b.*:\s*$")
+
+
+class Mixed(ValueError):
+    """The log has the statistics of two pipelines in one another: it does not say which shader is whose."""
 
 
 def read(log):
     """{"<draw> | <defines>": {"vgprs", "pre_sched", "groups"}}: each labelled draw's pixel shader, from RADV's
-    statistics in the text of a stderr.log."""
+    statistics in the text of a stderr.log. A pipeline outside the labels, as of the text, is not read."""
     table = {}
-    label = stage = None
-    lines = log.splitlines()
-    i = 0
-    while i < len(lines):
-        line = lines[i]
-        m = LABEL.match(line)
-        if m:
-            label = f"{m[1]} | {m[2]}"
-        m = STAGE.match(line)
-        if m:
-            stage = m[1]
-        if line.startswith("*** SHADER STATS ***"):
-            stats = {}
-            i += 1
-            while i < len(lines) and not lines[i].startswith("****"):
-                key, _, value = lines[i].partition(": ")
-                stats[key] = value
-                i += 1
-            if label and stage == "Pixel Shader":
-                table[label] = {"vgprs": int(stats["VGPRs"]), "pre_sched": int(stats["Pre-Sched VGPRs"]), "groups": int(stats["Subgroups per SIMD"])}
+    label = stage = found = None
+    lines = iter(log.splitlines())
+    for line in lines:
+        if line.startswith("ezfs pipeline"):
+            m = LABEL.match(line)
+            if not m:
+                raise Mixed(f"not a pipeline's line: {line}")
+            name = f"{m[2]} | {m[3]}"
+            if m[1]:
+                if name != label:
+                    raise Mixed(f"{name} is made, but {label or 'nothing'} was started")
+                if found:
+                    table[label] = found
                 label = None
-        i += 1
+            elif label:
+                raise Mixed(f"{name} starts before {label} is made")
+            else:
+                label = name
+            stage = found = None
+        elif m := STAGE.match(line):
+            stage = m[1]
+        elif line.startswith("*** SHADER STATS ***"):
+            stats = {}
+            for line in lines:
+                if line.startswith("****"):
+                    break
+                key, _, value = line.partition(": ")
+                if key in stats or key.startswith("ezfs pipeline"):
+                    raise Mixed(f"{line!r} in the statistics of {label}")
+                stats[key] = value
+            if label and stage == "Pixel Shader":
+                if found:
+                    raise Mixed(f"{label} has two pixel shaders")
+                found = {"vgprs": int(stats["VGPRs"]), "pre_sched": int(stats["Pre-Sched VGPRs"]), "groups": int(stats["Subgroups per SIMD"])}
+    if label:
+        raise Mixed(f"{label} is not made at the end of the log")
     return table
 
 
@@ -87,7 +105,11 @@ def lines(table):
 
 def check(log, record=False, recorded=RECORDED):
     """Prints the table and either records it or checks it against the recorded values. True if nothing regressed."""
-    table = read(log)
+    try:
+        table = read(log)
+    except Mixed as mixed:
+        print(f"deck registers: the log is not readable: {mixed}", file=sys.stderr)
+        return False
     if not table:
         print("deck registers: no labelled pixel shader in the log", file=sys.stderr)
         return False

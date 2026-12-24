@@ -4080,13 +4080,7 @@ fn pipelines(
         // once, the camera in it or not.
         let cull_mode = if draw == Draw::RotorDecal { Some(wgpu::Face::Front) } else { cull_mode };
         let first = pass.colors.first().copied().or(pass.depth).expect("a target");
-        // The draw and its defines before the driver's statistics of its
-        // shaders, which Mesa's RADV writes as it makes the pipeline
-        // (deck/flights README, "Read the shader registers").
-        if std::env::var("RADV_DEBUG").is_ok_and(|flags| flags.contains("shaderstats")) {
-            eprintln!("ezfs pipeline: {} | {}", draw.name(), defines.join(","));
-        }
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let make = || device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(draw.name()),
             layout: Some(layouts.of(draw)),
             vertex: wgpu::VertexState {
@@ -4115,9 +4109,28 @@ fn pipelines(
             multiview_mask: None,
             cache: None,
         });
+        let pipeline = if std::env::var("RADV_DEBUG").is_ok_and(|flags| flags.contains("shaderstats")) {
+            reported(&format!("{} | {}", draw.name(), defines.join(",")), |line| eprintln!("{line}"), make)
+        } else {
+            make()
+        };
         built.insert(draw, (pipeline, cost));
     }
     Ok(Pipelines { pipelines: built })
+}
+
+/// Makes a pipeline between two lines that name it. Mesa's RADV writes
+/// the statistics of a pipeline's shaders as it makes it, without its name
+/// (deck/flights README, "Read the shader registers"). One is made at a
+/// time, whatever the threads (`make_asides`): what is between the lines is
+/// then of that pipeline alone.
+fn reported<T>(name: &str, say: impl Fn(&str), make: impl FnOnce() -> T) -> T {
+    static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _alone = ALONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    say(&format!("ezfs pipeline: {name}"));
+    let made = make();
+    say(&format!("ezfs pipeline made: {name}"));
+    made
 }
 
 /// A pipeline being made aside (`crate::aside`): the browser's when it
@@ -11178,6 +11191,38 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The statistics of a pipeline are between the lines with its name,
+    /// though all the cores make the pipelines.
+    #[test]
+    fn pipelines_are_reported_one_at_a_time() {
+        let said = std::sync::Mutex::new(Vec::new());
+        let say = |line: &str| said.lock().unwrap().push(line.to_string());
+        let (threads, each) = (8, 20);
+        let start = std::sync::Barrier::new(threads);
+        std::thread::scope(|scope| {
+            for thread in 0..threads {
+                let (say, start) = (&say, &start);
+                scope.spawn(move || {
+                    start.wait();
+                    for n in 0..each {
+                        let name = format!("{thread} | {n}");
+                        reported(&name, say, || {
+                            say(&format!("vertex {name}"));
+                            std::thread::yield_now();
+                            say(&format!("pixel {name}"));
+                        });
+                    }
+                });
+            }
+        });
+        let said = said.into_inner().unwrap();
+        assert_eq!(said.len(), threads * each * 4);
+        for lines in said.chunks(4) {
+            let name = lines[0].strip_prefix("ezfs pipeline: ").expect("a pipeline's first line");
+            assert_eq!(lines[1..], [format!("vertex {name}"), format!("pixel {name}"), format!("ezfs pipeline made: {name}")]);
+        }
+    }
 
     /// The draws of Air Combat, whose pipelines are made in whatever light
     /// a fight begins, draw in every other: `set_light` changes none of
