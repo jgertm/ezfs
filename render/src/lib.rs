@@ -30,6 +30,7 @@ pub mod scale;
 pub mod shader;
 pub mod shadow;
 pub mod sky_view;
+mod slots;
 pub mod terrain;
 pub mod water;
 pub mod waves;

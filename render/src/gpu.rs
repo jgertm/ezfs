@@ -23,6 +23,7 @@ use crate::shader::{FragmentCost, preprocess};
 #[cfg(feature = "naga")]
 use crate::shader::{fragment_cost, instrument};
 use crate::shadow;
+use crate::slots::Slots;
 use crate::terrain::{self, STRIDES, TerrainVertex};
 use crate::{
     Lamp, Metered, ATMOSPHERE_SAMPLES, Atmosphere, SPECTRUM, DrawStats, HEIGHTFIELD_SIZE, Heightfield, PassStats, Shaders, Star, Stats,
@@ -5743,9 +5744,9 @@ fn placed_caster_groups(placements: &[crate::landmark::Placement], prototype: &[
 struct Tile {
     origin: glam::DVec3,
     vertices: wgpu::Buffer,
-    /// Where the tile is relative to the camera, rewritten every frame it
-    /// is drawn.
-    offset: wgpu::Buffer,
+    /// The slot of its `TileUniform`: where the tile is relative to the
+    /// camera, set in every frame it is drawn (`Renderer::place_tiles`).
+    slot: u32,
     bind_group: wgpu::BindGroup,
     /// The table of roads the bind group has, by its key; `None` for
     /// the table with no roads.
@@ -5781,7 +5782,6 @@ impl Tile {
     /// Frees its buffers on the GPU now: see `destroy`.
     fn destroy(self) {
         destroy(&self.vertices);
-        destroy(&self.offset);
         self.surface.destroy();
         if let Some((_, shores)) = &self.shores {
             destroy(&shores.indices);
@@ -5987,8 +5987,9 @@ struct PavedChunk {
     /// Indices: the pavement's, then the paint's.
     count: u32,
     grid_per_metre: [[f32; 3]; 2],
-    /// `Chunk` in pavement.wgsl, rewritten every frame it is drawn.
-    uniform: wgpu::Buffer,
+    /// The slot of its `PavementUniform`, set in every frame it is drawn
+    /// (`Renderer::place_tiles`).
+    slot: u32,
     bind_group: wgpu::BindGroup,
     roads: Option<u64>,
 }
@@ -6028,7 +6029,6 @@ impl PavedChunk {
     fn destroy(&self) {
         destroy(&self.vertices);
         destroy(&self.indices);
-        destroy(&self.uniform);
     }
 }
 
@@ -6358,6 +6358,8 @@ pub struct Renderer {
     config: wgpu::SurfaceConfiguration,
     layouts: Layouts,
     tiles: HashMap<u64, Tile>,
+    /// The uniforms of the tiles and of the pavement's chunks.
+    slots: Slots,
     landmarks: HashMap<u64, Landmark>,
     billboard_art: wgpu::TextureView,
     billboard_sampler: wgpu::Sampler,
@@ -7321,6 +7323,7 @@ impl Renderer {
             config,
             layouts,
             tiles: HashMap::new(),
+            slots: Slots::default(),
             landmarks: HashMap::new(),
             billboard_art,
             billboard_sampler,
@@ -7838,7 +7841,7 @@ impl Renderer {
             for key in keys {
                 let tile = &self.tiles[&key];
                 let roads = tile.roads.and_then(|k| self.roads.get(&k)).unwrap_or(&self.no_roads);
-                let bind_group = self.tile_group(&tile.offset, roads, &tile.surface_view);
+                let bind_group = self.tile_group(tile.slot, roads, &tile.surface_view);
                 self.tiles.get_mut(&key).expect("listed above").bind_group = bind_group;
             }
         }
@@ -8196,12 +8199,7 @@ impl Renderer {
             contents: bytemuck::cast_slice(&mesh.vertices),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        let offset = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("tile"),
-            size: size_of::<TileUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let slot = self.slots.take(&self.device);
         let PreparedTile { levels, water, shares } = prepared;
         let surface = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("tile surface"),
@@ -8222,13 +8220,13 @@ impl Renderer {
             );
         }
         let surface_view = surface.create_view(&wgpu::TextureViewDescriptor::default());
-        let bind_group = self.tile_group(&offset, &self.no_roads, &surface_view);
+        let bind_group = self.tile_group(slot, &self.no_roads, &surface_view);
         let old = self.tiles.insert(
             key,
             Tile {
                 origin: mesh.origin,
                 vertices,
-                offset,
+                slot,
                 bind_group,
                 roads: None,
                 surface,
@@ -8239,17 +8237,18 @@ impl Renderer {
             },
         );
         if let Some(old) = old {
+            self.slots.give(old.slot);
             old.destroy();
         }
     }
 
     /// A terrain tile's bind group, with a table of roads and its surface.
-    fn tile_group(&self, uniform: &wgpu::Buffer, roads: &RoadTable, surface: &wgpu::TextureView) -> wgpu::BindGroup {
+    fn tile_group(&self, slot: u32, roads: &RoadTable, surface: &wgpu::TextureView) -> wgpu::BindGroup {
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tile"),
             layout: &self.layouts.tile_group,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 0, resource: self.slots.binding(slot) },
                 wgpu::BindGroupEntry { binding: 1, resource: roads.buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: self.road_styles.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.wave_tiles_view) },
@@ -8303,7 +8302,7 @@ impl Renderer {
         let Some(table) = self.roads.remove(&key) else { return };
         let keys: Vec<u64> = self.tiles.iter().filter(|(_, tile)| tile.roads == Some(key)).map(|(k, _)| *k).collect();
         for k in keys {
-            let bind_group = self.tile_group(&self.tiles[&k].offset, &self.no_roads, &self.tiles[&k].surface_view);
+            let bind_group = self.tile_group(self.tiles[&k].slot, &self.no_roads, &self.tiles[&k].surface_view);
             let tile = self.tiles.get_mut(&k).expect("found above");
             tile.bind_group = bind_group;
             tile.roads = None;
@@ -8311,7 +8310,7 @@ impl Renderer {
         for PavedLevel { chunks, field, .. } in self.pavement.values_mut() {
             let surface = field.as_ref().map_or(&self.no_surface_view, |f| &f.view);
             for chunk in chunks.iter_mut().filter(|chunk| chunk.roads == Some(key)) {
-                chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, (&self.no_roads, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (surface, &self.surface_sampler));
+                chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, self.slots.binding(chunk.slot), (&self.no_roads, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (surface, &self.surface_sampler));
                 chunk.roads = None;
             }
         }
@@ -8345,7 +8344,7 @@ impl Renderer {
                 continue;
             }
             let table = wanted.map_or(&self.no_roads, |key| &self.roads[&key]);
-            let bind_group = self.tile_group(&tile.offset, table, &tile.surface_view);
+            let bind_group = self.tile_group(tile.slot, table, &tile.surface_view);
             let tile = self.tiles.get_mut(&draw.key).expect("found above");
             tile.bind_group = bind_group;
             tile.roads = wanted;
@@ -8357,33 +8356,35 @@ impl Renderer {
     /// (`drop_landmark`).
     pub fn upload_pavement(&mut self, key: u64, mesh: &crate::pavement::Mesh) {
         self.note(format!("pavement {key:x}"));
+        self.drop_pavement(key);
         let field = mesh.field.as_ref().map(|field| self.upload_field(field));
+        let slots: Vec<u32> = mesh.chunks.iter().map(|_| self.slots.take(&self.device)).collect();
         let surface = field.as_ref().map_or(&self.no_surface_view, |f| &f.view);
         let chunks = mesh
             .chunks
             .iter()
-            .map(|chunk| {
+            .zip(slots)
+            .map(|(chunk, slot)| {
                 let buffer = |label, contents: &[u8], usage| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage });
-                let uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("pavement"),
-                    size: size_of::<PavementUniform>() as u64,
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
                 PavedChunk {
                     origin: chunk.origin,
                     vertices: buffer("pavement", &chunk.vertices, wgpu::BufferUsages::VERTEX),
                     indices: buffer("pavement", bytemuck::cast_slice(&chunk.indices), wgpu::BufferUsages::INDEX),
                     count: chunk.indices.len() as u32,
                     grid_per_metre: chunk.grid_per_metre,
-                    bind_group: Self::group_of(&self.device, &self.layouts.tile_group, &uniform, (&self.no_roads, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (surface, &self.surface_sampler)),
-                    uniform,
+                    bind_group: Self::group_of(&self.device, &self.layouts.tile_group, self.slots.binding(slot), (&self.no_roads, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (surface, &self.surface_sampler)),
+                    slot,
                     roads: None,
                 }
             })
             .collect();
-        if let Some(old) = self.pavement.insert(key, PavedLevel { below: mesh.below, chunks, field }) {
-            old.destroy();
+        self.pavement.insert(key, PavedLevel { below: mesh.below, chunks, field });
+    }
+
+    fn drop_pavement(&mut self, key: u64) {
+        if let Some(level) = self.pavement.remove(&key) {
+            level.chunks.iter().for_each(|chunk| self.slots.give(chunk.slot));
+            level.destroy();
         }
     }
 
@@ -8425,12 +8426,12 @@ impl Renderer {
 
     /// A bind group of the terrain's layout: a uniform, a table of
     /// roads, the roads' styles and the waves' tiles.
-    fn group_of(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &wgpu::Buffer, roads: (&RoadTable, &wgpu::Sampler), styles: &wgpu::Buffer, waves: (&wgpu::TextureView, &wgpu::Sampler), surface: (&wgpu::TextureView, &wgpu::Sampler)) -> wgpu::BindGroup {
+    fn group_of(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: wgpu::BindingResource, roads: (&RoadTable, &wgpu::Sampler), styles: &wgpu::Buffer, waves: (&wgpu::TextureView, &wgpu::Sampler), surface: (&wgpu::TextureView, &wgpu::Sampler)) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("pavement"),
             layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 0, resource: uniform },
                 wgpu::BindGroupEntry { binding: 1, resource: roads.0.buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: styles.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(waves.0) },
@@ -8455,7 +8456,7 @@ impl Renderer {
             }
             let table = wanted.map_or(&self.no_roads, |key| &self.roads[&key]);
             let surface = field.as_ref().map_or(&self.no_surface_view, |f| &f.view);
-            chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, (table, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (surface, &self.surface_sampler));
+            chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, self.slots.binding(chunk.slot), (table, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (surface, &self.surface_sampler));
             chunk.roads = wanted;
         }
     }
@@ -9025,9 +9026,7 @@ impl Renderer {
         if let Some(placed) = self.landmarks.remove(&key).and_then(|l| l.placed) {
             destroy(&placed.buffer);
         }
-        if let Some(level) = self.pavement.remove(&key) {
-            level.destroy();
-        }
+        self.drop_pavement(key);
         Self::drop_parts(&mut self.landmark_arena, key);
         if self.placed.keys.contains(&key) {
             self.placed.keys.clear();
@@ -9049,6 +9048,7 @@ impl Renderer {
 
     pub fn drop_tile(&mut self, key: u64) {
         if let Some(tile) = self.tiles.remove(&key) {
+            self.slots.give(tile.slot);
             tile.destroy();
         }
     }
@@ -9458,6 +9458,7 @@ impl Renderer {
         self.bind_roads(&view.terrain);
         self.prepare_shores(&view.terrain);
         self.bind_pavement_roads(&view.pavement);
+        self.place_tiles(view);
         // A pixel's angle, as the shaders have it (`frame_uniform`).
         let pixel = 2.0 * (view.fov_y / 2.0).tan() / self.picture.1 as f32;
         self.prepare_bridges(&view.bridges, &view.bridge_casters, view.camera_pos, pixel);
@@ -10334,6 +10335,49 @@ impl Renderer {
         }
     }
 
+    /// Where the terrain's tiles and the pavement's chunks drawn are from
+    /// the camera, and the roads and the land on them.
+    fn place_tiles(&mut self, view: &View) {
+        for draw in &view.terrain {
+            let Some(tile) = self.tiles.get(&draw.key) else { continue };
+            // The roads the bind group has, which are the draw's unless
+            // their table has gone since.
+            let roads = draw.roads.filter(|roads| tile.roads == Some(roads.key));
+            let uniform = TileUniform {
+                offset: (tile.origin - view.camera_pos).as_vec3().extend(0.0).to_array(),
+                road_place: roads.map_or([1.0, 1.0, 0.0, 0.0], |roads| roads.place),
+                road_metres: roads.map_or([1.0; 4], |roads| [roads.metres[0], roads.metres[1], roads.metres[2], 0.0]),
+                land: self.land.place(draw.land),
+            };
+            self.slots.set(tile.slot, bytemuck::bytes_of(&uniform));
+        }
+        for draw in &view.pavement {
+            let Some(level) = self.pavement.get(&draw.key) else { continue };
+            let Some(chunk) = level.chunks.get(draw.chunk) else { continue };
+            let below = level.below;
+            let roads = draw.roads.filter(|roads| chunk.roads == Some(roads.key));
+            let [east, north] = chunk.grid_per_metre;
+            let uniform = PavementUniform {
+                tile: TileUniform {
+                    offset: (chunk.origin - view.camera_pos).as_vec3().extend(below).to_array(),
+                    road_place: roads.map_or([1.0, 1.0, 0.0, 0.0], |roads| roads.place),
+                    road_metres: roads.map_or([1.0; 4], |roads| [roads.metres[0], roads.metres[1], roads.metres[2], 0.0]),
+                    land: [1.0, 0.0, 0.0, 0.0],
+                },
+                grid_east: [east[0], east[1], east[2], 0.0],
+                grid_north: [north[0], north[1], north[2], 0.0],
+                // The far mesh's field, or on a chunk of a level whether
+                // it hands over to its airport's far mesh.
+                field_origin: level.field.as_ref().map_or([0.0; 4], |f| (f.origin - view.camera_pos).as_vec3().extend(f.grid[2]).to_array()),
+                field_east: level.field.as_ref().map_or([0.0; 4], |f| [f.east[0], f.east[1], f.east[2], f.grid[0]]),
+                field_north: level.field.as_ref().map_or([0.0; 4], |f| [f.north[0], f.north[1], f.north[2], f.grid[1]]),
+                field_size: level.field.as_ref().map_or([0.0, 0.0, if draw.far { 1.0 } else { 0.0 }, 0.0], |f| [f.grid[3], f.grid[4], 1.0, 0.0]),
+            };
+            self.slots.set(chunk.slot, bytemuck::bytes_of(&uniform));
+        }
+        self.slots.write(&self.queue);
+    }
+
     /// The quadrants of the terrain's tiles of one kind (`Quadrants`).
     /// Whether any of the terrain drawn has open water: the triangles
     /// `draw_terrain` draws for `Quadrants::Open`.
@@ -10363,16 +10407,6 @@ impl Renderer {
             if shores.is_none() && !(0..4).any(drawn_here) {
                 continue;
             }
-            // The roads the bind group has, which are the draw's unless
-            // their table has gone since.
-            let roads = draw.roads.filter(|roads| tile.roads == Some(roads.key));
-            let uniform = TileUniform {
-                offset: (tile.origin - view.camera_pos).as_vec3().extend(0.0).to_array(),
-                road_place: roads.map_or([1.0, 1.0, 0.0, 0.0], |roads| roads.place),
-                road_metres: roads.map_or([1.0; 4], |roads| [roads.metres[0], roads.metres[1], roads.metres[2], 0.0]),
-                land: self.land.place(draw.land),
-            };
-            self.queue.write_buffer(&tile.offset, 0, bytemuck::bytes_of(&uniform));
             pass.set_bind_group(1, &tile.bind_group, &[]);
             pass.set_vertex_buffer(0, tile.vertices.slice(..));
             if let Some(shores) = shores {
@@ -10429,28 +10463,6 @@ impl Renderer {
                 Some((draw, level, level.chunks.get(draw.chunk)?))
             })
             .collect();
-        for &(draw, level, chunk) in &chunks {
-            let below = level.below;
-            let roads = draw.roads.filter(|roads| chunk.roads == Some(roads.key));
-            let [east, north] = chunk.grid_per_metre;
-            let uniform = PavementUniform {
-                tile: TileUniform {
-                    offset: (chunk.origin - view.camera_pos).as_vec3().extend(below).to_array(),
-                    road_place: roads.map_or([1.0, 1.0, 0.0, 0.0], |roads| roads.place),
-                    road_metres: roads.map_or([1.0; 4], |roads| [roads.metres[0], roads.metres[1], roads.metres[2], 0.0]),
-                    land: [1.0, 0.0, 0.0, 0.0],
-                },
-                grid_east: [east[0], east[1], east[2], 0.0],
-                grid_north: [north[0], north[1], north[2], 0.0],
-                // The far mesh's field, or on a chunk of a level whether
-                // it hands over to its airport's far mesh.
-                field_origin: level.field.as_ref().map_or([0.0; 4], |f| (f.origin - view.camera_pos).as_vec3().extend(f.grid[2]).to_array()),
-                field_east: level.field.as_ref().map_or([0.0; 4], |f| [f.east[0], f.east[1], f.east[2], f.grid[0]]),
-                field_north: level.field.as_ref().map_or([0.0; 4], |f| [f.north[0], f.north[1], f.north[2], f.grid[1]]),
-                field_size: level.field.as_ref().map_or([0.0, 0.0, if draw.far { 1.0 } else { 0.0 }, 0.0], |f| [f.grid[3], f.grid[4], 1.0, 0.0]),
-            };
-            self.queue.write_buffer(&chunk.uniform, 0, bytemuck::bytes_of(&uniform));
-        }
         for &(_, _, chunk) in &chunks {
             if chunk.count == 0 {
                 continue;
