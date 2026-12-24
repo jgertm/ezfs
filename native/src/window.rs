@@ -250,6 +250,7 @@ impl Program {
             target: render::NativeTarget::Window(wgpu::SurfaceTarget::from(window.clone())),
             present: self.present(),
             size,
+            live: matches!(self.mode, Mode::Fly { .. }),
             site: crate::open_site(&self.root)?,
         };
         let sim = Sim::start(options, &query)?;

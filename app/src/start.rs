@@ -35,7 +35,7 @@
 //! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
 //! | `paint-cover` | present: an airport's pavement is drawn black and its paint as how much of each pixel it covers, for a test to read back with `probe` (`render::Renderer::show_paint_cover`); `paint-cover=black`, the paint black too, the same picture without it | absent |
-//! | `buildings` | `none`: the ordinary buildings neither loaded nor drawn; `hidden`: loaded and not drawn; `full`: every house with all its detail, none drawn cheaply where it is a few pixels across | drawn |
+//! | `buildings` | `none`: the ordinary buildings neither loaded nor drawn; `hidden`: loaded and not drawn; `full`: every house with all its detail, none drawn cheaply where it is a few pixels across; `depthfirst`: drawn before the ground, which is not shaded where they hide it; `groundfirst`: drawn after it; `timed`: the faster of the two by the GPU's times, on AMD's GPUs (`render/src/buildings_order.rs`) | drawn; `timed` in a flight in the program's window, `groundfirst` elsewhere |
 //! | `a2c` | `off`: the buildings are drawn solid, without their cover as samples. This and the settings below it down to `meter` are for finding where a GPU's time goes on a machine of one's own (`render::Tuning`); telemetry's start record reports them with the rest of the address | on |
 //! | `clouds-steps`, `cloud-resolve`, `cloud-weather` | `half`; `off`; `off`: the clouds' march with half its samples a ray, without its resolve, without its weather map made again: to split what the clouds cost | as drawn |
 //! | `cloud-truth` | `on`: the clouds marched by brute force, 8 m steps everywhere at full detail: the reference the march is held to (slow) | as drawn |
@@ -171,6 +171,9 @@ pub struct Start {
     /// The ordinary buildings are drawn (`buildings=none`: not, for
     /// timing what they cost).
     pub buildings: bool,
+    /// The address says in which order the buildings and the ground are
+    /// drawn (`buildings=depthfirst`, `groundfirst`).
+    pub order_fixed: bool,
     pub vegetation: bool,
     /// The size of the canvas in device pixels, where it is not to
     /// follow the window: a picture of the same size on every screen.
@@ -273,6 +276,7 @@ impl Default for Start {
             fit: None,
             shutter: None,
             buildings: true,
+            order_fixed: false,
             vegetation: true,
             pixels: None,
             overdraw: false,
@@ -463,7 +467,9 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "buildings" if value == "hidden" => start.tuning.no_buildings = true,
             "buildings" if value == "solid" => start.tuning.solid_buildings = true,
             "buildings" if value == "full" => start.tuning.houses_full = true,
-            "buildings" if value == "depthfirst" => start.tuning.depth_first = true,
+            "buildings" if value == "depthfirst" => (start.tuning.depth_first, start.order_fixed) = (true, true),
+            "buildings" if value == "groundfirst" => start.order_fixed = true,
+            "buildings" if value == "timed" => start.tuning.depth_timed = true,
             "buildings" if value == "farthin" => start.tuning.far_thin = true,
             "buildings" if value.starts_with("onesample:") => {
                 let pixels = value.strip_prefix("onesample:").and_then(|n| n.parse::<u32>().ok()).filter(|n| (1..=64).contains(n));
@@ -654,7 +660,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 }
             }
             "survey" => return Err(format!("survey={value}: quick, quick:k/n or nothing")),
-            "buildings" => return Err(format!("buildings={value}: none, hidden, solid (in the hybrid scene's solid pass), full (every house with all its detail), depthfirst (the ground under what the thin pass covers whole not shaded), farthin (far buildings with four samples) or onesample:N (buildings N pixels across or more with one sample)")),
+            "buildings" => return Err(format!("buildings={value}: none, hidden, solid (in the hybrid scene's solid pass), full (every house with all its detail), depthfirst (the ground under what the thin pass covers whole not shaded), groundfirst (the ground shaded before the buildings), timed (the one or the other of those, by the GPU's times), farthin (far buildings with four samples) or onesample:N (buildings N pixels across or more with one sample)")),
             "pixels" => {
                 let size = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
                 let fits = |(w, h): &(u32, u32)| (1..=MAX_PIXELS).contains(w) && (1..=MAX_PIXELS).contains(h);

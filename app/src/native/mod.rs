@@ -84,6 +84,10 @@ pub struct Options {
     /// The size drawn at, pixels, where the address does not say
     /// (`pixels=`).
     pub size: (u32, u32),
+    /// A pilot flies it: what the renderer chooses by the GPU's own times
+    /// is chosen (`start::Start::times_order`). Else every frame of an
+    /// address is drawn the same way each time.
+    pub live: bool,
     /// The site the files are read from.
     pub site: site::Site,
 }
@@ -128,7 +132,8 @@ impl Sim {
     /// (`start::parse`, `?` and all) would start, and waits until it is
     /// ready to draw.
     pub fn start(options: Options, query: &str) -> Result<Sim, String> {
-        let start = crate::start::parse(query)?;
+        let mut start = crate::start::parse(query)?;
+        start.tuning.depth_timed |= options.live && start.times_order();
         platform::set_site(options.site);
         let window: Window = Rc::new(Page::default());
         window.size.set(options.size);

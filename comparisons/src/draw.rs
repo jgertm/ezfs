@@ -65,7 +65,7 @@ impl Picture {
 fn start(cli: &Cli, picture: &Picture) -> Result<Sim, String> {
     let index = std::fs::read_to_string(cli.site.join(&cli.tars)).map_err(|e| format!("{}: {e}", cli.tars.display()))?;
     let site = site::Site::open_indexed(&cli.site, &index).map_err(|e| format!("the site at {}: {e}", cli.site.display()))?;
-    let options = Options { target: render::NativeTarget::Offscreen, present: wgpu::PresentMode::Fifo, size: (picture.width, picture.height), site };
+    let options = Options { target: render::NativeTarget::Offscreen, present: wgpu::PresentMode::Fifo, size: (picture.width, picture.height), live: false, site };
     Sim::start(options, &picture.address())
 }
 

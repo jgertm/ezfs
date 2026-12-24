@@ -86,7 +86,7 @@ impl Machine {
         let mut site = site::Site::open_indexed(&self.site, &self.index()?).map_err(|e| format!("the site at {}: {e}", self.site.display()))?;
         site.over = over.map(Path::to_path_buf);
         app::native::load_wide();
-        Sim::start(Options { target: render::NativeTarget::Offscreen, present: wgpu::PresentMode::Fifo, size: self.size, site }, query)
+        Sim::start(Options { target: render::NativeTarget::Offscreen, present: wgpu::PresentMode::Fifo, size: self.size, live: false, site }, query)
     }
 
     /// The name of the GPU and of its driver.

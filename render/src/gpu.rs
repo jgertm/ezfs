@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use crate::bridges::Section;
+use crate::buildings_order::{Order, Time, Way};
 use crate::shader::{FragmentCost, preprocess};
 #[cfg(feature = "naga")]
 use crate::shader::{fragment_cost, instrument};
@@ -107,6 +108,14 @@ fn depth_first() -> bool {
     hybrid() && SCENE_DEPTH_FIRST.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Whether what the depth-first scene draws with is made: where it is
+/// drawn so, and where any frame may be (`Tuning::depth_timed`).
+static SCENE_DEPTH_MADE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn depth_made() -> bool {
+    hybrid() && SCENE_DEPTH_MADE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Whether the hybrid scene's edges are found in a pass of their own
 /// before their pass mixes them (`Tuning::edge_mask`).
 static SCENE_EDGE_MASK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -123,14 +132,14 @@ struct Scene {
     samples: u32,
     narrow: u32,
     hybrid: bool,
-    depth_first: bool,
+    depth_made: bool,
     edge_mask: bool,
     cascade: u32,
 }
 
 impl Scene {
     fn of(tuning: Tuning) -> Scene {
-        Scene { samples: tuning.samples, narrow: tuning.narrow, hybrid: tuning.hybrid, depth_first: tuning.hybrid && tuning.depth_first, edge_mask: tuning.hybrid && tuning.edge_mask, cascade: tuning.cascade_size }
+        Scene { samples: tuning.samples, narrow: tuning.narrow, hybrid: tuning.hybrid, depth_made: tuning.hybrid && tuning.depth_made(), edge_mask: tuning.hybrid && tuning.edge_mask, cascade: tuning.cascade_size }
     }
 
     fn now() -> Scene {
@@ -139,7 +148,7 @@ impl Scene {
             samples: SCENE_SAMPLES.load(Relaxed),
             narrow: SCENE_NARROW.load(Relaxed),
             hybrid: hybrid(),
-            depth_first: depth_first(),
+            depth_made: depth_made(),
             edge_mask: edge_mask(),
             cascade: SCENE_CASCADE.load(Relaxed),
         }
@@ -165,7 +174,7 @@ impl Scene {
     fn size(&self, desc: &TargetDesc, width: u32, height: u32, clouded: bool) -> (u32, u32) {
         let unused = (!clouded && CLOUD_TARGETS.contains(&desc.target))
             || (!self.hybrid && HYBRID_TARGETS.contains(&desc.target))
-            || (!self.depth_first && DEPTH_FIRST_TARGETS.contains(&desc.target))
+            || (!self.depth_made && DEPTH_FIRST_TARGETS.contains(&desc.target))
             || (!self.edge_mask && desc.target == Target::EdgeJumps)
             || (!self.hybrid && SEA_TARGETS.contains(&desc.target));
         if unused {
@@ -270,6 +279,7 @@ fn set_scene(tuning: Tuning) {
     SCENE_NARROW.store(tuning.narrow, std::sync::atomic::Ordering::Relaxed);
     SCENE_HYBRID.store(tuning.hybrid, std::sync::atomic::Ordering::Relaxed);
     SCENE_DEPTH_FIRST.store(tuning.depth_first, std::sync::atomic::Ordering::Relaxed);
+    SCENE_DEPTH_MADE.store(tuning.depth_made(), std::sync::atomic::Ordering::Relaxed);
     SCENE_EDGE_MASK.store(tuning.edge_mask, std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -436,9 +446,9 @@ fn varied() -> impl Iterator<Item = Draw> {
     DRAWS.into_iter().filter(|draw| Daylight::ALL.iter().any(|light| light.draws().contains(draw)))
 }
 
-/// Those that the scene draws now.
+/// Those that the scene draws now, or may at any frame (`made_now`).
 fn drawn_varied() -> impl Iterator<Item = Draw> {
-    varied().filter(|draw| PASSES.iter().any(|pass| drawn_now(pass) && pass.draws.contains(draw)))
+    varied().filter(|draw| PASSES.iter().any(|pass| made_now(pass) && pass.draws.contains(draw)))
 }
 
 /// The variants of `draw` for other lights than `light`, but the one that
@@ -596,6 +606,10 @@ pub struct Tuning {
     /// four neighbours whole (`buildings=depthfirst`, `depth_first`): a
     /// timing switch, the picture the same.
     pub depth_first: bool,
+    /// Each frame drawn that way or the default one by which the GPU's
+    /// times say is faster there (`buildings=timed`, `buildings_order`).
+    /// Only a GPU that the rule is for keeps it (`Renderer::tuning`).
+    pub depth_timed: bool,
     /// In the hybrid scene, how many pixels across a building must be to
     /// be drawn with one sample in the solid pass (`Draw::BuildingsLarge`),
     /// 0 for `LARGE_PIXELS` (`buildings=onesample:N`): a timing switch,
@@ -797,6 +811,7 @@ impl Default for Tuning {
             solid_buildings: false,
             houses_full: false,
             depth_first: false,
+            depth_timed: false,
             large_pixels: 0,
             far_thin: false,
             no_sky_view: false,
@@ -876,6 +891,18 @@ impl Default for Tuning {
 }
 
 impl Tuning {
+    /// What of it an adapter draws: the buildings' order timed only on
+    /// a GPU that `buildings_order` is for, `timed` whether it times its
+    /// passes.
+    fn on(self, adapter: &wgpu::AdapterInfo, timed: bool) -> Tuning {
+        Tuning { depth_timed: self.depth_timed && crate::buildings_order::may_time(adapter.vendor, timed), ..self }
+    }
+
+    /// Whether what the depth-first scene draws with is made.
+    fn depth_made(&self) -> bool {
+        self.depth_first || self.depth_timed
+    }
+
     /// Its scene's samples.
     pub fn scene_samples(&self) -> SceneSamples {
         match (self.hybrid, self.samples) {
@@ -2444,13 +2471,13 @@ fn frame_passes() -> impl Iterator<Item = &'static Pass> {
     PASSES.iter().filter(|pass| pass.when == When::Always && drawn_now(pass))
 }
 
-/// Every draw of the scene as it is drawn now (`drawn_now`), once, in
+/// Every draw of the scene as it may be drawn now (`made_now`), once, in
 /// the order a frame draws them: the tables first, then the shadows,
 /// the scene, and what is laid over it; but for those of `OF_COMBAT`.
 /// The order the start asks for their pipelines in.
 fn frame_order() -> Vec<Draw> {
     let mut order: Vec<Draw> = Vec::new();
-    for pass in PASSES.iter().filter(|pass| drawn_now(pass)) {
+    for pass in PASSES.iter().filter(|pass| made_now(pass)) {
         for &draw in pass.draws {
             if !order.contains(&draw) && !OF_COMBAT.contains(&draw) {
                 order.push(draw);
@@ -2478,12 +2505,17 @@ fn drawn_now(pass: &Pass) -> bool {
     }
 }
 
-/// The pass a draw belongs to.
+/// Whether a pass is drawn now, or may be at any frame, its pipelines
+/// and targets made (`depth_made`).
+fn made_now(pass: &Pass) -> bool {
+    drawn_now(pass) || (depth_made() && matches!(pass.name, "scene under" | "scene solid"))
+}
+
+/// The pass a draw belongs to: as it is drawn now, if it is.
 fn pass_of(draw: Draw) -> &'static Pass {
-    PASSES
-        .iter()
-        .filter(|pass| drawn_now(pass))
-        .find(|pass| pass.draws.contains(&draw))
+    let of = |made: fn(&Pass) -> bool| PASSES.iter().find(|pass| made(pass) && pass.draws.contains(&draw));
+    of(drawn_now)
+        .or_else(|| of(made_now))
         .expect("every draw is in a pass")
 }
 
@@ -3794,7 +3826,7 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
 fn pipeline_key(tuning: Tuning) -> String {
     let defines: Vec<String> = DRAWS.iter().map(|&draw| format!("{}: {}", draw.name(), draw_defines(draw, false, PaintShown::Lit, tuning).join(" "))).collect();
     format!(
-        "{} | coverage {} hybrid {} samples {} narrow {} solid buildings {} depth first {} edge mask {}",
+        "{} | coverage {} hybrid {} samples {} narrow {} solid buildings {} depth first {} made {} edge mask {}",
         defines.join("; "),
         tuning.coverage,
         tuning.hybrid,
@@ -3802,6 +3834,7 @@ fn pipeline_key(tuning: Tuning) -> String {
         tuning.narrow,
         tuning.solid_buildings,
         tuning.depth_first,
+        tuning.depth_made(),
         tuning.edge_mask
     )
 }
@@ -3845,9 +3878,9 @@ fn pipelines(
 ) -> Result<Pipelines, String> {
     let mut built = HashMap::new();
     for &draw in draws {
-        // A draw of the scene as it is not drawn now (`drawn_now`) has no
+        // A draw of the scene as it is not drawn now (`made_now`) has no
         // pipeline.
-        if !PASSES.iter().any(|pass| drawn_now(pass) && pass.draws.contains(&draw)) {
+        if !PASSES.iter().any(|pass| made_now(pass) && pass.draws.contains(&draw)) {
             continue;
         }
         let defines = draw_defines(draw, counting, paint, tuning);
@@ -4962,9 +4995,7 @@ struct Timing {
     /// Buffers to copy them into for reading back, and those on their
     /// way, oldest first, each with the number of its frame.
     free: Vec<wgpu::Buffer>,
-    /// With each, which of the frame's passes ran (`frame_passes`): a
-    /// pass that did not wrote no timestamps.
-    reading: VecDeque<(u64, Vec<bool>, Readback)>,
+    reading: VecDeque<(DrawnFrame, Readback)>,
     /// Nanoseconds per unit of the timestamps.
     period: f32,
     /// Every frame's GPU time as it arrives, with the frame's number,
@@ -4976,6 +5007,30 @@ struct Timing {
 /// A frame's GPU time as it arrived: its number, the time from its first
 /// pass's start to its last's end, ms, and each pass's that ran, by name.
 pub type FrameTime = (u64, f64, Vec<(&'static str, f64)>);
+
+/// A frame whose timestamps are on their way back: its number, how the
+/// rule had its buildings drawn (`buildings_order`), and its passes, each
+/// with whether it ran: a pass that did not wrote no timestamps.
+struct DrawnFrame {
+    number: u64,
+    way: Way,
+    passes: Vec<(&'static str, bool)>,
+}
+
+/// A frame's times as they arrived, ms: each pass's, the whole frame's,
+/// and that of the passes that the buildings' order changes.
+struct Arrived {
+    number: u64,
+    way: Way,
+    passes: Vec<Option<f64>>,
+    frame: Option<f64>,
+    scene: Option<f64>,
+}
+
+/// The first and the last of the passes that the buildings' order
+/// changes, in either order: the time from the start of the first that
+/// ran to the last's end is what `buildings_order` compares.
+const ORDERED_PASSES: [&str; 3] = ["scene under", "scene solid", "scene compose"];
 
 /// How many passes run every frame.
 const FRAME_PASS_COUNT: usize = {
@@ -5018,33 +5073,32 @@ impl Timing {
         }
     }
 
-    /// The pass times of the latest frame whose timestamps have arrived
-    /// since this was last called, if any did.
-    fn arrived(&mut self) -> Option<(Vec<Option<f64>>, Option<f64>)> {
-        let mut latest = None;
-        while let Some((frame, ran, front)) = self.reading.front() {
+    /// The times of the frames whose timestamps have arrived since this
+    /// was last called, oldest first.
+    fn arrived(&mut self) -> Vec<Arrived> {
+        let mut arrived = Vec::new();
+        while let Some((frame, front)) = self.reading.front() {
             match front.poll() {
                 Read::Waiting => break,
                 Read::Done(bytes) => {
-                    let total = frame_time(&bytes, ran, self.period);
+                    let ran: Vec<bool> = frame.passes.iter().map(|&(_, ran)| ran).collect();
+                    let total = frame_time(&bytes, &ran, self.period);
+                    let ordered: Vec<bool> = frame.passes.iter().map(|&(name, ran)| ran && ORDERED_PASSES.contains(&name)).collect();
+                    let scene = frame_time(&bytes, &ordered, self.period);
                     let passes = pass_times(&bytes, self.period);
                     if let (Some(kept), Some(ms)) = (&mut self.kept, total) {
-                        let each = frame_passes()
-                            .zip(ran)
-                            .zip(&passes)
-                            .filter_map(|((pass, ran), ms)| Some((pass.name, ms.filter(|_| *ran)?)))
-                            .collect();
-                        kept.push((*frame, ms, each));
+                        let each = frame.passes.iter().zip(&passes).filter_map(|(&(name, ran), ms)| Some((name, ms.filter(|_| ran)?))).collect();
+                        kept.push((frame.number, ms, each));
                     }
-                    latest = Some((passes, total));
-                    self.free.extend(self.reading.pop_front().map(|(_, _, read)| read.buffer));
+                    arrived.push(Arrived { number: frame.number, way: frame.way, passes, frame: total, scene });
+                    self.free.extend(self.reading.pop_front().map(|(_, read)| read.buffer));
                 }
                 // The buffer is not used again: one frame fewer is timed
                 // at once.
-                Read::Failed => self.reading.pop_front().into_iter().for_each(|(_, _, read)| destroy(&read.buffer)),
+                Read::Failed => self.reading.pop_front().into_iter().for_each(|(_, read)| destroy(&read.buffer)),
             }
         }
-        latest
+        arrived
     }
 }
 
@@ -6643,6 +6697,9 @@ pub struct Renderer {
     /// (`aerial_reach`) they were made with: they are kept while
     /// `sky_view::holds`.
     sky_view_made: Option<(crate::sky_view::Made, [u32; 4], [[f32; 4]; 2], f32, [f32; 2])>,
+    /// Whether the buildings are drawn before the ground is shaded, where
+    /// the GPU's times decide it (`Tuning::depth_timed`).
+    order: Order,
     /// Pixels of the scene asked to be read, and those on their way back
     /// with the exposure they were drawn with: see `probe`.
     probe_asked: Option<Vec<(u32, u32)>>,
@@ -7017,6 +7074,8 @@ impl Renderer {
         let adapter_info = adapter.get_info();
         let backend = adapter.get_info().backend;
         said("adapter", false, &format!("{:?}", adapter.get_info()));
+        let tuning = tuning.on(&adapter_info, adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY));
+        set_scene(tuning);
         // The device is given all the limits the adapter has. WebGPU
         // guarantees the scene's format, HDR_FORMAT, as a multisampled
         // target that resolves.
@@ -7521,6 +7580,7 @@ impl Renderer {
             refused: None,
             refreshed: None,
             sky_view_made: None,
+            order: Order::default(),
             clouded: false,
             picture,
             scale,
@@ -7779,6 +7839,7 @@ impl Renderer {
         self.note(format!("targets {}x{}, samples {}", self.picture.0, self.picture.1, self.tuning.scene_samples().name()));
         // Nothing of the clouds is kept at another size.
         self.clouds_kept = None;
+        self.order = self.order.resized();
     }
 
     /// Gives the waves their tiles: the file `waves::tiles` describes.
@@ -7981,8 +8042,8 @@ impl Renderer {
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
         // The light's variants are the renderer's to choose, and the
         // shadow maps' size the start's.
-        let tuning = Tuning { light: self.tuning.light, cascade_size: self.tuning.cascade_size, ..tuning };
-        let resample = tuning.samples != self.tuning.samples || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid || tuning.depth_first != self.tuning.depth_first || tuning.edge_mask != self.tuning.edge_mask;
+        let tuning = Tuning { light: self.tuning.light, cascade_size: self.tuning.cascade_size, ..tuning }.on(&self.adapter_info, self.timing.is_some());
+        let resample = tuning.samples != self.tuning.samples || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid || tuning.depth_first != self.tuning.depth_first || tuning.depth_made() != self.tuning.depth_made() || tuning.edge_mask != self.tuning.edge_mask;
         // Include all shader variants and other pipeline settings in `pipeline_key`.
         let remake = resample || pipeline_key(tuning) != pipeline_key(self.tuning);
         let refilter = tuning.anisotropy != self.tuning.anisotropy;
@@ -9488,8 +9549,26 @@ impl Renderer {
         self.clouded
     }
 
+    /// How this frame's buildings are drawn, by the times that `arrived`
+    /// of the frames before (`buildings_order`), and has it drawn so.
+    fn order_buildings(&mut self, arrived: &[Arrived]) -> Way {
+        if !self.tuning.depth_timed {
+            return Way { depth_first: self.tuning.depth_first, other: false };
+        }
+        let timed = arrived.iter().fold(self.order, |order, frame| match (frame.scene, frame.frame) {
+            (Some(scene), Some(whole)) => order.timed(frame.number, frame.way, Time { scene: scene as f32, frame: whole as f32 }),
+            _ => order,
+        });
+        let (order, way) = timed.next(self.frame);
+        self.order = order;
+        SCENE_DEPTH_FIRST.store(way.depth_first, std::sync::atomic::Ordering::Relaxed);
+        way
+    }
+
     fn render_frame(&mut self, view: &View) -> Stats {
         self.set_light(self.light(view));
+        let arrived = self.timing.as_mut().map(Timing::arrived).unwrap_or_default();
+        let way = self.order_buildings(&arrived);
         let clock = self.clock.clone();
         let mut laps = crate::Laps::new(clock.as_deref());
         // A tile's vertices, and its surface's texels at every level.
@@ -9815,10 +9894,11 @@ impl Renderer {
         stats.drawn_bytes += self.caster_batches.iter().flatten().flat_map(|batch| &batch.placed).map(|&(_, _, n)| u64::from(n) * INSTANCE_BYTES).sum::<u64>();
         stats.drawn_bytes += self.placed.placed.iter().map(|draw| u64::from(draw.instances) * INSTANCE_BYTES).sum::<u64>();
 
-        // What the GPU has sent back since the last frame, and whether
-        // there is room to measure this one.
-        let times = self.timing.as_mut().and_then(Timing::arrived);
-        stats.gpu_frame_ms = times.as_ref().and_then(|(_, frame)| *frame);
+        // The latest that the GPU has sent back since the last frame,
+        // and whether there is room to measure this one. A trial's
+        // frames in the way not chosen are not the flight's.
+        let times = arrived.iter().rfind(|frame| !frame.way.other);
+        stats.gpu_frame_ms = times.and_then(|times| times.frame);
         let counts = self.counts_arrived();
         let timed = self.timing.as_mut().and_then(|timing| timing.free.pop());
         let counted = self.counting.asked && self.counting.reading.is_none();
@@ -9901,7 +9981,8 @@ impl Renderer {
                 pass.set_viewport(0.0, 0.0, size, size, 0.0, 1.0);
             }
             let mut drawn = PassStats {
-                gpu_ms: times.as_ref().and_then(|(passes, _)| passes[i]),
+                // The passes of a frame drawn the other way are not these.
+                gpu_ms: times.filter(|times| times.way.depth_first == way.depth_first).and_then(|times| times.passes[i]),
                 ..if desc.colors.contains(&Target::Surface) {
                     pass_stats(desc, self.config.format, self.config.width, self.config.height)
                 } else {
@@ -9990,7 +10071,8 @@ impl Renderer {
 
         // Ask for what was measured, now that the commands are with the GPU.
         if let (Some(timing), Some(buffer)) = (&mut self.timing, timed) {
-            timing.reading.push_back((self.frame, ran, Readback::start(buffer)));
+            let passes = frame_passes().map(|pass| pass.name).zip(ran).collect();
+            timing.reading.push_back((DrawnFrame { number: self.frame, way, passes }, Readback::start(buffer)));
         }
         if let Some((buffer, count)) = probe {
             self.probe_asked = None;
@@ -11769,6 +11851,7 @@ mod tests {
             ("solid_buildings", Tuning { solid_buildings: !base.solid_buildings, ..base }),
             ("houses_full", Tuning { houses_full: !base.houses_full, ..base }),
             ("depth_first", Tuning { depth_first: !base.depth_first, ..base }),
+            ("depth_timed", Tuning { depth_timed: !base.depth_timed, ..base }),
             ("large_pixels", Tuning { large_pixels: 8, ..base }),
             ("far_thin", Tuning { far_thin: !base.far_thin, ..base }),
             ("no_sky_view", Tuning { no_sky_view: !base.no_sky_view, ..base }),
@@ -11871,7 +11954,7 @@ mod tests {
             assert_ne!(pipeline_key(tuning), pipeline_key(base), "{name} changes a shader and not the pipelines' key");
         }
         // And what changes the passes rather than a shader.
-        for (name, tuning) in [("depth_first", Tuning { depth_first: true, ..base }), ("edge_mask", Tuning { edge_mask: true, ..base })] {
+        for (name, tuning) in [("depth_first", Tuning { depth_first: true, ..base }), ("depth_timed", Tuning { depth_timed: true, ..base }), ("edge_mask", Tuning { edge_mask: true, ..base })] {
             assert_ne!(pipeline_key(tuning), pipeline_key(base), "{name} changes the passes and not the pipelines' key");
         }
         // And the one that was forgotten.

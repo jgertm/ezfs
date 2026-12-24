@@ -76,7 +76,7 @@ fn start_site(query: &str, (width, height): (u32, u32), site: site::Site) -> Res
     if !ASIDE.load(std::sync::atomic::Ordering::Relaxed) {
         app::native::prepare_inline();
     }
-    let options = app::native::Options { target: render::NativeTarget::Null, present: wgpu::PresentMode::Fifo, size: (width, height), site };
+    let options = app::native::Options { target: render::NativeTarget::Null, present: wgpu::PresentMode::Fifo, size: (width, height), live: false, site };
     Sim::start(options, query)
 }
 
