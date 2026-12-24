@@ -31,9 +31,9 @@
 //! only one of them paces, and `wanted` says the display to set.
 //!
 //! **Saved.** The level the page settles at is kept in local storage,
-//! `ezfs.fidelity.v2`, with the adapter and the canvas's size it
-//! was found for; a page on the same adapter at the same size starts
-//! there. Storage that cannot be read or written is as if empty.
+//! `ezfs.fidelity.v2`, or in the native program's data, with the adapter
+//! and the canvas's size it was found for; a page on the same adapter at
+//! the same size starts there. Storage that cannot be read or written is as if empty.
 
 use render::scale::{self, Input, Level, Sample, State};
 
@@ -162,7 +162,16 @@ impl Fidelity {
             self.size = size;
             self.key = key(adapter, size);
             self.saved = load(&self.key);
-            self.step(Input::Resized(now, capped(scale::bounds(size, ratio), self.most, self.far)));
+            let bounds = capped(scale::bounds(size, ratio), self.most, self.far);
+            self.step(Input::Resized(now, bounds));
+            // A window that comes to its size only after it opened: the
+            // level saved for that size, where none was found before.
+            if self.saved.is_some() && self.state.load.is_none() {
+                let mut state = State::new(now, bounds, self.saved);
+                (state.display, state.modes) = (self.state.display, std::mem::take(&mut self.state.modes));
+                self.state = state;
+                self.first = (self.state.level, true);
+            }
             self.last_done = None;
         }
         if self.fed {
@@ -414,12 +423,23 @@ fn store(saved: &Saved) {
     }
 }
 
-/// The native program keeps nothing: the Steam Deck's level is found
-/// again each flight.
+/// Where the native program keeps the level, if it told one
+/// (`native::keep_level_in`): a flight with no window keeps none.
 #[cfg(not(target_arch = "wasm32"))]
-fn load(_: &str) -> Option<Level> {
-    None
-}
+pub static KEPT_IN: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
 #[cfg(not(target_arch = "wasm32"))]
-fn store(_: &Saved) {}
+fn load(key: &str) -> Option<Level> {
+    let saved: Saved = serde_json::from_slice(&std::fs::read(KEPT_IN.get()?).ok()?).ok()?;
+    (saved.key == key && saved.scale.is_finite() && saved.rate.is_finite()).then_some(Level { scale: saved.scale, rung: saved.rung, rate: saved.rate, reach: saved.reach })
+}
+
+/// On a thread of its own: a disk may take longer than a frame has.
+#[cfg(not(target_arch = "wasm32"))]
+fn store(saved: &Saved) {
+    let (Some(path), Ok(json)) = (KEPT_IN.get(), serde_json::to_vec(saved)) else { return };
+    std::thread::spawn(move || {
+        let part = path.with_extension("part");
+        let _ = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&part, json)).and_then(|()| std::fs::rename(&part, path));
+    });
+}

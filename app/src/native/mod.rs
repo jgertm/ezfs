@@ -27,6 +27,12 @@ pub use crate::platform::{asked, block_on, failures, hold_clock, now, record_ask
 /// A gamepad as the program gives it (`Sim::set_pads`): the browser's standard layout.
 pub use input::Pad;
 
+/// Keeps the level the fidelity settles at in this file, and starts the
+/// next flight on the same adapter and size there (`fidelity`, "Saved").
+pub fn keep_level_in(path: std::path::PathBuf) {
+    let _ = crate::fidelity::KEPT_IN.set(path);
+}
+
 /// The first wait after a frame whose surface gave no texture (`Sim::wait`).
 pub const REFUSED_WAIT: Duration = Duration::from_millis(4);
 
