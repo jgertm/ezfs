@@ -868,6 +868,54 @@ pub fn actions_lines(rows: &[(&str, &str, u8)]) -> f32 {
 /// gives n - 2; a degenerate one (fewer than three corners, or all in a
 /// line) what it can.
 pub fn ears(corners: &[[f32; 2]]) -> Vec<[usize; 3]> {
+    let n = corners.len();
+    // A round face, the most of what is drawn: every corner is an ear, and
+    // the first is cut off each time.
+    if n > 3 && convex(corners) {
+        return (0..n - 3).map(|i| [n - 1, i, i + 1]).chain([[n - 3, n - 2, n - 1]]).collect();
+    }
+    // The same few outlines in every frame.
+    CUT.with_borrow_mut(|cut| {
+        if let Some((_, triangles)) = cut.iter().find(|(of, _)| of == corners) {
+            return triangles.clone();
+        }
+        let triangles = clipped(corners);
+        if cut.len() == OUTLINES {
+            cut.pop_front();
+        }
+        cut.push_back((corners.to_vec(), triangles.clone()));
+        triangles
+    })
+}
+
+/// How many outlines that are not convex are kept with their triangles:
+/// chosen, more than an instrument panel has.
+const OUTLINES: usize = 16;
+
+thread_local! {
+    /// The outlines cut last, and their triangles (`ears`).
+    static CUT: std::cell::RefCell<std::collections::VecDeque<(Vec<[f32; 2]>, Vec<[usize; 3]>)>> = const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+}
+
+/// Whether the corners turn one way only, once round.
+fn convex(corners: &[[f32; 2]]) -> bool {
+    let n = corners.len();
+    let side = |i: usize| {
+        let (a, b) = (corners[i % n], corners[(i + 1) % n]);
+        [b[0] - a[0], b[1] - a[1]]
+    };
+    let turn = |i: usize| {
+        let (a, b) = (side(i), side(i + 1));
+        a[0] * b[1] - a[1] * b[0]
+    };
+    let way = turn(0);
+    // Once round, the sides go from left to right once.
+    let right = |i: usize| side(i)[0] > 0.0 || (side(i)[0] == 0.0 && side(i)[1] > 0.0);
+    (0..n).all(|i| turn(i) * way > 0.0) && (0..n).filter(|&i| !right(i) && right(i + 1)).count() == 1
+}
+
+/// `ears` of any polygon.
+fn clipped(corners: &[[f32; 2]]) -> Vec<[usize; 3]> {
     let cross = |a: [f32; 2], b: [f32; 2], c: [f32; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
     // Twice the signed area: which way round the corners go.
     let area: f32 = (0..corners.len()).map(|i| {
@@ -903,6 +951,20 @@ pub fn ears(corners: &[[f32; 2]]) -> Vec<[usize; 3]> {
 
 #[cfg(test)]
 mod polygon_tests {
+    /// A round face is cut as any polygon is, and so is a star, whose sides
+    /// go round twice.
+    #[test]
+    fn a_convex_polygon_is_cut_the_same_at_once() {
+        for n in [4, 5, 24, 64] {
+            for way in [1.0, -1.0_f32] {
+                let around = |turns: usize| (0..n).map(move |i| (way * (i * turns) as f32 / n as f32 * std::f32::consts::TAU).sin_cos()).map(|(s, c)| [80.0 + 31.0 * c, 90.0 + 31.0 * s]).collect::<Vec<_>>();
+                assert!(super::convex(&around(1)), "{n}");
+                assert_eq!(super::ears(&around(1)), super::clipped(&around(1)), "{n}");
+                assert!(n != 5 || !super::convex(&around(2)));
+            }
+        }
+    }
+
     /// The area of the triangles is the polygon's, a concave L and a
     /// convex envelope either way round.
     #[test]
