@@ -79,7 +79,7 @@ fn a_kept_sky_view_is_within_its_tolerance() -> io::Result<()> {
                 // height above sea level, EGM2008's (`Ground::altitude`,
                 // app/src/scene.rs), which the rule and the sky take.
                 let h = agl;
-                let higher = render::sky_view::kept_heights(h, 6_371_000.0)[1] - h;
+                let higher = render::sky_view::kept_heights(h, 6_371_000.0, true)[1] - h;
                 let later = (render::sky_view::sun_turn(made.sun_elevation) / SUN_RATE).floor() as u32;
                 let t = seconds + later;
                 let now = probe(chrome, server.port, &format!("{place}&agl={}&time={:02}:{:02}:{:02}", agl + higher, t / 3600, t / 60 % 60, t % 60))?;

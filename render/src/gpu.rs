@@ -6645,10 +6645,11 @@ pub struct Renderer {
     /// the display's refreshes, with a FIFO surface (`refreshed`).
     refreshed: Option<f64>,
     /// What the sky-view table and the haze volume were made for, with
-    /// the renderer's tuning then, and the radii, exposure and haze reach
+    /// the renderer's tuning then, and the axes with the radii
+    /// (`FrameUniform::sky_x`, `sky_y`), the exposure and the haze reach
     /// (`aerial_reach`) they were made with: they are kept while
     /// `sky_view::holds`.
-    sky_view_made: Option<(crate::sky_view::Made, [u32; 4], [f32; 2], f32, [f32; 2])>,
+    sky_view_made: Option<(crate::sky_view::Made, [u32; 4], [[f32; 4]; 2], f32, [f32; 2])>,
     /// Pixels of the scene asked to be read, and those on their way back
     /// with the exposure they were drawn with: see `probe`.
     probe_asked: Option<Vec<(u32, u32)>>,
@@ -8052,6 +8053,8 @@ impl Renderer {
     /// from.
     pub fn set_heightfield(&mut self, field: &Heightfield) {
         self.note("heightfield".into());
+        // The glow field lies on this field's plane (`set_glow_field`).
+        self.sky_view_made = None;
         let size = HEIGHTFIELD_SIZE as u32;
         assert_eq!(field.heights.len(), 2 * HEIGHTFIELD_SIZE * HEIGHTFIELD_SIZE, "two levels of heights");
         let texture = &self.tables.held.iter().find(|h| h.target == Target::Heightfield).expect("the heightfield").texture;
@@ -8132,6 +8135,8 @@ impl Renderer {
     /// hold to a thousandth.
     pub fn set_glow_field(&mut self, glow: &[f32]) {
         self.note("glow field".into());
+        // The city's glow is in the sky-view table.
+        self.sky_view_made = None;
         let n = crate::GLOW_FIELD_SIZE;
         assert_eq!(glow.len(), n * n, "a glow field is GLOW_FIELD_SIZE square");
         let (width, height) = GLOW_FIELD_TEXELS;
@@ -9601,17 +9606,31 @@ impl Renderer {
             sun_elevation: (view.sun.direction.normalize().dot(view.ground.up) as f64).clamp(-1.0, 1.0).asin().to_degrees(),
             sun_light: view.sun.illuminance.to_array(),
             clouded: view.clouds.is_some(),
+            night: crate::sky_view::Night {
+                camera: view.camera_pos,
+                sun: view.sun.direction.normalize(),
+                moon: view.moon.direction.normalize(),
+                moon_light: view.moon.illuminance.to_array(),
+                sky: view.night.to_array(),
+                exposure: uniform.exposure[1],
+            },
         };
         let sky_kept = self.sky_view_made.filter(|(made, tuning, ..)| *tuning == uniform.tuning && crate::sky_view::holds(made, &sky_now));
         match sky_kept {
-            Some((_, _, radii, exposure, aerial)) => {
-                uniform.sky_x[3] = radii[0];
-                uniform.sky_y[3] = radii[1];
+            Some((made, _, axes, exposure, aerial)) => {
+                // By day the table turns with the sun, which is all that
+                // lights it. At night its azimuths stay the world's: the
+                // moon and the cities do not turn with the sun.
+                if made.sun_elevation < crate::sky_view::DAY_ELEVATION {
+                    [uniform.sky_x, uniform.sky_y] = axes;
+                }
+                uniform.sky_x[3] = axes[0][3];
+                uniform.sky_y[3] = axes[1][3];
                 uniform.exposure[1] = exposure;
                 uniform.aerial[..2].copy_from_slice(&aerial);
             }
             None => {
-                self.sky_view_made = Some((sky_now, uniform.tuning, [uniform.sky_x[3], uniform.sky_y[3]], uniform.exposure[1], [uniform.aerial[0], uniform.aerial[1]]))
+                self.sky_view_made = Some((sky_now, uniform.tuning, [uniform.sky_x, uniform.sky_y], uniform.exposure[1], [uniform.aerial[0], uniform.aerial[1]]))
             }
         }
         stats.sky_view_made = sky_kept.is_none();
