@@ -332,9 +332,18 @@ fn finish_surface(f: Finish, texture: vec2f, footprint: vec2f, at: NoiseAt3, mot
 #endif
 
 fn material_grain(at: NoiseAt3, grain: f32) -> f32 {
-    return 0.5 * (material_noise(at, 11u) - 0.5) * material_visible(2.0, grain)
-        + 0.3 * (material_noise(at, 14u) - 0.5) * material_visible(0.25, grain)
-        + 0.2 * (material_noise(at, 17u) - 0.5) * material_visible(0.03, grain);
+    // Each scale is worked out only where some of it is left.
+    var mottle = 0.0;
+    if grain < 1.2 * 2.0 {
+        mottle = 0.5 * (material_noise(at, 11u) - 0.5) * material_visible(2.0, grain);
+        if grain < 1.2 * 0.25 {
+            mottle += 0.3 * (material_noise(at, 14u) - 0.5) * material_visible(0.25, grain);
+            if grain < 1.2 * 0.03 {
+                mottle += 0.2 * (material_noise(at, 17u) - 0.5) * material_visible(0.03, grain);
+            }
+        }
+    }
+    return mottle;
 }
 
 fn material_surface(

@@ -215,7 +215,10 @@ fn land(grid: vec2f, g: vec2f, grain: f32, cover: f32) -> vec3f {
     }
     // Each scale is worked out only where some of it is left: seen from
     // the air, most pixels are too large for the finest.
-    var mottle = 0.4 * (noise(g / 90.0) - 0.5) * visible(90.0, grain);
+    var mottle = 0.0;
+    if grain < 1.2 * 90.0 {
+        mottle = 0.4 * (noise(g / 90.0) - 0.5) * visible(90.0, grain);
+    }
     if grain < 1.2 * 6.0 {
         mottle += 0.35 * (noise(g / 6.0) - 0.5) * visible(6.0, grain);
         if grain < 1.2 * 0.4 {
