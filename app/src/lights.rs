@@ -428,19 +428,18 @@ pub fn request(shared: &Shared, eye: DVec3) {
 /// (FAA Aeronautical Information Manual, paragraph 7-7-3).
 ///
 /// Glare is light scattered in an eye, and grows as the inverse square of
-/// the distance. A camera outside the aircraft is some 10 m from it, where
-/// no eye is: at that distance the glare of a beacon covers the picture at
-/// each flash.
+/// the distance. A camera is some 5 to 50 m from the aircraft's own lights:
+/// at that distance the glare of a strobe is a white disc that covers a
+/// large part of the picture at each flash.
 const OBSERVER: f64 = 500.0 * 0.3048;
 
 /// The aircraft's own lights that its switches have on: drawn as
 /// points, and the landing and taxi lights as spots that light what
 /// they shine on. `origin` and `axes` place the model's frame in ECEF.
 ///
-/// The pilot's eye is where the cockpit's camera is and gets the glare
-/// there. A camera outside gives each light the glare that it has from
-/// `OBSERVER`, if it is nearer than that. The light itself keeps its
-/// intensity.
+/// Each light has the glare that it has from `OBSERVER`, if the camera is
+/// nearer than that. For a camera outside, no eye is there. For the pilot's,
+/// it is a choice. The light itself keeps its intensity.
 pub fn aircraft<'a>(
     lights: impl Iterator<Item = &'a model::Light>,
     switches: session::flight::Switches,
@@ -448,7 +447,6 @@ pub fn aircraft<'a>(
     axes: DQuat,
     eye: DVec3,
     utc: f64,
-    from_cockpit: bool,
     lamps: &mut Vec<Lamp>,
     spots: &mut Vec<Spot>,
 ) {
@@ -474,11 +472,9 @@ pub fn aircraft<'a>(
         };
         let first = lamps.len();
         push(lamps, &light.fixture, position, frame, phase, eye, utc);
-        if !from_cockpit {
-            for lamp in &mut lamps[first..] {
-                let near = (lamp.offset.as_dvec3().length_squared() / (OBSERVER * OBSERVER)).min(1.0) as f32;
-                lamp.glare = lamp.glare.map(|share| share * near);
-            }
+        for lamp in &mut lamps[first..] {
+            let near = (lamp.offset.as_dvec3().length_squared() / (OBSERVER * OBSERVER)).min(1.0) as f32;
+            lamp.glare = lamp.glare.map(|share| share * near);
         }
         if let lights::Fixture::Beam { peak, half } = light.fixture {
             if spots.len() < 2 {
