@@ -354,7 +354,7 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
                     if flight.autothrottle.engaged() {
                         flight.autothrottle = flight.autothrottle.stepped(direction > 0);
                     }
-                    Climb::Flc(speed.stepped(direction > 0))
+                    Climb::Flc(flight.autopilot.stepped(speed, direction > 0))
                 }
             };
             let ap = &mut flight.autopilot;

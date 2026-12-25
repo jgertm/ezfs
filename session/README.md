@@ -54,6 +54,17 @@ While the autopilot is engaged, the list has two more rows.
 The AP altitude row selects an altitude in steps of 500 ft. The autopilot then goes to it. Push A to level off.
 The AP climb row selects the vertical speed in steps of 100 ft/min. Push A to change between VS and FLC.
 The first vertical speed is that of a 3° slope.
+FLC starts at the present airspeed. Push left or right to change it by 10 kt, or Mach 0.01 in a jet from 25,000 ft.
+The row stops at the least and the most speed of the [autothrottle](#autothrottle).
+
+Without the autothrottle, FLC uses the power that the pilot sets. `AP` shows in amber, with a word, when FLC cannot do what is selected:
+
+| Word | Cause |
+|---|---|
+| `MORE THROTTLE` | The power is too low to climb. The aircraft flies level. |
+| `LESS THROTTLE` | The power is too high to descend, or to level off below the limit speed. |
+| `TOO FAST` | Full power is too low to climb at the selected speed. |
+| `STALL MARGIN`, `SPEED LIMIT` | The selected speed is out of the range of the aircraft, for example after a flap movement. |
 
 | Device | Engage or disconnect |
 |---|---|
@@ -103,7 +114,9 @@ Control forces, trim, surface stops, and hinge moments apply to the autopilot as
 | Heading | Turn rate = 0.2/s × heading error. The bank is that of a coordinated turn at this rate and speed. In LVL, the bank is 0° | 30° of bank |
 | Roll | Bank rate = 1.0/s × (commanded bank − bank) | 10°/s |
 | ALT | Vertical speed = −0.2/s × altitude error | 500 ft/min |
-| VS, FLC, VPTH | The vertical speed of the mode. It levels off at the altitude at 0.05 g | See Limits |
+| VS, VPTH | The vertical speed of the mode, with a change of 0.05 g (VPTH: 0.1 g) | See Limits |
+| FLC | The vertical speed at which the airspeed error decreases by 0.1/s, from the energy that the power gives | 2 kt/s. 0.1 g to 0.3 g, less in a turn |
+| Level-off | Constant deceleration, to be level in 15 s. It starts at about one eighth of the vertical speed: 250 ft for 2,000 ft/min | 0.05 g to 0.3 g |
 | Pitch | Pitch rate = 0.6/s × flight path angle error. To level off: 2.5/s × the error 0.6 s ahead | Recovery: 4°/s, load factor 0.5 g to 1.5 g. Steady: 2°/s, 0.8 g to 1.2 g |
 | Yaw | Turn rate of a coordinated turn, plus lateral specific force to zero (ball centred) | — |
 
@@ -170,6 +183,8 @@ The address switch `autopilot` engages it at the start (`app/src/start.rs`).
 
 - `//session:weather_test` flies each aircraft in wind and turbulence. It compares the load factor with gust theory, and checks a parked aircraft, the autopilot, and the level trim.
   `bazelisk run //session:ride -- --help` writes the motion of a flight in some weather as CSV.
+- `//session:light_flc_test` and the three tests beside it fly FLC in each aircraft: up and down, at three throttle settings and with the autothrottle, with new speeds and with the flaps out.
+  The aircraft must reach the speed, or the line must show the cause.
 - `//session:autopilot_test` flies each aircraft at a low and a high speed: level, in a climb, a descent, a turn, and a steep descending turn. It also flies from upsets, through an updraft, in a crosswind, and in moderate turbulence.
   The throttle stays where the pilot set it. From an idle descent, or slow in a turn, the test pilot sets full throttle at engagement.
   Each case flies 5 minutes engaged. After capture, the altitude stays within ±50 ft in still air and ±150 ft in moderate turbulence.

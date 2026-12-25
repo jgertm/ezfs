@@ -550,6 +550,40 @@ rust_test(
     "t38a_fms_test": ["the_t38"],
 }.items()]
 
+# FLC in each aircraft, up and down, at several throttles.
+[rust_test(
+    name = name,
+    size = "small",
+    srcs = ["tests/flc.rs"],
+    args = args,
+    data = [
+        "//assets/aircraft/b738:flight",
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/crj7:flight",
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/pa28:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/sr22:flight",
+        "//assets/aircraft/t38a:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    env = {"EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = [
+        ":session",
+        "//flightlab",
+        "//input",
+        "//laps",
+        "//sim",
+    ],
+) for name, args in {
+    "b738_flc_test": ["the_737"],
+    "crj7_flc_test": ["the_crj"],
+    "fast_flc_test": ["fast"],
+    "light_flc_test": ["light"],
+}.items()]
+
 # The autothrottle and the modes of the autopilot in each aircraft, as a
 # player selects them, in still air and turbulence; and taking over. Half
 # an hour of flight in each case: the jets have targets of their own.
