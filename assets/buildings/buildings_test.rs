@@ -18,8 +18,8 @@ use terrain::TileId;
 
 const WORK: &str = "assets/buildings/bay_area_work";
 /// The blocks whose buildings the tests read: San Francisco's two, the
-/// peninsula's two, and Oakland's.
-const BLOCKS: [&str; 5] = ["10_327_726", "10_327_727", "10_329_724", "10_329_725", "10_328_727"];
+/// peninsula's three, and Oakland's.
+const BLOCKS: [&str; 6] = ["10_327_726", "10_327_727", "10_328_724", "10_329_724", "10_329_725", "10_328_727"];
 
 fn buildings() -> &'static Vec<Building> {
     static ALL: OnceLock<Vec<Building>> = OnceLock::new();
@@ -194,6 +194,37 @@ fn the_salesforce_tower_stands_once() {
     // Its way, and the Cow Palace's, are not among the buildings.
     for id in [431972186, 29397734] {
         assert!(buildings().iter().all(|b| b.source != Source::Way(id)), "way {id} is a landmark's");
+    }
+}
+
+/// The map draws these outlines in part only: the ground their parts
+/// leave is a building, and no building stands on another's ground.
+#[test]
+fn an_outline_stands_where_its_parts_leave_it_open() {
+    // Its source, the least ground its parts leave, m², a point there,
+    // and a point in one of its parts.
+    let places = [
+        // Stanford's Main Quad: the walks and halls about its court, and
+        // Memorial Church, a part.
+        (Source::Relation(35820), 15_000.0, [37.42759, -122.16897], [37.42693, -122.17050]),
+        // The San Francisco Centre: the old Emporium, and its tower.
+        (Source::Way(332627424), 20_000.0, [37.78410, -122.40638], [37.78352, -122.40688]),
+    ];
+    for (source, least, open, part) in places {
+        let left: Vec<&Building> = buildings().iter().filter(|b| b.source == source).collect();
+        let ground: f64 = left
+            .iter()
+            .map(|b| {
+                let plane = Plane::new(b.rings[0][0]);
+                shape::area(&b.rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect()).collect::<Vec<_>>())
+            })
+            .sum();
+        assert!(ground > least, "{source:?}: {ground:.0} m² of its parts' open ground is built");
+        for (p, name) in [(open, "the open ground"), (part, "a part")] {
+            let on: Vec<Source> = buildings().iter().filter(|b| shape::contains(&b.rings, p)).map(|b| b.source).collect();
+            assert_eq!(on.len(), 1, "{source:?}, {name}: {on:?}");
+            assert_eq!(on[0] == source, name == "the open ground", "{source:?}, {name}: {on:?}");
+        }
     }
 }
 

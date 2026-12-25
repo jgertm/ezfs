@@ -37,8 +37,9 @@ pub struct Footprint {
     /// `roof:levels`.
     pub roof_levels: Option<f32>,
     /// A `building:part`: a piece of a building with a height of its
-    /// own, which with the others of its outline stands for the outline
-    /// (OpenStreetMap's Simple 3D Buildings).
+    /// own (OpenStreetMap's Simple 3D Buildings). Its outline is drawn
+    /// only where it and the others leave it open (`surveyor`,
+    /// `remainder`).
     pub part: bool,
     /// A structure that is not a building, a tower or a mast: left out,
     /// and any part in it with it.
