@@ -51,4 +51,5 @@ while (( $# )); do
   esac
 done
 
-exec "$bin" "${args[@]}"
+# macOS has bash 3.2, where an empty array is an unbound variable.
+exec "$bin" ${args[@]+"${args[@]}"}

@@ -22,7 +22,8 @@ over it have a file), which the regional buildings need
 (building/defs.bzl; README, "Buildings"). Microsoft replaces files with
 each release and promises no archive; if a pinned URL stops answering,
 take the quadkey's file from the current dataset-links.csv, pin its
-checksum, and run //assets/buildings:buildings_test, which holds
+checksum, upload it to the release `mirror` under the name the second
+address gives, and run //assets/buildings:buildings_test, which holds
 Microsoft's heights to OpenStreetMap's in San Francisco, so that a
 release that changes them is noticed.
 """
@@ -38,7 +39,14 @@ _BASE = "https://minedbuildings.z5.web.core.windows.net/global-buildings"
         name = "us_" + quadkey,
         downloaded_file_path = quadkey + ".csv.gz",
         integrity = integrity,
-        url = "{}/{}/global-buildings.geojsonl/RegionName=UnitedStates/quadkey={}/{}".format(_BASE, release, quadkey, part),
+        urls = [
+            "{}/{}/global-buildings.geojsonl/RegionName=UnitedStates/quadkey={}/{}".format(_BASE, release, quadkey, part),
+            # A copy, for when Microsoft's file is gone: an asset of the
+            # release `mirror` of jgertm/ezfs, named for the address above,
+            # percent-encoded with `+` for `%` (`+` is `%2B` in the address).
+            # The text of the licence is beside it, as the licence asks.
+            "https://github.com/jgertm/ezfs/releases/download/mirror/https%2B3A%2B2F%2B2Fminedbuildings.z5.web.core.windows.net%2B2Fglobal-buildings%2B2F{}%2B2Fglobal-buildings.geojsonl%2B2FRegionName%2B3DUnitedStates%2B2Fquadkey%2B3D{}%2B2F{}".format(release, quadkey, part),
+        ],
     )
     for quadkey, release, part, integrity in [
         ("023010200", "2026-02-03", "part-00060-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-3sitKKZLCti9UJ/iJh88X0krLXttdqwNy5wf9TZUvjk="),

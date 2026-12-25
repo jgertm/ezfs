@@ -11,7 +11,9 @@ set -euo pipefail
 real=${BAZEL_REAL:?"tools/bazel: run this through bazelisk"}
 workspace=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
-# Startup options come before the command.
+# Startup options come before the command. macOS has bash 3.2, where an
+# empty array is an unbound variable: `${a[@]+"${a[@]}"}` is its words,
+# or none.
 startup=()
 while (( $# )) && [[ $1 == -* ]]; do
   startup+=("$1")
@@ -20,7 +22,7 @@ done
 command=${1:-}
 case $command in
   build | test | run | coverage) shift ;;
-  *) exec "$real" "${startup[@]}" "$@" ;;
+  *) exec "$real" ${startup[@]+"${startup[@]}"} "$@" ;;
 esac
 
 profiles=${XDG_STATE_HOME:-$HOME/.local/state}/ezfs/profiles
@@ -29,7 +31,7 @@ find "$profiles" \( -name '*.profile.gz' -o -name '*.profile.ok' \
   -o -name '*.exec.binpb.zst' -o -name '*.grpc.log' \) -mtime +7 -delete 2>/dev/null || true
 name=$profiles/$(date -u +%Y%m%dT%H%M%S)-$(basename "$workspace")-$command-$$
 profile=$name.profile
-line=("${startup[@]}" "$command" "--profile=$profile.gz"
+line=(${startup[@]+"${startup[@]}"} "$command" "--profile=$profile.gz"
   "--execution_log_compact_file=$name.exec.binpb.zst" "--remote_grpc_log=$name.grpc.log" "$@")
 
 # What is run may be a server that never ends, on this terminal.

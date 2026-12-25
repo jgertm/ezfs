@@ -62,6 +62,13 @@ class Wrapper(unittest.TestCase):
         self.assertEqual(self.run_it("run", "//:works")[1], 0)
         self.assertEqual(len(self.left("gz")), 1)
 
+    def test_macos_bash_can_read_the_scripts(self):
+        # Its bash 3.2 stops at an empty array under `set -u`.
+        for script in [WRAPPER, os.path.abspath(os.environ["IBAZEL"])]:
+            for array in ["startup", "args"]:
+                bare = pathlib.Path(script).read_text().replace(f'${{{array}[@]+"${{{array}[@]}}"}}', "")
+                self.assertNotIn(f"${{{array}[@]", bare, script)
+
     def test_a_signal_stops_the_build(self):
         process = self.start("build", "//:waits")
         while not (self.home / "waits").exists():

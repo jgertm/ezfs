@@ -51,6 +51,8 @@ rust_test(
 rust_test(
     name = "enemies_test",
     size = "small",
+    # Up to 150 s on a machine with four cores.
+    timeout = "moderate",
     srcs = [
         "tests/common.rs",
         "tests/enemies.rs",
@@ -83,6 +85,8 @@ rust_test(
 rust_test(
     name = "waves_test",
     size = "small",
+    # Up to 150 s on a machine with four cores.
+    timeout = "moderate",
     srcs = [
         "tests/common.rs",
         "tests/waves.rs",

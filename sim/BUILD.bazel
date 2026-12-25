@@ -56,6 +56,8 @@ rust_test(
 rust_test(
     name = "damage_test",
     size = "small",
+    # Up to 150 s on a machine with four cores.
+    timeout = "moderate",
     srcs = ["tests/damage.rs"],
     data = [
         "//assets/aircraft/b738:flight",

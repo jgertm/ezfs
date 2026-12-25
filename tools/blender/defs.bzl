@@ -6,16 +6,12 @@ ordinary build actions: Blender is a compiler here, and no `.blend` file
 is ever checked in. See README.md in this directory.
 """
 
-load("@blender//:info.bzl", "BLENDER_EXECUTABLE", "BLENDER_LIBRARY_DIR")
+load(":program.bzl", "BlenderInfo")
 
 _BLENDER_ATTRS = {
     "_blender": attr.label(
-        default = Label("@blender//:" + BLENDER_EXECUTABLE),
-        allow_single_file = True,
-        cfg = "exec",
-    ),
-    "_blender_files": attr.label(
-        default = Label("@blender//:files"),
+        default = Label("@blender//:blender"),
+        providers = [BlenderInfo],
         cfg = "exec",
     ),
     "_library": attr.label(
@@ -39,16 +35,15 @@ def _render_resources(_os, _inputs_size):
 
 def _run_blender(ctx, script, arguments, inputs, outputs, mnemonic, progress_message, resource_set = None):
     """Runs `script` inside Blender with `arguments` after the `--`."""
-    blender = ctx.file._blender
-    root = blender.path[:-len(BLENDER_EXECUTABLE)]
+    blender = ctx.attr._blender[BlenderInfo]
     env = {
         # Inputs are read-only; do not try to cache bytecode next to them.
         "PYTHONDONTWRITEBYTECODE": "1",
         # Blender looks for user configuration under $HOME; give it nothing.
         "HOME": ".",
     }
-    if BLENDER_LIBRARY_DIR:
-        env["LD_LIBRARY_PATH"] = root + BLENDER_LIBRARY_DIR
+    if blender.library_dir:
+        env["LD_LIBRARY_PATH"] = blender.root + blender.library_dir
 
     args = ctx.actions.args()
     args.add_all([
@@ -62,11 +57,11 @@ def _run_blender(ctx, script, arguments, inputs, outputs, mnemonic, progress_mes
         "--",
     ])
     ctx.actions.run(
-        executable = blender,
+        executable = blender.executable,
         arguments = [args, arguments],
         inputs = depset(
             [script] + inputs,
-            transitive = [ctx.attr._blender_files[DefaultInfo].files, ctx.attr._library[DefaultInfo].files],
+            transitive = [blender.files, ctx.attr._library[DefaultInfo].files],
         ),
         outputs = outputs,
         env = env,

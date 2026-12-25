@@ -3,9 +3,12 @@ common --enable_platform_specific_config
 # Use the hermetic C toolchain; never look for one on the machine.
 common --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
 
-# The Zig toolchain keeps its cache under the home directory.
-build:linux --sandbox_add_mount_pair=/home
-build:macos --sandbox_add_mount_pair=/Users
+# The Zig toolchain's cache, which tools/workspace_status.sh makes. It holds
+# the C++ library, which Zig compiles for each target. In the sandbox /tmp
+# is empty, so without this every link compiles the library again.
+build:linux --sandbox_add_mount_pair=/tmp/zig-cache
+build:linux --sandbox_writable_path=/tmp/zig-cache
+build:macos --sandbox_writable_path=/var/tmp/zig-cache
 
 # The commit that //web:commit holds.
 build --workspace_status_command=tools/workspace_status.sh

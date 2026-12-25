@@ -27,7 +27,8 @@ surveys of airports are made to); the build converts both
 (surveyor/src/faa.rs).
 
 To move to another cycle, change `_CYCLE` and take the checksum Bazel
-reports on the first download.
+reports on the first download. Then upload the new files to the release
+`mirror`, under the names the second addresses give.
 """
 
 module(name = "faa_nasr")
@@ -37,6 +38,16 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 # The day the cycle takes effect: year, month as the file is named, day.
 _CYCLE = ("2026", "Nov", "26")
 
+# Where a cycle's files are, and what separates the parts of a path there:
+# at the FAA, and as a copy, for when the FAA's site is out of reach. A
+# copy is an asset of the release `mirror` of jgertm/ezfs, named for the
+# first address, percent-encoded with `+` for `%` (`+` is `%2B` in the
+# address).
+_PLACES = [
+    ("https://nfdc.faa.gov/webContent/28DaySub", "/"),
+    ("https://github.com/jgertm/ezfs/releases/download/mirror/https%2B3A%2B2F%2B2Fnfdc.faa.gov%2B2FwebContent%2B2F28DaySub", "%2B2F"),
+]
+
 http_archive(
     name = "apt",
     build_file_content = """
@@ -44,7 +55,7 @@ exports_files(["APT_BASE.csv", "APT_RWY.csv", "APT_RWY_END.csv"])
 """,
     integrity = "sha256-7vmck+iWBz8vhjQjI0beRP+DPMClETyonK4V2qtahUs=",
     type = "zip",
-    url = "https://nfdc.faa.gov/webContent/28DaySub/extra/{}_{}_{}_APT_CSV.zip".format(_CYCLE[2], _CYCLE[1], _CYCLE[0]),
+    urls = [slash.join([place, "extra", "{}_{}_{}_APT_CSV.zip".format(_CYCLE[2], _CYCLE[1], _CYCLE[0])]) for place, slash in _PLACES],
 )
 
 # The cycle's class airspace: each class B, C, D and E volume as a
@@ -62,7 +73,7 @@ filegroup(
 )
 """,
     integrity = "sha256-pMVYocMX36GsCWxP5aRIbYZYMrqr8fMkxJ0IaQgNugE=",
-    url = "https://nfdc.faa.gov/webContent/28DaySub/{}-{}-{}/class_airspace_shape_files.zip".format(_CYCLE[0], {"Jan": "01", "Feb": "02", "Mar": "03", "Apr": "04", "May": "05", "Jun": "06", "Jul": "07", "Aug": "08", "Sep": "09", "Oct": "10", "Nov": "11", "Dec": "12"}[_CYCLE[1]], _CYCLE[2]),
+    urls = [slash.join([place, "{}-{}-{}".format(_CYCLE[0], {"Jan": "01", "Feb": "02", "Mar": "03", "Apr": "04", "May": "05", "Jun": "06", "Jul": "07", "Aug": "08", "Sep": "09", "Oct": "10", "Nov": "11", "Dec": "12"}[_CYCLE[1]], _CYCLE[2]), "class_airspace_shape_files.zip"]) for place, slash in _PLACES],
 )
 
 # The cycle's fixes as tables (`FIX_CSV_DATA_STRUCTURE.csv` in it):
@@ -74,5 +85,5 @@ http_archive(
 exports_files(["FIX_BASE.csv"])
 """,
     integrity = "sha256-kzifRBRxbtMwwOg47R5APKeMJOKulmU/+iGP+DsAXFQ=",
-    url = "https://nfdc.faa.gov/webContent/28DaySub/extra/{}_{}_{}_FIX_CSV.zip".format(_CYCLE[2], _CYCLE[1], _CYCLE[0]),
+    urls = [slash.join([place, "extra", "{}_{}_{}_FIX_CSV.zip".format(_CYCLE[2], _CYCLE[1], _CYCLE[0])]) for place, slash in _PLACES],
 )

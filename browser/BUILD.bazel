@@ -1,5 +1,5 @@
 load("//gallery:browser.bzl", "browser_test")
-load("//tools/rust:defs.bzl", "rust_binary", "rust_library")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
 # Drives the pinned headless Chrome, which has WebGPU on a software
 # Vulkan. Needs no GPU, display or installed browser.
@@ -29,6 +29,12 @@ rust_library(
         "@crates//:tungstenite",
         "@rules_rust//rust/runfiles",
     ],
+)
+
+rust_test(
+    name = "browser_test",
+    size = "small",
+    crate = ":browser",
 )
 
 # Loads a page and saves a picture of it:

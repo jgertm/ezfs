@@ -46,6 +46,18 @@ fn sandbox(root: bool, allowed: bool) -> &'static [&'static str] {
     if root && allowed { &["--no-sandbox"] } else { &[] }
 }
 
+/// What to do about a Chrome that ended with `seen` on its standard
+/// error, if the system refused it its sandbox.
+fn advice(seen: &str) -> &'static str {
+    if !seen.contains("No usable sandbox") {
+        return "";
+    }
+    "\nThis system does not let Chrome make its sandbox, which needs unprivileged user namespaces.
+Ubuntu 23.10 and later: the setting is kernel.apparmor_restrict_unprivileged_userns (1 blocks them).
+Other systems: user.max_user_namespaces (0 blocks them), or the limits of the container.
+browser/README.md, \"Sandbox\", says how to permit them.\n"
+}
+
 /// How many of the last lines of Chrome's standard error are kept, for
 /// when it dies.
 const STDERR_LINES: usize = 200;
@@ -260,7 +272,7 @@ impl Chrome {
             let mut line = String::new();
             if stderr.read_line(&mut line)? == 0 {
                 let ended = child.wait().map_or_else(|e| e.to_string(), ended_how);
-                return Err(other(format!("Chrome {ended} before listening. Its standard error:\n{seen}")));
+                return Err(other(format!("Chrome {ended} before listening. Its standard error:\n{seen}{}", advice(&seen))));
             }
             if let Some(address) = line.trim().strip_prefix("DevTools listening on ") {
                 break address.to_string();
@@ -607,5 +619,18 @@ impl Drop for Chrome {
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = fs::remove_dir_all(&self.scratch);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::advice;
+
+    #[test]
+    fn a_blocked_sandbox_is_named_and_no_other_failure() {
+        // What Chrome says where user namespaces are off.
+        let seen = "[1225/190000.1:FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:128] No usable sandbox! If you are running on Ubuntu 23.10+";
+        assert!(advice(seen).contains("kernel.apparmor_restrict_unprivileged_userns"));
+        assert_eq!(advice("error while loading shared libraries: libnss3.so"), "");
     }
 }

@@ -79,26 +79,59 @@ PICTURES_FOR_PEOPLE = ["manual"]
 AircraftInfo = provider(
     doc = "One aircraft, as `aircraft_fleet` lists it.",
     fields = {
-        "id": "The aircraft's id: its target's name.",
-        "airframe": "The airframe TOML, a File.",
+        "data": "Its `AircraftDataInfo`.",
         "model": "The built glTF model, a File.",
-        "flight": "The built flight model, a File.",
-        "speeds": "The speeds the flight model gives, a File.",
         "thumbnail": "The picture the chooser shows, a File.",
         "reference": "The reference data files, a depset.",
     },
 )
 
+AircraftDataInfo = provider(
+    doc = "What the list of aircraft says of one, without Blender: its shape and its picture by their paths alone.",
+    fields = {
+        "id": "The aircraft's id.",
+        "airframe": "The airframe TOML, a File.",
+        "flight": "The built flight model, a File.",
+        "speeds": "The speeds the flight model gives, a File.",
+        "model_path": "Where the glTF model is served.",
+        "thumbnail_path": "Where the picture is served.",
+    },
+)
+
+def _aircraft_data_impl(ctx):
+    return [
+        DefaultInfo(files = depset([ctx.file.flight])),
+        AircraftDataInfo(
+            id = ctx.attr.id,
+            airframe = ctx.file.airframe,
+            flight = ctx.file.flight,
+            speeds = ctx.file.speeds,
+            model_path = "{}/{}.glb".format(ctx.label.package, ctx.attr.id),
+            thumbnail_path = "{}/{}_thumbnail_quarter.webp".format(ctx.label.package, ctx.attr.id),
+        ),
+    ]
+
+_aircraft_data = rule(
+    implementation = _aircraft_data_impl,
+    doc = "One aircraft without its shape: its flight model as its file, and `AircraftDataInfo`.",
+    attrs = {
+        "id": attr.string(mandatory = True),
+        "airframe": attr.label(mandatory = True, allow_single_file = True),
+        "flight": attr.label(mandatory = True, allow_single_file = True),
+        "speeds": attr.label(mandatory = True, allow_single_file = True),
+    },
+)
+
 def _aircraft_impl(ctx):
+    data = ctx.attr.data[AircraftDataInfo]
+    if (data.model_path, data.thumbnail_path) != (ctx.file.model.short_path, ctx.file.thumbnail.short_path):
+        fail("the list of aircraft names {} and {}, not {} and {}".format(data.model_path, data.thumbnail_path, ctx.file.model.short_path, ctx.file.thumbnail.short_path))
     return [
         # The model alone, so that `$(rootpath :c172sp)` is the `.glb`.
         DefaultInfo(files = depset([ctx.file.model])),
         AircraftInfo(
-            id = ctx.label.name,
-            airframe = ctx.file.airframe,
+            data = data,
             model = ctx.file.model,
-            flight = ctx.file.flight,
-            speeds = ctx.file.speeds,
             thumbnail = ctx.file.thumbnail,
             reference = ctx.attr.reference[DefaultInfo].files if ctx.attr.reference else depset(),
         ),
@@ -108,10 +141,8 @@ _aircraft = rule(
     implementation = _aircraft_impl,
     doc = "One aircraft: its model as its file, and `AircraftInfo`.",
     attrs = {
-        "airframe": attr.label(mandatory = True, allow_single_file = True),
+        "data": attr.label(mandatory = True, providers = [AircraftDataInfo]),
         "model": attr.label(mandatory = True, allow_single_file = True),
-        "flight": attr.label(mandatory = True, allow_single_file = True),
-        "speeds": attr.label(mandatory = True, allow_single_file = True),
         "thumbnail": attr.label(mandatory = True, allow_single_file = True),
         "reference": attr.label(),
     },
@@ -127,12 +158,18 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
         out = glb,
         visibility = visibility,
     )
-    _aircraft(
-        name = name,
+    _aircraft_data(
+        name = name + "_data",
+        id = name,
         airframe = airframe,
-        model = glb,
         flight = flight,
         speeds = flight.same_package_label(flight.name + "_speeds"),
+        visibility = visibility,
+    )
+    _aircraft(
+        name = name,
+        data = name + "_data",
+        model = glb,
         thumbnail = name + "_thumbnail",
         reference = reference,
         visibility = visibility,
@@ -504,8 +541,8 @@ aircraft_flight = macro(
     },
 )
 
-def _aircraft_fleet_impl(ctx):
-    fleet = [src[AircraftInfo] for src in ctx.attr.srcs]
+def _aircraft_list_impl(ctx):
+    fleet = [src[AircraftDataInfo] for src in ctx.attr.srcs]
 
     # The tool reads each airframe file and the model speeds. A change to
     # a model or a picture leaves the list as it was.
@@ -517,9 +554,9 @@ def _aircraft_fleet_impl(ctx):
         listed.add_all([
             aircraft.id,
             aircraft.airframe.path,
-            aircraft.model.short_path,
+            aircraft.model_path,
             aircraft.flight.short_path,
-            aircraft.thumbnail.short_path,
+            aircraft.thumbnail_path,
             aircraft.speeds.path,
         ])
     ctx.actions.run(
@@ -530,26 +567,63 @@ def _aircraft_fleet_impl(ctx):
         mnemonic = "AircraftManifest",
         progress_message = "Listing %d aircraft" % len(fleet),
     )
-
-    models = [a.model for a in fleet]
-    flights = [a.flight for a in fleet]
-    pictures = [a.thumbnail for a in fleet]
     return [
-        # No runfiles: a site that takes a group has that group alone.
-        DefaultInfo(files = depset([manifest] + models + flights + pictures)),
-        OutputGroupInfo(
-            manifest = depset([manifest]),
-            flight = depset([manifest] + models + flights),
-            menu = depset([manifest] + pictures),
-            reference = depset([manifest] + flights, transitive = [a.reference for a in fleet]),
-        ),
+        DefaultInfo(files = depset([manifest] + [a.flight for a in fleet])),
+        OutputGroupInfo(manifest = depset([manifest])),
     ]
 
-aircraft_fleet = rule(
-    implementation = _aircraft_fleet_impl,
-    doc = "The aircraft the build offers: `aircraft.json`, and their files for the page.",
+_aircraft_list = rule(
+    implementation = _aircraft_list_impl,
+    doc = "`aircraft.json` and the flight models: what the build makes of the aircraft without Blender.",
     attrs = {
-        "srcs": attr.label_list(mandatory = True, providers = [AircraftInfo], doc = "The aircraft, one `aircraft_model` target each. The first is the default."),
+        "srcs": attr.label_list(mandatory = True, providers = [AircraftDataInfo]),
         "_manifest": attr.label(default = Label("//tools/aircraft:manifest"), executable = True, cfg = "exec"),
     },
 )
+
+def _aircraft_fleet_impl(ctx):
+    fleet = [src[AircraftInfo] for src in ctx.attr.srcs]
+    manifest = ctx.attr.list[OutputGroupInfo].manifest
+    models = [a.model for a in fleet]
+    flights = [a.data.flight for a in fleet]
+    pictures = [a.thumbnail for a in fleet]
+    return [
+        # No runfiles: a site that takes a group has that group alone.
+        DefaultInfo(files = depset(models + flights + pictures, transitive = [manifest])),
+        OutputGroupInfo(
+            manifest = manifest,
+            flight = depset(models + flights, transitive = [manifest]),
+            menu = depset(pictures, transitive = [manifest]),
+            reference = depset(flights, transitive = [manifest] + [a.reference for a in fleet]),
+        ),
+    ]
+
+_aircraft_fleet = rule(
+    implementation = _aircraft_fleet_impl,
+    attrs = {
+        "srcs": attr.label_list(mandatory = True, providers = [AircraftInfo]),
+        "list": attr.label(mandatory = True, providers = [OutputGroupInfo]),
+    },
+)
+
+def aircraft_fleet(name, srcs, visibility = None):
+    """The aircraft the build offers: `aircraft.json`, and their files for the page.
+
+    `<name>_data` is the list and the flight models alone, which need no Blender.
+
+    Args:
+      name: the rule's name.
+      srcs: the aircraft, the package of one `aircraft_model` target each. The first is the default.
+      visibility: of both.
+    """
+    _aircraft_list(
+        name = name + "_data",
+        srcs = [Label(src).same_package_label(Label(src).name + "_data") if src.startswith("//") else src + "_data" for src in srcs],
+        visibility = visibility,
+    )
+    _aircraft_fleet(
+        name = name,
+        srcs = srcs,
+        list = name + "_data",
+        visibility = visibility,
+    )
