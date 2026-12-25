@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn every_command_has_its_key() {
-        assert_eq!(key_command("Digit1", ""), None);
+        assert_eq!(key_command("Digit1", ""), Some(Command::ToggleActions));
         assert_eq!(key_command("Backspace", ""), None);
         assert_eq!(key_command("Digit2", ""), None);
         assert_eq!(key_command("KeyC", ""), Some(Command::ToggleCamera));

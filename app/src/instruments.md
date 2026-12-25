@@ -41,6 +41,8 @@ The right multifunction display is inactive. The bezel keys and lower controls h
 The model omits the secondary display, up-front controller, and optical head-up display.
 Dimensions, lettering, and scale limits use estimates.
 
+Above the attitude display are the [modes](#modes). The selected airspeed and altitude are below their scales, and the rose has a mark at the selected heading.
+
 ## F4U-1D Corsair
 
 The Corsair has six analogue instruments with a central attitude indicator. The airspeed scale has labels at 50-knot intervals up to 400 knots.
@@ -65,7 +67,20 @@ The flight display has an attitude display between tapes for speed and altitude.
 A red band starts at the greatest operating airspeed or Mach number, whichever is less. The bar beside the altitude shows the vertical speed up to 6,000 feet per minute.
 The height above the ground shows below 2,500 feet. The bar below the bank scale shows the slip.
 The centre display shows the fan speeds, the reversers, the fuel, the flaps in degrees, the spoilers, and the gear.
-The layout, the colours, and the scales are our own. The panel omits the route, the autopilot modes, the standby instruments, and the temperatures.
+The layout, the colours, and the scales are our own. The panel omits the route, the standby instruments, and the temperatures.
+
+## Modes
+
+The PC-21, the SR22, the 737-800, and the CRJ-700 show the modes of the [autopilot](../../session/README.md#autopilot) above the attitude display:
+
+1. The autothrottle: `SPD`, `CLB`, or `IDLE`
+2. The lateral mode
+3. The vertical mode
+4. `ALT` in white, if ALT is armed
+
+A vertical mode that cannot do what is selected is amber.
+Blue numbers and marks show the selected airspeed, altitude, and heading. The numbers replace the units above the tapes.
+The other aircraft show the modes only on the instrument line.
 
 ## Drawing
 

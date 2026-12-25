@@ -14,6 +14,7 @@ pub use airfield::{airport, index};
 pub mod cause;
 pub mod ending;
 pub mod flight;
+pub mod panel;
 pub mod pilot;
 pub mod snapshot;
 pub mod sound;

@@ -235,7 +235,7 @@ fn the_automatics_of_a_saved_flight_fly_on() {
     for field in ["autothrottle", "fms"] {
         older["flight"].as_object_mut().unwrap().remove(field).expect(field);
     }
-    for field in ["levelling", "changing", "climb", "path", "asked", "spare", "airspeed", "range"] {
+    for field in ["levelling", "changing", "armed", "capture", "selected", "bug", "rate", "speed", "now", "path", "asked", "spare", "airspeed", "range"] {
         older["flight"]["autopilot"].as_object_mut().unwrap().remove(field).expect(field);
     }
     let resumed = restore(&older.to_string(), &on).expect("an older flight resumes").0;

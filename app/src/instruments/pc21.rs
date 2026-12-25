@@ -1,6 +1,6 @@
 //! Presentation based on the Curtiss-Wright PC-21 cockpit photograph.
 //! Retains ideal IAS, MSL altitude, true heading and vertical speed.
-use super::{Color, FACE, Face, GOLD, Map, Page, WHITE, disc, polar, radial};
+use super::{Automatics, Color, FACE, Face, GOLD, Map, Page, WHITE, disc, polar, radial};
 use render::ui::Frame;
 use sim::Telemetry;
 
@@ -228,7 +228,7 @@ fn beside_map(f: &mut Frame, t: &Telemetry, page: &Page) {
     }
 }
 
-pub(super) fn draw(f: &mut Frame, t: &Telemetry, map: &mut Map) {
+pub(super) fn draw(f: &mut Frame, t: &Telemetry, a: &Automatics, map: &mut Map) {
     // Portrait 6 x 8 inch screens, recessed glass, bevelled surrounds,
     // top/bottom softkeys and tall side keys visible in the supplier photo.
     for x in [-245., 0., 245.] {
@@ -298,6 +298,13 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry, map: &mut Map) {
         2.,
         [0.95, 0.25, 0.82, 1.],
     );
+    a.draw(f, 113., 20., 40., 9.);
+    let knots = |v: f64| format!("{:.0}", v * 1.943844);
+    for (x, y, text) in [(37., 126., a.speed.map(knots)), (189., 119., a.altitude.map(|m| format!("{:.0}", m * 3.28084)))] {
+        if let Some(text) = text {
+            Face::Display.centered(f, x, y, 10., &text, CYAN);
+        }
+    }
     let heading = t.heading.to_degrees() as f32;
     Face::Display.centered(f, 113., 145., 8., "HDG T", CYAN);
     f.rect(94., 156., 38., 16., [0.12, 0.14, 0.14, 1.]);
@@ -332,6 +339,9 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry, map: &mut Map) {
             };
             Face::Display.centered(f, x, y - 4.5, 9., &label, WHITE);
         }
+    }
+    if let Some(to) = a.heading {
+        super::transport::heading_bug(f, 113., 226., 49., to.to_degrees() as f32 - heading, 180.);
     }
     radial(f, 113., 226., 0., 57., 62., 1.5, GOLD);
     f.line([113., 212.], [113., 243.], 1.5, INK);

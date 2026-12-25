@@ -589,9 +589,8 @@ fn in_heading_mode_it_turns_to_the_heading_and_holds_it() {
     assert!(failed.is_empty(), "{failed:#?}");
 }
 
-/// The list's heading row: A engages it in HDG at the present heading and
-/// takes it back to LVL, right and left go to the next ten degrees across
-/// north, and off, left and right do nothing.
+/// The panel's heading: right and left go to the next ten degrees across
+/// north, A flies it in HDG, and with the autopilot off they do nothing.
 #[test]
 fn the_list_sets_the_heading() {
     use session::actions::{self, Action};
@@ -601,9 +600,12 @@ fn the_list_sets_the_heading() {
     let shown = |f: &Flight| actions::rows(&ac, f).into_iter().find(|r| r.action == Action::Heading).unwrap().value;
     let mut f = level(&ac, 3000.0, 200.0);
     let now = autopilot::shown(autopilot::heading(&f.state));
+    f.actions.panel = true;
     actions::change(&ac, &mut f, Action::Heading, 1);
     f = tick(&f);
-    assert_eq!((f.autopilot.engaged, shown(&f)), (false, "off".into()));
+    assert!(!f.autopilot.engaged && f.autopilot.bug.is_none() && actions::rows(&ac, &f).iter().all(|r| r.action != Action::Heading));
+    actions::change(&ac, &mut f, Action::Autopilot, 0);
+    f = tick(&f);
     actions::change(&ac, &mut f, Action::Heading, 0);
     f = tick(&f);
     assert_eq!((f.autopilot.engaged, shown(&f)), (true, now));
@@ -613,9 +615,9 @@ fn the_list_sets_the_heading() {
         f = tick(&f);
         assert_eq!(shown(&f), heading);
     }
-    actions::change(&ac, &mut f, Action::Heading, 0);
+    actions::change(&ac, &mut f, Action::Lateral, -1);
     f = tick(&f);
-    assert_eq!((f.autopilot.engaged, shown(&f)), (true, "off".into()));
+    assert!(f.autopilot.engaged && f.autopilot.heading.is_none());
     // Disconnected, it forgets the heading: it engages in LVL again.
     f.autopilot.heading = Some(1.0);
     for engaged in [false, true] {
@@ -738,6 +740,7 @@ fn a_long_press_of_the_actions_button_toggles_it_and_a_short_one_opens_the_list(
         assert!(f.autopilot.amber(f.state.time), "{id}: amber as it disconnects");
         // The list's row engages it, and A on it again disconnects.
         let row = session::actions::Action::Autopilot;
+        f.actions.panel = true;
         assert!(session::actions::rows(&ac, &f).iter().any(|r| r.action == row && r.value == "off"));
         session::actions::change(&ac, &mut f, row, 0);
         f = frame(&ac, f, &mut tracking, &keys, pad(&[], &[]));

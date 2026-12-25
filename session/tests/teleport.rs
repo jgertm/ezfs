@@ -167,7 +167,7 @@ fn the_autopilot_goes_on() {
         let heading = autopilot::heading(&before.state);
         let throttle = session::autothrottle::toggle(&ac, &earth, &before.autothrottle, &before.state, &before.controls);
         // On its way down to 300 m, and turning: a tower stands there.
-        let before = Flight { autopilot: autopilot::Autopilot { heading: Some(heading + 1.0), ..autopilot::select(&on, &before.state, 300.0) }, autothrottle: throttle, ..before };
+        let before = Flight { autopilot: autopilot::Autopilot { heading: Some(heading + 1.0), altitude: Some(300.0), changing: Some(autopilot::Climb::Vs(autopilot::usual_climb(&before.state))), armed: true, levelling: false, ..on }, autothrottle: throttle, ..before };
         let now = taken(&ac, &earth, &before, [38.0, -122.0], Some(1200.0));
         assert!(now.autopilot.engaged && now.autothrottle.engaged(), "{id}");
         let t = told(&ac, &earth, &now);

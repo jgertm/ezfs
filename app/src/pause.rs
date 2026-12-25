@@ -2820,18 +2820,55 @@ fn tables(rows: Vec<Row>, width: usize, most: usize) -> Vec<Row> {
     out
 }
 
+/// The words before the rows' values, as they are drawn: the mode a row
+/// offers after what the device calls A.
+fn action_notes(app: &App, rows: &[session::actions::Row]) -> Vec<String> {
+    let key = match &app.pads.pad {
+        _ if app.flight.actions.tapped => "›".to_string(),
+        Some(pad) => format!("{}:", on_stick(&pad.own, "A")),
+        None => "↵:".to_string(),
+    };
+    rows.iter().map(|r| if r.offers { format!("{key} {}", r.note) } else { r.note.to_string() }).collect()
+}
+
+fn action_rows<'a>(rows: &'a [session::actions::Row], notes: &'a [String]) -> Vec<render::ui::ActionRow<'a>> {
+    rows.iter().zip(notes).map(|(r, note)| render::ui::ActionRow { label: r.label, value: &r.value, note, dim: r.dim, group: r.group }).collect()
+}
+
+/// A key on the Aircraft Actions list while it is open: the arrows choose
+/// and change, Enter is A, and Backspace goes back. Whether it was one.
+pub(crate) fn actions_key(app: &mut App, code: &str, repeat: bool) -> bool {
+    if !app.flight.actions.open || app.pause.is_some() {
+        return false;
+    }
+    let (ac, flight) = (&app.aircraft, &mut app.flight);
+    let row = session::actions::selected(ac, flight);
+    match code {
+        "ArrowUp" => session::actions::navigate(ac, flight, -1),
+        "ArrowDown" => session::actions::navigate(ac, flight, 1),
+        "ArrowLeft" => session::actions::change(ac, flight, row, -1),
+        "ArrowRight" => session::actions::change(ac, flight, row, 1),
+        "Enter" | "NumpadEnter" => if !repeat { session::actions::change(ac, flight, row, 0) },
+        "Backspace" => if !repeat { session::actions::back(flight) },
+        _ => return false,
+    }
+    true
+}
+
 /// The Aircraft Actions list over the flight, while it is open.
 pub(crate) fn draw_actions(app: &App, frame: &mut Frame) {
     if !app.flight.actions.open || app.pause.is_some() {
         return;
     }
     let rows = session::actions::rows(&app.aircraft, &app.flight);
-    let labels: Vec<_> = rows.iter().map(|r| (r.label, r.value.as_str(), r.group)).collect();
+    let notes = action_notes(app, &rows);
+    let labels = action_rows(&rows, &notes);
     let selected = session::actions::index(&app.aircraft, &app.flight);
-    let aircraft = app.entries[app.entry].icao_type.clone();
+    let aircraft = &app.entries[app.entry].icao_type;
+    let crumbs = if app.flight.actions.panel { format!("{aircraft} / AUTOPILOT") } else { aircraft.clone() };
     match actions_place(app, render::ui::actions_lines(&labels)) {
-        Some((x, y, width, scale)) => frame.actions_at(&labels, selected, &aircraft, x, y, width, scale, app.flight.actions.tapped),
-        None => frame.actions(&labels, selected, &aircraft),
+        Some((x, y, width, scale)) => frame.actions_at(&labels, selected, &crumbs, x, y, width, scale, app.flight.actions.tapped),
+        None => frame.actions(&labels, selected, &crumbs),
     }
 }
 
@@ -2845,7 +2882,8 @@ pub(crate) fn actions_tap(app: &mut App, x: f32, y: f32) -> bool {
         return false;
     }
     let rows = session::actions::rows(&app.aircraft, &app.flight);
-    let labels: Vec<_> = rows.iter().map(|r| (r.label, r.value.as_str(), r.group)).collect();
+    let notes = action_notes(app, &rows);
+    let labels = action_rows(&rows, &notes);
     let Some(place) = actions_place(app, render::ui::actions_lines(&labels)) else {
         return false;
     };
@@ -3089,7 +3127,8 @@ pub(crate) fn drawn(app: &App, css: f64) -> serde_json::Value {
         css_rect(b[0], b[1], b[2], b[3])
     });
     let list_rows = session::actions::rows(&app.aircraft, &app.flight);
-    let labels: Vec<_> = list_rows.iter().map(|r| (r.label, r.value.as_str(), r.group)).collect();
+    let notes = action_notes(app, &list_rows);
+    let labels = action_rows(&list_rows, &notes);
     let lines = render::ui::actions_lines(&labels);
     let place = (app.pause.is_none() && app.flight.actions.open).then(|| actions_place(app, lines)).flatten();
     let list = place.map(|(x, y, width, scale)| css_rect(x, y, width, lines * 30.0 * scale));
@@ -3529,8 +3568,8 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         }
     }
     // The autopilot's annunciation, on the brakes' line after BRAKES, in
-    // every view: AP and its modes lit while it flies, amber for a moment
-    // when it disconnects or cannot engage (`session::autopilot`), and dim
+    // every view: AP and the modes that fly green, those armed white, and
+    // what is only selected dim; AP amber for a moment when it disconnects or cannot engage (`session::autopilot`), and dim
     // where the tutorial's autopilot step points to it. The autothrottle's
     // after it, the same way.
     let autopilot = &app.flight.autopilot;
@@ -3543,12 +3582,26 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         let y = above_strip(app);
         let mut x = lx(24.0 * s) + font.width("BRAKES  ", ts);
         if autopilot.engaged || amber || pointed {
-            let text = session::autopilot::annunciation(autopilot);
-            frame.text(x, y, ts, &text, if amber { GOLD } else if autopilot.engaged { GREEN } else { DIM });
-            x += font.width(&text, ts) + font.width("  ", ts);
+            use session::autopilot::Stands;
+            for (i, (text, stands)) in session::autopilot::annunciation(autopilot).iter().enumerate() {
+                let color = match stands {
+                    _ if amber && i == 0 => GOLD,
+                    Stands::Short => GOLD,
+                    Stands::Active if autopilot.engaged => GREEN,
+                    Stands::Armed => INK,
+                    _ => DIM,
+                };
+                frame.text(x, y, ts, text, color);
+                x += font.width(text, ts) + font.width("  ", ts);
+            }
         }
         if autothrottle.engaged() || throttle_amber {
-            let text = autothrottle.speed.map_or("AT".to_string(), |v| format!("AT {}", v.shown()));
+            let text = match (autothrottle.speed, session::autopilot::thrust(autopilot)) {
+                (None, _) => "AT".to_string(),
+                (_, Some(session::autothrottle::Stop::Most)) => "AT CLIMB".to_string(),
+                (_, Some(session::autothrottle::Stop::Idle)) => "AT IDLE".to_string(),
+                (Some(speed), None) => format!("AT {}", speed.shown()),
+            };
             frame.text(x, y, ts, &text, if throttle_amber { GOLD } else { GREEN });
         }
         if app.audio.refused() {

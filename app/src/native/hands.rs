@@ -19,6 +19,7 @@ impl Sim {
         if crate::during_setup(app, code) {
             return;
         }
+        if crate::pause::actions_key(app, code, repeat) { return; }
         if !repeat {
             if let Some(command) = input::key_command_at(crate::air_combat::commanded(app), code, key) {
                 crate::obey(app, command);
@@ -212,7 +213,8 @@ impl Sim {
         Some((rect, frame))
     }
 
-    /// The menus and the map as the frame draws them over the picture:
+    /// The menus, the map, the instrument line and the Aircraft Actions
+    /// list as the frame draws them over the picture:
     /// for a test to read or to make a picture of.
     pub fn menu_frame(&self) -> render::ui::Frame {
         let app = self.app.borrow();
@@ -220,6 +222,7 @@ impl Sim {
         frame.text_size = crate::pause::text_size(&app);
         crate::pause::draw(&app, &mut frame);
         crate::ending::draw(&app, &mut frame);
+        crate::pause::draw_actions(&app, &mut frame);
         frame
     }
 

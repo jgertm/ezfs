@@ -73,9 +73,9 @@ fn stays(name: &str, ac: &Aircraft, from: f64, flown: &Flown, within: f64, keeps
     let (climb, off) = (most(&|s| s.1), most(&|s| s.0 - there));
     let t = sim::telemetry(ac, &Earth::SMOOTH, &flown.end.state);
     let time = level as f64 * FRAME;
-    let shows = autopilot::annunciation(&flown.end.autopilot);
+    let shows = autopilot::annunciation(&flown.end.autopilot).into_iter().map(|(text, _)| text).collect::<Vec<_>>().join(" ");
     let line = format!("{name:<44} level after {time:4.1} s and {:+6.0} ft, then within {climb:3.0} ft/min and {off:3.0} ft; {:3.0} kt, Mach {:.2}, {shows}", there - from, t.ias / KNOT, t.mach);
-    let good = time < within && climb < keeps && off < KEEPS.1 && flown.end.autopilot.engaged && shows == format!("AP ALT {:.0} FT", flown.end.autopilot.altitude.unwrap() / FOOT);
+    let good = time < within && climb < keeps && off < KEEPS.1 && flown.end.autopilot.engaged && shows == format!("AP LVL ALT {:.0}", flown.end.autopilot.altitude.unwrap() / FOOT);
     (line, good && (there - flown.seen.last().unwrap().0).abs() < KEEPS.1)
 }
 

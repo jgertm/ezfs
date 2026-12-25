@@ -2,6 +2,7 @@
 //! (`flight::tick`, 60 frames a second) and its Aircraft Actions.
 use input::{Command, Inputs, Keys, Tracking};
 use session::actions::{self, Action};
+use session::autopilot::Stands;
 use session::flight::{self, Flight};
 use sim::{Aircraft, Earth};
 
@@ -85,8 +86,8 @@ fn flies(fleet: &[(&'static str, [(f64, f64); 2])]) {
         }
         let was = sim::telemetry(&ac, &Earth::SMOOTH, &f.state);
         (0..8).for_each(|_| actions::change(&ac, &mut f, Action::Altitude, if up { 1 } else { -1 }));
-        actions::change(&ac, &mut f, Action::Climb, 0);
-        (0..steps.abs()).for_each(|_| actions::change(&ac, &mut f, Action::Climb, steps.signum()));
+        (0..2).for_each(|_| actions::change(&ac, &mut f, Action::Vertical, 1));
+        (0..steps.abs()).for_each(|_| actions::change(&ac, &mut f, Action::Speed, steps.signum()));
         let mut reached = None;
         let (mut beyond, mut wrong, mut unsaid) = (0.0f64, 0.0f64, 0usize);
         let (mut stalled, mut strain, mut captured, mut said) = (false, 0.0f64, None, String::new());
@@ -97,7 +98,7 @@ fn flies(fleet: &[(&'static str, [(f64, f64); 2])]) {
             let t = sim::telemetry(&ac, &Earth::SMOOTH, &f.state);
             stalled |= t.stalled || !f.autopilot.engaged;
             let line = session::autopilot::annunciation(&f.autopilot);
-            let word = line.split(" FT").nth(1).unwrap_or("").trim().to_string();
+            let word = line.into_iter().find(|(_, stands)| *stands == Stands::Short).map_or(String::new(), |(word, _)| word);
             if f.autopilot.changing.is_some() && word.is_empty() {
                 strain = strain.max(t.strain.speed.max(t.strain.flaps));
             }
@@ -157,7 +158,7 @@ fn fast_after_the_take_off_it_climbs_at_the_speed_selected() {
     f.controls.throttle = 1.0;
     f = (0..12).fold(f, |f, _| second(&ac, &f));
     (0..7).for_each(|_| actions::change(&ac, &mut f, Action::Altitude, 1));
-    actions::change(&ac, &mut f, Action::Climb, 0);
+    (0..2).for_each(|_| actions::change(&ac, &mut f, Action::Vertical, 1));
     let selected = |f: &Flight| match f.autopilot.changing {
         Some(session::autopilot::Climb::Flc(session::autothrottle::Speed::Ias(v))) => v / KNOT,
         other => panic!("{other:?}"),
@@ -165,7 +166,7 @@ fn fast_after_the_take_off_it_climbs_at_the_speed_selected() {
     let ias = |f: &Flight| sim::telemetry(&ac, &Earth::SMOOTH, &f.state).ias / KNOT;
     let was = ias(&f);
     assert!((selected(&f) - was).abs() < 1.0, "it starts at {:.0} kt, flying {was:.0} kt", selected(&f));
-    (0..30).for_each(|_| actions::change(&ac, &mut f, Action::Climb, -1));
+    (0..30).for_each(|_| actions::change(&ac, &mut f, Action::Speed, -1));
     let to = selected(&f);
     let least = f.autopilot.range.0 / KNOT;
     assert!(to > least && to < least + 20.0, "{to:.0} kt of at least {least:.0}");

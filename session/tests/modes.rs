@@ -8,6 +8,7 @@ use session::actions::{self, Action};
 use session::autopilot::Climb;
 use session::autothrottle::Speed;
 use session::flight::{self, Flight};
+use session::panel;
 use sim::atmosphere::{Turbulence, Weather};
 use sim::{Aircraft, Earth};
 
@@ -134,33 +135,45 @@ fn the_crj_goes_to_what_is_selected_and_holds_it() {
 /// vertical speed in one flight, and in FLC and at the ends of the speeds
 /// in another beside it.
 fn selects(flown: &[(&'static str, f64, f64)]) {
-    let cases: Vec<_> = flown.iter().flat_map(|c| [Air::Still, Air::Living, Air::Moderate].into_iter().flat_map(move |air| [(c, air, 0..4), (c, air, 4..9)])).collect();
+    let cases: Vec<_> = flown.iter().flat_map(|c| [Air::Still, Air::Living, Air::Moderate].into_iter().flat_map(move |air| [(c, air, 0..4), (c, air, 4..8)])).collect();
     let out = laps::parallel::map_singly(&cases, |_, &(&(id, feet, knots), kind, ref part)| {
         let ac = aircraft(id);
         let mut f = on(&ac, &level(&ac, feet, knots), 30, kind, &[]).pop().unwrap().flight;
         assert!(f.autothrottle.engaged() && f.autopilot.engaged);
-        let quarter = |f: &mut Flight| for _ in 0..9 { actions::change(&ac, f, Action::Heading, 1) };
+        let quarter = |f: &mut Flight| {
+            (0..9).for_each(|_| actions::change(&ac, f, Action::Heading, 1));
+            if panel::lateral(f) != panel::Lateral::Hdg {
+                actions::change(&ac, f, Action::Heading, 0);
+            }
+        };
         let mut lines = vec![];
         let mut failures = vec![];
         // What is selected, how often, and the seconds to be there in and
         // then to hold it for.
-        let steps: [(&str, Action, i32, usize, usize, Holds); 9] = [
-            ("faster", Action::Autothrottle, 1, 1, 40, Holds::Both),
-            ("slower", Action::Autothrottle, -1, 2, 50, Holds::Both),
+        let steps: [(&str, Action, i32, usize, usize, Holds); 8] = [
+            ("faster", Action::Speed, 1, 1, 40, Holds::Both),
+            ("slower", Action::Speed, -1, 2, 50, Holds::Both),
             ("up 1000 ft", Action::Altitude, 1, 2, 190, Holds::Both),
             ("down 1000 ft", Action::Altitude, -1, 2, 170, Holds::Both),
-            ("FLC", Action::Climb, 0, 1, 1, Holds::Both),
             ("FLC up 1000 ft", Action::Altitude, 1, 2, 170, Holds::Both),
             ("FLC down 1000 ft", Action::Altitude, -1, 2, 170, Holds::Both),
-            ("as slow as it goes", Action::Autothrottle, -1, 60, 130, Holds::Altitude),
-            ("as fast as it goes", Action::Autothrottle, 1, 80, 130, Holds::Altitude),
+            ("as slow as it goes", Action::Speed, -1, 60, 130, Holds::Altitude),
+            ("as fast as it goes", Action::Speed, 1, 80, 130, Holds::Altitude),
         ];
         for &(what, action, way, times, within, holds) in &steps[part.clone()] {
             for _ in 0..times {
                 actions::change(&ac, &mut f, action, way);
             }
-            if action == Action::Altitude && way > 0 {
-                quarter(&mut f);
+            if action == Action::Altitude {
+                // It stays where it is until a mode takes it there: here VS
+                // from its row, or FLC from the altitude's.
+                assert!(f.autopilot.changing.is_none());
+                let row = if what.starts_with("FLC") { Action::Altitude } else { Action::Climb };
+                actions::change(&ac, &mut f, row, 0);
+                assert!(f.autopilot.armed && matches!(f.autopilot.changing, Some(Climb::Flc(_))) == what.starts_with("FLC"));
+                if way > 0 {
+                    quarter(&mut f);
+                }
             }
             // Downdraughts take their part of the climb.
             let within = if kind == Air::Moderate && action == Action::Altitude { within + 80 } else { within };
@@ -216,15 +229,15 @@ fn it_keeps_to_the_power_without_a_time_limit() {
     let f4u = aircraft("f4u");
     let mut f = level(&f4u, 1000.0, 230.0);
     f = on(&f4u, &f, 20, Air::Still, &[]).pop().unwrap().flight;
-    (0..40).for_each(|_| actions::change(&f4u, &mut f, Action::Autothrottle, 1));
+    (0..40).for_each(|_| actions::change(&f4u, &mut f, Action::Speed, 1));
     let f = on(&f4u, &f, 60, Air::Still, &[]).pop().unwrap().flight;
     let power = sim::powerplant(&f4u, &Earth::SMOOTH, &f.state, &f.controls).power / 745.7;
     assert!((1640.0..1690.0).contains(&power), "{power} hp of 1675");
 
     let t38 = aircraft("t38a");
     let mut f = on(&t38, &level(&t38, 15_000.0, 400.0), 20, Air::Still, &[]).pop().unwrap().flight;
-    actions::change(&t38, &mut f, Action::Climb, 0);
     (0..12).for_each(|_| actions::change(&t38, &mut f, Action::Altitude, 1));
+    actions::change(&t38, &mut f, Action::Altitude, 0);
     let military = t38.jets[0].engine.reheat().unwrap().from;
     let seen = on(&t38, &f, 30, Air::Still, &[]);
     let most = seen.iter().map(|s| s.flight.controls.throttle).fold(0.0, f64::max);
@@ -275,7 +288,7 @@ fn slows_and_lands(id: &str, vref: f64, mass: f64) {
         let slow = 1.0 - (1.0 - vref / 215.0) * i as f64 / positions.len() as f64;
         while f.autothrottle.speed.is_some_and(|v| matches!(v, Speed::Ias(v) if v / KNOT > 215.0 * slow)) {
             let before = f.autothrottle.speed;
-            actions::change(&ac, &mut f, Action::Autothrottle, -1);
+            actions::change(&ac, &mut f, Action::Speed, -1);
             if f.autothrottle.speed == before { break; }
         }
         f = on(&ac, &f, 40, Air::Still, &[]).pop().unwrap().flight;
@@ -288,13 +301,13 @@ fn slows_and_lands(id: &str, vref: f64, mass: f64) {
         assert!(f.autopilot.engaged && f.autothrottle.engaged() && most < 1.0 && slowest > 1.12, "{id}: flaps {name}");
     }
     // As slow as it goes is no more than the reference speed.
-    (0..20).for_each(|_| actions::change(&ac, &mut f, Action::Autothrottle, -1));
+    (0..20).for_each(|_| actions::change(&ac, &mut f, Action::Speed, -1));
     let speed = ias(&ac, f.autothrottle.speed.unwrap(), &f) / KNOT;
     println!("{id}: {speed:.0} kt with full flaps, VREF {vref:.0}");
     assert!(speed < vref + 10.0, "{id}: {speed} kt");
     // As fast as it goes is under the limit of the flaps.
     let mut fast = f;
-    (0..40).for_each(|_| actions::change(&ac, &mut fast, Action::Autothrottle, 1));
+    (0..40).for_each(|_| actions::change(&ac, &mut fast, Action::Speed, 1));
     let fast = on(&ac, &fast, 60, Air::Still, &[]);
     assert!(fast.iter().all(|s| s.flaps < 1.0), "{id}: over the speed of its flaps");
 
@@ -304,8 +317,11 @@ fn slows_and_lands(id: &str, vref: f64, mass: f64) {
     f.controls.spoilers_armed = true;
     f.controls.autobrake = ac.description.autobrake.len().min(2) as u8;
     f = on(&ac, &f, 20, Air::Still, &[]).pop().unwrap().flight;
-    f.autopilot = session::autopilot::select(&f.autopilot, &f.state, f.autopilot.altitude.unwrap() - 500.0);
-    f.autopilot.changing = Some(Climb::Vs(200.0 * FOOT / 60.0));
+    (0..3).for_each(|_| actions::change(&ac, &mut f, Action::Altitude, -1));
+    actions::change(&ac, &mut f, Action::Climb, 0);
+    while panel::climb(&f) < -201.0 * FOOT / 60.0 {
+        actions::change(&ac, &mut f, Action::Climb, 1);
+    }
     let height = sim::geodesy::from_ecef(f.state.pos).height - 20.0;
     let ground = |_: f64, _: f64| height;
     let earth = &Earth { ground: &ground, ..Earth::SMOOTH };

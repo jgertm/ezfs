@@ -7,6 +7,7 @@
 use flightpath::{Path, Point};
 use glam::DVec3;
 use input::{Inputs, Keys, Tracking};
+use session::actions::{change, Action};
 use session::flight::{self, Flight};
 use sim::atmosphere::{Turbulence, Weather};
 use sim::geodesy::{Geodetic, ned_frame, to_ecef};
@@ -322,15 +323,28 @@ fn takes_over(each: &[(&str, f64)]) {
         assert!(taken.fms.engaged == taken.autopilot.engaged && !taken.fms.engaged, "{id}");
 
         // Given back from a bank, off the path.
-        session::actions::change(&ac, &mut taken, session::actions::Action::Fms, 0);
+        change(&ac, &mut taken, Action::Autopilot, 0);
+        let mut taken = on(&ac, earth, &path, &taken, FRAME, &[]);
+        (0..3).for_each(|_| change(&ac, &mut taken, Action::Vertical, 1));
         let back = on(&ac, earth, &path, &taken, 250.0, &[]);
         println!("{id}: back on the path {:?}", back.fms.off);
         assert!(back.fms.engaged, "{id}");
         assert!(back.fms.off.across.abs() < NEAR && back.fms.off.height.abs() < HEIGHT && back.fms.off.late.abs() < LATE, "{id}: {:?}", back.fms.off);
 
-        // Another heading selected ends it too: the autopilot has that one.
+        // Another vertical mode ends VNAV alone: NAV goes on along the path.
+        let mut nav = f;
+        change(&ac, &mut nav, Action::Vertical, -1);
+        change(&ac, &mut nav, Action::Vertical, -1);
+        change(&ac, &mut nav, Action::Vertical, -1);
+        let nav = on(&ac, earth, &path, &nav, 60.0, &[]);
+        assert!(nav.fms.engaged && !nav.fms.vertical && !nav.autopilot.levelling && nav.autopilot.changing.is_none(), "{id}");
+        assert!(nav.fms.off.across.abs() < NEAR, "{id}: {:?}", nav.fms.off);
+
+        // Another heading is only selected; flown, it ends them both.
         let mut turned = f;
-        session::actions::change(&ac, &mut turned, session::actions::Action::Heading, 1);
+        change(&ac, &mut turned, Action::Heading, 1);
+        assert!(on(&ac, earth, &path, &turned, 5.0, &[]).fms.engaged, "{id}");
+        change(&ac, &mut turned, Action::Heading, 0);
         let turned = on(&ac, earth, &path, &turned, 5.0, &[]);
         assert!(!turned.fms.engaged && turned.autopilot.engaged && turned.autopilot.path.is_none() && turned.autopilot.heading.is_some(), "{id}");
     });
