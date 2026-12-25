@@ -48,9 +48,10 @@
 //!   back at `K_ALT` times the error, at most `CLIMB`. It gives no terrain
 //!   protection.
 //! - **Selected altitude**: in VS it climbs at `Climb::Vs`, in FLC at what
-//!   keeps the airspeed, by the energy the power leaves over
-//!   (`for_speed`). It begins to level off where `CAPTURE` stops the climb
-//!   at the altitude, and there goes over to ALT.
+//!   keeps the airspeed, by the energy the power leaves over. It begins to
+//!   level off (`Autopilot::capture`) in time to stop gently at the
+//!   altitude, and there goes over to ALT. Where the power is too little to
+//!   climb, or too much to descend, FLC flies level and says so (`Short`).
 //! - **Path**: the height of the path is held as an altitude is, on top of
 //!   the path's own climb.
 //! - **Airspeed**: in every mode but ALT with the throttle the pilot's, it
@@ -179,6 +180,17 @@ pub const MOST_BANK: f64 = 30.0 * std::f64::consts::PI / 180.0;
 /// changes by itself, twice that.
 pub const CAPTURE: f64 = 0.05;
 const PATH_CAPTURE: f64 = 0.1;
+/// FLC takes up its climb, and a climb or a descent levels off, in this, s,
+/// with at least `BRISK` for the one, `CAPTURE` for the other, and at most
+/// `MOST`, g: less in a turn, whose bank loads the wing too. The level-off
+/// begins at an eighth of the vertical speed, ft for ft/min, where pilots use
+/// a tenth (FAA-H-8083-15B, chapter 7, "Leveling Off").
+const CHANGE_TIME: f64 = 15.0;
+const BRISK: f64 = 0.1;
+const MOST: f64 = 0.3;
+/// How long FLC is short of what is selected before it says so, s: an
+/// engine takes that to follow its throttle.
+const SHORT_FOR: f64 = 4.0;
 /// The same where the airspeed is about to leave its range: a gust takes a
 /// light aircraft from its climb to the stall in some seconds.
 const KEEPING: f64 = 0.25;
@@ -188,6 +200,12 @@ const SLOPE: f64 = 3.0 * PI / 180.0;
 /// How fast an airspeed is won or lost by climbing or descending, 1/s: a
 /// time constant of 10 s, slower than the autothrottle's.
 const K_SPEED: f64 = 0.1;
+/// The most it takes for that, m/s^2: the autothrottle's 2 kt a second. More
+/// could not be ended at `BRISK` before the airspeed is through.
+const ACCELERATION: f64 = crate::autothrottle::ACCELERATION;
+/// It has the power for a climb, or little enough for a descent, where the
+/// aircraft climbs or sinks at a steady airspeed by this, m/s: 100 ft/min.
+const POWERED: f64 = 100.0 * 0.3048 / 60.0;
 /// The same at the ends of its range of airspeeds: later and harder, so
 /// that it leaves alone an autothrottle that slows down to a speed there.
 const K_RANGE: f64 = 0.3;
@@ -346,6 +364,10 @@ pub struct Autopilot {
     /// VS or FLC to `altitude`, while it has not reached it; None in ALT.
     #[serde(default)]
     pub changing: Option<Climb>,
+    /// It levels off for the altitude, on the way there, with this, g: until
+    /// another is selected.
+    #[serde(default)]
+    pub capture: Option<f64>,
     /// How it goes to the next altitude; None for a slope of 3 degrees.
     #[serde(default)]
     pub climb: Option<Climb>,
@@ -365,9 +387,32 @@ pub struct Autopilot {
     pub range: (f64, f64),
     #[serde(default)]
     pub spare: Option<f64>,
+    /// What a Mach number is there for each m/s of indicated airspeed.
+    #[serde(default)]
+    pub mach: f64,
+    /// Why FLC does not do what is selected.
+    #[serde(default)]
+    pub short: Option<Short>,
+    /// How long something has, s.
+    #[serde(default)]
+    pub short_for: f64,
     /// Steady (the gentle limits), not recovering (the firm ones).
     #[serde(default)]
     pub steady: bool,
+}
+
+/// What keeps FLC from the altitude or the airspeed selected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Short {
+    /// Too little power to climb: it flies level.
+    Power,
+    /// Full power is too little at that airspeed.
+    Unable,
+    /// Too much to descend.
+    Drag,
+    /// The speed is under the least it flies at, or over the most.
+    Slow,
+    Fast,
 }
 
 /// Why it disconnected or did not engage.
@@ -394,8 +439,17 @@ impl Autopilot {
         Autopilot { trim: controls.trim, roll_trim: controls.roll_trim, yaw_trim: controls.yaw_trim, ..self }
     }
 
+    /// The next step of an airspeed for FLC, where it can fly that.
+    pub fn stepped(&self, speed: Speed, up: bool) -> Speed {
+        speed.stepped_within(up, usable(self.range), self.mach)
+    }
+
     /// Whether its annunciation is amber at `time` (`State::time`).
     pub fn amber(&self, time: f64) -> bool {
+        self.alerted(time) || self.short.is_some()
+    }
+
+    fn alerted(&self, time: f64) -> bool {
         self.alert.is_some_and(|until| time < until)
     }
 
@@ -404,6 +458,12 @@ impl Autopilot {
     fn off(time: f64) -> Autopilot {
         Autopilot { alert: Some(time + ALERT), ..Autopilot::default() }
     }
+}
+
+/// The airspeeds it can be sent to, of those it keeps to: the
+/// autothrottle's.
+fn usable(range: (f64, f64)) -> (f64, f64) {
+    (range.0 / PROTECTED, range.1 - SPEED_OVER)
 }
 
 /// The main wing's attached fraction as its sections head for it, area
@@ -452,7 +512,17 @@ pub fn annunciation(ap: &Autopilot) -> String {
     let to = |mode: &str| format!(" {mode} {:.0} FT", ap.altitude.unwrap_or(0.0) / 0.3048);
     let vertical = match ap.changing.filter(|_| ap.path.is_none()) {
         Some(Climb::Vs(_)) => to("VS"),
-        Some(Climb::Flc(_)) => to("FLC"),
+        Some(Climb::Flc(_)) => {
+            to("FLC")
+                + match ap.short {
+                    Some(Short::Power) => " MORE THROTTLE",
+                    Some(Short::Unable) => " TOO FAST",
+                    Some(Short::Drag) => " LESS THROTTLE",
+                    Some(Short::Slow) => " STALL MARGIN",
+                    Some(Short::Fast) => " SPEED LIMIT",
+                    None => "",
+                }
+        }
         None if ap.path.is_some() || !ap.engaged => String::new(),
         None if ap.levelling => " ALT".to_string(),
         None => to("ALT"),
@@ -511,18 +581,19 @@ pub fn toggle(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, controls:
 /// or a slope of 3 degrees at the present speed.
 pub fn select(ap: &Autopilot, s: &State, altitude: f64) -> Autopilot {
     let changing = ap.climb.unwrap_or_else(|| usual_climb(s));
-    Autopilot { altitude: Some(altitude), changing: Some(changing), levelling: false, ..*ap }
+    Autopilot { altitude: Some(altitude), changing: Some(changing), capture: None, levelling: false, ..*ap }
 }
 
 /// It levelling off where it is.
 pub fn level_off(ap: &Autopilot) -> Autopilot {
-    Autopilot { altitude: None, changing: None, levelling: true, ..*ap }
+    Autopilot { altitude: None, changing: None, capture: None, levelling: true, ..*ap }
 }
 
 /// In FLC, the way it goes: the autothrottle then gives all its power, or
-/// none, and the elevator holds the airspeed (AC 25.1329-1C, 64.f).
+/// none, and the elevator holds the airspeed (AC 25.1329-1C, 64.f). As it
+/// levels off the autothrottle holds the airspeed again.
 pub fn level_change(ap: &Autopilot, s: &State, earth: &Earth) -> Option<Stop> {
-    let to = ap.altitude.filter(|_| ap.engaged && ap.path.is_none() && matches!(ap.changing, Some(Climb::Flc(_))))?;
+    let to = ap.altitude.filter(|_| ap.engaged && ap.path.is_none() && ap.capture.is_none() && matches!(ap.changing, Some(Climb::Flc(_))))?;
     Some(if to > altitude(earth, s) { Stop::Most } else { Stop::Idle })
 }
 
@@ -533,7 +604,7 @@ pub fn usual_climb(s: &State) -> Climb {
 }
 
 /// The vertical speed that stops at an altitude `lacks` metres above with
-/// `CAPTURE`: in proportion near it (`K_ALT`), and by the square root from
+/// `most`: in proportion near it (`K_ALT`), and by the square root from
 /// where that would be too sudden.
 fn levelling(lacks: f64, most: f64) -> f64 {
     let a = most * G;
@@ -619,6 +690,7 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
         let (least, most) = crate::autothrottle::range(ac, s, pilot, &air, &at.stall, 1.0 / bank.cos().max(0.5));
         // The autothrottle holds the speed inside it.
         ap.range = (least * PROTECTED, most + SPEED_OVER);
+        ap.mach = air.mach / sim::aero::calibrated_airspeed(&air).max(1.0);
         ap.airspeed = Some(Speed::now(ac, altitude(earth, s), &air));
         ap.measured = Some(s.time);
     }
@@ -654,7 +726,8 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     let spare = ap.spare.map_or(sustains, |b| b + (sustains - b) * (UPDATE / ENERGY_SMOOTH));
     let ias = sim::aero::calibrated_airspeed(&air);
     // The climb at which the airspeed goes to `ias`, by the power there is.
-    let for_speed = |to: f64, gain: f64| spare - gain * (to - ias) * (speed / ias.max(1.0)) * speed / G;
+    let at_gain = |to: f64, gain: f64| gain * (to - ias) * (speed / ias.max(1.0));
+    let for_speed = |to: f64, gain: f64| spare - at_gain(to, gain) * speed / G;
     // Out of a steep climb with too little airspeed to be level, it goes on
     // down until it has it.
     if still {
@@ -676,13 +749,47 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
             Some((within(climb), PATH_CAPTURE))
         }
         (None, Some(by)) => {
-            let level = levelling(lacks, CAPTURE);
-            let rate = match by {
-                Climb::Vs(rate) => powered(rate.abs().copysign(lacks)),
-                // Never away from the altitude.
-                Climb::Flc(to) => if lacks > 0.0 { for_speed(to.ias(&air), K_SPEED).max(0.0) } else { for_speed(to.ias(&air), K_SPEED).min(0.0) },
+            let (rate, gently) = match by {
+                Climb::Vs(rate) => (powered(rate.abs().copysign(lacks)), CAPTURE),
+                Climb::Flc(to) => {
+                    let (least, most) = usable(ap.range);
+                    let to = to.ias(&air);
+                    let rate = spare - at_gain(to.clamp(least.min(most), most), K_SPEED).clamp(-ACCELERATION, ACCELERATION) * speed / G;
+                    // The autothrottle is on its way to one end of the power.
+                    let most_power = if managed { at.stop == Some(Stop::Most) } else { pilot.throttle >= 1.0 };
+                    let short = if let Some(most) = ap.capture {
+                        // It does not level off at the cost of an airspeed
+                        // out of its range.
+                        let level = levelling(lacks, most);
+                        let kept = within(level) - level;
+                        if kept.abs() < POWERED {
+                            None
+                        } else if kept > 0.0 {
+                            Some(if managed { Short::Fast } else { Short::Drag })
+                        } else {
+                            Some(if managed || most_power { Short::Slow } else { Short::Power })
+                        }
+                    } else if lacks > 0.0 && spare < (if rate < 0.0 { 3.0 * POWERED } else { POWERED }) && (most_power || !managed) {
+                        Some(if most_power { Short::Unable } else { Short::Power })
+                    } else if lacks < 0.0 && spare > -(if rate > 0.0 { 3.0 * POWERED } else { POWERED }) && !managed && pilot.throttle > 0.0 {
+                        Some(Short::Drag)
+                    } else if to < least - SPEED_OVER {
+                        Some(Short::Slow)
+                    } else {
+                        (to > most + SPEED_OVER).then_some(Short::Fast)
+                    };
+                    ap.short_for = if short.is_some() { (ap.short_for + UPDATE).min(SHORT_FOR) } else { 0.0 };
+                    ap.short = short.filter(|_| ap.short_for >= SHORT_FOR);
+                    // Never away from the altitude.
+                    (if lacks > 0.0 { rate.max(0.0) } else { rate.min(0.0) }, ((rate - ap.asked.unwrap_or(climb)).abs() / CHANGE_TIME / G).clamp(BRISK, MOST) * turn.cos().powi(4))
+                }
             };
-            Some((within(if rate.abs() < level.abs() { rate } else { level }), CAPTURE))
+            // By the climb it has, not the one it goes to.
+            let fast = ap.asked.map_or(rate.abs(), |v| v * lacks.signum());
+            let most = (fast / CHANGE_TIME / G).clamp(CAPTURE, MOST);
+            ap.capture = ap.capture.or(Some(most).filter(|_| fast >= levelling(lacks, most).abs()));
+            // It keeps up with the level-off, which slows down at `most`.
+            Some(ap.capture.map_or((within(rate), gently), |most| (within(powered(levelling(lacks, most))), 1.25 * most)))
         }
         // In ALT it holds the altitude, but not at the cost of the least
         // airspeed or the most.
@@ -703,6 +810,7 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
         if kept == asked { asked } else { to(kept, KEEPING) }
     });
     climb_wanted = asked.unwrap_or(climb_wanted);
+    ap.short = ap.short.filter(|_| matches!(ap.changing, Some(Climb::Flc(_))) && ap.path.is_none());
     // There: ALT.
     let there = lacks.abs() < CAPTURE * G / (K_ALT * K_ALT) && climb.abs() < 2.0 * CLIMB;
     let changing = ap.changing.filter(|_| ap.path.is_none() && !there);
@@ -710,7 +818,7 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     // lowered the nose: the climb the power gives at a steady speed.
     // More would only slow it into the protection again. Amber until the
     // power suffices. The autothrottle gives that power itself.
-    let short = !managed && ap.amber(s.time) && sustains < climb_wanted;
+    let short = !managed && ap.alerted(s.time) && sustains < climb_wanted;
     if short {
         climb_wanted = sustains;
         ap.alert = Some(s.time + LIMITED);
@@ -741,7 +849,7 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     // Never into the stall: where the wing's flow begins to go, the nose
     // comes down.
     let flow = wing_flow(ac, &r.evaluation);
-    let mut ap = Autopilot { altitude: Some(if ap.path.is_some() { altitude } else { held }), levelling: still, steady, changing, asked, spare: Some(spare), ..ap };
+    let mut ap = Autopilot { altitude: Some(if ap.path.is_some() { altitude } else { held }), levelling: still, steady, changing, capture: ap.capture.filter(|_| changing.is_some()), asked, spare: Some(spare), ..ap };
     if flow < PROTECT {
         q_wanted = q_wanted.min(-K_PROTECT * (PROTECT - flow));
         ap.pressed = (ap.pressed + UPDATE).min(1.0);

@@ -47,7 +47,7 @@ use crate::stall;
 /// against every engine's spool.
 const K_SPEED: f64 = 0.15;
 /// The most acceleration it asks for on its own, m/s^2: 2 kt a second.
-const ACCELERATION: f64 = 2.0 * 1852.0 / 3600.0;
+pub(crate) const ACCELERATION: f64 = 2.0 * 1852.0 / 3600.0;
 
 /// How often it looks, s.
 const UPDATE: f64 = 0.1;
@@ -108,6 +108,17 @@ impl Speed {
             Speed::Ias(v) => Speed::Ias(next(v, SPEED_STEP)),
             Speed::Mach(m) => Speed::Mach(next(m, MACH_STEP)),
         }
+    }
+
+    /// The next step, where it is within `range`, indicated, m/s, by what a
+    /// Mach number is there for each m/s; else the speed as it is.
+    pub fn stepped_within(self, up: bool, range: (f64, f64), mach: f64) -> Speed {
+        let next = self.stepped(up);
+        let ias = match next {
+            Speed::Ias(v) => v,
+            Speed::Mach(m) => m / mach.max(1e-9),
+        };
+        if if up { ias <= range.1 } else { ias >= range.0 } { next } else { self }
     }
 
     /// As the instruments show it: `120 KT` or `M 0.80`.
@@ -203,15 +214,7 @@ impl Autothrottle {
 
     /// It at the next step of its speed, where it can hold that.
     pub fn stepped(&self, up: bool) -> Autothrottle {
-        let holds = |speed: &Speed| {
-            let ias = match speed {
-                Speed::Ias(v) => *v,
-                Speed::Mach(m) => m / self.mach.max(1e-9),
-            };
-            if up { ias <= self.range.1 } else { ias >= self.range.0 }
-        };
-        let speed = self.speed.map(|now| Some(now.stepped(up)).filter(holds).unwrap_or(now));
-        Autothrottle { speed, ..*self }
+        Autothrottle { speed: self.speed.map(|now| now.stepped_within(up, self.range, self.mach)), ..*self }
     }
 
     fn off(&self, alert: Option<f64>) -> Autothrottle {
