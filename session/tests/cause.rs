@@ -120,7 +120,7 @@ fn flown(ac: &Aircraft, world: &World, start: Flight, stick: Stick) -> Flight {
 /// so, against its category.
 #[test]
 fn each_flight_ends_in_its_category() {
-    let (c172, t38) = (aircraft("c172sp"), aircraft("t38a"));
+    let (c172, t38, b738) = (aircraft("c172sp"), aircraft("t38a"), aircraft("b738"));
     let site = site();
     let flat = land(|_, _| 0.0);
     let hill = land(|along, _| (0.6 * (along - 20_000.0)).max(0.0));
@@ -182,6 +182,17 @@ fn each_flight_ends_in_its_category() {
     check("no fuel left", &t38, &flat, &[], dry(&t38, clean(aloft(&t38, far, 250.0, 150.0, 10.0))), &hold(10.0), both, Cause::Fuel);
     let dead = |ac: &Aircraft, flight: Flight| Flight { state: State { damage: flight.state.damage.struck(ac, Part::Engine1, 1.0), ..flight.state }, ..flight };
     check("the engine failed", &c172, &flat, &[], dead(&c172, aloft(&c172, far, 120.0, 36.0, 10.0)), &hold(10.0), both, Cause::ScfPp);
+    // An airliner, whose size, weight and speeds are not a light aircraft's.
+    let approach = |flight: Flight| Flight { controls: Controls { flaps: 0.75, ..flight.controls }, ..idle(flight) };
+    check("an airliner into a hill", &b738, &hill, &[], clean(aloft(&b738, 17_000.0, 300.0, 130.0, 0.0)), &hold(0.0), both, Cause::Cfit);
+    check("an airliner stalled", &b738, &flat, &[], idle(clean(aloft(&b738, far, 900.0, 85.0, 0.0))), BACK, both, Cause::LocI);
+    check("an airliner landed too hard", &b738, &flat, &[], approach(aloft(&b738, -200.0, 40.0, 75.0, 9.0)), &hold(9.0), both, Cause::Arc);
+    check("the same short of the runway", &b738, &flat, &[], approach(aloft(&b738, -site.length / 2.0 - 600.0, 40.0, 75.0, 9.0)), &hold(9.0), both, Cause::Usos);
+    check("an airliner off the runway's end", &b738, &cliff, &[], rolling(&b738, 200.0, 40.0), LET_GO, both, Cause::Re);
+    check("an airliner into a wall", &b738, &flat, &[wall(1500.0)], full(approach(aloft(&b738, -300.0, 25.0, 85.0, 0.0))), &hold(0.0), breaks, Cause::Cfit);
+    check("its fuel shut off", &b738, &flat, &[], shut(clean(aloft(&b738, far, 400.0, 110.0, 5.0))), &hold(5.0), both, Cause::Fuel);
+    let both_dead = |ac: &Aircraft, flight: Flight| Flight { state: State { damage: flight.state.damage.struck(ac, Part::engine(0), 1.0).struck(ac, Part::engine(1), 1.0), ..flight.state }, ..flight };
+    check("its engines failed", &b738, &flat, &[], both_dead(&b738, clean(aloft(&b738, far, 400.0, 110.0, 5.0))), &hold(5.0), both, Cause::ScfPp);
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 

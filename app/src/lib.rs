@@ -3387,7 +3387,12 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         let model = breaking::breakable(model, &base);
         let (loaded, loads) = start::loaded(&start, &base).map_err(error)?;
         let home = airport::Airport::from_json(&home).map_err(|e| error(format!("{}: {e}", assets::AIRPORT)))?;
-        let chosen = start::chosen(&start, &home, index.as_deref()).map_err(error)?;
+        let based = entries[entry].home.as_deref();
+        let index = match index {
+            None if start::indexed(&start, based).is_some() => Some(Rc::new(assets::airports().await?)),
+            index => index,
+        };
+        let chosen = start::chosen(&start, &home, based, index.as_deref()).map_err(error)?;
         // The flight a reload left, if it is of this page's flight.
         let restored = (resume::kept(&start) && start.settings.tutorial.is_none()).then(|| resume::take(&window, &entries[entry].id, &base, &chosen.airport)).flatten();
         // The ground under the runway has to be there before an aircraft
@@ -3833,14 +3838,17 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     let start = start::parse(query).map_err(error)?;
     let address = start::kept(&start);
     let start = start::flown(&start);
-    let unindexed = start.settings.airport.is_some() && shared.borrow().index.is_none();
+    let unindexed = {
+        let app = shared.borrow();
+        app.index.is_none() && start::indexed(&start, app.entries[app.entry].home.as_deref()).is_some()
+    };
     if unindexed {
         let index = assets::airports().await?;
         shared.borrow_mut().index = Some(Rc::new(index));
     }
     let chosen = {
         let app = shared.borrow();
-        start::chosen(&start, &app.home, app.index.as_deref()).map_err(error)?
+        start::chosen(&start, &app.home, app.entries[app.entry].home.as_deref(), app.index.as_deref()).map_err(error)?
     };
     let (terrain, (lat, lon)) = {
         let app = shared.borrow();

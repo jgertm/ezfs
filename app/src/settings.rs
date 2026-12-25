@@ -8,7 +8,7 @@
 //! |---|---|---|---|
 //! | `aircraft` | Aircraft | its id in the list of aircraft | the first |
 //! | `armament` | Aircraft | the `id` of one of the aircraft's armaments, as `cannon` | its first |
-//! | `airport` | Airport / runway | four letters, as `KSQL` | Palo Alto from its own file |
+//! | `airport` | Airport / runway | four letters, as `KSQL` | the aircraft's own, or Palo Alto from its own file |
 //! | `runway` | Airport / runway | an end, as `31` or `28R` | 31 at Palo Alto, else the end most into the wind |
 //! | `mode` | Mode | `free`, or `combat`: a round of Air Combat, for an aircraft with guns | `free` |
 //! | `enemy-fire` | Enemies shoot, in Air Combat | `off`: the enemies do not shoot | on |
@@ -125,8 +125,8 @@ pub struct Settings {
     pub aircraft: Option<String>,
     /// The id of the armament it carries; None for its first.
     pub armament: Option<String>,
-    /// The airport, by its location indicator in capitals; None for
-    /// Palo Alto from its own file.
+    /// The airport, by its location indicator in capitals; None for the
+    /// aircraft's own, or Palo Alto from its own file.
     pub airport: Option<String>,
     /// The end of the runway to start from, in capitals.
     pub runway: Option<String>,

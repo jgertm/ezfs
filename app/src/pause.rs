@@ -137,6 +137,8 @@ struct Draft {
     /// The clouds' field as filled: the groups with their tops.
     clouds: String,
     airport: Option<(String, session::airport::Airport, String)>,
+    /// `airport` is the staged aircraft's own, and not the player's choice.
+    based: bool,
     restart: bool,
     aircraft_restart: bool,
     utc: f64,
@@ -457,6 +459,7 @@ fn draft(app: &App) -> Draft {
         shown,
         clouds: s.weather().clouds.layers_text(),
         airport: None,
+        based: false,
         restart: false,
         aircraft_restart: false,
         utc: app.flight.utc,
@@ -1210,6 +1213,7 @@ fn activate(app: &mut App, action: Action) {
             let work = p.work.clone();
             let weak = app.this.clone();
             let path = app.entries[entry].flight.clone();
+            let unindexed = app.index.is_none() && app.entries[entry].home.is_some();
             // The one flying keeps the armament it carries.
             let armament = if entry == app.entry { app.start.settings.armament.clone() } else { None };
             let mode = p.draft.mode;
@@ -1217,8 +1221,17 @@ fn activate(app: &mut App, action: Action) {
                 let result = assets::load_text(&path)
                     .await
                     .and_then(|s| sim::Aircraft::from_json(&s).and_then(|ac| crate::settings::Settings { armament, mode, ..Default::default() }.armed(&ac)).map_err(platform::error));
+                let index = if unindexed { Some(assets::airports().await) } else { None };
                 if let Some(shared) = weak.upgrade() {
                     let mut app = shared.borrow_mut();
+                    let result = match index {
+                        Some(Err(e)) => Err(e),
+                        Some(Ok(index)) => {
+                            app.index = Some(Rc::new(index));
+                            result
+                        }
+                        None => result,
+                    };
                     if let Some(p) = app.pause.as_mut().filter(|p| Rc::ptr_eq(&p.work, &work)) {
                         p.busy = false;
                         match result {
@@ -1234,6 +1247,7 @@ fn activate(app: &mut App, action: Action) {
                                 p.draft.shown = load_fields(&base, None, &mut p.draft.fields);
                                 p.draft.base = base;
                                 p.note = "Aircraft staged".into();
+                                stage_home(&mut app);
                             }
                             Err(e) => p.note = format!("{e:?}"),
                         }
@@ -1248,7 +1262,7 @@ fn activate(app: &mut App, action: Action) {
                 p.draft.fields.insert("airport-code".into(), code.clone());
             }
             let code = session::index::code(&field(&p.draft, "airport-code"));
-            p.draft.airport = None;
+            (p.draft.airport, p.draft.based) = (None, false);
             match (code, app.index.as_ref()) {
                 (Some(code), Some(index)) => match index.airport(&code) {
                     Some(a) => {
@@ -1272,6 +1286,7 @@ fn activate(app: &mut App, action: Action) {
         }
         Action::Runway(end) => {
             let p = app.pause.as_mut().unwrap();
+            p.draft.based = false;
             if let Some((_, _, chosen)) = &mut p.draft.airport {
                 *chosen = end;
             } else {
@@ -1320,7 +1335,7 @@ fn staged(app: &App, d: &Draft, utc: f64) -> crate::settings::Settings {
     if changed || d.aircraft_restart {
         out.aircraft = Some(app.entries[d.entry].id.clone());
     }
-    if let Some((code, _, end)) = &d.airport {
+    if let Some((code, _, end)) = d.airport.as_ref().filter(|_| !d.based) {
         out.airport = Some(code.clone());
         out.runway = Some(end.clone());
     }
@@ -1396,6 +1411,28 @@ fn turn_armament(app: &mut App, up: bool) {
         let next = (1..=count).map(|n| (i + if up { n } else { count - n }) % count).find(fits);
         d.base = d.base.armed(next.or(Some(i)));
     }
+}
+
+/// Stages the airport of the aircraft staged, unless the player has chosen
+/// an airport or a runway.
+fn stage_home(app: &mut App) {
+    let wind = weather(app, &app.pause.as_ref().unwrap().draft).wind;
+    let p = app.pause.as_mut().unwrap();
+    let (s, d) = (&app.start.settings, &mut p.draft);
+    let typed = field(d, "airport-code") != app.code;
+    if s.airport.is_some() || s.runway.is_some() || !d.based && (d.airport.is_some() || typed) {
+        return;
+    }
+    let home = match app.entries[d.entry].home.as_deref() {
+        None => Some((crate::start::HOME.to_string(), app.home.clone(), crate::start::RUNWAY.to_string())),
+        Some(code) => app.index.as_ref().and_then(|index| index.airport(code)).and_then(|a| {
+            let end = a.into_wind(wind)?.id.clone();
+            Some((code.to_string(), a, end))
+        }),
+    };
+    d.airport = home.filter(|(code, ..)| *code != app.code);
+    d.based = d.airport.is_some();
+    d.fields.insert("airport-code".into(), d.airport.as_ref().map_or(&app.code, |(code, ..)| code).clone());
 }
 
 /// The mode's row: the other mode.
@@ -1496,6 +1533,9 @@ fn resume(app: &mut App) {
                 app.entry = d.entry;
             }
             app.start.settings = settings;
+            // An aircraft's own airport is for its next start on a runway,
+            // if this flight starts at a place.
+            let stays = d.based && app.start.place.is_some() && !leaves && !d.restart;
             if leaves {
                 crate::tutorial::leave(app, d.airport.is_some());
             }
@@ -1518,9 +1558,11 @@ fn resume(app: &mut App) {
                 app.code = code;
                 app.airport = airport;
                 app.runway = end;
-                app.start.place = None;
-                app.start.agl = 0.0;
-                app.start.heading = None;
+                if !stays {
+                    app.start.place = None;
+                    app.start.agl = 0.0;
+                    app.start.heading = None;
+                }
             }
             // A flight that stands still has no seconds for the air to change over.
             app.flight = if app.still { crate::flight::Flight { weather: w, utc, ..app.flight } } else { session::flight::in_weather(&app.flight, w, utc) };
@@ -1528,7 +1570,7 @@ fn resume(app: &mut App) {
             if reposition {
                 let placing = if round {
                     crate::Placing::Round
-                } else if d.airport.is_none() && d.aircraft_restart && !d.restart {
+                } else if (stays || d.airport.is_none()) && d.aircraft_restart && !d.restart {
                     crate::Placing::Start
                 } else if field(&d, "start-air") == "true" {
                     crate::Placing::Runway(session::flight::Runway::Final)
@@ -1543,7 +1585,7 @@ fn resume(app: &mut App) {
                 .set_stars(&crate::render_stars(&app.stars, utc));
             // The address says the session (`settings`); a new airport's
             // start is its runway's, not the place the address had.
-            let dropped: &[&str] = if d.airport.is_some() || leaves { &crate::tutorial::PLACE } else { &[] };
+            let dropped: &[&str] = if (d.airport.is_some() && !stays) || leaves { &crate::tutorial::PLACE } else { &[] };
             crate::remember(app, dropped);
             app.flight.reset_menu_input();
             app.pause = None;

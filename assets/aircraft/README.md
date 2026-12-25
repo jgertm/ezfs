@@ -79,6 +79,7 @@ Add a `PanelKind` and its draw code for a new set of instruments.
 
 | Record | Required information |
 |---|---|
+| `home_airport` | The airport where the aircraft starts if the player chooses none, by its location indicator. Without it, the aircraft starts at Palo Alto. |
 | `[loading]` | Source, basis, named balance envelopes, and one reference load per station |
 | `[loading.empty]` | Empty weight, longitudinal moment, and waterline with unusable fuel and oil |
 | `[[loading.station]]` | Name, FS, WL, load limit, and optional unit conversion. Use BL for paired stations. Use `tank` for a fuel tank: its `engine` and its `low` warning. Use `sides` to name a tank in each wing. |

@@ -1,5 +1,6 @@
 name = "Boeing 737-800"
 icao_type = "B738"
+home_airport = "KSFO"
 
 [units]
 length = "m"
