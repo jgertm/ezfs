@@ -3551,6 +3551,12 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             let text = autothrottle.speed.map_or("AT".to_string(), |v| format!("AT {}", v.shown()));
             frame.text(x, y, ts, &text, if throttle_amber { GOLD } else { GREEN });
         }
+        if app.audio.refused() {
+            let text = "CLICK FOR SOUND";
+            let (left, wide) = (w - 24.0 * s - font.width(text, ts), font.width(text, ts));
+            frame.rect(left - ts, y - ts / 2.0, wide + 2.0 * ts, 2.0 * ts, [0.02, 0.04, 0.07, 0.62]);
+            frame.text(left, y, ts, text, GOLD);
+        }
     }
     // The frame rate only with `?telemetry`, for whoever measures: it
     // is not the pilot's.

@@ -15,6 +15,12 @@ The synthesizer makes the sound of an aircraft from its state. It plays no recor
 | Lining | The material in a nacelle that absorbs sound |
 | Roar | A band of jet engine noise that does not follow the engine speed |
 
+## Start in a browser
+
+A browser lets the page make sound only after a key, a click, or a tap. Chrome also accepts a button of a gamepad.
+[sound.js](../web/sound.js) tries again until the sound runs.
+Firefox does not accept a gamepad. The picture then shows `CLICK FOR SOUND` until a click or a key.
+
 ## Compare with recordings
 
 Each aircraft has a comparison target. It uses idle and full power, and the chase and cockpit positions.

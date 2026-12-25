@@ -69,6 +69,11 @@ impl Audio {
         self.enabled && !self.muted
     }
 
+    /// Only a browser refuses to sound.
+    pub fn refused(&self) -> bool {
+        false
+    }
+
     pub fn frame(&mut self, inputs: &sound::Inputs, other: Option<&(sound::Inputs, f64)>, gain: f64, paused: bool) {
         if self._stream.is_none() && self.film.is_none() { return; }
         let target = Target { other: self.passing(other), ..self.instant(inputs, gain, paused) };
