@@ -44,8 +44,9 @@
 //! scale where the pixels are the cost, a rung of the detail ladder
 //! where they are not (the page's own time over the budget, or the
 //! scale's share under `PIXEL_BOUND`, or the scale at its least). The
-//! rate falls for the page's own time only after `PATIENCE` windows in a
-//! row: tiles that arrive together take a second or two. Where the
+//! rate falls for the page's own time, or for a GPU's that is over by
+//! little (`NEARLY`), only after `PATIENCE` windows in a row: tiles that
+//! arrive together take a second or two. Where the
 //! median holds and more than `LATE` of the frames do not, a rung.
 //!
 //! A window is a second, and what comes into view can be too much at
@@ -135,9 +136,13 @@ pub const AIM: f64 = 0.8;
 /// Steam Deck the same picture took the GPU up to 1.6 times as long at 30
 /// as at 60 (session records of 2026-12-23 and 24).
 pub const CLOCKS: f64 = 1.5;
-/// The windows in a row that the page's own time must miss a rate for
-/// before the rate falls.
+/// The windows in a row that must miss a rate before the rate falls, where
+/// the page's own time is the reason, or the GPU's is under `NEARLY` of the
+/// budget.
 pub const PATIENCE: u32 = 3;
+/// A choice. On a Steam Deck the GPU's time was 0.96 to 1.06 of the budget
+/// where the rate fell for one window over San Carlos (2026-12-25).
+pub const NEARLY: f64 = 1.1;
 /// The share of a window's frames that may be late before a rung of the
 /// detail ladder: a choice, three a second at 60.
 pub const LATE: f64 = 0.05;
@@ -923,13 +928,16 @@ fn down(s: State, load: Load, now: f64, rates: &[f64], lowest: f64) -> State {
         let left = (LADDER.len() - 1 - level.rung) as i32;
         let hope = 1.0 - (1.0 - RUNG_HOPE).powi(left);
         let at = load_at(&load, level.scale, (favoured as f32).max(b.least), s.share);
-        if at.frame() * (1.0 - hope) <= AIM * 1000.0 / level.rate {
+        let budget = 1000.0 / level.rate;
+        if at.cpu * (1.0 - hope) <= AIM * budget && at.gpu * (1.0 - hope) <= HIGH * budget {
             return change(s, now, Level { rung: level.rung + 1, ..level }, load, Why::Ladder);
         }
     }
     // Only the page's own time is over: it may be tiles that arrive
-    // together.
-    if rate < level.rate && s.over + 1 < PATIENCE && holds_at(&Load { cpu: 0.0, ..load }, level.scale, s.share, favoured, level.rate) {
+    // together. Or the GPU's is over by little: a second or two of a few
+    // late frames is less than the lower rate, which stays for longer.
+    let little = Load { cpu: 0.0, gpu: load.gpu * HIGH / NEARLY, ..load };
+    if rate < level.rate && s.over + 1 < PATIENCE && holds_at(&little, level.scale, s.share, favoured, level.rate) {
         let mut s = s;
         s.over += 1;
         return s;
@@ -1349,8 +1357,9 @@ mod tests {
         let d = ramp(360_000.0);
         assert!(frame_ms(&s, &d) <= 1000.0 / s.level.rate, "{:?}: {} ms", s.level, frame_ms(&s, &d));
         assert_eq!(s.level.rate, 30.0);
-        // Changes come down, with no more than one taken back between.
-        let ups = levels.windows(2).filter(|w| w[1].1.scale > w[0].1.scale || w[1].1.rung < w[0].1.rung).count();
+        // Changes come down, with no more than one taken back between. The
+        // detail that kept the higher rate comes back at the lower one.
+        let ups = levels.windows(2).filter(|w| w[1].1.scale > w[0].1.scale || (w[1].1.rung < w[0].1.rung && w[1].1.rate > 30.0)).count();
         assert!(ups <= levels.len() / 3, "{levels:?}");
         holds(&levels, 360_000.0, 30.0);
     }
@@ -1528,6 +1537,29 @@ mod tests {
         }
         assert!(fell.is_some_and(|at| (1000.0..1100.0).contains(&at)), "{fell:?}");
         assert!(s.level.scale >= 0.75 && s.level.rate == 60.0 && s.level.rung == 0, "{:?}", s.level);
+    }
+
+    /// San Carlos on the Steam Deck: the GPU's time at the scale of
+    /// `FAVOURED` is a little over the budget. The detail goes down as far
+    /// as it can before the rate does.
+    #[test]
+    fn a_gpu_over_by_little_takes_the_detail_and_not_the_rate() {
+        let d = |now: f64| if now < 30_000.0 { deck(10.0, 3.0, 9.0) } else { deck(12.0, 9.0, 17.0) };
+        let (s, levels) = fly(start(DECK), d, 0.0, 60.0, &[]);
+        println!("{levels:?}");
+        assert!(levels.iter().all(|(_, l)| l.rate == 60.0), "{levels:?}");
+        assert!(s.level.rung > 0, "{levels:?}");
+    }
+
+    /// The same with no detail left to save, for two seconds: the rate
+    /// stays. For longer, it falls.
+    #[test]
+    fn a_gpu_over_by_little_for_a_short_time_keeps_the_rate() {
+        let d = |until: f64| move |now: f64| Device { rung_saves: 0.0, ..if (30_000.0..until).contains(&now) { deck(10.0, 5.0, 22.0) } else { deck(10.0, 3.0, 9.0) } };
+        let (_, short) = fly(start(DECK), d(32_000.0), 0.0, 60.0, &[]);
+        assert!(short.iter().all(|(_, l)| l.rate == 60.0), "{short:?}");
+        let (_, long) = fly(start(DECK), d(60_000.0), 0.0, 60.0, &[]);
+        assert!(long.iter().any(|(_, l)| l.rate == 30.0), "{long:?}");
     }
 
     /// One long frame, or two, of the GPU, and any number of the page's
