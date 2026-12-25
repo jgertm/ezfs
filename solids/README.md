@@ -52,7 +52,7 @@ The solids of a flight above San Francisco use 2 MB to 9 MB.
 
 ## Tests
 
-`world_test` reads the files of the site:
+`airports_test`, `city_test` and `world_test` read the files of the site:
 
 - The aircraft flies under seven large bridges, and strikes the deck of each.
 - 240 random passes low above San Francisco agree with the drawn triangles.

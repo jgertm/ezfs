@@ -1,6 +1,6 @@
 //! The aircraft strikes what the game draws, in the program as it flies: the
 //! solids come by themselves on the way, and the Damage switch turns them
-//! off. What is struck and what is missed is `//solids:world_test`'s.
+//! off. What is struck and what is missed is `//solids:city_test`'s.
 
 use headless::{Sim, flight, frames, loaded, step};
 
