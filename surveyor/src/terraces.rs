@@ -1,6 +1,7 @@
 //! Cross-sections through separate grandstands. Each pick identifies an
 //! interval of one planar tier in the lidar, in metres from the mapped field.
 mod datum;
+mod displays;
 mod field_grade;
 mod lidar;
 mod local_cloud;
@@ -253,6 +254,7 @@ fn main() -> Result<(), String> {
     } else {
         None
     };
+    let mut screen_columns = Vec::new();
     let screen = if let Some(id) = a.screen {
         let way = map
             .way(id)
@@ -277,17 +279,15 @@ fn main() -> Result<(), String> {
                     .then_some(v.z)
             })
             .collect::<Vec<_>>();
-        Some(json!([
-            p,
-            q,
-            quantile(&mut heights, 0.10).ok_or("no screen returns")?,
-            quantile(&mut heights, 0.95).unwrap()
-        ]))
+        let low = quantile(&mut heights, 0.10).ok_or("no screen returns")?;
+        let high = quantile(&mut heights, 0.95).unwrap();
+        screen_columns = displays::columns(&[(vec![*p, *q], low, high)], |at| field_grade::height(&ground, &plan, at, floor));
+        Some(json!([p, q, low, high]))
     } else {
         None
     };
     let report = json!({"name":a.name,"plan":plan,"attribution":[a.attribution,map.attribution],"osm_ways":owned,"osm_relations":[],
-        "hall_measurement":hall_grade,"floor":floor,"terrain_minus_turf":field_grade::terrain_error(&ground,&plan,&turf)?,"terraces":{"screen":screen,"panels":panels,"pitch":pitch,"field_plane":field_plane,"soccer":soccer,"track":(!track.is_empty()).then_some(track)}});
+        "hall_measurement":hall_grade,"floor":floor,"terrain_minus_turf":field_grade::terrain_error(&ground,&plan,&turf)?,"terraces":{"screen":screen,"screen_columns":screen_columns,"panels":panels,"pitch":pitch,"field_plane":field_plane,"soccer":soccer,"track":(!track.is_empty()).then_some(track)}});
     fs::write(
         a.out,
         serde_json::to_vec(&report).map_err(|e| e.to_string())?,

@@ -11,6 +11,7 @@ pub(super) struct Terraces {
     panels: Vec<Panel>,
     pitch: Vec<DVec2>,
     screen: Option<(DVec2, DVec2, f64, f64)>,
+    screen_columns: Vec<super::Column>,
     field_plane: f64,
     soccer: Option<Soccer>,
     track: Option<[Vec<DVec2>; 2]>,
@@ -91,6 +92,7 @@ impl Terraces {
                 );
             }
         }
+        out.columns(&self.screen_columns, tol)?;
         let z = self.field_plane;
         // Simplify the track and its infield together. At distances where the
         // two boundaries would coincide, only the grass oval remains.

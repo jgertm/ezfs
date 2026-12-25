@@ -52,6 +52,8 @@ struct Bowl {
     pub suite_top: Option<f64>,
     pub banks: Vec<Bank>,
     pub screens: Vec<(Vec<DVec2>, f64, f64)>,
+    /// What carries the screens where the map does not say, from the ground.
+    screen_columns: Vec<Column>,
 }
 
 // Depths are metres perpendicular to the field-facing edge. One profile
@@ -112,6 +114,9 @@ fn stations(last: usize, tolerance: f64, error: impl Fn(usize, usize, usize) -> 
     }
     (0..=last).filter(|&i| chosen[i]).collect()
 }
+
+/// A column under a screen: its outline, its foot and its top.
+type Column = (Vec<DVec2>, f64, f64);
 
 struct Builder {
     model: Model,
@@ -246,6 +251,15 @@ impl Builder {
             );
         }
         self.surface(&p, None, top, roof)
+    }
+    // A column goes when it is thinner than the level can show.
+    fn columns(&mut self, columns: &[Column], tol: f64) -> Result<(), String> {
+        for (outline, bottom, top) in columns {
+            if outline[0].distance(outline[1]) * 2. > tol {
+                self.prism(outline, *bottom, *top, material::GALVANIZED_STEEL, material::GALVANIZED_STEEL)?;
+            }
+        }
+        Ok(())
     }
     fn football(
         &mut self,
@@ -622,6 +636,7 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
             material::GALVANIZED_STEEL,
         )?;
     }
+    out.columns(&s.screen_columns, tol)?;
     if let Some(h) = s.fence_height
         && h > tol
     {
