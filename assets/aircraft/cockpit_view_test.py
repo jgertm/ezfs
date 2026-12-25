@@ -7,7 +7,8 @@ The first opaque face on each ray must have its front to the eye, or lie on one 
 Skin directly below a window pane is part of the window.
 
 The cockpit view leaves out the nodes that are `outside_only`: the posts, the roof,
-and their lining. A ray can go out where one of these stood. For an aircraft with
+and their lining. A ray can go out where one of these stood, or beside it, where the
+skin has an edge between the lining and a pane. For an aircraft with
 such a node, the fuselage must not cover any of the view above the eye, except behind the pilot,
 and the wing must not come through the floor.
 
@@ -116,8 +117,9 @@ def see_through(faces, eye):
                 if distance > 0 and (cell not in nearest or distance < nearest[cell][0]):
                     nearest[cell] = distance, name, ray
     apart = lambda hit, other: (other[0] - hit[0]) * math.hypot(*hit[2]) if other else math.inf
+    beside = lambda cell: ((*cell[:3], cell[3] + i, cell[4] + j) for i in (-1, 0, 1) for j in (-1, 0, 1))
     holes = {cell: hit for cell, hit in backs.items()
-             if not (cell in omitted and omitted[cell][0] <= hit[0]) and apart(hit, fronts.get(cell)) > LINING and abs(apart(hit, panes.get(cell))) > LINING}
+             if not any(near in omitted and omitted[near][0] <= hit[0] + LINING for near in beside(cell)) and apart(hit, fronts.get(cell)) > LINING and abs(apart(hit, panes.get(cell))) > LINING}
     nearest = min(hit[0] * math.hypot(*hit[2]) for hit in [*fronts.values(), *backs.values()])
     seen = {cell: hit[1] for cell, hit in fronts.items() if not hit[1].startswith("propeller")}
     return fronts.keys() | backs.keys() | omitted.keys(), holes, nearest, seen, bool(omitted)

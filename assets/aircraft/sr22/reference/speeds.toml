@@ -1,0 +1,133 @@
+# Cirrus SR22: airspeed limitations, stall speeds and airspeed calibration, transcribed from the handbook.
+#
+# Units are those of the handbook and are part of each column name. See
+# ../../README.md for the file format and documents.toml for the
+# documents cited.
+
+[[table]]
+id = "airspeed_limitations"
+title = "Airspeed Limitations"
+citation = { document = "poh", figure = "2-1", page = "2-4", pdf_page = 40 }
+conditions = {}
+keys = ["symbol", "flaps_percent"]
+columns = ["symbol", "flaps_percent", "kias", "kcas", "meaning"]
+rows = [
+  ["vne", 0, 201, 204, "never exceed"],
+  ["vno", 0, 178, 180, "maximum structural cruising"],
+  ["vo", 0, 133, 135, "operating maneuvering at 3400 lb"],
+  ["vfe", 50, 119, 120, "maximum flap extended"],
+  ["vfe", 100, 104, 104, "maximum flap extended"],
+]
+
+[[table]]
+id = "airspeed_indicator_markings"
+title = "Airspeed Indicator Markings"
+citation = { document = "poh", figure = "2-2", page = "2-5", pdf_page = 41 }
+conditions = {}
+notes = [
+  "The red line is a single value: low and high are equal.",
+]
+keys = ["marking"]
+columns = ["marking", "low_kias", "high_kias"]
+checks = [
+  { column = "low_kias", not_greater_than = "high_kias" },
+]
+rows = [
+  ["white_arc", 59, 104],
+  ["green_arc", 70, 178],
+  ["yellow_arc", 178, 201],
+  ["red_line", 201, 201],
+]
+
+[values.operating_speeds]
+citation = { document = "poh", page = "4-4", pdf_page = 112 }
+rotation_kias = 70
+best_rate_of_climb_sea_level_kias = 101
+best_rate_of_climb_10000_ft_kias = 95
+best_angle_of_climb_sea_level_kias = 78
+approach_flaps_100_low_kias = 80
+approach_flaps_100_high_kias = 85
+
+[[table]]
+id = "stall_speeds"
+title = "Stall Speeds"
+citation = { document = "poh", figure = "5-7", page = "5-10", pdf_page = 148 }
+conditions = { power = "idle", bank_deg = 0 }
+keys = ["weight_lb", "cg_limit", "flaps_percent"]
+columns = ["weight_lb", "cg_limit", "flaps_percent", "kias", "kcas"]
+checks = [
+  { column = "kcas", decreases_with = "flaps_percent" },
+]
+rows = [
+  [3400, "forward", 0, 70, 69],
+  [3400, "forward", 50, 67, 64],
+  [3400, "forward", 100, 59, 59],
+  [3400, "aft", 0, 68, 67],
+  [3400, "aft", 50, 66, 62],
+  [3400, "aft", 100, 61, 59],
+]
+
+[[table]]
+id = "airspeed_calibration"
+title = "Airspeed Calibration, Normal Static Source"
+citation = { document = "poh", figure = "5-1", page = "5-4", pdf_page = 142 }
+conditions = {}
+notes = [
+  "The chart gives the flaps in percent: 50 % is 16 degrees and 100 % is 32 degrees.",
+]
+keys = ["static_source", "flaps_deg", "kias"]
+columns = ["static_source", "flaps_deg", "kias", "kcas"]
+checks = [
+  { column = "kcas", increases_with = "kias" },
+]
+rows = [
+  ["normal", 0, 60, 58],
+  ["normal", 0, 70, 68],
+  ["normal", 0, 80, 79],
+  ["normal", 0, 90, 90],
+  ["normal", 0, 100, 100],
+  ["normal", 0, 110, 110],
+  ["normal", 0, 120, 121],
+  ["normal", 0, 130, 131],
+  ["normal", 0, 140, 142],
+  ["normal", 0, 150, 152],
+  ["normal", 0, 160, 162],
+  ["normal", 0, 170, 172],
+  ["normal", 0, 180, 183],
+  ["normal", 0, 190, 193],
+  ["normal", 0, 200, 203],
+  ["normal", 16, 70, 69],
+  ["normal", 16, 80, 80],
+  ["normal", 16, 90, 91],
+  ["normal", 16, 100, 101],
+  ["normal", 16, 110, 111],
+  ["normal", 16, 120, 121],
+  ["normal", 32, 80, 80],
+  ["normal", 32, 90, 90],
+  ["normal", 32, 100, 100],
+]
+
+[[cross_check]]
+what = "Vno 178 KIAS is 180 KCAS"
+table = "airspeed_calibration"
+where = { static_source = "normal", flaps_deg = 0 }
+interpolate = { kias = 178 }
+column = "kcas"
+expect = 180
+tolerance = 1.0
+
+[[cross_check]]
+what = "the white arc starts at the stall speed with full flaps"
+table = "stall_speeds"
+where = { cg_limit = "forward", flaps_percent = 100 }
+column = "kias"
+expect = 59
+tolerance = 0.5
+
+[[cross_check]]
+what = "the green arc starts at the stall speed with the flaps up"
+table = "stall_speeds"
+where = { cg_limit = "forward", flaps_percent = 0 }
+column = "kias"
+expect = 70
+tolerance = 0.5

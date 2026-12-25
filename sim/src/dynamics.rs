@@ -151,7 +151,7 @@ fn rates_after(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -
         angular_acceleration,
         shaft_acceleration,
         pitch_rate: ac.rotor.governor.map_or(0.0, |g| {
-            g.pitch_rate(s.engine_speed, s.blade_pitch, g.low_stop(ground.on_ground, c.throttle))
+            g.pitch_rate(s.engine_speed, g.set(c.throttle), s.blade_pitch, g.low_stop(ground.on_ground, c.throttle))
         }),
         strain: strain(ac, s, load(ac, s, e.loads.force), air.qbar, air.mach),
         evaluation: e,

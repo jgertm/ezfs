@@ -146,13 +146,14 @@ pub fn the_dutch_roll_is_quick_and_damped(ac: &Aircraft, earth: &Earth, of: &Lig
 /// 2V = Cl_aileron delta / -Cl_p. Light aircraft make p b / 2V of 0.07 to
 /// 0.11 (Perkins and Hage, "Airplane Performance, Stability and Control",
 /// section 9-2, give 0.07 as the least acceptable). The derivatives that
-/// NASA TP-1306 measured give 0.14 with the ailerons of a PA-28. `travel` is the mean of
+/// NASA TP-1306 measured give 0.14 with the ailerons of a PA-28. `least` is 0.07, or the
+/// aircraft's own where its ailerons give less. `travel` is the mean of
 /// the ailerons' travel up and down, rad. It rolls with adverse yaw.
 ///
 /// Banked ten degrees and left alone, it neither rights itself smartly nor
 /// falls off: the spiral takes more than 20 s to double, which is all
 /// MIL-F-8785C asks (3.3.1.3, level 1).
-pub fn it_rolls_briskly_with_adverse_yaw_and_spirals_slowly(ac: &Aircraft, earth: &Earth, of: &Light, travel: f64) {
+pub fn it_rolls_briskly_with_adverse_yaw_and_spirals_slowly(ac: &Aircraft, earth: &Earth, of: &Light, travel: f64, least: f64) {
     let (p, t) = level(ac, earth, of.cruise);
     let d = measure::derivatives(ac, earth, &p, &t);
     // A step of the aileron, so it starts at its stop.
@@ -168,11 +169,25 @@ pub fn it_rolls_briskly_with_adverse_yaw_and_spirals_slowly(ac: &Aircraft, earth
     let (end, _) = fly(ac, earth, banked, 20.0, 250, |_: &State, _: &Telemetry| t.controls);
     let bank = telemetry(ac, earth, &end).roll.to_degrees();
     println!("p b / 2V {helix:.3} against {expected:.3}, {tau:.2} s, {slip:.1} deg of slip; {bank:.1} deg of bank after 20 s");
-    assert!((0.07..0.14).contains(&helix), "p b / 2V = {helix}");
+    assert!((least..0.14).contains(&helix), "p b / 2V = {helix}");
     assert!((helix / expected - 1.0).abs() < 0.2, "p b / 2V {helix} against {expected} from the derivatives");
     assert!((0.03..0.25).contains(&tau), "roll time constant {tau} s");
     assert!((1.0..8.0).contains(&slip), "adverse yaw: {slip} degrees of sideslip");
     assert!((3.0..20.0).contains(&bank), "after 20 s the bank is {bank} degrees");
+}
+
+/// On the approach, with full flaps, full aileron turns a bank of 30 degrees
+/// into one of 30 degrees the other way within 4 s: 14 CFR 23.157(c),
+/// amendment 23-50, for an airplane of 6000 lb or less.
+pub fn it_reverses_a_bank_on_the_approach_in_4_seconds(ac: &Aircraft, earth: &Earth, of: &Light) {
+    let speed = measure::true_airspeed(of.approach * KNOT, ALTITUDE, earth);
+    let t = trim(ac, earth, &Problem { flap: 1.0, ..Problem::at_throttle(ALTITUDE, speed, 0.25) });
+    assert!(t.converged, "no trim on the approach");
+    let banked = State { att: t.state.att * DQuat::from_rotation_x(-30f64.to_radians()), ..t.state };
+    let (_, trace) = fly(ac, earth, banked, 6.0, 1, |_: &State, _: &Telemetry| Controls { roll: 1.0, ..t.controls });
+    let over = trace.iter().find(|x| x.telemetry.roll > 30f64.to_radians()).expect("never rolled over").state.time;
+    println!("60 degrees of bank in {over:.1} s");
+    assert!(over < 4.0, "took {over} s");
 }
 
 /// Trimmed in climb, cruise and approach, with trim to spare, it flies on

@@ -16,7 +16,7 @@ import math
 from ezfs_blender import geometry as g
 from ezfs_blender.light_aircraft import (
     AFT, DOWN, FORWARD, LEFT, RIGHT, UP, articulation, cabin_top, chord_point, cooling_inlets, corner_setback, cylinder, dashboard,
-    flap_ring, fuselage, fuselage_curves, mirror_pieces, mirror_point, part, piece, propeller_part, tan, wheel, wheel_fairing,
+    flap_ring, fuselage, fuselage_curves, laminar_section, mirror_pieces, mirror_point, on_line, part, piece, propeller_part, tan, wheel, wheel_fairing,
 )
 
 # How the cabin is made: light_aircraft.py.
@@ -49,24 +49,6 @@ def windshield_post(airframe, curves):
 
 
 # --- wing ----------------------------------------------------------------
-
-def tabulated(xs, zs):
-    """A function z(x) of the chord fraction through heights in percent, smooth in the square root of x: a round nose."""
-    at = g.smooth_curve([(math.sqrt(x / 100.0), z / 100.0) for x, z in zip(xs, zs)])
-    return functools.lru_cache(maxsize=None)(lambda x: at(math.sqrt(min(max(x, 0.0), 1.0))))
-
-
-@functools.lru_cache(maxsize=None)
-def laminar_section(xs, half_thickness, design_lift):
-    """`upper(x)`, `lower(x)` of a six-digit section: its thickness on the a = 1.0 mean line."""
-    thickness = tabulated(xs, half_thickness)
-
-    def camber(x):
-        log = lambda v: v * math.log(v) if v > 0.0 else 0.0
-        return -design_lift / (4.0 * math.pi) * (log(1.0 - x) + log(x))
-
-    return (lambda x: camber(x) + thickness(x)), (lambda x: camber(x) - thickness(x))
-
 
 def wing_station(airframe, bl):
     """The wing section at butt line `bl` on the right-hand wing."""
@@ -235,11 +217,6 @@ def stabilator_parts(airframe, side):
         part("elevator_tab_" + name, (station(0.0)["le"][0] + tab_x * stab["chord"], side * 28.0, stab["wl"]), flip(tab_pieces),
              parent="horizontal_tail_" + name, articulation=articulation(airframe, "elevator_tab_" + name, RIGHT)),
     ]
-
-
-def on_line(a, b, wl):
-    """The station of the line through two points (FS, WL) at a waterline."""
-    return a[0] + (wl - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
 
 
 def fin_station(airframe, wl):

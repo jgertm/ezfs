@@ -1,0 +1,55 @@
+load("//assets/aircraft:aircraft.bzl", "aircraft_flight", "aircraft_model", "aircraft_reference")
+load("//tools/rust:defs.bzl", "rust_sources")
+
+rust_sources()
+
+exports_files(["airframe.toml"])
+
+aircraft_model(
+    name = "sr22",
+    airframe = "airframe.toml",
+    flight = ":flight",
+    reference = ":reference",
+    recordings = "recordings.toml",
+    # The videos that recordings.toml names.
+    videos = ["hZFAymVcp-0"],
+    # Places where parts meet, which the pictures of the whole aircraft are too far away to show.
+    details = {
+        "main_gear": ["main_gear_leg_left"],
+        "nose_gear": ["nose_strut"],
+        "tail": ["horizontal_tail_left"],
+        "wing_root": ["flap_left"],
+    },
+    model = "model.py",
+    visibility = ["//visibility:public"],
+)
+
+aircraft_reference(
+    name = "reference",
+    srcs = glob(
+        ["reference/*.toml"],
+        exclude = ["reference/documents.toml"],
+    ),
+    documents = "reference/documents.toml",
+    visibility = ["//visibility:public"],
+)
+
+aircraft_flight(
+    name = "flight",
+    airframe = "airframe.toml",
+    flight = "flight.toml",
+    model = ":sr22",
+    reference = ":reference",
+    rigging = "rigging.rs",
+    fit = "fit.rs",
+    handbook = "handbook.rs",
+    test_srcs = [
+        "controls_test.rs",
+        "flight_test.rs",
+        "handling_test.rs",
+        "lateral_test.rs",
+        "loading_test.rs",
+        "performance_test.rs",
+    ],
+    visibility = ["//visibility:public"],
+)

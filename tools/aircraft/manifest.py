@@ -151,12 +151,18 @@ def numbers(value, count, where):
     return value
 
 
-def airspeed_marks(table, where):
-    """The marks of an airspeed dial, whole knots as `instruments::AirspeedMarks` reads them; raises ValueError if they are out of order."""
+# The kinds of panel that carry airspeed marks, and the last speed of their scale, kt; a tape has none.
+AIRSPEED_SCALES = {"six_pack": 200, "light_glass": None}
+
+
+def airspeed_marks(table, most, where):
+    """The marks of an airspeed scale that ends at `most`, whole knots as `instruments::AirspeedMarks` reads them; raises ValueError if they are out of order."""
     white, green, red = (table.get(k) for k in ("white", "green", "red"))
     speeds = numbers(white, 2, where + ".white") + numbers(green, 2, where + ".green") + [red]
-    if not all(isinstance(v, int) for v in speeds) or not white[0] < green[0] < white[1] < green[1] < red <= 200:
-        raise ValueError("{}: a white and a green arc and a red line in whole knots, in order on a 200 kt dial, not {!r}".format(where, table))
+    if not all(isinstance(v, int) for v in speeds) or not white[0] < green[0] < white[1] < green[1] < red:
+        raise ValueError("{}: a white and a green arc and a red line in whole knots, in order, not {!r}".format(where, table))
+    if most is not None and red > most:
+        raise ValueError("{}: the dial ends at {} kt, not {!r}".format(where, most, table))
     return {"white": white, "green": green, "red": red}
 
 
@@ -182,8 +188,8 @@ def panel(table, where):
         numbers([marks.get(k) for k in fields], len(fields), where + ".transport")
         marks = {**{k: marks[k] for k in fields}, "tanks": numbers(marks.get("tanks"), 3, where + ".transport.tanks")}
     arcs = table.get("airspeed")
-    if (arcs is not None) != (kind == "six_pack"):
-        raise ValueError("{}.airspeed: a six_pack needs it, and no other kind".format(where))
+    if (arcs is not None) != (kind in AIRSPEED_SCALES):
+        raise ValueError("{}.airspeed: the kinds {} need it, and no other".format(where, list(AIRSPEED_SCALES)))
     return {
         "kind": kind,
         "size": size,
@@ -195,7 +201,7 @@ def panel(table, where):
             "radius": face["radius"],
         },
         "transport": marks,
-        "airspeed": airspeed_marks(arcs, where + ".airspeed") if arcs else None,
+        "airspeed": airspeed_marks(arcs, AIRSPEED_SCALES[kind], where + ".airspeed") if arcs else None,
     }
 
 

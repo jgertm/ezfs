@@ -563,6 +563,8 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3, marks: Option<&Air
 // A path relative to this file: the same in the app and in its own test crate.
 #[path = "instruments/jet.rs"]
 mod jet;
+#[path = "instruments/light_glass.rs"]
+mod light_glass;
 #[path = "instruments/pc21.rs"]
 mod pc21;
 #[path = "instruments/transport.rs"]
@@ -571,7 +573,7 @@ mod transport;
 /// What the panel shows, and so which code draws it
 /// (`draw`). An airframe file's `panel.kind` names one
 /// in snake case. Each kind has fixed dial ranges, and all but the
-/// airspeed marks of `SixPack` are fixed too: another aircraft may use a
+/// airspeed marks of `SixPack` and `LightGlass` are fixed too: another aircraft may use a
 /// kind only if they are also its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -589,6 +591,9 @@ pub enum PanelKind {
     Jet,
     /// Five displays of a transport with two pilots and two turbofans.
     Transport,
+    /// Two displays of a light aircraft with one piston engine. The speed
+    /// tape carries the panel's `airspeed` marks.
+    LightGlass,
 }
 
 /// The attitude indicator's face, for a test of what covers it.
@@ -628,7 +633,7 @@ pub struct Panel {
     pub face: AttitudeFacePlace,
     /// The marks of `PanelKind::Transport`, which has them always (tools/aircraft/manifest.py).
     pub transport: Option<transport::Marks>,
-    /// What the airspeed dial of a `SixPack` is marked with.
+    /// What the airspeed dial of a `SixPack` and the tape of a `LightGlass` are marked with.
     pub airspeed: Option<AirspeedMarks>,
 }
 
@@ -677,6 +682,7 @@ pub fn draw(
         }
         PanelKind::Jet => jet::draw(&mut panel, t, omega),
         PanelKind::Transport => transport::draw(&mut panel, t, placed.transport.as_ref().expect("a transport's marks")),
+        PanelKind::LightGlass => light_glass::draw(&mut panel, t, placed.airspeed.as_ref().expect("a light glass panel has airspeed marks")),
     }
     frame.project_panel(panel, origin - eye, rotation, scale, fov);
 }
@@ -708,7 +714,7 @@ mod tests {
                 PanelKind::SixPack | PanelKind::FighterSixPack => [DRUM_SKY, DRUM_GROUND],
                 PanelKind::Glass => [SKY, pc21::GROUND],
                 PanelKind::Jet => jet::SPHERE,
-                PanelKind::Transport => [SKY, transport::GROUND],
+                PanelKind::Transport | PanelKind::LightGlass => [SKY, transport::GROUND],
             };
             Some(AttitudeFace { aircraft: aircraft.id, panel, colors })
         };

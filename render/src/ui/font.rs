@@ -2,7 +2,7 @@
 //! Each pair is a pen position on a 6 by 8 design grid. Spaces lift the pen.
 use super::Frame;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Font {
     DepartureMono,
     Dial,
@@ -66,6 +66,7 @@ impl Font {
             (_, 'Z') => "00600868",
             (_, '.') => "27373828",
             (_, '/') => "0860",
+            (_, '%') => "0020220200 4666684846 6008",
             (_, ' ') => "",
             _ => "0110506162533435 3738",
         }
@@ -121,6 +122,21 @@ impl Font {
                 }
             }
             left += height * advance;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Font;
+
+    /// What the panels write with strokes: none of it comes out as "?".
+    #[test]
+    fn the_stroke_fonts_have_the_characters_of_the_panels() {
+        for font in [Font::Dial, Font::Display] {
+            for c in "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-./%".chars() {
+                assert_ne!(font.strokes(c), font.strokes('?'), "{font:?} {c}");
+            }
         }
     }
 }

@@ -1,0 +1,10 @@
+# Recordings of the aircraft for its sound comparison: sound/README.md.
+# At full power and in the cockpit, no recording could be had.
+
+[[recording]]
+power = "idle"
+place = "chase"
+video = "hZFAymVcp-0" # an SR22 taxies past, seen from the ramp
+from = 8.0
+to = 17.0
+speed = 680 # as heard: 34 Hz, with three blades and three firings a turn

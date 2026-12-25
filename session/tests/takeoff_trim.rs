@@ -176,7 +176,7 @@ fn found(name: &str, ac: &Aircraft, how: &How, trace: &[Moment]) -> Found {
 
 /// The aircraft whose trims are published, all of them or the rudder's: the
 /// trims of the others are those of the least force.
-const PUBLISHED: [&str; 2] = ["f4u", "b738"];
+const PUBLISHED: [&str; 3] = ["f4u", "b738", "sr22"];
 const PUBLISHED_RUDDER: [&str; 1] = ["pa28"];
 
 #[test]

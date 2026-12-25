@@ -5,17 +5,17 @@ use render::ui::Frame;
 use sim::Telemetry;
 
 const PANEL: Color = [0.115, 0.125, 0.135, 1.];
-const BEZEL: Color = [0.045, 0.049, 0.054, 1.];
-const GLASS: Color = [0.006, 0.008, 0.010, 1.];
-const TAPE: Color = [0.075, 0.085, 0.095, 1.];
-const GREEN: Color = [0.20, 0.85, 0.42, 1.];
-const CYAN: Color = [0.30, 0.78, 0.92, 1.];
-const RED: Color = [0.95, 0.16, 0.12, 1.];
-const DIM: Color = [0.42, 0.45, 0.47, 1.];
+pub(super) const BEZEL: Color = [0.045, 0.049, 0.054, 1.];
+pub(super) const GLASS: Color = [0.006, 0.008, 0.010, 1.];
+pub(super) const TAPE: Color = [0.075, 0.085, 0.095, 1.];
+pub(super) const GREEN: Color = [0.20, 0.85, 0.42, 1.];
+pub(super) const CYAN: Color = [0.30, 0.78, 0.92, 1.];
+pub(super) const RED: Color = [0.95, 0.16, 0.12, 1.];
+pub(super) const DIM: Color = [0.42, 0.45, 0.47, 1.];
 pub(super) const GROUND: Color = [0.33, 0.20, 0.09, 1.];
-const KNOTS: f64 = 1.943844;
-const FEET: f64 = 3.28084;
-const FEET_PER_MINUTE: f64 = 196.8504;
+pub(super) const KNOTS: f64 = 1.943844;
+pub(super) const FEET: f64 = 3.28084;
+pub(super) const FEET_PER_MINUTE: f64 = 196.8504;
 
 /// What the displays of an aircraft have of its own: `[panel.transport]` of its airframe file.
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
@@ -36,13 +36,13 @@ const LADDER: f32 = 3.4;
 /// The size of a display's glass.
 const SCREEN: [f32; 2] = [208., 214.];
 
-fn screen(f: &mut Frame, x: f32, y: f32, [w, h]: [f32; 2]) {
+pub(super) fn screen(f: &mut Frame, x: f32, y: f32, [w, h]: [f32; 2]) {
     f.rect(x - 9., y - 9., w + 18., h + 18., BEZEL);
     f.rect(x - 2., y - 2., w + 4., h + 4., GLASS);
 }
 
 /// The sky and the ground in a rectangle, with the pitch ladder. `x`, `y` is its centre.
-fn attitude(f: &mut Frame, x: f32, y: f32, [w, h]: [f32; 2], t: &Telemetry) {
+pub(super) fn attitude(f: &mut Frame, x: f32, y: f32, [w, h]: [f32; 2], t: &Telemetry) {
     let (left, top) = (x - w * 0.5, y - h * 0.5);
     let face = [[left, top], [left + w, top], [left + w, top + h], [left, top + h]];
     let pitch = t.pitch.to_degrees() as f32 * LADDER;
@@ -86,7 +86,7 @@ fn attitude(f: &mut Frame, x: f32, y: f32, [w, h]: [f32; 2], t: &Telemetry) {
 }
 
 /// Text about a point, smaller where it is wider than its place.
-fn fitted(f: &mut Frame, x: f32, y: f32, w: f32, height: f32, text: &str, color: Color) {
+pub(super) fn fitted(f: &mut Frame, x: f32, y: f32, w: f32, height: f32, text: &str, color: Color) {
     let height = height * (w / Face::Display.width(text, height)).min(1.);
     Face::Display.centered(f, x, y - height * 0.5, height, text, color);
 }
@@ -94,7 +94,7 @@ fn fitted(f: &mut Frame, x: f32, y: f32, w: f32, height: f32, text: &str, color:
 /// A tape with marks each `step` and numbers each `label` marks, and the
 /// value in a window at its middle. `side` is where the marks are.
 #[allow(clippy::too_many_arguments)]
-fn tape(f: &mut Frame, [x, y, w, h]: [f32; 4], side: f32, value: f32, scale: f32, step: i32, label: i32, text: impl Fn(i32) -> String) {
+pub(super) fn tape(f: &mut Frame, [x, y, w, h]: [f32; 4], side: f32, value: f32, scale: f32, step: i32, label: i32, text: impl Fn(i32) -> String) {
     f.rect(x, y, w, h, TAPE);
     let mark = f.mark();
     let edge = if side > 0. { x + w } else { x };
@@ -112,7 +112,7 @@ fn tape(f: &mut Frame, [x, y, w, h]: [f32; 4], side: f32, value: f32, scale: f32
     f.clip(mark, [x, y, w, h]);
 }
 
-fn window(f: &mut Frame, x: f32, y: f32, w: f32, text: &str, color: Color) {
+pub(super) fn window(f: &mut Frame, x: f32, y: f32, w: f32, text: &str, color: Color) {
     f.rect(x - 1., y - 10., w + 2., 20., WHITE);
     f.rect(x, y - 9., w, 18., GLASS);
     fitted(f, x + w * 0.5, y, w - 4., 14., text, color);

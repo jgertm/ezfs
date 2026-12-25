@@ -247,7 +247,7 @@ impl State {
             on_ground: false,
         };
         let engine_speed = match ac.rotor.governor {
-            Some(g) => crate::propulsion::rad_per_s(g.rpm),
+            Some(g) => g.set(c.throttle),
             None if ac.rotor.present() => self.engine_speed,
             None => 0.0,
         };

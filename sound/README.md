@@ -49,6 +49,7 @@ The output directory also has the clips as WAV files, and the data of the page i
 A pull request compares this file with the file of `main`. See the [comparisons](../comparisons/README.md).
 
 If a video is not available and the cache does not have it, the build fails. Use a different video.
+YouTube can refuse a request without a signed-in user. If the cache loses a recording then, the build cannot get it again.
 
 The `speed` of a recording is its propeller speed as heard, in rev/min. The comparison uses this speed.
 In the simulator, the propeller speed can be different. Its pitch can thus be different from the comparison.

@@ -445,12 +445,25 @@ pub struct Governor {
     /// for a propeller that has none.
     #[serde(default)]
     pub ground_stop: Option<f64>,
+    /// For one lever that works the throttle and the propeller: a lower
+    /// speed, rev/min, and the lever up to which the governor holds it.
+    /// From there the speed rises evenly to `rpm` at the full lever.
+    /// None for a governor that holds `rpm` everywhere.
+    #[serde(default)]
+    pub cruise: Option<[f64; 2]>,
 }
 
 /// Below this, the power lever is at idle.
 const LEVER_AT_IDLE: f64 = 0.02;
 
 impl Governor {
+    /// The speed it holds with the lever at `throttle`, rad/s.
+    pub fn set(&self, throttle: f64) -> f64 {
+        rad_per_s(self.cruise.map_or(self.rpm, |[rpm, lever]| {
+            rpm + (self.rpm - rpm) * ((throttle - lever) / (1.0 - lever)).clamp(0.0, 1.0)
+        }))
+    }
+
     /// The finest the blades may go, rad from the low pitch stop.
     pub fn low_stop(&self, on_ground: bool, throttle: f64) -> f64 {
         match self.ground_stop {
@@ -460,9 +473,8 @@ impl Governor {
     }
 
     /// How fast the blades turn, rad/s, at a shaft speed and blade pitch,
-    /// with `low` the finest they may go.
-    pub fn pitch_rate(&self, speed: f64, pitch: f64, low: f64) -> f64 {
-        let set = rad_per_s(self.rpm);
+    /// with `set` the speed to hold and `low` the finest they may go.
+    pub fn pitch_rate(&self, speed: f64, set: f64, pitch: f64, low: f64) -> f64 {
         let rate = (self.gain * (speed - set) / set).clamp(-self.rate, self.rate);
         if pitch < low {
             // Back up to the flight stop at the governor's rate.
@@ -904,20 +916,29 @@ mod tests {
 
     #[test]
     fn a_governor_turns_the_blades_towards_its_speed_within_their_travel() {
-        let g = Governor { rpm: 2000.0, travel: 1.3, gain: 5.0, rate: 0.3, ground_stop: Some(-0.2) };
+        let g = Governor { rpm: 2000.0, travel: 1.3, gain: 5.0, rate: 0.3, ground_stop: Some(-0.2), cruise: None };
         let set = rad_per_s(2000.0);
-        assert!(g.pitch_rate(1.05 * set, 0.5, 0.0) > 0.0, "overspeed coarsens");
-        assert!(g.pitch_rate(0.95 * set, 0.5, 0.0) < 0.0, "underspeed fines");
-        assert_eq!(g.pitch_rate(0.5 * set, 0.0, 0.0), 0.0, "on the low pitch stop");
-        assert_eq!(g.pitch_rate(1.5 * set, 1.3, 0.0), 0.0, "feathered");
-        assert!((g.pitch_rate(2.0 * set, 0.5, 0.0) - 0.3).abs() < 1e-12, "at most its rate");
+        assert_eq!((g.set(0.2), g.set(1.0)), (set, set));
+        assert!(g.pitch_rate(1.05 * set, set, 0.5, 0.0) > 0.0, "overspeed coarsens");
+        assert!(g.pitch_rate(0.95 * set, set, 0.5, 0.0) < 0.0, "underspeed fines");
+        assert_eq!(g.pitch_rate(0.5 * set, set, 0.0, 0.0), 0.0, "on the low pitch stop");
+        assert_eq!(g.pitch_rate(1.5 * set, set, 1.3, 0.0), 0.0, "feathered");
+        assert!((g.pitch_rate(2.0 * set, set, 0.5, 0.0) - 0.3).abs() < 1e-12, "at most its rate");
         // On the ground at idle the blades go finer, to the ground stop;
         // off it, they come back to the flight stop.
         assert_eq!(g.low_stop(true, 0.0), -0.2);
         assert_eq!(g.low_stop(true, 0.5), 0.0);
         assert_eq!(g.low_stop(false, 0.0), 0.0);
-        assert!(g.pitch_rate(0.5 * set, -0.1, g.low_stop(true, 0.0)) < 0.0, "fines past the flight stop on the ground");
-        assert!(g.pitch_rate(0.5 * set, -0.1, 0.0) > 0.0, "back to the flight stop");
+        assert!(g.pitch_rate(0.5 * set, set, -0.1, g.low_stop(true, 0.0)) < 0.0, "fines past the flight stop on the ground");
+        assert!(g.pitch_rate(0.5 * set, set, -0.1, 0.0) > 0.0, "back to the flight stop");
+    }
+
+    #[test]
+    fn one_lever_holds_the_cruise_speed_and_then_raises_it_to_the_rated_one() {
+        let g = Governor { rpm: 2700.0, travel: 0.4, gain: 5.0, rate: 0.3, ground_stop: None, cruise: Some([2500.0, 0.9]) };
+        for (throttle, rpm) in [(0.0, 2500.0), (0.9, 2500.0), (0.95, 2600.0), (1.0, 2700.0)] {
+            assert!((g.set(throttle) - rad_per_s(rpm)).abs() < 1e-9, "{throttle}: {}", g.set(throttle));
+        }
     }
 
     fn rotor() -> Rotor {
