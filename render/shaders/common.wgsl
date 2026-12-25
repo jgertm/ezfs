@@ -1396,6 +1396,11 @@ struct FsOut {
 // any cloud.
 const FARTHEST_LOG2 = 30.0;
 
+// The most that exposed light is kept as in 16-bit floats, which end at
+// 65,504. After a jump of the clock from night to day, the first frames have
+// the night's exposure, and light beyond this would stay in what is kept.
+const HELD_MOST = 60000.0;
+
 // The second target: log2 of the distance; `metered` luminance
 // exposed, held to what 16-bit floats hold; the share of that which the
 // eye adapts to where it looks and the night's cap on the brightest
@@ -1407,7 +1412,7 @@ fn distance_out(distance: f32, metered: vec3f, own: vec3f) -> vec4f {
 }
 
 fn metered_out(luminance: vec3f) -> f32 {
-    return min(dot(max(luminance, vec3f(0.0)) * frame.exposure.x, vec3f(0.2126, 0.7152, 0.0722)), 60000.0);
+    return min(dot(max(luminance, vec3f(0.0)) * frame.exposure.x, vec3f(0.2126, 0.7152, 0.0722)), HELD_MOST);
 }
 
 fn fs_out(luminance: vec3f, distance: f32) -> FsOut {

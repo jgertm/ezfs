@@ -264,6 +264,22 @@ browser_test(
     deps = [":compute"],
 )
 
+# What the rain's map and the clouds keep in 16-bit floats, at the highest
+# sun and the highest exposure: a compute pass in the pinned headless Chrome.
+browser_test(
+    name = "held_light_wgsl_test",
+    srcs = ["tests/held_light_wgsl.rs"],
+    compile_data = [":wgsl"],
+    data = ["//server:shaders"],
+    rustc_env = {"SHADERS": "$${pwd}/$(BINDIR)/render/wgsl"},
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:shaders)"},
+    deps = [
+        ":compute",
+        ":render",
+    ],
+)
+
 # render/shaders/waves.wgsl against render/src/waves.rs, from two origins:
 # a compute pass in the pinned headless Chrome.
 browser_test(

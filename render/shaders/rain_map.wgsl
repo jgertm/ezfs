@@ -66,9 +66,9 @@ fn fs_map(@builtin(position) at: vec4f) -> @location(0) vec4f {
     if part > 0.0 {
         let lit = rain_lit(rain_ahead(at.x), RAIN_FARTHEST * row * row / (RAIN_MAP.y * RAIN_MAP.y));
         if part == 1.0 {
-            return vec4f(lit.ambient * frame.exposure.x, lit.by_moon);
+            return vec4f(min(lit.ambient * frame.exposure.x, vec3f(HELD_MOST)), lit.by_moon);
         }
-        return vec4f(select(lit.sunlight, lit.moonlight, lit.by_moon > 0.5) * frame.exposure.x, 1.0);
+        return vec4f(min(select(lit.sunlight, lit.moonlight, lit.by_moon > 0.5) * frame.exposure.x, vec3f(HELD_MOST)), 1.0);
     }
     var sum = vec3f(0.0);
     for (var i = 0; i <= i32(row); i++) {

@@ -86,6 +86,10 @@ const CLOUD_FEW_LIGHT = 0.7;
 // How much longer a short step is where nothing behind shows than where
 // all of it does.
 const CLOUD_HIDDEN_STEP = 2.0;
+// With fewer samples left than this, a short step is as many times longer as
+// they are fewer: a ray low through the thin base of a sheet that covers the
+// sky reaches the thick of it, and does not end where the sky still shows.
+const CLOUD_FEW_LEFT = 64.0;
 // How many times the part of the ray before the first sample in a
 // cloud is halved to find the cloud's surface.
 const CLOUD_SURFACE_HALVINGS = 3u;
@@ -103,18 +107,22 @@ const POWDER_DEPTH = 40.0;
 // the light added, times the exposure, and the transmittance; log2 of
 // the clouds' distance, m, as much as they hide weighted, and of the
 // scene's at the pixel marched; and the samples along the ray and
-// towards the light.
+// towards the light, 12 bits each, with the rain's share of what the two
+// hide in the last 8.
 struct Out {
     light: vec4f,
-    depth: vec4f,
+    depth: vec2f,
+    samples: vec2f,
+    rain: f32,
 }
 
 fn pack(out: Out) -> vec4u {
+    let light = min(out.light, vec4f(HELD_MOST));
     return vec4u(
-        pack2x16float(out.light.rg),
-        pack2x16float(out.light.ba),
-        pack2x16float(out.depth.rg),
-        pack2x16float(out.depth.ba),
+        pack2x16float(light.rg),
+        pack2x16float(light.ba),
+        pack2x16float(out.depth),
+        dot(min(vec2u(out.samples), vec2u(4095u)), vec2u(1u, 4096u)) | (u32(255.0 * out.rain + 0.5) << 24u),
     );
 }
 
@@ -323,7 +331,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     let pixel = min(vec2i(at.xy) * CLOUD_BLOCK + cloud_turn(clouds.count.z), full - 1);
     let own = textureLoad(scene_distance, pixel, 0).r;
     let nearest = exp2(own);
-    var out = Out(vec4f(0.0, 0.0, 0.0, 1.0), vec4f(FARTHEST_LOG2, own, 0.0, 0.0));
+    var out = Out(vec4f(0.0, 0.0, 0.0, 1.0), vec2f(FARTHEST_LOG2, own), vec2f(0.0), 0.0);
     if !cloud_any() {
         return pack(out);
     }
@@ -470,7 +478,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
                 // In cloud, longer as less of what is behind still
                 // shows: behind most of the cloud the eye sees, a step's
                 // place matters little (Schneider and Vos 2015).
-                let hidden_step = 1.0 + CLOUD_HIDDEN_STEP * (1.0 - through);
+                let hidden_step = (1.0 + CLOUD_HIDDEN_STEP * (1.0 - through)) * max(CLOUD_FEW_LEFT / f32(budget), 1.0);
                 dt = min(select(select(CLOUD_COARSE, CLOUD_NEAR_STEP, near) * short, short * hidden_step, fine), b - t);
                 if truth {
                     dt = min(CLOUD_TRUTH_STEP, b - t);
@@ -611,7 +619,9 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     let before = frame.planet.w < rain_top();
     light = select(light + through * rain.light, rain.light + rain.through * light, before);
     weighted = select(weighted + through * rain.middle * (1.0 - rain.through), rain.middle * (1.0 - rain.through) + rain.through * weighted, before);
+    let shown = select(through, 1.0, before);
     through *= rain.through;
+    out.rain = select(1.0, clamp(shown * (1.0 - rain.through) / (1.0 - through), 0.0, 1.0), through < 0.9999);
 #endif
     // The haze in front of the clouds, at their distance weighted by
     // what they hide.
@@ -623,7 +633,8 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
         distance = log2(max(weighted / hidden, 1.0));
     }
     out.light = vec4f(light * frame.exposure.x, through);
-    out.depth = vec4f(distance, own, steps, light_steps);
+    out.depth = vec2f(distance, own);
+    out.samples = vec2f(steps, light_steps);
     return pack(out);
 #endif
 }
