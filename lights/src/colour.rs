@@ -16,6 +16,7 @@
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
 
 /// A colour of light.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -111,7 +112,11 @@ pub fn in_gamut(xy: [f64; 2]) -> Vec3 {
 impl Colour {
     /// As linear sRGB of luminance 1.
     pub fn rgb(self) -> Vec3 {
-        in_gamut(chromaticity(self))
+        // Lights ask for these many times a frame.
+        static OFTEN: LazyLock<[(Colour, Vec3); 6]> = LazyLock::new(|| {
+            [Colour::AviationRed, Colour::AviationGreen, Colour::AviationYellow, Colour::AviationBlue, INCANDESCENT, XENON].map(|colour| (colour, in_gamut(chromaticity(colour))))
+        });
+        OFTEN.iter().find(|(colour, _)| *colour == self).map_or_else(|| in_gamut(chromaticity(self)), |(_, rgb)| *rgb)
     }
 
     /// CIE 1931 chromaticity.

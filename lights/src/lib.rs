@@ -80,7 +80,7 @@ pub fn seen(fixture: &Fixture, position: DVec3, axes: [DVec3; 3], phase: f32, ey
     let to_eye = eye - position;
     let toward = toward(to_eye, axes);
     let modes = fixture.intensity(toward, utc, phase as f64);
-    let mean = fixture.mean(toward);
+    let mean = if fixture::flashing(fixture) { fixture.mean(toward) } else { modes };
     let y = |c: glam::Vec3| c.dot(crate::colour::LUMINANCE);
     // Kept between its flashes too, for its mean (render's meter).
     (modes.most() > 0.0 || mean.most() > 0.0).then(|| Seen {

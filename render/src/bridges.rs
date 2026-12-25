@@ -110,27 +110,21 @@ impl Prepared {
             };
             let thickest = if !buildings { f32::INFINITY } else { slice.iter().map(|&i| parts.get(((vertices[(i) as usize].material >> 8)) as usize).map_or(f32::INFINITY, |p| p.fade[0] / 8.0)).fold(0.0, f32::max) };
             let lumps = lumps(&points, up.as_vec3());
-            held_cells.push(Cell { offset, count: slice.len() as u32, centre: middle, radius, up: up.as_vec3(), lumps, bands, thickest });
+            held_cells.push(Cell { offset, count: slice.len() as u32, centre: middle, radius, up: up.as_vec3(), whole: whole(middle, radius, &lumps), lumps, bands, thickest });
         }
         sorted.extend_from_slice(&indices[at..]);
         if held_cells.is_empty() {
-            held_cells.push(Cell { offset: 0, count: indices.len() as u32, centre, radius, up: origin.normalize().as_vec3(), lumps: vec![Bounds { centre, radius, low: f32::NEG_INFINITY, high: f32::INFINITY }], bands: Vec::new(), thickest: f32::INFINITY });
+            let lumps = vec![Bounds { centre, radius, low: f32::NEG_INFINITY, high: f32::INFINITY }];
+            held_cells.push(Cell { offset: 0, count: indices.len() as u32, centre, radius, up: origin.normalize().as_vec3(), whole: whole(centre, radius, &lumps), lumps, bands: Vec::new(), thickest: f32::INFINITY });
         }
         let around = held_cells.iter().map(|c| (c.centre - centre).length() + c.radius).fold(radius, f32::max);
         Prepared { origin, vertices, indices: sorted, parts, tallest, buildings, centre, radius, around, cells: held_cells }
     }
 }
 
-impl Cell {
-    /// Bounds of all of it, as `lumps` are.
-    pub fn whole(&self) -> Bounds {
-        Bounds { centre: self.centre, radius: self.radius, low: self.lumps.iter().map(|l| l.low).fold(f32::INFINITY, f32::min), high: self.high() }
-    }
-
-    /// Its highest point along `up`, m from the origin.
-    pub fn high(&self) -> f32 {
-        self.lumps.iter().map(|l| l.high).fold(f32::NEG_INFINITY, f32::max)
-    }
+/// Bounds of all of a cell, as its `lumps` are.
+fn whole(centre: glam::Vec3, radius: f32, lumps: &[Bounds]) -> Bounds {
+    Bounds { centre, radius, low: lumps.iter().map(|l| l.low).fold(f32::INFINITY, f32::min), high: lumps.iter().map(|l| l.high).fold(f32::NEG_INFINITY, f32::max) }
 }
 
 /// The side of a lump, m: a coarse tile's run of decks may go from one end
@@ -422,6 +416,8 @@ pub struct Cell {
     /// The vertical at its middle, along which `lumps` are measured.
     pub up: glam::Vec3,
     pub lumps: Vec<Bounds>,
+    /// Bounds of all of them. Every frame asks for those of every cell.
+    pub whole: Bounds,
     pub bands: Vec<Band>,
     /// The thickest building in it, as its tile measures one (its fade's
     /// start over eight, `building::lod::fade`).
