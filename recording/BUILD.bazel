@@ -1,0 +1,67 @@
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
+
+# A recording of a real flight to a path that can be flown: the readers of
+# the trace file and of the link, and what makes the path. Pure functions
+# over plain data, for the page and the native program.
+rust_library(
+    name = "recording",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//civil",
+        "//flightpath",
+        "//geodesy",
+        "//sim",
+        "@crates//:flate2",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "recording_unit_test",
+    size = "small",
+    crate = ":recording",
+    edition = "2024",
+)
+
+# A flight whose path is known, as a receiver writes it down, read back.
+rust_test(
+    name = "recording_test",
+    size = "small",
+    srcs = ["tests/recording.rs"],
+    edition = "2024",
+    deps = [
+        ":recording",
+        "//flightpath",
+        "//geodesy",
+        "//noise",
+        "//sim",
+        "@crates//:flate2",
+        "@crates//:serde_json",
+    ],
+)
+
+# An archive as adsb.lol's are, for tests here and in //adsb.
+rust_library(
+    name = "made_archive",
+    testonly = True,
+    srcs = ["tests/made_archive.rs"],
+    crate_root = "tests/made_archive.rs",
+    edition = "2024",
+    visibility = ["//adsb:__pkg__"],
+    deps = ["//noise"],
+)
+
+# One file found in an archive made here, with little of it read.
+rust_test(
+    name = "archive_test",
+    size = "small",
+    srcs = ["tests/archive.rs"],
+    edition = "2024",
+    deps = [
+        ":made_archive",
+        ":recording",
+    ],
+)

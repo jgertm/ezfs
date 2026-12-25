@@ -50,6 +50,7 @@ _SHARED_DEPS = [
     "//building",
     "//clouds",
     "//combat",
+    "//flightpath",
     "//input",
     "//land",
     "//landmark/format",
@@ -58,6 +59,7 @@ _SHARED_DEPS = [
     "//noise",
     "//packed",
     "//perf",
+    "//recording",
     "//telemetry",
     "//road",
     "//scene",
@@ -411,6 +413,10 @@ asked(
         "reach": [
             ":app_native",
             "//render",
+            "@crates//:serde_json",
+        ],
+        "recording": [
+            ":app_native",
             "@crates//:serde_json",
         ],
         "replay": [
@@ -1141,6 +1147,29 @@ browser_test(
     deps = [
         "//browser",
         "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
+# A recording chosen in the pause menu: the browser's file input, which
+# only a browser has, and the file kept in the tab for the page that flies
+# it and for a reload.
+browser_test(
+    name = "recording_test",
+    tags = NEEDS_GPU,
+    srcs = [
+        "tests/page.rs",
+        "tests/recording.rs",
+    ],
+    apart = 2,
+    crate_root = "tests/recording.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:flate2",
         "@crates//:serde_json",
     ],
 )

@@ -128,9 +128,10 @@ pub fn read_at((tar, offset, length): &(Arc<PathBuf>, u64, usize)) -> io::Result
     Ok(content)
 }
 
-/// The pages at a directory of their own: the About page (//about), and
+/// The pages at a directory of their own: the About page (//about), what
+/// a site without recordings says to a link to one (//adsb), and
 /// the Deck's download's page, which only the public site has.
-pub const PAGES: [&str; 2] = ["about", "deck"];
+pub const PAGES: [&str; 3] = ["about", "adsb", "deck"];
 
 /// Maps a request path to a file under `root`, refusing anything that
 /// would escape it.

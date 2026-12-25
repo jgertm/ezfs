@@ -33,12 +33,14 @@ genrule(
 )
 
 _DEPS = [
+    "//adsb",
     "//civil",
     "//app:app_native",
     "//input",
     "//noise",
     "//perf",
     "//record",
+    "//recording",
     "//render:render_lean",
     "//site",
     "//video",
@@ -48,6 +50,7 @@ _DEPS = [
     "@crates//:png",
     "@crates//:serde",
     "@crates//:serde_json",
+    "@crates//:tokio",
     "@crates//:toml",
     "@crates//:wgpu",
     "@crates//:winit",

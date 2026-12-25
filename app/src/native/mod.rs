@@ -25,6 +25,7 @@ use crate::{Shared, hud};
 
 pub use crate::audio::FILM_RATE;
 pub use crate::platform::connection::online;
+pub use crate::recorded::{Asked, Source, hold as hold_recording, set_source as set_recordings};
 pub use crate::platform::{Fault, asked, block_on, cut, failures, hold_clock, logged, now, record_asked, skip_clock, utc_ms};
 /// A gamepad as the program gives it (`Sim::set_pads`): the browser's standard layout.
 pub use input::Pad;

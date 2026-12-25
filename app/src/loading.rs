@@ -23,6 +23,8 @@ struct Loading {
     sizes: std::collections::BTreeMap<String, (u64, u64)>,
     received: std::collections::BTreeMap<String, u64>,
     done: bool,
+    /// Whether the start waits for a recorded flight (`recorded`).
+    recording: bool,
     /// When the bar or the files last moved, and when the picture's
     /// work began (the `renderer` mark), ms (`progress::give_up`).
     moved: f64,
@@ -76,7 +78,7 @@ fn show(loading: &mut Loading) {
         let _ = bar.set_attribute("style", &format!("width: {:.2}%", 100.0 * shown));
     }
     if let Some(stage) = document.get_element_by_id("loading-stage") {
-        let word = if crate::platform::connection::lost() { "No connection" } else { loading.start.doing().word() };
+        let word = if crate::platform::connection::lost() { "No connection" } else if loading.recording { "Finding the recording" } else { loading.start.doing().word() };
         stage.set_text_content(Some(word));
     }
     // How far the step is: megabytes come, pipelines made, files of the
@@ -173,6 +175,9 @@ pub fn began(window: &Window, step: &str, detail: &str) {
             let shown = window.document().and_then(|d| d.get_element_by_id("loading")).and_then(|e| e.get_attribute("data-progress"));
             loading.bar.shown = shown.and_then(|s| s.parse().ok()).unwrap_or(0.0);
         }
+        if step == "recording" {
+            loading.recording = true;
+        }
         // "pipelines", "<wanted>": that many are asked for, none made.
         if step == "pipelines" {
             loading.start.shaders = 0;
@@ -204,6 +209,13 @@ const SLOW_PIPELINE_MS: f64 = 2000.0;
 
 /// A step of the start ends.
 pub fn ended(step: &str, detail: &str) {
+    if step == "recording" {
+        LOADING.with(|loading| {
+            let Ok(mut loading) = loading.try_borrow_mut() else { return };
+            loading.recording = false;
+            show(&mut loading);
+        });
+    }
     // "pipeline <name>", "<n> of <wanted>": n are made.
     if is_pipeline(step) {
         if let Some((n, of)) = detail.split_once(" of ") {

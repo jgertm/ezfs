@@ -2,6 +2,7 @@
 here, so that //tools/dead_code reads the sources of all of them."""
 
 RUST_PACKAGES = [
+    "adsb",
     "app",
     "app/progress",
     "assets/aircraft",
@@ -89,6 +90,7 @@ RUST_PACKAGES = [
     "paver",
     "perf",
     "record",
+    "recording",
     "render",
     "road",
     "road/design",

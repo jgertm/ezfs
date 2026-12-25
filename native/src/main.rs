@@ -63,6 +63,17 @@ pub struct Cli {
     #[arg(long)]
     query: Option<String>,
 
+    /// Fly a recorded flight: a trace file of readsb, as the globe pages
+    /// of ADS-B sites serve them (recording/README.md). It stays on this
+    /// machine. With --replay, the one that the session flew
+    #[arg(long, value_name = "FILE", conflicts_with = "scene")]
+    trace: Option<PathBuf>,
+
+    /// Fly the recorded flight that a link to an ADS-B map shows, as
+    /// ADS-B Exchange's: the recording comes from adsb.lol
+    #[arg(long, value_name = "LINK", conflicts_with_all = ["scene", "trace"])]
+    adsb: Option<String>,
+
     /// Draw at this size, pixels, as WIDTHxHEIGHT; the window's or the
     /// screen's by default, 1280x720 with no window
     #[arg(long, value_parser = parse_size)]
@@ -333,6 +344,28 @@ fn adapters() -> Result<(), String> {
     Ok(())
 }
 
+/// Who has recorded flights and their weather: adsb/README.md. Nothing is
+/// asked until a flight needs it.
+fn recordings() -> app::native::Source {
+    use app::native::Asked;
+    let start = || -> Result<_, String> {
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().map_err(|e| e.to_string())?;
+        Ok((runtime, std::sync::Arc::new(adsb::Keeper::new(recording::fetch::Hosts::default(), data_dir().join("traces"), 256 << 20))))
+    };
+    let keeper = std::sync::OnceLock::new();
+    std::sync::Arc::new(move |asked| {
+        let (runtime, keeper) = keeper.get_or_init(start).as_ref().map_err(Clone::clone)?;
+        let here = std::net::Ipv4Addr::LOCALHOST.into();
+        let answer = runtime.block_on(async {
+            match asked {
+                Asked::Trace { icao, day } => keeper.trace(&icao, day, here).await,
+                Asked::Reports { stations, hour } => keeper.reports(&stations, hour, here).await,
+            }
+        });
+        answer.map_err(|failure| failure.to_string())
+    })
+}
+
 fn run(cli: Cli) -> Result<(), String> {
     if cli.adapters {
         return adapters();
@@ -341,6 +374,15 @@ fn run(cli: Cli) -> Result<(), String> {
         return heaps::watch(seconds);
     }
     let root = site_root(&cli);
+    app::native::set_recordings(recordings());
+    // A replay of a flight with a recording needs it too.
+    let trace = match &cli.trace {
+        None => None,
+        Some(path) => {
+            let file = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            Some(app::native::hold_recording(file).map_err(|e| format!("{}: {e}", path.display()))?)
+        }
+    };
     if let Some(path) = &cli.profile_stream {
         let paths: Vec<String> = std::fs::read_to_string(path).map_err(|e| e.to_string())?
             .lines().filter(|line| !line.is_empty()).map(str::to_owned).collect();
@@ -382,6 +424,8 @@ fn run(cli: Cli) -> Result<(), String> {
         (None, Some(query)) => query.clone(),
         (None, None) => "?".into(),
     };
+    let query = trace.map_or(query.clone(), |name| format!("{query}&trace={name}"));
+    let query = cli.adsb.as_ref().map_or(query.clone(), |link| format!("{query}&adsb={}", recording::link::encoded(link)));
     if cli.video.is_some() || cli.frame_times.is_some() {
         if !cli.headless {
             return Err("--video and --frame-times need --headless".into());

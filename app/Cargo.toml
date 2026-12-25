@@ -50,10 +50,13 @@ wgpu = { workspace = true, features = ["noop"] }
 [dependencies.web-sys]
 workspace = true
 features = [
+  "Blob",
   "Document",
   "DomTokenList",
   "Element",
   "Event",
+  "File",
+  "FileList",
   "Gamepad",
   "GamepadButton",
   "Headers",

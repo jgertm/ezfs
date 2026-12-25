@@ -242,6 +242,10 @@ enum Action {
     NearbyAirport(String),
     Preset(&'static str),
     Restart(bool),
+    /// A recorded flight, from a file.
+    Recording,
+    /// A recorded flight, by a link to a map.
+    RecordingLink,
     Tutorial(crate::tutorial::Row),
     Char(char),
     Erase,
@@ -840,6 +844,10 @@ fn screen_rows(app: &App) -> Vec<Row> {
             for (label, r) in crate::tutorial::rows(app) {
                 rows.push(row(label, Action::Tutorial(r)));
             }
+            if crate::recorded::picks() {
+                rows.push(row("Fly an ADS-B link", Action::RecordingLink));
+                rows.push(row("Open recorded flight", Action::Recording));
+            }
             gap(&mut rows);
             rows.push(row("Controls", Action::Screen(Screen::Help)));
             rows.push(row("Sound", Action::Sound).switch(app.audio.on()));
@@ -1306,6 +1314,8 @@ fn activate(app: &mut App, action: Action) {
                 p.note = "This solar event does not occur on this day".into();
             }
         }
+        Action::Recording => crate::recorded::pick(app),
+        Action::RecordingLink => crate::recorded::paste(app),
         Action::Tutorial(r) => {
             crate::tutorial::activate(app, r);
             close(app);
@@ -1379,6 +1389,15 @@ fn staged(app: &App, d: &Draft, utc: f64) -> crate::settings::Settings {
     }
     out
 }
+/// Says a few words under the menu.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn note(app: &mut App, words: String) {
+    if let Some(p) = &mut app.pause {
+        p.note = words;
+    }
+    publish(app);
+}
+
 /// Air Combat asked for in an aircraft without guns: the screen where
 /// another is chosen, and why.
 pub(crate) fn unarmed(app: &mut App) {
@@ -1536,6 +1555,8 @@ fn resume(app: &mut App) {
             // An aircraft's own airport is for its next start on a runway,
             // if this flight starts at a place.
             let stays = d.based && app.start.place.is_some() && !leaves && !d.restart;
+            // Another place, time, aircraft or mode ends a recorded flight.
+            let recorded = if changed || (d.airport.is_some() && !stays) || d.restart || utc != app.flight.utc || app.start.settings.mode != before.mode { crate::recorded::leave(app) } else { &[] };
             if leaves {
                 crate::tutorial::leave(app, d.airport.is_some());
             }
@@ -1587,7 +1608,7 @@ fn resume(app: &mut App) {
             // The address says the session (`settings`); a new airport's
             // start is its runway's, not the place the address had.
             let dropped: &[&str] = if (d.airport.is_some() && !stays) || leaves { &crate::tutorial::PLACE } else { &[] };
-            crate::remember(app, dropped);
+            crate::remember(app, &[dropped, recorded].concat());
             app.flight.reset_menu_input();
             app.pause = None;
             app.setup_note = "";
