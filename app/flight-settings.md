@@ -9,7 +9,7 @@ Use `mode=combat` to start a round of [Air Combat](../combat/README.md). Without
 Add `enemy-fire=off` for enemies that do not shoot. The pause menu has the same switch.
 Use `--query '?airport=KSQL&runway=30&wind=270,15'` in the native program.
 
-Use `damage=off` for a flight in which no load and no object breaks the aircraft. The ground still does. The [pitch keys](../input/README.md#selection) then have their full force. The Damage row in the pause menu does the same.
+Use `damage=off` for a flight in which no load and no object breaks the aircraft. The ground still does. The [pitch controls](../input/README.md#selection) then have their full force. The Damage row in the pause menu does the same.
 Use `broken=left_tip,engine1` to start without some parts. For their names, see [damage.rs](../sim/src/damage.rs).
 
 ## Recorded flights

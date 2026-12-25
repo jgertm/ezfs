@@ -1,9 +1,11 @@
 //! The keyboard's full pull and push at speed (`session::stops`), through the
-//! page's own input path: no limit load is passed and nothing breaks, where
-//! the same with a gamepad's stick breaks the aircraft.
+//! page's own input path: no limit load is passed and nothing breaks. Nor does
+//! a gamepad's stick at `SOFT` of its travel, and one all the way back breaks
+//! the aircraft.
 
 use input::{Inputs, Keys, Pad, Saved, Tracking};
 use session::flight::{self, Flight};
+use session::stops::SOFT;
 use sim::{Aircraft, Earth};
 
 const FLEET: [&str; 7] = ["b738", "crj7", "c172sp", "pa28", "pc21", "f4u", "t38a"];
@@ -62,7 +64,7 @@ fn level(ac: &Aircraft, height: f64, keas: f64) -> Option<Flight> {
 const KEYS: Hold = Hold { pad: false, pull: 1.0, roll: 0.0, frame: 1.0 / 60.0 };
 
 #[test]
-fn the_keys_stop_short_of_the_limit_load() {
+fn the_keys_and_most_of_a_stick_stop_short_of_the_limit_load() {
     let fleet = FLEET.map(aircraft);
     let runs: Vec<_> = (0..FLEET.len()).flat_map(|n| [0.5, 0.7, 0.85].into_iter().flat_map(move |of| [300.0, 6000.0].map(|height| (n, of, height)))).collect();
     let told = laps::parallel::map(&runs, |_, &(n, of, height)| {
@@ -70,15 +72,17 @@ fn the_keys_stop_short_of_the_limit_load() {
         let limits = ac.structure.as_ref().unwrap();
         let mut told = Vec::new();
         let Some(start) = level(ac, height, of * limits.never_exceed) else { return told };
-        for (pull, roll, seconds) in [(1.0, 0.0, 4.0), (1.0, 1.0, 2.0), (-1.0, 0.0, 1.5)] {
-            let hold = Hold { pull, roll, frame: if height > 1000.0 { 1.0 / 60.0 } else { 1.0 / 30.0 }, ..KEYS };
+        for (pad, pull, roll, seconds) in [(false, 1.0, 0.0, 4.0), (false, 1.0, 1.0, 2.0), (false, -1.0, 0.0, 1.5), (true, SOFT, 0.0, 4.0), (true, SOFT, 0.4, 2.0), (true, -SOFT, 0.0, 1.5)] {
+            let hold = Hold { pad, pull, roll, frame: if height > 1000.0 { 1.0 / 60.0 } else { 1.0 / 30.0 } };
             let (free, _, _) = held(ac, &Earth::SMOOTH, start, hold, seconds);
             let (most, force, end) = held(ac, &BREAKS, start, hold, seconds);
-            let line = format!("{} at {:.0} m/s, {height} m, {pull} {roll}: {most:.2} of the limit, {free:.2} with no stop, the most force {force:.2}", FLEET[n], of * limits.never_exceed);
+            let line = format!("{} at {:.0} m/s, {height} m, pad {pad} {pull} {roll}: {most:.2} of the limit, {free:.2} with no stop, the most force {force:.2}", FLEET[n], of * limits.never_exceed);
             assert!(end.state.damage.is_whole() && !end.state.crashed, "{line}: {:?}", end.state.damage);
             assert!(most <= 1.0, "{line}");
-            // Not far short of it, and no stop where there is no need.
-            assert!(if free > 1.05 { most > 0.8 } else { free >= 0.9 || most == free }, "{line}");
+            // Not far short of it, and no stop where there is no need. A
+            // stick's curve gives less than its travel.
+            let near = if pad { 0.6 } else { 0.8 };
+            assert!(if free > 1.05 { most > near } else { free >= 0.9 || most == free }, "{line}");
             told.push((line, free));
         }
         told
@@ -109,4 +113,19 @@ fn the_stop_is_cheap() {
     let began = std::time::Instant::now();
     (0..100).for_each(|_| drop(std::hint::black_box(session::stops::stopped(&ac, &BREAKS, &start.state, controls))));
     println!("{:.0} µs", began.elapsed().as_secs_f64() / 100.0 * 1e6);
+}
+
+/// The stick's force stays at the stop up to `SOFT` of its travel, and has no
+/// step on the way to its full force.
+#[test]
+fn a_stick_goes_on_from_the_stop_to_its_full_force() {
+    let ac = aircraft("t38a");
+    let start = level(&ac, 300.0, 300.0).unwrap();
+    let force = |pitch: f64| session::stops::softened(&ac, &BREAKS, &start.state, sim::Controls { pitch, ..start.controls }).pitch;
+    for way in [1.0, -1.0] {
+        let forces: Vec<f64> = (0..=100).map(|n| way * force(way * n as f64 / 100.0)).collect();
+        println!("{:.2} at {SOFT}, {:.2} at the end; {forces:.2?}", forces[90], forces[100]);
+        assert!(forces[0] == 0.0 && forces[90] < SOFT && forces[100] == 1.0, "{forces:?}");
+        assert!(forces[90..].windows(2).all(|w| w[1] > w[0] && w[1] - w[0] < 0.2), "{forces:?}");
+    }
 }
