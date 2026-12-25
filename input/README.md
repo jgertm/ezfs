@@ -71,7 +71,9 @@ The code has no data about a model of a device. The build finds each file in the
 The pad that the pilot used last flies the aircraft. A pad is a gamepad, a stick, the mouse, or the touch controls.
 A stick at rest does not take control from a different pad. The keyboard always operates.
 With Damage on, the pitch keys stop at 92 % of the limit load of the aircraft.
-A stick stops there too, up to 90 % of its travel. The last 10 % goes to the full force and can break the aircraft.
+A stick has the same load spread evenly over the first 90 % of its travel. A push keeps as many g below its limit as a pull.
+The last 10 % adds nothing to a quick correction. A stick held there for 1 second then goes to the full force in 0.2 seconds.
+The full force can break the aircraft.
 A mouse that holds the controls off centre gives them up to a gamepad or a thumb that moves.
 A throttle or pedals add their controls to the pad that flies. If no pad is connected, they operate alone.
 

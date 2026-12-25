@@ -44,6 +44,8 @@ pub struct Flight {
     /// How long each trim's input has been held (`input::trim`).
     #[serde(skip)]
     pub trim_holds: input::trim::Holds,
+    #[serde(default)]
+    pub hand: crate::stops::Hand,
     /// A trim for level flight being solved, a speed a frame
     /// (`level_trim::Solve`).
     #[serde(skip)]
@@ -203,6 +205,7 @@ impl Flight {
             throttle_gesture: Default::default(),
             lever: Default::default(),
             trim_holds: Default::default(),
+            hand: Default::default(),
             leveling: None,
             paused: false,
             chase_heading: heading,
@@ -799,15 +802,16 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
     let autothrottle = crate::autothrottle::hands(&next.autothrottle, next.state.time, throttle_before, controls.throttle);
     // Of the FMS, what the pilot has not taken goes on.
     let (fms, autopilot, autothrottle) = if next.fms.engaged && !autopilot.engaged { crate::fms::let_go(&next.fms, &autopilot, &autothrottle, &next.state) } else { (next.fms, autopilot, autothrottle) };
-    let stop = if input::keys_give(input::function::PITCH, inputs) { crate::stops::stopped } else { crate::stops::softened };
-    let controls = stop(ac, earth, &next.state, controls);
+    let state = State { around: flight.state.around.after(earth, flight.state.time, &sim::geodesy::local(flight.state.pos)), ..flight.state };
+    let stop = if input::keys_give(input::function::PITCH, inputs) { crate::stops::Hand::stopped } else { crate::stops::Hand::softened };
+    let (hand, controls) = stop(next.hand, ac, earth, &state, controls, dt);
+    next.hand = hand;
     // The parking brake holds until the pilot opens the throttle or
     // touches the brakes, and is then off.
     let parking_brake = flight.parking_brake && controls.throttle <= 0.0 && controls.brake <= 0.0;
     let controls = Controls { brake: if parking_brake { 1.0 } else { controls.brake }, ..controls };
     let time = flight.leftover + dt * pace;
     let steps = (time / DT).floor();
-    let state = State { around: flight.state.around.after(earth, flight.state.time, &sim::geodesy::local(flight.state.pos)), ..flight.state };
     // With the autothrottle on, FLC is at its speed.
     let at_its = |by: crate::autopilot::Climb| match (by, autothrottle.speed) {
         (crate::autopilot::Climb::Flc(_), Some(speed)) => crate::autopilot::Climb::Flc(speed),

@@ -148,7 +148,7 @@ fn each_flight_ends_in_its_category() {
     let late = |_: f64, t: &sim::Telemetry| if from_middle(&site, t.lat, t.lon).0 > 20_025.0 { [1.0, 0.0] } else { hold(0.0)(0.0, t) };
     check("pulled up too late", &c172, &steep, &[], aloft(&c172, far, 150.0, 55.0, 0.0), &late, both, Cause::Cfit);
     check("stalled into a hill", &c172, &hill, &[], idle(aloft(&c172, 19_700.0, 250.0, 35.0, 0.0)), BACK, both, Cause::LocI);
-    let slope = land(|along, _| (0.35 * (along - 19_300.0)).max(0.0));
+    let slope = land(|along, _| (0.45 * (along - 19_300.0)).max(0.0));
     check("a slope too steep to climb", &c172, &slope, &[], aloft(&c172, far, 20.0, 45.0, -8.0), &hold(-8.0), both, Cause::Cfit);
     check("a jet into a hill", &t38, &hill, &[], clean(aloft(&t38, 17_000.0, 300.0, 180.0, 0.0)), &hold(0.0), both, Cause::Cfit);
     // Down to flat land, far from a runway: in a cruise descent, in a spiral
@@ -172,7 +172,7 @@ fn each_flight_ends_in_its_category() {
     check("a wall on final", &c172, &flat, &[wall(-site.length / 2.0 - 200.0)], idle(aloft(&c172, -site.length / 2.0 - 400.0, 30.0, 35.0, 3.0)), &hold(3.0), breaks, Cause::Ctol);
     check("a wall in the cruise", &c172, &flat, &[wall(far + 400.0)], aloft(&c172, far, 25.0, 60.0, 0.0), &hold(0.0), breaks, Cause::Cfit);
     // Broken in the air by the pilot, high up: neither CFIT nor LOC-I.
-    check("a wing pulled off", &t38, &flat, &[], clean(aloft(&t38, far, 1500.0, 340.0, 0.0)), BACK, breaks, Cause::ScfNp);
+    check("a wing pulled off", &t38, &flat, &[], full(clean(aloft(&t38, far, 300.0, 310.0, 0.0))), BACK, breaks, Cause::ScfNp);
     // A leg lost to the speed on the way down is not what ends it.
     check("a dive with the gear out", &t38, &flat, &[], aloft(&t38, far, 1200.0, 170.0, 20.0), &hold(20.0), breaks, Cause::Cfit);
     // Down in a field at a glide's speed with no power.
@@ -203,9 +203,9 @@ fn each_flight_ends_in_its_category() {
 #[test]
 fn a_wing_breaks_in_turbulence() {
     let ac = aircraft("c172sp");
-    let level = aloft(&ac, 19_000.0, 2500.0, 75.0, 0.0);
+    let level = aloft(&ac, 19_000.0, 2500.0, 85.0, 0.0);
     let bent = [Part::LeftWing, Part::RightWing].into_iter().fold(level.state.damage, |d, wing| d.struck(&ac, wing, 0.4));
-    let turn = |share: f64| move |_: f64, t: &sim::Telemetry| [(3.0 * (share - t.strain.wings[0].max(t.strain.wings[1])) + 0.2).clamp(0.0, 1.0), (1.5 * (0.7 - t.roll)).clamp(-1.0, 1.0)];
+    let turn = |share: f64| move |_: f64, t: &sim::Telemetry| [(3.0 * (share - t.strain.wings[0].max(t.strain.wings[1])) + 0.2).clamp(0.0, 0.85), (1.5 * (1.0 - t.roll)).clamp(-1.0, 1.0)];
     let ends = |air: Turbulence, share: f64, hour: usize| {
         let start = Flight { state: State { damage: bent, ..level.state }, controls: Controls { throttle: 1.0, ..level.controls }, utc: level.utc + 3600.0 * hour as f64, ..level };
         let end = flown(&ac, &World { ground: &|_, _| 0.0, solids: Vec::new(), breaks: true, air }, start, &turn(share));
@@ -216,8 +216,8 @@ fn a_wing_breaks_in_turbulence() {
     let broken: Vec<Cause> = laps::parallel::map_range(24, |hour| ends(Turbulence::Severe, 0.8, hour)).into_iter().flatten().collect();
     assert!(broken.contains(&Cause::Turb), "{broken:?}");
     let t38 = aircraft("t38a");
-    let jet = aloft(&t38, 19_000.0, 1500.0, 340.0, 0.0);
-    let jet = Flight { state: State { gear: 1.0, ..jet.state }, controls: Controls { gear: 1.0, ..jet.controls }, ..jet };
+    let jet = aloft(&t38, 19_000.0, 300.0, 310.0, 0.0);
+    let jet = Flight { state: State { gear: 1.0, ..jet.state }, controls: Controls { gear: 1.0, throttle: 1.0, ..jet.controls }, ..jet };
     let pulled = flown(&t38, &World { ground: &|_, _| 0.0, solids: Vec::new(), breaks: true, air: Turbulence::Severe }, jet, &|x: f64, t: &sim::Telemetry| if x < 3.0 { hold(0.0)(x, t) } else { BACK(x, t) });
     assert_eq!(cause(&pulled.past, &[]), Cause::ScfNp);
 }
