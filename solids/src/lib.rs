@@ -232,6 +232,11 @@ impl World {
         !self.asked.is_empty()
     }
 
+    /// How high the highest of all that is held is above the ellipsoid, m.
+    pub fn top(&self) -> Option<f64> {
+        self.held.values().flatten().map(|solid| solid.top()).reduce(f64::max)
+    }
+
     /// The memory the solids hold, bytes.
     pub fn bytes(&self) -> usize {
         self.solids.iter().map(|s| s.bytes()).sum()

@@ -223,6 +223,76 @@ pub fn advance(ac: &Aircraft, earth: &Earth, solve: &Solve) -> Solve {
     Solve { stage, spent: problem.spent.get(), ..*solve }
 }
 
+/// The throttle that holds the present speed in level flight, with the tab
+/// there, being solved a throttle at a time (`Power::advance`): the start of
+/// a flight at a speed (`flight::begin_level`), where `Solve` finds the speed
+/// of a throttle.
+#[derive(Clone, Copy, Debug)]
+pub struct Power {
+    solve: Solve,
+    /// The level flight solved last, the acceleration along the path left
+    /// over, and its throttle.
+    last: Option<(f64, Point)>,
+    /// The throttles, and that acceleration, between which it is.
+    low: Option<(f64, f64)>,
+    high: Option<(f64, f64)>,
+    steps: u32,
+    done: bool,
+}
+
+/// The first step to more or less throttle; each next one is twice that.
+const THROTTLE_STEP: f64 = 0.1;
+/// Solved when what is left along the path is less than this, m/s^2: a tenth
+/// of a knot in ten seconds; or after so many throttles.
+const POWER_TOLERANCE: f64 = 0.005;
+const THROTTLES: u32 = 16;
+
+/// The solve for the power of a state in level flight, nothing solved yet,
+/// from the throttle of the controls. Nothing to solve on the ground,
+/// stalled or crashed.
+pub fn power(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) -> Power {
+    let solve = start(ac, earth, state, controls);
+    let done = matches!(solve.stage, Stage::Done(_));
+    Power { solve, last: None, low: None, high: None, steps: 0, done }
+}
+
+impl Power {
+    /// The throttle, the tab, and the state flown, with its propeller as it
+    /// then turns, once they are solved; none where there is no level flight
+    /// at the speed. With too little power it is all of it.
+    pub fn outcome(&self) -> Option<Option<(f64, f64, State)>> {
+        self.done.then(|| self.last.map(|(throttle, p)| (throttle, p.x[TAB], p.sample)))
+    }
+
+    /// The solve one throttle further on.
+    pub fn advance(self, ac: &Aircraft, earth: &Earth) -> Power {
+        let guess = match (self.last, self.solve.stage) {
+            (Some((_, p)), _) | (None, Stage::Here { start: p, .. }) => p,
+            _ => return Power { done: true, ..self },
+        };
+        let throttle = match (self.last, self.low, self.high) {
+            (None, ..) => self.solve.controls.throttle,
+            (_, Some((a, fa)), Some((b, fb))) => {
+                // By regula falsi, kept off the ends, which it can stick to.
+                let share = (fa / (fa - fb)).clamp(0.1, 0.9);
+                a + (b - a) * share
+            }
+            (Some((at, p)), ..) => (at + THROTTLE_STEP * f64::from(1 << self.steps.min(4)) * -p.along.signum()).clamp(0.0, 1.0),
+        };
+        let earth = &earth.steady(self.solve.at);
+        let problem = Problem { ac, earth, controls: Controls { throttle, ..self.solve.controls }, ned: self.solve.ned, heading: self.solve.heading, spent: Default::default() };
+        let rounds = if self.last.is_none() { FIRST } else { TRIAL };
+        // The Jacobian is another at another power, and so is the engine's
+        // state: on its governor again where it had come off.
+        let guess = Point { jacobian: None, ..guess };
+        let Ok(p) = problem.level_at(guess.speed, &guess, rounds) else { return Power { done: true, ..self } };
+        let (low, high) = if p.along < 0.0 { (Some((throttle, p.along)), self.high) } else { (self.low, Some((throttle, p.along))) };
+        let ends = (throttle >= 1.0 && p.along < 0.0) || (throttle <= 0.0 && p.along > 0.0);
+        let steps = self.steps + 1;
+        Power { last: Some((throttle, p)), low, high, steps, done: ends || p.along.abs() < POWER_TOLERANCE || steps >= THROTTLES, ..self }
+    }
+}
+
 /// What the engine's steady state is solved for: the engine speed of a
 /// fixed propeller (or a governed one on a stop), or the blade pitch of
 /// a governed one, the engine at the governor's speed.

@@ -13,7 +13,7 @@
 //! locked: the wheel's default (scrolling, and on a Mac trackpad the
 //! swipe back and forward through the history and the pinch to zoom,
 //! which come as wheel events) and the right button's menu. Nothing
-//! while it is not.
+//! while it is not, but for the wheel over the menu's map (`roam`).
 
 use input::Command;
 use input::mouse::{self, Escape, Mouse, Tuning};
@@ -286,13 +286,19 @@ mod web {
             on(window.as_ref(), name, true, handler);
         }
         // Not passive: a wheel's default is kept from the browser while
-        // the mouse flies.
+        // the mouse flies, and over the menu's map.
         on(window.as_ref(), "wheel", false, |app, event| {
+            let e: &JsValue = event.as_ref();
             if !app.mouse.state.captured {
+                // The menu's map, on which a trackpad's pinch comes with
+                // Control.
+                #[cfg(not(stage))]
+                if crate::roam::wheel(app, number(e, "deltaY"), number(e, "deltaMode") as u32, get(e, "ctrlKey").as_bool() == Some(true)) {
+                    event.prevent_default();
+                }
                 return;
             }
             event.prevent_default();
-            let e: &JsValue = event.as_ref();
             let shift = get(e, "shiftKey").as_bool() == Some(true);
             let (dx, dy) = (number(e, "deltaX"), number(e, "deltaY"));
             let look = shift || app.mouse.state.button_look;

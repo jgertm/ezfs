@@ -73,6 +73,8 @@ mod tune;
 mod bridges;
 mod buildings;
 mod reach;
+#[cfg(not(stage))]
+mod roam;
 mod casters;
 mod glowfield;
 mod landmarks;
@@ -131,7 +133,7 @@ use platform::{Canvas, Window, clock, mark, pixel_size, set_body};
 
 use session::airport::Site;
 use session::flight::Flight;
-use session::{airport, flight};
+use session::{airport, flight, teleport};
 use hud::Hud;
 use input::{Command, Inputs, Keys};
 use render::{DrawStats, Renderer, View};
@@ -173,7 +175,7 @@ fn sea_level_there(app: &mut App) -> bool {
     let (lat, lon) = (at.lat.to_degrees(), at.lon.to_degrees());
     let mut wanted = sea::wanted(lat, lon, at.height + SEA_ABOVE);
     if let Some(placing) = app.placing {
-        wanted.extend(placing.all_points(app).iter().flat_map(|&(lat, lon)| sea::wanted(lat, lon, 0.0)));
+        wanted.extend(placing.all_points(app, &app.terrain.borrow().tiles).iter().flat_map(|&(lat, lon)| sea::wanted(lat, lon, 0.0)));
     }
     let flown = app.completed && !app.still && !app.driven && !app.flight.paused;
     app.sea.take(&mut app.geoid, flown);
@@ -210,7 +212,7 @@ fn stop(_app: &mut App, why: &str) {
 /// Why a flight that waits for its ground would wait for ever: a file of
 /// the ground under it, or where it is to be placed, has failed.
 fn ground_lost(app: &App, cache: &tiles::TileCache, at: &sim::Telemetry) -> Option<String> {
-    let points = app.placing.map_or_else(|| vec![(at.lat.to_degrees(), at.lon.to_degrees())], |placing| placing.all_points(app));
+    let points = app.placing.map_or_else(|| vec![(at.lat.to_degrees(), at.lon.to_degrees())], |placing| placing.all_points(app, &cache.tiles));
     points.iter().find_map(|&(lat, lon)| cache.failure(lat, lon)).map(String::from)
 }
 
@@ -1326,12 +1328,18 @@ fn frame(app: &mut App, now: f64) -> bool {
         TERRAIN_REACH,
     );
     if let Some(placing) = app.placing {
-        for (lat, lon) in placing.all_points(app) {
+        for (lat, lon) in placing.all_points(app, &cache.tiles) {
             for id in cache.tiles.candidates(lat, lon) {
                 if !needed.contains(&id) {
                     needed.push(id);
                 }
             }
+        }
+    }
+    // The map's, where the player has moved it.
+    for id in map::ground(app, &cache.tiles) {
+        if !needed.contains(&id) {
+            needed.push(id);
         }
     }
 
@@ -1652,7 +1660,9 @@ fn frame(app: &mut App, now: f64) -> bool {
         )
     };
     landmarks::request_pages(&app.landmarks, &pages);
-    if app.ready && !app.still && app.pause.is_none() && !app.flight.paused && !waiting {
+    // A film and a replay fly while a flight is taken elsewhere: what stands
+    // there is asked for by `place_again`, and this would let go of it.
+    if app.ready && !app.still && app.pause.is_none() && !app.flight.paused && !waiting && app.placing.is_none() {
         let eyes = app.flight.observer.map_or(Vec::new(), |shot| {
             with_earth(&app.geoid, &app.terrain.borrow().tiles, air(&app.flight), |earth| shot.stands(&app.aircraft, earth, &app.flight))
         });
@@ -2865,6 +2875,8 @@ enum Placing {
     Start,
     /// A round of Air Combat (`air_combat::start`).
     Round,
+    /// The flight `before` taken to a place, degrees (`session::teleport`).
+    There { lat: f64, lon: f64, before: flight::Flight },
 }
 
 impl Placing {
@@ -2878,24 +2890,35 @@ impl Placing {
                 [site.start(), site.on_centreline(-site.length / 2.0)].into_iter().chain(way.into_iter().flatten()).map(|p| (p.lat.to_degrees(), p.lon.to_degrees())).collect()
             }
             Placing::Start => vec![start::place(start, site)],
-            Placing::Round => Vec::new(),
+            Placing::Round | Placing::There { .. } => Vec::new(),
         }
     }
 
     /// And where the round of Air Combat that is played with it needs it.
-    fn all_points(self, app: &App) -> Vec<(f64, f64)> {
+    fn all_points(self, app: &App, tiles: &terrain::Tiles) -> Vec<(f64, f64)> {
+        if let Placing::There { .. } = self {
+            return self.low(app, tiles).iter().map(|p| (p.lat.to_degrees(), p.lon.to_degrees())).collect();
+        }
         let field = air_combat::plays(app).then(|| ::combat::field::ground_points(&air_combat::place(&app.site)));
         self.points(&app.start, &app.site).into_iter().chain(field.into_iter().flatten().map(|(lat, lon)| (lat.to_degrees(), lon.to_degrees()))).collect()
+    }
+
+    /// The places that a flight taken elsewhere must clear.
+    fn low(self, app: &App, tiles: &terrain::Tiles) -> Vec<sim::Geodetic> {
+        let Placing::There { lat, lon, before } = self else { return Vec::new() };
+        teleport::low(&app.aircraft, &before, lat.to_radians(), lon.to_radians(), |lat, lon| tiles.height(lat.to_degrees(), lon.to_degrees()))
     }
 }
 
 /// The start of `placing`, nothing solved yet: to solve it takes the time of
-/// several frames.
-fn beginning(app: &App, earth: &Earth, placing: Placing) -> flight::Beginning {
+/// several frames. `highest`: the ellipsoid height, m, of what stands by the
+/// way of a flight taken elsewhere, as far as it is known.
+fn beginning(app: &App, earth: &Earth, placing: Placing, highest: Option<f64>) -> flight::Beginning {
     match placing {
         Placing::Runway(runway) => flight::begin(&app.aircraft, earth, &app.site, runway),
         Placing::Round => air_combat::start(app, earth),
         Placing::Start => start::begin(&app.start, &app.aircraft, earth, &app.site),
+        Placing::There { lat, lon, before } => teleport::begin(&app.aircraft, earth, &before, lat.to_radians(), lon.to_radians(), highest),
     }
 }
 
@@ -2905,6 +2928,7 @@ fn begun(app: &App, earth: &Earth, placing: Placing, made: flight::Flight) -> fl
     let before = &app.flight;
     match placing {
         Placing::Runway(_) => flight::started_again(before, made),
+        Placing::There { before, .. } => teleport::arrived(&app.aircraft, earth, &before, made),
         // Without lights, by which the enemies would find it at night, but for
         // those that the address asks for.
         Placing::Round => {
@@ -2924,11 +2948,19 @@ fn begun(app: &App, earth: &Earth, placing: Placing, made: flight::Flight) -> fl
 fn place_again(app: &mut App) {
     let Some(placing) = app.placing else { return };
     let cache = app.terrain.borrow();
-    if !placing.all_points(app).iter().all(|&(lat, lon)| cache.tiles.is_complete(lat, lon) && app.geoid.has(terrain::GeoidTile::at(lat, lon))) {
+    if !placing.all_points(app, &cache.tiles).iter().all(|&(lat, lon)| cache.tiles.is_complete(lat, lon) && app.geoid.has(terrain::GeoidTile::at(lat, lon))) {
         return;
     }
+    let highest = match (placing, app.beginning) {
+        (Placing::There { .. }, None) => {
+            let places: Vec<_> = placing.low(app, &cache.tiles).into_iter().map(|p| ::solids::Course::at(sim::geodesy::to_ecef(p))).collect();
+            let Some(highest) = solids::highest(&app.solids, &app.landmarks, &app.buildings, &places) else { return };
+            highest
+        }
+        _ => None,
+    };
     let (beginning, made) = with_earth(&app.geoid, &cache.tiles, air(&app.flight), |earth| {
-        let beginning = app.beginning.unwrap_or_else(|| beginning(app, earth, placing)).advance(&app.aircraft, earth);
+        let beginning = app.beginning.unwrap_or_else(|| beginning(app, earth, placing, highest)).advance(&app.aircraft, earth);
         let flight = beginning.outcome().map(|made| begun(app, earth, placing, made));
         (beginning, flight.map(|flight| (flight, air_combat::begin(app, earth, &flight))))
     });
@@ -2949,7 +2981,7 @@ pub(crate) fn place_for_now(app: &mut App, placing: Placing) {
     app.beginning = None;
     let cache = app.terrain.borrow();
     let (flight, combat) = with_earth_for_now(&app.geoid, &cache.tiles, air(&app.flight), |earth| {
-        let flight = begun(app, earth, placing, beginning(app, earth, placing).flight);
+        let flight = begun(app, earth, placing, beginning(app, earth, placing, None).flight);
         (flight, air_combat::begin(app, earth, &flight))
     });
     drop(cache);

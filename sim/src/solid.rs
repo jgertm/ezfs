@@ -292,6 +292,27 @@ impl Solid {
         self.shape.triangles.iter().map(|t| t.map(|n| self.origin + self.shape.corners[n as usize].as_dvec3()))
     }
 
+    /// How high its highest point is above the ellipsoid, m, or a little
+    /// more where it is at many places.
+    pub fn top(&self) -> f64 {
+        let middle = crate::geodesy::from_ecef(self.centre);
+        let up = crate::geodesy::to_ecef(crate::Geodetic { height: middle.height + 1.0, ..middle }) - self.centre;
+        // Over a sphere that is no larger than the earth is curved anywhere.
+        let height = |local: DVec3| {
+            let off = self.origin + local - self.centre;
+            let rise = off.dot(up);
+            rise + (off.length_squared() - rise * rise) / (2.0 * 6_335_000.0)
+        };
+        let highest = |heights: &mut dyn Iterator<Item = f64>| heights.fold(f64::NEG_INFINITY, f64::max);
+        middle.height
+            + if self.places.is_empty() {
+                highest(&mut self.shape.corners.iter().map(|c| height(c.as_dvec3())))
+            } else {
+                let reach = highest(&mut self.shape.corners.iter().map(|c| c.length().into()));
+                highest(&mut self.places.iter().map(|p| height(p.translation.as_dvec3()) + reach * f64::from(p.scale.abs().max_element())))
+            }
+    }
+
     /// The surface that stops a ball which comes from one place to another,
     /// ECEF, if it is in the solid there: the way out of it, and how deep the
     /// ball is in. The nearest one that the ball is less than `THICK` behind

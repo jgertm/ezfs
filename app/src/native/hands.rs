@@ -34,6 +34,50 @@ impl Sim {
         crate::pause::pointer(&mut self.app.borrow_mut(), x, y)
     }
 
+    /// The pointer moved with a menu open: over its map, or dragging it.
+    pub fn pointer_moved(&mut self, x: f32, y: f32) {
+        if self.app.borrow().pause.is_none() {
+            return;
+        }
+        if let Some(tape) = self.tape() {
+            tape.encoder().pointer_moved(x, y);
+        }
+        crate::roam::moved(&mut self.app.borrow_mut(), crate::roam::MOUSE, x, y);
+    }
+
+    /// The pointer's button let go.
+    pub fn pointer_up(&mut self) {
+        if let Some(tape) = self.tape() {
+            tape.encoder().pointer_up();
+        }
+        crate::roam::up(&mut self.app.borrow_mut(), crate::roam::MOUSE);
+    }
+
+    /// A finger on the window's own screen: on the menu's map, or where it
+    /// comes down a click.
+    pub fn finger(&mut self, id: u32, phase: record::Phase, x: f32, y: f32) {
+        if let Some(tape) = self.tape() {
+            tape.encoder().finger(id, phase, x, y);
+        }
+        let (app, id) = (&mut *self.app.borrow_mut(), (id & 0xffff) as i32);
+        match phase {
+            record::Phase::Down => {
+                let _ = crate::roam::down(app, id, x, y) || crate::pause::pointer(app, x, y);
+            }
+            record::Phase::Move => drop(crate::roam::moved(app, id, x, y)),
+            record::Phase::Up => drop(crate::roam::up(app, id)),
+            record::Phase::Lost => drop(crate::roam::lost(app, id)),
+        }
+    }
+
+    /// A pinch on a trackpad: how much larger, as a share.
+    pub fn pinch(&mut self, larger: f64) {
+        if let Some(tape) = self.tape() {
+            tape.encoder().pinch(larger);
+        }
+        crate::roam::wheel(&mut self.app.borrow_mut(), -100.0 * larger, 0, true);
+    }
+
     /// The mouse as a yoke (`app/src/mouse.rs`), as in the page: a click
     /// on the picture with no menu open should grab the pointer, and the
     /// grab is then `mouse_captured`. The window lets go of the pointer
@@ -86,6 +130,9 @@ impl Sim {
             tape.encoder().mouse_wheel(delta, mode);
         }
         let app = &mut *self.app.borrow_mut();
+        if crate::roam::wheel(app, delta, mode, false) {
+            return;
+        }
         let shift = crate::mouse::looks(app);
         crate::mouse::wheel(app, delta, mode, shift, platform::now());
     }
@@ -180,5 +227,10 @@ impl Sim {
     /// shows: `map::shown`.
     pub fn map(&self) -> serde_json::Value {
         crate::map::shown(&self.app.borrow())
+    }
+
+    /// What the player has on it: `roam::shown`.
+    pub fn roam(&self) -> serde_json::Value {
+        crate::roam::shown(&self.app.borrow())
     }
 }

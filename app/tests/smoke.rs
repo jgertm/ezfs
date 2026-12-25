@@ -106,6 +106,29 @@ fn the_page_takes_keys_touch_a_pad_and_clicks_and_keeps_its_address() -> io::Res
     c.click(20.0, 20.0)?;
     c.wait_for("document.body.dataset.menu === 'Paused'", patience)?;
 
+    // The mouse on the menu's map: the wheel, which the browser does not get,
+    // a drag, and a click. What they do is headless_teleport.rs's; that the
+    // page's events come to it only a browser can say.
+    let [x, y] = [470.0, 200.0];
+    c.evaluate("addEventListener('wheel', e => window.kept = e.defaultPrevented); true")?;
+    let mouse = |c: &mut browser::Chrome, kind: &str, x: f64, more: Value| {
+        let mut event = json!({"type": kind, "x": x, "y": y});
+        event.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        c.devtools("Input.dispatchMouseEvent", event)
+    };
+    let held = json!({"button": "left", "buttons": 1, "clickCount": 1});
+    mouse(c, "mouseMoved", x, json!({}))?;
+    mouse(c, "mouseWheel", x, json!({"deltaX": 0, "deltaY": -200}))?;
+    c.wait_for("JSON.parse(document.body.dataset.map ?? '{}').width_nm < 19 && window.kept === true", patience)?;
+    let zoomed = c.evaluate("document.body.dataset.map")?;
+    mouse(c, "mousePressed", x, held.clone())?;
+    mouse(c, "mouseMoved", x + 40.0, held.clone())?;
+    mouse(c, "mouseReleased", x + 40.0, held)?;
+    c.wait_for(&format!("document.body.dataset.map !== {zoomed} && JSON.parse(document.body.dataset.map).marker === null"), patience)?;
+    c.click(x, y)?;
+    c.wait_for("JSON.parse(document.body.dataset.map).marker !== null", patience)?;
+    press(c, "Escape")?;
+
     // A setting applied: the address says it, with no reload.
     let before = c.evaluate("location.search")?;
     let clock = flight(c)?["utc"].as_f64().expect("a clock");

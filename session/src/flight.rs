@@ -287,14 +287,14 @@ pub fn final_approach(site: &Site) -> impl Iterator<Item = Geodetic> {
 }
 
 /// An equivalent airspeed at a place as the true one there, m/s.
-fn true_airspeed(earth: &Earth, at: Geodetic, equivalent: f64) -> f64 {
+pub(crate) fn true_airspeed(earth: &Earth, at: Geodetic, equivalent: f64) -> f64 {
     let density = earth.weather.air(earth.altitude(at.lat, at.lon, at.height)).density;
     equivalent * (sim::atmosphere::SEA_LEVEL_DENSITY / density).sqrt()
 }
 
 /// `state`, made in still air, in air that moves with the mean wind where
 /// it is.
-fn in_the_wind(earth: &Earth, state: State) -> State {
+pub(crate) fn in_the_wind(earth: &Earth, state: State) -> State {
     State { vel: state.vel + earth.wind(state.pos), ..state }
 }
 
@@ -327,6 +327,8 @@ enum Left {
     /// The trim, then the balance of the flight trimmed.
     TrimThenBalance(crate::level_trim::Solve),
     Balance(Balance),
+    /// The power and the trim of the speed, then the balance.
+    Power(crate::level_trim::Power),
 }
 
 /// A start at a runway, nothing solved yet.
@@ -370,6 +372,13 @@ pub fn begin_aloft(ac: &Aircraft, earth: &Earth, at: Geodetic, heading: f64, spe
         flight: Flight { state, controls, parking_brake: false, ..Flight::standing(ac, earth, at.lat, at.lon, heading) },
         left: Left::TrimThenBalance(crate::level_trim::start(ac, earth, &state, controls)),
     }
+}
+
+/// A start as `flight`, in the air in the wind there, with the power that
+/// holds its speed in level flight, as far as its engines give it, and its
+/// trims where they hold it so: nothing solved yet.
+pub fn begin_level(ac: &Aircraft, earth: &Earth, flight: Flight) -> Beginning {
+    Beginning { flight, left: Left::Power(crate::level_trim::power(ac, earth, &flight.state, flight.controls)) }
 }
 
 /// A start in the air on a path at `utc`, nothing solved yet: flying as the
@@ -416,6 +425,21 @@ impl Beginning {
                 }
             }
             Left::Balance(balance) => Left::Balance(balance.advance(ac, earth)),
+            Left::Power(solve) => {
+                let solve = solve.advance(ac, earth);
+                let Some(found) = solve.outcome() else { return Beginning { left: Left::Power(solve), ..self } };
+                let (throttle, trim, flown) = found.unwrap_or((self.flight.controls.throttle, self.flight.controls.trim, self.flight.state));
+                let flight = Flight { controls: Controls { throttle, trim, ..self.flight.controls }, ..self.flight };
+                let wind = earth.wind(flight.state.pos);
+                let still = State { vel: flight.state.vel - wind, ..flight.state };
+                let state = still.airborne(ac, &flight.controls);
+                // A propeller without a governor turns as fast as the power
+                // and the air have it.
+                let engine_speed = if ac.rotor.governor.is_none() { flown.engine_speed } else { state.engine_speed };
+                let state = State { engine_speed, ..state };
+                let flight = Flight { state: in_the_wind(earth, state), ..flight };
+                return Beginning { flight, left: Left::Balance(Balance::start(flight)) };
+            }
         };
         Beginning { left, ..self }
     }
@@ -427,7 +451,7 @@ impl Beginning {
             Left::Nothing => Some(flight),
             Left::Rest(rest) => rest.outcome().map(|state| Flight { state, ..flight }),
             Left::Trim(solve) => solve.outcome().map(|level| trimmed(flight, level)),
-            Left::TrimThenBalance(_) => None,
+            Left::TrimThenBalance(_) | Left::Power(_) => None,
             // The trims found are the autopilot's to hold.
             Left::Balance(balance) => balance.solved.map(|f| Flight { autopilot: f.autopilot.over(&f.controls), ..f }),
         }

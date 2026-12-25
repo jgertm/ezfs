@@ -149,6 +149,16 @@ pub struct Second {
     pub passes: String,
 }
 
+/// What a finger did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Down,
+    Move,
+    Up,
+    /// The system took it for itself.
+    Lost,
+}
+
 /// One item of a record, in the order it happened.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
@@ -157,6 +167,12 @@ pub enum Item {
     KeyUp { code: String },
     KeysLost,
     Pointer { x: f32, y: f32 },
+    /// The pointer moved with a menu open, and its button was let go.
+    PointerMoved { x: f32, y: f32 },
+    PointerUp,
+    Finger { id: u32, phase: Phase, x: f32, y: f32 },
+    /// A trackpad's pinch: how much larger, as a share.
+    Pinch { larger: f64 },
     MouseCaptured,
     MouseLost,
     MouseMoved { dx: f64, dy: f64 },
@@ -195,6 +211,10 @@ mod tag {
     pub const MODES: u8 = 14;
     pub const SCENE: u8 = 15;
     pub const LAYOUT: u8 = 16;
+    pub const POINTER_MOVED: u8 = 18;
+    pub const POINTER_UP: u8 = 19;
+    pub const FINGER: u8 = 20;
+    pub const PINCH: u8 = 21;
     pub const LEVEL: u8 = 30;
     pub const KEY: u8 = 31;
     pub const SECOND: u8 = 32;
@@ -277,6 +297,25 @@ impl Encoder<'_> {
         self.u8(tag::POINTER);
         self.f32(x);
         self.f32(y);
+    }
+    pub fn pointer_moved(&mut self, x: f32, y: f32) {
+        self.u8(tag::POINTER_MOVED);
+        self.f32(x);
+        self.f32(y);
+    }
+    pub fn pointer_up(&mut self) {
+        self.u8(tag::POINTER_UP);
+    }
+    pub fn finger(&mut self, id: u32, phase: Phase, x: f32, y: f32) {
+        self.u8(tag::FINGER);
+        self.u32(id);
+        self.u8(phase as u8);
+        self.f32(x);
+        self.f32(y);
+    }
+    pub fn pinch(&mut self, larger: f64) {
+        self.u8(tag::PINCH);
+        self.f64(larger);
     }
     pub fn mouse_captured(&mut self) {
         self.u8(tag::MOUSE_CAPTURED);
@@ -383,6 +422,10 @@ impl Encoder<'_> {
             Item::KeyUp { code } => self.key_up(code),
             Item::KeysLost => self.keys_lost(),
             Item::Pointer { x, y } => self.pointer(*x, *y),
+            Item::PointerMoved { x, y } => self.pointer_moved(*x, *y),
+            Item::PointerUp => self.pointer_up(),
+            Item::Finger { id, phase, x, y } => self.finger(*id, *phase, *x, *y),
+            Item::Pinch { larger } => self.pinch(*larger),
             Item::MouseCaptured => self.mouse_captured(),
             Item::MouseLost => self.mouse_lost(),
             Item::MouseMoved { dx, dy } => self.mouse_moved(*dx, *dy),
@@ -465,6 +508,20 @@ impl Decoder<'_> {
             tag::KEY_UP => Item::KeyUp { code: self.str()? },
             tag::KEYS_LOST => Item::KeysLost,
             tag::POINTER => Item::Pointer { x: self.f32()?, y: self.f32()? },
+            tag::POINTER_MOVED => Item::PointerMoved { x: self.f32()?, y: self.f32()? },
+            tag::POINTER_UP => Item::PointerUp,
+            tag::FINGER => Item::Finger {
+                id: self.u32()?,
+                phase: match self.u8()? {
+                    0 => Phase::Down,
+                    1 => Phase::Move,
+                    2 => Phase::Up,
+                    _ => Phase::Lost,
+                },
+                x: self.f32()?,
+                y: self.f32()?,
+            },
+            tag::PINCH => Item::Pinch { larger: self.f64()? },
             tag::MOUSE_CAPTURED => Item::MouseCaptured,
             tag::MOUSE_LOST => Item::MouseLost,
             tag::MOUSE_MOVED => Item::MouseMoved { dx: self.f64()?, dy: self.f64()? },
@@ -730,6 +787,10 @@ mod tests {
             Item::KeyUp { code: "KeyW".into() },
             Item::KeysLost,
             Item::Pointer { x: 10.5, y: 20.0 },
+            Item::PointerMoved { x: 640.0, y: 401.5 },
+            Item::PointerUp,
+            Item::Finger { id: 3, phase: Phase::Move, x: 12.0, y: 7.5 },
+            Item::Pinch { larger: 0.25 },
             Item::MouseCaptured,
             Item::MouseLost,
             Item::MouseMoved { dx: 1.5, dy: -2.0 },

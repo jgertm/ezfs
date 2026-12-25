@@ -550,7 +550,7 @@ fn airports(args: &Args, region: [f64; 4]) -> Result<Vec<chart::Airport>, String
         let runway_ends = mine.iter().filter_map(|r| {
             let both: Vec<[f64; 2]> = ends.rows.iter().filter(|e| e[e_site] == row[site] && e[e_rwy] == r[r_id]).filter_map(|e| Some(wgs84(e[e_lat].parse().ok()?, e[e_lon].parse().ok()?))).collect();
             let width = r[r_width].parse::<f64>().unwrap_or(0.0) * 0.3048;
-            (both.len() == 2).then(|| chart::Runway { ends: [both[0], both[1]], width })
+            (both.len() == 2).then(|| chart::Runway { ends: [both[0], both[1]], width, ..Default::default() })
         }).collect();
         let towered = row[tower].starts_with("ATCT");
         out.push(chart::Airport {

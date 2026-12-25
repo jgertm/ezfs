@@ -206,6 +206,10 @@ impl Sim {
             Item::Pointer { x, y } => {
                 self.pointer(*x, *y);
             }
+            Item::PointerMoved { x, y } => self.pointer_moved(*x, *y),
+            Item::PointerUp => self.pointer_up(),
+            Item::Finger { id, phase, x, y } => self.finger(*id, *phase, *x, *y),
+            Item::Pinch { larger } => self.pinch(*larger),
             Item::MouseCaptured => self.mouse_captured(),
             Item::MouseLost => self.mouse_lost(),
             Item::MouseMoved { dx, dy } => self.mouse_moved(*dx, *dy),

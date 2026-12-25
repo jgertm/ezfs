@@ -3,7 +3,8 @@
 //! it from the keyboard (`pilot`); why one crashed (`cause`) and how that is
 //! shown (`ending`); the airports flights can start at
 //! (`index`); what a flight sounds like (`sound`); a flight carried across a reload
-//! of the page (`snapshot`); the first-flight tutorial (`tutorial`). Pure functions over plain data, with
+//! of the page (`snapshot`); the first-flight tutorial (`tutorial`);
+//! a flight taken to another place (`teleport`). Pure functions over plain data, with
 //! no browser in them: the page (`app/`) calls `flight::tick` once a
 //! frame, and so do the tests here, which fly whole take-offs on the
 //! build machine in milliseconds.
@@ -27,3 +28,4 @@ pub mod look;
 pub mod observer;
 pub mod stall;
 pub mod stops;
+pub mod teleport;
