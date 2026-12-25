@@ -241,3 +241,74 @@ fn close_to_an_airport_its_runways_have_numbers() {
         assert!(close([label.at[0] + 9.6, label.at[1] + 5.5], end, 25.0), "{name} at {:?}, its end at {end:?}", label.at);
     }
 }
+
+/// The PC-21's display at a range, over Palo Alto.
+fn cockpit(heading: f64, range: f64) -> View {
+    View { width_nm: Style::PC21.width_nm(range), size: [206.0, 275.0], text: 9.0, placing: Style::PC21.placing, ..view(KPAO[0], KPAO[1], heading) }
+}
+
+/// The aircraft is in the middle, the rose's radius is the range and the
+/// ring's is half of it, and north turns against the heading.
+#[test]
+fn the_rose_is_about_the_aircraft_and_of_the_range() {
+    for range in [5.0, 20.0, 80.0] {
+        for heading in [0.0, 90.0, 215.0] {
+            let v = cockpit(heading, range);
+            let t = Transform::new(&v);
+            let d = draw(&v, &Data::default(), &|_, _| None, &Style::PC21.over(false));
+            assert_eq!(t.centre, [103.0, 137.5]);
+            let [lat, lon] = ahead(KPAO[0], KPAO[1], heading, range);
+            assert!(close(t.pixel(lat, lon), [103.0, 137.5 - 82.4], 0.3), "{range} at {heading}");
+            let (_, figure, at) = d.marks.iter().find(|m| m.0 == "ring").unwrap();
+            assert!(figure.parse::<f64>().unwrap() == range / 2.0 && close(*at, [103.0 + 41.2, 137.5], 0.1), "{figure} {at:?}");
+            let n = d.labels.iter().find(|l| l.text == "N").unwrap();
+            let a = -heading.to_radians() as f32;
+            let r = 82.4 - 10.0 * 9.0 / 8.0;
+            assert!(close([n.at[0] + 0.34 * 9.0, n.at[1] + 4.5], [103.0 + r * a.sin(), 137.5 - r * a.cos()], 0.5), "{n:?} at {heading}");
+        }
+    }
+}
+
+/// As the map turns, the same airports and towns are on it; and a name
+/// comes and goes little by little.
+#[test]
+fn names_are_steady_in_a_turn() {
+    let data = some_data();
+    let style = Style::PC21.over(false);
+    let mut last: Option<std::collections::BTreeMap<String, f32>> = None;
+    let mut kinds = std::collections::BTreeSet::new();
+    for step in 0..=1440 {
+        let v = cockpit(step as f64 * 0.25, 10.0);
+        let d = draw(&v, &data, &|_, _| None, &style);
+        let middle = |at: [f32; 2]| (at[0] - 103.0).hypot(at[1] - 137.5) < 70.0;
+        kinds.insert(d.marks.iter().filter(|m| m.0 != "ring" && middle(m.2)).map(|m| m.1.clone()).collect::<Vec<_>>());
+        let seen: std::collections::BTreeMap<String, f32> = d.labels.iter().filter(|l| l.text.len() > 3).map(|l| (l.text.clone(), l.color[3])).collect();
+        if let Some(last) = &last {
+            for name in seen.keys().chain(last.keys()) {
+                let (a, b) = (last.get(name).unwrap_or(&0.0), seen.get(name).unwrap_or(&0.0));
+                assert!((a - b).abs() < 0.15, "{name} from {a} to {b} at step {step}");
+            }
+        }
+        last = Some(seen);
+    }
+    assert_eq!(kinds.len(), 1, "{kinds:?}");
+    // The same map from what `named` keeps.
+    let v = cockpit(77.0, 10.0);
+    let kept = draw(&v, &named(&v, &data, &style, 100_000.0), &|_, _| None, &style);
+    assert_eq!((kept.marks, kept.labels), { let d = draw(&v, &data, &|_, _| None, &style); (d.marks, d.labels) });
+}
+
+/// A leg across an ocean follows the great circle, over the date line; the
+/// active one ends at its point.
+#[test]
+fn a_route_is_on_its_great_circles() {
+    // From 60 N 160 E to 60 N 160 W, the great circle's middle is at the date
+    // line, at the latitude atan(tan 60 / cos 20) on a sphere: 61.52.
+    let v = View { lat: 61.52, lon: 180.0, ..cockpit(0.0, 20.0) };
+    let route = Route { points: vec![[60.0, 160.0], [60.0, -160.0], [50.0, -150.0]], active: Some(1) };
+    let d = draw(&v, &Data { route: Some(route), ..Data::default() }, &|_, _| None, &Style::PC21.over(false));
+    let active: Vec<&Line> = d.lines.iter().filter(|l| l.color == Style::PC21.palette.active).collect();
+    let height = active.iter().flat_map(|l| [l.a, l.b]).filter(|p| (p[0] - 103.0).abs() < 60.0).map(|p| (p[1] - 137.5).abs()).fold(0.0, f32::max);
+    // The ellipsoid's is within 0.2 degrees: 12 NM, 50 pixels.
+    assert!(!active.is_empty() && height < 50.0, "{height} {active:?}");
+}

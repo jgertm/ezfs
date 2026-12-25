@@ -86,6 +86,7 @@ _FULL_DEPS = [
 # The modules of the shipped page that the scene page leaves out: its
 # menus, touch controls and tutorial. src/stage/ has what stands in.
 _UI = [
+    "src/cockpit_map.rs",
     "src/editors.rs",
     "src/pause.rs",
     "src/touch.rs",
@@ -320,7 +321,7 @@ asked(
         # simulator meshes its first tiles on threads.
         tags = ["cpu:4"],
         # The tutorial's two tests share their learner.
-        srcs = ["tests/headless_%s.rs" % name] + (["tests/learner.rs"] if name.startswith("tutorial") and name != "tutorial_menu" else []) + (["tests/raster.rs"] if name in ["map", "teleport"] else []),
+        srcs = ["tests/headless_%s.rs" % name] + (["tests/learner.rs"] if name.startswith("tutorial") and name != "tutorial_menu" else []) + (["tests/raster.rs"] if name in ["cockpit_map", "map", "teleport"] else []),
         crate_root = "tests/headless_%s.rs" % name,
         # The sound's library (cpal's ALSA), as //native links it: by
         # its soname, found beside the test when it runs.
@@ -385,6 +386,11 @@ asked(
         ],
         "kept_pads": [
             ":app_native",
+        ],
+        "cockpit_map": [
+            ":app_native",
+            "@crates//:png",
+            "@crates//:serde_json",
         ],
         "map": [
             "//sound",

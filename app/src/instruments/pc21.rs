@@ -1,6 +1,6 @@
 //! Presentation based on the Curtiss-Wright PC-21 cockpit photograph.
 //! Retains ideal IAS, MSL altitude, true heading and vertical speed.
-use super::{Color, FACE, Face, GOLD, WHITE, disc, polar, radial};
+use super::{Color, FACE, Face, GOLD, Map, Page, WHITE, disc, polar, radial};
 use render::ui::Frame;
 use sim::Telemetry;
 
@@ -161,7 +161,74 @@ fn attitude(f: &mut Frame, x: f32, y: f32, r: f32, t: &Telemetry) {
     f.rect(x - 2., y - 2., 3., 3., GOLD);
 }
 
-pub(super) fn draw(f: &mut Frame, t: &Telemetry) {
+/// The left display's screen: x, y, width and height, panel pixels.
+pub(super) const MAP: [f32; 4] = [-235., 12., 206., 275.];
+
+/// What `beside_map` puts over the map: the heading, the range and its keys,
+/// `MAP`, `NAV`, the left block; and with a route `RTE` and the right block.
+pub(super) const BOXES: [[f32; 4]; 7] = [
+    [85., 32., 36., 15.],
+    [179., 39., 27., 50.],
+    [10., 2., 28., 12.],
+    [88., 261., 28., 12.],
+    [2., 232., 58., 26.],
+    [179., 152., 27., 12.],
+    [146., 232., 58., 26.],
+];
+
+/// Lettering on a black plate, its middle at `x` and its top at `y`; boxed
+/// where what it names is on.
+fn plate(f: &mut Frame, x: f32, y: f32, size: f32, text: &str, color: Color, boxed: bool) {
+    let half = Face::Display.width(text, size) * 0.5 + 2.5;
+    f.rect(x - half, y - 2., 2. * half, size + 4., FACE);
+    if boxed {
+        for (a, b) in [([-1., 0.], [1., 0.]), ([-1., 1.], [1., 1.]), ([-1., 0.], [-1., 1.]), ([1., 0.], [1., 1.])] {
+            let at = |p: [f32; 2]| [x + p[0] * half, y - 2. + p[1] * (size + 4.)];
+            f.line(at(a), at(b), 0.9, color);
+        }
+    }
+    Face::Display.centered(f, x, y, size, text, color);
+}
+
+/// What the left display has beside its map: the heading over the rose, the
+/// range with its keys at the right edge, and blocks of figures in the lower
+/// corners. The soft keys' words are few, since no key is worked.
+fn beside_map(f: &mut Frame, t: &Telemetry, page: &Page) {
+    let [x, y, w, h] = MAP;
+    let degrees = |a: f64| format!("{:03}", a.to_degrees().round() as i32 % 360);
+    plate(f, x + w * 0.5, y + 34., 11., &degrees(t.heading), WHITE, true);
+    plate(f, x + 24., y + 4., 8., "MAP", CYAN, true);
+    plate(f, x + 102., y + h - 12., 8., "NAV", CYAN, true);
+    let at = x + w - 13.;
+    if page.next.is_some() {
+        plate(f, at, y + 154., 8., "RTE", CYAN, true);
+    }
+    plate(f, at, y + 58., 10., &format!("{:.0}", page.range), WHITE, false);
+    for (there, tip, base) in [(page.longer, 41., 50.), (page.shorter, 86., 77.)] {
+        if there {
+            f.rect(at - 7., y + f32::min(tip, base) - 2., 14., 13., FACE);
+            f.polygon(&[[at, y + tip], [at + 5., y + base], [at - 5., y + base]], CYAN);
+        }
+    }
+    let mut block = |left: f32, rows: [(&str, String); 2]| {
+        f.rect(left, y + h - 43., 58., 26., FACE);
+        for (i, (name, value)) in rows.iter().enumerate() {
+            let top = y + h - 40. + 12. * i as f32;
+            Face::Display.draw(f, left + 3., top, 8., name, CYAN);
+            Face::Display.draw(f, left + 55. - Face::Display.width(value, 8.), top, 8., value, WHITE);
+        }
+    };
+    block(x + 2., [("GS", format!("{:.0}", t.ground_speed * 1.943844)), ("TRK", page.track.map_or("---".into(), degrees))]);
+    if let Some((distance, time)) = page.next {
+        let miles = distance / 1852.;
+        let far = if miles < 100. { format!("{miles:.1}") } else { format!("{miles:.0}") };
+        let s = time.max(0.).round() as i64;
+        let long = if s < 3600 { format!("{}:{:02}", s / 60, s % 60) } else { format!("{}H{:02}", s / 3600, s / 60 % 60) };
+        block(x + w - 60., [("NM", far), ("TTG", long)]);
+    }
+}
+
+pub(super) fn draw(f: &mut Frame, t: &Telemetry, map: &mut Map) {
     // Portrait 6 x 8 inch screens, recessed glass, bevelled surrounds,
     // top/bottom softkeys and tall side keys visible in the supplier photo.
     for x in [-245., 0., 245.] {
@@ -195,7 +262,10 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry) {
                 f.line([sx - 1.5, sy], [sx + 1.5, sy], 0.7, FACE);
             }
         }
-        if x != 0. {
+        let page = if x + 10. == MAP[0] { map(f, MAP) } else { None };
+        if let Some(page) = page {
+            beside_map(f, t, &page);
+        } else if x != 0. {
             Face::Display.centered(f, x + 113., 130., 8., "MFD", [0.48, 0.53, 0.52, 1.]);
             Face::Display.centered(f, x + 113., 146., 10., "INOP", GOLD);
         }

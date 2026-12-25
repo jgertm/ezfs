@@ -10074,6 +10074,12 @@ impl Renderer {
         if let Some(ui) = &mut self.ui { ui.frozen = false; }
     }
 
+    /// The overlay's frame as last set, for a test to read or to make a
+    /// picture of.
+    pub fn ui(&self) -> Option<&crate::ui::Frame> {
+        self.ui.as_ref().map(|ui| ui.frame())
+    }
+
     pub fn set_ui(&mut self, frame: Option<crate::ui::Frame>) {
         if let Some(frame) = frame {
             let ui = self.ui.get_or_insert_with(|| crate::ui::Overlay::new(&self.device, self.config.format));

@@ -487,3 +487,24 @@ fn the_keys_of_an_absent_trim_leave_the_autopilot_on() {
         assert_eq!(f.autopilot.engaged, engaged, "after {key}");
     }
 }
+
+/// The range of a panel's map: a row only where there is a map; left and
+/// right go to the next, A goes round. A flight saved before has 20 NM.
+#[test]
+fn the_map_has_a_range() {
+    let ac = aircraft("pc21");
+    let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
+    let row = |f: &Flight| actions::rows(&ac, f).into_iter().find(|r| r.action == actions::Action::MapRange).map(|r| r.value);
+    assert_eq!(row(&f), None);
+    f.actions.map = true;
+    assert_eq!(row(&f).as_deref(), Some("20 nm"));
+    let mut seen = Vec::new();
+    for direction in [-1, -1, -1, 1, 0, 0, 0, 0, 1] {
+        actions::change(&ac, &mut f, actions::Action::MapRange, direction);
+        seen.push(actions::map_range(&f));
+    }
+    assert_eq!(seen, [10.0, 5.0, 5.0, 10.0, 20.0, 40.0, 80.0, 5.0, 10.0]);
+    let mut old = serde_json::to_value(f).unwrap();
+    old.as_object_mut().unwrap().remove("map_range").unwrap();
+    assert_eq!(actions::map_range(&serde_json::from_value::<Flight>(old).unwrap()), 20.0);
+}

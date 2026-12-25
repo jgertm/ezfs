@@ -97,6 +97,9 @@ pub struct Data {
     /// true, radians.
     pub selected: Option<f64>,
     pub track: Option<f64>,
+    /// Where the display has something else over the map, pixels: no steady
+    /// name is there.
+    pub taken: Vec<Rect>,
 }
 
 impl Data {
@@ -326,6 +329,10 @@ fn with_alpha(c: [f32; 3], a: f32) -> [f32; 4] {
 /// The length, m, from which a bridge has a chart's ticks at its ends.
 const BRIDGE_TICKS: f64 = 500.0;
 
+/// How far beyond the edges of a map that joins others its lines go, eighths of
+/// the text size: more than the widest is wide.
+const JOINT: f32 = 4.0;
+
 /// The map of a view: see the crate's documentation.
 pub fn draw(view: &View, data: &Data, ground: &dyn Fn(f64, f64) -> Option<Ground>, style: &Style) -> Display {
     let t = Transform::new(view);
@@ -333,18 +340,21 @@ pub fn draw(view: &View, data: &Data, ground: &dyn Fn(f64, f64) -> Option<Ground
     let mut d = Display::default();
     let [w, h] = view.size;
     let u = view.text / 8.0;
-    let bounds = Rect { x: 0.0, y: 0.0, w, h };
+    // A line past the edge of a map that joins another is half on this one.
+    let past = if style.relief.joins && layers.ground { JOINT * u } else { 0.0 };
+    let bounds = Rect { x: -past, y: -past, w: w + 2.0 * past, h: h + 2.0 * past };
     if layers.ground {
         relief(&mut d, &t, view, ground, style);
     }
     // Roads, the trunks first.
     let roads = if layers.roads { &data.roads[..] } else { &[] };
-    for road in roads.iter().filter(|r| !r.motorway).chain(roads.iter().filter(|r| r.motorway)) {
+    let detail = view.width_nm <= style.detail_nm;
+    for road in roads.iter().filter(|r| detail && !r.motorway).chain(roads.iter().filter(|r| r.motorway)) {
         let (width, color) = if road.motorway { (1.6 * u * style.weight, palette.road) } else { (1.1 * u * style.weight, palette.trunk) };
         let points: Vec<[f32; 2]> = road.points.iter().map(|p| t.pixel(p[0], p[1])).collect();
         polyline(&mut d.lines, &points, width, color, None, &bounds);
         // A long bridge as a chart draws it: short ticks out at each end.
-        let long = road.bridge && road.points.windows(2).map(|w| t.plane.project(w[0][0], w[0][1]).distance(t.plane.project(w[1][0], w[1][1]))).sum::<f64>() > BRIDGE_TICKS;
+        let long = style.bridges && road.bridge && road.points.windows(2).map(|w| t.plane.project(w[0][0], w[0][1]).distance(t.plane.project(w[1][0], w[1][1]))).sum::<f64>() > BRIDGE_TICKS;
         if long && points.len() >= 2 {
             let n = points.len();
             for (end, next) in [(points[0], points[1]), (points[n - 1], points[n - 2])] {
@@ -370,7 +380,7 @@ pub fn draw(view: &View, data: &Data, ground: &dyn Fn(f64, f64) -> Option<Ground
         self::route(&mut d, &t, view, route, palette, &bounds, u);
     }
     let centre = t.pixel(view.lat, view.lon);
-    let mut labels = place::Placer::new(bounds, view.text, style.advance);
+    let mut labels = place::Placer::new(bounds, view.text, style.letters);
     if style.ranges == Ranges::Ring {
         range_ring(&mut d, &t, view, centre, palette, &bounds);
     }
@@ -383,11 +393,12 @@ pub fn draw(view: &View, data: &Data, ground: &dyn Fn(f64, f64) -> Option<Ground
     }
     match style.ranges {
         Ranges::Ring => range_figure(&mut d, &mut labels, &t, view, centre, palette, &bounds),
+        // Under the names, which pass over its figures.
         Ranges::Rose { radius } => rose(&mut d, &t, view, data, centre, radius * w, style, &bounds),
         Ranges::None => {}
     }
     if style.names == Names::Steady {
-        steady(&mut d, &t, view, data, style, &bounds);
+        names(&mut d, &t, view, data, style, &bounds);
     } else {
         // In order of priority, each clear of all before it: airports, the
         // checkpoints, towns, the larger first, and the airspace's limits.
@@ -700,6 +711,7 @@ fn airspace(d: &mut Display, t: &Transform, view: &View, data: &Data, style: &St
         let (color, width, dash) = match a.class {
             Class::B => (p.blue, 1.25 * u, None),
             Class::C => (p.magenta, 1.25 * u, None),
+            Class::D if view.width_nm > style.detail_nm => continue,
             Class::D => (p.blue, 1.0 * u, Some([4.0 * u, 3.0 * u])),
             // Class E surface areas are proposed, not drawn.
             Class::E => continue,
@@ -1036,26 +1048,39 @@ fn runways(d: &mut Display, t: &Transform, data: &Data, p: &Palette, r: &Rect, u
     }
 }
 
+/// The longest piece of a route's leg drawn as a straight line, m: half of
+/// it is 200 m off the great circle.
+const PIECE: f64 = 100_000.0;
+
 /// The route on a dark edge, the active leg over the rest.
 fn route(d: &mut Display, t: &Transform, view: &View, route: &Route, p: &Palette, r: &Rect, u: f32) {
     let reach = view.size[0].hypot(view.size[1]) as f64 / t.scale;
-    // Only the legs that may cross the map: a plane that touches the earth
-    // here says nothing of the other side of it.
-    let near = |q: [f64; 2]| t.plane.up_of(q[0], q[1]) > 0.0;
-    let legs: Vec<(usize, [[f32; 2]; 2])> = route
-        .points
-        .windows(2)
-        .enumerate()
-        .filter(|(_, w)| near(w[0]) && near(w[1]))
-        .filter(|(_, w)| {
-            let (a, b) = (t.plane.project(w[0][0], w[0][1]), t.plane.project(w[1][0], w[1][1]));
-            let along = b - a;
-            let k = (-a.dot(along) / along.length_squared().max(1e-9)).clamp(0.0, 1.0);
-            (a + along * k).length() < reach
-        })
-        .map(|(i, w)| (i + 1, [t.pixel(w[0][0], w[0][1]), t.pixel(w[1][0], w[1][1])]))
-        .collect();
-    for (width, active_too, color) in [(3.4, true, p.ink), (1.8, false, p.route)] {
+    // Each leg in short pieces along the earth, and only those that may
+    // cross the map: a plane that touches the earth here says nothing of the
+    // other side of it.
+    let on_earth = |q: &[f64; 2]| WGS84.to_ecef(Geodetic::from_degrees(q[0], q[1], 0.0));
+    let mut legs: Vec<(usize, [[f32; 2]; 2])> = Vec::new();
+    for (i, w) in route.points.windows(2).enumerate() {
+        let [from, to] = [on_earth(&w[0]), on_earth(&w[1])];
+        let pieces = (from.distance(to) / PIECE).ceil().max(1.0);
+        let at = |k: f64| {
+            let g = WGS84.from_ecef(if k == 0.0 { from } else if k == pieces { to } else { (from + (to - from) * k / pieces).normalize() * WGS84.a });
+            let (lat, lon) = (g.lat.to_degrees(), g.lon.to_degrees());
+            (t.plane.up_of(lat, lon) > 0.0, t.plane.project(lat, lon))
+        };
+        let mut a = at(0.0);
+        for k in 1..=pieces as usize {
+            let b = at(k as f64);
+            let along = b.1 - a.1;
+            let nearest = (-a.1.dot(along) / along.length_squared().max(1e-9)).clamp(0.0, 1.0);
+            if a.0 && b.0 && (a.1 + along * nearest).length() < reach {
+                legs.push((i + 1, [t.of_metres(a.1.x, a.1.y), t.of_metres(b.1.x, b.1.y)]));
+            }
+            a = b;
+        }
+    }
+    let edge = [0.04, 0.05, 0.07, 1.0];
+    for (width, active_too, color) in [(3.4, true, edge), (1.8, false, p.route)] {
         for (end, leg) in &legs {
             if active_too || Some(*end) != route.active {
                 polyline(&mut d.lines, leg, width * u, color, None, r);
@@ -1076,7 +1101,7 @@ fn rose(d: &mut Display, t: &Transform, view: &View, data: &Data, c: [f32; 2], r
     let (p, u, size) = (&style.palette, view.text / 8.0, view.text);
     let at = |a: f32, r: f32| [c[0] + r * a.sin(), c[1] - r * a.cos()];
     let mut text = |s: &str, middle: [f32; 2], color| {
-        let wide = place::width(s, size, style.advance);
+        let wide = place::width(s, size, style.letters);
         d.labels.push(Label { text: s.into(), at: [middle[0] - wide / 2.0, middle[1] - size / 2.0], color });
     };
     for deg in (0..360).step_by(30) {
@@ -1089,10 +1114,10 @@ fn rose(d: &mut Display, t: &Transform, view: &View, data: &Data, c: [f32; 2], r
         };
         text(&name, at(t.screen_angle((deg as f64).to_radians()) as f32, radius - 10.0 * u), p.ink);
     }
-    let half = radius as f64 / t.scale / NM / 2.0;
+    let half = (radius as f64 / t.scale / NM / 2.0 * 100.0).round() / 100.0;
     // Right of the ring, where it is level with the aircraft.
     let figure = format_nm(half);
-    let wide = place::width(&figure, size, style.advance);
+    let wide = place::width(&figure, size, style.letters);
     text(&figure, [c[0] + radius / 2.0 + 3.0 * u + wide / 2.0, c[1]], p.ink);
     let mut marks = Vec::new();
     for deg in (0..360).step_by(10) {
@@ -1142,55 +1167,86 @@ fn rose(d: &mut Display, t: &Transform, view: &View, data: &Data, c: [f32; 2], r
     d.marks.push(("ring", figure, [c[0] + radius / 2.0, c[1]]));
 }
 
-/// Airports and towns whose names stay beside them at every heading: a
-/// small ring or a dot, and the name right of it (`Names::Steady`).
-fn steady(d: &mut Display, t: &Transform, view: &View, data: &Data, style: &Style, r: &Rect) {
+/// An airport or a town whose name stays beside it at every heading.
+struct Item<'a> {
+    kind: &'static str,
+    name: &'a str,
+    place: [f64; 2],
+    /// The symbol's radius, and how far right of its middle the name
+    /// goes, pixels.
+    radius: f32,
+    right: f32,
+    color: [f32; 4],
+}
+
+/// The space between a symbol and its name, and between two of them, text
+/// sizes.
+const GAP: f32 = 0.25;
+
+/// The airports and towns with a name on a map of this range (`Names::Steady`),
+/// the more important first. It does not go with where the view is, nor with
+/// the heading.
+fn steady<'a>(scale: f64, view: &View, data: &'a Data, style: &Style) -> Vec<Item<'a>> {
     let (p, u) = (&style.palette, view.text / 8.0);
-    struct Item<'a> {
-        kind: &'static str,
-        name: &'a str,
-        place: [f64; 2],
-        /// The symbol's radius, pixels, and the size of the name.
-        radius: f32,
-        color: [f32; 4],
-    }
+    let item = |kind, name: &'a str, lat, lon, radius: f32, color| Item { kind, name, place: [lat, lon], radius, right: radius + GAP * view.text + place::width(name, view.text, style.letters), color };
     let mut items: Vec<Item> = Vec::new();
     if style.layers.airports {
         let mut order: Vec<(&Airport, f64)> = data.airports.iter().filter(|a| a.site == Site::Land && !a.private && a.hard != Some(false)).map(|a| (a, a.longest())).collect();
         order.sort_by(|a, b| (a.0.towered != Some(true)).cmp(&(b.0.towered != Some(true))).then(b.1.total_cmp(&a.1)).then(a.0.ident.cmp(&b.0.ident)));
-        let color = |a: &Airport| if a.towered == Some(true) { p.blue } else { p.magenta };
-        items.extend(order.iter().map(|(a, _)| Item { kind: "airport", name: &a.ident, place: [a.lat, a.lon], radius: 3.4 * u, color: color(a) }));
+        items.extend(order.iter().map(|(a, _)| item("airport", &a.ident, a.lat, a.lon, 3.4 * u, if a.towered == Some(true) { p.blue } else { p.magenta })));
     }
     if style.layers.towns {
         let least = (view.width_nm * style.town) as u32;
         let mut order: Vec<&Town> = data.towns.iter().filter(|town| town.population >= least).collect();
         order.sort_by(|a, b| b.population.cmp(&a.population).then(a.name.cmp(&b.name)));
-        items.extend(order.iter().map(|town| Item { kind: "town", name: &town.name, place: [town.lat, town.lon], radius: 1.4 * u, color: p.dim }));
+        items.extend(order.iter().map(|town| item("town", &town.name, town.lat, town.lon, 1.4 * u, p.dim)));
     }
-    let gap = 2.0 * u;
-    // Those kept: the place, pixels from the middle of the earth, the symbol's radius, and how far right the name goes.
-    let mut kept: Vec<(DVec3, f32, f32)> = Vec::new();
+    let gap = GAP * view.text;
+    // Where each kept is, pixels from the middle of the earth.
+    let mut kept: Vec<(DVec3, Item)> = Vec::new();
     for item in items {
-        // How far apart two are does not go with the view, so what is kept
-        // does not either.
-        let on_earth = WGS84.to_ecef(Geodetic::from_degrees(item.place[0], item.place[1], 0.0)) * t.scale;
-        let wide = place::width(item.name, view.text, style.advance);
-        let right = item.radius + gap + wide;
+        let at = WGS84.to_ecef(Geodetic::from_degrees(item.place[0], item.place[1], 0.0)) * scale;
         // The two boxes, each from its symbol's left to its name's end, can
         // touch at some heading only from closer than this.
-        let clear = kept.iter().all(|&(other, radius, reach)| {
-            let along = (reach + item.radius).max(right + radius) + gap;
-            on_earth.distance(other) as f32 >= along.hypot(1.5 * view.text)
-        });
-        if !clear {
-            continue;
+        if kept.iter().all(|(other, o)| at.distance(*other) as f32 >= ((o.right + item.radius).max(item.right + o.radius) + gap).hypot(1.5 * view.text)) {
+            kept.push((at, item));
         }
-        kept.push((on_earth, item.radius, right));
+    }
+    kept.into_iter().map(|(_, item)| item).collect()
+}
+
+/// Of the airports and towns, those that a map of steady names names within
+/// `reach` m of the view: the same map from less data, for a display that
+/// draws them each frame.
+pub fn named(view: &View, data: &Data, style: &Style, reach: f64) -> Data {
+    let t = Transform::new(view);
+    let near = |place: [f64; 2]| t.plane.up_of(place[0], place[1]) > 0.0 && t.plane.project(place[0], place[1]).length() < reach;
+    let kept: std::collections::HashSet<(&str, &str)> = steady(t.scale, view, data, style).iter().filter(|i| near(i.place)).map(|i| (i.kind, i.name)).collect();
+    Data {
+        airports: data.airports.iter().filter(|a| kept.contains(&("airport", &a.ident)) && near([a.lat, a.lon])).cloned().collect(),
+        towns: data.towns.iter().filter(|town| kept.contains(&("town", &town.name)) && near([town.lat, town.lon])).cloned().collect(),
+        ..Data::default()
+    }
+}
+
+/// How far from what is in its place a name is whole again, text sizes. In
+/// between it fades, so that none comes or goes in one frame of a turn.
+const FADE: f32 = 0.6;
+
+/// Draws them: a small ring or a dot, and the name right of it, but for a
+/// name that would lie on the rose's figures, the aircraft or a display's box.
+fn names(d: &mut Display, t: &Transform, view: &View, data: &Data, style: &Style, r: &Rect) {
+    let (p, u) = (&style.palette, view.text / 8.0);
+    let own = t.pixel(view.lat, view.lon);
+    let mut taken: Vec<Rect> = d.labels.iter().map(|l| Rect { x: l.at[0], y: l.at[1], w: place::width(&l.text, view.text, style.letters), h: view.text }).collect();
+    taken.push(Rect { x: own[0] - 10.0 * u, y: own[1] - 9.0 * u, w: 20.0 * u, h: 18.0 * u });
+    taken.extend(&data.taken);
+    for item in steady(t.scale, view, data, style) {
         if t.plane.up_of(item.place[0], item.place[1]) <= 0.0 {
             continue;
         }
         let c = t.pixel(item.place[0], item.place[1]);
-        if c[0] < r.x - right || c[0] > r.x + r.w + right || c[1] < r.y - view.text || c[1] > r.y + r.h + view.text {
+        if c[0] < r.x - item.right || c[0] > r.x + r.w + item.right || c[1] < r.y - view.text || c[1] > r.y + r.h + view.text {
             continue;
         }
         if item.kind == "airport" {
@@ -1200,8 +1256,20 @@ fn steady(d: &mut Display, t: &Transform, view: &View, data: &Data, style: &Styl
         } else {
             d.lines.push(Line { a: [c[0] - 0.1 * u, c[1]], b: [c[0] + 0.1 * u, c[1]], width: 2.0 * item.radius, color: item.color });
         }
-        d.labels.push(Label { text: item.name.to_string(), at: [c[0] + item.radius + gap, c[1] - view.text / 2.0], color: item.color });
         d.marks.push((item.kind, item.name.to_string(), c));
+        let at = [c[0] + item.radius + GAP * view.text, c[1] - view.text / 2.0];
+        let wide = place::width(item.name, view.text, style.letters);
+        let clear = taken.iter().map(|q| {
+            let past = |a: f32, wide: f32, b: f32, other: f32| (b - a - wide).max(a - b - other).max(0.0);
+            past(at[0], wide, q.x, q.w).hypot(past(at[1], view.text, q.y, q.h))
+        });
+        // A quarter of a text size is the backing's.
+        let seen = ((clear.fold(f32::INFINITY, f32::min) / view.text - 0.25) / FADE).clamp(0.0, 1.0);
+        if seen > 0.0 {
+            let mut color = if item.kind == "airport" { p.ink } else { item.color };
+            color[3] *= seen;
+            d.labels.push(Label { text: item.name.to_string(), at, color });
+        }
     }
 }
 

@@ -55,11 +55,55 @@ impl Moved {
 /// `Moved::clip_space` of what is not moved.
 const STILL: [f32; 4] = [1.0, 1.0, 0.0, 0.0];
 
+/// Where a part lies that turns and moves on a panel (`Frame::put_sheet`),
+/// as the shader has it: from the part's clip x and y to the panel's
+/// pixels, and to the frame's clip x, y and w; the rectangle of the panel
+/// (its left, top, right and bottom, pixels) that it is cut to; and how
+/// bright it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(C)]
+struct Sheet {
+    /// Two columns and an offset, x and y each.
+    panel: [f32; 6],
+    light: f32,
+    pad: f32,
+    /// Three columns, each clip x, y and w.
+    clip: [[f32; 4]; 3],
+    within: [f32; 4],
+}
+
+impl Sheet {
+    fn on_panel(&self, [x, y, _]: [f32; 3]) -> [f32; 2] {
+        let m = &self.panel;
+        [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]
+    }
+    fn lit(&self, v: &Vertex) -> Vertex {
+        let [r, g, b, a] = v.color;
+        Vertex { color: [r * self.light, g * self.light, b * self.light, a], ..*v }
+    }
+}
+
+/// How a part is put on a panel: turned by `angle` (radians, clockwise) about
+/// its pixel `pivot`, `scale` times as large, that pixel at `at` on the
+/// panel; cut to the panel's rectangle `within` (x, y, width, height,
+/// pixels); `light` times as bright.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turned {
+    pub pivot: [f32; 2],
+    pub angle: f32,
+    pub scale: f32,
+    pub at: [f32; 2],
+    pub within: [f32; 4],
+    pub light: f32,
+}
+
 #[derive(Default)]
 pub struct Frame {
     vertices: Vec<Vertex>,
     /// Parts put (`put`), each drawn before the corner at its index.
     parts: Vec<(usize, Part, Option<Moved>)>,
+    /// Parts put on a panel (`put_sheet`), likewise.
+    sheets: Vec<(usize, Part, Sheet)>,
     images: Vec<(u64, [f32; 4])>,
     pub paused: bool,
     pub size: (u32, u32),
@@ -110,12 +154,33 @@ impl Frame {
         let half_extent = glam::vec3(panel.size.0 as f32, panel.size.1 as f32, 0.0)
             * (0.5 * metres_per_pixel);
         let mut panel = panel;
+        let project = |at: [f32; 3]| {
+            let p = rotation * (origin + glam::Vec3::from_array(at) * half_extent);
+            [p.x * focal / aspect, p.y * focal, -p.z]
+        };
+        // The sheets keep their triangles: only where they lie is projected.
+        let first = self.vertices.len();
+        for (at, part, sheet) in std::mem::take(&mut panel.sheets) {
+            let flat = |x: f32, y: f32| {
+                let [x, y] = sheet.on_panel([x, y, 1.0]);
+                project([2.0 * x / panel.size.0 as f32 - 1.0, 1.0 - 2.0 * y / panel.size.1 as f32, 1.0])
+            };
+            let (o, x, y) = (flat(0.0, 0.0), flat(1.0, 0.0), flat(0.0, 1.0));
+            let column = |q: [f32; 3]| [q[0] - o[0], q[1] - o[1], q[2] - o[2], 0.0];
+            self.sheets.push((first + at, part, Sheet { clip: [column(x), column(y), [o[0], o[1], o[2], 0.0]], ..sheet }));
+        }
         panel.inline();
-        self.vertices.extend(panel.vertices.into_iter().map(|vertex| {
-            let local = glam::Vec3::from_array(vertex.position) * half_extent;
-            let p = rotation * (origin + local);
-            Vertex { position: [p.x * focal / aspect, p.y * focal, -p.z], ..vertex }
-        }));
+        self.vertices.extend(panel.vertices.into_iter().map(|vertex| Vertex { position: project(vertex.position), ..vertex }));
+    }
+    /// Whether any of a rectangle (x, y, width, height, pixels) of a panel
+    /// of `size` is in the picture, where `project_panel` puts it.
+    pub fn shows_panel(&self, size: (u32, u32), [x, y, w, h]: [f32; 4], origin: glam::Vec3, rotation: glam::Quat, metres_per_pixel: f32, fov_y: f32) -> bool {
+        let mut corners = Frame::new(size, false);
+        corners.polygon(&[[x, y], [x + w, y], [x + w, y + h], [x, y + h]], [0.0; 4]);
+        let mut there = Frame::new(self.size, false);
+        there.project_panel(corners, origin, rotation, metres_per_pixel, fov_y);
+        let out = |beyond: &dyn Fn([f32; 3]) -> bool| there.vertices.iter().all(|v| beyond(v.position));
+        !(out(&|[x, _, w]| x > w) || out(&|[x, _, w]| x < -w) || out(&|[_, y, w]| y > w) || out(&|[_, y, w]| y < -w) || out(&|[.., w]| w <= 0.0))
     }
     /// Rotate the flat artwork produced by `draw` around a pixel-space pivot.
     /// Transform in place so nested printed cards need no temporary frames.
@@ -146,8 +211,42 @@ impl Frame {
         self.flat().iter().map(|v| (v.position, v.color, v.stroke)).collect()
     }
 
-    /// Every corner in drawing order, the parts' among them.
+    /// Every corner in drawing order, the parts' among them, and the
+    /// sheets' of a frame that a panel was projected into.
     fn flat(&self) -> std::borrow::Cow<'_, [Vertex]> {
+        if !self.sheets.is_empty() {
+            assert!(self.parts.is_empty(), "a frame of a panel's sheets has no parts beside them");
+            let mut out = Vec::new();
+            let mut from = 0;
+            for (at, part, sheet) in &self.sheets {
+                out.extend_from_slice(&self.vertices[from..*at]);
+                from = *at;
+                // Cut on the panel, in a frame of its rectangle, then
+                // projected.
+                let [x0, y0, x1, y1] = sheet.within;
+                let mut cut = Frame { size: ((x1 - x0).ceil() as u32, (y1 - y0).ceil() as u32), ..Frame::default() };
+                let (w, h) = (cut.size.0 as f32, cut.size.1 as f32);
+                let own: Vec<Vertex> = part.vertices.iter().map(|v| sheet.lit(v)).collect();
+                for t in own.chunks_exact(3) {
+                    let mark = cut.vertices.len();
+                    cut.vertices.extend(t.iter().map(|v| {
+                        let [x, y] = sheet.on_panel(v.position);
+                        Vertex { position: [2.0 * (x - x0) / w - 1.0, 1.0 - 2.0 * (y - y0) / h, 1.0], ..*v }
+                    }));
+                    cut.clip(mark, [0.0, 0.0, x1 - x0, y1 - y0]);
+                }
+                let m = &sheet.panel;
+                let det = m[0] * m[3] - m[2] * m[1];
+                out.extend(cut.vertices.into_iter().map(|v| {
+                    let (dx, dy) = ((v.position[0] + 1.0) * 0.5 * w + x0 - m[4], (1.0 - v.position[1]) * 0.5 * h + y0 - m[5]);
+                    let (x, y) = ((m[3] * dx - m[2] * dy) / det, (m[0] * dy - m[1] * dx) / det);
+                    let c = &sheet.clip;
+                    Vertex { position: std::array::from_fn(|i| c[0][i] * x + c[1][i] * y + c[2][i]), ..v }
+                }));
+            }
+            out.extend_from_slice(&self.vertices[from..]);
+            return std::borrow::Cow::Owned(out);
+        }
         if self.parts.is_empty() {
             return std::borrow::Cow::Borrowed(&self.vertices);
         }
@@ -241,6 +340,29 @@ impl Frame {
     /// is dragged and zoomed at no cost until it is drawn again.
     pub fn put_moved(&mut self, part: &Part, moved: Moved) -> bool {
         self.place(part, Some(moved))
+    }
+    /// Puts a part of any size on this panel, turned: what the GPU holds of
+    /// it stays there, and only where it lies is sent (`project_panel`).
+    pub fn put_sheet(&mut self, part: &Part, t: Turned) {
+        if part.vertices.is_empty() {
+            return;
+        }
+        let (w, h) = (part.size.0 as f32, part.size.1 as f32);
+        let (sin, cos) = t.angle.sin_cos();
+        // The part's pixel, x right and y down, onto the panel's.
+        let on = |x: f32, y: f32| {
+            let (dx, dy) = ((x - t.pivot[0]) * t.scale, (y - t.pivot[1]) * t.scale);
+            [t.at[0] + cos * dx - sin * dy, t.at[1] + sin * dx + cos * dy]
+        };
+        let (o, x, y) = (on(0.5 * w, 0.5 * h), on(w, 0.5 * h), on(0.5 * w, 0.0));
+        let [left, top, wide, high] = t.within;
+        let sheet = Sheet {
+            panel: [x[0] - o[0], x[1] - o[1], y[0] - o[0], y[1] - o[1], o[0], o[1]],
+            light: t.light,
+            within: [left, top, left + wide, top + high],
+            ..Sheet::default()
+        };
+        self.sheets.push((self.vertices.len(), part.clone(), sheet));
     }
     fn place(&mut self, part: &Part, moved: Option<Moved>) -> bool {
         if !part.fits(self) {
@@ -474,6 +596,8 @@ pub(crate) struct Overlay {
     pipeline: wgpu::RenderPipeline,
     image_pipeline: wgpu::RenderPipeline,
     images: std::collections::HashMap<u64, wgpu::BindGroup>,
+    /// Draws a panel's sheets.
+    sheet_pipeline: wgpu::RenderPipeline,
     background: wgpu::RenderPipeline,
     blur: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
@@ -589,7 +713,43 @@ impl Overlay {
             multiview_mask: None,
             cache: None,
         });
+        let sheet_place = wgpu::vertex_attr_array![3=>Float32x4,4=>Float32x4,5=>Float32x4,6=>Float32x4,7=>Float32x4,8=>Float32x4];
+        let sheet_buffers = [Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &attributes,
+        }), Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Sheet>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &sheet_place,
+        })];
+        let sheet_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("UI sheet"),
+            layout: Some(&ui_layout),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("sheet_vertex"),
+                compilation_options: Default::default(),
+                buffers: &sheet_buffers,
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("sheet_ink"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
         Self {
+            sheet_pipeline,
             pipeline: make("ink", true),
             image_pipeline,
             images: Default::default(),
@@ -697,6 +857,10 @@ impl Overlay {
     }
     /// Takes the next frame to draw. Its triangles go to the GPU again
     /// only if they differ from the last frame's.
+    pub fn frame(&self) -> &Frame {
+        &self.frame
+    }
+
     pub fn set_frame(&mut self, frame: Frame) {
         let last = std::mem::replace(&mut self.frame, frame);
         if bytemuck::cast_slice::<Vertex, u8>(&last.vertices) != bytemuck::cast_slice::<Vertex, u8>(&self.frame.vertices) {
@@ -744,8 +908,9 @@ impl Overlay {
             if self.frame.paused { frozen } else { scene },
         );
         self.frozen = self.frame.paused;
-        self.parts.retain(|id, _| self.frame.parts.iter().any(|(_, p, _)| p.id == *id));
-        for (_, part, _) in &self.frame.parts {
+        let put = || self.frame.parts.iter().map(|(_, p, _)| p).chain(self.frame.sheets.iter().map(|(_, p, _)| p));
+        self.parts.retain(|id, _| put().any(|p| p.id == *id));
+        for part in put() {
             self.parts.entry(part.id).or_insert_with(|| {
                 device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("UI part"),
@@ -765,6 +930,14 @@ impl Overlay {
             self.places = Some((wanted, buffer));
         }
         let places = &self.places.as_ref().unwrap().1;
+        let sheets = (!self.frame.sheets.is_empty()).then(|| {
+            let lie: Vec<Sheet> = self.frame.sheets.iter().map(|(.., s)| *s).collect();
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("UI sheets"),
+                contents: bytemuck::cast_slice(&lie),
+                usage: wgpu::BufferUsages::VERTEX,
+            })
+        });
         if !self.frame.vertices.is_empty() || !self.frame.parts.is_empty() {
             let own = (!self.frame.vertices.is_empty()).then(|| {
                 &*self.buffer.get_or_insert_with(|| {
@@ -792,6 +965,27 @@ impl Overlay {
             pass.set_vertex_buffer(1, places.slice(..));
             // The frame's own corners, with each part drawn in its place.
             let mut from = 0;
+            if let Some(sheets) = &sheets {
+                for (n, (at, part, _)) in self.frame.sheets.iter().enumerate() {
+                    if let Some(own) = own
+                        && *at > from
+                    {
+                        pass.set_pipeline(&self.pipeline);
+                        pass.set_vertex_buffer(0, own.slice(..));
+                        pass.set_vertex_buffer(1, places.slice(..));
+                        pass.draw(from as u32..*at as u32, 0..1);
+                    }
+                    if n == 0 || *at > from {
+                        pass.set_pipeline(&self.sheet_pipeline);
+                        pass.set_vertex_buffer(1, sheets.slice(..));
+                    }
+                    from = *at;
+                    pass.set_vertex_buffer(0, self.parts[&part.id].slice(..));
+                    pass.draw(0..part.vertices.len() as u32, n as u32..n as u32 + 1);
+                }
+                pass.set_pipeline(&self.pipeline);
+                pass.set_vertex_buffer(1, places.slice(..));
+            }
             for (n, (at, part)) in self.frame.parts.iter().map(|(at, p, m)| (*at, Some((p, m)))).chain([(self.frame.vertices.len(), None)]).enumerate() {
                 if let Some(own) = own
                     && at > from
@@ -871,6 +1065,18 @@ struct Text { @builtin(position) position: vec4f, @location(0) color: vec4f, @lo
     let d = length(vec2f(max(abs(in.stroke.x) - in.stroke.z, 0.), in.stroke.y)) - in.stroke.w;
     let coverage = clamp(0.5 - d / max(fwidth(d), 0.0001), 0., 1.);
     return vec4f(in.color.rgb, in.color.a * select(1., coverage, in.stroke.w >= 0.));
+}
+struct Laid { @builtin(position) position: vec4f, @location(0) color: vec4f, @location(1) stroke: vec4f, @location(2) at: vec2f, @location(3) @interpolate(flat) within: vec4f }
+@vertex fn sheet_vertex(@location(0) at: vec3f, @location(1) color: vec4f, @location(2) stroke: vec4f,
+    @location(3) turn: vec4f, @location(4) off: vec4f, @location(5) x: vec4f, @location(6) y: vec4f, @location(7) o: vec4f, @location(8) within: vec4f) -> Laid {
+    let p = x.xyz * at.x + y.xyz * at.y + o.xyz;
+    return Laid(vec4f(p.xy, 0., p.z), vec4f(color.rgb * off.z, color.a), stroke, turn.xy * at.x + turn.zw * at.y + off.xy, within);
+}
+@fragment fn sheet_ink(in: Laid) -> @location(0) vec4f {
+    let d = length(vec2f(max(abs(in.stroke.x) - in.stroke.z, 0.), in.stroke.y)) - in.stroke.w;
+    let coverage = clamp(0.5 - d / max(fwidth(d), 0.0001), 0., 1.);
+    let inside = all(in.at >= in.within.xy) && all(in.at <= in.within.zw);
+    return vec4f(in.color.rgb, select(0., in.color.a * select(1., coverage, in.stroke.w >= 0.), inside));
 }
 @group(0) @binding(0) var scene: texture_2d<f32>;
 @vertex fn screen(@builtin(vertex_index) i: u32)->@builtin(position) vec4f { let p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3)); return vec4f(p[i],0,1); }

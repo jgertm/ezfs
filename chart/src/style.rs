@@ -95,10 +95,19 @@ pub struct Style {
     pub relief: Relief,
     /// Times the width of the ground's, the roads' and the airspace's lines.
     pub weight: f32,
-    /// From one letter to the next, in cap heights: the lettering's.
-    pub advance: f32,
+    /// From one letter to the next, and how wide one is, in cap heights: the
+    /// lettering's.
+    pub letters: [f32; 2],
     /// A town is named from this many people for each mile across the map.
     pub town: f64,
+    /// Whether a long bridge has a chart's ticks at its ends.
+    pub bridges: bool,
+    /// A map wider than this, nautical miles, has no trunk roads and no
+    /// airspace of class D.
+    pub detail_nm: f64,
+    /// The colours by night of what lies over the sheet (`over`), which is
+    /// itself drawn darker then.
+    pub night: Palette,
 }
 
 /// The colours of the map.
@@ -168,18 +177,31 @@ impl Palette {
         contour: [0.66, 0.60, 0.44, 1.0],
         edge: [0.80, 0.64, 0.36, 1.0],
         shore: [0.16, 0.42, 0.66, 1.0],
-        blue: [0.20, 0.32, 0.72, 1.0],
-        magenta: [0.80, 0.18, 0.24, 1.0],
+        blue: [0.38, 0.46, 0.78, 1.0],
+        magenta: [0.84, 0.34, 0.38, 1.0],
         checkpoint: [0.45, 0.20, 0.42, 1.0],
         road: [0.70, 0.36, 0.26, 1.0],
         trunk: [0.72, 0.56, 0.46, 1.0],
         ink: [0.04, 0.05, 0.07, 1.0],
         dim: [0.24, 0.26, 0.29, 1.0],
         aircraft: [0.04, 0.05, 0.07, 1.0],
-        halo: [0.97, 0.97, 0.93, 1.0],
+        halo: [0.97, 0.97, 0.93, 0.95],
         route: [1.0, 1.0, 1.0, 1.0],
         active: [1.0, 0.90, 0.10, 1.0],
         selected: [0.75, 0.05, 0.62, 1.0],
+    };
+
+    /// Pale lettering on dark, over the same chart dimmed: a guess.
+    const PAPER_BY_NIGHT: Palette = Palette {
+        blue: [0.45, 0.60, 1.0, 1.0],
+        magenta: [0.95, 0.45, 0.50, 1.0],
+        ink: [0.82, 0.85, 0.78, 1.0],
+        dim: [0.62, 0.65, 0.62, 1.0],
+        aircraft: [0.91, 0.93, 0.89, 1.0],
+        halo: [0.03, 0.04, 0.05, 0.9],
+        route: [0.91, 0.93, 0.89, 1.0],
+        selected: [0.95, 0.25, 0.82, 1.0],
+        ..Palette::PAPER
     };
 }
 
@@ -195,8 +217,11 @@ impl Style {
         relief: Relief { cells: 3.0, least: 4.0, steeper: 3.0, shade: [0.3, 0.7], joins: false },
         weight: 1.0,
         // Departure Mono's.
-        advance: 7.0 / 8.0,
+        letters: [7.0 / 8.0; 2],
         town: 600.0,
+        bridges: true,
+        detail_nm: f64::INFINITY,
+        night: Palette::CHART,
     };
 
     /// The PC-21's left display: a paper chart under a compass rose, the
@@ -212,8 +237,11 @@ impl Style {
         relief: Relief { cells: 8.0 / 3.0, least: 0.0, steeper: 5.0, shade: [0.72, 0.28], joins: true },
         weight: 0.6,
         // The instruments' display lettering's (`render::ui::Font::Display`).
-        advance: 0.93,
+        letters: [0.93, 0.68],
         town: 1500.0,
+        bridges: false,
+        detail_nm: 60.0,
+        night: Palette::PAPER_BY_NIGHT,
     };
 
     /// What turns and moves with the ground, north up: a display that flies
@@ -223,9 +251,9 @@ impl Style {
         Style { layers: Layers { ground, roads, airspace, runways, ..Layers::default() }, ranges: Ranges::None, placing: Placing { up: Up::North, ..self.placing }, ..*self }
     }
 
-    /// The rest: what lies over the sheet.
-    pub fn over(&self) -> Style {
-        Style { layers: Layers { ground: false, roads: false, airspace: false, runways: false, ..self.layers }, ..*self }
+    /// The rest: what lies over the sheet, by day or by night.
+    pub fn over(&self, night: bool) -> Style {
+        Style { palette: if night { self.night } else { self.palette }, layers: Layers { ground: false, roads: false, airspace: false, runways: false, ..self.layers }, ..*self }
     }
 
     /// How wide the map is, nautical miles, whose rose is of `range`.

@@ -93,7 +93,7 @@ The [scene data guide](assets/README.md) lists build and test targets.
 | Roads | Roads follow the terrain slope. Most widths and markings use design rules. | [Road and railway limits](road/README.md) |
 | Light | The sky, shadows, and night lights use approximations. | [Image limits](render/README.md) |
 | Sound | The propeller, exhaust, and cabin use estimated parameters. | [Aircraft sound limits](sound/README.md) |
-| Moving map | The chart tiles cover only the San Francisco Bay Area. FAA data covers the United States only. Only checkpoints on the San Francisco TAC have names. Narrow water is not shown. | [Moving map](chart/README.md) |
+| Moving map | The tiles cover only the Bay Area. FAA data covers only the United States. Only San Francisco checkpoints have names. Narrow water is absent. Only the PC-21 has a cockpit map. | [Moving map](chart/README.md) |
 | Frame rate | A 90 Hz Steam Deck holds 90, 45, or 30 frames per second. In a browser, new tiles can delay frames. | [Frame rate](render/README.md#frame-rate), [Deck guide](deck/README.txt) |
 | Joysticks | Two devices, on Linux. | [Limits](input/README.md#limits) |
 | Replay | A replay cannot repeat the tile arrival order or the device load. | [Session records](record/README.md#limits) |
