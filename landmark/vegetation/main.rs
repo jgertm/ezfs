@@ -53,6 +53,20 @@ const TILES: f64 = 128.;
 fn tile(degrees: f64) -> i32 {
     (degrees * TILES).floor() as i32
 }
+/// The crown shapes of the desert plants: a clump of columns, and a rosette
+/// of blades. They have no trunk.
+const CACTUS: usize = 15;
+const AGAVE: usize = 16;
+
+/// The height of the foot of the crown of a crown shape, as a part of the
+/// height of the tree: the estimate of `form`.
+fn base(group: usize) -> f64 {
+    if group >= CACTUS {
+        return 0.;
+    }
+    let species = ["Palm", "Sequoia", "Eucalyptus", "Pinus", "Quercus"];
+    form(group.checked_sub(10).map_or("", |n| species[n]), 0).3
+}
 /// Estimated mature height, crown radius/height and crown base/height.
 fn form(species: &str, band: usize) -> (usize, f64, f64, f64) {
     if species.contains("Palm") {
@@ -97,6 +111,17 @@ fn polygon(sides: u16, material: u8) -> Template {
     }
 }
 
+/// The fronds of a palm, the columns of a cactus or the blades of an agave,
+/// as a cross-section: `count` points, and the ground between them at
+/// `inner` of their reach, in the shade of both.
+fn star(count: u16, inner: f32, material: u8) -> Template {
+    let mut template = polygon(2 * count, material);
+    for vertex in template.vertices.iter_mut().skip(1).step_by(2) {
+        (vertex.u, vertex.v, vertex.light) = (vertex.u * inner, vertex.v * inner, 0.5);
+    }
+    template
+}
+
 #[derive(Clone, Copy)]
 struct Crown {
     root: DVec3,
@@ -105,7 +130,8 @@ struct Crown {
     base: f64,
     seed: u32,
     inferred: bool,
-    street: bool,
+    /// On a grid of centimetres, to compress well.
+    grid: bool,
 }
 
 /// Aggregate dense inferred stands on a 24 m parent grid. Measured street
@@ -367,7 +393,7 @@ fn corridor(args: Args) -> Result<(), String> {
             base,
             seed,
             inferred: inferred_crown,
-            street: false,
+            grid: false,
         });
         tiles_of.push(at);
     }
@@ -450,9 +476,10 @@ fn write_levels(trees: &[Crown], plan: Plan, origin: DVec3, band: usize, name: S
     let results = laps::parallel::map(&[0.4, 1.5, 5.], |level, &tolerance| -> Result<_, String> {
         let population = if level == 2 { far.as_slice() } else { trees };
         let foliage = match band {
-            10 | 14 => 85, // palm and live oak: olive
-            11 | 13 => 86, // conifers: deep green
-            12 => 87,      // eucalyptus: silvery blue-green
+            10 | 14 => 85,         // palm and live oak: olive
+            11 | 13 => 86,         // conifers: deep green
+            // Eucalyptus, cacti and agaves: silvery blue-green.
+            12 | CACTUS | AGAVE => 87,
             _ => 84,       // broadleaf street trees
         };
         let mut model = Model {
@@ -460,7 +487,12 @@ fn write_levels(trees: &[Crown], plan: Plan, origin: DVec3, band: usize, name: S
             tolerance: tolerance as f32,
             lines: vec![],
             templates: vec![
-                polygon([8, 5, 3][level], foliage),
+                match (level, band) {
+                    (0, 10) => star(9, 0.5, foliage),
+                    (0, CACTUS) => star(6, 0.4, foliage),
+                    (0, AGAVE) => star(9, 0.3, foliage),
+                    _ => polygon([8, 5, 3][level], foliage),
+                },
                 polygon(4, material::BALLAST),
             ],
             sweeps: vec![],
@@ -478,7 +510,10 @@ fn write_levels(trees: &[Crown], plan: Plan, origin: DVec3, band: usize, name: S
         };
         let widest = match band {
             11 => 0.12,
-            10 | 13 => 0.55,
+            10 => 0.38, // the outer fronds hang
+            13 => 0.55,
+            CACTUS => 0.1,
+            AGAVE => 0.6, // the blades rise to their points
             _ => 0.35,
         };
         let mut crown = vec![ring(base, 0.), ring(base + (1. - base) * widest, 1.)];
@@ -488,7 +523,8 @@ fn write_levels(trees: &[Crown], plan: Plan, origin: DVec3, band: usize, name: S
             let shoulder = match band {
                 11 => 0.38,
                 13 | 14 => 0.94,
-                10 => 0.60,
+                10 | AGAVE => 0.60,
+                CACTUS => 0.95,
                 _ => 0.78,
             };
             let mut upper = ring(base + (1. - base) * 0.76, shoulder);
@@ -505,11 +541,13 @@ fn write_levels(trees: &[Crown], plan: Plan, origin: DVec3, band: usize, name: S
             reach: 0.5,
             rings: crown,
         });
-        if level == 0 {
+        if level == 0 && band < CACTUS {
+            // The trunk of a date palm is thick for its height.
+            let trunk = if band == 10 { [0.10, 0.08] } else { [0.05, 0.035] };
             model.sweeps.push(Sweep {
                 template: 1,
                 reach: 0.05,
-                rings: vec![ring(-0.02, 0.05), ring(base + 0.1, 0.035)],
+                rings: vec![ring(-0.02, trunk[0]), ring(base + 0.1, trunk[1])],
             });
         }
         let basis = glam::Mat3::from_cols(
@@ -528,10 +566,10 @@ fn write_levels(trees: &[Crown], plan: Plan, origin: DVec3, band: usize, name: S
                     (0.76 + 0.24 * ((tree.seed >> 8) & 255) as f32 / 255.) * tree.radius as f32,
                     tree.height as f32,
                 );
-                if tree.street {
-                    // Keep surveyed transforms exact. Synthetic trees need
-                    // only centimetre-scale offsets and a small set of
-                    // headings and crown sizes, which compress together.
+                if tree.grid {
+                    // Inventory trunks stay exact. The other trees need only
+                    // centimetre-scale offsets and a small set of headings
+                    // and crown sizes, which compress together.
                     translation = (translation * 16.).round() / 16.;
                     turn = (turn * 32.).floor() / 32.;
                     scale = (scale * 8.).round() / 8.;

@@ -41,6 +41,34 @@ Mapped exclusions protect roads, buildings, runways, and water. Unmapped medians
 Residential validation streets agree more closely with inventory density than the selected arterial streets.
 The corridor uses measured locations where available. Outside it, a plausible location does not establish the position of a real tree.
 
+## Surveyed areas
+
+In a surveyed area, lidar gives each tree. The measured trees replace all estimated and mapped trees of that ground.
+[areas.bzl](areas.bzl) lists the areas. Each area has a table in [areas/](areas/) with its ground and its rules for kinds.
+[crowns.rs](../../surveyor/src/crowns.rs) describes the table and measures the crowns. The regional tiles then hold the measured trees with all others.
+
+| Term | Meaning |
+|---|---|
+| Crown | The part of the canopy surface that falls away from one top. |
+| Mask | The ground on which the measured trees replace all others. |
+| Kind | The crown shape: palm, redwood, eucalyptus, conifer, live oak, broadleaf, cactus or agave. |
+| Grain | The size of the plants against trees. It scales the lengths that the survey uses to find crowns. |
+| Basis | How the build knows the kind: mapped, measured or estimated. |
+
+To add an area, do these steps.
+
+1. Write the table `areas/<name>.json`. Do not put ground in two areas. The build stops if a tree stands in the masks of two areas.
+2. Add the area to `areas.bzl` with a map extract and lidar tiles that cover the ground.
+3. Run `bazelisk build //assets/vegetation:<name>_trees`.
+
+A mapped species has priority over the rules. The first rule that agrees with a crown gives its kind.
+The rules cannot tell an oak from a different broad tree of the same height. Small trees below a larger crown are not visible to the survey.
+The survey of the Stanford Arboretum is from 2020. OpenStreetMap has 153 palms near the axis of Palm Drive, and the survey finds 145 of them.
+The Arizona Cactus Garden has approximately 500 plants in 58 beds. The survey shows 82 plants or groups of plants, because the others are too low.
+There, height alone gives the kind. The model of a cactus is a clump of columns. The model of an agave is a rosette of blades, which also represents yuccas and aloes.
+The nearest level of a palm shows its fronds. The other levels have a plain crown.
+The ground below the trees has the satellite colour of the land, which has points approximately 500 m apart. It is thus browner than the dry grass between real trees.
+
 ## Tiles
 
 The build cuts all trees into tiles of 1/128 degree of latitude and longitude. A tile is approximately 870 m north to south.
@@ -52,9 +80,16 @@ The remaining trees grow, so that the group covers the same area of the picture.
 The last trees shrink to nothing between 0.65 and 0.5 pixels. A crown 8 m wide thus disappears at approximately 9 km on a Steam Deck at full resolution.
 `FAR_CROWN` in thin.rs and in [index.rs](../../landmark/src/index.rs) set this limit. The build fails if they differ.
 It draws each remaining group with the coarsest of three crowns that differs from the finest by half a pixel or less.
+Near the camera, it selects the crown for each tree, not for each group.
 The two coarser crowns have five sides and four sides, and no trunk. `Model::crowns` in [mesh.rs](../../landmark/src/mesh.rs) makes them, so the tile files do not contain them.
-A coarser crown has the same mean area in the picture as the finest crown. The groups cast shadows with the crown of their level.
+A coarser crown has the same mean area in the picture as the finest crown. The groups cast shadows with the crown of their level, or with a coarser crown that differs from it by one texel of the shadow map or less.
 A tree with a crown less than eight pixels wide gets shadows without the solar penumbra. `FAR_PLANT` in [landmark.wgsl](../../render/shaders/landmark.wgsl) sets this limit.
+
+A crown 16 pixels wide or more is in the solid pass, with one sample for each pixel. The renderer draws it before the ground, so it does not shade the ground behind it.
+The full tree has the distance of its middle there. Each outline is thus a jump in distance, which the edge pass smooths. The trunk keeps four samples. `PLANT_PIXELS` in [gpu.rs](../../render/src/gpu.rs) sets this limit.
+A crown 32 pixels wide or more has 16 times as many triangles, with bumps and lighter and darker leaves from the noise. The bumps grow from zero at 32 pixels to their full height at 64 pixels.
+[foliage.rs](../../render/src/foliage.rs) makes this crown when the page loads a tile. Palms, cacti and agaves do not have bumps.
+
 The grid uses degrees, so tiles become narrower near the poles. `TILES` in [main.rs](../../landmark/vegetation/main.rs) sets the grid.
 The corridor trees use one tile set for each band of species. The regional trees use one tile set for each crown form.
 

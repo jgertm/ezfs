@@ -2,6 +2,7 @@ use super::street;
 use super::*;
 use osmpbf::Element;
 use std::collections::BTreeMap;
+use surveyed_trees::{Kind, Trees};
 
 #[derive(Parser)]
 struct Region {
@@ -22,14 +23,38 @@ struct Region {
     /// Where no tree stands: `clear.rs`.
     #[arg(long)]
     clear: Option<PathBuf>,
+    /// Measured trees (`surveyed_trees::Trees`). On their ground they
+    /// replace all other trees.
+    #[arg(long, value_delimiter = ',')]
+    surveyed: Vec<PathBuf>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Source {
     Mapped,
     Woodland,
     Street,
+    /// A measured crown: its height and radius, m, and its crown shape.
+    Surveyed { height: f64, radius: f64, group: usize },
 }
+
+/// The crown shape of a kind (`form`, `write_levels`).
+fn group(kind: Kind) -> usize {
+    match kind {
+        Kind::Palm => 10,
+        Kind::Redwood => 11,
+        Kind::Eucalyptus => 12,
+        Kind::Conifer => 13,
+        Kind::LiveOak => 14,
+        Kind::Broadleaf => 0,
+        Kind::Cactus => crate::CACTUS,
+        Kind::Agave => crate::AGAVE,
+    }
+}
+
+/// The mean width of a crown across its narrow axis, as a part of its
+/// radius (`write_levels`).
+const NARROW: f64 = 0.88;
 
 pub type Root = (f64, f64, String, Source);
 
@@ -179,12 +204,29 @@ pub fn run() -> Result<(), String> {
         laps::lap("regional trees: street trees done");
         laps::parallel::sort_by(&mut roots, order);
     }
+    let surveys = args.surveyed.iter().map(|path| serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?).map_err(|e| format!("{}: {e}", path.display()))).collect::<Result<Vec<Trees>, _>>()?;
+    let attribution = std::iter::once("© OpenStreetMap contributors (ODbL)".into()).chain(surveys.iter().flat_map(|s| s.attribution.iter().filter(|a| !a.contains("OpenStreetMap")).cloned())).collect::<std::collections::BTreeSet<String>>();
+    if !surveys.is_empty() {
+        let replaced = laps::parallel::map(&roots, |_, r| surveys.iter().any(|s| s.mask.contains(r.0, r.1)));
+        let mut replaced = replaced.into_iter();
+        roots.retain(|_| !replaced.next().unwrap());
+        for (n, survey) in surveys.iter().enumerate() {
+            for t in &survey.trees {
+                if surveys[..n].iter().any(|s| s.mask.contains(t.lat, t.lon)) {
+                    return Err(format!("{} and an earlier survey both have the ground at {}, {}", survey.name, t.lat, t.lon));
+                }
+                roots.push((t.lat, t.lon, String::new(), Source::Surveyed { height: t.height, radius: t.radius, group: group(t.kind) }));
+            }
+        }
+        laps::lap("regional trees: surveyed trees");
+        laps::parallel::sort_by(&mut roots, order);
+    }
     // Each latitude row has a bounded decoded terrain cache. Rows and the
     // mesh compression they feed can run concurrently, with results in row order.
     let rows: Vec<_> = roots.chunk_by(|a, b| row(a.0) == row(b.0)).collect();
     laps::lap("regional trees: order");
     let clear = args.clear.as_deref().map_or(Ok(crate::clear::Clear::none()), crate::clear::Clear::read)?;
-    let built = laps::parallel::map(&rows, |_, roots| build_row(&args, &clear, roots));
+    let built = laps::parallel::map(&rows, |_, roots| build_row(&args, &clear, &attribution, roots));
     laps::lap("regional trees: rows");
     let mut entries = Vec::new();
     let mut count = 0;
@@ -211,7 +253,7 @@ fn row(lat: f64) -> i32 {
     (lat * ROWS).floor() as i32
 }
 
-fn build_row(args: &Region, clear: &crate::clear::Clear, roots: &[Root]) -> Result<(Vec<serde_json::Value>, usize), String> {
+fn build_row(args: &Region, clear: &crate::clear::Clear, attribution: &std::collections::BTreeSet<String>, roots: &[Root]) -> Result<(Vec<serde_json::Value>, usize), String> {
     let ground = Ground::new(&args.terrain, 13)?;
     let mut cells = BTreeMap::new();
     for &(lat, lon, ref species, source) in roots {
@@ -228,7 +270,10 @@ fn build_row(args: &Region, clear: &crate::clear::Clear, roots: &[Root]) -> Resu
             continue;
         }
         let y = tile(lat);
-        let (group, h, r, base) = form(species, 0);
+        let (group, h, r, base) = match source {
+            Source::Surveyed { group, .. } => (group, 0., 0., base(group)),
+            _ => form(species, 0),
+        };
         let x = tile(lon);
         let (_, origin, trees) = cells.entry((y, x, group)).or_insert_with(|| {
             let plan = Plan::at(geodesy::Geodetic::from_degrees(
@@ -245,8 +290,13 @@ fn build_row(args: &Region, clear: &crate::clear::Clear, roots: &[Root]) -> Resu
                 (lon * 1e7).round() as i32 as u32,
             ],
         );
-        let height = h * (0.65 + 0.55 * f64::from(seed & 255) / 255.);
-        let radius = height * r * (0.82 + 0.36 * f64::from((seed >> 16) & 255) / 255.);
+        let (height, radius) = match source {
+            Source::Surveyed { height, radius, .. } => (height, radius / NARROW.sqrt()),
+            _ => {
+                let height = h * (0.65 + 0.55 * f64::from(seed & 255) / 255.);
+                (height, height * r * (0.82 + 0.36 * f64::from((seed >> 16) & 255) / 255.))
+            }
+        };
         if clear.blocks(lat, lon, z, height, radius) {
             continue;
         }
@@ -257,7 +307,7 @@ fn build_row(args: &Region, clear: &crate::clear::Clear, roots: &[Root]) -> Resu
             base,
             seed,
             inferred: source == Source::Woodland,
-            street: source == Source::Street,
+            grid: matches!(source, Source::Street | Source::Surveyed { .. }),
         });
     }
     let mut entries = Vec::new();
@@ -279,7 +329,7 @@ fn build_row(args: &Region, clear: &crate::clear::Clear, roots: &[Root]) -> Resu
                 origin,
                 group,
                 format!("Bay Area trees {key}"),
-                vec!["© OpenStreetMap contributors (ODbL)".into()],
+                attribution.iter().cloned().collect(),
                 &out,
                 &paths,
             )?;

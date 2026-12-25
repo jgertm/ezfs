@@ -1,4 +1,5 @@
 load("@rules_python//python:defs.bzl", "py_binary")
+load(":areas.bzl", "SURVEYED_AREAS")
 
 exports_files(["sf_corridor.csv", "street_density.json"])
 
@@ -23,3 +24,19 @@ genrule(
           "--roots $(location habitat_roots.json) --report $(location habitat_coverage.json)",
     visibility = ["//visibility:public"],
 )
+
+# The trees of an area, measured in lidar (surveyor/src/crowns.rs). They
+# replace the estimated trees there (README.md, "Surveyed areas").
+[
+    genrule(
+        name = area + "_trees",
+        srcs = ["areas/%s.json" % area, map, "@geoids//:geoid18", lidar],
+        outs = [area + "_trees.json"],
+        cmd = "EZFS_THREADS=8 $(location //surveyor:surveyor_crowns) --area $(location areas/%s.json) --map $(location %s) " % (area, map) +
+              "--attribution '2020 Santa Clara County lidar, NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --out $@ $(locations %s)" % lidar,
+        tags = ["cpu:8"],
+        tools = ["//surveyor:surveyor_crowns"],
+        visibility = ["//visibility:public"],
+    )
+    for area, (map, lidar) in SURVEYED_AREAS.items()
+]

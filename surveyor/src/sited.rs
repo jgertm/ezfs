@@ -52,6 +52,10 @@ struct Args {
     tip: Option<f64>,
     #[arg(long)]
     positions: Option<PathBuf>,
+    /// Size of the cells that each keep their highest return, m. A small
+    /// building needs small cells.
+    #[arg(long, default_value_t = 2.)]
+    cell: f64,
     #[arg(long)]
     attribution: String,
     #[arg(long)]
@@ -61,9 +65,6 @@ struct Args {
     #[arg(required = true)]
     lidar: Vec<PathBuf>,
 }
-
-/// Size of the cells that each keep their highest return, m.
-const CELL: f64 = 2.;
 
 fn main() -> Result<(), String> {
     let args = Args::parse();
@@ -108,7 +109,7 @@ fn main() -> Result<(), String> {
             // The classes split a steel exterior among building, other,
             // conductor and tower.
             1 | 6 | 14 | 15 if within(&outlines, p) && !within(&others, p) => {
-                let key = ((p.x / CELL).floor() as i32, (p.y / CELL).floor() as i32);
+                let key = ((p.x / args.cell).floor() as i32, (p.y / args.cell).floor() as i32);
                 let top = cells.entry(key).or_insert(p);
                 if p.z > top.z {
                     *top = p;

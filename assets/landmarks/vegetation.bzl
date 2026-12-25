@@ -65,10 +65,12 @@ def _regional_impl(ctx):
     args.add("--entry", entries)
     args.add_joined("--terrain", ctx.files.terrain, join_with = ",", expand_directories = False)
     args.add("--clear", ctx.file.clear)
-    ctx.actions.run(executable = ctx.executable._tool, arguments = [args], inputs = [ctx.file.map, ctx.file.density, ctx.file.clear] + ctx.files.terrain, outputs = [entries, meshes], mnemonic = "RegionalTrees", env = {"EZFS_THREADS": "16"}, resource_set = _sixteen)
+    args.add_joined("--surveyed", ctx.files.surveyed, join_with = ",", omit_if_empty = True)
+    ctx.actions.run(executable = ctx.executable._tool, arguments = [args], inputs = [ctx.file.map, ctx.file.density, ctx.file.clear] + ctx.files.surveyed + ctx.files.terrain, outputs = [entries, meshes], mnemonic = "RegionalTrees", env = {"EZFS_THREADS": "16"}, resource_set = _sixteen)
     return [DefaultInfo(files = depset([entries, meshes])), LandmarkInfo(entry = entries, meshes = [meshes], ownership = ownership)]
 
 regional_vegetation = rule(implementation = _regional_impl, attrs = {
+    "surveyed": attr.label_list(allow_files = [".json"], doc = "Measured trees, which replace the estimated trees of their ground: surveyor/src/crowns.rs."),
     "density": attr.label(default = "//assets/vegetation:street_density.json", allow_single_file = True),
     "map": attr.label(default = "@openstreetmap//:norcal", allow_single_file = True),
     "terrain": attr.label(default = "//assets/terrain:bay_area"),

@@ -1,0 +1,11 @@
+{
+  "name": "Stanford Arboretum and Palm Drive",
+  "include": [{"way": 109150505}, {"along": {"name": "Palm Drive", "within": 25}}],
+  "exclude": [{"way": 525728184}],
+  "least": 2,
+  "kinds": [
+    {"kind": "palm", "basis": "measured", "on": {"along": {"name": "Palm Drive", "within": 11.5}}, "height": [6, 19], "radius": [2, 5.6], "round": [0.6, 1]},
+    {"kind": "eucalyptus", "basis": "estimated", "height": [18, 80]},
+    {"kind": "live_oak", "basis": "estimated"}
+  ]
+}

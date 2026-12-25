@@ -58,6 +58,19 @@ fn memorial_church_and_the_main_quad_match_the_survey() {
     assert!(painted(2) > 50);
 }
 
+/// A tall tree stands over the northwest corner of the roof, and its returns
+/// are in the survey. The other returns are the roof, the podium and the
+/// sphinxes.
+#[test]
+fn mausoleum_matches_the_survey() {
+    let site = returns::read("stanford_mausoleum");
+    for (n, limit) in [0.2, 0.2, 0.35].into_iter().enumerate() {
+        let [middle, most] = site.misses(n, 1, 1., [0.5, 0.65]);
+        eprintln!("level {n}: half of the returns within {middle:.2} m, 65% within {most:.2} m");
+        assert!(middle < limit && most < 2. * limit);
+    }
+}
+
 #[test]
 fn slac_gallery_length_line_and_width() {
     // The SLAC tunnel (landmark/tunnel/README.md) follows this survey of

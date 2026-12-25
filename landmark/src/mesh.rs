@@ -993,7 +993,7 @@ impl Model {
                     let [nr, nu, na] = vertex.normal;
                     let (normal, light) = if crown {
                         let (out, up, light) = crown_facing(&sweep.rings, ring);
-                        ((ring.right * vertex.u + ring.up * vertex.v) * out + Vec3::Z * up, light)
+                        ((ring.right * vertex.u + ring.up * vertex.v) * out + Vec3::Z * up, light * vertex.light)
                     } else {
                         (ring.right * nr + ring.up * nu + axis * na, vertex.light * ring.light)
                     };

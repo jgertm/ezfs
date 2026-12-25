@@ -526,6 +526,12 @@ fn landmark_up(position: vec3f) -> vec3f {
 // A plant less than this many pixels wide has its shadows without the
 // sun's penumbra: the search for it is most of what a fragment costs.
 const FAR_PLANT = 8.0;
+// A tree's trunk has the finish of ballast (`render::gpu::TRUNK`): its
+// colour and roughness in materials.wgsl.
+const TRUNK = 5u;
+// How many pixels across a crown is where the first of its bumps rises
+// (`render::gpu::NEAR_PLANT`, foliage.rs). At twice that, they are whole.
+const NEAR_PLANT = 32.0;
 #endif
 
 @vertex
@@ -539,6 +545,22 @@ fn vs(raw: VsIn, p: Placement) -> VsOut {
     if p.scale.x != 0.0 {
         in.material = (in.material & 255u) | (p.ordinal << 8u);
     }
+#if PLANTS
+#if DRY
+    // The tree's middle, and what its leaves' colour is multiplied by.
+    let stands = landmark_offset(in.material >> 8u) + p.translation + placed_rotate(p.rotation, vec3f(0.0, 0.0, 0.5 * p.scale.z));
+    var mottled = 1.0;
+    if raw.texture.y == 1.0 {
+        let grown = smoothstep(NEAR_PLANT, 2.0 * NEAR_PLANT, 2.0 * p.scale.x / (length(stands) * sqrt(frame.viewport.z)));
+        in.position += grown * in.reach_right;
+        in.normal_light = vec4f(mix(in.normal_light.xyz, normalize(placed_rotate(p.rotation, raw.reach_up / p.scale)), grown), in.normal_light.w);
+        mottled = mix(1.0, raw.place.x, grown);
+        in.reach_right = placed_rotate(p.rotation, vec3f(p.scale.x, 0.0, 0.0));
+        in.reach_up = placed_rotate(p.rotation, vec3f(0.0, p.scale.y, 0.0));
+        in.place = vec3f(0.0, 0.0, 0.5 * p.scale.z);
+    }
+#endif
+#endif
 #else
     let in = placed_vertex(raw, p);
 #endif
@@ -636,6 +658,14 @@ fn vs(in: VsIn) -> VsOut {
         record.color *= mix(vec3f(.72,.82,.88), vec3f(1.38,1.18,1.03), tint);
     }
 #if PLANTS
+    if finish == TRUNK {
+        record.color = vec3f(0.22, 0.20, 0.18);
+        record.roughness = 0.95;
+    }
+#if DRY
+    // How far off the tree's middle is: the same at each of its corners.
+    texture = vec2f(max(dot(stands, frame.cam_forward.xyz), 1.0), mottled);
+#endif
 #else
     let coordinates = record.coordinates;
     if finish >= 19u && coordinates == TAPER {
@@ -714,7 +744,11 @@ fn fs(in: VsOut) -> FsOut {
     let up = landmark_up(in.position);
     let normal = normalize(in.normal);
     let height = camera_radius() - ground_radius() + dot(in.position, frame.up.xyz);
+#if DRY
+    let surface = Surface(in.base.rgb * in.texture.y, 0.0, abs(in.base.w), 0.04);
+#else
     let surface = Surface(in.base.rgb, 0.0, abs(in.base.w), 0.04);
+#endif
     let sunlit = terrain_shadow_at(in.position) * aircraft_shadow(in.position + normal * 0.02)
         * landmark_shadow_of(in.position, normal, in.own, 1.0, in.base.w >= 0.0) * cloud_shadow(in.position, height);
     let light = lighting_of(in.sun, in.moon, in.sky * in.cover_light.y, up);
@@ -724,8 +758,16 @@ fn fs(in: VsOut) -> FsOut {
 #if COUNT
     return FsOut(counted(), distance_out(dot(in.position, frame.cam_forward.xyz), vec3f(0.0), vec3f(0.0)));
 #else
+#if DRY
+    // The hybrid scene's solid pass (`Draw::PlantsLarge`): whole, and all of
+    // a tree at the distance of its middle. A round crown recedes so fast at
+    // its outline that the edges' pass would see no jump from it to the next.
+    // On the water's side of that pass, for the edges against the ground.
+    return FsOut(vec4f(compressed(seen), 1.0), distance_out(in.texture.x, seen, vec3f(0.0)));
+#else
     let cover = clamp(in.cover_light.x, 0.0, 1.0);
     return FsOut(vec4f(compressed(seen) * cover, cover), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
+#endif
 #endif
 }
 #else
@@ -1123,7 +1165,8 @@ fn fs(in: VsOut) -> FsOut {
 #if UNDER
 // The large buildings' depth alone, in the depth-first hybrid scene's
 // "scene under" pass (`render::gpu::Draw::LargeUnder`), and the far ones'
-// (`Draw::SolidUnder`) and an airport's bodies' (`Draw::BodiesUnder`): drawn with `vs`, nothing written but the depth.
+// (`Draw::SolidUnder`), an airport's bodies' (`Draw::BodiesUnder`) and the
+// large plants' (`Draw::PlantsUnder`): drawn with `vs`, nothing written but the depth.
 @fragment
 fn fs_under() -> @location(0) vec4f {
     return vec4f(0.0);
