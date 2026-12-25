@@ -8130,7 +8130,7 @@ impl Renderer {
     /// describes, every level of each.
     pub fn set_cloud_noise(&mut self, bytes: &[u8]) -> Result<(), String> {
         self.note("cloud noise".into());
-        clouds::tables::Tables::decode(bytes)?;
+        clouds::tables::check(bytes)?;
         let mut at = 8;
         for (texture, size) in [(&self.tables.cloud_low, CLOUD_LOW), (&self.tables.cloud_high, CLOUD_HIGH)] {
             for level in 0..mip_levels(size) {

@@ -352,10 +352,21 @@ pub async fn load_light<T: Send + 'static>(
 
 /// A file the build packed for the wire (`packed`), as it was before:
 /// the clouds' noise and the waves' tiles, which arrive at under half
-/// their size and unpack to the same bytes.
+/// their size and unpack to the same bytes, `aside`: the noise comes
+/// under the flight.
 pub async fn load_packed(path: &str) -> Result<Vec<u8>, Error> {
     let bytes = load_bytes(path).await?;
-    crate::platform::kept(path, &bytes, || packed::unpack(&bytes)).map_err(|e| Error::from(format!("{path}: {e}")))
+    let of = path.to_owned();
+    let unpacked = aside(move || crate::platform::kept(&of, &bytes, || packed::unpack(&bytes)).map_err(|e| format!("{of}: {e}"))).await;
+    unpacked.and_then(|unpacked| unpacked).map_err(Error::from)
+}
+
+/// The clouds' noise, unpacked and given to the field that the
+/// instruments read; the renderer is still to have it.
+pub async fn cloud_noise(path: &str) -> Result<Vec<u8>, Error> {
+    let (bytes, of) = (load_packed(path).await?, path.to_owned());
+    let installed = aside(move || clouds::tables::install(&bytes).map(|()| bytes).map_err(|e| format!("{of}: {e}"))).await;
+    installed.and_then(|installed| installed).map_err(Error::from)
 }
 
 /// The path a shader of `render::SHADERS` is served at.

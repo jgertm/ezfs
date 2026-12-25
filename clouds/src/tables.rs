@@ -245,16 +245,9 @@ pub struct Tables {
 }
 
 impl Tables {
-    /// Reads the file, checking its header and length.
+    /// Reads the file, checking its header and length (`check`).
     pub fn decode(bytes: &[u8]) -> Result<Tables, String> {
-        let want = 8 + texture_bytes(LOW) + texture_bytes(HIGH);
-        if bytes.len() != want || &bytes[..4] != b"FSCN" {
-            return Err(format!("not the clouds' noise: {} bytes, wanted {want} beginning FSCN", bytes.len()));
-        }
-        let version = u32::from_le_bytes(bytes[4..8].try_into().expect("four bytes"));
-        if version != VERSION {
-            return Err(format!("the clouds' noise is version {version}, wanted {VERSION}"));
-        }
+        check(bytes)?;
         let texels = |from: usize, size: u32| -> Vec<[u8; 4]> {
             let n = (size * size * size) as usize;
             bytes[from..from + 4 * n].chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect()
@@ -263,6 +256,19 @@ impl Tables {
         let high = texels(8 + texture_bytes(LOW), HIGH);
         Ok(Tables { low, high, bytes: bytes.to_vec() })
     }
+}
+
+/// Whether the bytes are the file: its header and length.
+pub fn check(bytes: &[u8]) -> Result<(), String> {
+    let want = 8 + texture_bytes(LOW) + texture_bytes(HIGH);
+    if bytes.len() != want || &bytes[..4] != b"FSCN" {
+        return Err(format!("not the clouds' noise: {} bytes, wanted {want} beginning FSCN", bytes.len()));
+    }
+    let version = u32::from_le_bytes(bytes[4..8].try_into().expect("four bytes"));
+    if version != VERSION {
+        return Err(format!("the clouds' noise is version {version}, wanted {VERSION}"));
+    }
+    Ok(())
 }
 
 static INSTALLED: OnceLock<Tables> = OnceLock::new();
