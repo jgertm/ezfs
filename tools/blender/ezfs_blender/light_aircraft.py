@@ -15,6 +15,8 @@ A `cabin` says how one aircraft's cabin is made:
     lip           how far the lining comes over the edges of a side window, LIP if
                   it is absent
     glare_shield  the waterline of the glare shield at its front and rear
+    apron         if true, the front edge of the glare shield goes up to the skin:
+                  for an eye so high that it looks under the skin there
     deck_end      if given, `cabin_top` makes the lining above the sill, for a
                   part that the cockpit view leaves out, and `fuselage` closes
                   the tailcone behind the cabin for that view with a deck: from
@@ -532,7 +534,7 @@ def dashboard(airframe, cabin):
     front = cabin_trim_range(airframe)[0]
     aft = front + cabin["dash_depth"]
     stations, rings = fuselage_rings(airframe, cabin)
-    vertices, faces = [], []
+    vertices, faces, lips = [], [], None
     for fs, ring in zip(stations, rings):
         if not front <= fs <= aft:
             continue
@@ -549,10 +551,20 @@ def dashboard(airframe, cabin):
                 _, y, _ = g.lerp3(a, b, (crown-a[2])/(b[2]-a[2]))
                 section.append((fs, y, crown))
         lip = [p for p in section if p[2] == crown]
-        n = len(vertices)
+        before, n = lips, len(vertices)
         vertices.extend([max(lip), min(lip)])
-        if n:
-            faces.append((n-2, n-1, n+1, n))
+        lips = n, n + 1
+        if before:
+            faces.append((*before, n+1, n))
+        elif cabin.get("apron"):
+            arc = sorted((p for p in ring if p[2] > mid), key=lambda p: p[1])
+            outline = lambda at: ([(at, y * .98, min(mid + (z - mid) * .98, crown)) for _, y, z in arc]
+                                  + [(at, y * .998, mid + (z - mid) * .998) for _, y, z in reversed(arc)])
+            # A closed solid, since only the front of a face is drawn.
+            solid = g.loft([outline(fs), outline(fs + .2)])
+            k = len(vertices)
+            vertices.extend(solid["vertices"])
+            faces.extend(tuple(k + i for i in face) for face in solid["faces"])
         if fs == aft:
             # The panel is seen from aft. Its perimeter meets the glare
             # shield, but no duplicate lower skin is needed around the bay.
@@ -581,6 +593,32 @@ def blister(airframe, cabin, centre, size, rake=0.0):
             row.append((fs_, y - 0.4 + (off + 0.4) * half * math.sqrt(1.0 - v * v), z))
         rows.append(row)
     return g.loft(rows, closed=True)
+
+
+# --- wing and tail ----------------------------------------------------------
+
+def tabulated(xs, zs):
+    """A function z(x) of the chord fraction through heights in percent, smooth in the square root of x: a round nose."""
+    at = g.smooth_curve([(math.sqrt(x / 100.0), z / 100.0) for x, z in zip(xs, zs)])
+    return functools.lru_cache(maxsize=None)(lambda x: at(math.sqrt(min(max(x, 0.0), 1.0))))
+
+
+@functools.lru_cache(maxsize=None)
+def laminar_section(xs, half_thickness, design_lift):
+    """`upper(x)`, `lower(x)` of a six-digit section: its thickness on the a = 1.0 mean line."""
+    thickness = tabulated(xs, half_thickness)
+
+    def camber(x):
+        log = lambda v: v * math.log(v) if v > 0.0 else 0.0
+        return -design_lift / (4.0 * math.pi) * (log(1.0 - x) + log(x))
+
+    return (lambda x: camber(x) + thickness(x)), (lambda x: camber(x) - thickness(x))
+
+
+def on_line(a, b, wl):
+    """The station of the line through two points (FS, WL) at a waterline."""
+    return a[0] + (wl - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
+
 
 def chord_point(station, x, lift=0.0):
     """The point at chord fraction `x` on a station's chord line, `lift` units above it."""
@@ -639,7 +677,10 @@ def propeller_part(airframe, pitch, blades=2, chord=6.0):
             "section": g.naca4(0.03, 0.4, g.lerp(0.18, 0.06, t)),
         }
 
-    radii = [radius * 0.6] + [tip_radius * f for f in (0.2, 0.3, 0.42, 0.55, 0.68, 0.8, 0.9, 0.96, 0.99, 1.0)]
+    # The first ring outside the spinner is far enough out that the faces to
+    # it count as blade, and not as hub (`is_blade`, model/src/rotor.rs).
+    outside = max(0.2, 1.26 * radius / tip_radius)
+    radii = [radius * 0.6] + [tip_radius * f for f in (outside, 0.3, 0.42, 0.55, 0.68, 0.8, 0.9, 0.96, 0.99, 1.0)]
     first = g.surface([blade_station(r) for r in radii], chordwise=6)
     others = [g.transformed(first, lambda v: g.rotate_about(v, hub, FORWARD, 2 * math.pi * k / blades)) for k in range(1, blades)]
     return part("propeller", hub, [piece("aluminium", spinner)] + [piece("propeller_black", blade) for blade in (first, *others)],

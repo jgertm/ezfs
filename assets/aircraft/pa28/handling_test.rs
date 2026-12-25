@@ -108,7 +108,7 @@ fn the_dutch_roll_is_quick_and_damped() {
 fn it_rolls_briskly_with_adverse_yaw_and_spirals_slowly() {
     // The ailerons go 25 degrees up and 12.5 down.
     let travel = 18.75f64.to_radians();
-    Day::STANDARD.earth(|earth| light::it_rolls_briskly_with_adverse_yaw_and_spirals_slowly(&aircraft(), earth, &ARCHER, travel));
+    Day::STANDARD.earth(|earth| light::it_rolls_briskly_with_adverse_yaw_and_spirals_slowly(&aircraft(), earth, &ARCHER, travel, 0.07));
 }
 
 #[test]

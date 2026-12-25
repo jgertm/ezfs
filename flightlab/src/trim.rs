@@ -329,6 +329,28 @@ pub fn trim(ac: &Aircraft, earth: &Earth, p: &Problem) -> Trimmed {
     if p.given.contains(&Variable::EngineSpeed) {
         return solve_with(ac, earth, p, Variable::BladePitch);
     }
+    // The speed that the governor holds can depend on the lever, which the
+    // trim may be asked for: take the lever of the last answer.
+    let mut set = governor.set(p.start.throttle);
+    let mut t = held_by_governor(ac, earth, p, governor, set);
+    for _ in 0..LEVER_ROUNDS {
+        let next = governor.set(t.steady.throttle);
+        if !t.converged || (next - set).abs() < 1e-3 {
+            break;
+        }
+        set = next;
+        t = held_by_governor(ac, earth, p, governor, set);
+    }
+    t
+}
+
+/// How often a trim takes the governor's speed from the last lever. Each
+/// round leaves a small part of the error: more speed at the same power
+/// moves the lever little.
+const LEVER_ROUNDS: usize = 12;
+
+/// A trim with the propeller at `set`, rad/s, or with its blades on a stop.
+fn held_by_governor(ac: &Aircraft, earth: &Earth, p: &Problem, governor: sim::propulsion::Governor, set: f64) -> Trimmed {
     // The governor holds its speed if the blades can reach the pitch
     // that takes; otherwise they are on a stop. Newton's method finds the
     // pitch from a start not too far off it: from the one given, then
@@ -339,7 +361,7 @@ pub fn trim(ac: &Aircraft, earth: &Earth, p: &Problem) -> Trimmed {
     let mut t: Option<Trimmed> = None;
     for pitch in starts.into_iter().filter(|&x| x > 0.0) {
         let governed = Problem {
-            start: Steady { engine_speed: sim::propulsion::rad_per_s(governor.rpm), blade_pitch: pitch, ..p.start },
+            start: Steady { engine_speed: set, blade_pitch: pitch, ..p.start },
             ..*p
         };
         let attempt = solve_with(ac, earth, &governed, Variable::EngineSpeed);

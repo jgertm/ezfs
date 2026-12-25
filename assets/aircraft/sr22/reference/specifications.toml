@@ -1,0 +1,25 @@
+# Cirrus SR22: engine, propeller and ceiling, transcribed from the handbook.
+#
+# Units are those of the handbook and are part of each column name. See
+# ../../README.md for the file format and documents.toml for the
+# documents cited.
+
+[values.engine]
+citation = { document = "poh", page = "2-6, 2-7", pdf_page = 42 }
+model = "Teledyne Continental IO-550-N"
+rated_power_bhp = 310
+rated_rpm = 2700
+
+[values.propeller]
+citation = { document = "poh", page = "2-7, 7-43", pdf_page = 43 }
+model = "Hartzell PHC-J3YF-1RF/F7694(B)"
+blades = 3
+diameter_in = 78
+cruise_rpm = 2500
+
+[values.glide]
+citation = { document = "poh", figure = "3-1", page = "3-10", pdf_page = 60 }
+note = "Flaps up, propeller windmilling, no wind. 87 KIAS at 2900 lb."
+weight_lb = 3400
+speed_kias = 88
+glide_ratio = 9.6

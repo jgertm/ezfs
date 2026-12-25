@@ -7,7 +7,7 @@ use sim::damage::PARTS;
 use sim::{Aircraft, Controls, DT, Damage, Earth, Part, State, rates, step, telemetry};
 
 const EARTH: Earth = Earth::SMOOTH;
-const FLEET: [(&str, f64); 7] = [("b738", 120.0), ("crj7", 120.0), ("c172sp", 55.0), ("pa28", 57.0), ("pc21", 110.0), ("f4u", 110.0), ("t38a", 200.0)];
+const FLEET: [(&str, f64); 8] = [("b738", 120.0), ("crj7", 120.0), ("c172sp", 55.0), ("pa28", 57.0), ("sr22", 80.0), ("pc21", 110.0), ("f4u", 110.0), ("t38a", 200.0)];
 
 fn aircraft(id: &str) -> Aircraft {
     flightlab::load(&format!("assets/aircraft/{id}/flight.json"))

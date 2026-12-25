@@ -154,6 +154,7 @@ rust_binary(
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pa28:flight",
         "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/sr22:flight",
         "//assets/aircraft/t38a:flight",
     ],
     edition = "2024",

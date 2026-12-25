@@ -75,8 +75,8 @@ The build copies these records into the [list of aircraft](../../tools/aircraft/
 | `attitude.eye` | The pilot eye point in the model frame, in metres. The model check compares it with the model. |
 | `attitude.centre`, `attitude.radius` | The attitude indicator face in panel pixels |
 | `transport` | The marks of the kind `transport`: the greatest `airspeed` in knots and `mach`, the `fan` speed in percent at the rated speed, its `fan_limit`, and the capacity of the left, centre, and right `tanks` in kilograms |
-| `airspeed.white`, `airspeed.green` | The flap range and the normal range of a `six_pack` in KIAS. The dial ends at 200. |
-| `airspeed.red` | The never-exceed speed of a `six_pack` in KIAS. The yellow arc goes from the green arc to it. |
+| `airspeed.white`, `airspeed.green` | The flap range and the normal range of a `six_pack` or a `light_glass` in KIAS. The dial of a `six_pack` ends at 200. |
+| `airspeed.red` | The never-exceed speed of the same kinds in KIAS. The yellow arc goes from the green arc to it. |
 
 Each kind has fixed dial ranges. All markings except those of the `airspeed` and `transport` records are also fixed.
 Use a kind again only if its ranges and markings agree with the aircraft.
@@ -280,6 +280,7 @@ Look for flight tests of related variants. They can give control travel, surface
 Look for articles by test pilots. They can give the power schedule, the stick forces, and the speeds of the take-off and approach.
 Use the power rating that the source or the type certificate gives for each condition. A climb rating can be below the maximum power.
 Refer the engine speed and the governor speed to the propeller shaft. Take the gear ratio from a source.
+If one lever works the throttle and the propeller, give the `cruise` of the governor: its speed, and the lever position at which the speed starts to rise.
 Preserve conflicting published figures with their sources. Identify the value the model uses and explain the choice.
 Estimate missing parameters for this aircraft. Keep reusable tools independent of aircraft names.
 

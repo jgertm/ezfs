@@ -319,7 +319,7 @@ impl Problem<'_> {
         let c = Controls { trim: x[TAB], roll: x[ROLL], ..self.controls };
         let air = self.heading * DVec3::X;
         let (engine_speed, blade_pitch) = match (engine, self.ac.rotor.governor) {
-            (Engine::Pitch, Some(g)) => (sim::propulsion::rad_per_s(g.rpm), x[ENGINE]),
+            (Engine::Pitch, Some(g)) => (g.set(c.throttle), x[ENGINE]),
             (Engine::Pitch, None) => (from.engine_speed, x[ENGINE]),
             (Engine::Speed, _) => (x[ENGINE], from.blade_pitch),
         };

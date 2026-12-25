@@ -1,0 +1,33 @@
+# The documents the reference data in this directory was transcribed from.
+#
+# None of them is in the repository. `retrieved_from` and `sha256` identify
+# the copy the numbers were read from. `pdf_page` in a citation counts pages
+# of that file from 1; `page` is the page number printed in the document.
+
+[poh]
+title = "Pilot's Operating Handbook and FAA Approved Airplane Flight Manual for the Cirrus Design SR22"
+number = "13772-001"
+revision = "Reissue A, with revisions to A10"
+publisher = "Cirrus Design Corporation"
+note = "For the SR22 of 3400 lb with the Avidyne displays or round instruments, serial numbers 0002 to 3027 and later."
+retrieved_from = "https://chestercountyaviation.com/_files/ugd/c1fec2_404467aa5e8e4e1eaf46cc3dfbc431a4.pdf"
+retrieved_on = "2026-12-25"
+sha256 = "2ea3f01de759a1bd862b228056b40aac4446eac8573e9a0f2930e34ff293843c"
+
+[tcds]
+title = "Type Certificate Data Sheet A00009CH, Cirrus Design SR20, SR22, SR22T"
+number = "A00009CH"
+revision = "Revision 25, December 26, 2025"
+publisher = "Federal Aviation Administration"
+retrieved_from = "https://takeflightsandiego.com/assets/documents/Cirrus%20TCDS%20All%20Models.pdf"
+retrieved_on = "2026-12-25"
+sha256 = "a9b33f83829967d262e711f5279104d1e0ac95210dd2a9882c6d99514686bc31"
+
+[easa]
+title = "Type-Certificate Data Sheet, Cirrus SR2x"
+number = "EASA.IM.A.007"
+revision = "Issue 19, 22 April 2026"
+publisher = "European Union Aviation Safety Agency"
+retrieved_from = "https://www.easa.europa.eu/en/downloads/7512/en"
+retrieved_on = "2026-12-25"
+sha256 = "fd956109569e1e94b082307a414c9ad98184536bd696d87af367496f06cb0948"

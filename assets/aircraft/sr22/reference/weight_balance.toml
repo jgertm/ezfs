@@ -1,0 +1,72 @@
+# Cirrus SR22: weights, loading arms and centre of gravity limits, transcribed from the handbook.
+#
+# Units are those of the handbook and are part of each column name. See
+# ../../README.md for the file format and documents.toml for the
+# documents cited.
+
+[values.weights]
+citation = { document = "poh", page = "1-6, 2-8", pdf_page = 44 }
+max_takeoff_lb = 3400
+max_landing_lb = 3400
+baggage_allowance_lb = 130
+
+[values.fuel]
+citation = { document = "poh", page = "6-6, 6-15", pdf_page = 181 }
+usable_gal = 81.0
+weight_lb_per_gal = 6.0
+usable_lb = 486.0
+
+[[table]]
+id = "loading_arms"
+title = "Loading Data"
+citation = { document = "poh", figure = "6-7", page = "6-15", pdf_page = 181 }
+conditions = {}
+notes = [
+  "Inches aft of the datum, 100 in ahead of the firewall.",
+]
+keys = ["item"]
+columns = ["item", "arm_in"]
+rows = [
+  ["front_seats", 143.5],
+  ["rear_seats", 180.0],
+  ["baggage", 208.0],
+  ["usable_fuel", 154.9],
+]
+
+[[table]]
+id = "cg_limits"
+title = "Center of Gravity Limits"
+citation = { document = "poh", figure = "2-4", page = "2-9", pdf_page = 45 }
+conditions = {}
+notes = [
+  "Straight lines between the points of each limit.",
+]
+keys = ["limit", "weight_lb"]
+columns = ["limit", "weight_lb", "cg_in", "percent_mac"]
+rows = [
+  ["forward", 2100, 137.8, 9.8],
+  ["forward", 2700, 139.1, 12.5],
+  ["forward", 3400, 142.3, 19.2],
+  ["aft", 2100, 148.1, 31.5],
+  ["aft", 3400, 148.1, 31.5],
+]
+
+[[table]]
+id = "moment_limits"
+title = "Moment Limits"
+citation = { document = "poh", figure = "6-8", page = "6-16", pdf_page = 182 }
+conditions = {}
+keys = ["weight_lb"]
+columns = ["weight_lb", "minimum_1000_lb_in", "maximum_1000_lb_in"]
+rows = [
+  [2200, 304, 326],
+  [2700, 375, 400],
+  [3050, 429, 452],
+  [3400, 483, 504],
+]
+
+[[product_check]]
+what = "usable fuel weight at 6 lb per gallon"
+product = ["fuel.usable_gal", "fuel.weight_lb_per_gal"]
+equals = "fuel.usable_lb"
+tolerance = 0.01

@@ -148,11 +148,13 @@ def airliner(aircraft):
 
 if __name__ == "__main__":
     light("c172sp")
-    for aircraft in ("c172sp", "pa28"):
+    for aircraft in ("c172sp", "pa28", "sr22"):
         inlets(aircraft)
     # At the instrument panel and at the baggage wall, where the skin draws in.
     for first, last in ((1.2, 1.6), (3.8, 4.1)):
         inside("pa28", first, last, {"panel_charcoal"}, {"paint_white", "paint_trim", "paint_accent", "glass"})
+    for first, last in ((2.6, 3.1), (5.2, 5.6)):
+        inside("sr22", first, last, {"panel_charcoal"}, {"paint_white", "paint_trim", "paint_accent", "glass"})
     pilatus()
     # Beside the windshield, where the fuselage narrows fast. The black skin ends ahead of it.
     inside("t38a", 2.95, 3.4, {"interior", "black"}, {"white", "glass"})
