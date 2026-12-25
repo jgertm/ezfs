@@ -85,7 +85,7 @@ fn live_list_captures_only_its_buttons_and_requires_release_after_closing() {
     f = frame(&ac, f, &mut tracking, pad(&[], &[]));
     f = frame(&ac, f, &mut tracking, pad(&[0, 15], &[]));
     assert_eq!(f.controls.brake, 1.0);
-    assert_eq!(f.controls.flaps, 1.0 / 3.0);
+    assert_eq!(f.controls.flaps, ac.flap_positions()[1].1);
     // The list opens as X comes up: held, X is the autopilot's.
     f = frame(&ac, f, &mut tracking, pad(&[2], &[]));
     f = frame(&ac, f, &mut tracking, pad(&[], &[]));
@@ -377,7 +377,7 @@ fn the_right_stick_works_the_list_while_the_left_stick_flies() {
             f = frame(f, &[], &[left, (2, 0.7), (3, 0.6)]);
         }
         f = frame(f, &[], &[left]);
-        assert_eq!((actions::selected(&ac, &f), f.controls.flaps), (actions::Action::Flaps, 1.0 / 3.0));
+        assert_eq!((actions::selected(&ac, &f), f.controls.flaps), (actions::Action::Flaps, ac.flap_positions()[1].1));
         // Down a row, and the pitch trim held nose up a second and a
         // half: as far as its keys move it (`input::trim::travel`).
         for _ in 0..trim - flaps {

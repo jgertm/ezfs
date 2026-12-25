@@ -25,6 +25,18 @@ flap_time = 8.0       # s for the flaps' whole travel; estimated
 gear_time = 6.0       # s to retract or extend; estimated, typical of hydraulic gear of this size
 airbrake_time = 3.0   # s to extend; estimated
 
+# The lever's positions, degrees (airframe.toml, `detents`): take-off and
+# landing (reference/limitations.toml).
+[[flap_positions]]
+name = "up"
+at = 0.0
+[[flap_positions]]
+name = "20"
+at = 0.588
+[[flap_positions]]
+name = "34"
+at = 1.0
+
 # What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
 # Type certificate data sheet, pages 2 and 3 (reference/limitations.toml),
 # acrobatic category: Vmo 370 KEAS and Mach 0.72, Vd 420 KEAS and Mach 0.77,

@@ -22,6 +22,20 @@ wing_span = 10.9728   # m, 36 ft 0 in
 chord = 1.49352       # m, mean aerodynamic chord 58.8 in
 flap_time = 9.0       # s for the flaps' whole travel; estimated
 
+# The lever's positions, degrees (airframe.toml, `detents`).
+[[flap_positions]]
+name = "up"
+at = 0.0
+[[flap_positions]]
+name = "10"
+at = 0.3333333333333333
+[[flap_positions]]
+name = "20"
+at = 0.6666666666666666
+[[flap_positions]]
+name = "30"
+at = 1.0
+
 # What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
 # POH 2-10: +4.4 g and -1.76 g at 2200 lb, and the same weight at 2550 lb,
 # +3.8 g; +3.0 g with the flaps down. POH 2-4, figure 2-1, calibrated: Vne

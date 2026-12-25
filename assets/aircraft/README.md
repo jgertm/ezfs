@@ -105,6 +105,8 @@ Add a `PanelKind` and its draw code for a new set of instruments.
 Give the published limits of the airframe in the `[structure]` record of `flight.toml`. See [`Structure`](../../sim/src/structure.rs).
 Without it, no load breaks the aircraft.
 
+Give each position of the flap lever in `[[flap_positions]]`, with the name from the handbook. [The test](../../session/tests/flaps.rs) lists them for the fleet.
+
 The loading record supports up to eight stations. Its reference mass must match within 0.05 kg.
 The reference centre of gravity must match within 1 mm.
 Give envelope points in order of increasing weight. The last point sets the category weight limit.
@@ -130,7 +132,7 @@ Give a turbofan in `[turbofan]` instead. Fit it to the certified thrust and fuel
 
 ### Transport aircraft
 
-- Give the flap lever's detents in `[[flap_positions]]`, and the slats for each flap position in `slats`.
+- Give the slats for each flap position in `slats`.
 - Use the `slat` input for a leading-edge device. Give its delay of the stall as `stall_delay` in `[flaps.slat]`.
 - Give the chord that a slat or a flap adds, and the deflection where it is all out, as `area`.
 - Use `flight_spoiler` for the panels that also roll the aircraft, and `ground_spoiler` for the others. Give `airbrake_flight`.

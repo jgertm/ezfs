@@ -8,6 +8,18 @@ flap_time = 13 # manual p. 1-20A, 10 to 17 s
 gear_time = 6 # manual p. 1-22
 airbrake_time = 3 # manual p. 1-22
 
+# The lever stops the flaps at any angle (manual p. 1-22). These are the
+# positions of its procedures.
+[[flap_positions]]
+name = "up"
+at = 0.0
+[[flap_positions]]
+name = "60%"
+at = 0.6
+[[flap_positions]]
+name = "100%"
+at = 1.0
+
 # What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
 # Manual, pages 5-1 to 5-4: +7.33 g and -3.0 g with 1600 lb of fuel or less,
 # which is 9810 lb with a crew of two; +6.0 g fully fueled, the same weight.
