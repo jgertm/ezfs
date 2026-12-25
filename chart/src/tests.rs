@@ -3,7 +3,7 @@ use super::*;
 const KPAO: [f64; 2] = [37.461111, -122.115];
 
 fn view(lat: f64, lon: f64, heading_deg: f64) -> View {
-    View { lat, lon, heading: heading_deg.to_radians(), width_nm: 20.0, size: [600.0, 500.0], text: 11.0 }
+    View { lat, lon, heading: heading_deg.to_radians(), at: None, width_nm: 20.0, size: [600.0, 500.0], text: 11.0 }
 }
 
 /// The place `nm` along a true bearing from a place, on the plane.
@@ -81,7 +81,7 @@ fn some_data() -> Data {
             lon: KPAO[1],
             towered: Some(true),
             hard: Some(true),
-            runways: vec![Runway { ends: [[37.458, -122.1123], [37.4645, -122.1178]], width: 21.0 }],
+            runways: vec![Runway { ends: [[37.458, -122.1123], [37.4645, -122.1178]], width: 21.0, names: ["31".into(), "13".into()] }],
             site: Site::Land,
             private: false,
             fuel: true,
@@ -150,7 +150,7 @@ fn a_runway_holds_what_is_on_it() {
     for (lat, lon) in [(37.46, -122.115), (-17.0, 179.999), (71.0, 25.0)] {
         let end = |nm: f64| ahead(lat, lon, 45.0, nm);
         let wrapped = |[y, x]: [f64; 2]| [y, if x > 180.0 { x - 360.0 } else { x }];
-        let runway = Runway { ends: [wrapped(end(0.0)), wrapped(end(900.0 / NM))], width: 30.0 };
+        let runway = Runway { ends: [wrapped(end(0.0)), wrapped(end(900.0 / NM))], width: 30.0, ..Runway::default() };
         let beside = |along: f64, off: f64| {
             let [y, x] = end(along / NM);
             wrapped(ahead(y, x, 135.0, off / NM))
@@ -159,5 +159,85 @@ fn a_runway_holds_what_is_on_it() {
             let [y, x] = beside(along, off);
             assert_eq!(runway.holds(y, x), on, "{along} m along, {off} m beside, at {lat}, {lon}");
         }
+    }
+}
+
+const ANYWHERE: [[f64; 2]; 7] = [KPAO, [0.0, 180.0], [-16.5, -179.95], [89.99, 40.0], [-89.95, 123.0], [64.0, -21.9], [-33.9, 151.2]];
+
+/// How far apart two places are, m.
+fn apart(a: [f64; 2], b: [f64; 2]) -> f64 {
+    Plane::new(a[0], a[1]).project(b[0], b[1]).length()
+}
+
+/// A click is a place, and the place is under the click, at every zoom,
+/// wherever the map has been dragged to.
+#[test]
+fn a_click_is_a_place_at_every_zoom() {
+    for [lat, lon] in ANYWHERE {
+        for width_nm in [1.0, 5.0, 20.0, 80.0] {
+            let home = View { width_nm, ..view(lat, lon, 123.0) };
+            let moved = home.dragged([300.0, 300.0], [90.0, 420.0]).dragged([10.0, 20.0], [500.0, 400.0]);
+            for v in [home, moved] {
+                let t = Transform::new(&v);
+                for at in [[0.0, 0.0], [600.0, 500.0], [17.0, 400.0]] {
+                    let [plat, plon] = t.place(at);
+                    assert!(plat.abs() <= 90.0 && plon.abs() <= 180.0);
+                    assert!(close(t.pixel(plat, plon), at, 0.02), "{at:?} at {lat},{lon}, {width_nm} NM, came back {:?}", t.pixel(plat, plon));
+                }
+            }
+        }
+    }
+}
+
+/// The place under the pointer stays there as the map is zoomed and
+/// dragged, and the map does not turn: the aircraft's nose stays up.
+#[test]
+fn the_place_under_the_pointer_stays() {
+    for [lat, lon] in ANYWHERE {
+        let v = view(lat, lon, 123.0);
+        let at = [450.0, 80.0];
+        let place = Transform::new(&v).place(at);
+        for factor in [0.25, 0.8, 1.3, 6.0] {
+            let near = v.zoomed(at, factor);
+            assert!((near.width_nm - 20.0 / factor).abs() < 1e-9);
+            let is = Transform::new(&near).pixel(place[0], place[1]);
+            assert!(close(is, at, 0.05), "{lat},{lon} times {factor}: {is:?}");
+            // Back again: where it was, to a metre.
+            let back = near.zoomed(at, 1.0 / factor);
+            assert!(apart(back.middle(), v.middle()) < 1.0, "{} m off", apart(back.middle(), v.middle()));
+        }
+        let to = [100.0, 480.0];
+        let dragged = v.dragged(at, to);
+        let t = Transform::new(&dragged);
+        assert!(close(t.pixel(place[0], place[1]), to, 0.05));
+        let nose = ahead(lat, lon, 123.0, 2.0);
+        let (tail, nose) = (t.pixel(lat, lon), t.pixel(nose[0], nose[1]));
+        assert!((nose[0] - tail[0]).abs() < 0.5 && nose[1] < tail[1], "at {lat},{lon} the nose is at {nose:?} from {tail:?}");
+    }
+}
+
+#[test]
+fn the_zoom_has_ends() {
+    let v = view(KPAO[0], KPAO[1], 0.0);
+    assert_eq!(v.zoomed([10.0, 10.0], 1e6).width_nm, moved::LEAST_NM);
+    assert_eq!(v.zoomed([10.0, 10.0], 1e-6).width_nm, moved::MOST_NM);
+    let near = v.zoomed([10.0, 10.0], 1e6);
+    assert_eq!(near.zoomed([400.0, 10.0], 2.0), near, "at its end it does not move");
+}
+
+/// Close to it, an airport's runway is drawn to scale, with its numbers
+/// at its own ends.
+#[test]
+fn close_to_an_airport_its_runways_have_numbers() {
+    let ground = |_: f64, _: f64| Some(Ground { height: 0.0, water: 0.0, built: 0.0 });
+    let far = draw(&view(KPAO[0] - 0.01, KPAO[1], 0.0), &some_data(), &ground, &Palette::CHART);
+    assert!(!far.labels.iter().any(|l| l.text == "31"));
+    let v = View { width_nm: 2.0, ..view(KPAO[0] - 0.004, KPAO[1], 0.0) };
+    let near = draw(&v, &some_data(), &ground, &Palette::CHART);
+    let t = Transform::new(&v);
+    for (name, [lat, lon]) in [("31", [37.458, -122.1123]), ("13", [37.4645, -122.1178])] {
+        let label = near.labels.iter().find(|l| l.text == name).unwrap_or_else(|| panic!("no {name}: {:?}", near.labels));
+        let end = t.pixel(lat, lon);
+        assert!(close([label.at[0] + 9.6, label.at[1] + 5.5], end, 25.0), "{name} at {:?}, its end at {end:?}", label.at);
     }
 }

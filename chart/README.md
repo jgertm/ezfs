@@ -21,12 +21,16 @@ The map has the symbology of an FAA VFR chart, adapted to the dark menu panels.
 
 The aircraft is a gold symbol below the centre. A dashed range ring and its distance in NM go around it. A mark shows north.
 
+A view can have a different place in its middle (`View::at`) and a width from 1 NM to 80 NM ([moved.rs](src/moved.rs)).
+The place under the pointer or between two fingers stays there when the map zooms.
+
 ## Airport symbols
 
 The symbols agree with the FAA Chart Users' Guide, effective 9 July 2026, VFR Terms and Symbols, Airports.
 
 1. A field with a hard runway of 1,500 ft to 8,069 ft is a filled disc. The runways are cut out of the disc in their true directions.
 2. A field with a runway longer than 8,069 ft shows its runways as outlines, to scale.
+   A map that is close enough shows the runways of each field to scale, with their numbers.
 3. A field with no hard runway is an open circle.
 4. A heliport has an H in the circle. A private field has an R. A seaplane base has an anchor.
 5. Four ticks around the symbol show fuel. A star on top shows a rotating beacon.

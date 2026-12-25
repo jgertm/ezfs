@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use app::native::{Options, Sim};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, PhysicalKey};
 #[cfg(test)]
@@ -446,7 +446,14 @@ impl ApplicationHandler for Program {
                 sim.keys_lost();
                 sim.mouse_lost();
             }
-            WindowEvent::CursorMoved { position, .. } => self.cursor = (position.x as f32, position.y as f32),
+            WindowEvent::CursorMoved { position, .. } => {
+                self.cursor = (position.x as f32, position.y as f32);
+                if !self.grabbed {
+                    sim.pointer_moved(self.cursor.0, self.cursor.1);
+                }
+            }
+            WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } if !self.grabbed => sim.pointer_up(),
+            WindowEvent::PinchGesture { delta, .. } => sim.pinch(delta),
             WindowEvent::MouseInput { state, button, .. } if self.grabbed => {
                 let button = match button {
                     MouseButton::Left => 0,
@@ -475,7 +482,15 @@ impl ApplicationHandler for Program {
                 MouseScrollDelta::LineDelta(_, y) => sim.mouse_wheel(-y as f64, 1),
                 MouseScrollDelta::PixelDelta(p) => sim.mouse_wheel(-p.y, 0),
             },
-            WindowEvent::Touch(touch) if touch.phase == winit::event::TouchPhase::Started => { sim.pointer(touch.location.x as f32, touch.location.y as f32); },
+            WindowEvent::Touch(touch) => {
+                let phase = match touch.phase {
+                    TouchPhase::Started => record::Phase::Down,
+                    TouchPhase::Moved => record::Phase::Move,
+                    TouchPhase::Ended => record::Phase::Up,
+                    TouchPhase::Cancelled => record::Phase::Lost,
+                };
+                sim.finger(touch.id as u32, phase, touch.location.x as f32, touch.location.y as f32)
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 let Some((code, key)) = codes(&event.physical_key, &event.logical_key) else { return };
                 match event.state {

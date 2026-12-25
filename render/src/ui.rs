@@ -34,11 +34,32 @@ impl Part {
     }
 }
 
+/// A part drawn elsewhere and larger or smaller (`Frame::put_moved`): each of
+/// its pixels times `scale`, and `by` on; and the rectangle (x, y, width,
+/// height, pixels) that it is cut to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Moved {
+    pub scale: f32,
+    pub by: [f32; 2],
+    pub within: [f32; 4],
+}
+
+impl Moved {
+    /// The scale and the offset in clip space of a frame of a size.
+    fn clip_space(&self, size: (u32, u32)) -> [f32; 4] {
+        let [x, y] = self.by;
+        [self.scale, self.scale, self.scale - 1.0 + 2.0 * x / size.0 as f32, 1.0 - self.scale - 2.0 * y / size.1 as f32]
+    }
+}
+
+/// `Moved::clip_space` of what is not moved.
+const STILL: [f32; 4] = [1.0, 1.0, 0.0, 0.0];
+
 #[derive(Default)]
 pub struct Frame {
     vertices: Vec<Vertex>,
     /// Parts put (`put`), each drawn before the corner at its index.
-    parts: Vec<(usize, Part)>,
+    parts: Vec<(usize, Part, Option<Moved>)>,
     images: Vec<(u64, [f32; 4])>,
     pub paused: bool,
     pub size: (u32, u32),
@@ -130,11 +151,20 @@ impl Frame {
         if self.parts.is_empty() {
             return std::borrow::Cow::Borrowed(&self.vertices);
         }
-        let mut out = Vec::with_capacity(self.vertices.len() + self.parts.iter().map(|(_, p)| p.vertices.len()).sum::<usize>());
+        let mut out = Vec::with_capacity(self.vertices.len() + self.parts.iter().map(|(_, p, _)| p.vertices.len()).sum::<usize>());
         let mut from = 0;
-        for (at, part) in &self.parts {
+        for (at, part, moved) in &self.parts {
             out.extend_from_slice(&self.vertices[from..*at]);
-            out.extend_from_slice(&part.vertices);
+            match moved {
+                None => out.extend_from_slice(&part.vertices),
+                Some(moved) => {
+                    let [sx, sy, x, y] = moved.clip_space(self.size);
+                    let to = |v: &Vertex| Vertex { position: [v.position[0] * sx + x * v.position[2], v.position[1] * sy + y * v.position[2], v.position[2]], ..*v };
+                    let mut cut = Frame { size: self.size, vertices: part.vertices.iter().map(to).collect(), ..Frame::default() };
+                    cut.clip(0, moved.within);
+                    out.extend(cut.vertices);
+                }
+            }
             from = *at;
         }
         out.extend_from_slice(&self.vertices[from..]);
@@ -205,10 +235,18 @@ impl Frame {
     /// Draws a `part` again. A part from a frame of another size is
     /// refused: its corners are in that frame's clip space.
     pub fn put(&mut self, part: &Part) -> bool {
+        self.place(part, None)
+    }
+    /// `put`, moved: what the GPU holds of the part stays there, so a map
+    /// is dragged and zoomed at no cost until it is drawn again.
+    pub fn put_moved(&mut self, part: &Part, moved: Moved) -> bool {
+        self.place(part, Some(moved))
+    }
+    fn place(&mut self, part: &Part, moved: Option<Moved>) -> bool {
         if !part.fits(self) {
             return false;
         }
-        self.parts.push((self.vertices.len(), part.clone()));
+        self.parts.push((self.vertices.len(), part.clone(), moved));
         true
     }
 
@@ -455,6 +493,9 @@ pub(crate) struct Overlay {
     /// The parts' triangles on the GPU, by the part: those the last
     /// frame put.
     parts: std::collections::HashMap<u64, wgpu::Buffer>,
+    /// Where what is drawn goes, an instance each: the frame's own, which
+    /// stays, then each of its parts; and what the buffer has.
+    places: Option<(Vec<[f32; 4]>, wgpu::Buffer)>,
 }
 impl Overlay {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
@@ -486,10 +527,15 @@ impl Overlay {
             immediate_size: 0,
         });
         let attributes = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x4,2=>Float32x4];
+        let place = wgpu::vertex_attr_array![3=>Float32x4];
         let buffers = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &attributes,
+        }), Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<[f32; 4]>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &place,
         })];
         let make = |entry: &str, ui: bool| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -555,6 +601,7 @@ impl Overlay {
             frame: Frame::default(),
             buffer: None,
             parts: std::collections::HashMap::new(),
+            places: None,
         }
     }
     pub fn image(
@@ -697,8 +744,8 @@ impl Overlay {
             if self.frame.paused { frozen } else { scene },
         );
         self.frozen = self.frame.paused;
-        self.parts.retain(|id, _| self.frame.parts.iter().any(|(_, p)| p.id == *id));
-        for (_, part) in &self.frame.parts {
+        self.parts.retain(|id, _| self.frame.parts.iter().any(|(_, p, _)| p.id == *id));
+        for (_, part, _) in &self.frame.parts {
             self.parts.entry(part.id).or_insert_with(|| {
                 device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("UI part"),
@@ -707,6 +754,17 @@ impl Overlay {
                 })
             });
         }
+        let size = self.frame.size;
+        let wanted: Vec<[f32; 4]> = std::iter::once(STILL).chain(self.frame.parts.iter().map(|(_, _, moved)| moved.map_or(STILL, |m| m.clip_space(size)))).collect();
+        if self.places.as_ref().is_none_or(|(had, _)| *had != wanted) {
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("UI places"),
+                contents: bytemuck::cast_slice(&wanted),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+            self.places = Some((wanted, buffer));
+        }
+        let places = &self.places.as_ref().unwrap().1;
         if !self.frame.vertices.is_empty() || !self.frame.parts.is_empty() {
             let own = (!self.frame.vertices.is_empty()).then(|| {
                 &*self.buffer.get_or_insert_with(|| {
@@ -731,9 +789,10 @@ impl Overlay {
                 ..Default::default()
             });
             pass.set_pipeline(&self.pipeline);
+            pass.set_vertex_buffer(1, places.slice(..));
             // The frame's own corners, with each part drawn in its place.
             let mut from = 0;
-            for (at, part) in self.frame.parts.iter().map(|(at, p)| (*at, Some(p))).chain([(self.frame.vertices.len(), None)]) {
+            for (n, (at, part)) in self.frame.parts.iter().map(|(at, p, m)| (*at, Some((p, m)))).chain([(self.frame.vertices.len(), None)]).enumerate() {
                 if let Some(own) = own
                     && at > from
                 {
@@ -741,9 +800,19 @@ impl Overlay {
                     pass.draw(from as u32..at as u32, 0..1);
                 }
                 from = at;
-                if let Some(part) = part {
+                if let Some((part, moved)) = part {
+                    let n = n as u32 + 1;
+                    if let Some(Moved { within: [x, y, w, h], .. }) = *moved {
+                        // Whole pixels, and none off the frame.
+                        let (x0, y0) = (x.max(0.0).round().min(size.0 as f32) as u32, y.max(0.0).round().min(size.1 as f32) as u32);
+                        let (x1, y1) = ((x + w).round().clamp(x0 as f32, size.0 as f32) as u32, (y + h).round().clamp(y0 as f32, size.1 as f32) as u32);
+                        pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
+                    }
                     pass.set_vertex_buffer(0, self.parts[&part.id].slice(..));
-                    pass.draw(0..part.vertices.len() as u32, 0..1);
+                    pass.draw(0..part.vertices.len() as u32, n..n + 1);
+                    if moved.is_some() {
+                        pass.set_scissor_rect(0, 0, size.0, size.1);
+                    }
                 }
             }
         }
@@ -789,13 +858,14 @@ impl Overlay {
             pass.set_pipeline(&self.image_pipeline);
             pass.set_bind_group(0, group, &[]);
             pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.set_vertex_buffer(1, places.slice(..));
             pass.draw(0..6, 0..1);
         }
     }
 }
 const SHADER: &str = r#"
 struct Text { @builtin(position) position: vec4f, @location(0) color: vec4f, @location(1) stroke: vec4f }
-@vertex fn text_vertex(@location(0) at: vec3f, @location(1) color: vec4f, @location(2) stroke: vec4f) -> Text { return Text(vec4f(at.xy,0,at.z),color,stroke); }
+@vertex fn text_vertex(@location(0) at: vec3f, @location(1) color: vec4f, @location(2) stroke: vec4f, @location(3) place: vec4f) -> Text { return Text(vec4f(at.xy*place.xy+place.zw*at.z,0,at.z),color,stroke); }
 @fragment fn image_pixel(in: Text) -> @location(0) vec4f { return read(vec2i(in.color.xy*vec2f(textureDimensions(scene)))); }
 @fragment fn ink(in: Text) -> @location(0) vec4f {
     let d = length(vec2f(max(abs(in.stroke.x) - in.stroke.z, 0.), in.stroke.y)) - in.stroke.w;
@@ -1023,6 +1093,26 @@ mod tests {
                 assert_eq!(draw(label), draw(expected));
             }
         }
+    }
+
+    /// A part moved goes where its pixels would, and is cut to its rectangle.
+    #[test]
+    fn a_part_is_drawn_moved_scaled_and_cut() {
+        use super::{Frame, Moved};
+        let frame = || Frame { size: (200, 100), ..Frame::default() };
+        let of = |x, y, w, h| {
+            let mut f = frame();
+            f.rect(x, y, w, h, [1.; 4]);
+            f
+        };
+        let bounds = |f: &Frame| {
+            let at: Vec<[f32; 2]> = f.corners().iter().map(|c| [(c.0[0] / c.0[2] + 1.0) * 100.0, (1.0 - c.0[1] / c.0[2]) * 50.0]).collect();
+            [0, 1].map(|i| (at.iter().map(|p| p[i]).fold(f32::INFINITY, f32::min).round(), at.iter().map(|p| p[i]).fold(f32::NEG_INFINITY, f32::max).round()))
+        };
+        let part = of(10., 20., 30., 10.).part(0);
+        let mut moved = frame();
+        assert!(moved.put_moved(&part, Moved { scale: 2.0, by: [5.0, -10.0], within: [0., 0., 70., 100.] }));
+        assert_eq!(bounds(&moved), bounds(&of(25., 30., 45., 20.)));
     }
 
     #[test]

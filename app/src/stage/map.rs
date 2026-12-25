@@ -8,6 +8,10 @@ pub(crate) struct Map;
 
 pub(crate) fn want(_: &mut App) {}
 
+pub(crate) fn ground(_: &App, _: &terrain::Tiles) -> Vec<terrain::TileId> {
+    Vec::new()
+}
+
 /// The scene page makes no sound.
 pub(crate) fn resistivity(_: &Map, _: &session::airport::Site, _: &terrain::Tiles, _: f64, _: f64) -> f64 {
     0.0

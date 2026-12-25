@@ -3,10 +3,12 @@
 //! display list (`draw`). It has no GPU and no page in it. `tile` is
 //! the file of the map's own data; README.md says what the map shows.
 //!
-//! Positions go to a plane that touches the ellipsoid under the
-//! aircraft (`Plane`): east and north in metres. The plane has no
+//! Positions go to a plane that touches the ellipsoid in the middle of
+//! the map (`Plane`), which is under the aircraft until the map is moved
+//! (`moved`): east and north in metres. The plane has no
 //! singularity at a pole or at the antimeridian.
 
+pub mod moved;
 pub mod place;
 pub mod tile;
 
@@ -27,11 +29,13 @@ pub enum Site {
     Seaplane,
 }
 
-/// A runway: its two ends, [lat, lon] degrees, and its width, m.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A runway: its two ends, [lat, lon] degrees, its width, m, and what each
+/// end is called, as `31`; empty where the data does not say.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Runway {
     pub ends: [[f64; 2]; 2],
     pub width: f64,
+    pub names: [String; 2],
 }
 
 impl Runway {
@@ -104,8 +108,11 @@ pub struct View {
     /// The aircraft's place, degrees.
     pub lat: f64,
     pub lon: f64,
-    /// True heading, radians: it points up on the map.
+    /// The aircraft's true heading, radians: it points up on the map.
     pub heading: f64,
+    /// The place drawn where the aircraft is until the map is moved,
+    /// degrees; None for the aircraft's own (`moved`).
+    pub at: Option<[f64; 2]>,
     /// Nautical miles across the map's width.
     pub width_nm: f64,
     /// The map's width and height, pixels.
@@ -114,7 +121,8 @@ pub struct View {
     pub text: f32,
 }
 
-/// Where the aircraft is drawn: across the middle, this far down.
+/// Where the aircraft, or the place the map is moved to, is drawn: across
+/// the middle, this far down.
 pub const AIRCRAFT_DOWN: f32 = 0.62;
 
 /// A straight piece of line, pixels.
@@ -250,15 +258,23 @@ pub struct Transform {
     cos: f64,
     /// Pixels a metre.
     pub scale: f64,
-    /// The aircraft's pixel.
+    /// The pixel of the view's middle (`View::middle`).
     pub centre: [f64; 2],
 }
 
 impl Transform {
     pub fn new(view: &View) -> Transform {
-        let (sin, cos) = view.heading.sin_cos();
+        let own = Plane::new(view.lat, view.lon);
+        let (mut sin, mut cos) = view.heading.sin_cos();
+        let mut plane = own;
+        if let Some([lat, lon]) = view.at {
+            // The way the aircraft points, carried over to the middle.
+            plane = Plane::new(lat, lon);
+            let up = own.east * sin + own.north * cos;
+            (sin, cos) = up.dot(plane.east).atan2(up.dot(plane.north)).sin_cos();
+        }
         Transform {
-            plane: Plane::new(view.lat, view.lon),
+            plane,
             sin,
             cos,
             scale: view.size[0] as f64 / (view.width_nm * NM),
@@ -345,7 +361,7 @@ pub fn draw(view: &View, data: &Data, ground: &dyn Fn(f64, f64) -> Option<Ground
     // The range ring, dim, and its figure.
     let ring = ring_nm(view.width_nm);
     let radius = (ring * NM * t.scale) as f32;
-    let centre = [t.centre[0] as f32, t.centre[1] as f32];
+    let centre = t.pixel(view.lat, view.lon);
     let ring_points: Vec<[f32; 2]> = (0..=96).map(|i| {
         let a = i as f32 / 96.0 * std::f32::consts::TAU;
         [centre[0] + radius * a.sin(), centre[1] - radius * a.cos()]
@@ -361,14 +377,19 @@ pub fn draw(view: &View, data: &Data, ground: &dyn Fn(f64, f64) -> Option<Ground
     // The ring's figure where the ring crosses the lower left.
     let a = std::f32::consts::PI * 1.25;
     let at = [centre[0] + radius * a.sin(), centre[1] - radius * a.cos()];
-    labels.fixed(&mut d, &figure, [at[0] - labels.width(&figure) - 2.0 * u, at[1] + 2.0 * u], palette.dim);
+    let at = [at[0] - labels.width(&figure) - 2.0 * u, at[1] + 2.0 * u];
+    if inside(&bounds, at, 0.0) && inside(&bounds, [at[0] + labels.width(&figure), at[1] + view.text], 0.0) {
+        labels.fixed(&mut d, &figure, at, palette.dim);
+    }
     // In order of priority, each clear of all before it: airports, the
     // checkpoints, towns, the larger first, and the airspace's limits.
     airports(&mut d, &mut labels, &t, data, palette, &bounds, u);
     waypoints(&mut d, &mut labels, &t, data, palette, &bounds, u);
     towns(&mut d, &mut labels, &t, view, data, palette, &bounds, u);
     airspace_labels(&mut d, &mut labels, &t, data, palette, &bounds);
-    aircraft(&mut d, centre, u, palette);
+    if inside(&bounds, centre, -12.0 * u) {
+        aircraft(&mut d, centre, u, palette);
+    }
     d.rects = labels.placed;
     d
 }
@@ -733,12 +754,18 @@ fn star(c: [f32; 2], r: f32) -> Vec<[f32; 2]> {
 /// effective 9 July 2026, VFR Terms and Symbols, Airports, p. 14).
 const PATTERN_FT: f64 = 8069.0;
 
+/// How many times the disc's radius a runway is long on the map from
+/// where it is drawn to scale: a choice, one and a half discs.
+const TO_SCALE: f32 = 3.0;
+
 /// A chart's airport symbols (FAA Chart Users' Guide, effective 9 July
 /// 2026, VFR Terms and Symbols, Airports, pp. 14 and 23):
 ///
 /// - a hard runway to 8069 ft: a filled disc, the runways cut out of it
 ///   in their true directions;
 /// - a longer one: the runways outlined to scale;
+/// - one that the map is close enough to draw larger than its disc: the
+///   same, and each end has its number;
 /// - another surface: an open circle; a heliport an H in it, a seaplane
 ///   base an anchor, a private field an R;
 /// - fuel: four ticks round the symbol; a rotating beacon: a star on top;
@@ -759,7 +786,8 @@ fn airports(d: &mut Display, labels: &mut place::Placer, t: &Transform, data: &D
         let color = if a.towered == Some(true) { p.blue } else { p.magenta };
         let ends: Vec<[[f32; 2]; 2]> = a.runways.iter().map(|w| [t.pixel(w.ends[0][0], w.ends[0][1]), t.pixel(w.ends[1][0], w.ends[1][1])]).collect();
         let hard = a.site == Site::Land && !a.private && a.hard != Some(false) && !ends.is_empty();
-        let long = hard && longest > PATTERN_FT * 0.3048;
+        let scaled = (longest * t.scale) as f32;
+        let long = hard && (longest > PATTERN_FT * 0.3048 || scaled > TO_SCALE * radius);
         let symbol = if long {
             let (mut x0, mut y0, mut x1, mut y1) = (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
             for q in ends.iter().flatten() {
@@ -832,6 +860,22 @@ fn airports(d: &mut Display, labels: &mut place::Placer, t: &Transform, data: &D
         if a.beacon {
             let top = [(symbol.x + symbol.w / 2.0), symbol.y + 0.15 * radius];
             d.fills.push((star(top, 0.42 * radius), color));
+        }
+        if long && scaled > TO_SCALE * radius {
+            // Each end's number beyond it, on the runway's line.
+            for (w, [p0, p1]) in a.runways.iter().zip(&ends) {
+                for (name, end, other) in [(&w.names[0], p0, p1), (&w.names[1], p1, p0)] {
+                    let (dx, dy) = (end[0] - other[0], end[1] - other[1]);
+                    let l = dx.hypot(dy).max(1e-3);
+                    let (wide, out) = (labels.width(name), 0.5 * labels.size);
+                    // From the end to the middle of the name's box.
+                    let reach = out + 0.5 * (wide * (dx / l).abs() + labels.size * (dy / l).abs());
+                    let at = [end[0] + dx / l * reach - 0.5 * wide, end[1] + dy / l * reach - 0.5 * labels.size];
+                    if !name.is_empty() {
+                        labels.fixed_if_free(d, name, at, p.ink);
+                    }
+                }
+            }
         }
         labels.keep_clear(symbol);
         labels.place(d, &a.ident, symbol, color);

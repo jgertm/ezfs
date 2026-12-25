@@ -244,6 +244,36 @@ rust_test(
     ],
 )
 
+# A flight taken to another place by the map, in each aircraft: over a
+# mountain, a city and water, near a pole and over the date line, from the
+# ground, a crash and the autopilot, and flown on for ten seconds.
+rust_test(
+    name = "teleport_test",
+    size = "small",
+    srcs = ["tests/teleport.rs"],
+    data = [
+        "//assets/aircraft/b738:flight",
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/crj7:flight",
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/pa28:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/sr22:flight",
+        "//assets/aircraft/t38a:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = [
+        ":session",
+        "//input",
+        "//laps",
+        "//sim",
+    ],
+)
+
 # The autopilot, the wing leveller, end to end in each aircraft: from
 # level flight, a climb, a descent, a turn, an upset, an updraft and
 # turbulence, to wings level at the altitude where it is level; refused on

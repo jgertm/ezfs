@@ -86,6 +86,22 @@ impl Solids {
 pub fn frame(solids: &Shared, landmarks: &landmarks::Shared, buildings: &buildings::Shared, state: &State, eyes: &[DVec3], lines: &[Course], dt: f64, complete: bool, now: bool) {
     let first = (complete || !eyes.is_empty()) && solids.borrow().next == HEAD_START;
     let Some(wanted) = solids.borrow_mut().flown(dt, now || first, &landmarks.borrow().index, state, eyes, lines) else { return };
+    request(solids, landmarks, buildings, wanted);
+}
+
+/// How high the highest thing by some places is above the ellipsoid, m, once
+/// what stands there is known: None before.
+pub fn highest(solids: &Shared, landmarks: &landmarks::Shared, buildings: &buildings::Shared, places: &[Course]) -> Option<Option<f64>> {
+    let mut wanted = solids.borrow_mut().world.ask(&landmarks.borrow().index, places);
+    wanted.pages.retain(|&n| !landmarks.borrow().index.cells[n as usize].page_failed);
+    if wanted.files.is_empty() && wanted.pages.is_empty() && !solids.borrow().waits() {
+        return Some(solids.borrow().world.top());
+    }
+    request(solids, landmarks, buildings, wanted);
+    None
+}
+
+fn request(solids: &Shared, landmarks: &landmarks::Shared, buildings: &buildings::Shared, wanted: solids::Wanted) {
     landmarks::request_pages(landmarks, &wanted.pages);
     for file in wanted.files {
         let there = match file.source {

@@ -223,7 +223,7 @@ impl ChartTile {
                 };
                 let runways = runways.iter().map(|(r, width)| {
                     let e = unpack(r);
-                    crate::Runway { ends: [e[0], e[1]], width: *width as f64 }
+                    crate::Runway { ends: [e[0], e[1]], width: *width as f64, ..Default::default() }
                 }).collect();
                 crate::Airport { ident, name, lat: at(lat), lon: at(lon), towered: flag(towered), hard: flag(hard), runways, site, private: flags & 1 != 0, fuel: flags & 2 != 0, beacon: flags & 4 != 0 }
             }).collect(),
@@ -266,7 +266,7 @@ mod tests {
                 lon: -122.11505,
                 towered: Some(true),
                 hard: None,
-                runways: vec![crate::Runway { ends: [[37.46375, -122.11766], [37.45849, -122.11244]], width: 21.0 }],
+                runways: vec![crate::Runway { ends: [[37.46375, -122.11766], [37.45849, -122.11244]], width: 21.0, ..Default::default() }],
                 site: crate::Site::Land,
                 private: false,
                 fuel: true,

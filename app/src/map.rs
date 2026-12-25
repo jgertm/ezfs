@@ -11,8 +11,13 @@
 //!
 //! A map takes the Steam Deck about 100 ms. Where there are threads
 //! (`assets::elsewhere`), one of those makes it, and the menu has the
-//! last map of the same place until it is done. While tiles come, a new
-//! map is begun at most once in `AGAIN`.
+//! last map until it is done, moved and scaled to where it is now where the
+//! player has moved or zoomed it (`roam`). While tiles come, a new map is
+//! begun at most once in `AGAIN`; in the page, which has one thread, that
+//! of another view once the view has been at rest for `RESTED`.
+//!
+//! A map that has been moved asks for the chart's tiles and the ground
+//! there (`ground`). The runways' numbers are the airports' index's.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -20,7 +25,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use chart::tile::{ChartTile, LEVEL};
-use render::ui::Frame;
+use render::ui::{Frame, Moved};
 use terrain::Surface;
 
 use crate::{App, assets, platform};
@@ -38,6 +43,14 @@ pub const WIDTH_NM: f64 = 20.0;
 /// How long after a map was begun the next is, ms, where only what has
 /// come since is different: a choice.
 const AGAIN: f64 = 1000.0;
+/// How long a view is at rest before the page makes its map, ms: a choice.
+const RESTED: f64 = 120.0;
+/// The widest map that asks for its runways' numbers, nautical miles: at a
+/// wider one no runway is drawn to scale but the longest.
+const NUMBERED_NM: f64 = 30.0;
+/// How far from a runway's end in the chart's data the index's is, m, at
+/// the most.
+const SAME_END: f64 = 150.0;
 
 #[derive(Default)]
 pub(crate) struct Map {
@@ -58,14 +71,19 @@ pub(crate) struct Map {
     /// Whether a thread makes one, and when the last was begun, ms.
     making: Cell<bool>,
     begun: Cell<f64>,
+    /// The view last drawn, and since when, ms.
+    seen: Cell<Option<([i64; 9], f64)>>,
 }
 
-type Framed = ((Key, [u32; 2]), render::ui::Part);
+/// A map's key and corner, what it is of, and its triangles.
+type Framed = ((Key, [u32; 2]), chart::View, render::ui::Part);
 
 /// What a map depends on: a change of any part draws it again.
 #[derive(Clone, Copy, PartialEq)]
 struct Key {
-    view: [i64; 6],
+    view: [i64; 9],
+    /// The airports' index has come, whose numbers the runways have.
+    numbered: bool,
     tiles: usize,
     /// Which tiles of the ground are under it (`Tiles::print_about`), and
     /// how many of the geoid's have come.
@@ -82,10 +100,10 @@ fn degrees(reach: f64, lat: f64) -> (f64, f64) {
     (reach / 111_000.0, reach / (111_000.0 * lat.to_radians().cos().max(0.01)))
 }
 
-/// The tiles of the chart's level within `REACH` of a place, degrees.
-fn about(lat: f64, lon: f64) -> Vec<(u32, u32)> {
+/// The tiles of the chart's level within `reach` m of a place, degrees.
+fn about(lat: f64, lon: f64, reach: f64) -> Vec<(u32, u32)> {
     let size = 180.0 / (1u64 << LEVEL) as f64;
-    let (dlat, dlon) = degrees(REACH, lat);
+    let (dlat, dlon) = degrees(reach, lat);
     let columns = 2u32 << LEVEL;
     let (y0, y1) = (((lat - dlat + 90.0) / size).floor().max(0.0) as u32, ((lat + dlat + 90.0) / size).floor().min((1 << LEVEL) as f64 - 1.0) as u32);
     let (x0, x1) = (((lon - dlon + 180.0) / size).floor() as i64, ((lon + dlon + 180.0) / size).floor() as i64);
@@ -98,6 +116,7 @@ pub(crate) fn want(app: &mut App) {
     if !(app.completed || app.ready && !app.still) {
         return;
     }
+    let moved = moved(app).map(|v| (v, reach(&v)));
     let map = &mut app.map;
     if map.index.is_none() {
         if !map.asked_index {
@@ -134,7 +153,8 @@ pub(crate) fn want(app: &mut App) {
     }
     let g = sim::geodesy::from_ecef(app.flight.state.pos);
     let index = map.index.as_ref().unwrap();
-    for at in about(g.lat.to_degrees(), g.lon.to_degrees()) {
+    let moved = moved.map(|(v, reach)| about(v.middle()[0], v.middle()[1], reach)).unwrap_or_default();
+    for at in about(g.lat.to_degrees(), g.lon.to_degrees(), REACH).into_iter().chain(moved) {
         let Some(label) = index.get(&name(at.0, at.1)) else { continue };
         if map.asked.insert(at) {
             let (come, path) = (map.come.clone(), format!("{TILES}{}?v={label}", name(at.0, at.1)));
@@ -155,7 +175,7 @@ pub(crate) fn is_water(map: &Map, runway: &session::airport::Site, tiles: &terra
 /// Whether a paved runway of the map's tiles that have come is at a place,
 /// degrees.
 fn is_runway(map: &Map, lat: f64, lon: f64) -> bool {
-    about(lat, lon).iter().filter_map(|at| map.tiles.get(at)).flat_map(|t| &t.airports).filter(|a| a.hard != Some(false)).flat_map(|a| &a.runways).any(|r| r.holds(lat, lon))
+    about(lat, lon, REACH).iter().filter_map(|at| map.tiles.get(at)).flat_map(|t| &t.airports).filter(|a| a.hard != Some(false)).flat_map(|a| &a.runways).any(|r| r.holds(lat, lon))
 }
 
 /// The flow resistivity of the ground at a place, rad, as the terrain's
@@ -174,20 +194,20 @@ pub(crate) fn resistivity(map: &Map, runway: &session::airport::Site, tiles: &te
 }
 
 /// The chart's tiles about a place that have come.
-fn near(app: &App, lat: f64, lon: f64) -> Vec<Arc<ChartTile>> {
-    about(lat, lon).iter().filter_map(|at| app.map.tiles.get(at).cloned()).collect()
+fn near(app: &App, [lat, lon]: [f64; 2], reach: f64) -> Vec<Arc<ChartTile>> {
+    about(lat, lon, reach).iter().filter_map(|at| app.map.tiles.get(at).cloned()).collect()
 }
 
 /// The map's data where no tile has come: the airports' index's.
-fn indexed(app: &App, lat: f64, lon: f64) -> chart::Data {
+fn indexed(app: &App, [lat, lon]: [f64; 2], reach: f64) -> chart::Data {
     let mut data = chart::tile::merge(std::iter::empty());
     if let Some(index) = &app.index {
         let here = sim::Geodetic::from_degrees(lat, lon, 0.0);
         data.airports = index
-            .within_radius_nm(here, REACH / chart::NM)
+            .within_radius_nm(here, reach / chart::NM)
             .into_iter()
             .map(|(e, _)| {
-                let runways: Vec<chart::Runway> = e.runways.iter().map(|r| chart::Runway { ends: [[r.ends[0].lat, r.ends[0].lon], [r.ends[1].lat, r.ends[1].lon]], width: r.width }).collect();
+                let runways: Vec<chart::Runway> = e.runways.iter().map(|r| chart::Runway { ends: [[r.ends[0].lat, r.ends[0].lon], [r.ends[1].lat, r.ends[1].lon]], width: r.width, ..Default::default() }).collect();
                 let n = runways.len().max(1) as f64;
                 let lat = runways.iter().map(|r| r.ends[0][0] + r.ends[1][0]).sum::<f64>() / (2.0 * n);
                 let lon = runways.iter().map(|r| r.ends[0][1] + r.ends[1][1]).sum::<f64>() / (2.0 * n);
@@ -218,32 +238,105 @@ fn heading(app: &App) -> f64 {
     yaw.rem_euclid(std::f64::consts::TAU)
 }
 
-/// The map of the paused flight at `size` pixels, with the menus' text size.
-fn view(app: &App, size: [f32; 2], text: f32) -> chart::View {
+/// The map of the paused flight at `size` pixels, with the menus' text
+/// size, where the player has moved it.
+pub(crate) fn view(app: &App, size: [f32; 2], text: f32) -> chart::View {
     let g = sim::geodesy::from_ecef(app.flight.state.pos);
-    chart::View { lat: g.lat.to_degrees(), lon: g.lon.to_degrees(), heading: heading(app), width_nm: WIDTH_NM, size, text }
+    let (at, width_nm) = crate::pause::roamed(app);
+    chart::View { lat: g.lat.to_degrees(), lon: g.lon.to_degrees(), heading: heading(app), at, width_nm, size, text }
+}
+
+/// The map that the menu shows, if the player has moved or zoomed it.
+fn moved(app: &App) -> Option<chart::View> {
+    let rect = crate::pause::map_place(app, app.pause.as_ref()?)?;
+    let view = view(app, [rect[2], rect[3]], crate::pause::text_size(app));
+    (view.at.is_some() || view.width_nm != WIDTH_NM).then_some(view)
+}
+
+/// How far the map's farthest corner is from its middle, m.
+fn corner(view: &chart::View) -> f64 {
+    let t = chart::Transform::new(view);
+    let [w, h] = view.size;
+    [[0.0, 0.0], [w, 0.0], [0.0, h], [w, h]].map(|at| { let [e, n] = t.metres(at); e.hypot(n) }).into_iter().fold(0.0, f64::max)
+}
+
+/// How far from its middle a map wants the chart's tiles, m.
+fn reach(view: &chart::View) -> f64 {
+    corner(view).max(REACH)
 }
 
 /// How far the ground is asked for, degrees: to the farthest corner, and
 /// a little more.
 fn ground_reach(view: &chart::View) -> (f64, f64) {
-    let t = chart::Transform::new(view);
-    let [w, h] = view.size;
-    let far = [[0.0, 0.0], [w, 0.0], [0.0, h], [w, h]].map(|at| { let [e, n] = t.metres(at); e.hypot(n) }).into_iter().fold(0.0, f64::max);
-    let (dlat, dlon) = degrees(1.02 * far, view.lat.abs() + 0.5);
+    let lat = view.middle()[0].abs();
+    let (dlat, dlon) = degrees(1.02 * corner(view), lat + 0.5);
     // Over a pole there is ground of every longitude.
-    (dlat, if view.lat.abs() + dlat >= 89.0 { 180.0 } else { dlon })
+    (dlat, if lat + dlat >= 89.0 { 180.0 } else { dlon })
+}
+
+/// How many places across a moved map, and down it, its ground is asked for.
+const GROUND: usize = 5;
+
+/// The tiles of the ground that a moved map wants, the coarsest first: to
+/// the level whose tiles are half its size, so that the ground is as fine as
+/// the map's own grid (`chart`'s `relief`) and a few tiles cover it; and all
+/// there are where a flight may be taken.
+pub(crate) fn ground(app: &App, tiles: &terrain::Tiles) -> Vec<terrain::TileId> {
+    let marked = crate::pause::marked(app);
+    let Some(view) = moved(app) else { return marked.map_or(Vec::new(), |[lat, lon]| tiles.candidates(lat, lon)) };
+    let t = chart::Transform::new(&view);
+    let [w, h] = view.size;
+    let half = 0.5 * f64::from(w.max(h)) / t.scale;
+    let level = (180.0 * 111_000.0 / half).log2().floor().max(0.0) as u8;
+    let on = |i: usize, most: f32| most * i as f32 / (GROUND - 1) as f32;
+    let places = (0..GROUND * GROUND).map(|k| t.place([on(k % GROUND, w), on(k / GROUND, h)]));
+    let mut wanted: Vec<terrain::TileId> = places.flat_map(|[lat, lon]| tiles.candidates(lat, lon)).filter(|id| id.level <= level).collect();
+    wanted.extend(marked.into_iter().flat_map(|[lat, lon]| tiles.candidates(lat, lon)));
+    wanted.sort_by_key(|id| (id.level, id.x, id.y));
+    wanted.dedup();
+    wanted
+}
+
+/// A view as numbers that are the same for the same map: to 0.1 m at the
+/// closest, a tenth of a pixel.
+fn print(v: &chart::View) -> [i64; 9] {
+    let [lat, lon] = v.middle();
+    [
+        (v.lat * 1e6) as i64,
+        (v.lon * 1e6) as i64,
+        (v.heading * 1e4) as i64,
+        v.size[0] as i64,
+        v.size[1] as i64,
+        (v.text * 8.0) as i64,
+        (lat * 1e6) as i64,
+        (lon * 1e6) as i64,
+        (v.width_nm * 1e4) as i64,
+    ]
 }
 
 /// What a map depends on.
 fn key(app: &App, v: &chart::View) -> Key {
     let (dlat, dlon) = ground_reach(v);
+    let [lat, lon] = v.middle();
     Key {
-        view: [(v.lat * 1e6) as i64, (v.lon * 1e6) as i64, (v.heading * 1e4) as i64, v.size[0] as i64, v.size[1] as i64, (v.text * 8.0) as i64],
+        view: print(v),
+        numbered: app.index.is_some(),
         tiles: app.map.tiles.len(),
-        terrain: app.terrain.borrow().tiles.print_about(v.lat, v.lon, dlat, dlon),
+        terrain: app.terrain.borrow().tiles.print_about(lat, lon, dlat, dlon),
         sea: app.geoid.tiles(),
     }
+}
+
+/// An airport's indicator, and its runways' ends, degrees, with their
+/// numbers.
+type Ends = (String, Vec<([f64; 2], String)>);
+
+/// Those of the airports on a map that is close enough.
+fn numbers(app: &App, view: &chart::View) -> Vec<Ends> {
+    let Some(index) = app.index.as_ref().filter(|_| view.width_nm <= NUMBERED_NM) else { return Vec::new() };
+    let [lat, lon] = view.middle();
+    let ends = |e: &session::index::Entry| e.runways.iter().flat_map(|r| &r.ends).map(|e| ([e.lat, e.lon], e.id.clone())).collect();
+    index.within_radius_nm(sim::Geodetic::from_degrees(lat, lon, 0.0), corner(view) / chart::NM + 1.0).into_iter().map(|(e, _)| (e.icao.clone(), ends(e))).collect()
 }
 
 /// What a map is made of, as it is at one moment: a thread makes it.
@@ -252,6 +345,8 @@ struct Made {
     near: Vec<Arc<ChartTile>>,
     /// Without the chart's tiles.
     indexed: Option<chart::Data>,
+    /// The runways' ends of each airport on the map, by its indicator.
+    numbers: Vec<Ends>,
     ground: terrain::Patch,
     geoid: Arc<terrain::Geoid>,
 }
@@ -259,19 +354,36 @@ struct Made {
 impl Made {
     fn of(app: &App, view: chart::View) -> Made {
         let (dlat, dlon) = ground_reach(&view);
-        let near = near(app, view.lat, view.lon);
-        let indexed = near.is_empty().then(|| indexed(app, view.lat, view.lon));
-        Made { near, indexed, ground: app.terrain.borrow().tiles.about(view.lat, view.lon, dlat, dlon), geoid: app.geoid.clone(), view }
+        let (middle, reach) = (view.middle(), reach(&view));
+        let near = near(app, middle, reach);
+        let indexed = near.is_empty().then(|| indexed(app, middle, reach));
+        let ground = app.terrain.borrow().tiles.about(middle[0], middle[1], dlat, dlon);
+        Made { near, indexed, numbers: numbers(app, &view), ground, geoid: app.geoid.clone(), view }
     }
 
-    fn display(self) -> chart::Display {
+    /// The map's data, the runways numbered.
+    fn data(&self) -> chart::Data {
+        let mut data = self.indexed.clone().unwrap_or_else(|| chart::tile::merge(self.near.iter().map(|t| &**t)));
+        for airport in &mut data.airports {
+            let Some((_, ends)) = self.numbers.iter().find(|(icao, _)| *icao == airport.ident) else { continue };
+            for runway in &mut airport.runways {
+                runway.names = runway.ends.map(|[lat, lon]| {
+                    let plane = chart::Plane::new(lat, lon);
+                    let off = |end: &([f64; 2], String)| plane.project(end.0[0], end.0[1]).length();
+                    ends.iter().filter(|end| off(end) < SAME_END).min_by(|a, b| off(a).total_cmp(&off(b))).map(|end| end.1.clone()).unwrap_or_default()
+                });
+            }
+        }
+        data
+    }
+
+    fn display(&self) -> chart::Display {
         let ground = |lat: f64, lon: f64| {
             let tile = self.ground.finest_loaded(lat, lon)?;
             let sea = self.geoid.height_if_there(lat, lon)?;
             Some(chart::Ground { height: (tile.height(lat, lon) - sea) as f32, water: tile.water(lat, lon) as f32, built: chart::tile::built_at(&self.near, lat, lon) })
         };
-        let data = self.indexed.unwrap_or_else(|| chart::tile::merge(self.near.iter().map(|t| &**t)));
-        chart::draw(&self.view, &data, &ground, &chart::Palette::CHART)
+        chart::draw(&self.view, &self.data(), &ground, &chart::Palette::CHART)
     }
 }
 
@@ -286,19 +398,31 @@ pub(crate) fn draw(app: &App, frame: &mut Frame, rect: [f32; 4], text: f32) {
     }
     let view = view(app, [w, h], text);
     let framed = (key(app, &view), [x.to_bits(), y.to_bits()]);
+    let now = platform::now();
+    let since = match map.seen.get() {
+        Some((seen, since)) if seen == framed.0.view => since,
+        _ => now,
+    };
+    map.seen.set(Some((framed.0.view, since)));
     // The same map at the same place: its triangles as last cut. Where
     // only what has come since is different, they are drawn until the
-    // next is done; of another place or size, none is.
-    let last = map.framed.borrow().as_ref().filter(|((k, at), part)| k.view == framed.0.view && *at == framed.1 && part.fits(frame)).cloned();
-    let now = platform::now();
+    // next is done, and moved with a view that is; of another flight's
+    // place or size, none is.
+    let last = map.framed.borrow().as_ref().filter(|((k, at), _, part)| k.view[..6] == framed.0.view[..6] && *at == framed.1 && part.fits(frame)).cloned();
     // A picture asked for has its map at once, and so has a test.
     let waits = !app.still && !app.driven && (cfg!(target_arch = "wasm32") || assets::elsewhere());
-    if let Some((k, part)) = &last
-        && (*k == framed || waits && (assets::elsewhere() || now - map.begun.get() < AGAIN))
-    {
-        frame.put(part);
-        if *k == framed || now - map.begun.get() < AGAIN {
+    if let Some((k, was, part)) = &last {
+        let same = k.0.view == framed.0.view;
+        let soon = if same { now - map.begun.get() < AGAIN } else { !assets::elsewhere() && now - since < RESTED };
+        if *k == framed {
+            frame.put(part);
             return;
+        }
+        if waits && (assets::elsewhere() || soon) {
+            if same { frame.put(part) } else { frame.put_moved(part, shift(was, &view, rect)) };
+            if soon {
+                return;
+            }
         }
     }
     if waits && assets::elsewhere() {
@@ -311,7 +435,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame, rect: [f32; 4], text: f32) {
             let made = assets::aside(move || {
                 let mut frame = Frame::new(size, true);
                 cut(&mut frame, &made.display(), rect, text);
-                (framed, frame.part(0))
+                (framed, view, frame.part(0))
             });
             *come.borrow_mut() = Some(made.await);
             if let Some(shared) = weak.upgrade() {
@@ -323,7 +447,18 @@ pub(crate) fn draw(app: &App, frame: &mut Frame, rect: [f32; 4], text: f32) {
     map.begun.set(now);
     let mark = frame.mark();
     cut(frame, &Made::of(app, view).display(), rect, text);
-    *map.framed.borrow_mut() = Some((framed, frame.part(mark)));
+    *map.framed.borrow_mut() = Some((framed, view, frame.part(mark)));
+}
+
+/// Where the map of the view `was` goes to stand for that of `is`, both in
+/// `rect`: its middle where that place is now, at the scale of now.
+fn shift(was: &chart::View, is: &chart::View, rect: [f32; 4]) -> Moved {
+    let (from, to) = (chart::Transform::new(was), chart::Transform::new(is));
+    let scale = (to.scale / from.scale) as f32;
+    let middle = was.middle();
+    let at = to.pixel(middle[0], middle[1]);
+    let on = |i: usize| rect[i] + at[i] - (rect[i] + from.centre[i] as f32) * scale;
+    Moved { scale, by: [on(0), on(1)], within: rect }
 }
 
 /// Adds the map to `frame` at `rect`, cut to it.
@@ -364,17 +499,16 @@ pub(crate) fn shown(app: &App) -> serde_json::Value {
     let Some(rect) = crate::pause::map_place(app, p) else { return serde_json::Value::Null };
     let (view, text) = (view(app, [rect[2], rect[3]], crate::pause::text_size(app)), crate::pause::text_size(app));
     let framed = (key(app, &view), [rect[0].to_bits(), rect[1].to_bits()]);
-    let d = Made::of(app, view).display();
+    let made = Made::of(app, view);
+    let (d, data) = (made.display(), made.data());
     // Whether the menu has the map of what has come, and the same one as
     // made here.
-    let current = app.map.framed.borrow().as_ref().filter(|(k, _)| *k == framed).map(|(_, part)| {
+    let current = app.map.framed.borrow().as_ref().filter(|(k, ..)| *k == framed).map(|(.., part)| {
         let mut frame = Frame::new(app.renderer.size(), true);
         cut(&mut frame, &d, rect, text);
         frame.part(0).same(part)
     });
     let g = sim::geodesy::from_ecef(app.flight.state.pos);
-    let near = near(app, g.lat.to_degrees(), g.lon.to_degrees());
-    let data = if near.is_empty() { indexed(app, g.lat.to_degrees(), g.lon.to_degrees()) } else { chart::tile::merge(near.iter().map(|t| &**t)) };
     serde_json::json!({
         "rect": rect,
         "current": current,
@@ -432,7 +566,7 @@ fn water_here(app: &App) -> serde_json::Value {
 fn built_here(app: &App) -> serde_json::Value {
     let g = sim::geodesy::from_ecef(app.flight.state.pos);
     let (lat, lon) = (g.lat.to_degrees(), g.lon.to_degrees());
-    let near = near(app, lat, lon);
+    let near = near(app, [lat, lon], REACH);
     let sizes: Vec<usize> = near.iter().map(|t| t.built.len()).collect();
     serde_json::json!([chart::tile::built_at(&near, lat, lon), sizes])
 }

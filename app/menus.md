@@ -47,8 +47,26 @@ With touch controls in landscape, the panel and the map are one group in the mid
 If the screen is too narrow for that group, the map is in the panel to the right of the rows.
 The map cuts each symbol, line, and label at its frame.
 The map does not show when Airport, a pad editor, or a preview is open.
-The map shows 20 NM across its width. The current heading is at the top.
+The map shows 20 NM across its width at first. The current heading of the aircraft is at the top.
 The map gets its data from the chart tiles near the aircraft. The page asks for them when the flight is ready, before the far scenery is complete.
+A map that the player moves gets the chart tiles and the terrain tiles there.
+
+The player moves and zooms the map (`roam`). The width goes from 1 NM to 80 NM.
+
+| Input | Move | Zoom | Set the marker | Fly there |
+|---|---|---|---|---|
+| Mouse | Drag | Wheel | Click | A button of the marker, or a double click |
+| Touch | One finger | Two fingers | Tap | A button of the marker, or a double tap |
+| Keys | | `+` and `-` | | |
+| Gamepad | Right stick | L2 and R2 | A | A |
+
+The right stick of a gamepad shows a cross-hair. The marker goes to the cross-hair.
+Escape or B removes the marker. The target button or Home puts the aircraft in the middle again.
+
+Fly here puts the flight in the air at the marker, [clear of the ground and of all buildings](../session/src/teleport.rs).
+If the marker is at a runway, a second button starts the flight at that end of the runway, as the Airport screen does.
+Both apply the staged changes and resume. The flight continues when the terrain and the buildings there are loaded.
+Fly here ends a recorded flight. The map sets no marker in Air Combat or in the tutorial.
 
 ## Tables
 

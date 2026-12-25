@@ -90,8 +90,9 @@ Each item starts with its tag (u8). `record/src/lib.rs` (`Encoder`) gives the fi
 | 8 | Mouse moved | 30 | Level |
 | 9 | Mouse button | 31 | Key item |
 | 10 | Mouse wheel | 32 | Second |
-| | | 33 | Note |
-| | | 34 | Air |
+| 18 | Pointer moved, with a menu open | 33 | Note |
+| 19 | Pointer button let go | 34 | Air |
+| 20 | Finger | 21 | Trackpad pinch |
 
 The `format` field of the header is 1. A reader refuses another format.
 `record::decode` reads items. `record::files` reads chunk files and sessions. `record::summary` summarises a window.

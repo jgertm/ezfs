@@ -35,8 +35,14 @@ fn on_stick(own: &input::device::Own, key: &'static str) -> &'static str {
 /// The keycaps at the foot of a menu: the keys, or the pad's buttons
 /// once a pad flies; others while a value is typed, or a date's or a
 /// time's parts are stepped.
-fn legend(pad: bool, p: &State) -> &'static [(&'static str, &'static str)] {
+fn legend(app: &App, p: &State) -> &'static [(&'static str, &'static str)] {
+    let (pad, map) = (crate::gamepad_flies(app), map_place(app, p).is_some());
+    if crate::roam::aims(app) {
+        return &[("R STICK", "MOVE"), ("L2 R2", "ZOOM"), ("A", "SELECT"), ("B", "BACK"), ("START", "RESUME")];
+    }
     match (pad, p.edit.is_some(), typing(p)) {
+        (false, false, _) if map => &[("↑ ↓", "MOVE"), ("← →", "CHANGE"), ("↵", "SELECT"), ("ESC", "BACK"), ("P", "RESUME"), ("+ -", "ZOOM")],
+        (true, false, _) if map => &[("D-PAD", "MOVE"), ("A", "SELECT"), ("B", "BACK"), ("START", "RESUME"), ("R STICK", "MAP")],
         (false, false, _) => &[("↑ ↓", "MOVE"), ("← →", "CHANGE"), ("↵", "SELECT"), ("ESC", "BACK"), ("P", "RESUME")],
         (true, false, _) => &[("D-PAD", "MOVE"), ("A", "SELECT"), ("B", "BACK"), ("START", "RESUME")],
         (false, true, true) => &[("A-Z 0-9", "TYPE"), ("←", "ERASE"), ("↵", "DONE"), ("ESC", "CANCEL")],
@@ -141,6 +147,8 @@ struct Draft {
     based: bool,
     restart: bool,
     aircraft_restart: bool,
+    /// The place, degrees, that the map's marker takes the flight to.
+    there: Option<[f64; 2]>,
     utc: f64,
     mode: Mode,
 }
@@ -162,6 +170,8 @@ pub(crate) struct State {
     note: String,
     previews: HashMap<usize, Option<(u32, u32)>>,
     nearby_airports: Option<Vec<Row>>,
+    /// Where the player has the map.
+    pub(crate) roam: crate::roam::Roam,
 }
 struct WeatherPreset {
     name: &'static str,
@@ -466,6 +476,7 @@ fn draft(app: &App) -> Draft {
         based: false,
         restart: false,
         aircraft_restart: false,
+        there: None,
         utc: app.flight.utc,
         mode: s.mode,
     }
@@ -522,6 +533,7 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
             note: String::new(),
             previews: HashMap::new(),
             nearby_airports: None,
+            roam: Default::default(),
         });
     } else if let Some(p) = &mut app.pause {
         if !p.busy {
@@ -1515,6 +1527,9 @@ fn resume(app: &mut App) {
             } else {
                 None
             };
+            if let Some([lat, lon]) = d.there {
+                crate::tiles::load_at(&terrain, lat, lon).await?;
+            }
             if let Some((_, a, end)) = &d.airport {
                 let site = a
                     .takeoff(end)
@@ -1558,7 +1573,7 @@ fn resume(app: &mut App) {
             // if this flight starts at a place.
             let stays = d.based && app.start.place.is_some() && !leaves && !d.restart;
             // Another place, time, aircraft or mode ends a recorded flight.
-            let recorded = if changed || (d.airport.is_some() && !stays) || d.restart || utc != app.flight.utc || app.start.settings.mode != before.mode { crate::recorded::leave(app) } else { &[] };
+            let recorded = if changed || d.there.is_some() || (d.airport.is_some() && !stays) || d.restart || utc != app.flight.utc || app.start.settings.mode != before.mode { crate::recorded::leave(app) } else { &[] };
             if leaves {
                 crate::tutorial::leave(app, d.airport.is_some());
             }
@@ -1576,7 +1591,7 @@ fn resume(app: &mut App) {
             if !round && app.combat.take().is_some() {
                 app.flight.lights = session::flight::Switches::default();
             }
-            let reposition = (round && app.combat.is_none()) || d.airport.is_some() || changed || d.restart || d.aircraft_restart;
+            let reposition = (round && app.combat.is_none()) || d.airport.is_some() || changed || d.restart || d.aircraft_restart || d.there.is_some();
             if let Some((code, airport, end)) = d.airport.clone() {
                 app.site = airport.takeoff(&end).unwrap();
                 app.code = code;
@@ -1592,8 +1607,20 @@ fn resume(app: &mut App) {
             app.flight = if app.still { crate::flight::Flight { weather: w, utc, ..app.flight } } else { session::flight::in_weather(&app.flight, w, utc) };
             app.flight.paused = false;
             if reposition {
+                // One that has not arrived yet goes on from where it was.
+                if let (Some(_), Some(crate::Placing::There { before, .. })) = (d.there, app.placing) {
+                    app.flight = session::flight::in_weather(&before, w, utc);
+                    app.flight.paused = false;
+                }
                 let placing = if round {
                     crate::Placing::Round
+                } else if let Some([lat, lon]) = d.there {
+                    // What an aircraft has used and lost is not another's.
+                    if changed {
+                        let state = sim::State { used: Default::default(), damage: Default::default(), ..app.flight.state };
+                        app.flight = crate::flight::Flight { state, controls: Default::default(), autopilot: Default::default(), autothrottle: Default::default(), ..app.flight };
+                    }
+                    crate::Placing::There { lat, lon, before: app.flight }
                 } else if (stays || d.airport.is_none()) && d.aircraft_restart && !d.restart {
                     crate::Placing::Start
                 } else if field(&d, "start-air") == "true" {
@@ -1624,10 +1651,53 @@ fn resume(app: &mut App) {
         if let Err(e) = result {
             if let Some(p) = &mut app.pause {
                 p.busy = false;
+                p.draft.there = None;
                 p.note = format!("Could not resume: {e:?}");
             }
         }
     });
+}
+
+/// Where the player has the map: the place in its middle, degrees, and its
+/// width, nautical miles.
+pub(crate) fn roamed(app: &App) -> (Option<[f64; 2]>, f64) {
+    app.pause.as_ref().map_or((None, crate::map::WIDTH_NM), |p| (p.roam.at, p.roam.width_nm))
+}
+
+/// The place that is marked on the map, degrees.
+pub(crate) fn marked(app: &App) -> Option<[f64; 2]> {
+    app.pause.as_ref().and_then(|p| p.roam.marker)
+}
+
+/// Whether the menu would resume into a round of Air Combat.
+pub(crate) fn stages_combat(app: &App) -> bool {
+    app.pause.as_ref().is_some_and(|p| p.draft.mode == Mode::Combat)
+}
+
+/// Resumes with the flight taken where the map says, and with what else is
+/// staged: into the air there, or to the start of a runway as the Airport
+/// screen starts one.
+pub(crate) fn fly_to(app: &mut App, to: crate::roam::To) {
+    let airport = match &to {
+        crate::roam::To::Air(_) => None,
+        crate::roam::To::Runway(code, _) => app.index.as_ref().and_then(|index| index.airport(code)),
+    };
+    let d = &mut app.pause.as_mut().unwrap().draft;
+    d.there = None;
+    match (to, airport) {
+        (crate::roam::To::Air(place), _) => d.there = Some(place),
+        (crate::roam::To::Runway(code, end), Some(airport)) => {
+            d.fields.insert("airport-code".into(), code.clone());
+            d.fields.insert("start-air".into(), "false".into());
+            (d.airport, d.based, d.restart) = (Some((code, airport, end)), false, true);
+        }
+        _ => return,
+    }
+    resume(app);
+    // Refused at once: the next resume goes nowhere.
+    if let Some(p) = app.pause.as_mut().filter(|p| !p.busy) {
+        p.draft.there = None;
+    }
 }
 
 /// The menu closed, nothing staged applied, and the flight resumed: as
@@ -1735,7 +1805,7 @@ pub(crate) fn key(app: &mut App, code: &str, key: &str, repeat: bool) -> bool {
             }
             _ => {}
         }
-    } else {
+    } else if !crate::roam::key(app, code) {
         match code {
             "Escape" => {
                 if !repeat {
@@ -1886,6 +1956,11 @@ pub(crate) fn pads(app: &mut App) -> bool {
             // A finger, wherever the focus is.
             || p.press.filter(|press| !press.dragged).and_then(|press| row_at(app, press.at)).is_some_and(|i| matches!(r[i].action, Action::Tune(crate::tune::Knob::ResetAll)));
         crate::tune::hold(app, held);
+    }
+    let edges = if active { crate::roam::pads(app, edges) } else { edges };
+    if app.pause.as_ref().is_some_and(|p| p.busy) {
+        publish(app);
+        return true;
     }
     for button in edges {
         if button == Function::Pause {
@@ -2074,6 +2149,9 @@ pub(crate) fn touch_down(app: &mut App, id: i32, x: f32, y: f32) -> bool {
     if app.pause.is_none() {
         return false;
     }
+    if crate::roam::down(app, id, x, y) {
+        return true;
+    }
     let (_, _, _, _, start) = geometry(app);
     app.pause.as_mut().unwrap().press = Some(Press { id, at: (x, y), top: start, dragged: false });
     true
@@ -2081,7 +2159,10 @@ pub(crate) fn touch_down(app: &mut App, id: i32, x: f32, y: f32) -> bool {
 
 /// The finger moved: past a third of a row up or down, it drags the rows
 /// with it, and the focus stays on a row shown.
-pub(crate) fn touch_move(app: &mut App, id: i32, _x: f32, y: f32) -> bool {
+pub(crate) fn touch_move(app: &mut App, id: i32, x: f32, y: f32) -> bool {
+    if crate::roam::moved(app, id, x, y) {
+        return true;
+    }
     let Some(press) = app.pause.as_ref().and_then(|p| p.press).filter(|p| p.id == id) else {
         return false;
     };
@@ -2105,6 +2186,9 @@ pub(crate) fn touch_move(app: &mut App, id: i32, _x: f32, y: f32) -> bool {
 
 /// The finger lifted: a tap where it went down, if it did not drag.
 pub(crate) fn touch_up(app: &mut App, id: i32) -> bool {
+    if crate::roam::up(app, id) {
+        return true;
+    }
     let Some(press) = app.pause.as_ref().and_then(|p| p.press).filter(|p| p.id == id) else {
         return false;
     };
@@ -2181,6 +2265,9 @@ pub(crate) fn pointer(app: &mut App, x: f32, y: f32) -> bool {
     // done; the tap then does what it does.
     if app.pause.as_ref().is_some_and(|p| p.edit.is_some() && !typing(p)) {
         activate(app, Action::Done);
+    }
+    if crate::roam::down(app, crate::roam::MOUSE, x, y) {
+        return true;
     }
     let (scale, top, height, _, start) = geometry(app);
     let pn = panel(app);
@@ -3312,6 +3399,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             let [x, y, w, h] = rect;
             frame.rect(x - 2.0 * u, y - 2.0 * u, w + 4.0 * u, h + 4.0 * u, PANEL);
             crate::map::draw(app, frame, rect, ts);
+            crate::roam::draw(app, frame);
         }
         if p.screen == Screen::Airport && !typing(p) && room {
             let (airport, chosen) = p.draft.airport.as_ref().map_or((&app.airport, &app.runway), |(_, a, r)| (a, r));
@@ -3354,7 +3442,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         } else {
             // What the keys or the pad last used do, as keycaps: no
             // sentences.
-            let legend = legend(crate::gamepad_flies(app), p);
+            let legend = legend(app, p);
             // Above the attribution, which keeps the foot.
             let y = h - 28.0 * u - ts;
             let mut x = pn.left;
@@ -3546,26 +3634,29 @@ pub(crate) fn watch_pointer(shared: &crate::Shared) {
             }
         }
     });
-    // A finger on the menu moving, and lifting.
+    // A finger on the menu moving, and lifting; the mouse on its map.
     for name in ["pointermove", "pointerup", "pointercancel"] {
         let shared = shared.clone();
         crate::listen(&window, name, move |event: web_sys::Event| {
             let get = |key: &str| js_sys::Reflect::get(event.as_ref(), &JsValue::from_str(key)).ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
             let touch = js_sys::Reflect::get(event.as_ref(), &JsValue::from_str("pointerType")).ok().and_then(|t| t.as_string()).as_deref() == Some("touch");
-            if !touch {
-                return;
-            }
             let Ok(mut app) = shared.try_borrow_mut() else { return };
             let app = &mut *app;
-            let id = get("pointerId") as i32;
+            if app.pause.is_none() {
+                return;
+            }
+            let id = if touch { get("pointerId") as i32 } else { crate::roam::MOUSE };
+            let css = app.window.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1.0);
+            let k = app.renderer.size().0 as f64 / css;
+            let (x, y) = ((get("clientX") * k) as f32, (get("clientY") * k) as f32);
             let taken = match name {
-                "pointermove" => {
-                    let css = app.window.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1.0);
-                    let k = app.renderer.size().0 as f64 / css;
-                    touch_move(app, id, (get("clientX") * k) as f32, (get("clientY") * k) as f32)
-                }
-                "pointerup" => touch_up(app, id),
-                _ => app.pause.as_mut().is_some_and(|p| p.press.take().is_some()),
+                "pointermove" if touch => touch_move(app, id, x, y),
+                // Let go of where the page did not see it.
+                "pointermove" if get("buttons") == 0.0 && crate::roam::lost(app, id) => true,
+                "pointermove" => crate::roam::moved(app, id, x, y),
+                "pointerup" if touch => touch_up(app, id),
+                "pointerup" => crate::roam::up(app, id),
+                _ => crate::roam::lost(app, id) || app.pause.as_mut().is_some_and(|p| p.press.take().is_some()),
             };
             if taken {
                 event.prevent_default();
