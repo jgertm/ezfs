@@ -83,7 +83,7 @@ pub fn breakdown(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Momen
     let about_shaft = axis * e.rotor.moment.dot(axis);
     let reaction = about_shaft;
     let p_factor = e.rotor.moment - about_shaft;
-    let jet = ac.rotor.axis * ac.engine.map_or(0.0, |e| e.jet_thrust(&sim::aero::drive(ac, &sim::aero::air_at(earth, s, &sim::geodesy::local(s.pos)), s, c, 0.0)));
+    let jet = ac.rotor.axis * ac.engine.map_or(0.0, |e| e.jet_thrust(&sim::aero::drive(ac, &sim::aero::air_at(ac, earth, s, &sim::geodesy::local(s.pos)), s, c, 0.0)));
     let thrust_line = ac.rotor.hub.cross(e.rotor.force + jet) + e.jet_loads.moment;
     let earth_rate = s.att.conjugate() * sim::geodesy::gravity::ROTATION;
     let gyroscopic = -(s.omega + earth_rate).cross(sim::dynamics::spin(ac, s));
@@ -138,7 +138,7 @@ pub struct Rigging {
 /// flight: what an automatic rudder trim goes by (`sim::aircraft::TrimAid`).
 pub fn torque_over_pressure(ac: &Aircraft, earth: &Earth, t: &Trimmed) -> f64 {
     let r = rates(ac, earth, &t.state, &t.controls);
-    let air = sim::aero::air_at(earth, &t.state, &sim::geodesy::local(t.state.pos));
+    let air = sim::aero::air_at(ac, earth, &t.state, &sim::geodesy::local(t.state.pos));
     let least = ac.lateral_trim.rudder.and_then(|k| k.aid).map_or(0.0, |aid| aid.least_pressure);
     r.evaluation.engine_torque / air.qbar.max(least).max(1.0)
 }

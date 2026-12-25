@@ -4,9 +4,10 @@
 //!
 //! The step runs 250 times a second beside the renderer, so it has
 //! 4000 microseconds and should use a small fraction of one percent of
-//! them. Three flights are timed: cruise, where only the strips and the
-//! propeller work; low over the runway, where every strip also has a
-//! mirror image; and parked, where the gear does. It also counts heap
+//! them. Four flights are timed: cruise, where only the strips and the
+//! propeller work; cruise in the living air, with its gusts;
+//! low over the runway, where every strip also has a mirror image; and
+//! parked, where the gear does. It also counts heap
 //! allocations made by the step, which must be none.
 
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -16,7 +17,9 @@ use std::time::Instant;
 use clap::Parser;
 use flightlab::Day;
 use flightlab::trim::{Problem, trim};
-use sim::{Controls, DT, State, step};
+use glam::DVec3;
+use sim::atmosphere::Weather;
+use sim::{Controls, DT, Earth, State, step};
 
 /// Counts allocations, to show the step makes none.
 struct Counting;
@@ -58,9 +61,13 @@ fn main() {
         let site = flightlab::site();
         let parked = State::parked(&ac, earth, site.lat, site.lon, 0.0);
         let brakes = Controls { brake: 1.0, ..Controls::default() };
-        for (name, start, controls) in
-            [("cruise", cruise.state, cruise.controls), ("in ground effect", low.state, low.controls), ("parked", parked, brakes)]
-        {
+        let living = Earth { weather: Weather { wind: DVec3::new(-4.0, 3.0, 0.0), ..earth.weather }, utc: Some(1_776_718_800.0), ..*earth };
+        for (name, earth, start, controls) in [
+            ("cruise", earth, cruise.state, cruise.controls),
+            ("in rough air", &living, cruise.state, cruise.controls),
+            ("in ground effect", earth, low.state, low.controls),
+            ("parked", earth, parked, brakes),
+        ] {
             let before = ALLOCATIONS.load(Ordering::Relaxed);
             let started = Instant::now();
             // Restart from the same state now and then, so that the flight
@@ -69,6 +76,10 @@ fn main() {
             for i in 0..args.steps {
                 if i % 250 == 0 {
                     s = start;
+                }
+                // As a flight does each frame.
+                if i % 4 == 0 {
+                    s.around = s.around.after(earth, s.time, &sim::geodesy::local(s.pos));
                 }
                 s = step(&ac, earth, &s, &controls, DT);
             }

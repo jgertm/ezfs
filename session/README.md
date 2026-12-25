@@ -134,6 +134,8 @@ The address switch `autopilot` engages it at the start (`app/src/start.rs`).
 
 ### Tests
 
+- `//session:weather_test` flies each aircraft in wind and turbulence. It compares the load factor with gust theory, and checks a parked aircraft, the autopilot, and the level trim.
+  `bazelisk run //session:ride -- --help` writes the motion of a flight in some weather as CSV.
 - `//session:autopilot_test` flies each aircraft at a low and a high speed: level, in a climb, a descent, a turn, and a steep descending turn. It also flies from upsets, through an updraft, in a crosswind, and in moderate turbulence.
   The throttle stays where the pilot set it. From an idle descent, or slow in a turn, the test pilot sets full throttle at engagement.
   Each case flies 5 minutes engaged. After capture, the altitude stays within ±50 ft in still air and ±150 ft in moderate turbulence.

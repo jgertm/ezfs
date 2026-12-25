@@ -125,6 +125,9 @@ streams! {
     /// What an enemy's pilot in Air Combat chooses, by the place the
     /// round starts at, the enemy and the time (`combat::enemy`).
     COMBAT_PILOT = 27, version 1;
+    /// The drops of rain about the camera and on the canopy, by the drop's
+    /// number and how many went before it (`render::rain`).
+    RAIN_DROPS = 28, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

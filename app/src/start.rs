@@ -324,7 +324,7 @@ pub const HOME: &str = "KPAO";
 /// reload without starting it afresh.
 pub const DEFINING: &[&str] = &[
     "airport", "runway", "mode", "lat", "lon", "agl", "heading", "pitch", "bank", "speed", "camera", "paused", "stepped", "carried", "turn", "sway", "date", "time",
-    "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds", "marine", "aircraft", "armament", "manifest", "load", "lights", "rpm",
+    "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds", "marine", "turbulence", "aircraft", "armament", "manifest", "load", "lights", "rpm",
     "propeller-angle", "gear", "chase",
 ];
 
@@ -781,6 +781,7 @@ pub fn flown(start: &Start) -> Start {
         wind: (0.0, 0.0),
         clouds: String::new(),
         marine: None,
+        turbulence: sim::atmosphere::Turbulence::Auto,
         load: None,
         sound: address.sound,
         damage: address.damage,
@@ -875,7 +876,10 @@ pub fn finished(start: &Start, ac: &Aircraft, earth: &Earth, placed: Flight, utc
         let att = level * glam::DQuat::from_rotation_y(start.pitch.to_radians()) * glam::DQuat::from_rotation_x(start.bank.to_radians());
         // Carried, it goes level whatever way it looks.
         let along = if start.carried { level } else { att };
-        Flight { state: State { att, vel: along * glam::DVec3::new(speed(start, ac), 0.0, 0.0), ..placed.state }, ..placed }
+        // The speed is through the air; the picture of a carried aircraft
+        // has no wind.
+        let wind = if start.carried { glam::DVec3::ZERO } else { earth.wind(placed.state.pos) };
+        Flight { state: State { att, vel: along * glam::DVec3::new(speed(start, ac), 0.0, 0.0) + wind, ..placed.state }, ..placed }
     } else {
         placed
     };

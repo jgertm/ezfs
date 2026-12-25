@@ -27,6 +27,7 @@ rust_binary(
         ":flightlab",
         "//sim",
         "@crates//:clap",
+        "@crates//:glam",
     ],
 )
 

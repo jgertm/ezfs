@@ -88,8 +88,8 @@ fn standard(h: f64) -> (f64, f64) {
 }
 
 /// The weather: the air's departure from the standard atmosphere, the
-/// wind, the haze and the clouds. The same everywhere and at every
-/// height, but for where the clouds are.
+/// wind, the haze and the clouds. One report for the whole earth: `wind`
+/// has how the air moves at each place, and `clouds` where the clouds are.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Weather {
     /// How much warmer than standard the air is at every pressure
@@ -98,8 +98,8 @@ pub struct Weather {
     /// Pressure at sea level, Pa: QNH.
     pub sea_level_pressure: f64,
     /// The air's velocity over the ground in the local north, east and
-    /// down axes, m/s: a wind from the west blows east. Steady, and the
-    /// same down to the ground: there is no boundary layer.
+    /// down axes, m/s, as an aerodrome reports it, 10 m above open ground:
+    /// a wind from the west blows east. `wind::mean` has it at each height.
     pub wind: DVec3,
     /// The particles in the air.
     #[serde(default)]
@@ -108,6 +108,40 @@ pub struct Weather {
     /// (`clouds`).
     #[serde(default)]
     pub clouds: clouds::Clouds,
+    #[serde(default)]
+    pub turbulence: Turbulence,
+}
+
+/// How rough the air is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Turbulence {
+    /// As the wind, the sun and the clouds make it (`wind`).
+    #[default]
+    Auto,
+    Off,
+    /// The levels of MIL-F-8785C (`gusts::mil`), in any weather.
+    Light,
+    Moderate,
+    Severe,
+}
+
+impl Turbulence {
+    pub const ALL: [Turbulence; 5] = [Turbulence::Auto, Turbulence::Off, Turbulence::Light, Turbulence::Moderate, Turbulence::Severe];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Turbulence::Auto => "auto",
+            Turbulence::Off => "off",
+            Turbulence::Light => "light",
+            Turbulence::Moderate => "moderate",
+            Turbulence::Severe => "severe",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Turbulence> {
+        Turbulence::ALL.into_iter().find(|t| t.id() == id)
+    }
 }
 
 impl Weather {
@@ -117,6 +151,7 @@ impl Weather {
         wind: DVec3::ZERO,
         aerosol: Aerosol::CLEAR,
         clouds: clouds::Clouds::CLEAR,
+        turbulence: Turbulence::Auto,
     };
 
     /// The air at a geometric height above sea level, m.

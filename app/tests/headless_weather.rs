@@ -44,7 +44,7 @@ fn sun(sim: &Sim) -> f64 {
 #[test]
 fn wind_and_time_of_day() {
     // Noon at Palo Alto on the June solstice is 20:10 UTC.
-    let sim = &mut settled("?still&date=2026-06-21&time=20:10&lights=off", headless::SMALL);
+    let sim = &mut settled("?still&date=2026-06-21&time=20:10&lights=off&turbulence=off", headless::SMALL);
     let heading = readout(sim, "hdg");
     // The default breeze, 5 kt from 300 (app/src/start.rs,
     // DEFAULT_WIND), nearly on the nose of an aircraft lined up on runway
@@ -59,12 +59,12 @@ fn wind_and_time_of_day() {
     fill(sim, "wind-from", &heading.to_string());
     fill(sim, "wind-speed", "20");
     resume(sim);
-    // Standing still, the airspeed indicator reads the wind: about 20 kt
-    // (the field is a few feet up, so a little less), and the speed over
-    // the ground stays near nothing, the brakes off and the engine idling.
-    until(sim, 1500, "the wind on the airspeed indicator", |sim| readout(sim, "ias") >= 18.0);
+    // Standing still, the airspeed indicator reads the wind at the wing:
+    // of the 20 kt at 10 m, two thirds (`sim::wind`). The speed over the
+    // ground stays near nothing, the brakes off and the engine idling.
+    until(sim, 1500, "the wind on the airspeed indicator", |sim| readout(sim, "ias") >= 12.0);
     let (ias, gs) = (readout(sim, "ias"), readout(sim, "gs"));
-    assert!(ias <= 22.0 && gs <= 3.0, "{ias} kt through the air, {gs} over the ground");
+    assert!(ias <= 17.0 && gs <= 3.0, "{ias} kt through the air, {gs} over the ground");
 
     // Night, from its preset: the sun at its lowest, the date and time
     // the menu's.

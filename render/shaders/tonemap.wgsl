@@ -164,6 +164,11 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
     } else {
         light = composited(vec2i(position.xy));
     }
+    return displayed(light);
+}
+
+// What the display is sent for the exposed light `light`.
+fn displayed(light: vec3f) -> vec4f {
     // A picture to measure light from: linear, no curve.
     if tone.picture.w > 0.0 {
         return vec4f(srgb(clamp(light * tone.picture.w, vec3f(0.0), vec3f(1.0))), 1.0);

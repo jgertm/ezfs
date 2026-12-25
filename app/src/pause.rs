@@ -178,7 +178,7 @@ const WEATHER_PRESETS: &[WeatherPreset] = &[
         fields: &[
             ("wind-from", "0"), ("wind-speed", "0"), ("temperature", "18"),
             ("pressure", "1013"), ("visibility", "80"), ("aerosol", "continental-clean"),
-            ("haze-height", "1200"), ("clouds", ""), ("marine", "none"),
+            ("haze-height", "1200"), ("clouds", ""), ("marine", "none"), ("turbulence", "auto"),
         ],
     },
     WeatherPreset {
@@ -186,7 +186,7 @@ const WEATHER_PRESETS: &[WeatherPreset] = &[
         fields: &[
             ("wind-from", "280"), ("wind-speed", "12"), ("temperature", "14"),
             ("pressure", "1016"), ("visibility", "12"), ("aerosol", "maritime-clean"),
-            ("haze-height", "600"), ("clouds", ""), ("marine", "427,300"),
+            ("haze-height", "600"), ("clouds", ""), ("marine", "427,300"), ("turbulence", "auto"),
         ],
     },
     WeatherPreset {
@@ -194,7 +194,15 @@ const WEATHER_PRESETS: &[WeatherPreset] = &[
         fields: &[
             ("wind-from", "280"), ("wind-speed", "8"), ("temperature", "20"),
             ("pressure", "1015"), ("visibility", "60"), ("aerosol", "continental-average"),
-            ("haze-height", "1200"), ("clouds", "SCT035CU/065"), ("marine", "none"),
+            ("haze-height", "1200"), ("clouds", "SCT035CU/065"), ("marine", "none"), ("turbulence", "auto"),
+        ],
+    },
+    WeatherPreset {
+        name: "Rain showers",
+        fields: &[
+            ("wind-from", "240"), ("wind-speed", "14"), ("temperature", "14"),
+            ("pressure", "1006"), ("visibility", "40"), ("aerosol", "maritime-clean"),
+            ("haze-height", "1200"), ("clouds", "BKN025CU/130"), ("marine", "none"), ("turbulence", "auto"),
         ],
     },
     WeatherPreset {
@@ -202,7 +210,7 @@ const WEATHER_PRESETS: &[WeatherPreset] = &[
         fields: &[
             ("wind-from", "270"), ("wind-speed", "5"), ("temperature", "18"),
             ("pressure", "1016"), ("visibility", "80"), ("aerosol", "continental-clean"),
-            ("haze-height", "1200"), ("clouds", "SCT250CI/300"), ("marine", "none"),
+            ("haze-height", "1200"), ("clouds", "SCT250CI/300"), ("marine", "none"), ("turbulence", "auto"),
         ],
     },
 ];
@@ -391,7 +399,7 @@ fn staged_screens(app: &App, d: &Draft) -> Vec<Screen> {
     if d.airport.is_some() || differs(&["airport-code"]) {
         out.push(Screen::Airport);
     }
-    if differs(&["wind-from", "wind-speed", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds", "marine"]) {
+    if differs(&["wind-from", "wind-speed", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds", "marine", "turbulence"]) {
         out.push(Screen::Weather);
     }
     if differs(&["date", "time"]) {
@@ -421,6 +429,7 @@ fn fields_now(app: &App) -> (HashMap<String, String>, Vec<String>) {
         ("haze-height", s.haze_height.to_string()),
         ("clouds", s.weather().clouds.layers_text()),
         ("marine", s.marine.map_or("none".into(), |m| format!("{},{}", m.inversion, m.thickness))),
+        ("turbulence", s.turbulence.id().into()),
     ]
     .into_iter()
     .map(|(k, v)| (k.into(), v))
@@ -919,7 +928,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
                 }
                 r.extend(rows);
             };
-            group(fields(&[("wind-from", "Wind from", "°T"), ("wind-speed", "Wind speed", "KT")]));
+            group(fields(&[("wind-from", "Wind from", "°T"), ("wind-speed", "Wind speed", "KT"), ("turbulence", "Turbulence", "")]));
             group(fields(&[("temperature", "Temperature", isa.as_str()), ("pressure", "Pressure", "HPA")]));
             let mut sky = fields(&[("visibility", "Visibility", "KM")]);
             sky.push(
@@ -1157,7 +1166,7 @@ fn activate(app: &mut App, action: Action) {
         }
         // A picker steps on; a date or a time is edited part by part,
         // from its first; anything else is typed, on the grid from A.
-        Action::Field(id) if id == "aerosol" || id == PRESET => pick(app, &id, true),
+        Action::Field(id) if picked(&id) => pick(app, &id, true),
         Action::Field(id) => {
             let p = app.pause.as_mut().unwrap();
             let start = if editors::parts(&id).is_empty() { 1 } else { 0 };
@@ -1330,6 +1339,7 @@ fn staged(app: &App, d: &Draft, utc: f64) -> crate::settings::Settings {
         "" | "none" => None,
         text => s::marine(text).or(out.marine),
     };
+    out.turbulence = sim::atmosphere::Turbulence::from_id(&field(d, "turbulence")).unwrap_or(out.turbulence);
     if changed {
         out.load = None;
     }
@@ -1507,8 +1517,8 @@ fn resume(app: &mut App) {
                 app.start.agl = 0.0;
                 app.start.heading = None;
             }
-            app.flight.weather = w;
-            app.flight.utc = utc;
+            // A flight that stands still has no seconds for the air to change over.
+            app.flight = if app.still { crate::flight::Flight { weather: w, utc, ..app.flight } } else { session::flight::in_weather(&app.flight, w, utc) };
             app.flight.paused = false;
             if reposition {
                 let placing = if round {
@@ -1684,6 +1694,10 @@ pub(crate) fn key(app: &mut App, code: &str, key: &str, repeat: bool) -> bool {
     publish(app);
     true
 }
+/// Whether a field is one of a list, which a press steps through.
+fn picked(id: &str) -> bool {
+    matches!(id, "aerosol" | "turbulence" | PRESET)
+}
 /// A picker's field stepped one way or the other: the haze's type, or
 /// the weather's preset, which stages every field it sets.
 fn pick(app: &mut App, id: &str, up: bool) {
@@ -1701,9 +1715,12 @@ fn pick(app: &mut App, id: &str, up: bool) {
             p.draft.fields.insert(key.into(), value.into());
         }
     } else {
-        let all = sim::atmosphere::AerosolKind::ALL;
-        let at = all.iter().position(|k| k.id() == field(&p.draft, id));
-        p.draft.fields.insert(id.into(), all[turn(at, all.len())].id().into());
+        let all: Vec<&str> = match id {
+            "turbulence" => sim::atmosphere::Turbulence::ALL.map(|t| t.id()).into(),
+            _ => sim::atmosphere::AerosolKind::ALL.map(|k| k.id()).into(),
+        };
+        let at = all.iter().position(|&k| k == field(&p.draft, id));
+        p.draft.fields.insert(id.into(), all[turn(at, all.len())].into());
     }
 }
 /// Left or right on a row: a picker picks, a number steps as its field
@@ -1728,7 +1745,7 @@ fn adjust(app: &mut App, delta: f64) {
     let Action::Field(id) = &r[i].action else {
         return;
     };
-    if id == "aerosol" || id == PRESET {
+    if picked(id) {
         return pick(app, id, up);
     }
     let p = app.pause.as_mut().unwrap();
@@ -2033,7 +2050,7 @@ pub(crate) fn touch_up(app: &mut App, id: i32) -> bool {
 fn steps(p: &State, row: &Row) -> bool {
     match &row.action {
         Action::Tune(_) | Action::Tutorial(crate::tutorial::Row::Step) => true,
-        Action::Field(id) => id == "aerosol" || id == PRESET || !editors::parts(id).is_empty() || field(&p.draft, id).parse::<f64>().is_ok(),
+        Action::Field(id) => picked(id) || !editors::parts(id).is_empty() || field(&p.draft, id).parse::<f64>().is_ok(),
         _ => false,
     }
 }

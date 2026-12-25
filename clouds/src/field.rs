@@ -430,7 +430,7 @@ pub fn blend_about(weights: [f64; 2], values: [f64; 2], mean: f64) -> f64 {
     mean + (weights[0] * (values[0] - mean) + weights[1] * (values[1] - mean)) / norm
 }
 
-fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
+pub(crate) fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
     let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -620,7 +620,7 @@ pub fn cumulus(stats: &ShapeStats, column: f64, billow: f64, y: f64, cover: f64,
 }
 
 /// How soft the edge of a sheet's cell is, in strength.
-fn sheet_edge(kind: Kind) -> f64 {
+pub(crate) fn sheet_edge(kind: Kind) -> f64 {
     match kind {
         Kind::Stratocumulus => 0.25,
         Kind::Cirrus => 0.4,
@@ -651,6 +651,16 @@ pub fn column_at(stats: &ShapeStats, shape: &[ShapeEpoch; 2], texel: f64, offset
         tables::sample_spline(&t.low, LOW, [o[0] + d.x / texel, o[1] + d.y / texel, o[2] + d.z / texel])[0]
     });
     blend_about([shape[0].weight, shape[1].weight], values, stats.red_mean as f64)
+}
+
+/// How strong the cumulus's column through the camera is (`strength`),
+/// the camera being `above` m over the layer's base, and what share of the
+/// columns about there are as strong or stronger than 0: those with cloud,
+/// or the strongest `most` where more have it.
+pub fn column(setup: &Setup, l: &LayerSetup, above: f64, most: f64) -> (f64, f64) {
+    let share = local_cover(l.layer.cover(), map_value(l, DVec3::ZERO)).min(most);
+    let column = column_at(&setup.stats, &l.shape, l.scales.texel, setup.up * -above);
+    (strength(&setup.stats, column, share), share)
 }
 
 /// The billows at `offset` from the camera: two epochs mixed about their

@@ -82,7 +82,7 @@ pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
     let local = local(s.pos);
     let g = local.geodetic;
     let altitude = earth.altitude(g.lat, g.lon, g.height);
-    let air = air_at(earth, s, &local);
+    let air = air_at(ac, earth, s, &local);
     let to_ned = local.frame.conjugate();
     let (yaw, pitch, roll) = (to_ned * s.att).to_euler(EulerRot::ZYX);
     let (area, attached) = ac
@@ -150,8 +150,8 @@ pub struct Powerplant {
 }
 
 pub fn powerplant(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Powerplant {
-    let air = air_at(earth, s, &local(s.pos));
-    let flow = -(air.v_body + s.omega.cross(ac.rotor.hub));
+    let air = air_at(ac, earth, s, &local(s.pos));
+    let flow = air.flow(s.omega, ac.rotor.hub);
     let ram = ac.rotor.ram(&air.air, flow, s.induced);
     let drive = crate::aero::drive(ac, &air, s, c, ram);
     let power = ac.engine.map_or(0.0, |e| e.torque(&drive)) * s.damage.shaft(s.time) * s.engine_speed;
@@ -196,8 +196,8 @@ pub struct Heard {
 }
 
 pub fn heard(ac: &Aircraft, earth: &Earth, s: &State) -> Heard {
-    let air = air_at(earth, s, &local(s.pos));
-    let flow = -(air.v_body + s.omega.cross(ac.rotor.hub));
+    let air = air_at(ac, earth, s, &local(s.pos));
+    let flow = air.flow(s.omega, ac.rotor.hub);
     let loads = ac.rotor.loads(&air.air, flow, s.engine_speed, s.induced, s.blade_pitch).scaled(s.damage.left(Part::Propeller));
     let upwash: glam::DVec3 = ac
         .strips

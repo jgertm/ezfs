@@ -88,7 +88,7 @@ fn main() {
             let h = hands_off(&ac, earth, &t.state, &free, args.seconds);
             let (s, c) = untrimmed(&ac, earth, &p, &t);
             let m = breakdown(&ac, earth, &s, &c);
-            let q = sim::aero::air_at(earth, &t.state, &sim::geodesy::local(t.state.pos)).qbar;
+            let q = sim::aero::air_at(ac, earth, &t.state, &sim::geodesy::local(t.state.pos)).qbar;
             let k = 1e4 / (q * ac.wing_area * ac.wing_span);
             let (hold_aileron, hold_rudder) = held(&ac, earth, &t);
             println!(

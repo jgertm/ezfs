@@ -103,7 +103,7 @@ fn power_yaws_it_as_it_yaws_a_like_airplane_in_the_wind_tunnel() {
             let s = settle(&ac, earth, sim::State { rudder, ..s }, &c, 600);
             sim::rates(&ac, earth, &s, &c).evaluation
         };
-        let qs = sim::aero::air_at(earth, &s, &sim::geodesy::local(s.pos)).qbar * ac.wing_area;
+        let qs = sim::aero::air_at(&ac, earth, &s, &sim::geodesy::local(s.pos)).qbar * ac.wing_area;
         let thrust = at(0.0).rotor.thrust / qs;
         assert!((0.2..0.4).contains(&thrust), "a thrust coefficient of {thrust}");
         let m = breakdown(&ac, earth, &s, &c);

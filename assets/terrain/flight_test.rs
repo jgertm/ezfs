@@ -263,3 +263,32 @@ fn flies_into_mount_diablo() {
         assert!(!end.crashed);
     });
 }
+
+/// A wind of 20 kt from the west rises before Mount Diablo and sinks
+/// behind it, and a crest there shelters a place in its lee.
+#[test]
+fn the_wind_rises_before_mount_diablo_and_sinks_behind_it() {
+    let world = World::open();
+    world.with_earth(|earth| {
+        let wind = sim::atmosphere::Weather::wind_from(270f64.to_radians(), 10.0);
+        let weather = sim::atmosphere::Weather { wind, turbulence: sim::atmosphere::Turbulence::Off, ..earth.weather };
+        let earth = Earth { weather, utc: Some(0.0), ..*earth };
+        let there = |lon: f64, above: f64| {
+            let place = Geodetic::from_degrees(37.8816, lon, 0.0);
+            let height = (earth.ground)(place.lat, place.lon) + above;
+            let local = geodesy::local(geodesy::to_ecef(Geodetic { height, ..place }));
+            // Up, m/s.
+            let up = -(local.frame.conjugate() * earth.wind(geodesy::to_ecef(local.geodetic))).z;
+            (up, sim::wind::Slow::at(&earth, &local).wake)
+        };
+        let lons = |from: f64| (0..20).map(move |i| from + 0.001 * f64::from(i));
+        let mean = |from: f64| lons(from).map(|lon| there(lon, 150.0).0).sum::<f64>() / 20.0;
+        let (before, behind) = (mean(-121.936), mean(-121.912));
+        println!("{before:.2} m/s before the summit, {behind:.2} m/s behind it");
+        assert!(before > 1.0 && behind < -1.0, "{before} m/s before, {behind} m/s behind");
+        assert!(lons(-121.912).any(|lon| there(lon, 30.0).1 > 0.5), "no wake in the lee");
+        // Over the flat land of the Central Valley it stays level.
+        let flat = there(-121.45, 150.0);
+        assert!(flat.0.abs() < 0.2 && flat.1 == 0.0, "{flat:?}");
+    });
+}

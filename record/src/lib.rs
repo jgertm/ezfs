@@ -172,6 +172,9 @@ pub enum Item {
     Key(Key),
     Second(Second),
     Note { text: String },
+    /// The slow part of the air about the aircraft in the next frame, as
+    /// it was renewed (`sim::wind::Slow::numbers`).
+    Air(Vec<f64>),
 }
 
 mod tag {
@@ -196,6 +199,7 @@ mod tag {
     pub const KEY: u8 = 31;
     pub const SECOND: u8 = 32;
     pub const NOTE: u8 = 33;
+    pub const AIR: u8 = 34;
 }
 
 /// Writes items into a byte buffer that the caller owns: no allocation
@@ -362,6 +366,10 @@ impl Encoder<'_> {
         self.u64(second.tiles_hash);
         self.str(&second.passes);
     }
+    pub fn air(&mut self, numbers: &[f64]) {
+        self.u8(tag::AIR);
+        self.values(numbers);
+    }
     pub fn note(&mut self, text: &str) {
         self.u8(tag::NOTE);
         self.str(text);
@@ -390,6 +398,7 @@ impl Encoder<'_> {
             Item::Key(k) => self.key(k.utc, &k.address, &k.flight, k.keys.iter().map(String::as_str), k.mouse, k.last_frame, k.ev100),
             Item::Second(s) => self.second(s),
             Item::Note { text } => self.note(text),
+            Item::Air(numbers) => self.air(numbers),
         }
     }
 }
@@ -502,6 +511,7 @@ impl Decoder<'_> {
             }
             tag::SECOND => Item::Second(Second { tiles: self.u32()?, tiles_hash: self.u64()?, passes: self.str()? }),
             tag::NOTE => Item::Note { text: self.str()? },
+            tag::AIR => Item::Air(self.values()?),
             _ => return None,
         })
     }
@@ -736,6 +746,7 @@ mod tests {
             Item::Key(Key { utc: 5.0, address: "?aircraft=pc21".into(), flight: "{\"paused\":false}".into(), keys: vec!["KeyW".into()], mouse: true, last_frame: 1200.0, ev100: 11.0 }),
             Item::Second(Second { tiles: 412, tiles_hash: 0xdead_beef, passes: "scene:3.100;sky:0.200".into() }),
             Item::Note { text: "surface: lost".into() },
+            Item::Air(vec![1.0, 0.125, -3.7]),
         ]
     }
 

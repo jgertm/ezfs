@@ -22,6 +22,7 @@
 //! | `haze-height` | Weather | the haze's scale height, m, 100 to 10000 | 1200 |
 //! | `clouds` | Weather | a METAR's groups joined by `+`: `SCT035CU+BKN080SC/095` | none |
 //! | `marine` | Weather | inversion and thickness, m: `427,300`; `summer` | none |
+//! | `turbulence` | Weather | `off`, `light`, `moderate`, `severe`; `auto` from the wind, the sun and the clouds | `auto` |
 //! | `load` | Weight & balance | each station's load in its own unit, in the menu's order: `170,170,0,0,0,53` | the reference loading |
 //! | `sound` | Paused's Sound row, J | `off` | on |
 //! | `damage` | Paused's Damage row | `off`: the aircraft goes through everything but the ground | on |
@@ -41,7 +42,7 @@
 //! Nothing here needs the rest of the page, so that the reader and the
 //! printer are tested alone (`//app:settings_test`).
 
-use sim::atmosphere::{Aerosol, AerosolKind, SEA_LEVEL_TEMPERATURE, Weather};
+use sim::atmosphere::{Aerosol, AerosolKind, SEA_LEVEL_TEMPERATURE, Turbulence, Weather};
 
 /// One knot, m/s.
 pub const KNOT: f64 = 1852.0 / 3600.0;
@@ -83,7 +84,7 @@ pub const DEFAULT_WIND: (f64, f64) = (300.0, 5.0);
 /// The keys of the settings, in the order they are printed.
 pub const KEYS: &[&str] = &[
     "aircraft", "armament", "airport", "runway", "mode", "enemy-fire", "date", "time", "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds",
-    "marine", "load", "sound", "damage", "tutorial", "stick", "trigger", "look", "touch", "invert", "mouse",
+    "marine", "turbulence", "load", "sound", "damage", "tutorial", "stick", "trigger", "look", "touch", "invert", "mouse",
 ];
 
 /// What is played: a flight with nothing to do but fly, or a round of
@@ -152,6 +153,7 @@ pub struct Settings {
     /// depth, which a top in hundreds of feet would round.
     pub clouds: String,
     pub marine: Option<clouds::Marine>,
+    pub turbulence: Turbulence,
     /// Each station's load in the unit the menu shows it in (the
     /// handbook's unit of mass, or the station's own: fuel in gallons);
     /// None for the aircraft's reference loading.
@@ -189,6 +191,7 @@ impl Default for Settings {
             haze_height: Aerosol::CLEAR.scale_height,
             clouds: String::new(),
             marine: None,
+            turbulence: Turbulence::Auto,
             load: None,
             sound: true,
             damage: true,
@@ -315,6 +318,7 @@ impl Settings {
                 "clouds" => s.clouds = clouds(value).map_err(|e| format!("clouds={value}: {e}"))?,
                 "marine" if value == "none" => s.marine = None,
                 "marine" => s.marine = Some(marine(value).ok_or_else(|| format!("marine={value}: summer, or the inversion and thickness, m, as 427,300"))?),
+                "turbulence" => s.turbulence = Turbulence::from_id(value).ok_or_else(|| format!("turbulence={value}: auto, off, light, moderate or severe"))?,
                 "load" => {
                     let bad = || format!("load={value}: each station's load, as 170,170,0,0,0,53");
                     let loads = value
@@ -381,6 +385,7 @@ impl Settings {
         put("haze-height", self.haze_height != d.haze_height, self.haze_height.to_string());
         put("clouds", !self.clouds.is_empty(), self.clouds.clone());
         put("marine", self.marine.is_some(), self.marine.map_or(String::new(), |m| format!("{},{}", m.inversion, m.thickness)));
+        put("turbulence", self.turbulence != d.turbulence, self.turbulence.id().into());
         put(
             "load",
             self.load.is_some(),
@@ -415,6 +420,7 @@ impl Settings {
                 layers: clouds::Clouds::parse_layers(&self.clouds).expect("clouds read by `clouds`"),
                 marine: self.marine,
             },
+            turbulence: self.turbulence,
         }
     }
 
@@ -503,7 +509,7 @@ mod tests {
     /// Every setting set, each away from its default.
     const EVERY: &str = "aircraft=pc21&armament=cannon&airport=KSQL&runway=30&mode=combat&enemy-fire=off&date=2026-06-21&time=05:42:30&wind=270,15&temperature=22.5\
         &pressure=1002&visibility=12&aerosol=maritime-clean&haze-height=600&clouds=SCT035CU+BKN080SC/095&marine=427,300\
-        &load=170,120.5,0,10,0,40&sound=off&tutorial=climb";
+        &turbulence=light&load=170,120.5,0,10,0,40&sound=off&tutorial=climb";
 
     #[test]
     fn an_address_printed_reads_back_as_itself() {
@@ -552,6 +558,7 @@ mod tests {
                 haze_height: (MIN_HAZE_HEIGHT + u(i, 13) * (MAX_HAZE_HEIGHT - MIN_HAZE_HEIGHT)).round(),
                 clouds: groups[(u(i, 14) * groups.len() as f64) as usize].into(),
                 marine: (u(i, 15) < 0.5).then(|| clouds::Marine { inversion: 50.0 + u(i, 16) * 1950.0, thickness: 1.0 + u(i, 17) * 999.0 }),
+                turbulence: Turbulence::ALL[(u(i, 52) * 5.0) as usize],
                 load: (u(i, 18) < 0.5).then(|| (0..1 + (u(i, 19) * 7.99) as u64).map(|k| (u(i, 20 + k) * 4000.0).round() / 10.0).collect()),
                 sound: u(i, 30) < 0.5,
                 damage: u(i, 49) < 0.5,

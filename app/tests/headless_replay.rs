@@ -24,9 +24,11 @@ fn step_ms(n: usize) -> f64 {
     if n % 5 == 4 { 33.4 } else { 16.7 }
 }
 
-/// A round of Air Combat, from its start in the air.
+/// A round of Air Combat, from its start in the air: beside the sea, where
+/// no enemy climbs over hills that load in another order in the replay
+/// (record/README.md, "Limits").
 fn round() -> String {
-    format!("?mode=combat&aircraft=f4u&date=2026-04-20&time=17:30&{}", headless::PLAIN)
+    format!("?mode=combat&aircraft=f4u&airport=KHAF&date=2026-04-20&time=17:30&{}", headless::PLAIN)
 }
 
 /// Flies `frames` frames while recording, Space held from the 20th to

@@ -40,7 +40,7 @@ const RESONANT: usize = 74 + 3 * model::RESONANCES;
 const RHYTHM_WORDS: usize = 2 * (exhaust::ORDERS + exhaust::SWELLS) + 9;
 /// An instant's inputs, and the volume, as numbers: `Inputs::words`.
 /// The volume is the last.
-pub const INPUT_WORDS: usize = GROUND + 6;
+pub const INPUT_WORDS: usize = GROUND + 7;
 /// Where the blasts begin, and the turbojets after them.
 const BLASTS: usize = 24;
 const JETS: usize = BLASTS + blasts::WORDS;
@@ -214,7 +214,7 @@ impl Inputs {
         }
         let g = &self.ground;
         w[GROUND..GROUND + 3].copy_from_slice(&g.up);
-        w[GROUND + 3..].copy_from_slice(&[g.height, g.resistivity, volume]);
+        w[GROUND + 3..].copy_from_slice(&[g.height, g.resistivity, self.rain, volume]);
         w
     }
 
@@ -239,6 +239,7 @@ impl Inputs {
             blasts: Blasts::from_words(std::array::from_fn(|i| w[BLASTS + i])),
             jets: std::array::from_fn(|i| exhaust::Jet::from_words(&w[JETS + i * exhaust::JET_WORDS..])),
             ground: ground::Below { up: three(GROUND), height: w[GROUND + 3], resistivity: w[GROUND + 4] },
+            rain: w[GROUND + 5],
         };
         (inputs, w[INPUT_WORDS - 1])
     }

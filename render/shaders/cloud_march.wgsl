@@ -118,39 +118,12 @@ fn pack(out: Out) -> vec4u {
     );
 }
 
-// Henyey and Greenstein's phase function, per steradian.
-fn hg(g: f32, nu: f32) -> f32 {
-    let d = max(1.0 + g * g - 2.0 * g * nu, 1e-4);
-    return (1.0 - g * g) / (4.0 * PI * d * sqrt(d));
-}
-
-fn cloud_phase(nu: f32, scale: f32) -> f32 {
-    return mix(hg(-0.3 * scale, nu), hg(0.8 * scale, nu), 0.75);
-}
-
 // The height above mean sea level `t` m along a ray from the camera at
 // cosine `mu` from the zenith, without the cancellation of r² - R².
 fn ray_height(t: f32, mu: f32) -> f32 {
     let r = camera_radius();
     let q = 2.0 * r * mu * t + t * t;
     return frame.planet.w + q / (sqrt(max(r * r + q, 0.0)) + r);
-}
-
-// Where along a ray from the camera at cosine `mu` the air is below
-// `h` m above sea level: from x to y, empty if y < x.
-fn below(h: f32, mu: f32) -> vec2f {
-    let r = camera_radius();
-    let c = (frame.planet.w - h) * (2.0 * ground_radius() + h + frame.planet.w);
-    let b = r * mu;
-    let disc = b * b - c;
-    if disc < 0.0 {
-        return vec2f(1.0, -1.0);
-    }
-    // The two roots of t² + 2 b t + c, without cancellation.
-    let q = -(b + select(-1.0, 1.0, b >= 0.0) * sqrt(disc));
-    let t0 = q;
-    let t1 = c / select(q, -1e-30, q == 0.0);
-    return vec2f(min(t0, t1), max(t0, t1));
 }
 
 // A span of the ray, for the march.
@@ -416,9 +389,12 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
             merged++;
         }
     }
+#if RAIN
+#else
     if merged == 0u {
         return pack(out);
     }
+#endif
 
     // Interleaved gradient noise of the pixel (Jimenez, "Next Generation
     // Post Processing in Call of Duty: Advanced Warfare", SIGGRAPH 2014),
@@ -627,6 +603,16 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
             }
         }
     }
+#if RAIN
+    // Found here, and not before the march, which would have to hold it: the
+    // more a ray holds, the fewer the GPU marches at a time. In front of the
+    // clouds from below them, and behind them from above.
+    let rain = rain_along(dir, mu, limit);
+    let before = frame.planet.w < rain_top();
+    light = select(light + through * rain.light, rain.light + rain.through * light, before);
+    weighted = select(weighted + through * rain.middle * (1.0 - rain.through), rain.middle * (1.0 - rain.through) + rain.through * weighted, before);
+    through *= rain.through;
+#endif
     // The haze in front of the clouds, at their distance weighted by
     // what they hide.
     let hidden = 1.0 - through;

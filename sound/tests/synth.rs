@@ -4,7 +4,7 @@
 //! the same samples. And the PC-21 at the levels it is heard at, against
 //! a published certification level of a comparable aircraft.
 
-use sound::model::{BANDS, SHOCK, VORTEX, WALL, WING, mixed};
+use sound::model::{BANDS, RAIN, SHOCK, VORTEX, WALL, WING, mixed};
 use sound::spectrum::{level_a, power};
 use sound::{Aircraft, Inputs, Synth, Volume, voices};
 
@@ -46,6 +46,7 @@ fn inputs(rpm: f64, thrust: f64, torque: f64) -> Inputs {
         blasts: Default::default(),
         jets: Default::default(),
         ground: Default::default(),
+        rain: 0.0,
     }
 }
 
@@ -316,10 +317,20 @@ fn the_broadband_levels_rise_with_airspeed_by_their_laws() {
     let wall = db(b.bands[WALL].rms / a.bands[WALL].rms);
     assert!((wall - 20.0 * 2f64.powf(1.8).log10()).abs() < 0.01, "the wall pressure rises {wall:.2} dB");
 
+    // The rain: more of it, and faster into it, is louder; none is silent.
+    let rain = |v: f64, inside: bool, rain: f64| voices(&ac, &Inputs { rain, ..flying(v, inside) }).bands[RAIN].rms;
+    assert_eq!(rain(60.0, true, 0.0), 0.0);
+    assert!(rain(1.0, true, 1.0) < rain(1.0, true, 4.0) && rain(1.0, true, 4.0) < rain(60.0, true, 4.0));
+    // Heavy rain on the 10 mm glass it was worked out for, 55 dB.
+    let mut pane = ac;
+    pane.cabin.surface_density = 25.0;
+    let glass = voices(&pane, &Inputs { rain: 40.0, ..flying(0.0, true) }).bands[RAIN].rms;
+    assert!((db(glass / 20e-6) - 55.0).abs() < 0.1);
+
     // Each band as synthesised, alone; the exhaust's with the engine at
     // three quarters of its power.
     for band in 0..BANDS {
-        let mut v = voices(&ac, &Inputs { core: 0.75, ..flying(100.0, band == WALL) });
+        let mut v = voices(&ac, &Inputs { core: 0.75, rain: if band == RAIN { 4.0 } else { 0.0 }, ..flying(100.0, band == WALL || band == RAIN) });
         v.harmonics = Default::default();
         v.structure = Default::default();
         v.exhaust = Default::default();

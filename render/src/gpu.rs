@@ -305,7 +305,7 @@ const PROBED: [Draw; 4] = [Draw::Terrain, Draw::Shore, Draw::OpenWater, Draw::Se
 /// more, as the compiler unrolls their loops (deck/flights/README.md,
 /// "Read the shader registers"). A browser makes its own modules: the
 /// list is for a native device.
-const UNBOUNDED_LOOPS: [Draw; 3] = [Draw::Terrain, Draw::Shore, Draw::Clouds];
+const UNBOUNDED_LOOPS: [Draw; 5] = [Draw::Terrain, Draw::Shore, Draw::Clouds, Draw::RainClouds, Draw::RainMap];
 
 /// The targets only the hybrid scene draws into, a texel each otherwise.
 const HYBRID_TARGETS: [Target; 5] = [Target::SceneSolid, Target::SceneSolidDepth, Target::SceneThin, Target::SceneDistanceThin, Target::RotorDisc];
@@ -466,7 +466,7 @@ impl Daylight {
 /// once. Those that wait for a fight are made with it
 /// (`Renderer::prepare_fight`).
 fn varied() -> impl Iterator<Item = Draw> {
-    DRAWS.into_iter().filter(|&draw| !waits_for_a_fight(draw) && Daylight::ALL.iter().any(|light| light.draws().contains(&draw)))
+    DRAWS.into_iter().filter(|&draw| !waits(draw) && Daylight::ALL.iter().any(|light| light.draws().contains(&draw)))
 }
 
 /// Those that the scene draws now, or may at any frame (`made_now`).
@@ -1042,7 +1042,7 @@ impl Tuning {
             Draw::Aerial => self.no_tables || self.no_aerial_table,
             Draw::SunShadow => self.no_tables || self.no_sun_shadow,
             Draw::CloudWeather => self.no_tables || self.no_cloud_weather,
-            Draw::CloudResolve => self.no_cloud_resolve,
+            Draw::CloudResolve | Draw::RainResolve => self.no_cloud_resolve,
             Draw::MeterCells | Draw::Meter => self.no_meter,
             _ => false,
         }
@@ -1136,6 +1136,10 @@ enum Target {
     /// The weather map: how much of the sky each cloud layer covers
     /// around the camera (cloud_weather.wgsl).
     CloudWeather,
+    /// The rain at each place about the camera, and between the camera and
+    /// it (rain_map.wgsl).
+    RainCells,
+    RainMap,
     /// The coarse level's maps, uploaded with the heightfield: where the
     /// marine layer reaches, and how far the wind has blown over water.
     Coarse,
@@ -1307,13 +1311,16 @@ const WAVE_TILE_SIDE: u32 = crate::waves::tiles::SIDE as u32;
 
 /// The weather map, texels to a side (`clouds::field::WeatherGrid`).
 const CLOUD_WEATHER_SIZE: u32 = clouds::field::WEATHER_SIZE;
+/// As `RAIN_MAP` in clouds.wgsl, and that three times.
+const RAIN_CELLS_SIZE: (u32, u32) = (192, 48);
+const RAIN_MAP_SIZE: (u32, u32) = (RAIN_CELLS_SIZE.0, 3 * RAIN_CELLS_SIZE.1);
 
 /// The levels of a texture of `size` texels to a side down to one.
 const fn mip_levels(size: u32) -> u32 {
     32 - size.leading_zeros()
 }
 
-const TARGETS: [TargetDesc; 47] = [
+const TARGETS: [TargetDesc; 49] = [
     table(Target::Transmittance, "transmittance", TRANSMITTANCE_SIZE),
     table(Target::MultipleScattering, "multiple scattering", MULTIPLE_SCATTERING_SIZE),
     table(Target::Irradiance, "irradiance", IRRADIANCE_SIZE),
@@ -1545,6 +1552,9 @@ const TARGETS: [TargetDesc; 47] = [
     },
     // Each layer's cover, 0 to 1, in 16-bit floats: to a thousandth.
     table(Target::CloudWeather, "cloud weather", (CLOUD_WEATHER_SIZE, CLOUD_WEATHER_SIZE)),
+    // The rain about the camera (rain_map.wgsl).
+    table(Target::RainCells, "rain cells", RAIN_CELLS_SIZE),
+    table(Target::RainMap, "rain map", RAIN_MAP_SIZE),
     // The marine layer's reach and the fetch, over the coarse level:
     // `Renderer::set_coarse`. In 16-bit floats: heights to a metre or
     // two, kilometres to a metre at one and to 2 km at the 2,000 the
@@ -1838,6 +1848,17 @@ enum Draw {
     MeterCells,
     /// The scene, through the tone curve.
     Tonemap,
+    /// The drops of rain over the finished picture (`crate::rain`).
+    Rain,
+    /// The clouds with the rain below them, in place of `Clouds`.
+    RainClouds,
+    /// The clouds with rain, kept from frame to frame, in place of
+    /// `CloudResolve`.
+    RainResolve,
+    /// The rain at each place about the camera, and between the camera and
+    /// it.
+    RainCells,
+    RainMap,
     /// The weather map.
     CloudWeather,
     /// The clouds, marched.
@@ -1859,15 +1880,18 @@ enum Draw {
 /// The draws of Air Combat alone: free flight draws none of them.
 const OF_COMBAT: [Draw; 2] = [Draw::Targets, Draw::Effects];
 
-/// Whether `draw`'s pipeline is made when a view first has a fight, not at
-/// the start: Air Combat's in a page, which makes it aside while the frames
-/// go on. A native program makes a pipeline there and then, and the frame
-/// waits, so it makes all of them at the start.
-fn waits_for_a_fight(draw: Draw) -> bool {
-    cfg!(target_arch = "wasm32") && OF_COMBAT.contains(&draw)
+/// The draws of a sky that can rain alone.
+const OF_RAIN: [Draw; 5] = [Draw::RainCells, Draw::RainMap, Draw::RainClouds, Draw::RainResolve, Draw::Rain];
+
+/// Whether `draw`'s pipeline is made when a view first wants it, not at the
+/// start: Air Combat's and the rain's in a page, which makes them aside while
+/// the frames go on. A native program makes a pipeline there and then, and the
+/// frame waits, so it makes all of them at the start.
+fn waits(draw: Draw) -> bool {
+    cfg!(target_arch = "wasm32") && (OF_COMBAT.contains(&draw) || OF_RAIN.contains(&draw))
 }
 
-const DRAWS: [Draw; 68] = [
+const DRAWS: [Draw; 73] = [
     Draw::Transmittance,
     Draw::MultipleScatteringSlices,
     Draw::MultipleScattering,
@@ -1915,6 +1939,11 @@ const DRAWS: [Draw; 68] = [
     Draw::MeterCells,
     Draw::Meter,
     Draw::Tonemap,
+    Draw::Rain,
+    Draw::RainCells,
+    Draw::RainMap,
+    Draw::RainClouds,
+    Draw::RainResolve,
     Draw::CloudWeather,
     Draw::Clouds,
     Draw::CloudResolve,
@@ -1993,6 +2022,11 @@ impl Draw {
             Draw::Meter => "meter",
             Draw::MeterCells => "meter cells",
             Draw::Tonemap => "tonemap",
+            Draw::Rain => "rain",
+            Draw::RainCells => "rain cells",
+            Draw::RainMap => "rain map",
+            Draw::RainClouds => "clouds and rain",
+            Draw::RainResolve => "cloud and rain resolve",
             Draw::CloudWeather => "cloud weather",
             Draw::Clouds => "clouds",
             Draw::CloudResolve => "cloud resolve",
@@ -2053,7 +2087,11 @@ impl Draw {
             Draw::Stars => &["common", "atmosphere", "noise", "clouds", "stars"],
             Draw::Meter | Draw::MeterCells => &["common", "atmosphere", "noise", "clouds", "composite", "lut", "meter"],
             Draw::Tonemap => &["composite", "tonemap"],
+            Draw::Rain => &["composite", "tonemap", "rain"],
             Draw::CloudWeather => &["common", "atmosphere", "noise", "clouds", "lut", "cloud_weather"],
+            Draw::RainCells | Draw::RainMap => &["common", "atmosphere", "noise", "clouds", "lut", "rain_along", "cloud_march", "rain_map"],
+            Draw::RainClouds => &["common", "atmosphere", "noise", "clouds", "lut", "rain_along", "cloud_march"],
+            Draw::RainResolve => &["common", "atmosphere", "noise", "clouds", "lut", "rain_along", "cloud_resolve"],
             Draw::Clouds => &["common", "atmosphere", "noise", "clouds", "lut", "cloud_march"],
             Draw::CloudResolve => &["common", "atmosphere", "noise", "clouds", "lut", "cloud_resolve"],
             Draw::GlareSplat => &["common", "atmosphere", "noise", "clouds", "lights"],
@@ -2079,6 +2117,7 @@ impl Draw {
                 | Draw::Blades
                 | Draw::Targets
                 | Draw::Effects
+                | Draw::Rain
                 | Draw::Rotor
                 | Draw::RotorDecal
                 | Draw::Sky
@@ -2119,6 +2158,9 @@ impl Draw {
             Draw::OpenWater => "fs_water",
             Draw::TerrainDepth => "fs_depth",
             Draw::SeaState => "fs_sea",
+            Draw::Rain => "fs_rain",
+            Draw::RainCells => "fs_cells",
+            Draw::RainMap => "fs_map",
             Draw::LargeUnder | Draw::BodiesUnder | Draw::SolidUnder | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder | Draw::PavementUnflag => "fs_under",
             _ => "fs",
         }
@@ -2131,6 +2173,7 @@ impl Draw {
             Draw::SeaState => "vs_sea",
             Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => "vs_under",
             Draw::ThinMask => "vs_mask",
+            Draw::Rain => "vs_rain",
             _ => "vs",
         }
     }
@@ -2184,6 +2227,7 @@ impl Draw {
             Draw::Blades => &["BLADES"],
             Draw::RotorShadow => &["ROTOR"],
             Draw::Rotor => &["ROTOR"],
+            Draw::RainClouds | Draw::RainCells | Draw::RainMap | Draw::RainResolve => &["RAIN"],
             _ => &[],
         }
     }
@@ -2303,7 +2347,7 @@ const fn cascade_pass(name: &'static str, layer: u32) -> Pass {
 const CASCADE_PASSES: [&str; shadow::CASCADES] = ["shadow cascade 0", "shadow cascade 1", "shadow cascade 2", "shadow cascade 3", "shadow cascade 4"];
 
 /// The frame. Post effects are passes to come.
-const PASSES: [Pass; 44] = [
+const PASSES: [Pass; 46] = [
     // The atmosphere's own tables, which depend on nothing but what it
     // is made of.
     table_pass("transmittance", &[Target::Transmittance], &[Draw::Transmittance], When::Once),
@@ -2325,6 +2369,9 @@ const PASSES: [Pass; 44] = [
     ),
     // The weather map, which the clouds' shadows and the clouds read.
     table_pass("cloud weather", &[Target::CloudWeather], &[Draw::CloudWeather], When::Always),
+    // The rain below them, for the clouds with rain.
+    table_pass("rain cells", &[Target::RainCells], &[Draw::RainCells], When::Always),
+    table_pass("rain map", &[Target::RainMap], &[Draw::RainMap], When::Always),
     // The shadows of the hills, the clouds and the aircraft.
     table_pass("sun shadow", &[Target::SunShadow], &[Draw::SunShadow], When::Always),
     Pass {
@@ -2543,8 +2590,8 @@ const PASSES: [Pass; 44] = [
     // The clouds in front of what the scene drew: a ray for each block
     // of `CLOUD_BLOCK` by `CLOUD_BLOCK` pixels, then every pixel, from the frames before where
     // it was not its turn; then kept for the next frame (`render`).
-    table_pass("clouds", &[Target::CloudMarch], &[Draw::Clouds], When::Always),
-    table_pass("cloud resolve", &[Target::Clouds], &[Draw::CloudResolve], When::Always),
+    table_pass("clouds", &[Target::CloudMarch], &[Draw::Clouds, Draw::RainClouds], When::Always),
+    table_pass("cloud resolve", &[Target::Clouds], &[Draw::CloudResolve, Draw::RainResolve], When::Always),
     // How much light falls where the camera is, for the exposure of the
     // frames to come.
     table_pass("meter cells", &[Target::MeterCells], &[Draw::MeterCells], When::Always),
@@ -2555,7 +2602,7 @@ const PASSES: [Pass; 44] = [
         colors: &[Target::Surface],
         resolve: &[],
         depth: None,
-        draws: &[Draw::Tonemap],
+        draws: &[Draw::Tonemap, Draw::Rain],
         when: When::Always,
         layer: None,
     },
@@ -2568,14 +2615,14 @@ fn frame_passes(dark: bool) -> impl Iterator<Item = &'static Pass> {
 
 /// Every draw of the scene as it may be drawn now (`made_now`), once, in
 /// the order a frame draws them: the tables first, then the shadows,
-/// the scene, and what is laid over it; but for those that wait for a
-/// fight (`waits_for_a_fight`).
+/// the scene, and what is laid over it; but for those that wait to be
+/// wanted (`waits`).
 /// The order the start asks for their pipelines in.
 fn frame_order() -> Vec<Draw> {
     let mut order: Vec<Draw> = Vec::new();
     for pass in PASSES.iter().filter(|pass| made_now(pass)) {
         for &draw in pass.draws {
-            if !order.contains(&draw) && !waits_for_a_fight(draw) {
+            if !order.contains(&draw) && !waits(draw) {
                 order.push(draw);
             }
         }
@@ -3309,6 +3356,9 @@ struct Layouts {
     /// The frame's group and the noise, for the clouds' shadows.
     sun_shadow: wgpu::PipelineLayout,
     cloud_shadow_group: wgpu::BindGroupLayout,
+    rain_map_group: wgpu::BindGroupLayout,
+    rain_cells: wgpu::PipelineLayout,
+    rain_map: wgpu::PipelineLayout,
     /// The frame's group and the tables' slices, for the tables summed
     /// from them.
     slices: wgpu::PipelineLayout,
@@ -3350,6 +3400,8 @@ impl Layouts {
             [Group::CloudFrame, Group::Clouds] => &self.clouds,
             [Group::CloudFrame, Group::CloudResolve] => &self.cloud_resolve,
             [Group::Frame, Group::CloudShadow] => &self.sun_shadow,
+            [Group::CloudFrame, Group::CloudShadow] => &self.rain_cells,
+            [Group::CloudFrame, Group::RainMap] => &self.rain_map,
             [Group::Empty, Group::Glare] => &self.glare,
             [Group::Empty, Group::GlareFirst] => &self.glare_first,
             [Group::CloudFrame, Group::GlareSum] => &self.glare_sum,
@@ -3389,6 +3441,8 @@ enum Group {
     Clouds,
     CloudResolve,
     CloudShadow,
+    /// As `CloudShadow`, and the rain at each place, for its map.
+    RainMap,
     /// A level of the glare's pyramid, for the halving after it; the
     /// levels, for their sum.
     Glare,
@@ -3443,6 +3497,7 @@ impl Group {
             Group::Clouds => "clouds",
             Group::CloudResolve => "cloud resolve",
             Group::CloudShadow => "cloud shadow",
+            Group::RainMap => "rain map",
             Group::CloudFrame => "cloud frame",
             Group::Glare => "glare",
             Group::GlareFirst => "glare first",
@@ -3473,7 +3528,7 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         Draw::Rotor => &[Group::Frame, Group::Aircraft, Group::Lamps],
         Draw::Landmark | Draw::LandmarkLarge | Draw::BodiesUnder => &[Group::Frame, Group::Landmark],
         Draw::Placed | Draw::Plants | Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
-        Draw::Tonemap => &[Group::Empty, Group::Tonemap],
+        Draw::Tonemap | Draw::Rain => &[Group::Empty, Group::Tonemap],
         Draw::DepthPrime => &[Group::Empty, Group::Prime],
         Draw::Compose => &[Group::Empty, Group::Compose],
         Draw::Edges => &[Group::Empty, Group::Edges],
@@ -3484,8 +3539,10 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         // stage has more than the 16 textures WebGPU allows by default.
         Draw::MeterCells => &[Group::CloudFrame, Group::MeterCells],
         Draw::Meter => &[Group::Frame, Group::MeterRead],
-        Draw::Clouds => &[Group::CloudFrame, Group::Clouds],
-        Draw::CloudResolve => &[Group::CloudFrame, Group::CloudResolve],
+        Draw::RainCells => &[Group::CloudFrame, Group::CloudShadow],
+        Draw::RainMap => &[Group::CloudFrame, Group::RainMap],
+        Draw::Clouds | Draw::RainClouds => &[Group::CloudFrame, Group::Clouds],
+        Draw::CloudResolve | Draw::RainResolve => &[Group::CloudFrame, Group::CloudResolve],
         Draw::SunShadow => &[Group::Frame, Group::CloudShadow],
         // The splat reads the scene's distance as the meter does.
         Draw::GlareSplat => &[Group::Frame, Group::Meter],
@@ -3536,6 +3593,7 @@ const CLOUD_FRAME_TABLES: [u32; 7] = [3, 4, 5, 6, 7, 9, 24];
 const CLOUD_LOW_BINDING: u32 = 8;
 const CLOUD_HIGH_BINDING: u32 = 9;
 const CLOUD_WEATHER_BINDING: u32 = 10;
+const RAIN_MAP_BINDING: u32 = 11;
 
 /// A texture read texel for texel by the fragment shader.
 fn unfiltered_entry(binding: u32, sample_type: wgpu::TextureSampleType) -> wgpu::BindGroupLayoutEntry {
@@ -3622,8 +3680,9 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         // The scene and the clouds, read texel for texel, and the
         // exposure the scene was stored with; the clouds packed in whole
         // numbers (cloud_march.wgsl).
-        // And the lights' glare (composite.wgsl).
-        Group::Tonemap => vec![unfiltered_entry(0, float), uniform_entry(1, fragment), unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(3, float), unfiltered_entry(6, float)],
+        // And the lights' glare (composite.wgsl), and the scene's distance,
+        // which the rain is hidden by.
+        Group::Tonemap => vec![unfiltered_entry(0, float), uniform_entry(1, fragment), unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(3, float), unfiltered_entry(4, float), unfiltered_entry(6, float)],
         Group::Meter => vec![unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(3, float), unfiltered_entry(4, float)],
         Group::MeterCells => vec![unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(3, float), unfiltered_entry(4, float), unfiltered_entry(6, float)],
         Group::MeterRead => vec![unfiltered_entry(5, float)],
@@ -3658,15 +3717,22 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
             filtered_entry(CLOUD_LOW_BINDING, wgpu::TextureViewDimension::D3),
             filtered_entry(CLOUD_HIGH_BINDING, wgpu::TextureViewDimension::D3),
             filtered_entry(CLOUD_WEATHER_BINDING, wgpu::TextureViewDimension::D2),
+            filtered_entry(RAIN_MAP_BINDING, wgpu::TextureViewDimension::D2),
         ],
         Group::CloudResolve => vec![
             unfiltered_entry(0, wgpu::TextureSampleType::Uint),
             unfiltered_entry(1, wgpu::TextureSampleType::Uint),
             unfiltered_entry(2, float),
+            filtered_entry(RAIN_MAP_BINDING, wgpu::TextureViewDimension::D2),
         ],
         Group::CloudShadow => vec![
             filtered_entry(CLOUD_LOW_BINDING, wgpu::TextureViewDimension::D3),
             filtered_entry(CLOUD_WEATHER_BINDING, wgpu::TextureViewDimension::D2),
+        ],
+        Group::RainMap => vec![
+            filtered_entry(CLOUD_LOW_BINDING, wgpu::TextureViewDimension::D3),
+            filtered_entry(CLOUD_WEATHER_BINDING, wgpu::TextureViewDimension::D2),
+            filtered_entry(RAIN_MAP_BINDING, wgpu::TextureViewDimension::D2),
         ],
         Group::Empty => vec![],
     }
@@ -4158,7 +4224,7 @@ fn pipelines(
             };
             let alpha = if color == wgpu::BlendComponent::REPLACE { DRY } else { COVERS_WATER };
             Some(wgpu::BlendState { color, alpha })
-        } else if matches!(draw, Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Bridges | Draw::Pavement | Draw::Compose | Draw::Rotor | Draw::Blades | Draw::Effects) {
+        } else if matches!(draw, Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Bridges | Draw::Pavement | Draw::Compose | Draw::Rotor | Draw::Blades | Draw::Effects | Draw::Rain) {
             Some(wgpu::BlendState { color: OVER, alpha: OVER })
         } else if matches!(draw, Draw::LandmarkFaint | Draw::RotorShadow | Draw::RotorDecal) {
             Some(wgpu::BlendState { color: MULTIPLY, alpha: MULTIPLY })
@@ -4273,7 +4339,13 @@ fn pipelines(
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4],
         };
+        let drop_layout = wgpu::VertexBufferLayout {
+            array_stride: size_of::<crate::rain::Instance>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
+        };
         let buffers: Vec<Option<wgpu::VertexBufferLayout>> = match draw {
+            Draw::Rain => vec![Some(drop_layout)],
             Draw::Targets => vec![Some(target_layout), Some(target_instances)],
             Draw::Effects => vec![Some(sprite_layout)],
             Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => vec![Some(terrain_layout)],
@@ -4532,7 +4604,8 @@ fn targets(device: &wgpu::Device, layouts: &Layouts, picture: (u32, u32), tone: 
 
 /// The bind groups that read the targets the size of the surface.
 fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone: &wgpu::Buffer, tables: &Tables) -> Targets {
-    let weather = &tables.held.iter().find(|h| h.target == Target::CloudWeather).expect("the weather map").view;
+    let table = |target: Target| &tables.held.iter().find(|h| h.target == target).expect("a table").view;
+    let (weather, rain_map) = (table(Target::CloudWeather), table(Target::RainMap));
     let view = |target: Target| &held.iter().find(|h| h.target == target).expect("a target").view;
     let scene = view(Target::Scene);
     let texture = |binding, target| wgpu::BindGroupEntry {
@@ -4548,12 +4621,18 @@ fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone:
                 wgpu::BindGroupEntry { binding: CLOUD_LOW_BINDING, resource: wgpu::BindingResource::TextureView(&tables.cloud_low_view) },
                 wgpu::BindGroupEntry { binding: CLOUD_HIGH_BINDING, resource: wgpu::BindingResource::TextureView(&tables.cloud_high_view) },
                 wgpu::BindGroupEntry { binding: CLOUD_WEATHER_BINDING, resource: wgpu::BindingResource::TextureView(weather) },
+                wgpu::BindGroupEntry { binding: RAIN_MAP_BINDING, resource: wgpu::BindingResource::TextureView(rain_map) },
             ],
         }),
         resolve_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cloud resolve"),
             layout: &layouts.cloud_resolve_group,
-            entries: &[texture(0, Target::CloudMarch), texture(1, Target::CloudHistory), texture(2, Target::SceneDistanceResolved)],
+            entries: &[
+                texture(0, Target::CloudMarch),
+                texture(1, Target::CloudHistory),
+                texture(2, Target::SceneDistanceResolved),
+                wgpu::BindGroupEntry { binding: RAIN_MAP_BINDING, resource: wgpu::BindingResource::TextureView(rain_map) },
+            ],
         }),
         tonemap_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tonemap"),
@@ -4569,6 +4648,7 @@ fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone:
                 },
                 texture(2, Target::Clouds),
                 texture(3, Target::GlareSum),
+                texture(4, Target::SceneDistanceResolved),
                 texture(6, Target::RotorDisc),
             ],
         }),
@@ -4713,6 +4793,7 @@ struct Tables {
     cloud_frame: wgpu::BindGroup,
     /// The noise and the weather map for the clouds' shadows.
     cloud_shadow: wgpu::BindGroup,
+    rain_map: wgpu::BindGroup,
     /// The slices of the tables summed from them.
     slices: wgpu::BindGroup,
 }
@@ -5061,6 +5142,15 @@ fn tables(
         ],
     });
     let view = |target: Target| &held.iter().find(|h| h.target == target).expect("a table's slices").view;
+    let rain_map = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("rain map"),
+        layout: &layouts.rain_map_group,
+        entries: &[
+            wgpu::BindGroupEntry { binding: CLOUD_LOW_BINDING, resource: wgpu::BindingResource::TextureView(&cloud_low_view) },
+            wgpu::BindGroupEntry { binding: CLOUD_WEATHER_BINDING, resource: wgpu::BindingResource::TextureView(weather) },
+            wgpu::BindGroupEntry { binding: RAIN_MAP_BINDING, resource: wgpu::BindingResource::TextureView(view(Target::RainCells)) },
+        ],
+    });
     let slices = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("slices"),
         layout: &layouts.slices_group,
@@ -5083,6 +5173,7 @@ fn tables(
         groups,
         cloud_frame,
         cloud_shadow,
+        rain_map,
     }
 }
 
@@ -6893,6 +6984,9 @@ pub struct Renderer {
     /// Air Combat's meshes, instances and pipelines, once a view has had
     /// a fight (`prepare_fight`).
     fight: Option<FightDrawn>,
+    /// The rain's instances and pipelines, once a view has had clouds that
+    /// can rain (`prepare_rain`).
+    rain: Option<RainDrawn>,
     /// How many pipelines have been made since the start: each a pause
     /// of the GPU's, which the switch between day and night must not
     /// cost (`pipelines_made`).
@@ -7018,6 +7112,20 @@ fn lamp_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
     })
 }
 
+/// The pipelines being made aside for what a view has begun to want, each
+/// with its light.
+type Making = Vec<(Daylight, Pipelines, crate::aside::Spawned<Result<Option<wgpu::RenderPipeline>, String>>)>;
+
+/// What the renderer holds of the rain (`Renderer::prepare_rain`).
+struct RainDrawn {
+    instances: wgpu::Buffer,
+    /// How many drops there are.
+    drops: u32,
+    /// Whether the clouds drawn now can rain, and their pipeline is made.
+    clouds: bool,
+    making: Making,
+}
+
 /// What the renderer holds of Air Combat (`Renderer::prepare_fight`).
 struct FightDrawn {
     /// Both meshes, and each one's indices among them.
@@ -7038,11 +7146,11 @@ struct FightDrawn {
     flyers: Vec<(wgpu::Buffer, wgpu::BindGroup, bool)>,
     seen: Vec<usize>,
     /// The pipelines being made aside, each with its light.
-    making: Vec<(Daylight, Pipelines, crate::aside::Spawned<Result<Option<wgpu::RenderPipeline>, String>>)>,
+    making: Making,
 }
 
 impl FightDrawn {
-    fn new(device: &wgpu::Device, making: Vec<(Daylight, Pipelines, crate::aside::Spawned<Result<Option<wgpu::RenderPipeline>, String>>)>) -> Self {
+    fn new(device: &wgpu::Device, making: Making) -> Self {
         let (balloon, zeppelin) = (crate::combat::balloon(), crate::combat::zeppelin());
         let base = balloon.vertices.len() as u32;
         let vertices: Vec<_> = balloon.vertices.into_iter().chain(zeppelin.vertices).collect();
@@ -7546,6 +7654,7 @@ impl Renderer {
         let cloud_frame_group = group(Group::CloudFrame);
         let cloud_resolve_group = group(Group::CloudResolve);
         let cloud_shadow_group = group(Group::CloudShadow);
+        let rain_map_group = group(Group::RainMap);
         let glare_group = group(Group::Glare);
         let glare_first_group = group(Group::GlareFirst);
         let glare_sum_group = group(Group::GlareSum);
@@ -7591,6 +7700,8 @@ impl Renderer {
             clouds: layout("clouds", &[Some(&cloud_frame_group), Some(&clouds_group)]),
             cloud_resolve: layout("cloud resolve", &[Some(&cloud_frame_group), Some(&cloud_resolve_group)]),
             sun_shadow: layout("sun shadow", &[Some(&frame_group), Some(&cloud_shadow_group)]),
+            rain_cells: layout("rain cells", &[Some(&cloud_frame_group), Some(&cloud_shadow_group)]),
+            rain_map: layout("rain map", &[Some(&cloud_frame_group), Some(&rain_map_group)]),
             glare: layout("glare", &[Some(&empty_group), Some(&glare_group)]),
             glare_first: layout("glare first", &[Some(&empty_group), Some(&glare_first_group)]),
             glare_first_group,
@@ -7602,6 +7713,7 @@ impl Renderer {
             cloud_frame_group,
             cloud_resolve_group,
             cloud_shadow_group,
+            rain_map_group,
             meter_group,
             meter_cells_group,
             meter_read_group,
@@ -7882,6 +7994,7 @@ impl Renderer {
             light_waiting: false,
             spare_refused: None,
             fight: None,
+            rain: None,
             made_since: 0,
             field: FieldFrame::default(),
             glow: GlowPlane::default(),
@@ -8372,7 +8485,7 @@ impl Renderer {
         // And the variants for the other lights, made now too, so that
         // the switch between them makes none (`set_light`).
         self.spare_making.clear();
-        let fighting = OF_COMBAT.into_iter().filter(|&draw| waits_for_a_fight(draw) && self.fight.is_some());
+        let fighting = OF_COMBAT.into_iter().filter(|&draw| waits(draw) && self.fight.is_some());
         self.spare = self.variants_now(shaders, varied().chain(fighting).flat_map(|draw| variants_beside(draw, self.tuning.light)))?;
         self.shaders = shaders.clone();
         self.counting.pipelines = None;
@@ -9679,7 +9792,7 @@ impl Renderer {
         }
         // Those that waited for a fight, one of which may still be on its way
         // (`prepare_fight`): it is not drawn until it comes.
-        for draw in OF_COMBAT.into_iter().filter(|&draw| waits_for_a_fight(draw)).filter(differs) {
+        for draw in OF_COMBAT.into_iter().filter(|&draw| waits(draw)).filter(differs) {
             if let Some(was) = self.pipelines.pipelines.remove(&draw) {
                 self.spare.insert((draw, old.variant(draw)), was);
             }
@@ -9709,7 +9822,7 @@ impl Renderer {
     /// (`set_light`). A picture is neither complete nor settled while
     /// this holds.
     pub fn waiting_for_pipelines(&self) -> bool {
-        self.light_waiting || self.fight.as_ref().is_some_and(|fight| !fight.making.is_empty())
+        self.light_waiting || self.fight.as_ref().is_some_and(|fight| !fight.making.is_empty()) || self.rain.as_ref().is_some_and(|rain| !rain.making.is_empty())
     }
 
     /// What the renderer has of the variants for the lights that may
@@ -10000,6 +10113,9 @@ impl Renderer {
         self.rotor_turn = rotors.map(|r| if r.hub[3] > 0.0 { r.turn[0] } else { 0.0 });
         uniform.rotor_plane = rotor_plane(&rotors, view.sun.direction);
         let (fighting, effects_rect) = self.prepare_fight(view, Mat4::from_cols_array_2d(&uniform.model), Mat4::from_cols_array_2d(&uniform.view_proj));
+        self.prepare_rain(view, Mat4::from_cols_array_2d(&uniform.view_proj));
+        let raining = self.rain.as_ref().is_some_and(|rain| rain.clouds);
+        let (march, resolve) = if raining { (Draw::RainClouds, Draw::RainResolve) } else { (Draw::Clouds, Draw::CloudResolve) };
         // Whether the discs' own pass draws anything, for it and for what
         // lays it over the scene (composite.wgsl, `disc_drawn`).
         let rotors_drawn = view.aircraft_drawn && !self.aircraft.rotors.is_empty();
@@ -10137,7 +10253,8 @@ impl Renderer {
                 let turn = crate::clouds::uniform(view.clouds.as_ref(), view.aircraft_cloud_light, self.clouds_kept_for as u64, previous);
                 self.queue.write_buffer(&self.clouds_buffer, 0, bytemuck::bytes_of(&turn));
                 let mut encoder = self.device.create_command_encoder(&Default::default());
-                for draw in [Draw::Clouds, Draw::CloudResolve] {
+                // The rain's map first, where it can rain.
+                for draw in [Draw::RainCells, Draw::RainMap, march, resolve].into_iter().filter(|draw| raining || !matches!(draw, Draw::RainCells | Draw::RainMap)) {
                     let desc = pass_of(draw);
                     let mut pass = self.begin_pass(&mut encoder, None, desc, wgpu::Color::BLACK, None);
                     self.draw(&mut pass, &self.pipelines, draw, Some(view), desc.layer);
@@ -10282,6 +10399,10 @@ impl Renderer {
             if !clouded && desc.draws.iter().any(|d| matches!(d, Draw::CloudWeather | Draw::Clouds | Draw::CloudResolve)) {
                 continue;
             }
+            // Nor, where it cannot rain, the rain's map.
+            if !raining && desc.draws.iter().any(|d| matches!(d, Draw::RainCells | Draw::RainMap)) {
+                continue;
+            }
             // Nor the sky-view table and the haze volume, where they are
             // kept: they are made and kept together (`sky_view`).
             if !stats.sky_view_made && desc.draws.iter().any(|d| matches!(d, Draw::SkyView | Draw::Aerial)) {
@@ -10336,7 +10457,7 @@ impl Renderer {
                     pass_stats(desc, self.config.format, self.picture.0, self.picture.1)
                 }
             };
-            for &draw in desc.draws.iter().filter(|draw| (fighting || !OF_COMBAT.contains(draw)) && (depth_first || **draw != Draw::TerrainDepth)) {
+            for &draw in desc.draws.iter().filter(|draw| (fighting || !OF_COMBAT.contains(draw)) && ([march, resolve].contains(draw) || !matches!(draw, Draw::Clouds | Draw::RainClouds | Draw::CloudResolve | Draw::RainResolve)) && (depth_first || **draw != Draw::TerrainDepth)) {
                 let Drawn { draw_calls, triangles } = self.draw(&mut pass, &self.pipelines, draw, Some(view), desc.layer);
                 drawn.draw_calls += draw_calls;
                 drawn.triangles += triangles;
@@ -10353,7 +10474,7 @@ impl Renderer {
                     // What a fragment ran outside loops, and on average
                     // what it ran in them.
                     work: counted.map(|(coverage, looped)| cost.unlooped as f64 + if coverage > 0.0 { looped / coverage } else { 0.0 }),
-                    march: (draw == Draw::Clouds)
+                    march: (draw == march)
                         .then(|| counts.as_ref().map(|counts| [counts[counts.len() - 3], counts[counts.len() - 2]]))
                         .flatten(),
                 });
@@ -10736,8 +10857,8 @@ impl Renderer {
     /// Issues one of a pass's draws with the pipeline `pipelines` has
     /// for it. The tables made once are drawn without a view.
     fn draw(&self, pass: &mut wgpu::RenderPass, pipelines: &Pipelines, draw: Draw, view: Option<&View>, layer: Option<u32>) -> Drawn {
-        // Air Combat's, whose pipelines may still be on their way.
-        if self.tuning.leaves_out(draw) || OF_COMBAT.contains(&draw) && !pipelines.pipelines.contains_key(&draw) {
+        // Air Combat's and the rain's, whose pipelines may still be on their way.
+        if self.tuning.leaves_out(draw) || (OF_COMBAT.contains(&draw) || OF_RAIN.contains(&draw)) && !pipelines.pipelines.contains_key(&draw) {
             return Drawn::default();
         }
         pass.set_pipeline(pipelines.of(draw));
@@ -10836,14 +10957,20 @@ impl Renderer {
                 pass.set_bind_group(1, &self.targets.meter_cells_group, &[]);
                 self.draw_triangle(pass)
             }
-            Draw::Clouds => {
+            Draw::Rain => self.draw_rain(pass),
+            Draw::Clouds | Draw::RainClouds => {
                 pass.set_bind_group(0, &self.tables.cloud_frame, &[]);
                 pass.set_bind_group(1, &self.targets.clouds_group, &[]);
                 self.draw_triangle(pass)
             }
-            Draw::CloudResolve => {
+            Draw::CloudResolve | Draw::RainResolve => {
                 pass.set_bind_group(0, &self.tables.cloud_frame, &[]);
                 pass.set_bind_group(1, &self.targets.resolve_group, &[]);
+                self.draw_triangle(pass)
+            }
+            Draw::RainCells | Draw::RainMap => {
+                pass.set_bind_group(0, &self.tables.cloud_frame, &[]);
+                pass.set_bind_group(1, if draw == Draw::RainMap { &self.tables.rain_map } else { &self.tables.cloud_shadow }, &[]);
                 self.draw_triangle(pass)
             }
             Draw::SunShadow => {
@@ -11600,7 +11727,79 @@ impl Renderer {
     /// The draws a frame may ask for: those that wait for a fight once it
     /// has begun.
     fn draws(&self) -> Vec<Draw> {
-        DRAWS.into_iter().filter(|&draw| self.fight.is_some() || !waits_for_a_fight(draw)).collect()
+        DRAWS.into_iter().filter(|draw| self.fight.is_some() || !(waits(*draw) && OF_COMBAT.contains(draw))).filter(|draw| self.rain.is_some() || !(waits(*draw) && OF_RAIN.contains(draw))).collect()
+    }
+
+    /// Begins making aside the pipelines of those of `draws` that waited,
+    /// each for this light and for those it is drawn otherwise in.
+    fn begin(&mut self, draws: &[Draw]) -> Making {
+        let light = self.tuning.light;
+        let wanted = draws.iter().copied().filter(|&draw| waits(draw)).flat_map(|draw| std::iter::once((draw, light.variant(draw))).chain(variants_beside(draw, light)));
+        let mut making = Vec::new();
+        for (draw, light) in wanted {
+            self.made_since += 1;
+            let (pipelines, aside) = make_aside(&self.device, &self.layouts, self.config.format, &self.shaders, draw, Tuning { light, ..self.tuning }, None);
+            match pipelines {
+                Ok(pipelines) => making.push((light, pipelines, crate::aside::spawn(aside))),
+                Err(error) => self.fail(format!("the pipeline of {}: {error}", draw.name())),
+            }
+        }
+        making
+    }
+
+    /// Keeps those of `making` that are made, and returns the rest.
+    fn arrived(&mut self, making: Making) -> Making {
+        let mut rest = Vec::new();
+        for (light, made, mut aside) in making {
+            match aside.take() {
+                None => rest.push((light, made, aside)),
+                Some(Ok(pipeline)) => {
+                    for (draw, entry) in made_aside(made, pipeline) {
+                        if self.tuning.light.variant(draw) == light {
+                            self.pipelines.pipelines.insert(draw, entry);
+                        } else {
+                            self.spare.insert((draw, light), entry);
+                        }
+                    }
+                }
+                Some(Err(error)) => self.fail(format!("a pipeline made aside: {error}")),
+            }
+        }
+        rest
+    }
+
+    /// Makes ready what a view's rain draws, as `prepare_fight` does.
+    fn prepare_rain(&mut self, view: &View, view_proj: Mat4) {
+        if !view.clouds.as_ref().is_some_and(crate::clouds::rains) {
+            if let Some(rain) = &mut self.rain {
+                (rain.drops, rain.clouds) = (0, false);
+            }
+            return;
+        }
+        if self.rain.is_none() {
+            let making = self.begin(&OF_RAIN);
+            self.rain = Some(RainDrawn { instances: instance_buffer(&self.device, 65536), drops: 0, clouds: false, making });
+            self.counting.pipelines = None;
+            self.note("it can rain".into());
+        }
+        let making = std::mem::take(&mut self.rain.as_mut().expect("made above").making);
+        let making = self.arrived(making);
+        let drops = view.rain.map_or_else(Vec::new, |rain| crate::rain::instances(&rain, view.camera_pos, view.ground.up, view.utc, view_proj, self.picture));
+        let rain = self.rain.as_mut().expect("made above");
+        rain.making = making;
+        rain.clouds = [Draw::RainCells, Draw::RainMap, Draw::RainClouds, Draw::RainResolve].iter().all(|draw| self.pipelines.pipelines.contains_key(draw));
+        rain.drops = drops.len() as u32;
+        put(&self.device, &self.queue, &mut rain.instances, bytemuck::cast_slice(&drops));
+    }
+
+    /// Two triangles for each drop.
+    fn draw_rain(&self, pass: &mut wgpu::RenderPass) -> Drawn {
+        let Some(rain) = self.rain.as_ref().filter(|rain| rain.drops > 0) else { return Drawn::default() };
+        pass.set_bind_group(0, &self.layouts.empty, &[]);
+        pass.set_bind_group(1, &self.targets.tonemap_group, &[]);
+        pass.set_vertex_buffer(0, rain.instances.slice(..));
+        pass.draw(0..6, 0..rain.drops);
+        Drawn { draw_calls: 1, triangles: 2 * u64::from(rain.drops) }
     }
 
     /// Makes ready what a view's fight draws: at the first, its meshes,
@@ -11616,40 +11815,15 @@ impl Renderer {
             return (false, None);
         };
         if self.fight.is_none() {
-            // Those that waited for it, each for this light, and for those
-            // it is drawn otherwise in.
-            let light = self.tuning.light;
-            let wanted = OF_COMBAT.into_iter().filter(|&draw| waits_for_a_fight(draw)).flat_map(|draw| std::iter::once((draw, light.variant(draw))).chain(variants_beside(draw, light)));
-            let mut making = Vec::new();
-            for (draw, light) in wanted {
-                self.made_since += 1;
-                let (pipelines, aside) = make_aside(&self.device, &self.layouts, self.config.format, &self.shaders, draw, Tuning { light, ..self.tuning }, None);
-                match pipelines {
-                    Ok(pipelines) => making.push((light, pipelines, crate::aside::spawn(aside))),
-                    Err(error) => self.fail(format!("a pipeline of Air Combat: {error}")),
-                }
-            }
+            let making = self.begin(&OF_COMBAT);
             self.fight = Some(FightDrawn::new(&self.device, making));
             self.counting.pipelines = None;
             self.note("Air Combat begins".into());
         }
+        let making = std::mem::take(&mut self.fight.as_mut().expect("made above").making);
+        let making = self.arrived(making);
         let fight = self.fight.as_mut().expect("made above");
-        let mut failed = None;
-        for (light, made, mut aside) in std::mem::take(&mut fight.making) {
-            match aside.take() {
-                None => fight.making.push((light, made, aside)),
-                Some(Ok(pipeline)) => {
-                    for (draw, entry) in made_aside(made, pipeline) {
-                        if self.tuning.light.variant(draw) == light {
-                            self.pipelines.pipelines.insert(draw, entry);
-                        } else {
-                            self.spare.insert((draw, light), entry);
-                        }
-                    }
-                }
-                Some(Err(error)) => failed = Some(error),
-            }
-        }
+        fight.making = making;
         // The flyers' nodes, to the axes of the view's own aircraft, which
         // the shader takes them from (`Frame::model`).
         let (aircraft, own) = (&self.aircraft, model.inverse());
@@ -11677,9 +11851,6 @@ impl Renderer {
         (fight.balloons, fight.targets, fight.sprites) = (balloons, targets.len() as u32, sprites.len() as u32);
         put(&self.device, &self.queue, &mut fight.target_instances, bytemuck::cast_slice(&targets));
         put(&self.device, &self.queue, &mut fight.sprite_instances, bytemuck::cast_slice(&sprites));
-        if let Some(error) = failed {
-            self.fail(format!("a pipeline of Air Combat: {error}"));
-        }
         (true, (!sprites.is_empty()).then_some(rect))
     }
 
@@ -11936,10 +12107,12 @@ mod tests {
     /// The shaders as they are in the repository.
     fn shaders() -> Shaders {
         let mut shaders = Shaders::default();
-        let files: [(&str, &str); 40] = [
+        let files: [(&str, &str); 43] = [
             ("common", include_str!("../shaders/common.wgsl")),
             ("clouds", include_str!("../shaders/clouds.wgsl")),
             ("cloud_weather", include_str!("../shaders/cloud_weather.wgsl")),
+            ("rain_along", include_str!("../shaders/rain_along.wgsl")),
+            ("rain_map", include_str!("../shaders/rain_map.wgsl")),
             ("cloud_march", include_str!("../shaders/cloud_march.wgsl")),
             ("cloud_resolve", include_str!("../shaders/cloud_resolve.wgsl")),
             ("composite", include_str!("../shaders/composite.wgsl")),
@@ -11977,6 +12150,7 @@ mod tests {
             ("stars", include_str!("../shaders/stars.wgsl")),
             ("meter", include_str!("../shaders/meter.wgsl")),
             ("tonemap", include_str!("../shaders/tonemap.wgsl")),
+            ("rain", include_str!("../shaders/rain.wgsl")),
         ];
         assert_eq!(files.map(|(name, _)| name), crate::SHADERS);
         for (name, source) in files {
@@ -12446,6 +12620,8 @@ mod tests {
                 "sky view",
                 "aerial perspective",
                 "cloud weather",
+                "rain cells",
+                "rain map",
                 "sun shadow",
                 "aircraft shadow",
                 "rotor shadow",
@@ -12484,30 +12660,33 @@ mod tests {
         // the colour resolved to one.
         // The weather map: four 16-bit floats.
         assert_eq!(stats[2].bytes_written, 512 * 512 * 8);
+        // The rain about the camera, and its map: the same in three thirds.
+        assert_eq!(stats[3].bytes_written, 192 * 48 * 8);
+        assert_eq!(stats[4].bytes_written, 192 * 144 * 8);
         // The two levels of the heightfield's shadows; the aircraft's
         // shadow map, depth alone.
-        assert_eq!(stats[3].bytes_written, 256 * 512 * 8);
-        assert_eq!((stats[4].pixels, stats[4].bytes_written), (512 * 512, 512 * 512 * 4));
+        assert_eq!(stats[5].bytes_written, 256 * 512 * 8);
+        assert_eq!((stats[6].pixels, stats[6].bytes_written), (512 * 512, 512 * 512 * 4));
         // The rotors' cover, a layer of the cascades' cover: a byte.
-        assert_eq!((stats[5].pixels, stats[5].bytes_written), (2048 * 2048, 2048 * 2048));
+        assert_eq!((stats[7].pixels, stats[7].bytes_written), (2048 * 2048, 2048 * 2048));
         // Each cascade one layer of 2048 by 2048: 16-bit depth and the
         // cover's byte.
-        for cascade in &stats[6..11] {
+        for cascade in &stats[8..13] {
             assert_eq!((cascade.pixels, cascade.bytes_written), (2048 * 2048, 2048 * 2048 * 3));
         }
         // The sea's state (`sea_split`): its slopes in four 16-bit
         // floats, its whitecaps' share in one, and the solid pass's depth.
-        let sea = stats.remove(11);
+        let sea = stats.remove(13);
         assert_eq!((sea.name, sea.pixels, sea.bytes_written), ("sea state", pixels, pixels * (8 + 2 + 4)));
         // The hybrid scene: the solid surfaces with one sample of
         // colour, distance and depth; what is thin with four, resolved.
-        assert_eq!((stats[11].name, stats[11].pixels, stats[11].samples), ("scene solid", pixels, 1));
-        assert_eq!(stats[11].bytes_written, pixels * (8 + 8 + 4));
-        assert_eq!((stats[12].name, stats[12].pixels, stats[12].samples), ("scene thin", pixels, 4));
-        assert_eq!(stats[12].bytes_written, pixels * (4 * 8 + 4 * 4 + 4 * 8 + 8 + 8));
+        assert_eq!((stats[13].name, stats[13].pixels, stats[13].samples), ("scene solid", pixels, 1));
+        assert_eq!(stats[13].bytes_written, pixels * (8 + 8 + 4));
+        assert_eq!((stats[14].name, stats[14].pixels, stats[14].samples), ("scene thin", pixels, 4));
+        assert_eq!(stats[14].bytes_written, pixels * (4 * 8 + 4 * 4 + 4 * 8 + 8 + 8));
         // The rotors' discs, one sample of four bytes.
-        assert_eq!((stats[16].name, stats[16].pixels, stats[16].bytes_written), ("rotor disc", pixels, pixels * 4));
-        let stats = &stats[6..];
+        assert_eq!((stats[18].name, stats[18].pixels, stats[18].bytes_written), ("rotor disc", pixels, pixels * 4));
+        let stats = &stats[8..];
         // The glare's pyramid, half the size each way and half again at
         // each level, the splat in four 16-bit floats and the rest in
         // 32-bit; its sum at half the size.

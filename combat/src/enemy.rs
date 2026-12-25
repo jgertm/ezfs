@@ -29,6 +29,7 @@ use sim::armament::Guns;
 use sim::atmosphere::G0;
 use sim::geodesy::gravity::normal_gravity;
 use sim::geodesy::{self, Geodetic};
+use sim::wind::{Around, Slow};
 use sim::{Aircraft, Controls, DT, Earth, State};
 
 use crate::round::Gun;
@@ -216,6 +217,9 @@ pub struct Player {
     pub hunted: bool,
     /// The time, UTC, that the clouds between are by (`look::clear`).
     pub utc: Option<f64>,
+    /// What changes slowly of the air about it, which its enemies fly in too:
+    /// a session record holds the player's, so a replay is exact.
+    pub air: Option<Slow>,
 }
 
 /// Something to keep clear of: where it is, how fast it moves, and how
@@ -272,16 +276,22 @@ impl Enemy {
         let thinks = self.thinks(step);
         let e = if thinks { think(self, ac, earth, player, hazards, place, step as f64 * DT) } else { self };
         let e = if thinks || (step + 3 * e.target as u64) % MOVES == 0 { hands(e, ac, earth, thinks) } else { e };
-        Enemy { state: sim::step(ac, earth, &e.state, &e.controls, DT), ..e }
+        Enemy { state: flown(ac, earth, e.state, &e.controls, player.air), ..e }
     }
 
     /// Shot down: a step further on, its engine stopped and nobody at
     /// the controls, which lie where they fell.
-    pub fn falls(self, ac: &Aircraft, earth: &Earth, place: [u32; 3]) -> Enemy {
+    pub fn falls(self, ac: &Aircraft, earth: &Earth, player: &Player, place: [u32; 3]) -> Enemy {
         let lies = random(place, self.target, 0, 9) - 0.5;
         let controls = Controls { throttle: 0.0, cutoff: true, pitch: -0.15, roll: 0.5 * lies.signum() + 0.4 * lies, yaw: 0.0, ..self.controls };
-        Enemy { state: sim::step(ac, earth, &self.state, &controls, DT), controls, fires: false, ..self }
+        Enemy { state: flown(ac, earth, self.state, &controls, player.air), controls, fires: false, ..self }
     }
+}
+
+/// `s` a step further on, in the player's air (`Player::air`).
+fn flown(ac: &Aircraft, earth: &Earth, s: State, controls: &Controls, air: Option<Slow>) -> State {
+    let s = State { around: air.map_or(s.around, |air| Around::of(air, s.time)), ..s };
+    sim::step(ac, earth, &s, controls, DT)
 }
 
 /// A number from 0 to 1 for an enemy's choice, from the world's seed.
@@ -535,7 +545,7 @@ fn hands(e: Enemy, ac: &Aircraft, earth: &Earth, measures: bool) -> Enemy {
         return e;
     }
     let here = geodesy::local(s.pos);
-    let air = sim::aero::air_at(earth, s, &here);
+    let air = sim::aero::air_at(ac, earth, s, &here);
     let r = sim::rates(ac, earth, s, c);
     let force = [c.pitch, c.roll, c.yaw];
     let with = |f: [f64; 3]| Controls { pitch: f[0], roll: f[1], yaw: f[2], ..*c };

@@ -82,6 +82,8 @@ pub fn level(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) ->
 #[derive(Clone, Copy, Debug)]
 pub struct Solve {
     controls: Controls,
+    /// Where it was asked for, ECEF: the mean wind there is its wind.
+    at: glam::DVec3,
     ned: DQuat,
     heading: DQuat,
     stage: Stage,
@@ -108,6 +110,7 @@ enum Stage {
 /// The solve for level flight from a state at a throttle, nothing solved
 /// yet. Nothing to solve on the ground, stalled or crashed.
 pub fn start(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) -> Solve {
+    let earth = &earth.steady(state.pos);
     let t = sim::telemetry(ac, earth, state);
     let engine = Engine::start(ac, state);
     let here = Point {
@@ -121,6 +124,7 @@ pub fn start(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) ->
     let flying = !(t.on_ground || t.stalled || state.crashed || t.tas < 5.0);
     Solve {
         controls: Controls { pitch: 0.0, roll: 0.0, yaw: 0.0, by_position: false, ..controls },
+        at: state.pos,
         ned: sim::geodesy::ned_frame(t.lat, t.lon),
         heading: DQuat::from_rotation_z(t.heading),
         stage: if flying { Stage::Here { start: here, steps: 0 } } else { Stage::Done(None) },
@@ -150,6 +154,7 @@ impl Solve {
 
 /// The solve one speed further on.
 pub fn advance(ac: &Aircraft, earth: &Earth, solve: &Solve) -> Solve {
+    let earth = &earth.steady(solve.at);
     let problem = Problem { ac, earth, controls: solve.controls, ned: solve.ned, heading: solve.heading, spent: Default::default() };
     let march = |here: Point, direction: f64| Stage::March { here, previous: here, direction, slope: None, growing: 0, steps: 0 };
     let stage = match solve.stage {

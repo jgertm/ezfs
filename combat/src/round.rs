@@ -575,11 +575,6 @@ pub fn rehearse(c: Combat, ac: &Aircraft, earth: &Earth, state: &State, seconds:
     (0..frames).fold(c, |c, n| tick(c, ac, earth, Flown { before: &at(n), after: &at(n + 1) }, true, steps))
 }
 
-/// The air's velocity over the earth at a place, ECEF.
-pub fn wind(earth: &Earth, pos: DVec3) -> DVec3 {
-    if earth.weather.wind == DVec3::ZERO { DVec3::ZERO } else { geodesy::local(pos).frame * earth.weather.wind }
-}
-
 /// A number above 0 and below 1 for a gun's shot, from the world's seed.
 fn random(stream: Stream, place: [u32; 3], gun: usize, shot: u32, value: u32) -> f64 {
     (xxh32(stream.key().0, &[place[0], place[1], place[2], gun as u32, shot, value]) as f64 + 0.5) / 4_294_967_296.0
@@ -653,7 +648,7 @@ fn one(mut c: Combat, ac: &Aircraft, earth: &Earth, flown: Flown, trigger: bool,
     let now = c.time();
     let then = now + DT;
     let (pos, att) = pose(share.1);
-    let wind = wind(earth, pos);
+    let wind = earth.wind_near(&after.around, after.time, pos);
     let mean = |p: DVec3| {
         let g = geodesy::from_ecef(p);
         (g, earth.altitude(g.lat, g.lon, g.height))
@@ -662,7 +657,7 @@ fn one(mut c: Combat, ac: &Aircraft, earth: &Earth, flown: Flown, trigger: bool,
     // The enemies fly, and with them the targets that they are.
     let were = c.targets.clone();
     if !c.enemies.is_empty() {
-        let player = Player { pos, vel: after.vel, acc: pulls(after), att, flies: !after.crashed && !c.struck, game: !c.peace, hunted: false, utc: c.utc };
+        let player = Player { pos, vel: after.vel, acc: pulls(after), att, flies: !after.crashed && !c.struck, game: !c.peace, hunted: false, utc: c.utc, air: after.around.at(after.time) };
         c = fly(c, ac, earth, &player, wind, then);
     }
 
@@ -788,7 +783,7 @@ fn fly(mut c: Combat, ac: &Aircraft, earth: &Earth, player: &Player, wind: DVec3
         let Some(&t) = c.targets.get(e.target) else { continue };
         if t.gone {
             // The wreck slides on, until it lies still.
-            c.enemies[n] = e.falls(ac, earth, c.place);
+            c.enemies[n] = e.falls(ac, earth, player, c.place);
             continue;
         }
         let e = if t.up() {
@@ -797,7 +792,7 @@ fn fly(mut c: Combat, ac: &Aircraft, earth: &Earth, player: &Player, wind: DVec3
             let after = c.enemies.iter().enumerate().filter(|&(m, o)| m != n && o.mind != Mind::Patrol && c.targets[o.target].up()).count();
             e.advance(ac, earth, &Player { hunted: after >= WAVES[c.wave].attackers, ..*player }, &hazards, c.place, c.steps)
         } else {
-            e.falls(ac, earth, c.place)
+            e.falls(ac, earth, player, c.place)
         };
         c.enemies[n] = e;
         c.targets[e.target] = shown(&e, t);

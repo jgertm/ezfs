@@ -104,7 +104,7 @@ fn a_step_of_pitch_trim_moves_a_fast_cruise_by_less_than_50_fpm() {
             let p = Problem::level(feet * FOOT, knots * flightlab::KNOT);
             let t = trim(&ac, earth, &p);
             assert!(t.converged);
-            let rate = ac.controls.pitch.trim_rate(sim::aero::air_at(earth, &t.state, &sim::geodesy::local(t.state.pos)).qbar);
+            let rate = ac.controls.pitch.trim_rate(sim::aero::air_at(&ac, earth, &t.state, &sim::geodesy::local(t.state.pos)).qbar);
             // Ten steps at once: the trim does not solve for the least of moves.
             let (climb, _) = measure::per_trim_step(&ac, earth, &p, &t, 0.01);
             let fpm = 0.1 * rate * climb / flightlab::FEET_PER_MINUTE;
