@@ -202,24 +202,20 @@ time = 2.0
 canopy_density = 25.0
 canopy_run = 1.6
 canopy_area = 1.6
-wall_transfer = 0.25
+wall_transfer = 0.15
+cabin_air = 0.03
 engine_transfer = 0.02
-resonances = []
+resonances = [[160, 8, 0.5], [4000, -7, 0.5]]
 roars = []
-recording_level = [25, 23] # dB, outside and in the cockpit: as loud at full power as the F4U (session::sound::Table::gains)
+recording_level = [25, 30] # dB, outside and in the cockpit: as loud at full power as the F4U (session::sound::Table::gains)
 
-[sound.compressor]
+[sound.fan]
 blades = 28
-rpm = 7030.0
-idle_speed = 0.23
-loudest = 0.9
-# From the certified noise below the approach (sound/tests/synth.rs), with the airframe's in it.
-level = 20.0
-level_behind = 26.0
-tones = []
-uneven = 0.004
-haze = 0.6
-hiss = [2.2, 14.0]
+diameter = 1.173 # GE Aerospace, 46.2 in
+lining = [14, 4] # dB, the intake and the duct: from recordings and the certified noise (sound/tests/synth.rs)
+core_blades = [38, 53] # an estimate
+core_rpm = 17820 # EASA IM.E.053
+stages = 10 # the same
 
 # Three hydraulic systems move the elevators and the rudder. The travels and the forces are
 # estimates: those of the 737-800.

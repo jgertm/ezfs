@@ -198,6 +198,12 @@ pub fn level_a(v: &crate::Voices) -> f64 {
     let engine = |f: f64| weight(f) + v.engine * v.engine * 10f64.powf(a_weight(f) / 10.0);
     energy += v.whines.iter().map(|t| t.level.powi(2) / 2.0 * engine(t.frequency.max(1.0))).sum::<f64>();
     energy += v.rings.iter().map(|t| t.level.powi(2) * engine(t.frequency.max(1.0))).sum::<f64>();
+    for (turns, levels) in v.buzz.turns.iter().zip(v.buzz.levels).filter(|(_, l)| l.iter().any(|l| *l > 0.0)) {
+        for n in 1..=crate::fan::BUZZ_ORDERS {
+            let square: f64 = levels.iter().enumerate().map(|(h, l)| l * l * crate::fan::order(h, n, v.buzz.blades)).sum();
+            energy += square * engine(n as f64 * turns);
+        }
+    }
     for (i, t) in v.exhaust.0.iter().enumerate() {
         energy += t.amplitude().powi(2) / 2.0 * engine(((i + 1) as f64 * v.cycle).max(1.0));
     }

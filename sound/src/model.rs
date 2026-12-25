@@ -271,6 +271,9 @@ pub struct Cabin {
     /// its sound in the open at the same place, at every frequency: what
     /// the canopy lets through adds to it. Fitted to recordings.
     pub engine: f64,
+    /// The cabin's air and its instruments' fans in an aircraft with jets, while
+    /// an engine runs: Pa rms.
+    pub air: f64,
     /// What the cockpit makes stronger or weaker of all that is heard in it:
     /// each a frequency, Hz, a level, dB, and a sharpness Q; 0 for none.
     pub resonances: [[f64; 3]; RESONANCES],
@@ -281,6 +284,7 @@ pub struct Cabin {
 pub struct Aircraft {
     pub propeller: Option<Propeller>,
     pub compressor: Option<Compressor>,
+    pub fan: Option<crate::fan::Fan>,
     pub airframe: Airframe,
     pub cabin: Cabin,
     pub exhaust: Option<crate::exhaust::Exhaust>,
@@ -383,6 +387,8 @@ pub struct Voices {
     pub whines: [Whine; WHINES],
     /// The haze about the engines' first two tones, and their roars.
     pub rings: [Ring; RINGS],
+    /// Of the fans whose tips are past the speed of sound.
+    pub buzz: crate::fan::Buzz,
     pub bands: [Band; BANDS],
     /// The gas generator's shaft's tone as heard, Hz, and its amplitude
     /// where the listener is, Pa.
@@ -478,6 +484,10 @@ const WALL_PRESSURE: f64 = 0.006;
 /// Where the cockpit's broadband falls off once more, Hz: an estimate, fitted
 /// to recordings from the PC-21's and the 172's cockpits at take-off.
 const WALL_END: f64 = 2500.0;
+
+/// The corner of the noise of the cabin's air, Hz: a recording from the
+/// 737-800's cockpit at idle (66IPmmyPmmc, 2 s) falls from there.
+const CABIN_AIR: f64 = 250.0;
 
 /// The mass law's constant, dB: TL = 20 log10(m f) - 47.
 const MASS_LAW: f64 = 47.0;
@@ -623,6 +633,7 @@ pub fn mixed(ac: &Aircraft, s: &Inputs) -> Voices {
             v.bands[..RAIN].iter_mut().for_each(|b| b.rms *= k);
             v.whines.iter_mut().for_each(|t| t.level *= k);
             v.rings.iter_mut().for_each(|r| r.level *= k);
+            v.buzz.levels.iter_mut().flatten().for_each(|l| *l *= k);
         }
     }
     v
@@ -850,6 +861,12 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
         v.shaft = shaft * if s.inside { comp.shaft_inside } else { comp.shaft_level / g.distance.max(1.0) };
     }
 
+    if let Some(fan) = &ac.fan {
+        let (whines, hazes, hiss, buzz) = crate::fan::heard(fan, s, heard);
+        (v.whines, v.bands[HISS], v.buzz) = (whines, hiss, buzz);
+        v.rings[..HAZES].copy_from_slice(&hazes);
+    }
+
     if let Some(e) = &ac.exhaust {
         let speed = ac.compressor.map_or(0.0, |c| c.speed(s.core.clamp(0.0, 1.5)));
         let x = crate::exhaust::heard(e, s, speed, heard);
@@ -899,6 +916,12 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
             // mean square than the same pressure over all of it.
             let patches = (ac.cabin.area / (std::f64::consts::PI * delta * delta)).max(1.0);
             v.bands[WALL] = Band { low: 0.0, high: speed / delta, end: WALL_END, rms: ac.cabin.wall * WALL_PRESSURE * q / patches.sqrt() };
+        }
+        if ac.cabin.air > 0.0 && s.jets.iter().any(|j| j.fan_rise > 0.0) {
+            let (wall, air) = (v.bands[WALL], ac.cabin.air * ac.cabin.air);
+            let all = wall.rms * wall.rms + air;
+            let high = ((wall.rms * wall.rms * wall.high.max(1.0).ln() + air * CABIN_AIR.ln()) / all).exp();
+            v.bands[WALL] = Band { low: 0.0, high, end: WALL_END, rms: all.sqrt() };
         }
         v.cabin = 10f64.powf(MASS_LAW / 20.0) / ac.cabin.surface_density.max(1e-3);
         v.engine = ac.cabin.engine;

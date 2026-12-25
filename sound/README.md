@@ -11,6 +11,8 @@ The synthesizer makes the sound of an aircraft from its state. It plays no recor
 | Chase | The position of the chase camera |
 | Band | A narrow range of frequencies that is louder than the ranges beside it |
 | Haze | The noise around a compressor tone |
+| Buzz | Tones at the multiples of the speed of a fan, from the shocks at its blade tips |
+| Lining | The material in a nacelle that absorbs sound |
 | Roar | A band of jet engine noise that does not follow the engine speed |
 
 ## Compare with recordings
@@ -198,8 +200,17 @@ The model also omits the crackle of an afterburner. The change of its direction 
 Behind an afterburner, the low frequencies are louder, and shocks add high frequencies. One recording of a T-38 gives this change.
 The noise of a turbofan has three parts: the core, the jet of the core, and the cold jet around it.
 The loss of core noise in the turbines comes from [NASA/TM-20220008026](https://ntrs.nasa.gov/citations/20220008026). Each jet mixes by itself, which is an estimate.
-`//sound:synth_test` compares the 737-800 and the CRJ-700 with their certified noise. At the take-off, each model is 2 dB louder.
-No recording of a turbofan was used. The tones of its fan are an estimate, and the model has no buzz of a supersonic fan.
+`//sound:synth_test` compares the 737-800 and the CRJ-700 with their certified noise. They agree within 4 dB.
+The [fan](src/fan.rs) uses the method of [NASA TM X-71763](https://ntrs.nasa.gov/citations/19750017876) for its tones, its noise, and its buzz.
+The buzz starts when the air at the blade tips is faster than sound. There is thus no buzz at idle or on the approach.
+The method has no linings. Their loss comes from the certified noise and from recordings. One value applies to all frequencies.
+The losses of the compressor sound and of the harmonics above the second are estimates. The number of compressor blades is also an estimate.
+Two jets, one around the other, are 5 dB quieter than their sum. This value is an estimate.
+The air absorbs the sound of the fan with distance, but not that of the jets.
+Recordings of the 737-800 give the frequencies that its cockpit passes. The CRJ-700 uses the same values, because no clean recording of its cockpit was found.
+At idle, the cabin air is as loud as the engines in the cockpit. Its level is an estimate.
+The fan and the compressor have the position of the nozzle. The reverser does not change the direction of the fan noise.
+At idle outside, the model is approximately 7 dB from the recordings. Real engines have more tones there.
 The first two jets have their own tones. More jets make these tones louder. A jet without fuel is audible until it is below its idle speed.
 Outside, the sound of a jet aircraft is 20 dB below the calculated level. An afterburner is otherwise louder than the output permits.
 The compressor of a jet makes tones, their haze, and a hiss. The gearbox of each engine makes two tones, which change at the gear shift.
@@ -257,6 +268,6 @@ The explosion of a target has no absorption and no roll.
 The levels of the recoil and the bolt in the cockpit are estimates.
 All guns of the aircraft have one position for the sound. Far from them, only the times and the levels include their places. The wind does not change the travel time.
 
-For the aircraft, the model omits atmospheric absorption and the jet noise of a piston exhaust.
+For the aircraft, except for its fans, the model omits atmospheric absorption and the jet noise of a piston exhaust.
 Compressor blade count, gas-generator speed, blade thickness, and canopy properties use estimates.
 The vortex-noise method comes from helicopter rotors and has an accuracy of approximately 10 dB.

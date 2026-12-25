@@ -30,7 +30,12 @@ aircraft_model(
     flight = ":flight",
     max_triangles = 60000,
     model = "model.py",
+    recordings = "recordings.toml",
     reference = ":reference",
+    # The videos that recordings.toml names.
+    videos = [
+        "h_8Uqsgi3AM",
+    ],
     visibility = ["//visibility:public"],
 )
 

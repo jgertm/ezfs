@@ -12,6 +12,7 @@ pub mod ears;
 pub mod blasts;
 pub mod spectrum;
 pub mod exhaust;
+pub mod fan;
 pub mod ground;
 pub mod gunfire;
 pub mod model;
@@ -28,8 +29,10 @@ pub use synth::{Synth, Volume};
 
 /// An aircraft's parameters as numbers, for the page to hand the
 /// worklet: `Aircraft::words` and `Aircraft::from_words`.
-pub const AIRCRAFT_WORDS: usize = GEARBOX + 2 + 3 * model::GEARS + 4 * model::ROARS;
-/// Where the gearbox begins, and the roars after it.
+pub const AIRCRAFT_WORDS: usize = FAN + fan::FAN_WORDS + 1 + 4 * model::ROARS;
+/// Where the fan begins, and the roars after it.
+const FAN: usize = GEARBOX + 2 + 3 * model::GEARS;
+/// Where the gearbox begins.
 const GEARBOX: usize = SPOOL + 6 + 3 * model::ROTORS;
 /// Where the compressor's levels begin that `level` ahead is not.
 const SPOOL: usize = RHYTHM + 2 * RHYTHM_WORDS;
@@ -67,9 +70,13 @@ impl Aircraft {
             w[GEARBOX..GEARBOX + 2].copy_from_slice(&[c.gearbox.shift, c.gearbox.ratio]);
             w[GEARBOX + 2..].chunks_exact_mut(3).zip(&c.gearbox.tones).for_each(tone);
         }
+        if let Some(f) = &self.fan {
+            w[FAN..FAN + fan::FAN_WORDS].copy_from_slice(&f.words());
+        }
         for (w, r) in w[AIRCRAFT_WORDS - 4 * model::ROARS..].chunks_exact_mut(4).zip(&self.roars) {
             w.copy_from_slice(&[r.frequency, r.q, r.level[0], r.level[1]]);
         }
+        w[FAN + fan::FAN_WORDS] = self.cabin.air;
         let a = &self.airframe;
         w[34..39].copy_from_slice(&[a.wing_area, a.wing_span, a.wing[0], a.wing[1], a.wing[2]]);
         w[39] = self.cabin.surface_density;
@@ -144,6 +151,7 @@ impl Aircraft {
         Aircraft {
             propeller,
             compressor,
+            fan: fan::Fan::from_words(&w[FAN..]),
             roars: std::array::from_fn(|i| {
                 let w = &w[AIRCRAFT_WORDS - 4 * (model::ROARS - i)..];
                 model::Roar { frequency: w[0], q: w[1], level: [w[2], w[3]] }
@@ -190,7 +198,7 @@ impl Aircraft {
                     clatter: w[73],
                 }),
             }),
-            cabin: Cabin { surface_density: w[39], run: w[40], area: w[41], transfer: w[45], wall: w[46], engine: w[70], resonances: std::array::from_fn(|i| std::array::from_fn(|j| w[74 + 3 * i + j])) },
+            cabin: Cabin { surface_density: w[39], run: w[40], area: w[41], transfer: w[45], wall: w[46], engine: w[70], air: w[FAN + fan::FAN_WORDS], resonances: std::array::from_fn(|i| std::array::from_fn(|j| w[74 + 3 * i + j])) },
         }
     }
 }

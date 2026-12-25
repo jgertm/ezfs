@@ -1,0 +1,20 @@
+# Recordings of the aircraft for its sound comparison: sound/README.md.
+
+[[recording]]
+power = "idle"
+place = "chase"
+video = "h_8Uqsgi3AM" # Stan's Aviation: on the runway before the take-off
+from = 22.0
+to = 30.0
+low_cut = 60
+angle = 60 # from the nose, an estimate
+
+[[recording]]
+power = "full"
+place = "chase"
+video = "h_8Uqsgi3AM" # the same take-off
+airspeed = 80.0 # an estimate
+from = 37.0
+to = 40.5
+low_cut = 60
+angle = 130 # from the nose, an estimate

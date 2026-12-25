@@ -87,6 +87,8 @@ pub struct Synth {
     /// the noise of each two.
     roar: [[f64; 2]; model::RINGS],
     roar_noise: [u32; model::RINGS.div_ceil(2)],
+    buzz: crate::fan::Turn,
+    buzz_key: u32,
     shaft_phase: f64,
     /// The piston engine's cycle's phase, and the cycles since the start.
     cycle_phase: f64,
@@ -221,6 +223,8 @@ impl Synth {
             whine_phases: [0.0; WHINES],
             roar: [[0.0; 2]; model::RINGS],
             roar_noise: std::array::from_fn(|i| noise::xxh32(KEY.0, &[PULSES + 4 + i as u32])),
+            buzz: crate::fan::Turn::new(),
+            buzz_key: noise::xxh32(KEY.0, &[PULSES + 5 + model::RINGS.div_ceil(2) as u32]),
             shaft_phase: 0.0,
             cycle_phase: 0.0,
             cycles: 0,
@@ -364,6 +368,7 @@ impl Synth {
         let roar_gains = self.now.rings.map(|r| (std::f64::consts::PI * (r.frequency / rate).min(0.49)).tan());
         let roar_levels = self.now.rings.map(|r| (r.q * rate / (std::f64::consts::PI * r.frequency.max(1.0))).sqrt());
 
+        let buzzing = self.buzz.begin(&target.buzz, self.buzz_key, rate, ALIAS_START);
         self.blasts.begin(&target.blasts, rate, self.blast_noise);
         let quiet = self.blasts.silent();
         let others = target.blasts.others();
@@ -426,6 +431,9 @@ impl Synth {
                     ring.level += k * (aim.rings[i].level - ring.level);
                     e += ring.level * roar_levels[i] * bandpass(white(h, i), &mut self.roar[i], roar_gains[i], ring.q);
                 }
+            }
+            if buzzing {
+                e += self.buzz.next(&target.buzz, rate, k);
             }
             let mut shaft = 0.0;
             if now.shaft > 1e-9 {

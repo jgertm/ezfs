@@ -245,6 +245,7 @@ impl Turbofan {
             bypass_velocity: cold,
             turbine_drop: FALL * (rises[0] + self.bypass_ratio * rises[1]) * SEA_LEVEL_TEMPERATURE,
             core_speed: self.design_speeds[1] * (c.rise / rises[0] * theta).sqrt(),
+            fan_rise: fan_rise * t2,
         }
     }
 
