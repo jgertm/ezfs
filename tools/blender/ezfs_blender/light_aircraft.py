@@ -352,8 +352,10 @@ def cooling_inlets(airframe, curves):
     rows = []
     for bl in g.subdivide(sorted({p[0] for p in lower + upper}), 0.8):
         heights = [g.lerp(g.polyline(lower, bl), g.polyline(upper, bl), k / 6) for k in range(7)]
-        rows.append([(nose_station(curves, bl, wl) - 0.35, bl, wl) for wl in heights])
-    cooling = g.loft(rows, cap_start=False, cap_end=False, closed=False)
+        front = [(nose_station(curves, bl, wl) - 0.35, bl, wl) for wl in heights]
+        # Closed behind, inside the cowl: a piece is a solid (build_model.py).
+        rows.append(front + [(fs + 1.5, bl, wl) for fs, bl, wl in (front[-1], front[0])])
+    cooling = g.loft(rows)
     return [piece("inlet_black", cooling), piece("inlet_black", g.mirrored(cooling))]
 
 
