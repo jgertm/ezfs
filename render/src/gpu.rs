@@ -371,54 +371,76 @@ fn prepared_name(draw: Draw, defines: &[&str]) -> String {
 /// Which variants of the scene's shaders draw a picture, by its light
 /// (`Renderer::light`): the day's, without what is on below a photocell's
 /// switch; the night's, without the sun; or between them the full ones.
+/// And deep in the night, the night's, with one sample a pixel for what is
+/// thin as well, in the pass of the solid surfaces, "scene dark": no pass
+/// has four samples then, and the edges' pass smooths the edges of all it
+/// draws. The targets and the pipelines of both are made, so that the light
+/// alone changes between them, from one frame to the next
+/// (`Renderer::set_light`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Daylight {
     Day,
     #[default]
     Dusk,
     Night,
+    Dark,
 }
 
 impl Daylight {
-    const ALL: [Daylight; 3] = [Daylight::Day, Daylight::Dusk, Daylight::Night];
+    const ALL: [Daylight; 4] = [Daylight::Day, Daylight::Dusk, Daylight::Night, Daylight::Dark];
 
     pub fn name(self) -> &'static str {
         match self {
             Daylight::Day => "day",
             Daylight::Dusk => "dusk",
             Daylight::Night => "night",
+            Daylight::Dark => "dark",
         }
     }
 
-    /// What its variants are compiled with (common.wgsl).
+    /// What its variants are compiled with (common.wgsl). The dark's
+    /// shaders are the night's (`shaders`).
     fn define(self) -> Option<&'static str> {
         match self {
             Daylight::Day => Some("DAY"),
-            Daylight::Dusk => None,
+            Daylight::Dusk | Daylight::Dark => None,
             Daylight::Night => Some("NIGHT"),
         }
     }
 
-    /// The draws whose shaders have a variant for it.
+    /// The draws whose pipelines have a variant for it.
     fn draws(self) -> &'static [Draw] {
         match self {
             Daylight::Day => &DAY_DRAWS,
             Daylight::Dusk => &[],
             Daylight::Night => &NIGHT_DRAWS,
+            Daylight::Dark => &DARK_DRAWS,
         }
     }
 
     /// The light whose variant of `draw` draws in this one: itself, or
     /// the full shader's where it has none.
     fn variant(self, draw: Draw) -> Daylight {
-        if self.draws().contains(&draw) { self } else { Daylight::Dusk }
+        match self {
+            _ if self.draws().contains(&draw) => self,
+            Daylight::Dark => Daylight::Night.variant(draw),
+            _ => Daylight::Dusk,
+        }
     }
 
-    /// The lights that may follow it: day and night only through dusk.
+    /// The light whose shader `draw` has in it: in the dark, the night's.
+    fn shaders(self, draw: Draw) -> Daylight {
+        if self == Daylight::Dark { Daylight::Night.variant(draw) } else { self.variant(draw) }
+    }
+
+    /// The lights that may follow it: day and night only through dusk,
+    /// and the dark only through night.
     fn next(self) -> &'static [Daylight] {
         match self {
             Daylight::Dusk => &[Daylight::Day, Daylight::Night],
-            Daylight::Day | Daylight::Night => &[Daylight::Dusk],
+            Daylight::Night => &[Daylight::Dusk, Daylight::Dark],
+            Daylight::Day => &[Daylight::Dusk],
+            Daylight::Dark => &[Daylight::Night],
         }
     }
 
@@ -430,6 +452,8 @@ impl Daylight {
         let degree = 1f64.to_radians();
         if elevation >= DAY_ELEVATION + degree {
             Daylight::Day
+        } else if crate::dark::begins(elevation + degree, 3000.0, RADIUS) {
+            Daylight::Dark
         } else if sunless(elevation + degree, 3000.0, RADIUS) {
             Daylight::Night
         } else {
@@ -439,9 +463,10 @@ impl Daylight {
 }
 
 /// The draws with a variant for any light: a `Renderer` holds the others'
-/// once.
+/// once. Those that wait for a fight are made with it
+/// (`Renderer::prepare_fight`).
 fn varied() -> impl Iterator<Item = Draw> {
-    DRAWS.into_iter().filter(|draw| Daylight::ALL.iter().any(|light| light.draws().contains(draw)))
+    DRAWS.into_iter().filter(|&draw| !waits_for_a_fight(draw) && Daylight::ALL.iter().any(|light| light.draws().contains(&draw)))
 }
 
 /// Those that the scene draws now, or may at any frame (`made_now`).
@@ -479,6 +504,22 @@ pub const NIGHT_DRAWS: [Draw; 13] = [
     Draw::Placed,
     Draw::Plants,
     Draw::Bridges,
+];
+
+/// The draws that the dark draws into the solid surfaces' pass, with one
+/// sample a pixel ("scene dark"), which the thin pass draws in any other
+/// light: pipelines of their own for it.
+const DARK_DRAWS: [Draw; 10] = [
+    Draw::BuildingsOpaque,
+    Draw::Buildings,
+    Draw::BuildingsCheap,
+    Draw::Aircraft,
+    Draw::Targets,
+    Draw::Landmark,
+    Draw::Plants,
+    Draw::Placed,
+    Draw::Bridges,
+    Draw::Blades,
 ];
 
 /// The least elevation of the sun, rad, at which the day's shaders draw
@@ -764,6 +805,9 @@ pub struct Tuning {
     /// The day's and the night's variants never drawn with: to compare
     /// them with the full shaders in a test (`day=off`).
     pub no_day: bool,
+    /// The dark never drawn with (`Daylight::Dark`): what is thin with
+    /// four samples at any hour, to compare them (`dark=hybrid`).
+    pub no_dark: bool,
     /// The variants for other lights asked for only when the
     /// page asks (`make_spare`), not at the start: a picture then waits
     /// for them, as it does on a host that makes them slowly
@@ -880,6 +924,7 @@ impl Default for Tuning {
             traffic_part: 0,
             light: Daylight::Dusk,
             no_day: false,
+            no_dark: false,
             spare_late: false,
             no_terrain: false,
             no_buildings: false,
@@ -900,6 +945,13 @@ impl Tuning {
     /// passes.
     fn on(self, adapter: &wgpu::AdapterInfo, timed: bool) -> Tuning {
         Tuning { depth_timed: self.depth_timed && crate::buildings_order::may_time(adapter.vendor, timed), ..self }
+    }
+
+    /// It with a light that it may draw with: the dark is the hybrid
+    /// scene's alone.
+    fn lit(self) -> Tuning {
+        let dark = self.light == Daylight::Dark && self.hybrid && !self.no_dark;
+        Tuning { light: if self.light == Daylight::Dark && !dark { Daylight::Night } else { self.light }, ..self }
     }
 
     /// Whether what the depth-first scene draws with is made.
@@ -2251,7 +2303,7 @@ const fn cascade_pass(name: &'static str, layer: u32) -> Pass {
 const CASCADE_PASSES: [&str; shadow::CASCADES] = ["shadow cascade 0", "shadow cascade 1", "shadow cascade 2", "shadow cascade 3", "shadow cascade 4"];
 
 /// The frame. Post effects are passes to come.
-const PASSES: [Pass; 43] = [
+const PASSES: [Pass; 44] = [
     // The atmosphere's own tables, which depend on nothing but what it
     // is made of.
     table_pass("transmittance", &[Target::Transmittance], &[Draw::Transmittance], When::Once),
@@ -2395,6 +2447,21 @@ const PASSES: [Pass; 43] = [
         when: When::Always,
         layer: None,
     },
+    // The hybrid scene in the dark (`Daylight::Dark`), in place of its solid pass,
+    // its thin one and the composition: all of it with one sample a pixel.
+    // What covers its pixels whole first, the buildings and the aircraft
+    // before the ground, which is then not shaded behind them; what is
+    // blended by its cover after the ground and the sky it is laid over.
+    // The edges' pass then smooths the edges of all of it.
+    Pass {
+        name: "scene dark",
+        colors: &[Target::SceneSolid, Target::SceneDistanceResolved],
+        resolve: &[],
+        depth: Some(Target::SceneSolidDepth),
+        draws: &[Draw::BuildingsLarge, Draw::BuildingsOpaque, Draw::Aircraft, Draw::Targets, Draw::LandmarkLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Sky, Draw::BuildingsSolid, Draw::Buildings, Draw::BuildingsCheap, Draw::Landmark, Draw::Plants, Draw::Placed, Draw::Bridges, Draw::Blades, Draw::Stars],
+        when: When::Always,
+        layer: None,
+    },
     // Where the solid surfaces' edges are (`Tuning::edge_mask`).
     Pass {
         name: "scene jumps",
@@ -2494,9 +2561,9 @@ const PASSES: [Pass; 43] = [
     },
 ];
 
-/// The passes of every frame, in order.
-fn frame_passes() -> impl Iterator<Item = &'static Pass> {
-    PASSES.iter().filter(|pass| pass.when == When::Always && drawn_now(pass))
+/// The passes of every frame, in order, in the dark (`Daylight::Dark`) or not.
+fn frame_passes(dark: bool) -> impl Iterator<Item = &'static Pass> {
+    PASSES.iter().filter(move |pass| pass.when == When::Always && drawn_now(pass, dark))
 }
 
 /// Every draw of the scene as it may be drawn now (`made_now`), once, in
@@ -2520,32 +2587,45 @@ fn frame_order() -> Vec<Draw> {
 const HEARTBEAT_MS: f64 = 5000.0;
 
 /// Whether a pass is drawn as the scene is drawn now: the one scene pass,
-/// or the hybrid's three (`Tuning::hybrid`).
-fn drawn_now(pass: &Pass) -> bool {
-    let of_hybrid = matches!(pass.name, "scene solid" | "scene thin" | "scene edges" | "scene compose" | "scene lights" | "rotor disc");
+/// or the hybrid's (`Tuning::hybrid`), in the dark or not.
+fn drawn_now(pass: &Pass, dark: bool) -> bool {
+    let of_hybrid = matches!(pass.name, "scene edges" | "scene lights" | "rotor disc");
     match pass.name {
         "scene" | "rotor decal, one pass" => !hybrid(),
         "sea state" => sea_split(),
-        "scene under" => depth_first(),
+        "scene under" => !dark && depth_first(),
         "scene jumps" => edge_mask(),
         // The one solid pass or the other (`depth_first`).
-        "scene solid" => hybrid() && (pass.depth == Some(Target::SceneSolidMasked)) == depth_first(),
+        "scene dark" => hybrid() && dark,
+        "scene thin" | "scene compose" => hybrid() && !dark,
+        "scene solid" => hybrid() && !dark && (pass.depth == Some(Target::SceneSolidMasked)) == depth_first(),
         _ => !of_hybrid || hybrid(),
     }
 }
 
 /// Whether a pass is drawn now, or may be at any frame, its pipelines
-/// and targets made (`depth_made`).
+/// and targets made (`depth_made`; either of the hybrid's, by the light).
 fn made_now(pass: &Pass) -> bool {
-    drawn_now(pass) || (depth_made() && matches!(pass.name, "scene under" | "scene solid"))
+    drawn_now(pass, false)
+        || (hybrid() && matches!(pass.name, "scene thin" | "scene compose" | "scene dark"))
+        || (hybrid() && pass.name == "scene solid" && pass.depth == Some(Target::SceneSolidDepth))
+        || (depth_made() && matches!(pass.name, "scene under" | "scene solid"))
 }
 
 /// The pass a draw belongs to: as it is drawn now, if it is.
 fn pass_of(draw: Draw) -> &'static Pass {
     let of = |made: fn(&Pass) -> bool| PASSES.iter().find(|pass| made(pass) && pass.draws.contains(&draw));
-    of(drawn_now)
+    of(|pass| drawn_now(pass, false))
         .or_else(|| of(made_now))
         .expect("every draw is in a pass")
+}
+
+/// The pass whose targets `draw`'s pipeline is made for in `light`: in the
+/// dark what is thin is drawn into the solid surfaces' (`DARK_DRAWS`).
+fn pass_in(draw: Draw, light: Daylight) -> &'static Pass {
+    let thin = hybrid() && DARK_DRAWS.contains(&draw);
+    let name = if light == Daylight::Dark { "scene dark" } else { "scene thin" };
+    PASSES.iter().find(|pass| thin && pass.name == name).unwrap_or_else(|| pass_of(draw))
 }
 
 /// What a pass writes, before anything is drawn: the size of its first
@@ -3782,6 +3862,21 @@ const COVERS_WATER: wgpu::BlendComponent = wgpu::BlendComponent {
     operation: wgpu::BlendOperation::Add,
 };
 
+/// What covers its pixels whole, and is no water.
+const DRY: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::Zero,
+    dst_factor: wgpu::BlendFactor::Zero,
+    operation: wgpu::BlendOperation::Add,
+};
+
+/// Laid over what is there by its alpha, by which its colour is not
+/// multiplied yet.
+const COVERED: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::SrcAlpha,
+    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+    operation: wgpu::BlendOperation::Add,
+};
+
 /// Light let through multiplied by what is there: the faint parts of the
 /// landmarks over each other in their shadow maps.
 const MULTIPLY: wgpu::BlendComponent = wgpu::BlendComponent {
@@ -3830,11 +3925,12 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
     // Not when counted: what the counting pass draws has no light
     // in it, and its shaders are the full ones.
     if !counting {
-        defines.extend(tuning.light.variant(draw).define());
+        defines.extend(tuning.light.shaders(draw).define());
     }
     // The buildings' cover as a sample mask in the hybrid scene
-    // (landmark.wgsl, `SAMPLE_MASK`).
-    if matches!(draw, Draw::Buildings | Draw::BuildingsCheap) && tuning.hybrid && tuning.coverage && !counting {
+    // (landmark.wgsl, `SAMPLE_MASK`); in the dark, with one sample, as
+    // the alpha they are blended by.
+    if matches!(draw, Draw::Buildings | Draw::BuildingsCheap) && tuning.hybrid && tuning.light != Daylight::Dark && tuning.coverage && !counting {
         defines.push("SAMPLE_MASK");
     }
     // In the hybrid scene's solid pass, the land's and the shore's
@@ -3958,7 +4054,10 @@ fn pipelines(
         if broken == Some(draw.name()) {
             source.push_str("\nfn broken( {\n");
         }
-        let pass = pass_of(draw);
+        let pass = pass_in(draw, tuning.light);
+        // Into the solid surfaces' pass, whose colour's alpha is the
+        // water's share: what covers a pixel takes it away.
+        let in_dark = pass.name == "scene dark" && DARK_DRAWS.contains(&draw);
         let descriptor = wgpu::ShaderModuleDescriptor {
             label: Some(draw.name()),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -4044,6 +4143,16 @@ fn pipelines(
             Some(wgpu::BlendState { color: SCREEN, alpha: SCREEN })
         } else if draw == Draw::BuildingsSolid {
             Some(wgpu::BlendState { color: OVER, alpha: COVERS_WATER })
+        } else if in_dark {
+            let color = match draw {
+                // Their colour is not multiplied by their cover
+                // (`COVERAGE`, landmark.wgsl).
+                Draw::Buildings | Draw::BuildingsCheap if tuning.coverage => COVERED,
+                Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Bridges | Draw::Blades => OVER,
+                _ => wgpu::BlendComponent::REPLACE,
+            };
+            let alpha = if color == wgpu::BlendComponent::REPLACE { DRY } else { COVERS_WATER };
+            Some(wgpu::BlendState { color, alpha })
         } else if matches!(draw, Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Bridges | Draw::Pavement | Draw::Compose | Draw::Rotor | Draw::Blades | Draw::Effects) {
             Some(wgpu::BlendState { color: OVER, alpha: OVER })
         } else if matches!(draw, Draw::LandmarkFaint | Draw::RotorShadow | Draw::RotorDecal) {
@@ -4074,7 +4183,9 @@ fn pipelines(
                         blend
                     } else if draw == Draw::Lights {
                         Some(wgpu::BlendState { color: ADD, alpha: ADD })
-                    } else if matches!(draw, Draw::Pavement | Draw::Compose | Draw::Blades) {
+                    } else if draw == Draw::Blades {
+                        Some(wgpu::BlendState { color: OVER, alpha: OVER })
+                    } else if matches!(draw, Draw::Pavement | Draw::Compose) {
                         // The pavement is where the terrain is, and an
                         // edge's share of a pixel is as near as the
                         // grass beside it: its distance and metered
@@ -5084,6 +5195,7 @@ pub type FrameTime = (u64, f64, Vec<(&'static str, f64)>);
 struct DrawnFrame {
     number: u64,
     way: Way,
+    dark: bool,
     passes: Vec<(&'static str, bool)>,
 }
 
@@ -5092,6 +5204,8 @@ struct DrawnFrame {
 struct Arrived {
     number: u64,
     way: Way,
+    /// Whether its passes were the dark's (`Daylight::Dark`).
+    dark: bool,
     passes: Vec<Option<f64>>,
     frame: Option<f64>,
     scene: Option<f64>,
@@ -5160,7 +5274,7 @@ impl Timing {
                         let each = frame.passes.iter().zip(&passes).filter_map(|(&(name, ran), ms)| Some((name, ms.filter(|_| ran)?))).collect();
                         kept.push((frame.number, ms, each));
                     }
-                    arrived.push(Arrived { number: frame.number, way: frame.way, passes, frame: total, scene });
+                    arrived.push(Arrived { number: frame.number, way: frame.way, dark: frame.dark, passes, frame: total, scene });
                     self.free.extend(self.reading.pop_front().map(|(_, read)| read.buffer));
                 }
                 // The buffer is not used again: one frame fewer is timed
@@ -5265,11 +5379,11 @@ const COUNT_WORK_UNIT: f64 = 1024.0;
 /// counted shaders of every one (`prepare`): a page drawn in the hybrid
 /// scene whose count's shaders were not, from the build of the other
 /// way, waited for its count for good.
-const COUNTED_PASSES: [&str; 4] = ["scene", "scene solid", "scene thin", "scene lights"];
+const COUNTED_PASSES: [&str; 5] = ["scene", "scene solid", "scene thin", "scene dark", "scene lights"];
 
 /// The counted passes drawn now, in order.
-fn counted_passes() -> impl Iterator<Item = &'static Pass> {
-    frame_passes().filter(|pass| COUNTED_PASSES.contains(&pass.name))
+fn counted_passes(dark: bool) -> impl Iterator<Item = &'static Pass> {
+    frame_passes(dark).filter(|pass| COUNTED_PASSES.contains(&pass.name))
 }
 
 /// The slots a pass's counts take in the record: its rounds' channels.
@@ -5278,9 +5392,9 @@ fn count_slots(pass: &Pass) -> usize {
 }
 
 /// Where a draw of `pass` is in the record of counts, if it is counted.
-fn counted_slot(pass: &Pass, draw: Draw) -> Option<usize> {
+fn counted_slot(pass: &Pass, draw: Draw, dark: bool) -> Option<usize> {
     let mut before = 0;
-    for counted in counted_passes() {
+    for counted in counted_passes(dark) {
         if counted.name == pass.name {
             return counted.draws.iter().position(|d| *d == draw).map(|n| before + n);
         }
@@ -6777,6 +6891,12 @@ pub struct Renderer {
     /// The frame before's camera and clouds, for keeping the clouds
     /// from it, and how many frames they have been kept for.
     clouds_kept: Option<KeptClouds>,
+    /// Where and when the last frame was, and whether it was one of the
+    /// dark's (`dark_now`).
+    dark_seen: Option<(crate::dark::Seen, bool)>,
+    /// Whether the thin pass's distance holds nothing: what the lights and
+    /// the discs read, where the dark leaves that pass out.
+    thin_empty: bool,
     clouds_kept_for: u32,
     /// The exposure at the first of those frames: `CLOUDS_REEXPOSED`.
     clouds_gathered_at: f32,
@@ -6897,12 +7017,12 @@ struct FightDrawn {
     balloons: u32,
     targets: u32,
     sprites: u32,
-    /// The pipelines being made aside.
-    making: Vec<(Pipelines, crate::aside::Spawned<Result<Option<wgpu::RenderPipeline>, String>>)>,
+    /// The pipelines being made aside, each with its light.
+    making: Vec<(Daylight, Pipelines, crate::aside::Spawned<Result<Option<wgpu::RenderPipeline>, String>>)>,
 }
 
 impl FightDrawn {
-    fn new(device: &wgpu::Device, making: Vec<(Pipelines, crate::aside::Spawned<Result<Option<wgpu::RenderPipeline>, String>>)>) -> Self {
+    fn new(device: &wgpu::Device, making: Vec<(Daylight, Pipelines, crate::aside::Spawned<Result<Option<wgpu::RenderPipeline>, String>>)>) -> Self {
         let (balloon, zeppelin) = (crate::combat::balloon(), crate::combat::zeppelin());
         let base = balloon.vertices.len() as u32;
         let vertices: Vec<_> = balloon.vertices.into_iter().chain(zeppelin.vertices).collect();
@@ -7173,6 +7293,7 @@ impl Renderer {
         // so that a page that asks for one sample, or less, makes its
         // pipelines and targets once, as it draws them: made by default
         // and then again, a phone compiled every pipeline twice.
+        let tuning = tuning.lit();
         let light = tuning.light;
         set_scene(tuning);
         said("adapter", true, "high-performance");
@@ -7691,6 +7812,8 @@ impl Renderer {
             metering: None,
             frame: 0,
             clouds_kept: None,
+            dark_seen: None,
+            thin_empty: false,
             clouds_kept_for: 0,
             clouds_gathered_at: 0.0,
             clouds_still: false,
@@ -7961,6 +8084,7 @@ impl Renderer {
         self.targets.held.iter().for_each(|held| held.texture.destroy());
         self.targets = targets(&self.device, &self.layouts, self.picture, &self.tone_buffer, &self.tables, self.clouded);
         self.note(format!("targets {}x{}, samples {}", self.picture.0, self.picture.1, self.tuning.scene_samples().name()));
+        self.thin_empty = false;
         // Nothing of the clouds is kept at another size.
         self.clouds_kept = None;
         self.order = self.order.resized();
@@ -8058,6 +8182,7 @@ impl Renderer {
     pub fn drop_kept_clouds(&mut self) {
         self.clouds_kept = None;
         self.clouds_kept_for = 0;
+        self.dark_seen = None;
         self.sky_view_made = None;
     }
 
@@ -8166,7 +8291,7 @@ impl Renderer {
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
         // The light's variants are the renderer's to choose, and the
         // shadow maps' size the start's.
-        let tuning = Tuning { light: self.tuning.light, cascade_size: self.tuning.cascade_size, ..tuning }.on(&self.adapter_info, self.timing.is_some());
+        let tuning = Tuning { light: self.tuning.light, cascade_size: self.tuning.cascade_size, ..tuning }.on(&self.adapter_info, self.timing.is_some()).lit();
         let resample = tuning.samples != self.tuning.samples || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid || tuning.depth_first != self.tuning.depth_first || tuning.depth_made() != self.tuning.depth_made() || tuning.edge_mask != self.tuning.edge_mask;
         // Include all shader variants and other pipeline settings in `pipeline_key`.
         let remake = resample || pipeline_key(tuning) != pipeline_key(self.tuning);
@@ -8209,7 +8334,8 @@ impl Renderer {
         // And the variants for the other lights, made now too, so that
         // the switch between them makes none (`set_light`).
         self.spare_making.clear();
-        self.spare = self.variants_now(shaders, varied().flat_map(|draw| variants_beside(draw, self.tuning.light)))?;
+        let fighting = OF_COMBAT.into_iter().filter(|&draw| waits_for_a_fight(draw) && self.fight.is_some());
+        self.spare = self.variants_now(shaders, varied().chain(fighting).flat_map(|draw| variants_beside(draw, self.tuning.light)))?;
         self.shaders = shaders.clone();
         self.counting.pipelines = None;
         self.sky_view_made = None;
@@ -8407,7 +8533,7 @@ impl Renderer {
     /// it is for a scene that stands still, not for every frame.
     pub fn count_fragments(&mut self) -> Result<(), String> {
         if self.counting.pipelines.is_none() {
-            let draws: Vec<Draw> = counted_passes().flat_map(|pass| pass.draws.iter().copied()).filter(|draw| self.draws().contains(draw)).collect();
+            let draws: Vec<Draw> = counted_passes(self.dark()).flat_map(|pass| pass.draws.iter().copied()).filter(|draw| self.draws().contains(draw)).collect();
             self.counting.pipelines =
                 Some(pipelines(&self.device, &self.layouts, self.config.format, &self.shaders, &draws, true, self.paint_cover, self.tuning, None)?);
         }
@@ -9426,7 +9552,8 @@ impl Renderer {
     /// least `DAY_ELEVATION` up beyond the arc from the camera to its
     /// horizon, so that it is that high wherever the ground in view is,
     /// and the clouds leave the ground at least `WINDOWS_FIRST` of the
-    /// sky's light; the night's where no point in view has the sun (`sunless`).
+    /// sky's light; the night's where no point in view has the sun
+    /// (`sunless`), and the dark's deep in the night (`dark_now`).
     pub fn light(&self, view: &View) -> Daylight {
         if self.tuning.no_day {
             return Daylight::Dusk;
@@ -9436,11 +9563,22 @@ impl Renderer {
         let share = view.clouds.as_ref().map_or(1.0, crate::clouds::sky_share);
         if elevation >= DAY_ELEVATION + horizon && share * sky::day::least_sky_light(elevation - horizon) >= WINDOWS_FIRST {
             Daylight::Day
+        } else if self.dark_now(view) {
+            Daylight::Dark
         } else if sunless(elevation, view.ground.altitude, view.ground.radius) {
             Daylight::Night
         } else {
             Daylight::Dusk
         }
+    }
+
+    /// Whether `view` is drawn in the dark (`Daylight::Dark`): by the sun,
+    /// and by how the frame before was, where this one goes on from it
+    /// (`crate::dark`).
+    fn dark_now(&self, view: &View) -> bool {
+        let now = crate::dark::Seen { utc: view.utc, camera: view.camera_pos };
+        let was = self.dark_seen.filter(|(seen, _)| seen.continues(&now)).map(|(_, dark)| dark);
+        self.tuning.hybrid && !self.tuning.no_dark && crate::dark::dark(was, sun_elevation(view), view.ground.altitude, view.ground.radius)
     }
 
     /// Whether the day's shaders draw `view` (`light`).
@@ -9452,6 +9590,11 @@ impl Renderer {
     /// for new shaders or tuning (`set_shaders`).
     pub fn pipelines_made(&self) -> u32 {
         self.made_since
+    }
+
+    /// Whether it draws in the dark (`Daylight::Dark`).
+    fn dark(&self) -> bool {
+        self.tuning.light == Daylight::Dark
     }
 
     /// The light whose shaders the last frame was drawn with.
@@ -9468,7 +9611,8 @@ impl Renderer {
             return;
         }
         self.poll_spare();
-        let changed: Vec<Draw> = drawn_varied().filter(|&draw| light.variant(draw) != old.variant(draw)).collect();
+        let differs = |draw: &Draw| light.variant(*draw) != old.variant(*draw);
+        let changed: Vec<Draw> = drawn_varied().filter(differs).collect();
         let missing: Vec<(Draw, Daylight)> = changed.iter().map(|&draw| (draw, light.variant(draw))).filter(|key| !self.spare.contains_key(key)).collect();
         if !missing.is_empty() {
             // In a browser they are made aside, and the scene drawn as
@@ -9490,7 +9634,21 @@ impl Renderer {
                 self.spare.insert((draw, old.variant(draw)), was);
             }
         }
+        // Those that waited for a fight, one of which may still be on its way
+        // (`prepare_fight`): it is not drawn until it comes.
+        for draw in OF_COMBAT.into_iter().filter(|&draw| waits_for_a_fight(draw)).filter(differs) {
+            if let Some(was) = self.pipelines.pipelines.remove(&draw) {
+                self.spare.insert((draw, old.variant(draw)), was);
+            }
+            if let Some(entry) = self.spare.remove(&(draw, light.variant(draw))) {
+                self.pipelines.pipelines.insert(draw, entry);
+            }
+        }
         self.tuning.light = light;
+        if (light == Daylight::Dark) != (old == Daylight::Dark) {
+            // The count's pipelines are of the passes drawn before.
+            self.counting.pipelines = None;
+        }
     }
 
     /// The variants `wanted`, made there and then.
@@ -9677,11 +9835,17 @@ impl Renderer {
     /// How this frame's buildings are drawn, by the times that `arrived`
     /// of the frames before (`buildings_order`), and has it drawn so.
     fn order_buildings(&mut self, arrived: &[Arrived]) -> Way {
+        // In the dark there is one way, the buildings first in the one
+        // pass. The rule goes on from what it knew once the dark ends.
+        if self.dark() {
+            self.order = self.order.resized();
+            return Way { depth_first: false, other: false };
+        }
         if !self.tuning.depth_timed {
             return Way { depth_first: self.tuning.depth_first, other: false };
         }
         let timed = arrived.iter().fold(self.order, |order, frame| match (frame.scene, frame.frame) {
-            (Some(scene), Some(whole)) => order.timed(frame.number, frame.way, Time { scene: scene as f32, frame: whole as f32 }),
+            (Some(scene), Some(whole)) if !frame.dark => order.timed(frame.number, frame.way, Time { scene: scene as f32, frame: whole as f32 }),
             _ => order,
         });
         let (order, way) = timed.next(self.frame);
@@ -9691,9 +9855,11 @@ impl Renderer {
     }
 
     fn render_frame(&mut self, view: &View) -> Stats {
+        self.dark_seen = Some((crate::dark::Seen { utc: view.utc, camera: view.camera_pos }, self.dark_now(view)));
         self.set_light(self.light(view));
         let arrived = self.timing.as_mut().map(Timing::arrived).unwrap_or_default();
         let way = self.order_buildings(&arrived);
+        let dark = self.dark();
         let clock = self.clock.clone();
         let mut laps = crate::Laps::new(clock.as_deref());
         // A tile's vertices, and its surface's texels at every level.
@@ -10035,11 +10201,25 @@ impl Renderer {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let scene_surface = self.ui.as_mut().map(|ui| ui.scene(&self.device, (self.config.width, self.config.height), self.config.format));
         let mut count_buffers: Option<Vec<wgpu::Buffer>> = None;
-        let mut ran = vec![false; frame_passes().count()];
+        let mut ran = vec![false; frame_passes(dark).count()];
+        if !dark {
+            self.thin_empty = false;
+        } else if !std::mem::replace(&mut self.thin_empty, true) {
+            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("nothing thin"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: self.view_of(Target::SceneDistanceThin),
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            });
+        }
         // The meter's pixel is copied out only when the last copy is back
         // (`meter_buffer` below); in the other frames nothing reads it.
         let metered_now = self.metering.is_none() && !self.tuning.no_meter;
-        for (i, desc) in frame_passes().enumerate() {
+        for (i, desc) in frame_passes(dark).enumerate() {
             // The meter's passes are not drawn in a frame whose reading
             // is not read.
             if !metered_now && desc.draws.iter().any(|d| matches!(d, Draw::Meter | Draw::MeterCells)) {
@@ -10106,7 +10286,7 @@ impl Renderer {
             }
             let mut drawn = PassStats {
                 // The passes of a frame drawn the other way are not these.
-                gpu_ms: times.filter(|times| times.way.depth_first == way.depth_first).and_then(|times| times.passes[i]),
+                gpu_ms: times.filter(|times| times.way.depth_first == way.depth_first && times.dark == dark).and_then(|times| times.passes[i]),
                 ..if desc.colors.contains(&Target::Surface) {
                     pass_stats(desc, self.config.format, self.config.width, self.config.height)
                 } else {
@@ -10118,7 +10298,7 @@ impl Renderer {
                 drawn.draw_calls += draw_calls;
                 drawn.triangles += triangles;
                 // A count is of the draws of the counted pass, in order.
-                let channel = counted_slot(desc, draw);
+                let channel = counted_slot(desc, draw, dark);
                 let counted = counts.as_ref().zip(channel).map(|(counts, channel)| (counts[2 * channel], counts[2 * channel + 1]));
                 let cost = self.pipelines.cost(draw);
                 stats.draws.push(DrawStats {
@@ -10195,8 +10375,8 @@ impl Renderer {
 
         // Ask for what was measured, now that the commands are with the GPU.
         if let (Some(timing), Some(buffer)) = (&mut self.timing, timed) {
-            let passes = frame_passes().map(|pass| pass.name).zip(ran).collect();
-            timing.reading.push_back((DrawnFrame { number: self.frame, way, passes }, Readback::start(buffer)));
+            let passes = frame_passes(dark).map(|pass| pass.name).zip(ran).collect();
+            timing.reading.push_back((DrawnFrame { number: self.frame, way, dark, passes }, Readback::start(buffer)));
         }
         if let Some((buffer, count)) = probe {
             self.probe_asked = None;
@@ -11373,13 +11553,16 @@ impl Renderer {
             return (false, None);
         };
         if self.fight.is_none() {
-            let missing = OF_COMBAT.into_iter().filter(|draw| !self.pipelines.pipelines.contains_key(draw));
-            let made: Vec<_> = missing.map(|draw| make_aside(&self.device, &self.layouts, self.config.format, &self.shaders, draw, self.tuning, None)).collect();
-            self.made_since += made.len() as u32;
+            // Those that waited for it, each for this light, and for those
+            // it is drawn otherwise in.
+            let light = self.tuning.light;
+            let wanted = OF_COMBAT.into_iter().filter(|&draw| waits_for_a_fight(draw)).flat_map(|draw| std::iter::once((draw, light.variant(draw))).chain(variants_beside(draw, light)));
             let mut making = Vec::new();
-            for (pipelines, aside) in made {
+            for (draw, light) in wanted {
+                self.made_since += 1;
+                let (pipelines, aside) = make_aside(&self.device, &self.layouts, self.config.format, &self.shaders, draw, Tuning { light, ..self.tuning }, None);
                 match pipelines {
-                    Ok(pipelines) => making.push((pipelines, crate::aside::spawn(aside))),
+                    Ok(pipelines) => making.push((light, pipelines, crate::aside::spawn(aside))),
                     Err(error) => self.fail(format!("a pipeline of Air Combat: {error}")),
                 }
             }
@@ -11389,10 +11572,18 @@ impl Renderer {
         }
         let fight = self.fight.as_mut().expect("made above");
         let mut failed = None;
-        for (made, mut aside) in std::mem::take(&mut fight.making) {
+        for (light, made, mut aside) in std::mem::take(&mut fight.making) {
             match aside.take() {
-                None => fight.making.push((made, aside)),
-                Some(Ok(pipeline)) => self.pipelines.pipelines.extend(made_aside(made, pipeline)),
+                None => fight.making.push((light, made, aside)),
+                Some(Ok(pipeline)) => {
+                    for (draw, entry) in made_aside(made, pipeline) {
+                        if self.tuning.light.variant(draw) == light {
+                            self.pipelines.pipelines.insert(draw, entry);
+                        } else {
+                            self.spare.insert((draw, light), entry);
+                        }
+                    }
+                }
                 Some(Err(error)) => failed = Some(error),
             }
         }
@@ -11540,13 +11731,11 @@ mod tests {
         }
     }
 
-    /// The draws of Air Combat, whose pipelines are made in whatever light
-    /// a fight begins, draw in every other: `set_light` changes none of
-    /// them, so none may have a variant of its own.
+    /// The draws of Air Combat have the same shaders in every light: in the
+    /// dark their pipelines differ in their pass alone.
     #[test]
     fn a_fight_goes_on_as_the_light_changes() {
         for draw in OF_COMBAT {
-            assert!(varied().all(|other| other != draw), "{draw:?}");
             let defined = Daylight::ALL.map(|light| draw_defines(draw, false, PaintShown::Lit, Tuning { light, ..Tuning::default() }));
             assert!(defined.iter().all(|defines| *defines == defined[0]), "{draw:?}: {defined:?}");
         }
@@ -12068,6 +12257,7 @@ mod tests {
             ("linear_picture", Tuning { linear_picture: !base.linear_picture, ..base }),
             ("traffic_part", Tuning { traffic_part: 1, ..base }),
             ("light", Tuning { light: Daylight::Night, ..base }),
+            ("no_dark", Tuning { no_dark: !base.no_dark, ..base }),
             ("no_day", Tuning { no_day: !base.no_day, ..base }),
             ("spare_late", Tuning { spare_late: !base.spare_late, ..base }),
             ("no_terrain", Tuning { no_terrain: !base.no_terrain, ..base }),
@@ -12162,7 +12352,7 @@ mod tests {
     #[test]
     fn a_pass_writes_all_of_its_targets() {
         let surface = wgpu::TextureFormat::Bgra8Unorm;
-        let mut stats: Vec<PassStats> = frame_passes().map(|pass| pass_stats(pass, surface, 1280, 720)).collect();
+        let mut stats: Vec<PassStats> = frame_passes(false).map(|pass| pass_stats(pass, surface, 1280, 720)).collect();
         let pixels = 1280 * 720;
         let names: Vec<&str> = stats.iter().map(|s| s.name).collect();
         assert_eq!(
@@ -12356,7 +12546,7 @@ mod tests {
     #[test]
     fn the_far_buildings_are_laid_over_the_sky() {
         let passes: Vec<&Pass> = PASSES.iter().filter(|p| p.draws.contains(&Draw::BuildingsSolid)).collect();
-        assert_eq!(passes.len(), 2);
+        assert_eq!(passes.len(), 3);
         for pass in passes {
             let at = |draw: Draw| pass.draws.iter().position(|d| *d == draw).unwrap_or_else(|| panic!("{} draws no {draw:?}", pass.name));
             assert!(at(Draw::Sky) < at(Draw::BuildingsSolid), "{}: {:?}", pass.name, pass.draws);
@@ -12381,7 +12571,7 @@ mod tests {
     #[test]
     fn the_counted_pass_can_be_counted() {
         // The hybrid scene's two, the solid surfaces' and what is thin's.
-        let passes: Vec<&Pass> = counted_passes().collect();
+        let passes: Vec<&Pass> = counted_passes(false).collect();
         assert_eq!(passes.iter().map(|p| p.name).collect::<Vec<_>>(), ["scene solid", "scene thin", "scene lights"]);
         for pass in passes {
             // Counted in rounds of four draws: `Renderer::count`.
@@ -12392,7 +12582,7 @@ mod tests {
         }
         // The thin pass's draws after the solid pass's rounds.
         let solid = pass_of(Draw::Terrain);
-        assert_eq!(counted_slot(pass_of(Draw::Aircraft), Draw::DepthPrime), Some(count_slots(solid)));
+        assert_eq!(counted_slot(pass_of(Draw::Aircraft), Draw::DepthPrime, false), Some(count_slots(solid)));
         assert_eq!(texel_bytes(HDR_FORMAT), COUNT_PIXEL_BYTES as u64);
     }
 
@@ -12431,7 +12621,7 @@ mod tests {
             let (mut total, mut total_whole) = (0, 0);
             let mut made = 0;
             for &draw in &DRAWS {
-                if !PASSES.iter().any(|pass| drawn_now(pass) && pass.draws.contains(&draw)) {
+                if !PASSES.iter().any(|pass| drawn_now(pass, light == Daylight::Dark) && pass.draws.contains(&draw)) {
                     continue;
                 }
                 let defined = draw_defines(draw, false, PaintShown::Lit, tuning);
