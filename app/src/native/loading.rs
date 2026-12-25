@@ -25,6 +25,9 @@ pub fn marked(window: &Window, mark: &str) {
 /// says its steps and has no bar.
 pub fn progress() {}
 
+/// The page's loading screen says that there is no connection.
+pub fn connection() {}
+
 /// The page's give-up on a picture that does not complete: a native
 /// program has no loading screen to take away.
 pub fn waiting(_: &Window) {}

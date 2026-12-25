@@ -1928,7 +1928,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             });
         }
         let number = app.renderer.frame();
-        app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, waiting, app.combat.is_some(), restart_button(app)));
+        app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, hud::waits_for(waiting), app.combat.is_some(), restart_button(app)));
         let hud_visible = !app.start.bare && !app.driven;
         let cockpit = app.flight.camera == flight::Camera::Cockpit && !hidden;
         let ui = (hud_visible || cockpit).then(|| {
@@ -2157,7 +2157,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             }
         }
     }
-    app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, waiting, app.combat.is_some(), restart_button(app)));
+    app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, hud::waits_for(waiting), app.combat.is_some(), restart_button(app)));
     pause::publish(app);
     keeps
 }
@@ -3058,6 +3058,7 @@ async fn run() -> Result<(), JsValue> {
         .get_element_by_id("view")
         .ok_or("no #view canvas")?
         .dyn_into()?;
+    platform::listen_online(&window);
 
     let start = start::parse(&window.location().search()?).map_err(error)?;
     // With `telemetry`, the session begins before anything could hang

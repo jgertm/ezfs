@@ -83,6 +83,76 @@ pub async fn later() {
     .await
 }
 
+/// Ends `ms` after it is first waited for. Only a request that failed waits
+/// so, and the site is on disk: a thread of its own is no cost.
+pub async fn sleep(ms: u32) {
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut started = false;
+    std::future::poll_fn(|context| {
+        if done.load(std::sync::atomic::Ordering::Acquire) {
+            return std::task::Poll::Ready(());
+        }
+        if !std::mem::replace(&mut started, true) {
+            let (done, waker) = (done.clone(), context.waker().clone());
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(ms as u64));
+                done.store(true, std::sync::atomic::Ordering::Release);
+                waker.wake();
+            });
+        }
+        std::task::Poll::Pending
+    })
+    .await
+}
+
+thread_local! {
+    /// The lines of the log on this thread since `logged` was last asked.
+    static LOGGED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// What stands between this thread and its site (`cut`).
+    static CUT: RefCell<Option<Cut>> = const { RefCell::new(None) };
+}
+
+/// A line on standard error.
+pub fn log(text: &str) {
+    eprintln!("ezfs: {text}");
+    LOGGED.with_borrow_mut(|logged| logged.push(text.to_string()));
+}
+
+/// Takes the log's lines so far: for tests.
+pub fn logged() -> Vec<String> {
+    LOGGED.take()
+}
+
+/// How a request for a path fails, if it does.
+type Cut = Box<dyn Fn(&str) -> Option<Fault>>;
+
+/// How a network that a test puts between the program and its site fails.
+#[derive(Clone, Copy, Debug)]
+pub enum Fault {
+    /// No answer.
+    Dropped,
+    /// An answer of this status.
+    Status(u16),
+}
+
+/// Has each request on this thread fail as `cut` says, from now on; None
+/// ends it. A disk drops nothing: this is for tests of the page's rule
+/// (`connection`).
+pub fn cut(cut: Option<Cut>) {
+    CUT.set(cut);
+}
+
+/// The way to the file at `path`, as `connection::ask` has it.
+pub async fn reach(path: &str) -> Result<(), Error> {
+    use super::connection::{Failed, ask};
+    let reached = ask(path, async || match CUT.with_borrow(|cut| cut.as_ref().and_then(|cut| cut(path))) {
+        None => Ok(()),
+        Some(Fault::Dropped) => Err(Failed::Dropped("cut".into())),
+        Some(Fault::Status(status)) => Err(Failed::status(path, status)),
+    });
+    noted(path, reached.await)
+}
+
 /// Runs work that waits, on this thread, when the program next lets it.
 pub fn spawn(work: impl std::future::Future<Output = ()> + 'static) {
     SPAWNER.with(|spawner| spawner.borrow().spawn_local(work).expect("the pool runs as long as the thread"));

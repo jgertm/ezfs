@@ -30,6 +30,15 @@ Run the test with `bazelisk test //app:headless_<name>_test`.
 
 `app/tests/learner.rs` is an example.
 
+## Cut the network
+
+1. Give `app::native::cut` a function from the path of a file to its fault, before the start. `Fault::Dropped` gives no answer. `Fault::Status` gives an HTTP status.
+2. Make the function return `None` to let the file through.
+3. Call `app::native::online` for the signal that the browser is online again.
+4. Read the lines of the log with `app::native::logged`.
+
+`app/tests/headless_connection.rs` is an example.
+
 ## Keep a test fast
 
 A start takes approximately 3 seconds. The first settled picture takes approximately 3 seconds more.

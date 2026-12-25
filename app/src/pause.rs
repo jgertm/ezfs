@@ -6,6 +6,7 @@ use crate::settings::Mode;
 use input::Function;
 use render::ui::Frame;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 pub(crate) const INK: [f32; 4] = [0.91, 0.94, 0.97, 1.0];
 pub(crate) const DIM: [f32; 4] = [0.58, 0.67, 0.75, 1.0];
@@ -153,6 +154,9 @@ pub(crate) struct State {
     draft: Draft,
     edit: Option<(String, String, usize)>,
     pub(crate) busy: bool,
+    /// The work it is busy with. Another once that is given up (`back`):
+    /// what then comes of it is not taken.
+    work: Rc<()>,
     note: String,
     previews: HashMap<usize, Option<(u32, u32)>>,
     nearby_airports: Option<Vec<Row>>,
@@ -478,6 +482,7 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
             draft: draft(app),
             edit: None,
             busy: false,
+            work: Rc::default(),
             note: String::new(),
             previews: HashMap::new(),
             nearby_airports: None,
@@ -657,9 +662,21 @@ pub(crate) fn menu(app: &mut App, menu: input::Menu) {
         },
     );
 }
+/// The note under the rows. A screen that waits for a file says when there
+/// is no connection to bring it.
+fn noted<'a>(app: &App, p: &'a State) -> &'a str {
+    let waits = p.busy || app.index_asked && matches!(p.screen, Screen::Airport | Screen::NearbyAirports);
+    if waits && platform::connection::lost() { "No connection" } else { &p.note }
+}
 pub(crate) fn back(app: &mut App) {
     if let Some(p) = &mut app.pause {
         if p.busy {
+            // Without a connection there is no end to it.
+            if platform::connection::lost() {
+                p.busy = false;
+                p.work = Rc::default();
+                p.note.clear();
+            }
             return;
         }
         if p.edit.take().is_some() {
@@ -1147,6 +1164,7 @@ fn activate(app: &mut App, action: Action) {
             }
             p.busy = true;
             p.note = "Loading aircraft details...".into();
+            let work = p.work.clone();
             let weak = app.this.clone();
             let path = app.entries[entry].flight.clone();
             // The one flying keeps the armament it carries.
@@ -1157,7 +1175,7 @@ fn activate(app: &mut App, action: Action) {
                     .and_then(|s| sim::Aircraft::from_json(&s).and_then(|ac| crate::settings::Settings { armament, ..Default::default() }.armed(&ac)).map_err(platform::error));
                 if let Some(shared) = weak.upgrade() {
                     let mut app = shared.borrow_mut();
-                    if let Some(p) = &mut app.pause {
+                    if let Some(p) = app.pause.as_mut().filter(|p| Rc::ptr_eq(&p.work, &work)) {
                         p.busy = false;
                         match result {
                             Ok(base) => {
@@ -1200,7 +1218,8 @@ fn activate(app: &mut App, action: Action) {
                     None => p.note = "Unknown airport code".into(),
                 },
                 (None, _) => p.note = "Airport code must contain four letters".into(),
-                _ => p.note = "Airport index is still loading".into(),
+                _ if app.index_asked => p.note = "Airport index is still loading".into(),
+                _ => p.note = "Airport index did not load".into(),
             }
             if matches!(action, Action::NearbyAirport(_)) {
                 open(app, Screen::Airport);
@@ -1352,6 +1371,7 @@ fn resume(app: &mut App) {
     p.busy = true;
     p.note = "Preparing staged changes...".into();
     let d = p.draft.clone();
+    let work = p.work.clone();
     let weak = app.this.clone();
     let changed = d.entry != app.entry;
     let paths = (
@@ -1394,6 +1414,9 @@ fn resume(app: &mut App) {
         .await;
         let Some(shared) = weak.upgrade() else { return };
         let app = &mut *shared.borrow_mut();
+        if !app.pause.as_ref().is_some_and(|p| Rc::ptr_eq(&p.work, &work)) {
+            return;
+        }
         let result = (|| -> Result<(), platform::Error> {
             let replacement = prepared?;
             let utc = time(&d).ok_or_else(|| platform::error("Enter a valid UTC date and time"))?;
@@ -1564,6 +1587,9 @@ pub(crate) fn key(app: &mut App, code: &str, key: &str, repeat: bool) -> bool {
         return false;
     }
     if app.pause.as_ref().unwrap().busy {
+        if code == "Escape" {
+            back(app);
+        }
         return true;
     }
     if app.pause.as_ref().unwrap().edit.is_some() {
@@ -2017,9 +2043,6 @@ pub(crate) fn pointer(app: &mut App, x: f32, y: f32) -> bool {
         }
         return false;
     }
-    if app.pause.as_ref().unwrap().busy {
-        return true;
-    }
     // A tap anywhere ends a date's or a time's part by part edit, as
     // done; the tap then does what it does.
     if app.pause.as_ref().is_some_and(|p| p.edit.is_some() && !typing(p)) {
@@ -2029,6 +2052,9 @@ pub(crate) fn pointer(app: &mut App, x: f32, y: f32) -> bool {
     let pn = panel(app);
     if if pn.touch { y < 55.0 * scale } else { y < pn.bar } {
         back(app);
+        return true;
+    }
+    if app.pause.as_ref().unwrap().busy {
         return true;
     }
     let r = rows(app);
@@ -2926,15 +2952,16 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 frame.text(clock_x - 24.0 * u - font.width(&said, ts), y, ts, &said, GOLD);
             }
             // The panel ends after its last row, and the note under it.
-            let note = if p.note.is_empty() { 0.0 } else { ts + 16.0 * u };
+            let said = noted(app, p);
+            let note = if said.is_empty() { 0.0 } else { ts + 16.0 * u };
             // Typing, the rows are the field's and the grid's (`row_bounds`).
             let grid_rows = editors::grid().iter().map(|k| k.2).max().unwrap_or(0) + 1;
             let lines = if typing(p) { 1.0 + grid_rows as f32 } else { shown };
             let end = (top - 9.0 * s + lines * height + 16.0 * u + note).min(h - 56.0 * u);
             frame.rect(pn.left, pn.y, pn.width, end - pn.y, PANEL);
-            if !p.note.is_empty() {
+            if !said.is_empty() {
                 let chars = ((pn.width - 32.0 * s) / (7.0 * ts / 8.0)).floor().max(1.0) as usize;
-                let line = wrap(&p.note, chars, 1).remove(0);
+                let line = wrap(said, chars, 1).remove(0);
                 frame.text(pn.left + 16.0 * s, end - 16.0 * u - ts, ts, &line, GOLD);
             }
         }
@@ -3133,7 +3160,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             // count: a long note ran on under the right side's controls.
             let size = ts;
             let chars = ((pn.width - pn.margin - beside_note) / (7.0 * size / 8.0)).floor().max(1.0) as usize;
-            let note = wrap(&p.note, chars, 2);
+            let note = wrap(noted(app, p), chars, 2);
             for (i, line) in note.iter().enumerate() {
                 frame.text(lx(0.0), pn.bottom - 26.0 * s - (note.len() - 1 - i) as f32 * 13.0 * s, size, line, GOLD);
             }
@@ -3446,7 +3473,7 @@ pub(crate) fn publish(app: &App) {
             serde_json::json!({"stations":l.stations.iter().map(|s|s.name.clone()).collect::<Vec<_>>(),"mass":b.mass,"arm":b.arm,"within":l.envelopes.iter().map(|e|e.holds(&b)).collect::<Vec<_>>()})
         });
         let airport=p.draft.airport.as_ref().map(|(code,a,r)|serde_json::json!({"code":code,"name":a.name,"runway":r,"ends":a.runways.iter().flat_map(|r|r.ends.iter().map(|e|e.id.clone())).collect::<Vec<_>>()}));
-        serde_json::json!({"screen":p.screen.title(),"airports_ready":app.index.is_some(),"focus":focus(p),"busy":p.busy,"note":p.note,"fields":p.draft.fields,"entry":p.draft.entry,"previews":p.previews,"entries":app.entries,"credits":app.credits,"loading":loading,"airport":airport,"sun_elevation":time(&p.draft).map(|t|sky::day::sun_elevation(t,app.flight.state.pos).to_degrees()),"editing":p.edit.as_ref().map(|(id,value,part)|serde_json::json!({"id":id,"value":value,"part":(!typing(p)).then_some(*part)})),"actions":actions,"rows":rows(app).iter().map(Row::text).collect::<Vec<_>>(),"drawn":drawn_rows(app,p),"side":side(app,p)})
+        serde_json::json!({"screen":p.screen.title(),"airports_ready":app.index.is_some(),"focus":focus(p),"busy":p.busy,"note":noted(app,p),"fields":p.draft.fields,"entry":p.draft.entry,"previews":p.previews,"entries":app.entries,"credits":app.credits,"loading":loading,"airport":airport,"sun_elevation":time(&p.draft).map(|t|sky::day::sun_elevation(t,app.flight.state.pos).to_degrees()),"editing":p.edit.as_ref().map(|(id,value,part)|serde_json::json!({"id":id,"value":value,"part":(!typing(p)).then_some(*part)})),"actions":actions,"rows":rows(app).iter().map(Row::text).collect::<Vec<_>>(),"drawn":drawn_rows(app,p),"side":side(app,p)})
     });
     platform::set_body(
         &app.window,

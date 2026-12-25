@@ -76,7 +76,8 @@ fn show(loading: &mut Loading) {
         let _ = bar.set_attribute("style", &format!("width: {:.2}%", 100.0 * shown));
     }
     if let Some(stage) = document.get_element_by_id("loading-stage") {
-        stage.set_text_content(Some(loading.start.doing().word()));
+        let word = if crate::platform::connection::lost() { "No connection" } else { loading.start.doing().word() };
+        stage.set_text_content(Some(word));
     }
     // How far the step is: megabytes come, pipelines made, files of the
     // first picture come.
@@ -121,6 +122,16 @@ pub fn progress() {
         loading.start.files = ended;
         loading.start.files_waiting = waiting;
         show(&mut loading);
+    });
+}
+
+/// The connection has dropped, or is back (`connection::lost`).
+pub fn connection() {
+    LOADING.with(|loading| {
+        let Ok(mut loading) = loading.try_borrow_mut() else { return };
+        if !loading.done {
+            show(&mut loading);
+        }
     });
 }
 

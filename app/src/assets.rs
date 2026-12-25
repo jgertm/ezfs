@@ -5,6 +5,8 @@
 use serde::Deserialize;
 use crate::platform::Error;
 #[cfg(target_arch = "wasm32")]
+use crate::platform::connection::{Failed, QUIET, ask};
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsValue;
 
 /// The list of aircraft, which the build writes from the aircraft it
@@ -135,72 +137,127 @@ pub fn address(path: &str, data_origin: Option<&str>) -> String {
 /// flown the last one. Its digest is in an index this build asked for
 /// by name, so it is this build's file whatever its header says.
 #[cfg(target_arch = "wasm32")]
-async fn fetch(path: &str) -> Result<web_sys::Response, JsValue> {
+async fn fetch(path: &str, signal: &JsValue) -> Result<web_sys::Response, Failed> {
+    use js_sys::{Function, Object, Promise, Reflect};
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
 
-    let window = web_sys::window().ok_or("no window")?;
-    let response: web_sys::Response = JsFuture::from(window.fetch_with_str(&address(path, data_origin(&window).as_deref())))
-        .await?
-        .dyn_into()?;
+    let request = || -> Result<Promise, JsValue> {
+        let window = web_sys::window().ok_or("no window")?;
+        let options = Object::new();
+        Reflect::set(&options, &"signal".into(), signal)?;
+        let fetch = Reflect::get(&window, &"fetch".into())?.dyn_into::<Function>()?;
+        fetch.call2(&window, &address(path, data_origin(&window).as_deref()).into(), &options)?.dyn_into()
+    };
+    // A request the browser takes and that is refused has had no answer.
+    let answered = JsFuture::from(request().map_err(Failed::Answer)?).await;
+    let response: web_sys::Response = answered.map_err(dropped)?.dyn_into().map_err(Failed::Answer)?;
+    heard();
     let served = response.headers().get("x-ezfs-build").ok().flatten();
-    if let (Some(served), Some(page), false) = (served, page_build(&window), versioned(path)) {
+    if let (Some(served), Some(page), false) = (served, web_sys::window().and_then(|w| page_build(&w)), versioned(path)) {
         if served != page {
             let reloaded = ON_STALE.with(|on| on.borrow().as_ref().map(|reload| reload()).is_some());
             if !reloaded {
-                let _ = window.location().reload();
+                let _ = web_sys::window().map(|w| w.location().reload());
             }
-            return Err(format!("{path}: of build {served}, and this page is of build {page}: reloading").into());
+            return Err(Failed::Answer(format!("{path}: of build {served}, and this page is of build {page}: reloading").into()));
         }
     }
     if !response.ok() {
-        return Err(format!("{path}: HTTP {}", response.status()).into());
+        return Err(Failed::status(path, response.status()));
     }
     Ok(response)
 }
 
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    /// When anything last came from the network, on the page's clock, ms.
+    static HEARD: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+}
+
+/// The browser's error for a request with no answer, or half of one: its
+/// message alone, for its text has the stack too, and a drop is one line.
+#[cfg(target_arch = "wasm32")]
+fn dropped(e: JsValue) -> Failed {
+    use wasm_bindgen::JsCast;
+    Failed::Dropped(e.dyn_ref::<js_sys::Error>().map_or_else(|| crate::said(&e), |e| e.message().into()))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn heard() {
+    HEARD.set(crate::platform::now());
+}
+
+/// Ends when nothing has come from the network for `QUIET`: a connection
+/// can be gone and the browser not know. Any file's bytes count, so that a
+/// slow connection that brings another file first is not taken for one
+/// that is gone.
+#[cfg(target_arch = "wasm32")]
+async fn quiet() {
+    let began = crate::platform::now();
+    while crate::platform::now() - HEARD.get().max(began) < QUIET {
+        crate::platform::sleep(1000).await;
+    }
+}
+
 /// Fetches a binary data file. These are too large to compile in, so
 /// they come over the network in every build.
-/// It waits its turn at the gate (`gate`).
+/// It waits its turn at the gate (`gate`), and is asked for again as
+/// `platform::connection` says.
 #[cfg(target_arch = "wasm32")]
 pub async fn load_bytes(path: &str) -> Result<Vec<u8>, JsValue> {
+    use futures_util::future::{Either, select};
+    use js_sys::{Array, Function, Reflect};
+    use wasm_bindgen::JsCast;
     let slot = crate::gate::slot(path).await;
-    let bytes = body(path, fetch(path).await?).await?;
+    let bytes = ask(path, async || {
+        let make = Reflect::get(&js_sys::global(), &"AbortController".into()).and_then(|c| c.dyn_into::<Function>());
+        let abort = make.and_then(|make| Reflect::construct(&make, &Array::new())).map_err(Failed::Answer)?;
+        let signal = Reflect::get(&abort, &"signal".into()).map_err(Failed::Answer)?;
+        let file = std::pin::pin!(async { body(path, fetch(path, &signal).await?).await });
+        match select(file, std::pin::pin!(quiet())).await {
+            Either::Left((file, _)) => file,
+            Either::Right(_) => {
+                if let Ok(stop) = Reflect::get(&abort, &"abort".into()).and_then(|stop| stop.dyn_into::<Function>()) {
+                    let _ = stop.call0(&abort);
+                }
+                Err(Failed::Dropped(format!("nothing came for {} s", QUIET / 1000.0)))
+            }
+        }
+    })
+    .await?;
     slot.done(bytes.len());
     Ok(bytes)
 }
 
 /// A response's body, read as it comes, each piece counted for the
 /// loading bar (`loading::arriving`), as the browser gives it: inflated.
+/// One that ends early has dropped.
 #[cfg(target_arch = "wasm32")]
-async fn body(path: &str, response: web_sys::Response) -> Result<Vec<u8>, JsValue> {
+async fn body(path: &str, response: web_sys::Response) -> Result<Vec<u8>, Failed> {
     use js_sys::{Function, Promise, Reflect, Uint8Array};
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
-    let stream = Reflect::get(&response, &"body".into())?;
+    let stream = Reflect::get(&response, &"body".into()).map_err(Failed::Answer)?;
     if stream.is_null() || stream.is_undefined() {
-        return Ok(Uint8Array::new(&JsFuture::from(response.array_buffer()?).await?).to_vec());
+        let whole = JsFuture::from(response.array_buffer().map_err(Failed::Answer)?).await;
+        return Ok(Uint8Array::new(&whole.map_err(dropped)?).to_vec());
     }
-    let reader = Reflect::get(&stream, &"getReader".into())?.dyn_into::<Function>()?.call0(&stream)?;
-    let read = Reflect::get(&reader, &"read".into())?.dyn_into::<Function>()?;
+    let method = |of: &JsValue, name: &str| Reflect::get(of, &name.into()).and_then(|f| f.dyn_into::<Function>()).map_err(Failed::Answer);
+    let reader = method(&stream, "getReader")?.call0(&stream).map_err(Failed::Answer)?;
+    let read = method(&reader, "read")?;
     let mut bytes = Vec::new();
     loop {
-        let piece = JsFuture::from(read.call0(&reader)?.dyn_into::<Promise>()?).await?;
-        if Reflect::get(&piece, &"done".into())?.as_bool().unwrap_or(true) {
+        let piece = read.call0(&reader).and_then(|piece| piece.dyn_into::<Promise>()).map_err(Failed::Answer)?;
+        let piece = JsFuture::from(piece).await.map_err(dropped)?;
+        heard();
+        let part = |name: &str| Reflect::get(&piece, &name.into()).map_err(Failed::Answer);
+        if part("done")?.as_bool().unwrap_or(true) {
             return Ok(bytes);
         }
-        bytes.extend(Reflect::get(&piece, &"value".into())?.dyn_into::<Uint8Array>()?.to_vec());
+        bytes.extend(part("value")?.dyn_into::<Uint8Array>().map_err(Failed::Answer)?.to_vec());
         crate::loading::arriving(path, bytes.len());
     }
-}
-
-/// Fetches a text file that is never compiled in.
-#[cfg(target_arch = "wasm32")]
-pub async fn load_text(path: &str) -> Result<String, JsValue> {
-    let slot = crate::gate::slot(path).await;
-    let text = String::from_utf8(body(path, fetch(path).await?).await?).map_err(|_| Error::from(format!("{path}: not UTF-8")))?;
-    slot.done(text.len());
-    Ok(text)
 }
 
 /// A binary data file, read from the site on disk as the server would
@@ -208,9 +265,15 @@ pub async fn load_text(path: &str) -> Result<String, JsValue> {
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn load_bytes(path: &str) -> Result<Vec<u8>, Error> {
     let slot = crate::gate::slot(path).await;
+    crate::platform::reach(path).await?;
     let bytes = if crate::platform::worker::wide() { crate::platform::read_decoded(path, Ok).await?.1 } else { crate::platform::read(path)? };
     slot.done(bytes.len());
     Ok(bytes)
+}
+
+/// A text file that is never compiled in.
+pub async fn load_text(path: &str) -> Result<String, Error> {
+    String::from_utf8(load_bytes(path).await?).map_err(|_| Error::from(format!("{path}: not UTF-8")))
 }
 
 /// Whether files are prepared off the frame thread: not in the page, which
@@ -239,6 +302,7 @@ pub async fn load_decoded<T: Send + 'static>(
             return decoded(path, bytes, decode);
         }
         let slot = crate::gate::slot(path).await;
+        crate::platform::reach(path).await?;
         let result = crate::platform::read_decoded(path, decode).await;
         if let Ok((size, _)) = &result { slot.done(*size); }
         result.map(|(_, value)| value).map_err(|e| Error::from(format!("{path}: {e}")))
@@ -292,12 +356,6 @@ pub async fn load_light<T: Send + 'static>(
 pub async fn load_packed(path: &str) -> Result<Vec<u8>, Error> {
     let bytes = load_bytes(path).await?;
     crate::platform::kept(path, &bytes, || packed::unpack(&bytes)).map_err(|e| Error::from(format!("{path}: {e}")))
-}
-
-/// A text file, likewise.
-#[cfg(not(target_arch = "wasm32"))]
-pub async fn load_text(path: &str) -> Result<String, Error> {
-    String::from_utf8(load_bytes(path).await?).map_err(|_| format!("{path}: not text"))
 }
 
 /// The path a shader of `render::SHADERS` is served at.
