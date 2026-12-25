@@ -197,6 +197,7 @@ rpm = 5175.0 # UK.TC.E.00104: 5382 rev/min is 104 %
 design_speeds = [1.0, 0.96]
 rating = [1.0, 1.06]
 flat_temperature = 303.15
+continuous = 0.9935 # UK.TC.E.00104, 6: 115.21 kN of 116.99 (the autothrottle's limit)
 idle_speed = 0.21
 spool_times = [1.0, 2.2]
 inertia = 60.0

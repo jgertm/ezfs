@@ -32,19 +32,26 @@ For example, a stall gives `LOC-I`, although the aircraft then hits the ground.
 
 ## Autopilot
 
-The autopilot (`src/autopilot.rs`) holds the altitude at engagement. The pilot keeps the throttle.
-It has two modes for the bank:
+The autopilot (`src/autopilot.rs`) flies the bank and the climb. The throttle is the pilot's or the [autothrottle's](#autothrottle).
+The mode names are those of FAA AC 25.1329-1C:
 
 | Mode | Function |
 |---|---|
 | LVL | It holds the wings level. It does not hold a heading. |
 | HDG | It turns the short way to the selected true heading, and holds this heading. |
+| ALT | It holds an altitude. |
+| VS | It climbs or descends to the selected altitude at a vertical speed. |
+| FLC | It climbs or descends to the selected altitude at an airspeed. |
 
-It engages in LVL. The AP heading row in Aircraft Actions selects the mode:
+It engages in LVL and ALT, at the present altitude. The AP heading row in Aircraft Actions selects the heading:
 
 - Push A to start HDG at the present heading. This also engages the autopilot. Push A again to go back to LVL.
 - Push left or right to go to the next 10° of heading.
 
+While the autopilot is engaged, the list has two more rows.
+The AP altitude row selects an altitude in steps of 500 ft. The autopilot then goes to it. Push A to level off.
+The AP climb row selects the vertical speed in steps of 100 ft/min. Push A to change between VS and FLC.
+The first vertical speed is that of a 3° slope.
 
 | Device | Engage or disconnect |
 |---|---|
@@ -70,13 +77,12 @@ The autopilot also disconnects when:
 - The wing flow does not stay attached (see Limits).
 
 The autopilot does not engage on the ground, after a crash, or with the wing stalled.
-The instrument line shows `AP` in green while the autopilot is engaged. In HDG, it also shows `HDG` and the heading.
+The instrument line shows `AP` in green while the autopilot is engaged, with the modes other than LVL and ALT.
 `AP` shows in amber for 3 s after a disconnect or a refused engagement.
 
 ### Throttle
 
-The autopilot has no autothrottle. Engagement does not change the throttle.
-The pilot sets the throttle while the autopilot is engaged. Throttle input does not disconnect it.
+Engagement does not change the throttle. Throttle input does not disconnect the autopilot.
 At idle, or slow at the throttle setting for level flight, the aircraft cannot climb back to the altitude. Then the autopilot descends just above the stall margin. Add power to recover.
 
 ### Control law
@@ -93,7 +99,8 @@ Control forces, trim, surface stops, and hinge moments apply to the autopilot as
 |---|---|---|
 | Heading | Turn rate = 0.2/s × heading error. The bank is that of a coordinated turn at this rate and speed. In LVL, the bank is 0° | 30° of bank |
 | Roll | Bank rate = 1.0/s × (commanded bank − bank) | 10°/s |
-| Altitude | Vertical speed = −0.2/s × altitude error | 500 ft/min |
+| ALT | Vertical speed = −0.2/s × altitude error | 500 ft/min |
+| VS, FLC | The vertical speed of the mode. It levels off at the altitude at 0.05 g | See Limits |
 | Pitch | Pitch rate = 0.6/s × flight path angle error | Recovery: 4°/s, load factor 0.5 g to 1.5 g. Steady: 2°/s, 0.8 g to 1.2 g |
 | Yaw | Turn rate of a coordinated turn, plus lateral specific force to zero (ball centred) | — |
 
@@ -145,7 +152,9 @@ Thus, where the throttle setting cannot hold the altitude, the aircraft descends
 It then keeps a steady speed and climbs or descends as the power permits, until the power can hold the altitude.
 Below 0.75 for 1 s, or with the wing stalled, the autopilot disconnects and shows amber `AP`.
 
-The autopilot has no speed limit. In level flight at any throttle setting, neither aircraft reaches its never-exceed speed.
+In VS and FLC, and in ALT with the autothrottle engaged, the airspeed has priority over the climb.
+The autopilot keeps the airspeed above 1.13 times the stall speed and 3 kt or more below the limit speed.
+In ALT without the autothrottle, there is no speed limit. In level flight at any throttle setting, no aircraft reaches its never-exceed speed.
 `//assets/aircraft:speeds_test` checks this at sea level, where the level speed is highest.
 
 ### Scripts and start
@@ -168,3 +177,48 @@ The address switch `autopilot` engages it at the start (`app/src/start.rs`).
   It flies the 172S at 20,000 ft, above its service ceiling. The autopilot stays engaged, shows amber, and descends without a stall.
   It also tests the ground refusal, the long and short press, the key, the list row, and the disconnect by pilot input.
 - `//app:autopilot_test` tests the long and short press on touch and on a gamepad, and the key, on the page.
+- `//session:modes_test`, and one test for each jet (for example `b738_modes_test`), selects speeds, altitudes, and headings in each aircraft: in still air, in the living air of an afternoon, and in moderate turbulence. See [Autothrottle](#autothrottle).
+
+## Autothrottle
+
+The autothrottle (`src/autothrottle.rs`) holds an airspeed with the throttle. Above 25,000 ft a jet holds a Mach number.
+The Autothrottle row in Aircraft Actions engages it at the present speed. Push left or right to select a speed in steps of 10 kt or Mach 0.01.
+The instrument line shows `AT` and the speed in green. `AT` shows in amber for 3 s after a disconnect or a refused engagement.
+
+Throttle input from the pilot disconnects the autothrottle. The throttle then moves from its present position.
+It also disconnects without a running engine. The autopilot stays engaged.
+At touchdown the autothrottle closes the throttle and disconnects. The autobrake and the armed spoilers then operate.
+
+The control law has no gains for an aircraft:
+
+1. It reads the thrust and the acceleration. The difference is the force that the aircraft flies against.
+2. It adds the force for the acceleration that the speed error needs. The limit is 2 kt/s.
+3. It finds the throttle for this thrust on the engine model of the aircraft.
+
+While the autopilot changes the altitude in FLC, the autothrottle sets full permitted power or idle.
+Where the power is not sufficient for a climb, the autopilot keeps the selected speed first. It climbs with the power that remains.
+
+| Limit | Value |
+|---|---|
+| Least speed | 1.2 times the stall speed, for the mass, the flaps, and the load factor |
+| Most speed | 5 kt below the limit speed of the airframe, the flaps, or the gear. The position of the flap lever counts. |
+| Piston power | The power without a time limit, where a source gives it (F4U: 1,675 hp) |
+| Turbofan thrust | The maximum continuous thrust, where a source gives it (737: 115.21 kN) |
+| Afterburner | Off, unless the selected speed is supersonic |
+
+`src/stall.rs` finds the stall speed at each flap position on the flight model, a small part in each frame.
+The present flap position is the first. This takes some seconds after engagement.
+
+After it settles, `//session:modes_test` permits these errors. In the living air they apply for 95 % of the time:
+
+| Value | Still air | Living air | Source |
+|---|---|---|---|
+| Airspeed | 3 kt | 10 kt | FAA-S-ACS-11A |
+| Altitude | 65 ft | 100 ft | FAA AC 91-85B, FAA-S-ACS-11A |
+| Heading | 10° | 10° | FAA-S-ACS-11A |
+
+In still air the throttle does not move by more than 0.05 at a constant speed.
+The airliners also decrease speed through each flap position to the published reference speed, and land with the autothrottle engaged.
+
+In moderate turbulence a downdraught can take more power than a light aircraft has.
+There the test permits 300 ft for 95 % of the time, and no stall and no disconnect.

@@ -3418,17 +3418,28 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         }
     }
     // The autopilot's annunciation, on the brakes' line after BRAKES, in
-    // every view: AP lit while it flies, with its heading in HDG, amber for a moment when it
-    // disconnects or cannot engage (`session::autopilot`), and dim where
-    // the tutorial's autopilot step points to it.
+    // every view: AP and its modes lit while it flies, amber for a moment
+    // when it disconnects or cannot engage (`session::autopilot`), and dim
+    // where the tutorial's autopilot step points to it. The autothrottle's
+    // after it, the same way.
     let autopilot = &app.flight.autopilot;
     let amber = autopilot.amber(app.flight.state.time);
     let pointed = crate::tutorial::points_to_autopilot(app);
-    if app.pause.is_none() && crate::ending::shown(app).is_none() && (autopilot.engaged || amber || pointed) {
+    let autothrottle = &app.flight.autothrottle;
+    let throttle_amber = autothrottle.amber(app.flight.state.time);
+    if app.pause.is_none() && crate::ending::shown(app).is_none() {
+        let font = render::ui::Font::DepartureMono;
         let y = above_strip(app);
-        let x = lx(24.0 * s) + render::ui::Font::DepartureMono.width("BRAKES  ", ts);
-        let text = autopilot.heading.map_or("AP".to_string(), |h| format!("AP HDG {}", session::autopilot::shown(h)));
-        frame.text(x, y, ts, &text, if amber { GOLD } else if autopilot.engaged { GREEN } else { DIM });
+        let mut x = lx(24.0 * s) + font.width("BRAKES  ", ts);
+        if autopilot.engaged || amber || pointed {
+            let text = session::autopilot::annunciation(autopilot);
+            frame.text(x, y, ts, &text, if amber { GOLD } else if autopilot.engaged { GREEN } else { DIM });
+            x += font.width(&text, ts) + font.width("  ", ts);
+        }
+        if autothrottle.engaged() || throttle_amber {
+            let text = autothrottle.speed.map_or("AT".to_string(), |v| format!("AT {}", v.shown()));
+            frame.text(x, y, ts, &text, if throttle_amber { GOLD } else { GREEN });
+        }
     }
     // The frame rate only with `?telemetry`, for whoever measures: it
     // is not the pilot's.

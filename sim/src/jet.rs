@@ -171,6 +171,15 @@ impl JetEngine {
         }
     }
 
+    /// The lever's farthest place without a limit of time, without the
+    /// afterburner.
+    pub fn continuous_lever(&self, air: &Air, mach: f64) -> f64 {
+        match self {
+            JetEngine::Turbojet(e) => e.reheat.map_or(1.0, |r| r.from),
+            JetEngine::Turbofan(e) => e.continuous_lever(air, mach),
+        }
+    }
+
     /// The state the lever holds in a steady flight.
     pub fn steady(&self, air: &Air, mach: f64, lever: f64, firing: bool) -> Jet {
         // The afterburner lights at the speed that the lever gives, and a

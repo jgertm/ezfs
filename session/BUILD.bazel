@@ -372,3 +372,42 @@ rust_test(
         "//sim",
     ],
 )
+
+# The autothrottle and the modes of the autopilot in each aircraft, as a
+# player selects them, in still air and turbulence; and taking over. Half
+# an hour of flight in each case: the jets have targets of their own.
+[rust_test(
+    name = name,
+    size = "small",
+    srcs = ["tests/modes.rs"],
+    args = args,
+    data = [
+        "//assets/aircraft/b738:flight",
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/crj7:flight",
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/t38a:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = [
+        ":session",
+        "//flightlab",
+        "//input",
+        "//laps",
+        "//sim",
+    ],
+) for name, args in {
+    "b738_modes_test": ["the_737"],
+    "crj7_modes_test": ["the_crj"],
+    "modes_test": [
+        "--skip=the_737",
+        "--skip=the_crj",
+        "--skip=the_t38",
+    ],
+    "t38a_modes_test": ["the_t38"],
+}.items()]

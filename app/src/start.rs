@@ -89,6 +89,7 @@
 //! | `volume` | the sound's level, from 0 to 4: 1 maps 89 Pa (133 dB) to full scale (`sound::synth::FULL_SCALE`), 0.5 is 6 dB quieter | 1 |
 //! | `lights` | the aircraft's own lights' switches that are on, `exterior` and `landing` (Controls, N and H), comma separated; `off` for none | both; none in a round of Air Combat |
 //! | `autopilot` | present: the autopilot engages at the start, as its long press engages it (`session::autopilot`); it does not engage on the ground. As `autopilot=100`, in its HDG mode: it turns to that true heading, degrees, and holds it | off |
+//! | `autothrottle` | present: the autothrottle engages at the start, at the speed there (`session::autothrottle`); it does not engage on the ground | off |
 //!
 //! Once the picture is complete the page says so, and what drawing it
 //! takes, in attributes of its `<body>` that tools read: `measure.rs`.
@@ -239,6 +240,8 @@ pub struct Start {
     pub autopilot: bool,
     /// The true heading it then turns to, degrees: none is LVL.
     pub autopilot_heading: Option<f64>,
+    /// The autothrottle engaged at the start, where it can be.
+    pub autothrottle: bool,
     /// The engine's sound's level (README, "Sound").
     pub volume: f64,
     /// What the pause menu changes: the aircraft, where, when, the
@@ -308,6 +311,7 @@ impl Default for Start {
             lights: crate::flight::Switches::default(),
             autopilot: false,
             autopilot_heading: None,
+            autothrottle: false,
             volume: 1.0,
             settings: crate::settings::Settings::default(),
         }
@@ -452,6 +456,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 }
             }
             "paused" => start.paused = true,
+            "autothrottle" => start.autothrottle = true,
             "autopilot" => {
                 start.autopilot = true;
                 start.autopilot_heading = if value.is_empty() { None } else { Some(number(key, value)?) };
@@ -922,6 +927,11 @@ pub fn finished(start: &Start, ac: &Aircraft, earth: &Earth, placed: Flight, utc
     let placed = if start.autopilot {
         let off = session::autopilot::Autopilot { heading: start.autopilot_heading.map(|h| h.to_radians().rem_euclid(std::f64::consts::TAU)), ..placed.autopilot };
         Flight { autopilot: session::autopilot::toggle(ac, earth, &off, &placed.state, &placed.controls), ..placed }
+    } else {
+        placed
+    };
+    let placed = if start.autothrottle {
+        Flight { autothrottle: session::autothrottle::toggle(ac, earth, &placed.autothrottle, &placed.state, &placed.controls), ..placed }
     } else {
         placed
     };

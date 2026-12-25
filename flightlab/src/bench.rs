@@ -9,6 +9,10 @@
 //! low over the runway, where every strip also has a mirror image; and
 //! parked, where the gear does. It also counts heap
 //! allocations made by the step, which must be none.
+//!
+//! Then whole frames of a flight session in cruise, 60 a second, with none
+//! of the automatics and with each more of them: the autopilot and
+//! the autothrottle.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -18,8 +22,11 @@ use clap::Parser;
 use flightlab::Day;
 use flightlab::trim::{Problem, trim};
 use glam::DVec3;
+use input::{Inputs, Keys, Tracking};
+use session::flight::{Flight, begin_aloft, tick};
 use sim::atmosphere::Weather;
-use sim::{Controls, DT, Earth, State, step};
+use sim::geodesy::Geodetic;
+use sim::{Aircraft, Controls, DT, Earth, State, step};
 
 /// Counts allocations, to show the step makes none.
 struct Counting;
@@ -94,4 +101,32 @@ fn main() {
             assert_eq!(allocations, 0, "the step allocates");
         }
     });
+    frames(&ac, args.steps / 20);
+}
+
+/// Times `count` frames of a session with each of the automatics.
+fn frames(ac: &Aircraft, count: usize) {
+    const FRAME: f64 = 1.0 / 60.0;
+    let earth = &Earth::SMOOTH;
+    // North at 55 m/s.
+    let off = begin_aloft(ac, earth, Geodetic { lat: 0.0, lon: 0.0, height: 1500.0 }, 0.0, 55.0).solved(ac, earth);
+    let ap = session::autopilot::toggle(ac, earth, &off.autopilot, &off.state, &off.controls);
+    let at = session::autothrottle::toggle(ac, earth, &off.autothrottle, &off.state, &off.controls);
+    let flown = [("no automatics", off), ("autopilot", Flight { autopilot: ap, ..off }), ("and autothrottle", Flight { autopilot: ap, autothrottle: at, ..off })];
+    let (keys, tracking) = (Keys::default(), Tracking::default());
+    let inputs = Inputs::new(&keys, &tracking);
+    for (name, start) in flown {
+        let mut flight = start;
+        let mut times: Vec<f64> = (0..count)
+            .map(|_| {
+                let started = Instant::now();
+                flight = tick(ac, earth, &flight, &inputs, FRAME);
+                started.elapsed().as_secs_f64() * 1e6
+            })
+            .collect();
+        times.sort_by(f64::total_cmp);
+        let mean = times.iter().sum::<f64>() / count as f64;
+        println!("{name:17} {mean:6.0} microseconds a frame, {:.0} at the median, {:.0} in the slowest hundredth", times[count / 2], times[count * 99 / 100]);
+        assert!(flight.autothrottle.engaged() == start.autothrottle.engaged() && flight.autopilot.engaged == start.autopilot.engaged, "{name}: not flown so to the end");
+    }
 }

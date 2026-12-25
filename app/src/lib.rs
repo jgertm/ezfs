@@ -4,6 +4,10 @@
 //! that program (`native`, native/). What differs between the two is in
 //! `platform`.
 
+// `serde_json::json!` goes one level deeper for each part of an entry, and
+// `data-flight` has more entries than the default of 128 permits.
+#![recursion_limit = "256"]
+
 mod air_combat;
 mod assets;
 mod breaking;
@@ -1813,6 +1817,12 @@ fn frame(app: &mut App, now: f64) -> bool {
     // What flies and how it is loaded, for tests that drive the page.
     let look = flight.look.current(flight.camera);
     let body = sim::mass::properties(&app.aircraft, &flight.state);
+    // The autopilot's modes as the instrument line shows them, and the speed
+    // of the autothrottle.
+    let automatics = serde_json::json!({
+        "modes": session::autopilot::annunciation(&flight.autopilot),
+        "autothrottle": flight.autothrottle.speed.map(|v| v.shown()),
+    });
     let shown = serde_json::json!({
         "aircraft": app.aircraft.name,
         "airport": app.code,
@@ -1870,6 +1880,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         "autopilot": flight.autopilot.engaged,
         "autopilot_heading": flight.autopilot.heading.map(f64::to_degrees),
         "autopilot_amber": flight.autopilot.amber(flight.state.time),
+        "automatics": automatics,
         // The row chosen and the rows listed, by what they do.
         "actions_row": format!("{:?}", session::actions::selected(&app.aircraft, &flight)),
         "actions_rows": session::actions::shown(&app.aircraft, &flight).iter().map(|a| format!("{a:?}")).collect::<Vec<_>>(),

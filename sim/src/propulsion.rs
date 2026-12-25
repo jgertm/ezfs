@@ -210,6 +210,14 @@ impl Engine {
         }
     }
 
+    /// The most power it may give without a limit of time, W.
+    pub fn continuous_power(&self) -> f64 {
+        match self {
+            Engine::Piston(p) => p.continuous_power.unwrap_or(f64::INFINITY),
+            Engine::Turboprop(_) => f64::INFINITY,
+        }
+    }
+
     /// The shaft speed it is rated at, rad/s.
     pub fn rated_speed(&self) -> f64 {
         match self {
@@ -247,6 +255,10 @@ pub struct Piston {
     /// pressure ahead of the throttle. 0 for a flush or sheltered
     /// intake, towards 1 for a forward-facing scoop.
     pub ram_recovery: f64,
+    /// Brake power it may give without a limit of time, W, where that is
+    /// less than all of it: a military engine's normal power.
+    #[serde(default)]
+    pub continuous_power: Option<f64>,
     #[serde(default)]
     pub supercharger: Option<Supercharger>,
     #[serde(default)]
@@ -806,6 +818,7 @@ mod tests {
             indicated_fuel: 7.0e-8,
             pumping: 0.08,
             ram_recovery: 0.0,
+            continuous_power: None,
             supercharger: None,
             enrichment: None,
         }
