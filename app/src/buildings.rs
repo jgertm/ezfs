@@ -283,6 +283,11 @@ impl Buildings {
         out
     }
 
+    /// A tile that has arrived, as read.
+    pub fn tile(&self, id: TileId) -> Option<Arc<Tile>> {
+        self.read.get(&id).cloned()
+    }
+
     /// Lets go of every tile that was not used in `frame`.
     pub fn prune(&mut self, renderer: &mut render::Renderer, frame: u64) {
         self.on_gpu.retain(|&id, last| {

@@ -444,7 +444,7 @@ fn a_172_rolls_the_length_of_the_runway_on_pavement() {
     let site = session::airport::Airport::from_json(&read("assets/airports/kpao.runways.json")).unwrap().site("31").unwrap();
     let ground = Ground::open();
     let (height, sea_level) = (|lat: f64, lon: f64| ground.height(lat, lon), |lat: f64, lon: f64| ground.geoid.height(lat.to_degrees(), lon.to_degrees()));
-    let earth = Earth { ground: &height, sea_level: &sea_level, weather: sim::atmosphere::Weather::STANDARD, obstacles: &[] };
+    let earth = Earth { ground: &height, sea_level: &sea_level, ..Earth::SMOOTH };
     let world = World { aircraft: &aircraft, earth: &earth, site: &site };
 
     // The start is on the published line, 30 m from the end of 31.
@@ -528,7 +528,7 @@ fn an_aircraft_at_the_start_stands_until_its_pilot_lets_it_go() {
     let ground = Ground::open();
     let (height, sea_level) = (|lat: f64, lon: f64| ground.height(lat, lon), |lat: f64, lon: f64| ground.geoid.height(lat.to_degrees(), lon.to_degrees()));
     let weather = sim::atmosphere::Weather { wind: sim::atmosphere::Weather::wind_from(300f64.to_radians(), 5.0 * 1852.0 / 3600.0), ..sim::atmosphere::Weather::STANDARD };
-    let earth = Earth { ground: &height, sea_level: &sea_level, weather, obstacles: &[] };
+    let earth = Earth { ground: &height, sea_level: &sea_level, weather, ..Earth::SMOOTH };
     let world = World { aircraft: &aircraft, earth: &earth, site: &site };
     // The slope it stands on: the terrain's, and the lidar's.
     let fall = |from: f64, to: f64| {
@@ -591,7 +591,7 @@ fn an_unloaded_aircraft_settles_where_its_springs_put_it() {
     let ground = Ground::open();
     let (height, sea_level) = (|lat: f64, lon: f64| ground.height(lat, lon), |lat: f64, lon: f64| ground.geoid.height(lat.to_degrees(), lon.to_degrees()));
     let weather = sim::atmosphere::Weather { wind: sim::atmosphere::Weather::wind_from(300f64.to_radians(), 5.0 * 1852.0 / 3600.0), ..sim::atmosphere::Weather::STANDARD };
-    let earth = Earth { ground: &height, sea_level: &sea_level, weather, obstacles: &[] };
+    let earth = Earth { ground: &height, sea_level: &sea_level, weather, ..Earth::SMOOTH };
     let datum = |ac: &Aircraft, f: &Flight| {
         let g = geodesy::from_ecef(f.state.pos + f.state.att * ac.description.datum);
         g.height - ground.height(g.lat, g.lon)

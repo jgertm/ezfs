@@ -536,18 +536,18 @@ def markings(airframe, body):
         return x, -hull_width(body, x, z)-.006, z
 
     left = insignia(flank)
-    marks = [left, paint("white", g.mirrored(left))]
-    at = planform(airframe["aero"]["surface"][0])
-    # Upper surface of the port wing and lower surface of the starboard wing.
-    for sign in (-1, 1):
-        def panel(u, v):
-            y = 4.52+.52*u
-            st = at(y)
-            x, _, z = on_section(st, .40-.52*v/st["chord"], 0 if sign < 0 else 1, .009)
-            return x, sign*y, z
+    return [left, paint("white", g.mirrored(left))]
 
-        marks.append(insignia(panel, reverse=True))
-    return marks
+
+def wing_marking(sign, at):
+    """On the upper surface of the port wing and the lower surface of the starboard wing: of the wing's own part, which can break off."""
+    def panel(u, v):
+        y = 4.52+.52*u
+        st = at(y)
+        x, _, z = on_section(st, .40-.52*v/st["chord"], 0 if sign < 0 else 1, .009)
+        return x, sign*y, z
+
+    return insignia(panel, reverse=True)
 
 
 # --- landing gear ------------------------------------------------------------
@@ -619,6 +619,8 @@ def build(airframe):
             surfaces(add, surface, -1)
         if surface["name"] == "wing":
             armament(add, airframe, surface)
+            for name, sign in (("wing_left", -1), ("wing_right", 1)):
+                next(p for p in parts if p["name"] == name)["meshes"].append(wing_marking(sign, planform(surface)))
     for side, sign in (("left", -1), ("right", 1)):
         main_gear(add, side, sign)
     tail_gear(add)

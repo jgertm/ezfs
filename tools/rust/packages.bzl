@@ -95,6 +95,7 @@ RUST_PACKAGES = [
     "sim",
     "site",
     "sky",
+    "solids",
     "sound",
     "surveyor",
     "telemetry",

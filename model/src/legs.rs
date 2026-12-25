@@ -46,7 +46,7 @@ const FIT: Vec2 = Vec2::new(0.02, 0.15);
 /// thereby says which parts of the model its springs are.
 pub fn legs(model: &Model, contacts: &[Vec3]) -> Vec<Leg> {
     let lowest = |node: usize, value: f32| {
-        let placed = pose(model, None, |i, _| if i == node { value } else { 0.0 });
+        let placed = pose(model, None, |_| true, |i, _| if i == node { value } else { 0.0 });
         (0..model.nodes.len())
             .filter(|&i| is_within(model, i, node))
             .flat_map(|i| triangles(model, i).flatten().map(move |p| (i, p)))

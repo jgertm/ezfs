@@ -66,29 +66,16 @@ pub struct Landmarks {
     /// Whether the vegetation is drawn: without it, a page's trees are
     /// left out as it is put in the list.
     vegetation: bool,
-    /// The structures that crash an aircraft (`sim::obstacle`), as the
-    /// site serves them.
-    pub solids: std::rc::Rc<[sim::obstacle::Tube]>,
 }
 
 pub type Shared = Rc<RefCell<Landmarks>>;
 
 use index::Entry;
 
-/// The collision volumes of the landmarks that have one: the SLAC
-/// tunnel (landmark/tunnel/README.md). A start fetches them, so the
-/// page's list of start files (`START`, web/BUILD.bazel) holds them too,
-/// and the loading bar counts their bytes.
-pub const SOLIDS: &[&str] = &["assets/landmarks/slac_tunnel.solid.json"];
-
-/// The index and the collision volumes.
+/// The index.
 pub async fn open(vegetation: bool) -> Result<Shared, Error> {
     let json = assets::load_text(INDEX).await?;
     let index = Index::from_root_json(&json).map_err(|e| Error::from(&format!("{INDEX}: {e}")))?;
-    let mut solids: Vec<sim::obstacle::Tube> = vec![];
-    for &solid in SOLIDS {
-        solids.push(serde_json::from_str(&assets::load_text(solid).await?).map_err(|e| Error::from(&format!("{solid}: {e}")))?);
-    }
     Ok(Rc::new(RefCell::new(Landmarks {
         // The root's own come before every page's.
         order: (0..index.landmarks.len() as u32).map(|place| (0, place)).collect(),
@@ -104,7 +91,6 @@ pub async fn open(vegetation: bool) -> Result<Shared, Error> {
         failed: HashSet::new(),
         pages_in_flight: HashSet::new(),
         vegetation,
-        solids: solids.into(),
     })))
 }
 

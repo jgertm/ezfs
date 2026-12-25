@@ -14,10 +14,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::armament::{Armament, Guns};
 use crate::controls::ControlSystem;
+use crate::damage::{PARTS, Part};
 use crate::jet::{MAX_JETS, Mounted};
 use crate::loading::{self, Loading, Loads, PointMass};
 use crate::propulsion::{Engine, Propeller, Rotor};
 use crate::section::{Flap, Planform, Section};
+use crate::solid::Skeleton;
+use crate::structure::Structure;
 use crate::vortex::{Horseshoe, induced};
 
 /// The most strips an aircraft may have. The simulation's state holds a
@@ -60,6 +63,9 @@ pub struct Description {
     /// feet off: their tabs, rigging and trims. None of it: centred.
     #[serde(default)]
     pub lateral_trim: LateralTrim,
+    /// What the airframe bears; without it no load breaks the aircraft.
+    #[serde(default)]
+    pub structure: Option<Structure>,
     /// Seconds the flaps take over their whole travel.
     pub flap_time: f64,
     /// Retractable landing gear: seconds for it to go up or down. None
@@ -398,6 +404,12 @@ pub struct SecondStage {
 }
 
 impl Contact {
+    /// The gear leg it is the wheel of. A skid is on the fuselage: it has no
+    /// brake, does not steer and does not retract.
+    pub(crate) fn part(&self) -> Part {
+        if self.mu_brake > 0.0 || self.steer_max != 0.0 || self.retracts { Part::gear(self.pos.y) } else { Part::Fuselage }
+    }
+
     /// The spring's force at a compression, N.
     pub fn spring(&self, compression: f64) -> f64 {
         match self.second_stage {
@@ -451,6 +463,8 @@ pub struct Strip {
     /// fin), where the sideslip is `Aircraft::sidewash` of the free
     /// stream's.
     pub behind_wing_upright: bool,
+    /// The part of the aircraft it is on: see `damage`.
+    pub part: Part,
 }
 
 /// An aircraft ready to fly.
@@ -511,6 +525,7 @@ pub struct Aircraft {
     /// Travel of the pitch control's surface in the section's sense, rad.
     pub pitch_travel: (f64, f64),
     pub lateral_trim: LateralTrim,
+    pub structure: Option<Structure>,
     /// The ailerons' and the rudder's travel, rad, each way: what an
     /// input of 1 turns them by. Mean of the two ways where they differ.
     pub aileron_travel: f64,
@@ -520,6 +535,20 @@ pub struct Aircraft {
     pub airbrake_time: Option<f64>,
     pub contacts: Vec<Contact>,
     pub hull: Hull,
+    /// The part each hull point is on, the gear legs whose drag each body
+    /// is, and the mass and the place of each part that can leave.
+    pub hull_parts: Vec<Part>,
+    pub body_legs: Vec<Vec<Part>>,
+    pub part_masses: [PointMass; PARTS],
+    /// The load that breaks each of `contacts`, N (`ground::bears`).
+    pub bears: Vec<f64>,
+    /// The points of the airframe that can lie on something.
+    pub points: Vec<crate::wreck::Point>,
+    /// Where the fuel tanks are: the points of the loading stations with
+    /// "fuel" in their names, in their order. At most four.
+    pub tanks: Vec<DVec3>,
+    /// The aircraft as it strikes things.
+    pub skeleton: Skeleton,
 }
 
 /// The mean angle by which a surface's own vortices turn the flow down,
@@ -552,6 +581,13 @@ fn own_downwash(strips: &[&Strip], aspect: f64) -> f64 {
     let mean = strips.iter().zip(&lifts).map(|(s, l)| s.area * l).sum::<f64>() / area;
     1.0 / mean - 1.0 / slope
 }
+
+/// Where a wing's tip begins, of its half span: it can break off there and
+/// leave the rest.
+const TIP: f64 = 0.6;
+
+/// How far a gear leg's drag may be from its wheel along the aircraft, m.
+const LEG: f64 = 1.0;
 
 /// Strips to a mirror image.
 const IMAGE_GROUP: usize = 3;
@@ -683,6 +719,7 @@ impl Aircraft {
                     pitch_surface: s.controls.iter().any(|c| c.input == Input::Elevator),
                     main: false,
                     behind_wing_upright: false,
+                    part: Part::Fuselage,
                 })
             })
             .collect::<Result<Vec<Strip>, String>>()?;
@@ -760,9 +797,26 @@ impl Aircraft {
             .filter(|s| s.main)
             .map(|s| s.at.x + 0.75 * s.chord * s.chord_dir.x)
             .fold(f64::MAX, f64::min);
+        let semispan = strips
+            .iter()
+            .filter(|s| s.main)
+            .map(|s| s.horseshoe.a.y.abs().max(s.horseshoe.b.y.abs()))
+            .fold(0.0, f64::max);
         let strips: Vec<Strip> = strips
             .into_iter()
-            .map(|s| Strip { behind_wing_upright: !s.main && s.normal.y.abs() > 0.7 && s.at.x < trailing, ..s })
+            .map(|s| Strip {
+                behind_wing_upright: !s.main && s.normal.y.abs() > 0.7 && s.at.x < trailing,
+                part: if s.main && s.at.y.abs() > TIP * semispan {
+                    Part::side(s.at.y, Part::LeftTip, Part::RightTip)
+                } else if s.main {
+                    Part::side(s.at.y, Part::LeftWing, Part::RightWing)
+                } else if s.normal.y.abs() > 0.7 {
+                    Part::Fin
+                } else {
+                    Part::side(s.at.y, Part::LeftTail, Part::RightTail)
+                },
+                ..s
+            })
             .collect();
 
         // A strip feels another's wake at once if they are on the same
@@ -872,7 +926,32 @@ impl Aircraft {
                 (if inside { 1.0 } else { 0.0 }, along, off)
             })
             .collect();
-        Ok(Aircraft {
+        // A body without circles beside a wheel is that wheel's leg, and
+        // one on the centreline both main legs together. Gear that
+        // retracts and is beside none stands for all of it.
+        let body_legs = d
+            .bodies
+            .iter()
+            .map(|b| {
+                let beside = |k: &&Contact| (k.pos.x - b.at.x).abs() < LEG && (b.at.y.abs() < 0.3 || k.pos.y * b.at.y > 0.0);
+                let legs = |of: &dyn Fn(&&Contact) -> bool| d.contacts.iter().filter(|k| of(k)).map(Contact::part).filter(|part| part.is_gear()).collect::<Vec<_>>();
+                match legs(&beside) {
+                    _ if !b.profile.is_empty() || b.airbrake || b.at.z <= 0.0 => Vec::new(),
+                    none if none.is_empty() && b.retracts => legs(&|_| true),
+                    beside => beside,
+                }
+            })
+            .collect();
+        let part_masses = crate::mass::part_masses(d.mass, d.wing_area, &strips, &d.contacts, &rotor);
+        let tanks = d
+            .loading
+            .iter()
+            .flat_map(|l| &l.stations)
+            .filter(|s| s.name.to_lowercase().contains("fuel"))
+            .flat_map(|s| s.at.iter().copied())
+            .take(4)
+            .collect();
+        let ac = Aircraft {
             name: d.name.clone(),
             mass: d.mass,
             cg: DVec3::ZERO,
@@ -897,6 +976,7 @@ impl Aircraft {
             controls: d.controls,
             pitch_travel,
             lateral_trim: d.lateral_trim,
+            structure: d.structure.clone(),
             aileron_travel,
             rudder_travel,
             flap_time: d.flap_time,
@@ -904,8 +984,19 @@ impl Aircraft {
             airbrake_time: d.airbrake_time,
             contacts: d.contacts.clone(),
             hull: d.hull.clone(),
+            hull_parts: Vec::new(),
+            body_legs,
+            part_masses,
+            bears: crate::ground::bears(d.structure.as_ref().map_or(d.mass, |s| s.mass), d.wing_area, &d.contacts),
+            points: Vec::new(),
+            tanks,
+            skeleton: Skeleton::default(),
             description: d,
-        })
+        };
+        // The hull is what is left without the gear.
+        let on = |&p: &DVec3| Some(ac.part_at(p)).filter(|part| !part.is_gear()).unwrap_or(Part::Fuselage);
+        let ac = Aircraft { hull_parts: ac.hull.points.iter().map(on).collect(), skeleton: Skeleton::of(&ac), ..ac };
+        Ok(Aircraft { points: crate::wreck::points(&ac), ..ac })
     }
 
     /// The same aircraft loaded differently: another mass, with the

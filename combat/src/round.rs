@@ -164,6 +164,8 @@ pub enum Smoke {
     Hit,
     /// A shell in the ground.
     Dust,
+    /// What something throws up out of water.
+    Spray,
     Fire,
     Smoke,
     /// A target's or the aircraft's explosion.
@@ -176,6 +178,7 @@ impl Smoke {
         match self {
             Smoke::Hit => 0.35,
             Smoke::Dust => 1.2,
+            Smoke::Spray => 1.6,
             Smoke::Fire => 1.3,
             Smoke::Smoke => 7.0,
             Smoke::Blast => 2.2,
@@ -370,7 +373,7 @@ pub fn rehearse(c: Combat, ac: &Aircraft, earth: &Earth, state: &State, seconds:
 }
 
 /// The air's velocity over the earth at a place, ECEF.
-fn wind(earth: &Earth, pos: DVec3) -> DVec3 {
+pub fn wind(earth: &Earth, pos: DVec3) -> DVec3 {
     if earth.weather.wind == DVec3::ZERO { DVec3::ZERO } else { geodesy::local(pos).frame * earth.weather.wind }
 }
 
@@ -515,7 +518,7 @@ fn hit(mut c: Combat, i: usize, at: DVec3, damage: f64, now: f64, wind: DVec3) -
 }
 
 /// An explosion: a ball of fire, and fire thrown out of it.
-fn blast(at: DVec3, wind: DVec3, now: f64, size: f64, parts: usize) -> impl Iterator<Item = Puff> {
+pub fn blast(at: DVec3, wind: DVec3, now: f64, size: f64, parts: usize) -> impl Iterator<Item = Puff> {
     let up = at.normalize();
     let (east, north) = up.any_orthonormal_pair();
     let thrown = (0..parts).map(move |i| {

@@ -1011,7 +1011,9 @@ rust_test(
     deps = [
         "//assets/terrain:built",
         "//flightlab",
+        "//landmark/tunnel",
         "//sim",
+        "//solids",
         "//terrain",
         "@crates//:glam",
         "@crates//:serde_json",

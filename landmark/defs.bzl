@@ -940,7 +940,7 @@ temple = _surveyed_meshes("Temple", "//landmark/temple:modeller_temple")
 def _tunnel_impl(ctx):
     name = ctx.label.name
     entry = ctx.actions.declare_file(name + ".landmark.json")
-    solid = ctx.actions.declare_file(name + ".solid.json")
+    course = ctx.actions.declare_file(name + ".course.json")
     meshes = [ctx.actions.declare_file("%s.%d.lmk" % (name, n)) for n in range(len(ctx.attr.tolerances))]
     # The tunnel stands where the hall's mapped building stands, and owns it.
     ownership = _ownership(ctx, ctx.file.survey, "survey")
@@ -956,7 +956,7 @@ def _tunnel_impl(ctx):
     args.add("--bridge-summaries", ctx.file.bridge_summaries)
     args.add("--name", ctx.attr.title)
     args.add("--entry", entry)
-    args.add("--solid", solid)
+    args.add("--course", course)
     args.add_joined("--tolerances", ctx.attr.tolerances, join_with = ",")
     args.add_joined("--out", meshes, join_with = ",")
     args.add_joined("--path", [mesh.short_path for mesh in meshes], join_with = ",")
@@ -964,19 +964,20 @@ def _tunnel_impl(ctx):
         executable = ctx.executable._modeller,
         arguments = [args],
         inputs = [ctx.file.survey, ctx.file.bridges, ctx.file.bridge_summaries] + ctx.files.terrain,
-        outputs = [entry, solid] + meshes,
+        outputs = [entry, course] + meshes,
         mnemonic = "Tunnel",
         progress_message = "Modelling the tunnel %{label}",
     )
     return [
-        DefaultInfo(files = depset(meshes + [solid])),
-        OutputGroupInfo(ownership = depset([ownership]), entry = depset([entry]), solid = depset([solid])),
-        LandmarkInfo(entry = entry, ownership = ownership, meshes = meshes + [solid]),
+        DefaultInfo(files = depset(meshes + [course])),
+        OutputGroupInfo(ownership = depset([ownership]), entry = depset([entry])),
+        LandmarkInfo(entry = entry, ownership = ownership, meshes = meshes),
     ]
 
 # A fly-through tunnel along a surveyed straight hall: a game element,
 # drawn in place of the hall, whose mapped way it owns
-# (landmark/tunnel/README.md). Its collision volume is `<name>.solid.json`.
+# (landmark/tunnel/README.md). `<name>.course.json` is
+# the way through it, for its test.
 tunnel = rule(
     implementation = _tunnel_impl,
     attrs = {

@@ -34,6 +34,8 @@ Its `extras.aircraft` record gives the coordinate system, reference mass and cen
 Use the [Blender description format](../../tools/blender/ezfs_blender/description.py) for mesh and articulation records.
 
 Give each moving part a named node and a pivot. Parent related parts to preserve their relative motion.
+The names of the nodes also tell the simulator which node breaks off with which part. For the names, see [breaking.rs](../../app/src/breaking.rs).
+Put a marking on the wing in the node of the wing. If it is in the fuselage, it stays in the air when the wing breaks off.
 Give each articulation an input, axis, limits, and units. Use the manufacturer's published travel.
 A node with an unknown input stays in its model pose.
 The [pose implementation](../../model/src/lib.rs) and the [model check](../../tools/aircraft/check_model.py) specify the supported representations.
@@ -89,6 +91,9 @@ Add a `PanelKind` and its draw code for a new set of instruments.
 | `[[aero.body]]` | Cross-sections or projected areas for a drag body. Identify retractable parts. |
 | `[aero.propeller]` | Hub, diameter, blade count, pitch, rotation, section geometry, and shaft angles. Omit it for a jet. |
 | `[[aero.jet]]` | Intake, nozzle, and engine angles. Use `mirror` for a pair. The flight model gives the engine in `[jet]`. |
+
+Give the published limits of the airframe in the `[structure]` record of `flight.toml`. See [`Structure`](../../sim/src/structure.rs).
+Without it, no load breaks the aircraft.
 
 The loading record supports up to eight stations. Its reference mass must match within 0.05 kg.
 The reference centre of gravity must match within 1 mm.

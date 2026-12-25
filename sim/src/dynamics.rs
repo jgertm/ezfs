@@ -32,7 +32,11 @@ use crate::aero::{Evaluation, GroundPlane, air_at, evaluate_after};
 use crate::aircraft::Aircraft;
 use crate::earth::Earth;
 use crate::ground::{GroundLoads, ground_loads, tyre_after};
+use crate::solid::after_strikes;
 use crate::state::{Controls, State};
+use crate::damage::Part;
+use crate::structure::{Strain, after_strain, load, strain};
+use crate::wreck;
 use geodesy::gravity::{ROTATION, normal_gravity};
 use geodesy::local;
 
@@ -65,6 +69,8 @@ pub struct Rates {
     pub shaft_acceleration: f64,
     /// Rate at which a governor turns the blades, rad/s.
     pub pitch_rate: f64,
+    /// How hard the airframe is loaded.
+    pub strain: Strain,
     pub evaluation: Evaluation,
     pub ground: GroundLoads,
     pub on_ground: bool,
@@ -122,15 +128,31 @@ fn rates_after(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -
 
     let earth_rate = s.att.conjugate() * ROTATION;
     let w = s.omega + earth_rate;
+    let body = crate::mass::properties(ac, s);
+    let mut specific_force = s.att.conjugate() * force / body.mass;
+    let mut acceleration = force / body.mass + gravity + coriolis;
+    let mut moment = moment;
+    let moved = body.centre != DVec3::ZERO;
+    if moved {
+        moment -= body.centre.cross(s.att.conjugate() * force);
+    }
+    let angular_acceleration = body.inertia_inverse * (moment - w.cross(body.inertia * w + spin)) + s.omega.cross(earth_rate);
+    if moved {
+        // `State::pos` is a point of the airframe that goes round the
+        // centre of gravity.
+        let round = -(angular_acceleration.cross(body.centre) + s.omega.cross(s.omega.cross(body.centre)));
+        specific_force += round;
+        acceleration += s.att * round;
+    }
     Rates {
-        acceleration: force / ac.mass + gravity + coriolis,
-        specific_force: s.att.conjugate() * force / ac.mass,
-        angular_acceleration: ac.inertia_inverse * (moment - w.cross(ac.inertia * w + spin))
-            + s.omega.cross(earth_rate),
+        acceleration,
+        specific_force,
+        angular_acceleration,
         shaft_acceleration,
         pitch_rate: ac.rotor.governor.map_or(0.0, |g| {
             g.pitch_rate(s.engine_speed, s.blade_pitch, g.low_stop(ground.on_ground, c.throttle))
         }),
+        strain: strain(ac, s, load(ac, s, e.loads.force), air.qbar, air.mach),
         evaluation: e,
         ground,
         on_ground: ground.on_ground,
@@ -179,15 +201,14 @@ pub fn relaxed(ac: &Aircraft, s: &State, e: &Evaluation, dt: f64) -> State {
     next
 }
 
-/// Advances the simulation by `dt` seconds. A crashed aircraft stays put.
+/// Advances the simulation by `dt` seconds. A crashed aircraft falls and
+/// slides on, with nobody at its controls, until it lies still: `wreck`.
 pub fn step(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -> State {
-    if s.crashed {
-        return *s;
+    if wreck::lies(s) {
+        return State { time: s.time + dt, ..*s };
     }
+    let c = &if s.crashed { wreck::let_go(s, c) } else { *c };
     let r = rates_after(ac, earth, s, c, dt);
-    if r.crashed {
-        return State { crashed: true, ..*s };
-    }
     // Semi-implicit Euler: new velocities first, then positions from them.
     let vel = s.vel + r.acceleration * dt;
     let omega = s.omega + r.angular_acceleration * dt;
@@ -198,7 +219,7 @@ pub fn step(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -> S
         *tyre = tyre_after(*tyre, feed, decay, crate::ground::touching(&r.ground, i), dt);
     }
     let engine_speed = (s.engine_speed + r.shaft_acceleration * dt).max(0.0);
-    State {
+    let next = State {
         time: s.time + dt,
         pos: s.pos + vel * dt,
         vel,
@@ -222,6 +243,24 @@ pub fn step(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -> S
         tyres,
         load_factor: r.load_factor(),
         pitching: r.angular_acceleration.y,
+        damage: if earth.loads_break { after_strain(ac, s.damage.after(ac, c, dt), &r.strain, dt) } else { s.damage.after(ac, c, dt) },
+        crashed: s.crashed || (r.crashed && !earth.loads_break),
         ..relaxed(ac, s, &r.evaluation, dt)
+    };
+    let next = if earth.loads_break { after_landing(ac, &r.ground, next) } else { next };
+    let next = after_strikes(ac, earth.solids, s, next);
+    // The airframe itself touches nothing in a flight that goes well.
+    if next.crashed || r.crashed { wreck::after_touches(ac, earth, s, next, r.on_ground) } else { next }
+}
+
+/// `next` without the legs that bore too much. A skid that did is the end
+/// of the fuselage.
+fn after_landing(ac: &Aircraft, ground: &GroundLoads, next: State) -> State {
+    if ground.broken == [false; crate::ground::MAX_CONTACTS] {
+        return next;
     }
+    ac.contacts.iter().zip(ground.broken).filter(|&(_, broken)| broken).fold(next, |s, (k, _)| match k.part() {
+        Part::Fuselage => State { crashed: true, ..s },
+        leg => State { damage: s.damage.struck(ac, leg, 1.0), ..s },
+    })
 }

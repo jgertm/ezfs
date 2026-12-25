@@ -719,6 +719,7 @@ mod tests {
             attached: 1.,
             stalled: false,
             on_ground: false,
+            strain: Default::default(),
             aileron_trim: false,
             rudder_trim: false,
         }

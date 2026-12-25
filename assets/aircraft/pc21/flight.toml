@@ -25,6 +25,21 @@ flap_time = 8.0       # s for the flaps' whole travel; estimated
 gear_time = 6.0       # s to retract or extend; estimated, typical of hydraulic gear of this size
 airbrake_time = 3.0   # s to extend; estimated
 
+# What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
+# Type certificate data sheet, pages 2 and 3 (reference/limitations.toml),
+# acrobatic category: Vmo 370 KEAS and Mach 0.72, Vd 420 KEAS and Mach 0.77,
+# flaps and gear 180 KEAS, +8 g and -4 g, +4 g with the flaps out.
+[structure]
+load_factor = [8.0, -4.0]
+mass = 3100.0
+never_exceed = 190.34
+never_exceed_mach = 0.72
+dive = 216.07
+dive_mach = 0.77
+flaps = [[1.0, 92.6]]
+flaps_load_factor = 4.0
+gear = 92.6
+
 # Moments of inertia, kg m^2: estimated from nondimensional radii of
 # gyration of the kind Roskam ("Airplane Design", Part V, the chapter on
 # moments of inertia) tabulates for single-engine propeller aircraft,

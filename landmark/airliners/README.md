@@ -57,4 +57,4 @@ An airliner casts a shadow only into the shadow maps within 900 m of the camera.
 
 - The tool has four types. It has no freighter with four engines and no light aircraft.
 - The type of an airliner is plausible, not actual.
-- An airliner does not move. An aircraft in flight passes through it.
+- An airliner does not move.

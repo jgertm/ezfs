@@ -22,6 +22,17 @@ wing_span = 10.9728   # m, 36 ft 0 in
 chord = 1.49352       # m, mean aerodynamic chord 58.8 in
 flap_time = 9.0       # s for the flaps' whole travel; estimated
 
+# What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
+# POH 2-10: +4.4 g and -1.76 g at 2200 lb, and the same weight at 2550 lb,
+# +3.8 g; +3.0 g with the flaps down. POH 2-4, figure 2-1, calibrated: Vne
+# 160 kt; flaps 107 kt to 10 degrees and 85 kt to 30.
+[structure]
+load_factor = [4.4, -1.76]
+mass = 997.9
+never_exceed = 82.31
+flaps = [[0.3333, 55.05], [1.0, 43.73]]
+flaps_load_factor = 3.0
+
 # Moments of inertia, kg m^2. Roskam, "Airplane Flight Dynamics and
 # Automatic Flight Controls", Part I, appendix B, airplane A (Cessna 172):
 # 948, 1346 and 1967 slug ft^2 with no product of inertia, at 2645 lb.

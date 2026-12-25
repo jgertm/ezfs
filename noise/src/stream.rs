@@ -119,6 +119,9 @@ streams! {
     /// Which stands of an airport hold an airliner, of which type and
     /// paint, by the stand's place (`landmark/airliners`).
     PARKED_AIRCRAFT = 25, version 1;
+    /// When a damaged engine misses, by the flight's time
+    /// (`sim::damage`).
+    ENGINE_MISSES = 26, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

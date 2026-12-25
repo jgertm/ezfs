@@ -1,0 +1,19 @@
+[package]
+name = "solids"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[dependencies]
+building = { path = "../building" }
+glam = { workspace = true }
+landmark = { package = "landmark_format", path = "../landmark/format" }
+sim = { path = "../sim" }
+terrain = { path = "../terrain" }
+
+[dev-dependencies]
+flightlab = { path = "../flightlab" }
+laps = { path = "../laps" }
+noise = { path = "../noise" }
+session = { path = "../session" }
+site = { path = "../site" }

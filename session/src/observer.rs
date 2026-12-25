@@ -1,17 +1,28 @@
-//! Ground observer shot placement, tracking and cuts.
+//! Ground observer shot placement, tracking and cuts. The observer stands
+//! outside of what stands there (`sight`), where the aircraft can be seen.
 
-use glam::{DMat3, DQuat, DVec3};
+use glam::{DMat3, DQuat, DVec2, DVec3};
 use serde::{Deserialize, Serialize};
 use sim::geodesy::{self, Geodetic};
 use sim::{Aircraft, Earth};
 
 use crate::flight::Flight;
+use crate::sight;
 
 const EYE_HEIGHT: f64 = 1.7;
 const MIN_TRACK_SPEED: f64 = 5.0;
 const SHORT_HOLD: f64 = 4.5;
 const RECESSION_HOLD: f64 = 1.6;
 const MAX_HOLD: f64 = 22.0;
+/// How long the aircraft is hidden behind something before the observer
+/// looks for another place, and looks again, s.
+const HIDDEN: f64 = 1.0;
+/// How long before the earliest cut the next place is known (`stands`), s.
+const NOTICE: f64 = 2.0;
+
+/// Where the observer looks for a free place: these distances round the
+/// planned one, m, each in eight directions. A block of a city is some 100 m.
+const ROUND: [f64; 4] = [25.0, 50.0, 80.0, 120.0];
 /// Where a pass sounds as if heard from, in spans: near enough to stand out
 /// over the chase camera, and far enough that the loudest aircraft (the F4U)
 /// leaves the limiter alone in cruise (sound/tests/synth.rs).
@@ -82,14 +93,67 @@ pub struct Observer {
     closest: Option<Closest>,
     #[serde(default)]
     image_right: Option<[f64; 3]>,
+    /// How long something has been between it and the aircraft, s.
+    #[serde(default)]
+    hidden: f64,
+}
+
+/// How good a place is, the worst first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Sees {
+    /// It is inside something.
+    Nothing,
+    /// Something hides the aircraft.
+    Surroundings,
+    /// Something hides where the aircraft passes.
+    Aircraft,
+    Pass,
 }
 
 impl Observer {
     pub fn start(ac: &Aircraft, earth: &Earth, flight: &Flight) -> Self {
-        Self::place(ac, earth, flight, Shot::Crossing, false)
+        Self::place(ac, earth, flight, Shot::Crossing, false).0
     }
 
-    fn place(ac: &Aircraft, earth: &Earth, flight: &Flight, shot: Shot, left: bool) -> Self {
+    /// The planned place if it is free, or else the first free one round it;
+    /// where none is, the first of the best.
+    fn place(ac: &Aircraft, earth: &Earth, flight: &Flight, shot: Shot, left: bool) -> (Self, Sees) {
+        let pos = flight.state.pos;
+        let pass = pos + flight.state.vel * shot.placement(0.0, 0.0).0;
+        let sees = |eye: DVec3| match earth.stands {
+            [] => Sees::Pass,
+            stands if sight::within(stands, eye) => Sees::Nothing,
+            stands if !sight::is_free(stands, eye, pos) => Sees::Surroundings,
+            stands if !sight::is_free(stands, eye, pass) => Sees::Aircraft,
+            _ => Sees::Pass,
+        };
+        let round = ROUND.iter().flat_map(|&far| (0..8).map(move |n| DVec2::from_angle(n as f64 * std::f64::consts::FRAC_PI_4) * far));
+        let mut best: Option<(Self, Sees)> = None;
+        for off in std::iter::once(DVec2::ZERO).chain(round) {
+            let there = Self::placed(ac, earth, flight, shot, left, off);
+            let sees = sees(DVec3::from_array(there.eye));
+            if best.is_none_or(|(_, b)| sees > b) {
+                best = Some((there, sees));
+            }
+            if sees == Sees::Pass {
+                break;
+            }
+        }
+        best.expect("the planned place at least")
+    }
+
+    /// The places whose surroundings must be known: where the observer
+    /// stands, and where the next shot is planned when a cut is near.
+    pub fn stands(self, ac: &Aircraft, earth: &Earth, flight: &Flight) -> Vec<DVec3> {
+        let age = flight.state.time - self.since;
+        let leaves = self.closest.is_some_and(|c| c.time < flight.state.time) || self.hidden > 0.0 || age >= MAX_HOLD - NOTICE;
+        let next = (leaves && age >= SHORT_HOLD - NOTICE).then(|| Self::placed(ac, earth, flight, self.shot.next(), !self.left, DVec2::ZERO).eye);
+        std::iter::once(self.eye).chain(next).map(DVec3::from_array).collect()
+    }
+
+    /// `off`: how far from the planned place, along the track and to the
+    /// right of it, m.
+    fn placed(ac: &Aircraft, earth: &Earth, flight: &Flight, shot: Shot, left: bool, off: DVec2) -> Self {
         let state = &flight.state;
         let local = geodesy::local(state.pos);
         let velocity = local.frame.conjugate() * state.vel;
@@ -99,11 +163,11 @@ impl Observer {
         let right = DVec3::new(-heading.sin(), heading.cos(), 0.0);
         let agl = (local.geodetic.height - (earth.ground)(local.geodetic.lat, local.geodetic.lon)).max(0.0);
         let (lead, stand_off) = shot.placement(speed, agl);
-        let side = if left { -stand_off } else { stand_off };
-        let place = local.offset(forward * (lead * speed).max(32.0) + right * side);
+        let side = (if left { -stand_off } else { stand_off }) + off.y;
+        let place = local.offset(forward * ((lead * speed).max(32.0) + off.x) + right * side);
         let height = (earth.ground)(place.lat, place.lon) + EYE_HEIGHT;
         let eye = geodesy::to_ecef(Geodetic { height, ..place });
-        let pass_range = stand_off.hypot(local.geodetic.height - height);
+        let pass_range = side.abs().hypot(local.geodetic.height - height);
         Self {
             eye: eye.to_array(),
             since: state.time,
@@ -113,6 +177,7 @@ impl Observer {
             pass_range,
             closest: None,
             image_right: None,
+            hidden: 0.0,
         }
     }
 
@@ -148,7 +213,22 @@ impl Observer {
         // viewpoint eventually, without cutting on an inbound leg.
         let stalled = age >= MAX_HOLD && radial_speed >= -1.0;
         if speed >= MIN_TRACK_SPEED && ((age >= SHORT_HOLD && receded) || stalled) {
-            return Self::place(ac, earth, flight, self.shot.next(), !self.left);
+            return Self::place(ac, earth, flight, self.shot.next(), !self.left).0;
+        }
+        // What stands there can come after the shot began.
+        if sight::within(earth.stands, eye) {
+            let (there, sees) = Self::place(ac, earth, flight, self.shot, self.left);
+            if sees > Sees::Nothing {
+                return there;
+            }
+        }
+        self.hidden = if sight::is_free(earth.stands, eye, state.pos) { 0.0 } else { self.hidden + dt };
+        if self.hidden >= HIDDEN {
+            let (there, sees) = Self::place(ac, earth, flight, self.shot.next(), !self.left);
+            if sees > Sees::Surroundings {
+                return there;
+            }
+            self.hidden = 0.0;
         }
         self.closest = Some(closest);
         let horizon_right = forward.cross(up);

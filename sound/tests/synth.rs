@@ -1451,10 +1451,10 @@ fn the_return_comes_and_goes_without_a_click() {
     assert!(levels.windows(2).all(|w| w[1] <= w[0] && w[1] > w[0] - 0.1) && *levels.last().unwrap() == 0.0);
 }
 
-/// A crash stops the state at the speeds the aircraft struck the ground
-/// with: its engines, and the wind over it, are not heard from there on.
+/// A wreck is heard less and less as it slides and its engines stop, and is
+/// silent where it lies.
 #[test]
-fn a_crashed_aircraft_is_silent() {
+fn a_wreck_that_lies_still_is_silent() {
     for name in ["T38A", "PC21", "C172"] {
         let (ac, sound) = of(name);
         flightlab::Day::STANDARD.earth(|earth| {
@@ -1464,7 +1464,12 @@ fn a_crashed_aircraft_is_silent() {
             let flown = sim::State { vel: s.att * glam::DVec3::new(100.0, 0.0, 0.0), ..s };
             for inside in [false, true] {
                 let level = |s: &sim::State| rms(&render(&sound, &session::sound::inputs(&ac, earth, s, s.pos + s.att * glam::DVec3::new(-20.0, 20.0, 0.0), inside)));
-                let (before, after) = (level(&flown), level(&sim::State { crashed: true, ..flown }));
+                let mut wreck = sim::State { crashed: true, ..flown };
+                for _ in 0..(90.0 / sim::DT) as usize {
+                    wreck = sim::step(&ac, earth, &wreck, &set, sim::DT);
+                }
+                assert!(wreck.vel == glam::DVec3::ZERO, "{name} still slides");
+                let (before, after) = (level(&flown), level(&wreck));
                 assert!(before > 0.01 && after < 1e-4 * before, "{name}, inside {inside}: {before:.3} Pa before, {after:.5} Pa after");
             }
         });

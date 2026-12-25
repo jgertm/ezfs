@@ -31,6 +31,8 @@ pub struct Visual {
     /// Its rotors, as the renderer finds them (`model::rotors`): for
     /// saying where their blades are drawn.
     rotors: Vec<model::Rotor>,
+    /// The parts whose loss takes each node along (`breaking`).
+    parts: Vec<Vec<sim::Part>>,
 }
 
 /// A point in the body axes of an aircraft loaded with its centre of
@@ -59,6 +61,7 @@ impl Visual {
             cg: body_to_model(&model, ac.cg, DVec3::ZERO),
             reach: model::reach(&model, model.aircraft.reference_cg) as f64,
             rotors: model::rotors(&model),
+            parts: crate::breaking::parts(&model),
             model,
             wheel_radius,
         }
@@ -94,7 +97,8 @@ fn pose(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight) -> Vec<M
     // The pedals turn the nose wheel through part of its travel only.
     let steering = c.yaw.clamp(-1.0, 1.0) * ac.contacts.iter().map(|k| k.steer_max).fold(0.0, f64::max);
     let armament = ac.description.fitted.map(|i| ac.description.armaments[i].id.as_str());
-    model::pose(&visual.model, armament, |node, a: &Articulation| {
+    let there = |node: usize| !visual.parts[node].iter().any(|&part| flight.state.damage.gone(part));
+    model::pose(&visual.model, armament, there, |node, a: &Articulation| {
         if let Some(leg) = leg(node, &a.control) {
             return leg.input(depths.get(leg.contact).copied().unwrap_or(0.0) as f32);
         }
@@ -183,6 +187,41 @@ pub fn bounds(visual: &Visual, view: &View, size: (u32, u32)) -> [f64; 4] {
     [low.x, low.y, high.x, high.y]
 }
 
+/// A camera's place, ECEF, or the one over it that is just above the ground.
+fn over_ground(earth: &Earth, eye: DVec3) -> DVec3 {
+    let at = geodesy::from_ecef(eye);
+    let floor = (earth.ground)(at.lat, at.lon) + 0.3;
+    if at.height < floor { geodesy::to_ecef(geodesy::Geodetic { height: floor, ..at }) } else { eye }
+}
+
+/// Where the chase camera stands for an `orbit` about the aircraft, north,
+/// east and down, that is `at` a place: nearer than that where something
+/// is behind it, and higher where it would come nearer than the
+/// aircraft's `reach`, and never within half of that.
+fn before_walls(stands: &[std::sync::Arc<sim::solid::Solid>], aim: DVec3, reach: f64, orbit: DVec3, at: impl Fn(DVec3) -> DVec3) -> DVec3 {
+    let far = orbit.length();
+    let level = DVec3::new(orbit.x, orbit.y, 0.0).normalize_or_zero();
+    let steep = (-orbit.z).atan2(orbit.truncate().length());
+    let mut best = (f64::NEG_INFINITY, aim);
+    // Steps to straight up; the last is short of it, for `look_at`.
+    for n in 0..5 {
+        let angle = steep + (89.0f64.to_radians() - steep).max(0.0) * n as f64 / 4.0;
+        let eye = at(if n == 0 { orbit } else { (level * angle.cos() - DVec3::Z * angle.sin()) * far });
+        let room = session::sight::room(stands, aim, eye);
+        let whole = aim.distance(eye);
+        if room >= whole {
+            return eye;
+        }
+        if room > best.0 {
+            best = (room, aim + (eye - aim) * (room.max(0.5 * reach) / whole).min(1.0));
+        }
+        if room >= reach {
+            break;
+        }
+    }
+    best.1
+}
+
 /// Where the camera is and which way it faces, in ECEF, for a picture of
 /// `size` of the aircraft with its nodes at `nodes`.
 fn camera(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight, nodes: &[Mat4], size: (u32, u32)) -> (DVec3, DQuat, f32) {
@@ -191,8 +230,9 @@ fn camera(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight, nodes:
     let model_axes = state.att * model_to_body();
     match flight.camera {
         // A camera's axes are the model's: it looks along the nose.
+        // In a wreck that sinks it stays over the water.
         Camera::Cockpit => (
-            state.pos + model_axes * (aircraft.pilot_eye - visual.cg).as_dvec3(),
+            over_ground(earth, state.pos + model_axes * (aircraft.pilot_eye - visual.cg).as_dvec3()),
             model_axes * flight.look.cockpit.rotation(),
             70f32.to_radians(),
         ),
@@ -214,14 +254,18 @@ fn camera(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight, nodes:
                 None => (1.0, 55f32.to_radians(), if flight.look.chase_fit.is_some() { 89.9 } else { 80.0 }),
             };
             let orbit = flight.look.chase.orbit(flight.chase_heading, behind * scale, above * scale, steepest.to_radians());
-            let behind = local.offset(orbit + DVec3::new(0.0, 0.0, -CHASE_AIM * r));
-            let floor = (earth.ground)(behind.lat, behind.lon) + 0.5;
-            let eye = geodesy::to_ecef(geodesy::Geodetic {
-                height: behind.height.max(floor),
-                ..behind
-            });
             let up = local.frame * DVec3::NEG_Z;
-            let rotation = look_at(eye, state.pos + up * (CHASE_AIM * r), up);
+            let aim = state.pos + up * (CHASE_AIM * r);
+            let at = |orbit: DVec3| {
+                let behind = local.offset(orbit + DVec3::new(0.0, 0.0, -CHASE_AIM * r));
+                let floor = (earth.ground)(behind.lat, behind.lon) + 0.5;
+                geodesy::to_ecef(geodesy::Geodetic {
+                    height: behind.height.max(floor),
+                    ..behind
+                })
+            };
+            let eye = before_walls(earth.stands, aim, r, orbit, at);
+            let rotation = look_at(eye, aim, up);
             // One that the aircraft fills the picture of keeps the
             // direction, and stands where it does.
             match flight.look.chase_fit {
@@ -365,7 +409,10 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
     // The aircraft's own lights, as its switches have them.
     let mut lamps = Vec::new();
     let mut spots = Vec::new();
-    crate::lights::aircraft(&visual.model.aircraft.lights, flight.lights, model_origin, model_axes, camera_pos, flight.utc, matches!(flight.camera, Camera::Cockpit), &mut lamps, &mut spots);
+    // Those on a part that has broken off went with it.
+    let damage = &flight.state.damage;
+    let on = |l: &&model::Light| damage.is_whole() || !damage.off(ac.part_at(model_to_body() * (l.position - visual.cg).as_dvec3()));
+    crate::lights::aircraft(visual.model.aircraft.lights.iter().filter(on), flight.lights, model_origin, model_axes, camera_pos, flight.utc, matches!(flight.camera, Camera::Cockpit), &mut lamps, &mut spots);
     View {
         camera_pos,
         camera_rot: camera_rot.as_quat(),

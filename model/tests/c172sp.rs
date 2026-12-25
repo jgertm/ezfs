@@ -30,7 +30,7 @@ fn extreme(model: &Model, placed: &[Mat4], name: &str, direction: Vec3) -> Vec3 
 
 /// The pose with one input set and the rest at zero.
 fn with(model: &Model, control: &str, value: f32) -> Vec<Mat4> {
-    pose(model, None, |_, a: &Articulation| if a.control == control { value } else { 0.0 })
+    pose(model, None, |_| true, |_, a: &Articulation| if a.control == control { value } else { 0.0 })
 }
 
 const AFT: Vec3 = Vec3::Z;
@@ -189,4 +189,30 @@ fn reaches_from_its_centre_of_gravity_to_its_extremities() {
     let model = cessna();
     let reach = model::reach(&model, model.aircraft.reference_cg);
     assert!((0.5 * 433.0 * 0.0254..326.0 * 0.0254).contains(&reach), "reach {reach} m");
+}
+
+/// A wing cut in two is the wing: nothing is lost or moved, and each half
+/// is closed.
+#[test]
+fn a_cut_node_is_two_closed_halves() {
+    let whole = cessna();
+    let mut cut = whole.clone();
+    let wing = whole.node("wing_right").unwrap();
+    let tip = model::cut(&mut cut, wing, 4.5, 1.0, "tip".into()).unwrap();
+    assert_eq!(model::cut(&mut cut, wing, 4.5, 1.0, "tip".into()), None, "nothing is left to cut");
+    // An armament, which the model at rest does not carry, is cut as well.
+    let mut armed = whole.clone();
+    armed.nodes[wing].armament = Some("guns".into());
+    assert!(model::cut(&mut armed, wing, 4.5, 1.0, "tip".into()).is_some());
+    let placed = rest(&cut);
+    let x = |node: usize| triangles(&cut, node).flatten().map(|p| placed[node].transform_point3(p).x).collect::<Vec<_>>();
+    assert!(x(wing).iter().all(|&x| x < 4.5 + 1e-4) && x(tip).iter().all(|&x| x > 4.5 - 1e-4));
+    // The volume by the divergence theorem, which a hole would spoil: the
+    // two halves' lids cancel.
+    let volume = |model: &Model, node: usize, about: Vec3| triangles(model, node).map(|[a, b, c]| (a - about).dot((b - about).cross(c - about)) / 6.0).sum::<f32>();
+    for about in [Vec3::ZERO, Vec3::new(9.0, -4.0, 5.0)] {
+        let (all, inner, outer) = (volume(&whole, wing, about), volume(&cut, wing, about), volume(&cut, tip, about));
+        println!("{all} m3 is {inner} and {outer}");
+        assert!((all - inner - outer).abs() < 0.002 * all.abs() && outer > 0.0, "{all}: {inner} and {outer}");
+    }
 }

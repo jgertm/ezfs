@@ -15,7 +15,7 @@ The tunnel owns the mapped way of the gallery, so the ordinary buildings do not 
 | Envelope | The space that an aircraft hull fills at up to 15° of bank. |
 | Gap | A part of the axis without tunnel, under a bridge deck. |
 | Run | A part of the axis between two gaps or ends. |
-| Solid | The collision volume: `sim::obstacle::Tube` as JSON. |
+| Course | The middle of the floor along the tunnel, for the test: `tunnel::Course` as JSON. |
 
 ## Clear section
 
@@ -42,7 +42,7 @@ The vertical margin uses 0.5 g of normal load error.
 3. It ramps the floor up at 3% or less toward higher ground inside and up to 150 m past each end.
 4. It opens the tunnel under each bridge deck that crosses the axis (`--bridges`, `--bridge-summaries`).
 5. It sweeps the section along each run: shell, ribs at 20 ft, bays at each sector, lamps, and floor guide lights.
-6. It writes three levels, the index entry, and the solid.
+6. It writes three levels, the index entry, and the course.
 
 The I-280 decks are only 7.2 m to 7.6 m above the floor.
 Thus the tunnel has a gap of about 68 m under them.
@@ -76,16 +76,12 @@ The inside surfaces cast no shadow. They receive no sun, sky, or ground light, o
 
 ## Collision
 
-The solid holds one piece for each straight part of each run.
-Each piece has four solid boxes: two walls, the roof, and the floor slab.
-The aircraft crashes when the extent of its hull points overlaps a box (`sim/src/obstacle.rs`).
-Thus a thin wall between two hull points also stops it.
-The ends and the gaps are open.
+The aircraft strikes the drawn mesh of the finest level, as for each landmark (`solids/README.md`).
 
 The scripted flights in `assets/landmarks/slac_tunnel_flight_test.rs` fly from 300 m west of the west portal:
 
 - The C172 at 120 kt and the PC-21 at 220 kt fly through the middle.
-- A C172 with its wing tip in the north wall crashes at the portal.
+- A C172 with its wing tip in the north wall loses the tip at the portal.
 - A C172 above the roof flies as it does with no tunnel.
 - A C172 from the start on final comes down to the axis and flies through.
 
@@ -94,5 +90,4 @@ The scripted flights in `assets/landmarks/slac_tunnel_flight_test.rs` fly from 3
 - The section is about 1.6 times the real section of the gallery.
 - The floor rises by up to 4.6 m above the graded base where the walls meet the slopes of the I-280 cut and near the east end.
 - The ground 400 m to 1200 m west of the west portal is 9 m to 40 m above the floor. An aircraft reaches the height of the tunnel within 350 m of the portal.
-- The bridges, their piers, and other buildings do not crash an aircraft.
 - The model omits the gallery's exposed columns and ventilators.

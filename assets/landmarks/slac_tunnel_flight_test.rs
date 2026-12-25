@@ -1,18 +1,20 @@
 //! Scripted flights through the SLAC tunnel (landmark/tunnel/README.md),
-//! over the built terrain, with the tunnel's own collision volume.
+//! over the built terrain, against the tunnel's drawn mesh.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::f64::consts::TAU;
 use std::fs;
+use std::sync::Arc;
 
 use flightlab::trim::{Problem, trim};
 use flightlab::{Loop, Straight};
 use glam::{DQuat, DVec2, DVec3};
 use sim::geodesy::{from_ecef, ned_frame};
-use sim::obstacle::Tube;
-use sim::{Aircraft, Controls, DT, Earth, State, step, telemetry};
+use sim::solid::Solid;
+use sim::{Aircraft, Controls, DT, Earth, Part, State, step, telemetry};
 use terrain::{Geoid, TileId, Tiles};
+use tunnel::Course;
 
 const KT: f64 = 1852.0 / 3600.0;
 
@@ -47,20 +49,25 @@ impl World {
         tiles.height(lat, lon).unwrap()
     }
 
-    fn with_earth<R>(&self, obstacles: &[Tube], f: impl FnOnce(&Earth) -> R) -> R {
+    fn with_earth<R>(&self, solids: &[Arc<Solid>], f: impl FnOnce(&Earth) -> R) -> R {
         let ground = |lat: f64, lon: f64| self.ground(lat, lon);
         let sea_level = |lat: f64, lon: f64| self.geoid.height(lat.to_degrees(), lon.to_degrees());
-        f(&Earth { ground: &ground, sea_level: &sea_level, weather: sim::atmosphere::Weather::STANDARD, obstacles })
+        f(&Earth { ground: &ground, sea_level: &sea_level, solids, ..Earth::SMOOTH })
     }
 }
 
-fn tunnel() -> Tube {
-    serde_json::from_str(&fs::read_to_string("assets/landmarks/slac_tunnel.solid.json").unwrap()).unwrap()
+fn course() -> Course {
+    serde_json::from_str(&fs::read_to_string("assets/landmarks/slac_tunnel.course.json").unwrap()).unwrap()
+}
+
+/// What is drawn of the tunnel close by.
+fn drawn() -> Vec<Arc<Solid>> {
+    solids::landmark(&fs::read("assets/landmarks/slac_tunnel.0.lmk").unwrap()).unwrap()
 }
 
 /// The tunnel's straight axis and floor, in its plan.
 struct Guide {
-    tube: Tube,
+    course: Course,
     start: DVec2,
     axis: DVec2,
     length: f64,
@@ -69,15 +76,15 @@ struct Guide {
 }
 
 impl Guide {
-    fn new(tube: &Tube) -> Guide {
-        let first = DVec3::from_array(tube.pieces[0].from);
-        let last = DVec3::from_array(tube.pieces.last().unwrap().to);
+    fn new(course: &Course) -> Guide {
+        let first = DVec3::from_array(course.pieces[0][0]);
+        let last = DVec3::from_array(course.pieces.last().unwrap()[1]);
         let (start, end) = (first.truncate(), last.truncate());
         let axis = (end - start).normalize();
         let along = |p: [f64; 3]| [(DVec2::new(p[0], p[1]) - start).dot(axis), p[2]];
-        let mut floor: Vec<[f64; 2]> = tube.pieces.iter().flat_map(|p| [along(p.from), along(p.to)]).collect();
+        let mut floor: Vec<[f64; 2]> = course.pieces.iter().flat_map(|p| p.map(along)).collect();
         floor.sort_by(|a, b| a[0].total_cmp(&b[0]));
-        Guide { tube: tube.clone(), start, axis, length: start.distance(end), floor }
+        Guide { course: course.clone(), start, axis, length: start.distance(end), floor }
     }
 
     fn floor_at(&self, s: f64) -> f64 {
@@ -95,14 +102,12 @@ impl Guide {
     /// A point `s` along the axis, `left` of it and `up` above the floor, ECEF.
     fn ecef(&self, s: f64, left: f64, up: f64) -> DVec3 {
         let p = self.start + self.axis * s + self.axis.perp() * left;
-        let f = &self.tube.frame;
-        let z = self.floor_at(s) + up;
-        DVec3::from_array(f.origin) + DVec3::from_array(f.east) * p.x + DVec3::from_array(f.north) * p.y + DVec3::from_array(f.up) * z
+        self.course.plan.position(p.extend(self.floor_at(s) + up))
     }
 
     /// Distance along, to the left of, and above the floor of an ECEF point.
     fn of(&self, p: DVec3) -> DVec3 {
-        let q = self.tube.frame.of(p);
+        let q = self.course.plan.of(p);
         let d = q.truncate() - self.start;
         let s = d.dot(self.axis);
         DVec3::new(s, self.axis.perp_dot(d), q.z - self.floor_at(s))
@@ -152,20 +157,20 @@ const LATERAL: (f64, f64) = (0.6, 0.8);
 
 /// The final state, and the distance along the axis where the flight
 /// ended or crashed.
-fn fly(world: &World, guide: &Guide, obstacles: &[Tube], pass: &Pass) -> (State, f64, f64) {
+fn fly(world: &World, guide: &Guide, solids: &[Arc<Solid>], pass: &Pass) -> (State, f64, f64) {
     let ac = flightlab::load(&format!("assets/aircraft/{}/flight.json", pass.aircraft));
     let speed = pass.knots * KT;
     let middle = middle(&ac);
     let height = pass.up + middle;
     let trimmed = trim(&ac, &Earth::SMOOTH, &Problem::level(80.0, speed));
     assert!(trimmed.converged, "no trim for {} at {} kt", pass.aircraft, pass.knots);
-    world.with_earth(obstacles, |earth| {
+    world.with_earth(solids, |earth| {
         // The trimmed flight, moved from the test site to the approach.
         let at = guide.ecef(-pass.from, pass.left, pass.above + middle);
         let g = from_ecef(at);
         let site = flightlab::site();
-        let east = DVec3::from_array(guide.tube.frame.east);
-        let north = DVec3::from_array(guide.tube.frame.north);
+        let east = DVec3::from_array(guide.course.plan.east);
+        let north = DVec3::from_array(guide.course.plan.north);
         let ned = ned_frame(g.lat, g.lon);
         let world_axis = east * guide.axis.x + north * guide.axis.y;
         let local = ned.conjugate() * world_axis;
@@ -177,7 +182,7 @@ fn fly(world: &World, guide: &Guide, obstacles: &[Tube], pass: &Pass) -> (State,
         let mut straight = Straight::new(&c0, bearing);
         straight.roll.limit = (-1.0, 1.0);
         let mut pitch = Loop::new(5.0, 2.0, -1.5, (-1.0, 1.0));
-        let up = DVec3::from_array(guide.tube.frame.up);
+        let up = DVec3::from_array(guide.course.plan.up);
         let mut s = start;
         let end = guide.length + 40.0;
         let steps = ((pass.from + end) / speed / DT * 1.2) as usize;
@@ -226,11 +231,11 @@ fn fly(world: &World, guide: &Guide, obstacles: &[Tube], pass: &Pass) -> (State,
 
 fn centred(aircraft: &'static str, knots: f64) {
     let world = World::open();
-    let tube = tunnel();
-    let guide = Guide::new(&tube);
-    let pass = Pass::level(aircraft, knots, 0.0, tube.clear[1] / 2.0);
-    let (end, at, lowest) = fly(&world, &guide, std::slice::from_ref(&tube), &pass);
-    assert!(!end.crashed, "{aircraft} at {knots} kt crashed {at:.1} m along the tunnel");
+    let course = course();
+    let guide = Guide::new(&course);
+    let pass = Pass::level(aircraft, knots, 0.0, course.clear[1] / 2.0);
+    let (end, at, lowest) = fly(&world, &guide, &drawn(), &pass);
+    assert!(!end.crashed && end.damage.is_whole(), "{aircraft} at {knots} kt crashed {at:.1} m along the tunnel");
     assert!(at > guide.length, "{aircraft} only got {at:.1} m along");
     eprintln!("{aircraft} at {knots} kt: through; lowest {lowest:.2} m from the held height");
 }
@@ -246,29 +251,28 @@ fn a_pc21_flies_through_the_middle_at_220_kt() {
 }
 
 #[test]
-fn a_pass_held_into_the_wall_crashes_at_the_portal_and_misses_without_the_tunnel() {
+fn a_pass_held_into_the_wall_loses_the_wing_tip_at_the_portal_and_misses_without_the_tunnel() {
     let world = World::open();
-    let tube = tunnel();
-    let guide = Guide::new(&tube);
+    let course = course();
+    let guide = Guide::new(&course);
     // The C172's wing tip 0.5 m into the north wall's face.
-    let pass = Pass::level("c172sp", 120.0, tube.clear[0] - 5.0, tube.clear[1] / 2.0);
-    let (end, at, _) = fly(&world, &guide, std::slice::from_ref(&tube), &pass);
-    assert!(end.crashed, "flew {at:.1} m along with its wing in the wall");
-    // The nose reaches the portal with the centre of gravity a few metres short of it.
-    assert!((-6.0..2.0).contains(&at), "crashed {at:.1} m along, not at the portal");
+    let pass = Pass::level("c172sp", 120.0, course.clear[0] - 5.0, course.clear[1] / 2.0);
+    let (end, at, _) = fly(&world, &guide, &drawn(), &pass);
+    assert!(end.damage.gone(Part::LeftTip), "flew {at:.1} m along with its wing in the wall");
+    assert!(end.crashed && (0.0..300.0).contains(&at), "flew {at:.1} m along without its wing tip");
     let (free, _, _) = fly(&world, &guide, &[], &pass);
-    assert!(!free.crashed, "crashed without the tunnel: the ground, not the wall");
+    assert!(!free.crashed && free.damage.is_whole(), "crashed without the tunnel: the ground, not the wall");
 }
 
 #[test]
 fn a_pass_over_the_roof_is_the_same_as_without_the_tunnel() {
     let world = World::open();
-    let tube = tunnel();
-    let guide = Guide::new(&tube);
-    let pass = Pass::level("c172sp", 120.0, 0.0, tube.outer[1] + 6.0);
-    let (with, _, _) = fly(&world, &guide, std::slice::from_ref(&tube), &pass);
+    let course = course();
+    let guide = Guide::new(&course);
+    let pass = Pass::level("c172sp", 120.0, 0.0, course.top + 6.0);
+    let (with, _, _) = fly(&world, &guide, &drawn(), &pass);
     let (without, _, _) = fly(&world, &guide, &[], &pass);
-    assert!(!with.crashed);
+    assert!(!with.crashed && with.damage.is_whole());
     assert_eq!(with.pos, without.pos);
     assert_eq!(with.vel, without.vel);
 }
@@ -280,17 +284,17 @@ fn a_pass_over_the_roof_is_the_same_as_without_the_tunnel() {
 #[test]
 fn the_start_on_final_leads_through_the_tunnel() {
     let world = World::open();
-    let tube = tunnel();
-    let guide = Guide::new(&tube);
+    let course = course();
+    let guide = Guide::new(&course);
     let ac = flightlab::load("assets/aircraft/c172sp/flight.json");
     let floor = guide.ecef(-START, 0.0, 0.0);
     let g = from_ecef(floor);
     let ground = world.ground(g.lat, g.lon);
     let above = ground + START_AGL - g.height - middle(&ac);
-    let pass = Pass { from: START, above, ..Pass::level("c172sp", 120.0, 0.0, tube.clear[1] / 2.0) };
-    let (end, at, _) = fly(&world, &guide, std::slice::from_ref(&tube), &pass);
+    let pass = Pass { from: START, above, ..Pass::level("c172sp", 120.0, 0.0, course.clear[1] / 2.0) };
+    let (end, at, _) = fly(&world, &guide, &drawn(), &pass);
     assert!(!end.crashed && at > guide.length, "crashed {at:.1} m along");
-    let axis = DVec3::from_array(tube.frame.east) * guide.axis.x + DVec3::from_array(tube.frame.north) * guide.axis.y;
+    let axis = DVec3::from_array(course.plan.east) * guide.axis.x + DVec3::from_array(course.plan.north) * guide.axis.y;
     let local = ned_frame(g.lat, g.lon).conjugate() * axis;
     eprintln!(
         "start: lat={:.6}&lon={:.6}&agl={START_AGL}&heading={:.1}&speed={:.1}",

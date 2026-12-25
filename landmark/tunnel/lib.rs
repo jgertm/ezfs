@@ -4,14 +4,13 @@
 //!
 //! The section is a clear rectangle with ribs, lamps and bays inside it.
 //! Outside, the walls, fascia and roof keep the hall's materials. Bays
-//! stand against both walls at a fixed pitch. The same numbers give the
-//! meshes and the collision volume (`sim::obstacle::Tube`).
+//! stand against both walls at a fixed pitch.
 use glam::{DVec2, DVec3, Vec3};
 use landmark_format::{
     mesh::{EMBED, Model, Ring, Sweep, Template, TemplateVertex, material},
     plan::Plan,
 };
-use sim::obstacle::{Frame, Piece, Tube};
+use serde::{Deserialize, Serialize};
 
 /// The cross-section and the repeated parts, in metres.
 #[derive(Clone, Copy, Debug)]
@@ -229,22 +228,33 @@ mod floor_tests {
     }
 }
 
-/// The collision volume of the tunnel.
-pub fn tube(name: &str, line: &Line, section: &Section) -> Tube {
-    let p = line.plan;
-    Tube {
-        name: name.into(),
-        frame: Frame { origin: p.origin, east: p.east, north: p.north, up: p.up },
+/// The way through a tunnel, for a test that flies it. All sizes are in
+/// metres.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Course {
+    pub plan: Plan,
+    /// The middle of the clear floor at the ends of each straight piece,
+    /// in the plan.
+    pub pieces: Vec<[[f64; 3]; 2]>,
+    /// Half the clear width, and the clear height above the floor.
+    pub clear: [f64; 2],
+    /// The top of the roof above the floor.
+    pub top: f64,
+}
+
+pub fn course(line: &Line, section: &Section) -> Course {
+    Course {
+        plan: line.plan,
         pieces: line
             .runs()
             .into_iter()
             .flat_map(|[r0, r1]| {
                 let stations = line.stations_in(&line.floor.iter().map(|f| f[0]).collect::<Vec<_>>(), r0, r1);
-                stations.windows(2).map(|w| Piece { from: line.point(w[0]).to_array(), to: line.point(w[1]).to_array() }).collect::<Vec<_>>()
+                stations.windows(2).map(|w| [line.point(w[0]).to_array(), line.point(w[1]).to_array()]).collect::<Vec<_>>()
             })
             .collect(),
         clear: section.clear,
-        outer: [section.outer_half(), section.top(), section.slab],
+        top: section.top(),
     }
 }
 
@@ -539,20 +549,5 @@ mod tests {
                 assert!(facing > 0.99, "{detail:?}: {:?} {:?}", a.position, a.normal);
             }
         }
-    }
-
-    #[test]
-    fn the_collision_volume_matches_the_drawn_section() {
-        let t = tube("t", &line(), &SECTION);
-        let at = |x: f64, y: f64, z: f64| t.solid(DVec3::new(x, y, z));
-        // The axis points east; the floor falls 0.5 % to the east.
-        assert!(!at(100.0, 0.0, -0.5 + 3.6));
-        assert!(at(100.0, 7.0, -0.5 + 3.6));
-        assert!(at(100.0, 0.0, -0.5 + 7.3));
-        assert!(!at(100.0, 0.0, -0.5 + 7.7));
-        assert!(!at(100.0, 7.6, -0.5 + 3.6));
-        // Under the bridge the tunnel is open.
-        assert!(!at(215.0, 7.0, -1.075 + 3.6));
-        assert!(at(235.0, 7.0, -1.175 + 3.6));
     }
 }

@@ -64,6 +64,7 @@ _SHARED_DEPS = [
     "//session",
     "//sim",
     "//sky",
+    "//solids",
     "//sound",
     "//terrain",
     "@crates//:glam",
@@ -432,6 +433,10 @@ asked(
         ],
         "shadow_pop": [
             "//render",
+        ],
+        "solids": [
+            ":app_native",
+            "@crates//:serde_json",
         ],
         "stall": [
             ":app_native",

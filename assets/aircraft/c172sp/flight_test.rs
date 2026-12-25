@@ -68,7 +68,7 @@ fn springs_start_where_the_wheels_hang() {
     let ac = aircraft();
     let model = model();
     // The gear with no weight on it.
-    let extended = model::pose(&model, None, |_, a| match a.control.as_str() {
+    let extended = model::pose(&model, None, |_| true, |_, a| match a.control.as_str() {
         "nose_strut" | "main_gear_flex" => -1.0,
         _ => 0.0,
     });
