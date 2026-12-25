@@ -114,6 +114,9 @@ pub struct Synth {
     gusts: u32,
     blasts: Sounding,
     blast_noise: u32,
+    /// Another aircraft's guns.
+    theirs: Sounding,
+    their_noise: u32,
     ground: Return,
     follow: f64,
 }
@@ -235,6 +238,8 @@ impl Synth {
             valves: noise::xxh32(KEY.0, &[PULSES + 1]),
             gusts: noise::xxh32(KEY.0, &[PULSES + 2]),
             blasts: Sounding::default(),
+            theirs: Sounding::default(),
+            their_noise: noise::xxh32(KEY.0, &[PULSES + 3, 1]),
             blast_noise: noise::xxh32(KEY.0, &[PULSES + 3]),
             ground: Return::new(rate, noise::xxh32(KEY.0, &[PULSES + 4 + model::RINGS.div_ceil(2) as u32])),
             follow: 1.0 - (-1.0 / (SMOOTHING * rate)).exp(),
@@ -247,6 +252,12 @@ impl Synth {
 
     /// Fills `out` with sound pressure, Pa, heading for `target`.
     pub fn render(&mut self, target: &Voices, out: &mut [f32]) {
+        self.render_in(target, &[], out);
+    }
+
+    /// The same with another sound in the air outside, Pa, a sample for
+    /// each of `out`, or none.
+    pub fn render_in(&mut self, target: &Voices, outside: &[f32], out: &mut [f32]) {
         let rate = self.rate;
         let k = self.follow;
         // What the voices head for, with tones past the band taken out.
@@ -352,13 +363,16 @@ impl Synth {
 
         self.blasts.begin(&target.blasts, rate, self.blast_noise);
         let quiet = self.blasts.silent();
+        let others = target.blasts.others();
+        self.theirs.begin(&others, rate, self.their_noise);
+        let peace = self.theirs.silent();
         let returns = self.ground.begin(&target.ground);
 
         let aim_swells = aim.swells;
         // The flow's rms, in units of an order's pressure over its number.
         let flow_rms = aim.exhaust.0.iter().enumerate().map(|(i, t)| (t.amplitude() / (i + 1) as f64).powi(2) / 2.0).sum::<f64>().sqrt().max(1e-9);
 
-        for o in out.iter_mut() {
+        for (n, o) in out.iter_mut().enumerate() {
             let now = &mut self.now;
             now.blade_passing += k * (aim.blade_passing - now.blade_passing);
             now.shaft_frequency += k * (aim.shaft_frequency - now.shaft_frequency);
@@ -516,6 +530,11 @@ impl Synth {
                 p += outside;
                 shaken = inside;
             }
+            if !peace {
+                p += self.theirs.next(&others, rate, self.their_noise, self.sample).0;
+            }
+
+            p += outside.get(n).map_or(0.0, |&x| f64::from(x));
 
             let through = lowpass(p, &mut self.cabin, cabin_gain);
             // The wall's pressure reaches the cockpit by the cabin's own
@@ -530,6 +549,9 @@ impl Synth {
         }
         if quiet {
             self.blasts.pass(out.len() as f64 / rate);
+        }
+        if peace {
+            self.theirs.pass(out.len() as f64 / rate);
         }
     }
 }

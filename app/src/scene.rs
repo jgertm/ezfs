@@ -6,9 +6,10 @@
 
 use glam::{DMat3, DQuat, DVec2, DVec3, Mat4, Vec3};
 use model::{Articulation, Leg, Model};
+use render::combat::Flyer;
 use render::{Ground, Light, View};
 use sim::geodesy::{self, meridian_radius, normal_radius};
-use sim::{Aircraft, Earth};
+use sim::{Aircraft, Controls, Earth, Part, State};
 
 use crate::airport::Site;
 use crate::flight::{Camera, Flight};
@@ -32,7 +33,7 @@ pub struct Visual {
     /// saying where their blades are drawn.
     rotors: Vec<model::Rotor>,
     /// The parts whose loss takes each node along (`breaking`).
-    parts: Vec<Vec<sim::Part>>,
+    parts: Vec<Vec<Part>>,
 }
 
 /// A point in the body axes of an aircraft loaded with its centre of
@@ -73,16 +74,16 @@ fn model_to_body() -> DQuat {
     DQuat::from_mat3(&DMat3::from_cols(DVec3::Y, DVec3::NEG_Z, DVec3::NEG_X))
 }
 
-/// Where each node of the model is, from the state of the flight.
+/// Where each node of the model is, from an aircraft's state and
+/// controls, and how far its wheels have rolled, m,
+/// and how deep each is in its spring (`sim::ground::contact_depths`).
 ///
 /// These are the inputs of `assets/aircraft/README.md` that the
 /// simulation has something to say about; a node driven by any other
 /// stays as it was drawn. The simulation's signs for the three primary
 /// surfaces are the model's (`sim/src/aero.rs`). Legs follow the flight
 /// model's springs, whatever their inputs are called.
-fn pose(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight) -> Vec<Mat4> {
-    let c = &flight.controls;
-    let depths = sim::ground::contact_depths(ac, earth, &flight.state);
+fn pose(visual: &Visual, ac: &Aircraft, state: &State, c: &Controls, rolled: f64, depths: &[f64]) -> Vec<Mat4> {
     // A leg's own node, or a part that moves with it: one that has the
     // same input and hangs from the same part, such as a torque link.
     let nodes = &visual.model.nodes;
@@ -97,7 +98,7 @@ fn pose(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight) -> Vec<M
     // The pedals turn the nose wheel through part of its travel only.
     let steering = c.yaw.clamp(-1.0, 1.0) * ac.contacts.iter().map(|k| k.steer_max).fold(0.0, f64::max);
     let armament = ac.description.fitted.map(|i| ac.description.armaments[i].id.as_str());
-    let there = |node: usize| !visual.parts[node].iter().any(|&part| flight.state.damage.gone(part));
+    let there = |node: usize| !visual.parts[node].iter().any(|&part| state.damage.gone(part));
     model::pose(&visual.model, armament, there, |node, a: &Articulation| {
         if let Some(leg) = leg(node, &a.control) {
             return leg.input(depths.get(leg.contact).copied().unwrap_or(0.0) as f32);
@@ -106,29 +107,99 @@ fn pose(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight) -> Vec<M
             // The elevator is where the flight model's hinge moments
             // have put it, as a fraction of its travel that way.
             "elevator" => {
-                let angle = flight.state.elevator;
+                let angle = state.elevator;
                 if angle > 0.0 { angle / a.max as f64 } else { -angle / a.min as f64 }
             }
-            "flap" => flight.state.flap,
+            "flap" => state.flap,
             // The ailerons and rudder are where the trims and the pilot
             // have put them, as the flight model has them.
-            "aileron" => flight.state.aileron,
-            "rudder" => flight.state.rudder,
+            "aileron" => state.aileron,
+            "rudder" => state.rudder,
             // Nose-up trim holds the elevator up with the tab down.
             "elevator_trim" => c.trim.clamp(-1.0, 1.0),
             // Roll spoilers move with the ailerons.
-            "spoiler" => flight.state.aileron,
-            "gear" => flight.state.gear,
+            "spoiler" => state.aileron,
+            "gear" => state.gear,
             // Doors that open while the gear moves, and are shut down and up.
-            "gear_door" => (4.0 * flight.state.gear.min(1.0 - flight.state.gear)).clamp(0.0, 1.0),
-            "airbrake" => flight.state.airbrake,
+            "gear_door" => (4.0 * state.gear.min(1.0 - state.gear)).clamp(0.0, 1.0),
+            "airbrake" => state.airbrake,
             "nose_wheel_steering" if a.max > 0.0 => steering / a.max as f64,
-            "propeller" => flight.state.propeller_angle,
-            "wheel" => visual.wheel_radius[node].map_or(0.0, |radius| flight.rolled / radius as f64),
+            "propeller" => state.propeller_angle,
+            "wheel" => visual.wheel_radius[node].map_or(0.0, |radius| rolled / radius as f64),
             _ => 0.0,
         };
         value as f32
     })
+}
+
+/// An aircraft of the same model that others fly, off the ground: how it is drawn, and its
+/// propeller's hub, axis and radius, ECEF, m, where it has one.
+pub fn another(visual: &Visual, ac: &Aircraft, state: &State, controls: &Controls) -> (Flyer, Option<(DVec3, DVec3, f32)>) {
+    let nodes = pose(visual, ac, state, controls, 0.0, &[]);
+    let axes = state.att * model_to_body();
+    let pos = state.pos - axes * visual.cg.as_dvec3();
+    let disc = visual.rotors.first().filter(|_| state.propeller_speed() > 10.0 && !state.damage.gone(Part::Propeller)).and_then(|rotor| {
+        let node = nodes.get(rotor.node)?;
+        let world = |p: Vec3| pos + axes * node.transform_point3(p).as_dvec3();
+        let hub = world(rotor.axis * rotor.plane);
+        Some((hub, world(rotor.axis * (rotor.plane + 1.0)) - hub, rotor.tip))
+    });
+    (Flyer { pos, rot: axes.as_quat(), nodes, enemy: true }, disc)
+}
+
+/// A piece of the aircraft that comes off whole.
+#[derive(Clone, Debug)]
+pub struct Piece {
+    /// The part that takes the rest of it along.
+    pub part: Part,
+    /// As `View::aircraft_nodes`: all but its own shrunk to a point.
+    nodes: Vec<Mat4>,
+    /// The middle and half the size of the box about it, in the model's
+    /// axes, m.
+    middle: DVec3,
+    pub half: DVec3,
+}
+
+/// What came off the aircraft between two states, the largest first.
+pub fn broken_off(visual: &Visual, ac: &Aircraft, before: &State, after: &State, controls: &Controls) -> Vec<Piece> {
+    let off: Vec<Part> = Part::ALL.into_iter().filter(|&p| after.damage.off(p) && !before.damage.off(p)).collect();
+    if off.is_empty() {
+        return Vec::new();
+    }
+    let placed = pose(visual, ac, before, controls, 0.0, &[]);
+    let carried: Vec<Part> = off.iter().flat_map(|&p| ac.carried(p)).collect();
+    let mut pieces: Vec<Piece> = off
+        .iter()
+        .filter(|p| !carried.contains(p))
+        .filter_map(|&part| {
+            let with = ac.carried(part);
+            let nodes = &visual.model.nodes;
+            // What hangs from a node of the piece goes with it.
+            let own = nodes.iter().enumerate().fold(Vec::new(), |mut own: Vec<bool>, (n, node)| {
+                own.push(node.parent.is_some_and(|p| own[p]) || visual.parts[n].iter().any(|p| *p == part || with.contains(p)));
+                own
+            });
+            let corners = own.iter().enumerate().filter(|(_, own)| **own).flat_map(|(n, _)| model::triangles(&visual.model, n).flatten().map(move |p| (n, p)));
+            let (low, high) = corners.map(|(n, p)| placed[n].transform_point3(p).as_dvec3()).fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(low, high), p| (low.min(p), high.max(p)));
+            let nodes = placed.iter().zip(&own).map(|(&at, &own)| if own { at } else { Mat4::ZERO }).collect();
+            (low.x < high.x).then(|| Piece { part, nodes, middle: (low + high) / 2.0, half: (high - low) / 2.0 })
+        })
+        .collect();
+    pieces.sort_by(|a, b| b.half.length().total_cmp(&a.half.length()));
+    pieces
+}
+
+impl Piece {
+    /// Where its middle is on the aircraft, ECEF, and its model's axes.
+    pub fn on(&self, visual: &Visual, state: &State) -> (DVec3, DQuat) {
+        let axes = state.att * model_to_body();
+        (state.pos + axes * (self.middle - visual.cg.as_dvec3()), axes)
+    }
+
+    /// It with its middle at a place, turned.
+    pub fn drawn(&self, middle: DVec3, axes: DQuat) -> Flyer {
+        Flyer { pos: middle - axes * self.middle, rot: axes.as_quat(), nodes: self.nodes.clone(), enemy: false }
+    }
 }
 
 /// Camera orientation looking from `eye` at `target`. A camera looks down
@@ -390,7 +461,7 @@ pub fn blade_marks(visual: &Visual, view: &View, speed: f64, size: (u32, u32)) -
 }
 
 pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: &Flight, sun_illuminance: Vec3, exposure: f64, size: (u32, u32)) -> View {
-    let aircraft_nodes = pose(visual, ac, earth, flight);
+    let aircraft_nodes = pose(visual, ac, &flight.state, &flight.controls, flight.rolled, &sim::ground::contact_depths(ac, earth, &flight.state));
     let (camera_pos, camera_rot, fov_y) = camera(visual, ac, earth, flight, &aircraft_nodes, size);
     // The simulation's position is the centre of gravity; the model's
     // origin is wherever the model and the loading say that is from.

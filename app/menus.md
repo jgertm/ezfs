@@ -30,7 +30,7 @@ A row that opens a screen tells tests which screen it opens (`data-pause`, `acti
 
 ## Paused
 
-Paused has a Mode row: Free flight or Air Combat. In Air Combat, it also has New round.
+Paused has a Mode row: Free flight or Air Combat. In Air Combat, it also has New round and Enemies shoot.
 The Mode row asks for a different aircraft if the selected aircraft has no guns.
 Paused has four groups: Resume; the five settings screens, each with its value; the two restarts; and Controls, Sound, Damage, Full screen, About, and Credits.
 Resume shows the number of staged screens. Discard changes shows when a change is staged.

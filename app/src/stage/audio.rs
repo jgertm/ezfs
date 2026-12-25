@@ -18,5 +18,5 @@ impl Audio {
         false
     }
 
-    pub fn frame(&mut self, _: &sound::Inputs, _: f64, _: bool) {}
+    pub fn frame(&mut self, _: &sound::Inputs, _: Option<&(sound::Inputs, f64)>, _: f64, _: bool) {}
 }

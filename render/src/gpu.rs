@@ -5621,6 +5621,9 @@ struct Aircraft {
     index_bytes: u64,
     /// Node transforms and materials: `AircraftUniform`.
     uniform: wgpu::Buffer,
+    /// The same as it was drawn, in its own and in an enemy's livery
+    /// (`combat::livery`).
+    liveries: Box<[AircraftUniform; 2]>,
     bind_group: wgpu::BindGroup,
     node_count: usize,
     /// A sphere that holds it as it was drawn, centre and radius, in the
@@ -5711,6 +5714,10 @@ fn aircraft(
             usage,
         })
     };
+    let mut liveries = Box::new([uniform; 2]);
+    for (slot, material) in liveries[1].materials.iter_mut().zip(&model.materials) {
+        slot[0] = crate::combat::livery(&material.name, material.base_color);
+    }
     let uniform = buffer(
         "aircraft",
         bytemuck::bytes_of(&uniform),
@@ -5733,6 +5740,7 @@ fn aircraft(
             }],
         }),
         uniform,
+        liveries,
         node_count: model.nodes.len(),
         bounds: bounds(model),
     })
@@ -7024,6 +7032,11 @@ struct FightDrawn {
     balloons: u32,
     targets: u32,
     sprites: u32,
+    /// Each flyer's own `AircraftUniform`, for the aircraft whose model the
+    /// renderer has, and whether it holds the enemy's livery; and those of
+    /// them in the picture.
+    flyers: Vec<(wgpu::Buffer, wgpu::BindGroup, bool)>,
+    seen: Vec<usize>,
     /// The pipelines being made aside, each with its light.
     making: Vec<(Daylight, Pipelines, crate::aside::Spawned<Result<Option<wgpu::RenderPipeline>, String>>)>,
 }
@@ -7046,6 +7059,8 @@ impl FightDrawn {
             balloons: 0,
             targets: 0,
             sprites: 0,
+            flyers: Vec::new(),
+            seen: Vec::new(),
             making,
         }
     }
@@ -8673,6 +8688,11 @@ impl Renderer {
     pub fn set_model(&mut self, model: &model::Model) -> Result<(), String> {
         let old = std::mem::replace(&mut self.aircraft, aircraft(&self.device, &self.layouts.aircraft_group, model)?);
         [&old.vertices, &old.indices, &old.uniform].into_iter().for_each(destroy);
+        if let Some(fight) = &mut self.fight {
+            // They are of the model that was.
+            fight.flyers.drain(..).for_each(|(uniform, ..)| destroy(&uniform));
+            fight.seen.clear();
+        }
         Ok(())
     }
 
@@ -9979,7 +9999,7 @@ impl Renderer {
         let rotors = rotor_uniforms(&self.aircraft, view, Mat4::from_cols_array_2d(&uniform.model), pixel);
         self.rotor_turn = rotors.map(|r| if r.hub[3] > 0.0 { r.turn[0] } else { 0.0 });
         uniform.rotor_plane = rotor_plane(&rotors, view.sun.direction);
-        let (fighting, effects_rect) = self.prepare_fight(view, Mat4::from_cols_array_2d(&uniform.view_proj));
+        let (fighting, effects_rect) = self.prepare_fight(view, Mat4::from_cols_array_2d(&uniform.model), Mat4::from_cols_array_2d(&uniform.view_proj));
         // Whether the discs' own pass draws anything, for it and for what
         // lays it over the scene (composite.wgsl, `disc_drawn`).
         let rotors_drawn = view.aircraft_drawn && !self.aircraft.rotors.is_empty();
@@ -10744,11 +10764,16 @@ impl Renderer {
             Draw::SolidUnder => self.draw_buildings_always(pass, Section::Far),
             // An aircraft that is not drawn casts no shadow: its shadow
             // map is cleared and left empty.
-            Draw::Aircraft | Draw::AircraftShadow | Draw::Blades | Draw::Rotor | Draw::RotorShadow | Draw::RotorDecal if view.is_some_and(|view| !view.aircraft_drawn) => Drawn::default(),
+            Draw::AircraftShadow | Draw::Blades | Draw::Rotor | Draw::RotorShadow | Draw::RotorDecal if view.is_some_and(|view| !view.aircraft_drawn) => Drawn::default(),
             // The blades apart from the rest, which is shaded as it was
             // before there were rotors; never into the shadow map, which
             // the rotors' discs stand in for (`Draw::RotorShadow`).
-            Draw::Aircraft | Draw::AircraftShadow => self.draw_aircraft(pass, 0..self.aircraft.body_count),
+            Draw::AircraftShadow => self.draw_aircraft(pass, 0..self.aircraft.body_count),
+            Draw::Aircraft => {
+                let own = view.is_none_or(|view| view.aircraft_drawn).then(|| self.draw_aircraft(pass, 0..self.aircraft.body_count)).unwrap_or_default();
+                let flyers = self.draw_flyers(pass);
+                Drawn { draw_calls: own.draw_calls + flyers.draw_calls, triangles: own.triangles + flyers.triangles }
+            }
             Draw::Blades if self.rotor_turn.iter().take(self.aircraft.rotors.len()).any(|&k| k < 1.0) => self.draw_aircraft(pass, self.aircraft.body_count..self.aircraft.index_count),
             Draw::Blades => Drawn::default(),
             Draw::Rotor if self.rotor_turn.iter().take(self.aircraft.rotors.len()).any(|&k| k > 0.0) => self.draw_rotors(pass, true),
@@ -11545,6 +11570,20 @@ impl Renderer {
         Drawn { draw_calls: 1, triangles }
     }
 
+    /// The flyers in the picture, but for their propellers' blades: a disc
+    /// each stands for an enemy's (`combat::Look::Disc`).
+    fn draw_flyers(&self, pass: &mut wgpu::RenderPass) -> Drawn {
+        let Some(fight) = self.fight.as_ref().filter(|f| !f.seen.is_empty()) else { return Drawn::default() };
+        pass.set_vertex_buffer(0, self.aircraft.vertices.slice(..));
+        pass.set_index_buffer(self.aircraft.indices.slice(..), wgpu::IndexFormat::Uint32);
+        for &n in &fight.seen {
+            pass.set_bind_group(1, &fight.flyers[n].1, &[]);
+            pass.draw_indexed(0..self.aircraft.body_count, 0, 0..1);
+        }
+        let n = fight.seen.len();
+        Drawn { draw_calls: n as _, triangles: n as u64 * u64::from(self.aircraft.body_count) / 3 }
+    }
+
     /// Each rotor's disc, an instance each (aircraft.wgsl, `ROTOR`).
     fn draw_rotors(&self, pass: &mut wgpu::RenderPass, hidden_by: bool) -> Drawn {
         const SEGMENTS: u32 = 48;
@@ -11568,10 +11607,11 @@ impl Renderer {
     /// and its pipelines if they waited for it (`make_aside`); then each
     /// frame's instances. Whether there is a fight, and the rectangle its
     /// effects fall in, if any do.
-    fn prepare_fight(&mut self, view: &View, view_proj: Mat4) -> (bool, Option<[f32; 4]>) {
+    fn prepare_fight(&mut self, view: &View, model: Mat4, view_proj: Mat4) -> (bool, Option<[f32; 4]>) {
         let Some(shown) = &view.fight else {
             if let Some(fight) = &mut self.fight {
                 (fight.balloons, fight.targets, fight.sprites) = (0, 0, 0);
+                fight.seen.clear();
             }
             return (false, None);
         };
@@ -11608,6 +11648,28 @@ impl Renderer {
                     }
                 }
                 Some(Err(error)) => failed = Some(error),
+            }
+        }
+        // The flyers' nodes, to the axes of the view's own aircraft, which
+        // the shader takes them from (`Frame::model`).
+        let (aircraft, own) = (&self.aircraft, model.inverse());
+        fight.seen.clear();
+        for (n, flyer) in shown.flyers.iter().enumerate() {
+            if n == fight.flyers.len() {
+                let buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("flyer"), contents: bytemuck::bytes_of(&aircraft.liveries[usize::from(flyer.enemy)]), usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST });
+                let entries = [wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }];
+                let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("flyer"), layout: &self.layouts.aircraft_group, entries: &entries });
+                fight.flyers.push((buffer, group, flyer.enemy));
+            }
+            let (buffer, _, enemy) = &mut fight.flyers[n];
+            if std::mem::replace(enemy, flyer.enemy) != flyer.enemy {
+                self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(&aircraft.liveries[usize::from(flyer.enemy)]));
+            }
+            let place = Mat4::from_rotation_translation(flyer.rot, (flyer.pos - view.camera_pos).as_vec3());
+            if crate::combat::in_picture(view_proj, place.transform_point3(aircraft.bounds.0), aircraft.bounds.1) {
+                let nodes: Vec<[[f32; 4]; 4]> = flyer.nodes.iter().take(aircraft.node_count).map(|node| (own * place * *node).to_cols_array_2d()).collect();
+                self.queue.write_buffer(buffer, 0, bytemuck::cast_slice(&nodes));
+                fight.seen.push(n);
             }
         }
         let (targets, balloons) = crate::combat::target_instances(shown, view.camera_pos);

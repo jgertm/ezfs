@@ -97,16 +97,16 @@ fn fight(sim: &mut Sim, seconds: f64, done: impl Fn(&Value) -> bool) -> Value {
 fn a_pilot_shoots_targets_down_and_scores() {
     let mut sim = round();
     let start = combat(&sim);
-    assert_eq!((start["score"].as_u64(), start["left"].as_u64(), &start["over"]), (Some(0), Some(10), &Value::Null));
+    assert_eq!((start["score"].as_u64(), start["left"].as_u64(), &start["over"]), (Some(0), Some(12), &Value::Null));
     // In the air at speed, the first target ahead and in the picture.
     let f = flight(&sim);
     assert!(f["ias"].as_f64().unwrap() > 150.0 && f["on_ground"] == false, "{f}");
     let first = &start["targets"][start["chosen"].as_u64().unwrap() as usize];
     assert!(first["at"][0].as_f64().unwrap().abs() < 0.8 && first["distance"].as_f64().unwrap() < 2500.0, "{first}");
-    let end = fight(&mut sim, 120.0, |c| c["left"].as_u64().unwrap() <= 8);
+    let end = fight(&mut sim, 120.0, |c| c["left"].as_u64().unwrap() <= 10);
     eprintln!("combat: {} fired, {} hit, {} points, {} left after {} s", end["fired"], end["hits"], end["score"], end["left"], end["time"]);
-    assert!(end["left"].as_u64().unwrap() <= 8, "{end}");
-    let down: u64 = end["targets"].as_array().unwrap().iter().filter(|t| t["up"] == false).map(|t| if t["kind"] == "Balloon" { 100 } else { 500 }).sum();
+    assert!(end["left"].as_u64().unwrap() <= 10, "{end}");
+    let down: u64 = end["targets"].as_array().unwrap().iter().filter(|t| t["up"] == false).map(|t| match t["kind"].as_str().unwrap() { "Balloon" => 100, "Zeppelin" => 500, _ => 1000 }).sum();
     assert_eq!(end["score"], down);
     // Enter and the pad's View leave a round under way as it is.
     let stick = &mut pad("stick", "standard");
@@ -116,7 +116,7 @@ fn a_pilot_shoots_targets_down_and_scores() {
     // The pause menu's row begins another at any time.
     key(&mut sim, "Escape");
     choose(&mut sim, "New round");
-    until(&mut sim, 900, "the menu's new round", |sim| sim.body("data-combat").is_some_and(|_| combat(sim)["left"] == 10 && combat(sim)["ready"] == true));
+    until(&mut sim, 900, "the menu's new round", |sim| sim.body("data-combat").is_some_and(|_| combat(sim)["left"] == 12 && combat(sim)["ready"] == true));
     assert_eq!(combat(&sim)["score"], 0);
 
     // And after a crash, View does.
@@ -193,7 +193,7 @@ fn a_burst_past_the_targets_scores_nothing_and_a_wreck_ends_the_round() {
     until(&mut sim, 600, "the next round", |sim| sim.body("data-combat").is_some_and(|_| combat(sim)["over"].is_null() && combat(sim)["ready"] == true));
     let c = combat(&sim);
     assert!(c["time"].as_f64().unwrap() < 1.0 && when.as_f64().unwrap() > 1.0, "{c}");
-    assert_eq!((c["left"].as_u64(), c["fired"].as_u64()), (Some(10), Some(0)));
+    assert_eq!((c["left"].as_u64(), c["fired"].as_u64()), (Some(12), Some(0)));
     assert_eq!(flight(&sim)["crashed"], false);
 }
 
@@ -284,13 +284,19 @@ fn the_menu_changes_the_mode() {
     });
     assert!((6..60).contains(&held), "solved over {held} frames");
     assert!(sim.address().contains("mode=combat"), "{}", sim.address());
-    assert_eq!(combat(&sim)["left"], 10);
+    assert_eq!(combat(&sim)["left"], 12);
     // A native program has made the pipelines of its targets at the start,
     // not in a frame of the flight.
     assert_eq!(sim.renderer().pipelines_made(), 0);
 
-    // Back to free flight, in the air as it is.
+    // The enemies shoot, or do not, from the next frame on.
     key(&mut sim, "Escape");
+    choose(&mut sim, "Enemies shoot");
+    assert!(sim.address().contains("enemy-fire=off"), "{}", sim.address());
+    choose(&mut sim, "Enemies shoot");
+    assert!(!sim.address().contains("enemy-fire"), "{}", sim.address());
+
+    // Back to free flight, in the air as it is.
     choose(&mut sim, "Mode");
     resume(&mut sim);
     frames(&mut sim, 2);
@@ -383,6 +389,40 @@ fn the_armament_is_chosen_in_the_menu() {
 
     let mut sim = armed("&armament=cannon");
     assert!((38..=50).contains(&burst(&mut sim)));
+}
+
+/// The Talon is clean in free flight and has its gun pod in Air Combat,
+/// whichever way it gets there; nothing of it is a setting.
+#[test]
+fn the_talon_takes_up_its_pod_for_a_round() {
+    let mut sim = loaded(&query("&agl=600").replace("f4u", "t38a"), headless::SMALL);
+    let carried = |sim: &Sim| pause(sim)["actions"].as_array().unwrap().iter().find(|a| a["kind"] == "armament").unwrap()["value"].clone();
+    let open = |sim: &mut Sim| {
+        key(sim, "Escape");
+        choose(sim, "Aircraft");
+    };
+    open(&mut sim);
+    assert_eq!(carried(&sim), "clean");
+    key(&mut sim, "Escape");
+    act(&mut sim, "mode", "free");
+    resume(&mut sim);
+    until(&mut sim, 900, "the Talon's round", |sim| sim.body("data-combat").is_some_and(|_| combat(sim)["ready"] == true));
+    assert!(!sim.address().contains("armament"), "{}", sim.address());
+    sim.key_down("Space", " ", false);
+    (0..60).for_each(|_| step(&mut sim));
+    sim.key_up("Space");
+    assert!((50..=68).contains(&fired(&sim)), "{} rounds in a second", fired(&sim));
+    open(&mut sim);
+    assert_eq!(carried(&sim), "minigun");
+    // There is no other with guns.
+    act(&mut sim, "armament", "minigun");
+    assert_eq!(carried(&sim), "minigun");
+    key(&mut sim, "Escape");
+    act(&mut sim, "mode", "combat");
+    resume(&mut sim);
+    step(&mut sim);
+    open(&mut sim);
+    assert_eq!(carried(&sim), "clean");
 }
 
 /// An aircraft with one armament or none has no row for it.

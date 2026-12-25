@@ -90,6 +90,37 @@ fn aimed(ac: &Aircraft, earth: &Earth, pos: DVec3, target: DVec3, speed: f64) ->
     })
 }
 
+/// The sight led by a target's way: with it on a target that crosses and
+/// turns, the round meets the target.
+#[test]
+fn the_sight_leads_a_target_that_moves() {
+    let (ac, earth) = (corsair(MACHINE_GUNS), Earth::SMOOTH);
+    let guns = ac.guns().unwrap();
+    let pos = geodesy::to_ecef(Geodetic::from_degrees(37.0, -122.0, 1000.0));
+    let axes = geodesy::local(pos).frame;
+    for (far, vel, acc) in [(300.0, [10.0, 130.0, 0.0], [0.0; 3]), (600.0, [0.0, -120.0, 20.0], [30.0, 0.0, -10.0])] {
+        let (vel, acc) = (axes * DVec3::from_array(vel), axes * DVec3::from_array(acc));
+        let prey = pos + axes * DVec3::X * far;
+        let after = |t: f64| prey + vel * t + acc * (0.5 * t * t);
+        let s = (0..6).fold(pointed(pos, prey, 120.0), |s, _| {
+            let off = prey - sight::lead(guns, &earth, &s, after).at;
+            pointed(pos, pos + s.att * DVec3::X * far + off, 120.0)
+        });
+        // One round from the middle of the guns.
+        let muzzle = guns.muzzles.iter().sum::<DVec3>() / guns.muzzles.len() as f64;
+        let bore = (0..guns.muzzles.len()).map(|i| guns.bore(i)).sum::<DVec3>().normalize();
+        let air = earth.weather.air(1000.0);
+        let (mut at, mut speed) = (s.pos + s.att * muzzle, s.vel + s.att * bore * guns.round.muzzle_velocity);
+        let mut least = f64::INFINITY;
+        for i in 1..5000 {
+            (at, speed) = guns.round.fly(at, speed, &air, DVec3::ZERO, 0.0005);
+            least = least.min(at.distance(after(f64::from(i) * 0.0005)));
+        }
+        println!("{far} m: {least:.2} m off, led by {:.0} mrad", 1e3 * (s.att * DVec3::X).angle_between(prey - pos));
+        assert!(least < 1.0, "{least} m off at {far} m");
+    }
+}
+
 const FRAME: usize = 4;
 
 fn fly(c: Combat, ac: &Aircraft, earth: &Earth, from: &State, to: &State, trigger: bool) -> Combat {
@@ -100,8 +131,13 @@ fn on(s: &State) -> State {
     State { pos: s.pos + s.vel * (FRAME as f64 * DT), ..*s }
 }
 
+/// The round's floating targets alone: the aircraft here goes where the
+/// script puts it. `tests/enemies.rs` has the enemies.
 fn begin(ac: &Aircraft, earth: &Earth) -> Combat {
-    combat::begin(ac, earth, &place())
+    let mut c = combat::begin(ac, earth, &place());
+    c.targets.retain(|t| t.kind != Kind::Enemy);
+    // And no waves of them.
+    Combat { enemies: Vec::new(), gates: Vec::new(), ..c }
 }
 
 /// Flies at a target from 800 m with the trigger held until it is down
@@ -274,6 +310,43 @@ fn a_bullet_flies_as_the_ballistic_table_says() {
     assert!(worst < 0.01, "{worst} s");
 }
 
+/// The Talon's pod: one gun at the 4000 rounds a minute of FM 1-40, whose
+/// bullets take the times of firing table FT 7.62-A-2 (U.S. Army, 1962,
+/// p. 16) for ball M80 from the machine gun M60, m and s.
+#[test]
+fn the_talons_pod_fires_as_the_army_says() {
+    let path = "assets/aircraft/t38a/flight.json";
+    let bare = Aircraft::from_json(&std::fs::read_to_string(path).expect(path)).expect("the flight model");
+    let at = bare.description.armaments.iter().position(|a| a.guns.is_some()).expect("a gun");
+    let (clean, ac) = (bare.armed(Some(0)), bare.armed(Some(at)));
+    assert!(clean.guns().is_none() && (clean.mass - bare.mass).abs() < 1e-9);
+    assert!((ac.mass - bare.mass - 320.0 * 0.45359237).abs() < 0.01);
+    let guns = ac.guns().unwrap();
+    let earth = Earth::SMOOTH;
+    let s = pointed(place_high(), place_high() + DVec3::X, 200.0);
+    let c = (0..600).fold(begin(&ac, &earth), |c, _| fly(c, &ac, &earth, &s, &s, true));
+    let rate = 60.0 * f64::from(c.fired) / c.time();
+    assert!((3850.0..4100.0).contains(&rate), "{rate} rounds a minute");
+
+    let from = geodesy::to_ecef(Geodetic::from_degrees(37.0, -122.0, 0.0));
+    let axes = geodesy::local(from).frame;
+    let air = earth.weather.air(0.0);
+    let (mut pos, mut vel, mut time) = (from, axes * DVec3::new(839.7, 0.0, 0.0), 0.0);
+    let along = |pos: DVec3| (axes.conjugate() * (pos - from)).x;
+    let errors = [(100.0, 0.12), (300.0, 0.41), (500.0, 0.77), (800.0, 1.52), (1000.0, 2.16), (1500.0, 4.09), (2000.0, 6.52)].map(|(range, expected)| {
+        while along(pos) < range {
+            (pos, vel) = guns.round.fly(pos, vel, &air, DVec3::ZERO, DT);
+            time += DT;
+        }
+        let time = time - (along(pos) - range) / vel.length();
+        println!("{range} m: {time:.2} s, the table {expected:.2} s");
+        time / expected - 1.0
+    });
+    println!("{rate:.0} rounds a minute");
+    // To the range of use, and to twice that.
+    assert!(errors[..5].iter().all(|e| e.abs() < 0.05) && errors.iter().all(|e| e.abs() < 0.08), "{errors:.3?}");
+}
+
 /// The armament is changed with rounds in the air: they fly on as what
 /// they are, the round of combat goes on, and the new guns fire.
 #[test]
@@ -317,11 +390,12 @@ fn the_armaments_weigh_what_the_navy_says() {
 /// one, that no step ends in, is hit all the same.
 #[test]
 fn a_round_does_not_jump_over_a_target() {
-    let t = combat::Target { kind: Kind::Balloon, pos: DVec3::ZERO, att: DQuat::IDENTITY, damage: 0.0, down: None, gone: false };
-    let at = t.crossed(DVec3::new(-100.0, 0.0, 0.0), DVec3::new(100.0, 0.0, 0.0)).expect("crossed");
+    let ac = corsair(CANNON);
+    let t = combat::Target { kind: Kind::Balloon, pos: DVec3::ZERO, att: DQuat::IDENTITY, vel: DVec3::ZERO, acc: DVec3::ZERO, damage: 0.0, down: None, gone: false };
+    let at = t.crossed(&ac, DVec3::new(-100.0, 0.0, 0.0), DVec3::new(100.0, 0.0, 0.0)).expect("crossed");
     assert!((at - (100.0 - 8.5) / 200.0).abs() < 1e-12);
-    assert_eq!(t.crossed(DVec3::new(-100.0, 9.0, 0.0), DVec3::new(100.0, 9.0, 0.0)), None);
-    assert_eq!(t.crossed(DVec3::new(-100.0, 0.0, 0.0), DVec3::new(-50.0, 0.0, 0.0)), None);
+    assert_eq!(t.crossed(&ac, DVec3::new(-100.0, 9.0, 0.0), DVec3::new(100.0, 9.0, 0.0)), None);
+    assert_eq!(t.crossed(&ac, DVec3::new(-100.0, 0.0, 0.0), DVec3::new(-50.0, 0.0, 0.0)), None);
 }
 
 #[test]
@@ -333,7 +407,7 @@ fn clearing_the_sky_ends_the_round_with_a_bonus_for_time() {
     assert_eq!(c.total(), 1800 + won);
     assert!(won > 0);
     // Faster is more, and slow is nothing.
-    assert!(bonus(60.0) > bonus(120.0) && bonus(360.0) == 0 && bonus(1000.0) == 0);
+    assert!(bonus(60.0) > bonus(120.0) && bonus(1200.0) == 0 && bonus(2000.0) == 0);
     // A crash after it takes nothing away.
     let s = State { crashed: true, ..pointed(place_high(), place_high() + DVec3::X, 100.0) };
     assert_eq!(fly(c.clone(), &ac, &earth, &s, &s, true).over, c.over);
@@ -371,4 +445,27 @@ fn a_round_does_not_depend_on_the_frames() {
     assert!(a.shots.iter().zip(&b.shots).all(|(a, b)| a.pos.distance(b.pos) < 1e-3));
     let json = serde_json::to_string(&a).unwrap();
     assert_eq!(serde_json::from_str::<Combat>(&json).unwrap(), a);
+}
+
+/// In a sky already cleared, the aircraft flown into a zeppelin that still
+/// falls is seen to be wrecked, once.
+#[test]
+fn a_wreck_after_the_sky_is_clear_explodes_once() {
+    let (ac, earth) = (corsair(MACHINE_GUNS), Earth::SMOOTH);
+    let mut c = begin(&ac, &earth);
+    c.targets.retain(|t| t.kind == Kind::Zeppelin);
+    c.targets.truncate(1);
+    c.targets[0].down = Some(0.0);
+    (c.over, c.chosen) = (Some(Over::Cleared { time: 1.0, bonus: 5 }), None);
+    let t = c.targets[0].pos;
+    let mut s = pointed(t + t.normalize().any_orthonormal_vector() * 100.0, t, 130.0);
+    let mut blasts = 0;
+    for _ in 0..120 {
+        let next = if c.struck { State { crashed: true, ..s } } else { on(&s) };
+        c = fly(c, &ac, &earth, &s, &next, false);
+        blasts = blasts.max(c.puffs.iter().filter(|p| p.what == combat::Smoke::Blast).count());
+        s = next;
+    }
+    assert!(c.struck && matches!(c.over, Some(Over::Cleared { .. })), "{:?}", c.over);
+    assert_eq!(blasts, 1);
 }

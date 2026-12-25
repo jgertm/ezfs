@@ -3,21 +3,30 @@
 //! they hit, and the targets that explode.
 
 use glam::DVec3;
-use sim::armament::Guns;
+use sim::armament;
 use sim::{Aircraft, Earth, State, geodesy};
-use sound::blasts::{Blast, Blasts, HITS};
+use sound::blasts::{Blast, Blasts, Guns, HITS};
 use sound::gunfire;
 
-use crate::{Combat, Happened, Kind, Over};
+use crate::{Combat, Happened, Kind};
 
 /// How loud an explosion is at 1 m, Pa, and how long, s (`sound::Blast`):
 /// for the ear, as the guns are.
 pub const BURNS: (f64, f64) = (40_000.0, 0.03);
 const POPS: (f64, f64) = (12_000.0, 0.012);
 
+/// How long after it is due an explosion can begin, s: more than a frame's
+/// 0.1 s.
+const FRESH: f64 = 0.12;
+
 /// The recoil over the round's own momentum: the gas leaves with the rest.
 /// Estimated.
 const RECOIL: f64 = 1.5;
+
+/// How far off an enemy's engine begins to be heard over the player's, and
+/// from where on all of it is, m. Estimates.
+const HEARD: f64 = 1200.0;
+const WHOLE: f64 = 700.0;
 
 /// Who hears it: where, ECEF, how fast that moves over the earth, and the
 /// speed of sound there.
@@ -29,7 +38,7 @@ pub struct Listener {
 }
 
 /// A gun as it sounds, in air of a density, kg/m^3.
-pub fn gun(guns: &Guns, density: f64, speed_of_sound: f64) -> gunfire::Gun {
+pub fn gun(guns: &armament::Guns, density: f64, speed_of_sound: f64) -> gunfire::Gun {
     let round = &guns.round;
     let area = std::f64::consts::PI * round.calibre * round.calibre / 4.0;
     let drag = 0.5 * density * area * round.drag_coefficient(round.muzzle_velocity / speed_of_sound);
@@ -47,6 +56,15 @@ pub fn gun(guns: &Guns, density: f64, speed_of_sound: f64) -> gunfire::Gun {
     }
 }
 
+/// The nearest enemy to a place, if its engine is heard there, and how much
+/// of it, 0 to 1.
+pub fn passing(c: &Combat, at: DVec3) -> Option<(&State, f64)> {
+    let far = |s: &State| s.pos.distance(at);
+    let near = c.enemies.iter().map(|e| &e.state).filter(|s| !s.crashed).min_by(|a, b| far(a).total_cmp(&far(b)))?;
+    let level = ((HEARD - far(near)) / (HEARD - WHOLE)).clamp(0.0, 1.0);
+    (level > 0.0).then_some((near, level))
+}
+
 /// What `who` hears of the round, the aircraft in `state`.
 pub fn heard(c: &Combat, ac: &Aircraft, earth: &Earth, state: &State, who: &Listener) -> Blasts {
     let Some(guns) = ac.guns() else { return Blasts::default() };
@@ -56,35 +74,43 @@ pub fn heard(c: &Combat, ac: &Aircraft, earth: &Earth, state: &State, who: &List
         let g = geodesy::from_ecef(p);
         (g.height - (earth.ground)(g.lat, g.lon), earth.altitude(g.lat, g.lon, g.height))
     };
-    let muzzle = state.pos + state.att * (guns.muzzles.iter().sum::<DVec3>() / guns.muzzles.len() as f64);
-    let ((above, altitude), (ear, _)) = (place(muzzle), place(who.at));
-    let gun = gun(guns, earth.weather.air(altitude).density, speed_of_sound);
-    let place = gunfire::Place {
-        listener: (who.at - muzzle).to_array(),
-        moves,
-        velocity: state.vel.to_array(),
-        bore: (state.att * DVec3::X).to_array(),
-        up: who.at.normalize().to_array(),
-        heights: [above, ear],
-        speed_of_sound,
+    let (ear, _) = place(who.at);
+    let firing = |state: &State, fired: u32, recent: &[f64]| {
+        let muzzle = state.pos + state.att * (guns.muzzles.iter().sum::<DVec3>() / guns.muzzles.len() as f64);
+        let (above, altitude) = place(muzzle);
+        let gun = gun(guns, earth.weather.air(altitude).density, speed_of_sound);
+        let place = gunfire::Place {
+            listener: (who.at - muzzle).to_array(),
+            moves,
+            velocity: state.vel.to_array(),
+            bore: (state.att * DVec3::X).to_array(),
+            up: who.at.normalize().to_array(),
+            heights: [above, ear],
+            speed_of_sound,
+        };
+        gunfire::guns(&gun, &place, c.time(), fired, recent)
     };
 
     // The rounds that hit, the last first, each heard from where it did.
-    let struck = c.events.iter().rev().filter(|e| matches!(e.what, Happened::Hit | Happened::Down { .. }));
+    let struck = c.events.iter().rev().filter(|e| matches!(e.what, Happened::Hit | Happened::Struck | Happened::Down { .. }));
     let struck: Vec<_> = struck.take(HITS).map(|e| (e.time, gunfire::hit(guns.round.burst, (who.at - e.pos).to_array(), moves, speed_of_sound))).collect();
 
     let down = c.targets.iter().filter_map(|t| t.down.map(|time| (time, t.pos, if t.kind == Kind::Balloon { POPS } else { BURNS })));
-    let lost = match c.over {
-        Some(Over::Lost { time }) => Some((time, state.pos, BURNS)),
-        _ => None,
-    };
-    let come = |&(time, pos, _): &(f64, DVec3, _)| c.time() >= time + pos.distance(who.at) / speed_of_sound;
+    let lost = c.wrecked.map(|time| (time, state.pos, BURNS));
+    let since = |&(time, pos, _): &(f64, DVec3, _)| c.time() - time - pos.distance(who.at) / speed_of_sound;
+    let come = |burst: &_| since(burst) >= 0.0;
     let bursts: Vec<_> = down.chain(lost).filter(come).collect();
     let last = bursts.iter().max_by(|a, b| a.0.total_cmp(&b.0));
     Blasts {
-        guns: gunfire::guns(&gun, &place, c.time(), c.fired, &c.recent),
-        hits: gunfire::hits(c.hits, &struck),
+        guns: firing(state, c.fired, &c.recent),
+        // The enemies' are all heard from the one that fired last.
+        theirs: c.enemies.get(c.shooter).filter(|_| c.fired_at > 0).map_or(Guns { now: c.time(), ..Guns::default() }, |e| firing(&e.state, c.fired_at, &c.recent_at)),
+        hits: gunfire::hits(c.hits + c.taken, &struck),
         bursts: bursts.len() as f64,
-        burst: last.map_or(Blast::default(), |&(_, pos, (peak, time))| Blast::at(peak, time, pos.distance(who.at))),
+        burst: last.map_or(Blast::default(), |burst| {
+            // One long past makes no sound where the listening begins.
+            let &(_, pos, (peak, time)) = burst;
+            Blast::at(if since(burst) < FRESH { peak } else { 0.0 }, time, pos.distance(who.at))
+        }),
     }
 }

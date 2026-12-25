@@ -1,4 +1,4 @@
-//! The instruments' strip with the touch controls (`Sim::show_touch`):
+//! The instruments' strip, with the touch controls (`Sim::show_touch`):
 //! what it shows and in how many rows, on phones both ways and on a
 //! tablet both ways. Each window is its CSS size times the device's
 //! pixel ratio. The controls are laid out without safe-area insets.
@@ -48,5 +48,31 @@ fn the_strip_shows_its_readouts_in_its_rows() {
         let height = strip[3].as_f64().unwrap() - strip[1].as_f64().unwrap();
         let rows = (height / (value + label + 3.0)).floor() as usize;
         assert_eq!(rows, case.rows, "{}: {height:.0} px high, {value:.0} and {label:.0} a row", case.name);
+    }
+}
+
+/// Without the touch controls no readout runs into the next one or out of
+/// the window, however narrow it is: the Talon has the longest values.
+#[test]
+fn the_readouts_of_a_narrow_window_stay_apart() {
+    for aircraft in ["f4u", "t38a"] {
+        let mut sim = headless::loaded(&format!("still&aircraft={aircraft}&agl=3000&{}", headless::PLAIN), headless::SMALL);
+        for (w, h) in [(390, 780), (640, 400), (960, 540), (1280, 800), (1920, 1080), (3024, 1726)] {
+            sim.resize(w, h);
+            frames(&mut sim, 2);
+            let all = sim.readouts();
+            assert!(all.len() >= 9, "{aircraft}: {all:?}");
+            for (i, (id, [left, top, width, height], drawn)) in all.iter().enumerate() {
+                let what = format!("{aircraft}, {w} by {h}: {id}");
+                assert!(drawn < width, "{what} is {drawn} wide in {width}");
+                assert!(*left >= 0.0 && left + width <= w as f32 && *top >= 0.0 && top + height <= h as f32, "{what} is out of the window");
+                for (other, [l, t, wide, high], _) in &all[i + 1..] {
+                    let apart = left + width <= l + 0.5 || l + wide <= left + 0.5 || top + height <= t + 0.5 || t + high <= top + 0.5;
+                    assert!(apart, "{what} runs into {other}");
+                }
+            }
+            let rows = all.iter().map(|(_, [_, top, ..], _)| *top as i32).collect::<std::collections::BTreeSet<_>>().len();
+            assert_eq!(rows == 1, w >= 960, "{aircraft}, {w} by {h}: {rows} rows");
+        }
     }
 }

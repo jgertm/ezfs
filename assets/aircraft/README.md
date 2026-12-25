@@ -129,7 +129,7 @@ Compare the lateral derivatives with wind-tunnel data if a report exists. Set `s
 ## Armaments
 
 An armament is one of the sets of weapons that an aircraft can carry. The aircraft carries one at a time.
-The first in the airframe file is the default. The Aircraft menu shows a row for the armament if there is more than one.
+The first in the airframe file is the default. In Air Combat, the first with guns is the default. The Aircraft menu shows a row for the armament if there is more than one.
 An aircraft with no guns in any armament cannot play [Air Combat](../../combat/README.md).
 [armament.rs](../../sim/src/armament.rs) gives the units and the meaning of each value.
 

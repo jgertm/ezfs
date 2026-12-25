@@ -23,11 +23,13 @@ pub struct Audio {
     told: bool,
     /// Its level outside and in the cockpit (`session::sound::Table::gains`).
     gains: [f64; 2],
+    /// The other aircraft whose words were sent last, while it is near.
+    near: Option<(sound::Inputs, f64)>,
 }
 
 impl Audio {
     pub fn new(window: &Window, enabled: bool, volume: f64) -> Audio {
-        Audio { window: window.clone(), enabled, volume, muted: false, aircraft: [0.0; sound::AIRCRAFT_WORDS], told: false, gains: [1.0; 2] }
+        Audio { window: window.clone(), enabled, volume, muted: false, aircraft: [0.0; sound::AIRCRAFT_WORDS], told: false, gains: [1.0; 2], near: None }
     }
 
     /// The aircraft's sound, from its flight model and its file's
@@ -68,8 +70,9 @@ impl Audio {
     }
 
     /// Sends an instant's words, with the recording's gain where the camera
-    /// is: once a frame.
-    pub fn frame(&mut self, inputs: &sound::Inputs, gain: f64, paused: bool) {
+    /// is, and those of another aircraft near it with how much of it is
+    /// heard: once a frame.
+    pub fn frame(&mut self, inputs: &sound::Inputs, other: Option<&(sound::Inputs, f64)>, gain: f64, paused: bool) {
         if !self.enabled {
             return;
         }
@@ -81,6 +84,11 @@ impl Audio {
             call(&sound, "aircraft", &Float64Array::from(&self.aircraft[..]).into());
             self.told = true;
         }
+        // What has passed is faded out with the words it had.
+        if let Some((near, level)) = other.copied().or(self.near.map(|(near, _)| (near, 0.0))) {
+            call(&sound, "other", &Float64Array::from(&near.words(level)[..]).into());
+        }
+        self.near = other.copied();
         let volume = if self.muted || paused { 0.0 } else { self.volume * gain * self.gains[inputs.inside as usize] };
         call(&sound, "inputs", &Float64Array::from(&inputs.words(volume)[..]).into());
     }

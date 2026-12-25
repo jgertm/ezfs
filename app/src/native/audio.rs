@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone, Copy, Default)]
 struct Target {
     voices: sound::Voices,
+    other: sound::Other,
     volume: f64,
 }
 
@@ -18,6 +19,7 @@ pub struct Audio {
     _stream: Option<cpal::Stream>,
     target: Arc<Mutex<Target>>,
     aircraft: sound::Aircraft,
+    other: sound::Other,
     /// Its level outside and in the cockpit (`session::sound::Table::gains`).
     gains: [f64; 2],
     volume: f64,
@@ -37,7 +39,7 @@ impl Audio {
             eprintln!("Sound unavailable: {e}");
             None
         });
-        Audio { _stream: stream, target, aircraft: sound::Aircraft::from_words(&[0.0; sound::AIRCRAFT_WORDS]), gains: [1.0; 2], volume, enabled, muted: false }
+        Audio { _stream: stream, target, aircraft: sound::Aircraft::from_words(&[0.0; sound::AIRCRAFT_WORDS]), other: sound::Other::default(), gains: [1.0; 2], volume, enabled, muted: false }
     }
 
     pub fn set_aircraft(&mut self, ac: &sim::Aircraft, flight_json: &str) {
@@ -62,15 +64,26 @@ impl Audio {
         self.enabled && !self.muted
     }
 
-    pub fn frame(&mut self, inputs: &sound::Inputs, gain: f64, paused: bool) {
+    pub fn frame(&mut self, inputs: &sound::Inputs, other: Option<&(sound::Inputs, f64)>, gain: f64, paused: bool) {
         if self._stream.is_none() { return; }
-        let target = self.instant(inputs, gain, paused);
+        let target = Target { other: self.passing(other), ..self.instant(inputs, gain, paused) };
         if let Ok(mut shared) = self.target.lock() { *shared = target; }
+    }
+
+    /// Another aircraft near this one. What has passed is faded out with
+    /// the voices it had.
+    fn passing(&mut self, other: Option<&(sound::Inputs, f64)>) -> sound::Other {
+        self.other = match other {
+            Some(&(inputs, level)) => sound::Other { voices: sound::mixed(&self.aircraft, &inputs), level },
+            None => sound::Other { level: 0.0, ..self.other },
+        };
+        self.other
     }
 
     fn instant(&self, inputs: &sound::Inputs, gain: f64, paused: bool) -> Target {
         Target {
             voices: sound::mixed(&self.aircraft, inputs),
+            other: self.other,
             volume: if self.muted || paused { 0.0 } else { self.volume * gain * self.gains[inputs.inside as usize] },
         }
     }
@@ -103,14 +116,13 @@ fn open(target: Arc<Mutex<Target>>) -> Result<cpal::Stream, Box<dyn std::error::
 struct Renderer {
     shared: Arc<Mutex<Target>>,
     target: Target,
-    synth: sound::Synth,
-    volume: sound::Volume,
+    ears: sound::Ears,
     channels: usize,
 }
 
 impl Renderer {
     fn new(rate: u32, channels: u16, shared: Arc<Mutex<Target>>) -> Self {
-        Self { shared, target: Target::default(), synth: sound::Synth::new(rate as f64), volume: sound::Volume::new(rate as f64), channels: channels as usize }
+        Self { shared, target: Target::default(), ears: sound::Ears::new(rate as f64), channels: channels as usize }
     }
 
     fn render<T: cpal::Sample + cpal::FromSample<f32>>(&mut self, out: &mut [T]) {
@@ -118,8 +130,7 @@ impl Renderer {
         let mut mono = [0.0; 256];
         for block in out.chunks_mut(mono.len() * self.channels) {
             let frames = block.len().div_ceil(self.channels);
-            self.synth.render(&self.target.voices, &mut mono[..frames]);
-            self.volume.apply(&mut mono[..frames], self.target.volume);
+            self.ears.render(&self.target.voices, &self.target.other, self.target.volume, &mut mono[..frames]);
             for (frame, &sample) in block.chunks_mut(self.channels).zip(&mono) {
                 frame.fill(T::from_sample(sample));
             }
@@ -190,7 +201,7 @@ mod tests {
         }
         audio.set_aircraft(&ac, "{}");
         assert_eq!(audio.aircraft, sound::Aircraft::from_words(&[0.0; sound::AIRCRAFT_WORDS]));
-        audio.frame(&sound::Inputs::default(), 1.0, false);
+        audio.frame(&sound::Inputs::default(), None, 1.0, false);
         assert_eq!(audio.target.lock().unwrap().volume, 0.0);
     }
 
@@ -200,6 +211,7 @@ mod tests {
             let shared = Arc::new(Mutex::new(Target {
                 voices: tone(),
                 volume: 0.5,
+                ..Target::default()
             }));
             let mut renderer = Renderer::new(rate, 2, shared.clone());
             let mut samples = vec![0f32; rate as usize * 2];
@@ -244,7 +256,7 @@ mod sink_test {
         let mut audio = Audio::start(true, 0.5);
         assert!(audio._stream.is_none());
         audio.toggle_mute();
-        audio.frame(&sound::Inputs::default(), 1.0, false);
+        audio.frame(&sound::Inputs::default(), None, 1.0, false);
     }
 
     // Run explicitly against an isolated PulseAudio null sink, never a
@@ -256,6 +268,7 @@ mod sink_test {
         let target = Arc::new(Mutex::new(Target {
             voices: tone(),
             volume: 0.5,
+            ..Target::default()
         }));
         let stream = open(target.clone()).expect("controlled sink opens");
         std::thread::sleep(std::time::Duration::from_millis(3000));

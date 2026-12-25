@@ -5,14 +5,16 @@
 //! `data-combat` on the body, while a round is played, is JSON:
 //!
 //! ```json
-//! {"score": 100, "total": 100, "left": 9, "time": 12.3, "over": null,
-//!  "fired": 40, "hits": 6, "chosen": 1, "firing": true, "fighting": true,
+//! {"score": 100, "total": 100, "left": 9, "wave": 1, "time": 12.3, "over": null,
+//!  "fired": 40, "hits": 6, "taken": 0, "hurt": 0.0, "fired_at": 0,
+//!  "chosen": 1, "firing": true, "fighting": true,
 //!  "ready": true, "reticle": [0.01, -0.2],
 //!  "targets": [{"kind": "Balloon", "up": false, "damage": 1.0,
 //!               "distance": 850.0, "at": [0.1, 0.3]}]}
 //! ```
 //!
-//! `over` is null, "cleared" or "lost". `ready` is whether the ground the
+//! `taken` and `fired_at` count the hits on the aircraft and the shots at
+//! it, and `hurt` is 1 when it is lost. `over` is null, "cleared" or "lost". `ready` is whether the ground the
 //! round is placed on has come. `at` and `reticle` are places in the
 //! picture, right and up, -1 to 1 at its edges; null where behind.
 
@@ -45,6 +47,9 @@ const RADAR: f64 = 6000.0;
 /// on the sight, s.
 const CALLED: f64 = 2.4;
 const HIT: f64 = 0.18;
+
+/// How long a hit on the aircraft shows, s.
+const STRUCK: f64 = 0.35;
 
 /// The aircraft's guns, if it has any.
 fn guns(app: &App) -> Option<&Guns> {
@@ -124,19 +129,23 @@ pub(crate) fn begin(app: &App, earth: &Earth, flight: &Flight) -> Option<Combat>
 
 /// The round after a frame in which the flight went from `before` to
 /// `flight`, which a target flown into has wrecked; and where the sight
-/// is. `fight`: the guns fire whatever the pilot does.
-pub(crate) fn frame(ac: &sim::Aircraft, earth: &Earth, combat: Option<Combat>, before: &Flight, flight: &mut Flight, fight: bool) -> (Option<Combat>, Option<Sight>) {
+/// is. `utc`: the clouds' time, once they are drawn; `fight`: the guns fire whatever the pilot does;
+/// `peace`: the enemies do not.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn frame(ac: &sim::Aircraft, earth: &Earth, combat: Option<Combat>, before: &Flight, flight: &mut Flight, utc: Option<f64>, fight: bool, peace: bool) -> (Option<Combat>, Option<Sight>) {
     let (Some(combat), Some(guns)) = (combat, ac.guns()) else { return (None, None) };
     // Counted by the clock: a wrecked aircraft's own has stopped.
     let steps = ((flight.utc - before.utc) / sim::DT).round().max(0.0) as usize;
     let combat = match steps {
         0 => combat,
         _ => {
-            round::tick(combat, ac, earth, Flown { before: &before.state, after: &flight.state }, flight.trigger || fight, steps)
+            let combat = round::tick(Combat { peace, utc, ..combat }, ac, earth, Flown { before: &before.state, after: &flight.state }, flight.trigger || fight, steps);
+            flight.state = round::suffered(&combat, ac, &flight.state);
+            combat
         }
     };
     flight.state.crashed |= combat.struck;
-    let sight = (!flight.state.crashed).then(|| sight_at(guns, earth, &combat, flight));
+    let sight = (!flight.state.crashed).then(|| sight_at(ac, guns, earth, &combat, flight));
     (Some(combat), sight)
 }
 
@@ -150,13 +159,16 @@ pub(crate) struct Sight {
     on: bool,
 }
 
-fn sight_at(guns: &Guns, earth: &Earth, combat: &Combat, flight: &Flight) -> Sight {
+fn sight_at(ac: &sim::Aircraft, guns: &Guns, earth: &Earth, combat: &Combat, flight: &Flight) -> Sight {
     let from = flight.state.pos;
     let target = combat.chosen.map(|i| &combat.targets[i]);
     let distance = target.map(|t| t.pos.distance(from)).filter(|&d| d <= guns.range);
-    let at = sight::aim(guns, earth, &flight.state, distance.unwrap_or(guns.range)).at;
+    let at = match target.filter(|_| distance.is_some()) {
+        Some(t) if t.vel != DVec3::ZERO => sight::lead(guns, earth, &flight.state, |time| t.after(time)).at,
+        _ => sight::aim(guns, earth, &flight.state, distance.unwrap_or(guns.range)).at,
+    };
     // On the target: the line to the sight, carried on past it, meets it.
-    let on = distance.is_some() && target.is_some_and(|t| t.crossed(from, from + (at - from) * 1.2).is_some());
+    let on = distance.is_some() && target.is_some_and(|t| t.crossed(ac, from, from + (at - from) * 1.2).is_some());
     Sight { at, in_range: distance.is_some(), on }
 }
 
@@ -246,10 +258,14 @@ pub(crate) fn shown(app: &App, view: &render::View) -> Option<String> {
             "score": c.score,
             "total": c.total(),
             "left": c.left(),
+            "wave": c.wave + 1,
             "time": (c.time() * 1e3).round() / 1e3,
             "over": over,
             "fired": c.fired,
             "hits": c.hits,
+            "taken": c.taken,
+            "hurt": (c.hurt * 1e3).round() / 1e3,
+            "fired_at": c.fired_at,
             "chosen": c.chosen,
             "firing": c.firing(),
             "fighting": duty(app) == Duty::Combat,
@@ -321,8 +337,8 @@ fn minutes(s: f64) -> String {
 
 /// Half a target's width and height in the picture, renderer pixels, `f`
 /// of them to a slope of one: its ellipsoid's.
-fn extent(view: &render::View, t: &Target, depth: f32, f: f32) -> [f32; 2] {
-    let half = t.kind.half().as_vec3();
+fn extent(app: &App, view: &render::View, t: &Target, depth: f32, f: f32) -> [f32; 2] {
+    let half = t.kind.half(&app.aircraft).as_vec3();
     let att = view.camera_rot.conjugate() * t.att.as_quat();
     let axes = [att * Vec3::X * half.x, att * Vec3::Y * half.y, att * Vec3::Z * half.z];
     let along = |pick: fn(&Vec3) -> f32| axes.iter().map(|a| pick(a).powi(2)).sum::<f32>().sqrt();
@@ -386,13 +402,31 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     // list while that has their place (`Frame::actions`).
     let [left, top, right, _] = area;
     let left = if app.flight.actions.open && crate::touch::layout(app).is_none() { left + 384.0 * (h / 800.0).clamp(0.65, 1.5) } else { left };
-    let rows = [("SCORE", c.total().to_string()), ("TARGETS", format!("{} / {}", c.left(), c.targets.len())), ("TIME", minutes(ended(c)))];
+    let struck = c.events.iter().filter(|e| matches!(e.what, Happened::Struck)).map(|e| 1.0 - (now - e.time) / STRUCK).fold(0.0, f64::max) as f32;
+    let mut rows = vec![("SCORE", c.total().to_string(), INK), ("TARGETS", format!("{} / {}", c.left(), c.targets.len()), INK), ("TIME", minutes(ended(c)), INK)];
+    if c.waves() > 1 {
+        rows.insert(1, ("WAVE", format!("{} / {}", c.wave + 1, c.waves()), INK));
+    }
+    if !c.peace && !c.enemies.is_empty() {
+        rows.push(("DAMAGE", format!("{:.0}%", 100.0 * c.hurt.min(1.0)), if struck > 0.0 || c.hurt >= 0.7 { RED } else { INK }));
+    }
+    // A hit on the aircraft reddens the picture's edges.
+    for n in 0..8 {
+        let (deep, off) = (9.0 * u, 9.0 * u * n as f32);
+        let color = [RED[0], RED[1], RED[2], 0.5 * struck * (1.0 - n as f32 / 8.0).powi(2)];
+        if struck > 0.0 {
+            b.frame.rect(0.0, off, w, deep, color);
+            b.frame.rect(0.0, h - off - deep, w, deep, color);
+            b.frame.rect(off, 0.0, deep, h, color);
+            b.frame.rect(w - off - deep, 0.0, deep, h, color);
+        }
+    }
     let narrow = right - left < 300.0 * u;
     let size = if narrow { ts } else { 2.0 * ts };
     let mut y = top;
-    for (label, value) in &rows {
+    for (label, value, color) in &rows {
         b.text(left, y, ts, label, DIM);
-        b.text(left, y + ts + 3.0 * u, size, value, INK);
+        b.text(left, y + ts + 3.0 * u, size, value, *color);
         y += ts + size + 11.0 * u;
     }
     radar(app, &mut b, c, right, top, narrow);
@@ -400,9 +434,15 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     // What was shot down, and for how much.
     let called: Vec<_> = c.events.iter().rev().filter_map(|e| if let Happened::Down { points } = e.what { Some((points, now - e.time)) } else { None }).filter(|&(_, age)| age < CALLED).take(3).collect();
     let over = c.over.is_some();
+    let come = c.events.iter().rev().find_map(|e| if let Happened::Wave { number } = e.what { Some((number, now - e.time)) } else { None });
+    if let Some((number, age)) = come.filter(|&(_, age)| age < CALLED && !over) {
+        let fade = ((CALLED - age) / 0.5).clamp(0.0, 1.0) as f32;
+        let text = format!("WAVE {number}");
+        b.frame.text(w / 2.0 - Font::DepartureMono.width(&text, 3.0 * ts) / 2.0, h * 0.2 - 4.0 * ts, 3.0 * ts, &text, [INK[0], INK[1], INK[2], INK[3] * fade]);
+    }
     for (n, (points, age)) in called.into_iter().enumerate().filter(|_| !over) {
         let fade = ((CALLED - age) / 0.5).clamp(0.0, 1.0) as f32;
-        let name = [Kind::Balloon, Kind::Zeppelin].into_iter().find(|k| k.points() == points).map_or("", Kind::name);
+        let name = [Kind::Balloon, Kind::Zeppelin, Kind::Enemy].into_iter().find(|k| k.points() == points).map_or("", Kind::name);
         let faint = |c: [f32; 4]| [c[0], c[1], c[2], c[3] * fade];
         let y = h * 0.2 + n as f32 * 34.0 * u;
         b.frame.text(w / 2.0 - Font::DepartureMono.width(&format!("+{points}"), 2.0 * ts) / 2.0, y, 2.0 * ts, &format!("+{points}"), faint(GOLD));
@@ -432,7 +472,7 @@ fn target(app: &App, b: &mut Brush, view: &render::View, c: &Combat, i: usize, a
     let at = (v.z > 0.1).then(|| on_screen(v));
     let (w, h) = (2.0 * middle[0], 2.0 * middle[1]);
     if let Some([x, y]) = at.filter(|&[x, y]| x > 0.0 && x < w && y > 0.0 && y < h) {
-        let [ex, ey] = extent(view, t, v.z, f);
+        let [ex, ey] = extent(app, view, t, v.z, f);
         let (ex, ey) = (ex.max(7.0 * u) + 3.0 * u, ey.max(7.0 * u) + 3.0 * u);
         let (l, r, top, foot) = (x - ex, x + ex, y - ey, y + ey);
         let color = if chosen { GOLD } else { INK };
@@ -490,7 +530,7 @@ fn names(app: &App, b: &mut Brush, view: &render::View, c: &Combat, (f, _, on_sc
             continue;
         }
         let [x, y] = on_screen(v);
-        let [ex, ey] = extent(view, t, v.z, f);
+        let [ex, ey] = extent(app, view, t, v.z, f);
         let (name, far) = (t.kind.name(), distance(t.pos.distance(from)));
         let wide = Font::DepartureMono.width(name, b.ts).max(Font::DepartureMono.width(&far, b.ts)).max(2.0 * ex.max(7.0 * u) + 6.0 * u) / 2.0 + 3.0 * u;
         let (top, foot) = (y - ey.max(7.0 * u) - 7.0 * u - b.ts, y + ey.max(7.0 * u) + 7.0 * u);
@@ -529,7 +569,18 @@ fn radar(app: &App, b: &mut Brush, c: &Combat, right: f32, top: f32, narrow: boo
         if chosen {
             b.circle([x, y], size + 3.0 * u, u, GOLD);
         }
-        b.frame.rect(x - size, y - size, 2.0 * size, 2.0 * size, if chosen { GOLD } else { INK });
+        let color = if chosen { GOLD } else { INK };
+        if t.kind == Kind::Enemy {
+            // The way it goes.
+            let way = here.frame.conjugate() * t.vel;
+            let (up, side) = (way.x * cos + way.y * sin, way.y * cos - way.x * sin);
+            let l = up.hypot(side).max(1.0);
+            let (up, side) = ((up / l) as f32 * u, (side / l) as f32 * u);
+            let corner = |along: f32, over: f32| [x + side * along + up * over, y - up * along + side * over];
+            b.frame.polygon(&[corner(5.0, 0.0), corner(-3.5, 3.5), corner(-3.5, -3.5)], color);
+        } else {
+            b.frame.rect(x - size, y - size, 2.0 * size, 2.0 * size, color);
+        }
     }
     app.combat_hits.borrow_mut().push(([at[0] - r, at[1] - r, 2.0 * r, 2.0 * r], Hit::Radar));
 }
@@ -582,10 +633,23 @@ const MUZZLE: f64 = 0.022;
 
 /// What is heard of the round where the camera is.
 pub(crate) fn heard(ac: &sim::Aircraft, earth: &Earth, combat: Option<&Combat>, flight: &Flight, camera: DVec3, speed_of_sound: f64) -> sound::Blasts {
-    // The ground observer stands still; the others ride with the aircraft.
-    let moves = if flight.camera == session::flight::Camera::Observer { DVec3::ZERO } else { flight.state.vel };
-    let who = round::Listener { at: camera, moves, speed_of_sound };
+    let who = round::Listener { at: camera, moves: moves(flight), speed_of_sound };
     combat.map_or(sound::Blasts::default(), |c| round::heard(c, ac, earth, &flight.state, &who))
+}
+
+/// How fast the camera moves over the earth: the ground observer stands
+/// still, the others ride with the aircraft.
+fn moves(flight: &Flight) -> DVec3 {
+    if flight.camera == session::flight::Camera::Observer { DVec3::ZERO } else { flight.state.vel }
+}
+
+/// The aircraft of the nearest enemy, as it sounds where the camera is, and
+/// how much of it is heard (`round::passing`).
+pub(crate) fn passing(ac: &sim::Aircraft, earth: &Earth, combat: Option<&Combat>, flight: &Flight, camera: DVec3) -> Option<(sound::Inputs, f64)> {
+    let (state, level) = round::passing(combat?, camera)?;
+    let own = session::sound::inputs(ac, earth, state, camera, false);
+    let listener_velocity = (state.att.conjugate() * (moves(flight) - state.vel)).to_array();
+    Some((sound::Inputs { listener_velocity, ..own }, level))
 }
 
 const LIGHT: Sprite = Sprite { look: Look::Streak, from: DVec3::ZERO, to: DVec3::ZERO, radius: 0.0, glow: Vec3::ZERO, smoke: 0.0, cover: 1.0, number: 0.0, age: 0.0 };
@@ -594,6 +658,9 @@ const LIGHT: Sprite = Sprite { look: Look::Streak, from: DVec3::ZERO, to: DVec3:
 fn number(born: f64, at: DVec3) -> f32 {
     (noise::xxh32(noise::COMBAT_LOOK.key().0, &[(born * 1e3) as u32, (at.x * 10.0) as i64 as u32, (at.y * 10.0) as i64 as u32]) % 1000) as f32 / 100.0
 }
+
+/// How far off a wreck on the ground is drawn, m.
+const WRECKS: f64 = 3000.0;
 
 /// What the renderer draws of the round, seen from the aircraft.
 pub(crate) fn picture(app: &App) -> Option<Fight> {
@@ -604,28 +671,29 @@ pub(crate) fn picture(app: &App) -> Option<Fight> {
     // A balloon folds in five seconds; a zeppelin's skin burns away in
     // twelve.
     let gone = |t: &Target| t.down.map_or(0.0, |down| ((now - down) / if t.kind == Kind::Balloon { 5.0 } else { 12.0 }).clamp(0.0, 1.0));
-    let targets = c.targets.iter().enumerate().filter(|(_, t)| !t.gone).map(|(i, t)| Drawn {
-        kind: match t.kind {
+    let targets = c.targets.iter().enumerate().filter(|(_, t)| !t.gone).filter_map(|(i, t)| {
+        let kind = match t.kind {
             Kind::Balloon => Shape::Balloon,
             Kind::Zeppelin => Shape::Zeppelin,
-        },
-        pos: t.pos,
-        rot: t.att.as_quat(),
-        damage: t.damage as f32,
-        gone: gone(t) as f32,
-        number: i as u32,
+            Kind::Enemy => return None,
+        };
+        Some(Drawn { kind, pos: t.pos, rot: t.att.as_quat(), damage: t.damage as f32, gone: gone(t) as f32, number: i as u32 })
     });
+    let (flyers, discs): (Vec<_>, Vec<_>) = c.enemies.iter().filter(|e| !e.state.crashed || e.state.pos.distance(state.pos) < WRECKS).map(|e| crate::scene::another(&app.visual, &app.aircraft, &e.state, &e.controls)).unzip();
     let tracers = c.shots.iter().filter(|s| s.tracer).map(|s| {
         // No longer than its way from the gun.
         let flown = (f64::from(s.age) * sim::DT).min(STREAK);
         Sprite { from: s.pos - (s.vel - state.vel) * flown, to: s.pos, radius: 0.12, glow: Vec3::new(9.0, 3.2, 0.7), ..LIGHT }
     });
-    let flashes = c.guns.iter().zip(&guns.muzzles).filter_map(|(gun, &muzzle)| {
+    let own = c.guns.iter().map(|gun| (state, gun)).zip(&guns.muzzles);
+    let theirs = c.enemies.iter().filter(|e| !e.state.crashed).flat_map(|e| e.guns.iter().map(move |gun| (&e.state, gun)).zip(&guns.muzzles));
+    let flashes = own.chain(theirs).filter_map(|((state, gun), &muzzle)| {
         let since = gun.since(now)?;
         let at = state.pos + state.att * (muzzle + DVec3::X * 0.35);
         (0.0..MUZZLE).contains(&since).then(|| Sprite { look: Look::Flash, from: at, to: at, radius: 0.55, glow: Vec3::new(5.0, 3.0, 1.1), number: number(gun.last, muzzle), age: (since / MUZZLE) as f32 * 0.6, ..LIGHT })
     });
-    Some(Fight { targets: targets.collect(), sprites: tracers.chain(flashes).chain(puffs(&c.puffs, now)).collect() })
+    let discs = discs.into_iter().flatten().map(|(hub, axis, tip)| Sprite { look: Look::Disc, from: hub, to: hub + axis, radius: tip, smoke: 0.05, cover: 0.35, ..LIGHT });
+    Some(Fight { targets: targets.collect(), flyers, sprites: discs.chain(tracers).chain(flashes).chain(puffs(&c.puffs, now)).collect() })
 }
 
 /// Smoke and fire as they are drawn at a time.

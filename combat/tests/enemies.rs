@@ -1,0 +1,259 @@
+//! The enemies of Air Combat, flown by their pilots in the full flight
+//! model, over ground made up for the test. No enemy flies into the
+//! ground at high airports among mountains, one that is chased turns
+//! away, one shot down falls to the ground, and a round repeats to the
+//! bit.
+
+use combat::enemy::Mind;
+use combat::field::Place;
+use combat::{Combat, Flown, Kind};
+use glam::DVec3;
+use sim::geodesy::{self, Geodetic};
+use sim::{Aircraft, DT, Earth, State};
+
+mod common;
+use common::{FRAME, aircraft, behind, mountains, pointed};
+
+/// One that follows the ground at 150 m, round and round the field.
+fn low(place: &Place, earth: &Earth, time: f64) -> State {
+    let at = |time: f64| {
+        let turn = time * 120.0 / 2500.0;
+        let middle = geodesy::local(geodesy::to_ecef(Geodetic { lat: place.lat, lon: place.lon, height: 0.0 }));
+        let g = middle.offset(DVec3::new(2500.0 * turn.cos(), 2500.0 * turn.sin(), 0.0));
+        geodesy::to_ecef(Geodetic { height: (earth.ground)(g.lat, g.lon) + 150.0, ..g })
+    };
+    pointed(at(time), at(time + 0.1), 120.0)
+}
+
+/// Half a minute of a player who flies low, then one of a player on the
+/// tail of the first enemy, then of the second, and low again.
+fn player(c: &Combat, place: &Place, earth: &Earth) -> State {
+    match (c.time() / 30.0) as usize {
+        n @ 1..=2 => behind(&c.enemies[n - 1], 500.0),
+        _ => low(place, earth, c.time()),
+    }
+}
+
+fn play(ac: &Aircraft, earth: &Earth, place: &Place, seconds: f64, each: &mut dyn FnMut(&Combat, &State)) -> Combat {
+    let mut c = combat::begin(ac, earth, place);
+    let mut s = player(&c, place, earth);
+    for _ in 0..(seconds / DT) as usize / FRAME {
+        let next = player(&c, place, earth);
+        // It is elsewhere at once: not flown there through an enemy.
+        s = if s.pos.distance(next.pos) > 100.0 { next } else { s };
+        c = combat::tick(c, ac, earth, Flown { before: &s, after: &next }, false, FRAME);
+        s = next;
+        each(&c, &s);
+    }
+    c
+}
+
+/// Airports high among mountains: Innsbruck, Queenstown, Lhasa, La Paz,
+/// Telluride and Lukla, by their places and about their heights, m, and
+/// the height of the mountains round them.
+const PLACES: [(f64, f64, f64, f64); 6] = [(47.26, 11.34, 580.0, 1800.0), (-45.02, 168.74, 360.0, 1700.0), (29.30, 90.91, 3570.0, 1500.0), (-16.51, -68.19, 4060.0, 1200.0), (37.95, -107.91, 2770.0, 1500.0), (27.69, 86.73, 2850.0, 2500.0)];
+
+#[test]
+fn no_enemy_flies_into_the_ground() {
+    let fleet = [aircraft("f4u"), aircraft("t38a")];
+    let rounds: Vec<(usize, usize, f64)> = (0..2).flat_map(|a| (0..PLACES.len()).flat_map(move |p| [0.4, 2.5, 4.6].map(|heading| (a, p, heading)))).collect();
+    let ended = laps::parallel::map_singly(&rounds, |_, &(a, p, heading)| {
+        let (lat, lon, base, relief) = PLACES[p];
+        let ground = mountains(base, relief);
+        let earth = Earth { ground: &ground, loads_break: true, ..Earth::SMOOTH };
+        let place = Place { lat: lat.to_radians(), lon: lon.to_radians(), heading };
+        let (mut least, mut most, mut stalled, mut minds) = (f64::MAX, 0.0f64, 0, [0usize; 3]);
+        let mut trail = [Vec::new(), Vec::new()];
+        let c = play(&fleet[a], &earth, &place, 120.0, &mut |c, _| {
+            for e in c.enemies.iter().filter(|e| !e.state.crashed) {
+                let t = sim::telemetry(&fleet[a], &earth, &e.state);
+                least = least.min(t.height);
+                most = most.max(e.state.load_factor);
+                stalled += usize::from(t.stalled);
+                minds[e.mind as usize] += 1;
+                if c.steps % 125 < 4 {
+                    trail[usize::from(e.target != c.enemies[0].target)].push(format!("{:.1} s, enemy {}: {:?}, {:.0} m up, {:.0} m/s, climbs {:.0}, bank {:.0}, {:.1} g, attached {:.2}, stick {:.2} {:.2} {:.2}, turns {:.2}, slip {:.2}, order {:.2?}", c.time(), e.target, e.mind, t.height, t.tas, t.vertical_speed, t.roll.to_degrees(), e.state.load_factor, t.attached, e.controls.pitch, e.controls.roll, e.controls.yaw, e.state.omega, t.beta, e.order));
+                }
+            }
+        });
+        let crashed = c.enemies.iter().filter(|e| e.state.crashed).count();
+        let bent = c.enemies.iter().filter(|e| !e.state.damage.is_whole()).count();
+        println!("{} at {lat} {lon}, {heading}: least height {least:.0} m, most {most:.1} g, stalled {stalled} of {} frames, minds {minds:?}, {crashed} crashed, {bent} bent", fleet[a].name, c.steps as usize / FRAME);
+        for (trail, _) in trail.iter().zip(&c.enemies).filter(|(_, e)| e.state.crashed) {
+            trail.iter().rev().take(30).rev().for_each(|t| println!("    {t}"));
+        }
+        (crashed + bent, least)
+    });
+    assert!(ended.iter().all(|&(lost, least)| lost == 0 && least > 25.0), "{ended:?}");
+}
+
+/// A player settles 500 m behind an enemy, its guns on it: within five
+/// seconds the enemy has turned hard, and goes on doing so.
+#[test]
+fn a_chased_enemy_evades() {
+    let (ac, earth) = (aircraft("f4u"), Earth { loads_break: true, ..Earth::SMOOTH });
+    let place = Place { lat: 0.65, lon: -2.13, heading: 1.0 };
+    let mut c = combat::begin(&ac, &earth, &place);
+    c.enemies[0].skill = 0.6;
+    let up = c.enemies[0].state.pos * 1.002;
+    let away = pointed(up, up + c.enemies[0].state.vel, 100.0);
+    let fly = |c: Combat, s: &State| combat::tick(c, &ac, &earth, Flown { before: s, after: s }, false, FRAME);
+    for _ in 0..120 {
+        c = fly(c, &away);
+    }
+    assert_eq!(c.enemies[0].mind, Mind::Patrol);
+    let from = c.enemies[0].state.vel.normalize();
+    // Straight on from where it was: the tail it must shake off.
+    let mut chaser = behind(&c.enemies[0], 500.0);
+    let (mut most, mut evades, mut turned) = (0.0f64, 0, 0.0f64);
+    for _ in 0..300 {
+        c = fly(c, &chaser);
+        let at = c.enemies[0].state.pos;
+        chaser = pointed(chaser.pos + chaser.vel * (FRAME as f64 * DT), at, chaser.vel.length());
+        most = most.max(c.enemies[0].state.load_factor);
+        evades += usize::from(c.enemies[0].mind == Mind::Evade);
+        turned = turned.max(from.angle_between(c.enemies[0].state.vel).to_degrees());
+    }
+    println!("evades for {evades} of 300 frames, {most:.1} g, turned {turned:.0} degrees");
+    assert!(evades > 220 && most > 3.5 && turned > 40.0);
+}
+
+/// A player flies on straight and level by an enemy for five minutes: a
+/// good one always shoots it down, a beginner hits it now and then and
+/// seldom shoots it down, and in peace it is not shot at.
+#[test]
+fn who_flies_straight_is_shot_down() {
+    let fleet = [(aircraft("f4u"), 110.0), (aircraft("t38a"), 200.0)];
+    let games: Vec<(f64, f64, bool)> = [1.0, 2.0, 3.0, 4.0].into_iter().flat_map(|heading| [(heading, 0.0, false), (heading, 0.6, false)]).chain([(1.0, 1.0, true)]).collect();
+    let games: Vec<_> = games.iter().flat_map(|&g| [(0, g), (1, g)]).collect();
+    let ended = laps::parallel::map_singly(&games, |_, &(a, (heading, skill, peace))| {
+        let (ac, speed) = (&fleet[a].0, fleet[a].1);
+        let earth = Earth { loads_break: true, ..Earth::SMOOTH };
+        let place = Place { lat: 0.65, lon: -2.13, heading };
+        let mut c = Combat { peace, ..combat::begin(ac, &earth, &place) };
+        c.enemies.iter_mut().for_each(|e| e.skill = skill);
+        let start = combat::field::start(ac, &earth, &place);
+        let mut s = State::at(start.at, start.heading, speed).airborne(ac, &sim::Controls::default());
+        while c.time() < 300.0 && combat::fights(ac, &s) && !s.crashed {
+            // Straight on over the round earth.
+            let on = geodesy::from_ecef(s.pos + s.vel * (FRAME as f64 * DT));
+            let pos = geodesy::to_ecef(Geodetic { height: start.at.height, ..on });
+            let next = State { damage: s.damage, ..pointed(pos, pos + (pos - s.pos), speed) };
+            c = combat::tick(c, ac, &earth, Flown { before: &s, after: &next }, false, FRAME);
+            s = combat::suffered(&c, ac, &next);
+        }
+        println!("{}, skill {skill}: {} hits by {:.0} s, fights {}", ac.name, c.taken, c.time(), combat::fights(ac, &s));
+        (peace, skill, c.taken, combat::fights(ac, &s) && !s.crashed)
+    });
+    assert!(ended.iter().all(|&(peace, skill, taken, fights)| match () {
+        _ if peace => taken == 0,
+        _ if skill > 0.5 => !fights,
+        _ => true,
+    }), "{ended:?}");
+    let lost = ended.iter().filter(|e| !e.0 && e.1 == 0.0 && !e.3).count();
+    assert!(lost <= 2, "beginners shoot down {lost} of 8");
+    let beginners: u32 = ended.iter().filter(|e| !e.0 && e.1 == 0.0).map(|e| e.2).sum();
+    assert!(beginners > 40, "{beginners} hits by beginners");
+}
+
+/// Shot down, it falls by the same flight model until it is in the
+/// ground, and is worth its points once.
+#[test]
+fn an_enemy_shot_down_falls_to_the_ground() {
+    let (ac, earth) = (aircraft("f4u"), Earth { loads_break: true, ..Earth::SMOOTH });
+    let place = Place { lat: 0.65, lon: -2.13, heading: 1.0 };
+    let mut c = combat::begin(&ac, &earth, &place);
+    let i = c.enemies[0].target;
+    assert_eq!(c.targets[i].kind, Kind::Enemy);
+    // From straight behind, at the range the guns meet at.
+    let mut s = behind(&c.enemies[0], 250.0);
+    let mut held = 0;
+    while c.targets[i].up() {
+        let next = behind(&c.enemies[0], 250.0);
+        c = combat::tick(c, &ac, &earth, Flown { before: &s, after: &next }, true, FRAME);
+        s = next;
+        held += 1;
+        assert!(held < 60 * 20, "{} hits, damage {}", c.hits, c.targets[i].damage);
+    }
+    let shot = c.time();
+    println!("down after {shot:.1} s, {} fired, {} hit", c.fired, c.hits);
+    assert_eq!(c.score, 1000);
+    let up = c.targets[i].pos * 1.002;
+    let far = pointed(up, up + c.targets[i].vel, 100.0);
+    while !c.targets[i].gone && c.time() < shot + 90.0 {
+        c = combat::tick(c, &ac, &earth, Flown { before: &far, after: &far }, false, FRAME);
+    }
+    println!("on the ground {:.1} s later", c.time() - shot);
+    assert!(c.targets[i].gone && c.enemies[0].state.crashed && c.score == 1000);
+    // The wreck slides on, and lies still.
+    let at = c.enemies[0].state.pos;
+    while c.enemies[0].state.vel != DVec3::ZERO && c.time() < shot + 150.0 {
+        c = combat::tick(c, &ac, &earth, Flown { before: &far, after: &far }, false, FRAME);
+    }
+    let wreck = c.enemies[0].state;
+    println!("still after {:.0} m, {:.1} s after it was shot down", wreck.pos.distance(at), c.time() - shot);
+    assert!(wreck.vel == DVec3::ZERO && wreck.pos.distance(at) < 1000.0);
+}
+
+/// The same round again to the bit, and from a copy taken on the way.
+#[test]
+fn a_round_with_enemies_repeats() {
+    let ac = aircraft("f4u");
+    let ground = mountains(300.0, 900.0);
+    let earth = Earth { ground: &ground, loads_break: true, ..Earth::SMOOTH };
+    let place = Place { lat: 0.65, lon: -2.13, heading: 1.0 };
+    let one = play(&ac, &earth, &place, 45.0, &mut |_, _| {});
+    let mut kept = None;
+    let two = play(&ac, &earth, &place, 45.0, &mut |c, s| {
+        if c.time() >= 20.0 && kept.is_none() {
+            kept = Some((serde_json::to_string(c).unwrap(), *s));
+        }
+    });
+    assert_eq!(one, two);
+    let (json, mut s) = kept.unwrap();
+    let mut c: Combat = serde_json::from_str(&json).unwrap();
+    while c.steps < one.steps {
+        let next = player(&c, &place, &earth);
+        s = if s.pos.distance(next.pos) > 100.0 { next } else { s };
+        c = combat::tick(c, &ac, &earth, Flown { before: &s, after: &next }, false, FRAME);
+        s = next;
+    }
+    assert_eq!(c, one);
+}
+
+/// A ridge, or a deck of cloud, between an enemy and the player: it is not
+/// seen, nor gone after, nor shot at; without them it is.
+#[test]
+fn an_enemy_does_not_see_through_a_hill_or_a_cloud() {
+    use clouds::{Clouds, Kind as Sort, Layer};
+    clouds::tables::install(&std::fs::read(std::env::var("CLOUD_NOISE").unwrap()).unwrap()).unwrap();
+    let ac = aircraft("f4u");
+    let place = Place { lat: 0.65, lon: -2.13, heading: 0.0 };
+    // North of the player a wall from west to east, 1500 m high.
+    let ridge = |lat: f64, _: f64| if (lat - 0.65) * 6.37e6 > 2700.0 && (lat - 0.65) * 6.37e6 < 3300.0 { 1500.0 } else { 0.0 };
+    let deck = Layer { kind: Sort::Stratus, oktas: 8, base: 700.0, top: 1100.0 };
+    let overcast = sim::atmosphere::Weather { clouds: Clouds { layers: [Some(deck), None, None, None], ..Clouds::CLEAR }, ..Earth::SMOOTH.weather };
+    let at = |north: f64, height: f64| geodesy::to_ecef(Geodetic { lat: 0.65 + north / 6.37e6, lon: -2.13, height });
+    let looks = |earth: &Earth, high: f64| {
+        let mut c = combat::begin(&ac, earth, &place);
+        c.utc = Some(1.7e9);
+        // It comes at the player from 4 km off, and the player at it.
+        let (from, to) = (at(4000.0, high), at(0.0, 400.0));
+        c.enemies.truncate(1);
+        c.enemies[0].state = State { ..pointed(from, to, 120.0) };
+        let s = pointed(to, from, 100.0);
+        let seen = combat::look::clear(earth, c.utc, from, to);
+        for _ in 0..30 {
+            c = combat::tick(c, &ac, earth, Flown { before: &s, after: &s }, false, FRAME);
+        }
+        assert_eq!(seen, combat::look::clear(earth, c.utc, to, from));
+        (seen, c.enemies[0].mind == Mind::Attack)
+    };
+    let hills = Earth { ground: &ridge, ..Earth::SMOOTH };
+    let cloudy = Earth { weather: overcast, ..Earth::SMOOTH };
+    assert_eq!(looks(&Earth::SMOOTH, 1300.0), (true, true));
+    assert_eq!(looks(&hills, 1300.0), (false, false));
+    assert_eq!(looks(&cloudy, 1300.0), (false, false));
+    // Under the deck, both.
+    assert_eq!(looks(&cloudy, 600.0), (true, true));
+}

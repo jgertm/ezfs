@@ -30,6 +30,14 @@ A part of the aircraft that the sources do not show is an estimate:
 
 The wheel doors stay closed when the gear is down. The nozzles do not change their size, and the afterburner has no visible flame.
 
+## Gun pod
+
+In free flight, the aircraft is clean. In [Air Combat](../../../combat/README.md), it carries a 7.62 mm minigun pod below the fuselage.
+The Armament row of the Aircraft menu also puts the pod on in free flight.
+U.S. Army FM 1-40 gives the size, the mass, the rate of 4,000 rounds per minute, and the muzzle velocity.
+The times of flight of the bullet agree with firing table FT 7.62-A-2 ([test](../../../combat/tests/combat.rs)).
+The position of the pylon, the sight, the dispersion, and the time to start are estimates. The pod adds mass, but no drag.
+
 ## Sound
 
 The [sound](../../../sound/README.md) comes from the state of the two engines. A NASA measurement of a J85 confirms the noise of the jet.

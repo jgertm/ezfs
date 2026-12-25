@@ -19,8 +19,9 @@ class Engine extends AudioWorkletProcessor {
     this.squares = 0;
     this.samples = 0;
     this.port.onmessage = (event) => {
-      const { aircraft, inputs } = event.data;
+      const { aircraft, inputs, other } = event.data;
       if (aircraft) this.write(this.wasm.sound_aircraft(), aircraft);
+      if (other) this.write(this.wasm.sound_other(), other);
       if (inputs) {
         this.write(this.wasm.sound_inputs(), inputs);
         this.received += 1;
