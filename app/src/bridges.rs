@@ -208,9 +208,14 @@ const KEEP_ON_GPU: u64 = 60;
 /// How many frames a tile may go undrawn before the renderer lets it go.
 /// Where there is room it stays as long as its mesh does. A view that
 /// turns back then finds it: a hundred tiles handed over again in one
-/// frame took the Steam Deck 30 to 60 ms.
+/// frame took the Steam Deck 30 to 60 ms. Where a tile in the picture
+/// found no room, none out of it stays: it is a hole until it has room.
 pub(crate) fn keep_on_gpu(renderer: &render::Renderer) -> u64 {
-    if renderer.keeps_bridges() { KEEP_FRAMES } else { KEEP_ON_GPU }
+    match () {
+        _ if renderer.refuses_bridges() => 0,
+        _ if renderer.keeps_bridges() => KEEP_FRAMES,
+        _ => KEEP_ON_GPU,
+    }
 }
 
 impl Bridges {
@@ -286,7 +291,7 @@ impl Bridges {
             }
         }
         for id in selection.draws.iter().chain(&selection.casters) {
-            if !self.on_gpu.contains_key(id)
+            if !renderer.has_bridges(key(*id))
                 && let Some((mesh, _)) = self.meshes.get(id)
             {
                 renderer.upload_bridges(key(*id), mesh);

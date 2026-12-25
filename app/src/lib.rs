@@ -977,7 +977,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     }
 
     laps.lap("hud");
-    let size = app.pixels.unwrap_or_else(|| pixel_size(&app.window, &app.canvas));
+    let size = app.renderer.fitted(app.pixels.unwrap_or_else(|| pixel_size(&app.window, &app.canvas)));
     if size != app.renderer.size() {
         platform::size_canvas(&app.canvas, size);
         app.renderer.resize(size.0, size.1);

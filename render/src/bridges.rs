@@ -295,12 +295,11 @@ impl Ranges {
         // Grown by a quarter or as much as asked, whichever is more: the
         // slack is memory held; a free range at the end is taken into the
         // new one.
-        let tail = self.free.last().filter(|&&(start, length)| start + length == self.capacity).copied();
-        let start = tail.map_or(self.capacity, |(start, _)| start);
-        if self.most > 0 && start as u64 + n as u64 > self.most as u64 {
+        if !self.fits(n) {
             return None;
         }
-        if tail.is_some() {
+        let start = self.end();
+        if start < self.capacity {
             self.free.pop();
         }
         let mut grown = (self.capacity + self.capacity / 4).max(start + n).max(1024);
@@ -312,6 +311,17 @@ impl Ranges {
         }
         self.capacity = grown;
         Some(start)
+    }
+
+    /// Whether `take` would give a range of `n`.
+    fn fits(&self, n: u32) -> bool {
+        n == 0 || self.most == 0 || self.free.iter().any(|&(_, length)| length >= n) || u64::from(self.end()) + u64::from(n) <= u64::from(self.most)
+    }
+
+    /// Where a range starts that the run must grow for: in the free range
+    /// at the end, if there is one.
+    fn end(&self) -> u32 {
+        self.free.last().filter(|&&(start, length)| start + length == self.capacity).map_or(self.capacity, |&(start, _)| start)
     }
 
     /// The share of the run that is free: 0 of an empty one.
@@ -335,6 +345,14 @@ impl Ranges {
             self.free.remove(at);
         }
     }
+}
+
+/// A range of each run, of as many slots as `counts` says. None, and no
+/// run changed, if one of them has no room: a run that had grown for a
+/// tile that another refused would say it is larger than its buffer.
+pub(crate) fn take_all<const N: usize>(ranges: &mut [Ranges; N], counts: [u32; N]) -> Option<[u32; N]> {
+    let fit = ranges.iter().zip(counts).all(|(run, n)| run.fits(n));
+    fit.then(|| std::array::from_fn(|n| ranges[n].take(counts[n]).expect("it fits")))
 }
 
 /// A tile in the arenas.
@@ -743,7 +761,31 @@ mod band_tests {
 
 #[cfg(test)]
 mod arena_tests {
-    use super::Ranges;
+    use super::{Ranges, take_all};
+
+    /// Whether a tile fits is what `take` finds, and a tile that one run
+    /// refuses changes none.
+    #[test]
+    fn a_refused_tile_changes_no_run() {
+        let runs = || [Ranges::limited(100_000), Ranges::limited(3000).with(1000), Ranges::limited(0)];
+        let mut ranges = runs();
+        assert_eq!(take_all(&mut ranges, [500, 900, 1]), Some([0, 0, 0]));
+        let state = |ranges: &[Ranges; 3]| ranges.each_ref().map(|r| (r.capacity, r.free.clone()));
+        let before = state(&ranges);
+        // The first and the last would grow; the second cannot so far.
+        assert_eq!(take_all(&mut ranges, [50_000, 2101, 50_000]), None);
+        assert_eq!(state(&ranges), before);
+        assert_eq!(take_all(&mut ranges, [50_000, 2100, 50_000]), Some([500, 900, 1]));
+
+        // Every size asked of runs with ranges given back here and there.
+        for n in 0..3200 {
+            let mut run = Ranges::limited(3000).with(2000);
+            run.take(1900);
+            run.give(300, 700);
+            run.give(1200, 100);
+            assert_eq!(run.fits(n), run.take(n).is_some(), "{n}");
+        }
+    }
 
     #[test]
     fn a_run_grows_no_further_than_the_device_allows() {
