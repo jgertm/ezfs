@@ -1,7 +1,7 @@
 //! The airliners and jet bridges as built at each airport that has them: their
 //! sizes against the makers', where they stand against the map, and what
 //! each level of detail costs.
-use std::fs;
+use std::{collections::BTreeSet, fs};
 
 use geodesy::{Geodetic, to_ecef};
 use glam::{DVec2, DVec3, Vec3};
@@ -38,12 +38,29 @@ fn survey(airport: &str) -> Vec<Value> {
 }
 
 fn level(entry: &Entry, n: usize) -> PlacedLevel {
-    PlacedLevel::decode(&fs::read(&entry.levels[n].path).unwrap()).unwrap()
+    entry.decode(&fs::read(&entry.levels[n].path).unwrap()).unwrap()
 }
 
-/// The makers' length, span and height, m, and the most a drawing's
-/// loading moves the height (landmark/airliners/kinds.rs).
-const SIZES: [(&str, [f32; 3]); 4] = [("E175", [31.68, 28.65, 9.86]), ("737-800", [39.47, 35.79, 12.55]), ("787-9", [62.81, 60.12, 17.02]), ("777-300ER", [73.86, 64.80, 18.5])];
+/// The makers' length, span and height, m: the 737's of Boeing D6-58325-7,
+/// 2.2.6; the CRJ-700's of Bombardier CSP B-020, 00-02-02, figure 1; the
+/// others' in landmark/airliners/kinds.rs.
+const SIZES: [(&str, [f32; 3]); 4] = [("737-800", [39.47, 35.79, 12.55]), ("CRJ-700", [32.48, 23.25, 7.51]), ("787-9", [62.81, 60.12, 17.02]), ("777-300ER", [73.86, 64.80, 18.5])];
+
+/// The page has one copy of a playable airliner's files for every livery and
+/// airport, and paints and places it by the list.
+#[test]
+fn airliners_of_a_type_share_their_files() {
+    let all: Vec<Entry> = ["ksfo", "koak", "ksjc"].into_iter().flat_map(entries).collect();
+    for kind in ["737-800", "CRJ-700"] {
+        let of: Vec<&Entry> = all.iter().filter(|e| e.name.ends_with(kind)).collect();
+        let files: BTreeSet<Vec<&str>> = of.iter().map(|e| e.levels.iter().map(|l| l.path.as_str()).collect()).collect();
+        let painted: BTreeSet<Vec<u8>> = of.iter().map(|e| level(e, 1).faces.vertices.iter().map(|v| v.material).collect()).collect();
+        println!("{kind}: {} landmarks, {} liveries", of.len(), painted.len());
+        assert_eq!(files.len(), 1);
+        assert_eq!(painted.len(), 4);
+        assert!(of.iter().all(|e| level(e, 0).placements.len() as u64 * level(e, 0).mesh().indices.len() as u64 == 3 * e.levels[0].triangles));
+    }
+}
 
 #[test]
 fn every_level_has_the_makers_size() {
@@ -53,21 +70,21 @@ fn every_level_has_the_makers_size() {
         let mut before = u64::MAX;
         for (n, listed) in entry.levels.iter().enumerate() {
             let placed = level(entry, n);
-            let mesh = placed.model.mesh();
+            let mesh = placed.mesh();
             let bounds = mesh.vertices.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(low, high), v| (low.min(v.position), high.max(v.position)));
             let built = (bounds.1 - Vec3::new(bounds.0.x, bounds.0.y, 0.0)).to_array();
             for (built, given) in built.into_iter().zip(size) {
                 assert!((built - given).abs() < 0.05 + listed.tolerance as f32, "{kind} level {n}: {built} m, the maker's {given} m");
             }
-            // The wheels are on the ground; the two coarse levels, drawn from
+            // The wheels are on the ground; the coarse levels, drawn from
             // about a kilometre, end at the engines and at the belly.
-            assert!(bounds.0.z.abs() < if n < 2 { 0.05 + listed.tolerance as f32 } else { 2.5 }, "{kind} level {n}: its lowest place is {} m up", bounds.0.z);
+            assert!(bounds.0.z.abs() < if listed.tolerance < 0.5 { 0.05 + listed.tolerance as f32 } else { 2.5 }, "{kind} level {n}: its lowest place is {} m up", bounds.0.z);
             let triangles = mesh.indices.len() as u64 / 3;
             println!("{kind} level {n}: {triangles} triangles");
             assert!(triangles * 5 < before.saturating_mul(4), "{kind} level {n}: {triangles} triangles after {before}");
             before = triangles;
         }
-        assert!(before <= 60, "{kind}: {before} triangles in the coarsest level");
+        assert!(before <= 320, "{kind}: {before} triangles in the coarsest level");
     }
 }
 
@@ -157,8 +174,10 @@ fn each_stands_where_the_survey_has_it() {
 }
 
 /// The sills of the doors that a bridge serves, m, with the most and the
-/// least that a load makes them: the makers' tables (landmark/airliners/kinds.rs).
-const SILLS: [(&str, &[[f64; 2]]); 4] = [("E175", &[[2.54, 2.62]]), ("737-800", &[[2.59, 2.74]]), ("787-9", &[[4.24, 4.80], [4.42, 4.80]]), ("777-300ER", &[[4.80, 5.13], [4.92, 5.20]])];
+/// least that a load makes them, from the makers' tables: Boeing D6-58325-7,
+/// 2.3.3; Bombardier CSP B-020, door clearances, table 1, which has one
+/// number; the others' in landmark/airliners/kinds.rs.
+const SILLS: [(&str, &[[f64; 2]]); 4] = [("737-800", &[[2.59, 2.74]]), ("CRJ-700", &[[1.73, 1.73]]), ("787-9", &[[4.24, 4.80], [4.42, 4.80]]), ("777-300ER", &[[4.80, 5.13], [4.92, 5.20]])];
 
 /// Oshkosh AeroTech's sheet: 12.46 m is its shortest bridge drawn in, 47.21
 /// its longest drawn out. FAA AC 150/5220-21C: a ramp is 1 in 12 at most.

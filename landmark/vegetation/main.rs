@@ -544,7 +544,7 @@ fn write_levels(trees: &[Crown], plan: Plan, origin: DVec3, band: usize, name: S
             })
             .collect();
         let placements = compact(placements, plan, origin);
-        let placed = PlacedLevel { model, placements };
+        let placed = PlacedLevel { model, faces: Default::default(), placements };
         write(&placed, &plan, tolerance, &out[level], paths[level].clone())
     })
     .into_iter()

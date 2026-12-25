@@ -267,6 +267,7 @@ fn thirty_cranes_share_geometry_in_the_colour_and_shadow_arenas() {
         let held = geometry(&m) + (4 + p.len()) * 44;
         let wire = PlacedLevel {
             model: m,
+            faces: Default::default(),
             placements: p,
         }
         .encode()

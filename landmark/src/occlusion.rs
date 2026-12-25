@@ -130,7 +130,7 @@ pub fn hemisphere() -> Vec<Vec3> {
 
 /// A bounding volume hierarchy over triangles: boxes in boxes, each
 /// split in the middle of its longest side, down to a few triangles.
-struct Bvh {
+pub struct Bvh {
     nodes: Vec<Node>,
     /// The triangles in the order the leaves hold them.
     order: Vec<u32>,
@@ -151,7 +151,7 @@ const LEAF: usize = 4;
 const DEEPEST: usize = 64;
 
 impl Bvh {
-    fn new(triangles: &[[Vec3; 3]]) -> Bvh {
+    pub fn new(triangles: &[[Vec3; 3]]) -> Bvh {
         let mut bvh = Bvh { nodes: Vec::new(), order: (0..triangles.len() as u32).collect() };
         let centres: Vec<Vec3> = triangles.iter().map(|t| (t[0] + t[1] + t[2]) / 3.0).collect();
         if !triangles.is_empty() {
@@ -192,7 +192,7 @@ impl Bvh {
     }
 
     /// Whether a ray from `start` along `dir` hits any triangle.
-    fn hits(&self, triangles: &[[Vec3; 3]], start: Vec3, dir: Vec3) -> bool {
+    pub fn hits(&self, triangles: &[[Vec3; 3]], start: Vec3, dir: Vec3) -> bool {
         if self.nodes.is_empty() {
             return false;
         }

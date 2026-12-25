@@ -96,6 +96,17 @@
 //! scale, rotation and translation, in that order. The index bounds contain
 //! all copies. LMK1 continues to mean one untransformed mesh.
 //!
+//! A placed level with `Faces` begins `LMK3`: between the placements and the
+//! LMK1 body it has
+//!
+//! | Bytes | What |
+//! |---|---|
+//! | 24 | the box of the vertices: its low and its high corner, 6 × f32 |
+//! | 4, 4, 4 | the numbers of sections, vertices and triangles, u32 each |
+//! | 28 each | sections: `right` and `up`, 3 × f32 each; `reach` f32 |
+//! | 24 a vertex | each of these for all the vertices in turn, the low bytes before the high ones: the place in the box, 3 × u16; the place from the middle of its section, 2 × i16 / 32767; the normal, 2 × i16 (`octahedral`); the section, u16; then `material` u8, `light` u8 / 255, `along` and `across` f32 |
+//! | 12 a triangle | its vertices, 3 × u32, each less the one before it, the low bytes first |
+//!
 //! What `Model`
 //! holds is what the file holds: `decode(encode(m))` is `m` as the
 //! file's numbers round it, and `Model::rounded` is that without the
@@ -144,7 +155,7 @@ pub mod material {
     /// A generator can assign a reserved row without changing this crate or
     /// either wire layout. IDs at and above COUNT are outside this format
     /// (the regional building draw uses 200).
-    pub const COUNT: u8 = TOWER_SLITS + 1;
+    pub const COUNT: u8 = AIRCRAFT_METAL + 1;
     /// Quarry-faced buff sandstone of Stanford University, and the same
     /// stone with windows and with painted arches (`landmark/stanford`).
     pub const QUAD_STONE: u8 = AIRLINER_TEAL + 1;
@@ -178,6 +189,10 @@ pub mod material {
     pub const AIRLINER_NAVY: u8 = TERMINAL_WALL + 5;
     pub const AIRLINER_RED: u8 = TERMINAL_WALL + 6;
     pub const AIRLINER_TEAL: u8 = TERMINAL_WALL + 7;
+    /// A cabin whose windows are far apart, dark and, one after it, lit; the
+    /// bare metal of a leading edge (`landmark/parked`).
+    pub const REGIONAL_CABIN: u8 = TOWER_SLITS + 1;
+    pub const AIRCRAFT_METAL: u8 = TOWER_SLITS + 3;
     /// An airport terminal's wall: closed below the texture's zero, its
     /// first storey a hall lit all night, offices above.
     pub const TERMINAL_WALL: u8 = FLIGHT_DECK + 1;
@@ -392,17 +407,142 @@ impl Placement {
     }
 }
 
+/// How thick a surface is about a vertex: what the page widens where it is
+/// thinner than a pixel, as a ring's `right`, `up` and `half` say it of a
+/// sweep.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Section {
+    /// From the middle to the side, m.
+    pub right: Vec3,
+    pub up: Vec3,
+    /// Half the part's length along its axis, m.
+    pub reach: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FaceVertex {
+    pub position: Vec3,
+    /// Where it is in its section, each from -1 to 1.
+    pub uv: [f32; 2],
+    pub section: u16,
+    pub normal: Vec3,
+    pub material: u8,
+    pub light: f32,
+    pub texture: [f32; 2],
+}
+
+/// Triangles of any shape, for what is not made of sweeps: an aircraft
+/// (`landmark/parked`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Faces {
+    pub sections: Vec<Section>,
+    pub vertices: Vec<FaceVertex>,
+    pub indices: Vec<u32>,
+}
+
 /// The complete downloadable level. A shared prototype is expanded into
 /// vertices only once, regardless of the number of placements.
 pub struct PlacedLevel {
     pub model: Model,
+    /// Beside the model's sweeps. Only a level with placements has any.
+    pub faces: Faces,
     /// Empty for the original single-mesh representation.
     pub placements: Vec<Placement>,
+}
+
+/// Bytes with the first of each value together, then the second...: they
+/// deflate to less so.
+fn planes<const N: usize>(values: &[[u8; N]]) -> impl Iterator<Item = u8> + '_ {
+    (0..N).flat_map(move |n| values.iter().map(move |v| v[n]))
+}
+
+impl Faces {
+    fn encode(&self, out: &mut Vec<u8>) {
+        let (low, high) = self.vertices.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(low, high), v| (low.min(v.position), high.max(v.position)));
+        let size = (high - low).max(Vec3::splat(1e-6));
+        for v in low.to_array().into_iter().chain(high.to_array()) {
+            out.extend(v.to_le_bytes());
+        }
+        for n in [self.sections.len(), self.vertices.len(), self.indices.len() / 3] {
+            out.extend((n as u32).to_le_bytes());
+        }
+        for s in &self.sections {
+            for v in s.right.to_array().into_iter().chain(s.up.to_array()).chain([s.reach]) {
+                out.extend(v.to_le_bytes());
+            }
+        }
+        let mut column = |of: &dyn Fn(&FaceVertex) -> [u8; 2]| out.extend(planes(&self.vertices.iter().map(of).collect::<Vec<_>>()));
+        for axis in 0..3 {
+            column(&|v| ((((v.position - low) / size)[axis].clamp(0.0, 1.0) * 65535.0).round() as u16).to_le_bytes());
+        }
+        for n in 0..2 {
+            column(&|v| snorm16(v.uv[n]).to_le_bytes());
+        }
+        for n in 0..2 {
+            column(&|v| octahedral(v.normal)[n].to_le_bytes());
+        }
+        column(&|v| v.section.to_le_bytes());
+        column(&|v| [v.material, unorm8(v.light)]);
+        for n in 0..2 {
+            out.extend(planes(&self.vertices.iter().map(|v| v.texture[n].to_le_bytes()).collect::<Vec<_>>()));
+        }
+        let steps: Vec<[u8; 4]> = self.indices.iter().scan(0u32, |before, &n| Some(n.wrapping_sub(std::mem::replace(before, n)).to_le_bytes())).collect();
+        out.extend(planes(&steps));
+    }
+
+    fn decode(r: &mut Reader) -> Result<Faces, String> {
+        let (low, high) = (r.vec3()?, r.vec3()?);
+        let [sections, vertices, triangles] = [r.u32()? as usize, r.u32()? as usize, r.u32()? as usize];
+        if sections.saturating_mul(28).saturating_add(vertices.saturating_mul(24)).saturating_add(triangles.saturating_mul(12)) > r.bytes.len() {
+            return Err("more faces than the file holds".into());
+        }
+        let sections = (0..sections).map(|_| Ok(Section { right: r.vec3()?, up: r.vec3()?, reach: r.f32()? })).collect::<Result<Vec<_>, String>>()?;
+        fn columns<const N: usize>(r: &mut Reader, count: usize) -> Result<Vec<[u8; N]>, String> {
+            let bytes = r.bytes.get(r.at..r.at + N * count).ok_or("the file ends early")?;
+            r.at += N * count;
+            Ok((0..count).map(|k| std::array::from_fn(|n| bytes[n * count + k])).collect())
+        }
+        let mut short = || columns::<2>(r, vertices);
+        let place = [short()?, short()?, short()?];
+        let uv = [short()?, short()?];
+        let normal = [short()?, short()?];
+        let (section, look) = (short()?, short()?);
+        let texture = [columns::<4>(r, vertices)?, columns::<4>(r, vertices)?];
+        let whole = |v: &[Vec<[u8; 2]>], n: usize, k: usize| i16::from_le_bytes(v[k][n]);
+        let vertices = (0..vertices)
+            .map(|n| {
+                let at = Vec3::from_array(std::array::from_fn(|k| f32::from(u16::from_le_bytes(place[k][n])) / 65535.0));
+                let section = u16::from_le_bytes(section[n]);
+                let [material, light] = look[n];
+                if usize::from(section) >= sections.len() || material >= material::COUNT {
+                    return Err(format!("a vertex of section {section} and material {material}"));
+                }
+                Ok(FaceVertex {
+                    position: low + at * (high - low).max(Vec3::splat(1e-6)),
+                    uv: std::array::from_fn(|k| f32::from(whole(&uv, n, k)) / 32767.0),
+                    section,
+                    normal: from_octahedral(std::array::from_fn(|k| whole(&normal, n, k))),
+                    material,
+                    light: f32::from(light) / 255.0,
+                    texture: std::array::from_fn(|k| f32::from_le_bytes(texture[k][n])),
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let mut last = 0u32;
+        let indices: Vec<u32> = columns::<4>(r, 3 * triangles)?.into_iter().map(|step| { last = last.wrapping_add(u32::from_le_bytes(step)); last }).collect();
+        if indices.iter().any(|&n| n as usize >= vertices.len()) {
+            return Err("a triangle names a vertex that the file does not have".into());
+        }
+        Ok(Faces { sections, vertices, indices })
+    }
 }
 
 impl PlacedLevel {
     pub fn encode(&self) -> Result<Vec<u8>, String> {
         if self.placements.is_empty() {
+            if !self.faces.indices.is_empty() {
+                return Err("faces without a placement".into());
+            }
             return Ok(self.model.encode());
         }
         if self.placements.iter().any(|p| !p.valid()) {
@@ -415,16 +555,21 @@ impl PlacedLevel {
                 body.extend(v.to_le_bytes());
             }
         }
+        let faced = !self.faces.indices.is_empty();
+        if faced {
+            self.faces.encode(&mut body);
+        }
         body.extend(self.model.body());
-        let mut out = b"LMK2".to_vec();
+        let mut out = if faced { b"LMK3" } else { b"LMK2" }.to_vec();
         out.extend(u32::try_from(body.len()).map_err(|_| "landmark level too large")?.to_le_bytes());
         out.extend(miniz_oxide::deflate::compress_to_vec(&body, 9));
         Ok(out)
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, String> {
-        if !bytes.starts_with(b"LMK2") {
-            return Ok(Self { model: Model::decode(bytes)?, placements: Vec::new() });
+        let faced = bytes.starts_with(b"LMK3");
+        if !faced && !bytes.starts_with(b"LMK2") {
+            return Ok(Self { model: Model::decode(bytes)?, faces: Faces::default(), placements: Vec::new() });
         }
         let body = inflated(bytes)?;
         let mut r = Reader { bytes: &body, at: 0 };
@@ -442,7 +587,30 @@ impl PlacedLevel {
             if !placement.valid() { return Err("invalid landmark placement".into()); }
             placements.push(placement);
         }
-        Ok(Self { model: Model::from_body(&body[r.at..])?, placements })
+        let faces = if faced { Faces::decode(&mut r)? } else { Faces::default() };
+        Ok(Self { model: Model::from_body(&body[r.at..])?, faces, placements })
+    }
+
+    /// The triangles of one copy: the model's, then the faces.
+    pub fn mesh(&self) -> Mesh {
+        let mut mesh = self.model.mesh();
+        let first = mesh.vertices.len() as u32;
+        mesh.vertices.extend(self.faces.vertices.iter().map(|v| {
+            let section = &self.faces.sections[usize::from(v.section)];
+            Vertex {
+                position: v.position,
+                uv: v.uv,
+                reach_right: section.right,
+                reach_up: section.up,
+                reach: section.reach,
+                normal: v.normal,
+                light: v.light,
+                material: v.material,
+                texture: v.texture,
+            }
+        }));
+        mesh.indices.extend(self.faces.indices.iter().map(|n| n + first));
+        mesh
     }
 }
 
@@ -944,16 +1112,39 @@ mod tests {
             Placement { translation: Vec3::ZERO, rotation: glam::Quat::IDENTITY, scale: Vec3::ONE },
             Placement { translation: Vec3::X, rotation: glam::Quat::from_rotation_z(std::f32::consts::FRAC_PI_2), scale: Vec3::splat(2.) },
         ];
-        let level = PlacedLevel { model: column(), placements: placements.clone() };
+        let level = PlacedLevel { model: column(), faces: Faces::default(), placements: placements.clone() };
         let file = level.encode().unwrap();
         assert_eq!(&file[..4], b"LMK2");
         let loaded = PlacedLevel::decode(&file).unwrap();
         assert_eq!(loaded.placements, placements);
         assert_eq!(loaded.model, column().rounded());
         assert!((loaded.placements[1].point(Vec3::X) - Vec3::new(1., 2., 0.)).length() < 1e-6);
-        let ordinary = PlacedLevel { model: column(), placements: Vec::new() };
+        let ordinary = PlacedLevel { model: column(), faces: Faces::default(), placements: Vec::new() };
         assert_eq!(ordinary.encode().unwrap(), column().encode());
         assert!(PlacedLevel::decode(&file[..file.len() / 2]).is_err());
+    }
+
+    #[test]
+    fn faces_travel_with_their_placements() {
+        let vertex = |x: f32, y: f32, section: u16, material: u8| FaceVertex { position: Vec3::new(x, y, x * y), uv: [0.5, -1.0], section, normal: Vec3::new(y, x, 1.0).normalize(), material, light: 0.6, texture: [12.5, -0.25] };
+        let faces = Faces {
+            sections: vec![Section { right: Vec3::Y, up: Vec3::Z, reach: 1.0 }, Section { right: Vec3::X, up: Vec3::Z, reach: 0.02 }],
+            vertices: vec![vertex(-3.0, 0.0, 0, 1), vertex(2.0, 0.5, 1, 2), vertex(1.0, 7.0, 0, 1), vertex(0.0, -4.0, 1, 2)],
+            indices: vec![0, 1, 2, 3, 1, 0],
+        };
+        let placements = vec![Placement { translation: Vec3::X, rotation: glam::Quat::IDENTITY, scale: Vec3::ONE }];
+        let level = PlacedLevel { model: column(), faces: faces.clone(), placements };
+        let file = level.encode().unwrap();
+        assert_eq!(&file[..4], b"LMK3");
+        let loaded = PlacedLevel::decode(&file).unwrap();
+        assert_eq!((loaded.model, &loaded.faces.indices, loaded.faces.sections.len()), (column().rounded(), &faces.indices, 2));
+        for (a, b) in loaded.faces.vertices.iter().zip(&faces.vertices) {
+            assert!(a.position.distance(b.position) < 1e-3 && a.normal.distance(b.normal) < 1e-3, "{:?} for {:?}", a.position, b.position);
+            assert!((a.uv[0] - b.uv[0]).abs() < 1e-4 && (a.uv[1] - b.uv[1]).abs() < 1e-4 && (a.light - b.light).abs() < 0.003);
+            assert_eq!((a.section, a.material, a.texture), (b.section, b.material, b.texture));
+        }
+        assert!(PlacedLevel::decode(&file[..file.len() / 2]).is_err());
+        assert!(PlacedLevel { placements: Vec::new(), ..level }.encode().is_err());
     }
 
     #[test]

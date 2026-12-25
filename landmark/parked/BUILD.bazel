@@ -1,0 +1,56 @@
+load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+# The playable aircraft as they stand parked (README.md).
+rust_library(
+    name = "parked",
+    srcs = ["foil.rs", "lib.rs", "outline.rs", "rod.rs", "simplify.rs", "soup.rs", "surface.rs"],
+    crate_root = "lib.rs",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//landmark/format",
+        "//laps",
+        "//model",
+        "@crates//:glam",
+        "@crates//:serde",
+    ],
+)
+
+# What stands them somewhere: the landmarks of their copies.
+rust_library(
+    name = "stand",
+    srcs = ["stand.rs"],
+    crate_name = "parked_stand",
+    crate_root = "stand.rs",
+    visibility = ["//landmark:__subpackages__"],
+    deps = [
+        ":parked",
+        "//landmark/format",
+        "//landmark/records",
+        "@crates//:glam",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_binary(
+    name = "shape",
+    srcs = ["main.rs"],
+    crate_root = "main.rs",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":parked",
+        "//landmark/format",
+        "@crates//:clap",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "parked_test",
+    size = "small",
+    crate = ":parked",
+    # The playable models that the outlines are held against.
+    data = ["//assets/aircraft/%s:%s.glb" % (name, name) for name in ["b738", "c172sp", "crj7", "pa28"]],
+    tags = ["cpu:4"],
+)

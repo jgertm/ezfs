@@ -932,8 +932,8 @@ const MAST_LUMENS: f32 = 260_000.0;
 /// The white of its LED lamps, K: a choice.
 const MAST_KELVIN: f32 = 5000.0;
 
-/// The shortest lead-in line of an airliner's stand, m: a choice. An
-/// E175 is 32 m long, a light aircraft 8.
+/// The shortest lead-in line of an airliner's stand, m: a choice. A
+/// CRJ-700 is 32 m long, a light aircraft 8.
 const AIRLINER_LEAD: f64 = 15.0;
 /// How far back of a lead-in line's end the middle of the airliner is,
 /// and how far from there a mast may be for the stand to be lit, m:

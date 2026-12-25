@@ -127,6 +127,7 @@ pub fn entry(
         tile: [tile.level as u32, tile.x, tile.y],
         levels,
         lights: None,
+        copies: None,
     }
 }
 
@@ -134,6 +135,7 @@ pub fn entry(
 pub fn alone(model: Model) -> PlacedLevel {
     PlacedLevel {
         model,
+        faces: Default::default(),
         placements: vec![],
     }
 }
@@ -156,7 +158,7 @@ pub fn write(
 ) -> Result<(Level, Extent), String> {
     let bytes = level.encode()?;
     fs::write(out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
-    let mesh = level.model.mesh();
+    let mesh = level.mesh();
     let mut extent = Extent::EMPTY;
     let mut include = |offset: Vec3| {
         let p = plan.of(mesh.origin + offset.as_dvec3());

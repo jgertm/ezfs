@@ -163,7 +163,7 @@ const FLOOD_COLOR = 1024u;
 // generator first uses a finish. Older renderers with this reservation draw
 // an unfamiliar finish as neutral matte grey, including after dusk.
 const UNUSED = Finish(0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, LOOK_WALLS[3]);
-const FINISHES = array<Finish, 138>(
+const FINISHES = array<Finish, 141>(
     Finish(0, .85, .18, PATCHES, vec4f(.085,0,0,0), METRIC, CLOSED, FLOOD_WARM, vec3f(.66,.48,.30)), // 19 Palace travertine
     Finish(0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE, vec3f(.73,.72,.69)), // 20 Floodlit concrete
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.43,.13,.055)), // 21 Terracotta
@@ -299,7 +299,7 @@ const FINISHES = array<Finish, 138>(
     Finish(0, .28, 0, PLAIN, NONE, SURVEY, vec4f(.72,.48,GREY_GLASS,RECT), LIT_PANE, vec3f(.80,.81,.82)), // 136 Lit cabin
     Finish(0, .28, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.017,.045,.15)), // 137 Airliner navy
     Finish(0, .28, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.42,.018,.028)), // 138 Airliner red
-    Finish(0, .28, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.010,.16,.19)), // 139 Airliner teal
+    Finish(0, .28, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.008,.115,.135)), // 139 Airliner teal
     // Stanford University's Main Quad, Memorial Church and Hoover Tower. The
     // reflectances are measured (assets/landmarks/README.md, "Stanford colours").
     Finish(0, .92, .30, COURSES, vec4f(.45,.95,.03,.30), METRIC, CLOSED, OFF, QUAD_SANDSTONE), // 140 Quarry-faced sandstone
@@ -319,6 +319,11 @@ const FINISHES = array<Finish, 138>(
     Finish(0, .9, .16, PATCHES, vec4f(.06,0,0,0), METRIC, CLOSED, FLOOD_COLOR, TOWER_BUFF), // 154 Its floodlit belfry
     Finish(0, .9, .16, PLAIN, NONE, SURVEY, vec4f(.62,.90,SHADE,ARCH), FLOOD_COLOR, TOWER_BUFF), // 155 Its arched openings
     Finish(0, .9, .16, PLAIN, NONE, SURVEY, vec4f(.26,.30,GREY_GLASS,RECT), OCCUPIED | WINDOW_POINTS, TOWER_BUFF), // 156 Its slits
+    // The parked aircraft made from the playable ones (landmark/parked), in
+    // the colours of those (assets/aircraft/*/model.py).
+    Finish(0, .28, 0, PLAIN, NONE, SURVEY, vec4f(.72,.31,GREY_GLASS,RECT), OFF, vec3f(.80,.81,.82)), // 157 Dark cabin, windows far apart
+    Finish(0, .28, 0, PLAIN, NONE, SURVEY, vec4f(.72,.31,GREY_GLASS,RECT), LIT_PANE, vec3f(.80,.81,.82)), // 158 Lit cabin, windows far apart
+    Finish(.85, .30, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.56,.57,.58)), // 159 Bare metal
 );
 
 fn finish_of(id: u32) -> Finish {

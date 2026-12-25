@@ -468,20 +468,26 @@ impl Skeleton {
     }
 }
 
-/// Whether an aircraft touches a solid where it is, or is inside it.
+/// How near a solid an aircraft at a start may be to count as inside it, m:
+/// it settles on its wheels by less. A choice.
+const SETTLE: f64 = 0.05;
+
+/// Whether an aircraft touches a solid where it is, but for what it settles
+/// by, or is inside it.
 pub fn is_within(ac: &Aircraft, solid: &Arc<Solid>, s: &State) -> bool {
-    solid.near(s.pos, ac.skeleton.reach) && (struck(ac, std::slice::from_ref(solid), s, s).is_some() || solid.holds(s.pos))
+    solid.near(s.pos, ac.skeleton.reach) && (struck(ac, std::slice::from_ref(solid), s, s, SETTLE).is_some() || solid.holds(s.pos))
 }
 
 /// Whether the aircraft strikes one of `solids` on its way from one state to
 /// the next.
 pub fn strikes(ac: &Aircraft, solids: &[Arc<Solid>], from: &State, to: &State) -> bool {
-    struck(ac, solids, from, to).is_some()
+    struck(ac, solids, from, to, 0.0).is_some()
 }
 
 /// What the aircraft strikes on its way from one state to the next: for
-/// each part, the most of its strength that one of `solids` takes.
-fn struck(ac: &Aircraft, solids: &[Arc<Solid>], from: &State, to: &State) -> Option<[f64; PARTS]> {
+/// each part, the most of its strength that one of `solids` takes. What is
+/// nearer than `beside` counts.
+fn struck(ac: &Aircraft, solids: &[Arc<Solid>], from: &State, to: &State, beside: f64) -> Option<[f64; PARTS]> {
     let way = from.pos.distance(to.pos);
     let middle = 0.5 * (from.pos + to.pos);
     let mut taken = [0.0; PARTS];
@@ -503,7 +509,7 @@ fn struck(ac: &Aircraft, solids: &[Arc<Solid>], from: &State, to: &State) -> Opt
                 points[n] = from.pos + from.att * corner;
                 points[piece.count + n] = to.pos + to.att * corner;
             }
-            if solid.meets(&points[..2 * piece.count], piece.radius) {
+            if solid.meets(&points[..2 * piece.count], piece.radius + beside) {
                 taken[piece.part as usize] = share;
             }
         }
@@ -519,7 +525,7 @@ pub(crate) fn after_strikes(ac: &Aircraft, solids: &[Arc<Solid>], from: &State, 
     if solids.is_empty() || (from.crashed && to.vel.length() < SLOW) {
         return to;
     }
-    let Some(taken) = struck(ac, solids, from, &to) else { return to };
+    let Some(taken) = struck(ac, solids, from, &to, 0.0) else { return to };
     let damage = Part::ALL.into_iter().filter(|&p| taken[p as usize] > 0.0).fold(to.damage, |d: Damage, p| d.struck(ac, p, taken[p as usize]));
     let crashed = to.crashed || taken[Part::Fuselage as usize] > 0.0 && damage.gone(Part::Fuselage);
     let burns = crashed && !from.crashed && to.vel.length() > crate::wreck::BURNS;

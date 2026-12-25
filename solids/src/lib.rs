@@ -12,7 +12,7 @@ use std::sync::Arc;
 use building::tile::Tile;
 use glam::{DVec3, Vec3};
 use landmark::bridges::{self, Node};
-use landmark::index::{Entry, Index};
+use landmark::index::{Copies, Entry, Index, placed};
 use landmark::mesh::{PlacedLevel, material};
 use sim::State;
 use sim::solid::{HARD, LEAVES, Place, Shape, Solid};
@@ -99,7 +99,7 @@ pub struct File {
 
 #[derive(Clone, Debug)]
 enum Kind {
-    Landmark(Standing),
+    Landmark(Standing, Option<Copies>),
     Bridges,
     /// The tile over it, whose buildings it can repeat.
     Buildings(Option<Arc<Tile>>),
@@ -140,10 +140,10 @@ enum Under {
 impl File {
     pub fn read(self, bytes: &[u8]) -> Result<Read, String> {
         match (self.kind, self.source) {
-            (Kind::Landmark(standing), _) => Ok(Read { solids: landmark_solids(&PlacedLevel::decode(bytes)?, standing), under: Under::Nothing }),
+            (Kind::Landmark(standing, copies), _) => Ok(Read { solids: landmark_solids(&placed(bytes, copies.as_ref())?, standing), under: Under::Nothing }),
             (Kind::Bridges, _) => {
                 let tile = bridges::Tile::decode(bytes)?;
-                let solids = if tile.children.is_empty() { landmark_solids(&PlacedLevel { model: tile.model, placements: Vec::new() }, Standing::All) } else { Vec::new() };
+                let solids = if tile.children.is_empty() { landmark_solids(&PlacedLevel { model: tile.model, faces: Default::default(), placements: Vec::new() }, Standing::All) } else { Vec::new() };
                 Ok(Read { solids, under: Under::Bridges(tile.children) })
             }
             (Kind::Buildings(parent), Source::Buildings(id)) => Ok(Read::buildings(Arc::new(Tile::decode(bytes, id, parent.as_deref())?))),
@@ -160,13 +160,16 @@ impl Read {
     }
 }
 
+/// How far a landmark's solid may be from its finest level, m: a choice.
+const SOLID: f64 = 0.05;
+
 /// The solids of a landmark's level, from its file.
 pub fn landmark(bytes: &[u8]) -> Result<Vec<Arc<Solid>>, String> {
     Ok(landmark_solids(&PlacedLevel::decode(bytes)?, Standing::All))
 }
 
 fn landmark_solids(level: &PlacedLevel, standing: Standing) -> Vec<Arc<Solid>> {
-    let mesh = level.model.mesh();
+    let mesh = level.mesh();
     let corners: Vec<Vec3> = mesh.vertices.iter().map(|v| v.position).collect();
     let places: Vec<Place> = level.placements.iter().map(|p| Place { translation: p.translation, rotation: p.rotation, scale: p.scale }).collect();
     let of = |crush: f64, take: &dyn Fn(u8) -> bool| {
@@ -327,8 +330,9 @@ impl World {
                 let Some(standing) = standing(entry).filter(|_| meets(entry.centre(), &entry.half)) else { continue };
                 let source = Source::Landmark(n);
                 found(Found::File(source, nearest(&|from| entry.distance(from)), Box::new(move || {
-                    let level = &entry.levels[0];
-                    File { source, path: level.path.clone(), digest: level.digest.clone(), bytes: level.bytes, kind: Kind::Landmark(standing) }
+                    // Not finer than a collision needs.
+                    let level = entry.levels.iter().rev().find(|level| level.tolerance <= SOLID).unwrap_or(&entry.levels[0]);
+                    File { source, path: level.path.clone(), digest: level.digest.clone(), bytes: level.bytes, kind: Kind::Landmark(standing, entry.copies.clone()) }
                 })));
             }
         }

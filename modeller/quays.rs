@@ -176,7 +176,7 @@ fn make(s: &Survey, f: &Frame, kind: Kind, tolerance: f64) -> Result<PlacedLevel
     }
     let mut model = landmark_format::occlusion::bake(&model);
     model.origin = p.origin();
-    Ok(PlacedLevel { model, placements })
+    Ok(PlacedLevel { model, faces: Default::default(), placements })
 }
 fn main() -> Result<(), String> {
     let a = Args::parse();

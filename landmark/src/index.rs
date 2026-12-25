@@ -51,6 +51,8 @@
 //!   ECEF, m, and `radius`, a sphere holding everything under it;
 //!   `thickness`, m; `cells` and `landmarks`, what is under it, by number
 //!   in their lists. Empty when there are no landmarks.
+//! - An entry's optional `copies` (`Copies`): landmarks of one shape name the
+//!   same files, and this says where each one's copies stand and their paint.
 //! - Optional `grids`: landmarks made alike, written as rows (`Grid`).
 //!   Each row has the landmark's number in `landmarks` as read whole.
 //! - `lights`: sets of lights that belong to no landmark, a region's,
@@ -107,10 +109,12 @@
 //! the whole landmark.
 
 use geodesy::Geodetic;
-use glam::DVec3;
+use glam::{DVec3, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use terrain::TileId;
+
+use crate::mesh::{PlacedLevel, Placement};
 
 pub const FORMAT: u32 = 2;
 
@@ -290,6 +294,43 @@ pub struct Entry {
     /// night (README, "Lights").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lights: Option<Lights>,
+    /// Where copies of its levels' shape stand, if other landmarks have the
+    /// same files: `Entry::decode` puts them there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copies: Option<Copies>,
+}
+
+/// The copies of a shape whose files several landmarks have.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Copies {
+    /// ECEF, m.
+    pub origin: [f64; 3],
+    /// Each copy's place from the origin, m, and the quaternion that turns
+    /// it: x, y, z, then x, y, z, w.
+    pub at: Vec<[f32; 7]>,
+    /// The materials that these copies have in place of the files' own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paint: Vec<[u8; 2]>,
+}
+
+/// A level from its file, with its landmark's copies if it has them.
+pub fn placed(bytes: &[u8], copies: Option<&Copies>) -> Result<PlacedLevel, String> {
+    let level = PlacedLevel::decode(bytes)?;
+    Ok(match copies { Some(copies) => copies.of(level), None => level })
+}
+
+impl Copies {
+    fn of(&self, level: PlacedLevel) -> PlacedLevel {
+        let PlacedLevel { mut model, mut faces, .. } = level;
+        model.origin = DVec3::from_array(self.origin);
+        for v in &mut faces.vertices {
+            if let Some([_, to]) = self.paint.iter().find(|[from, _]| *from == v.material) {
+                v.material = *to;
+            }
+        }
+        let placements = self.at.iter().map(|&[x, y, z, i, j, k, w]| Placement { translation: Vec3::new(x, y, z), rotation: Quat::from_xyzw(i, j, k, w).normalize(), scale: Vec3::ONE }).collect();
+        PlacedLevel { model, faces, placements }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -496,6 +537,11 @@ impl Entry {
         Entry { centre, half, radius: up(self.radius + moved), thickness: up(self.thickness), ..self }
     }
 
+    /// One of its levels, from the level's file.
+    pub fn decode(&self, bytes: &[u8]) -> Result<PlacedLevel, String> {
+        placed(bytes, self.copies.as_ref())
+    }
+
     pub fn is_vegetation(&self) -> bool {
         self.is_ground_vegetation() || self.levels.first().is_some_and(|level|
             level.path.starts_with("assets/landmarks/sf_street_trees_")
@@ -506,10 +552,10 @@ impl Entry {
         self.levels.first().is_some_and(|level| level.path.starts_with("assets/landmarks/wind_turbines/"))
     }
 
-    /// Parked airliners (`assets/landmarks/airliners.bzl`): each airport's
-    /// are in a directory of their own.
-    pub fn is_airliners(&self) -> bool {
-        self.levels.first().and_then(|level| level.path.strip_prefix("assets/landmarks/")).and_then(|path| path.split('/').next()).is_some_and(|dir| dir.ends_with("_airliners"))
+    /// Parked aircraft, which share their shapes' files, and the jet bridges
+    /// at them (`assets/landmarks/airliners.bzl`).
+    pub fn is_parked(&self) -> bool {
+        self.copies.is_some() || self.levels.first().and_then(|level| level.path.strip_prefix("assets/landmarks/")).and_then(|path| path.split('/').next()).is_some_and(|dir| dir.ends_with("_airliners"))
     }
 
     pub fn is_ground_vegetation(&self) -> bool {
@@ -935,7 +981,7 @@ fn alike(entry: &Entry, shadow_levels: &std::collections::BTreeMap<String, usize
     let key = file.strip_suffix(".0.lmk")?;
     let name = entry.name.strip_suffix(key)?.strip_suffix(' ')?;
     let made = entry.levels.iter().enumerate().all(|(i, level)| level.pavement.is_none() && level.path == format!("{path}/{key}.{i}.lmk"));
-    (made && entry.lights.is_none() && !shadow_max_texel.contains_key(finest)).then(|| {
+    (made && entry.lights.is_none() && entry.copies.is_none() && !shadow_max_texel.contains_key(finest)).then(|| {
         let tolerances = entry.levels.iter().map(|l| l.tolerance.to_bits()).collect();
         ((name.to_string(), path.to_string(), entry.attribution.clone(), tolerances, shadow_levels.get(finest).copied()), key.to_string())
     })
@@ -993,7 +1039,7 @@ impl Listed {
                 if at.is_some() {
                     return Err(format!("two landmarks numbered {n}"));
                 }
-                *at = Some(Entry { name: format!("{} {key}", grid.name), attribution: grid.attribution.clone(), centre, half, radius, thickness, tile, levels, lights: None });
+                *at = Some(Entry { name: format!("{} {key}", grid.name), attribution: grid.attribution.clone(), centre, half, radius, thickness, tile, levels, lights: None, copies: None });
             }
         }
         let mut rest = std::mem::take(&mut listed.landmarks).into_iter();
@@ -1050,6 +1096,7 @@ mod tests {
             thickness: 26.0,
             tile: [0, 0, 0],
             lights: None,
+            copies: None,
             levels: [0.1, 0.4, 1.6, 6.4, 25.6]
                 .iter()
                 .map(|&tolerance| Level { tolerance, path: String::new(), bytes: 0, inflated: 0, digest: String::new(), triangles: 0, pavement: None })

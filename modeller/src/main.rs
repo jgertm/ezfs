@@ -529,6 +529,7 @@ fn run(command: Command) -> Result<(), String> {
                     },
                     levels,
                     lights: Some(lit),
+                    copies: None,
                 },
             )
         }
@@ -611,6 +612,7 @@ fn run(command: Command) -> Result<(), String> {
                     tile: [id.level as u32, id.x, id.y],
                     levels,
                     lights: Some(lit),
+                    copies: None,
                 },
             )
         }

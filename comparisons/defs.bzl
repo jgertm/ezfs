@@ -104,7 +104,10 @@ def drawer_inputs_test(name, drawer, aircraft = None):
     """
     native.genquery(
         name = name + "_labels",
-        expression = "filter('^//assets/aircraft/', deps(%s))" % drawer,
+        # But for what a parked shape is made from (landmark/parked): that
+        # shape stays the same unless the outside of the aircraft changes, and
+        # then every picture with a parked one does.
+        expression = "let all = deps(%s) in filter('^//assets/aircraft/', $all except deps(kind('^parked_shape rule', $all)))" % drawer,
         scope = [drawer],
         tags = ["manual"],
     )

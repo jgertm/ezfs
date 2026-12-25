@@ -209,7 +209,7 @@ mod tests {
     }
 
     fn entry(name: &str, levels: Vec<Level>) -> Entry {
-        Entry { name: name.into(), attribution: vec![], centre: [0.0; 3], half: [[0.0; 3]; 3], radius: 1.0, thickness: 1.0, tile: [0, 0, 0], levels, lights: None }
+        Entry { name: name.into(), attribution: vec![], centre: [0.0; 3], half: [[0.0; 3]; 3], radius: 1.0, thickness: 1.0, tile: [0, 0, 0], levels, lights: None, copies: None }
     }
 
     fn none(_: &str) -> Result<u64, String> {

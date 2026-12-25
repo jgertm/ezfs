@@ -246,6 +246,7 @@ fn main() -> Result<(), String> {
         tile: [tile.level as u32, tile.x, tile.y],
         levels: results.into_iter().map(|(level, _)| level).collect(),
         lights: None,
+        copies: None,
     };
     let mut json = serde_json::to_string_pretty(&entry).map_err(|e| e.to_string())?;
     json.push('\n');

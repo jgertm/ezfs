@@ -290,6 +290,7 @@ A picture is in the cache until one of its inputs changes. The cache makes a cha
 - Each aircraft has its own [drawer](defs.bzl), which reads only the files of that aircraft.
 - A scene without an aircraft uses the [stand-in](stand_in/), an aircraft that does not change.
 - `drawer_inputs_test` fails if a drawer reads the files of a different aircraft.
+- The test permits the playable models of the [parked airliners](../landmark/parked/README.md). A picture changes only if their outside changes.
 
 A picture fails if the program cannot read a file, or if the picture is not ready in 60 seconds.
 The message gives the files, or the parts that the picture waited for.

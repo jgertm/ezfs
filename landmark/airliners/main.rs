@@ -10,15 +10,16 @@ use std::{collections::BTreeMap, error::Error, fs, path::PathBuf};
 
 use clap::Parser;
 use geodesy::Geodetic;
-use glam::{DMat3, DQuat, DVec2, DVec3, Quat, Vec3};
+use glam::{DVec2, DVec3, Quat, Vec3};
 use landmark_format::{
-    index::{self, Entry, Level},
-    mesh::{Model, PlacedLevel, Placement},
+    index::{self, Entry},
+    mesh::{Faces, PlacedLevel, Placement},
 };
 use landmark_records::{osm::Extract, plan::Plan};
+use parked_stand::{Files, Listed, SHADOW_TEXEL, Shape, Stand, listed, on_legs};
 use serde::Serialize;
 
-use kinds::KINDS;
+use kinds::{NARROW, Type, WIDE};
 use shape::{LEVELS, LIVERIES};
 use stands::Parked;
 
@@ -35,6 +36,9 @@ struct Args {
     /// The terrain's blocks.
     #[arg(long)]
     terrain: Vec<PathBuf>,
+    /// The parked shapes of the playable airliners (`landmark/parked`).
+    #[arg(long)]
+    shape: Vec<Shape>,
     /// Where the meshes go, and where they are served from.
     #[arg(long)]
     out: PathBuf,
@@ -53,10 +57,6 @@ struct Args {
 /// The side of the square of ground whose airliners are one landmark for
 /// each type and livery, and whose jet bridges are one, m: one level of detail serves all of it. A choice.
 const CELL: f64 = 250.0;
-
-/// The widest texel of a shadow cascade an airliner casts into, m: the
-/// cascades to 900 m (`render/src/shadow.rs`).
-const SHADOW_TEXEL: f64 = 1.0;
 
 #[derive(Serialize)]
 struct Airliner {
@@ -88,21 +88,19 @@ struct JetBridge {
     end: [f64; 3],
 }
 
-/// An entry with the widest shadow texel, which `modeller index` reads.
-#[derive(Serialize)]
-struct Listed {
-    #[serde(flatten)]
-    entry: Entry,
-    shadow_max_texel: f64,
-}
-
 fn main() -> Result<(), Box<dyn Error>> {
     let args = Args::parse();
     let map = Extract::from_json(&fs::read_to_string(&args.map)?)?;
     let bounds = map.bounds;
     let plan = Plan::at(Geodetic::from_degrees((bounds.south + bounds.north) / 2.0, (bounds.west + bounds.east) / 2.0, 0.0));
     let ground = landmark_ground::Ground::new(&args.terrain, 13)?;
-    let parked = stands::choose(&map, &plan);
+    let measured = NARROW.iter().map(|(id, name)| {
+        let shape = args.shape.iter().find(|s| s.id == *id).ok_or(format!("no --shape {id}"))?;
+        let (size, files) = shape.read()?;
+        Ok((Type::measured(name, &size), files))
+    }).collect::<Result<Vec<(Type, Files)>, Box<dyn Error>>>()?;
+    let types: Vec<Type> = measured.iter().map(|m| m.0.clone()).chain(WIDE.iter().map(Type::tabled)).collect();
+    let parked = stands::choose(&map, &plan, &types);
     laps::lap("choose the stands");
     // A place of the ground under plan coordinates.
     let stood = |xy: DVec2| -> Result<DVec3, String> {
@@ -111,30 +109,42 @@ fn main() -> Result<(), Box<dyn Error>> {
         Ok(plan.on_ellipsoid(xy, height))
     };
     let mut survey = Vec::new();
-    let mut groups: BTreeMap<(i64, i64, usize, usize), Vec<(DVec3, DQuat)>> = BTreeMap::new();
+    let mut groups: BTreeMap<(i64, i64, usize, usize), Vec<Stand>> = BTreeMap::new();
     for p in &parked {
-        let kind = p.kind();
+        let kind = p.kind;
         let half = kind.track / 2.0;
         let nose = stood(p.at(kind.nose_gear, 0.0))?;
         let [left, right] = [stood(p.at(kind.main_gear, half))?, stood(p.at(kind.main_gear, -half))?];
-        let foot = (left + right) / 2.0;
-        // It stands on its three legs.
-        let ahead = (nose - foot).normalize();
-        let up = ahead.cross(left - right).normalize();
-        let turn = DQuat::from_mat3(&DMat3::from_cols(ahead, up.cross(ahead), up));
+        let (foot, turn) = on_legs(nose, left, right);
         let at = p.at(kind.main_gear, 0.0);
         let livery = (stands::chance(foot, 4) * LIVERIES.len() as f64) as usize;
         let cell = (at / CELL).floor();
-        groups.entry((cell.x as i64, cell.y as i64, p.kind, livery)).or_default().push((foot, turn));
+        groups.entry((cell.x as i64, cell.y as i64, p.number, livery)).or_default().push((foot, turn));
         survey.push(record(p, &plan, foot));
     }
-    let shapes: Vec<Vec<Vec<Model>>> = KINDS.iter().map(|k| LIVERIES.iter().map(|&l| (0..LEVELS.len()).map(|n| shape::model(k, l, n)).collect()).collect()).collect();
-    laps::lap("make the shapes");
+    // A playable airliner has one shape, which each livery paints; the
+    // others have one for each livery.
+    let mut simple: BTreeMap<(usize, usize), Files> = BTreeMap::new();
     let mut entries = Vec::new();
     for (n, ((_, _, kind, livery), stands)) in groups.iter().enumerate() {
-        entries.push(entry(&args, n, &plan, KINDS[*kind].name, placed(&shapes[*kind][*livery], stands))?);
+        let (files, paint) = match measured.get(*kind) {
+            Some((_, files)) => (files, LIVERIES[*livery].paint()),
+            None => {
+                let files = match simple.entry((*kind, *livery)) {
+                    std::collections::btree_map::Entry::Occupied(held) => held.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(place) => {
+                        let model = |level| shape::model(&WIDE[kind - measured.len()], LIVERIES[*livery], level);
+                        let itself = Placement { translation: Vec3::ZERO, rotation: Quat::IDENTITY, scale: Vec3::ONE };
+                        let levels: Vec<PlacedLevel> = (0..LEVELS.len()).map(|level| PlacedLevel { model: model(level), faces: Faces::default(), placements: vec![itself] }).collect();
+                        place.insert(Files::write(&args.out, &args.path, &format!("{}-{livery}", types[*kind].name), &levels)?)
+                    }
+                };
+                (&*files, vec![])
+            }
+        };
+        entries.push(files.entry(format!("{} {n}, {}", args.name, types[*kind].name), &plan, stands, paint, 2.0));
     }
-    laps::lap("place and encode the airliners");
+    laps::lap("place the airliners");
     let under = |xy: DVec2| {
         let g = geodesy::from_ecef(plan.on_ellipsoid(xy, 0.0));
         ground.height(g.lat.to_degrees(), g.lon.to_degrees()).expect("the jet bridges are on the terrain")
@@ -152,13 +162,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         squares.entry((cell.x as i64, cell.y as i64)).or_default().push(b);
     }
     for square in squares.values() {
-        let levels = bridges::models(square, &plan, &under).into_iter().map(|model| PlacedLevel { model, placements: vec![] }).collect();
-        entries.push(entry(&args, entries.len(), &plan, "jet bridges", levels)?);
+        let levels = bridges::models(square, &plan, &under).into_iter().map(|model| PlacedLevel { model, faces: Faces::default(), placements: vec![] }).collect();
+        entries.push(jet_bridges(&args, entries.len(), &plan, levels)?);
     }
     laps::lap("place and encode the jet bridges");
     let mut counts = BTreeMap::new();
     for p in &parked {
-        *counts.entry(p.kind().name).or_insert(0) += 1;
+        *counts.entry(p.kind.name).or_insert(0) += 1;
     }
     eprintln!("{}: {} airliners on {} lead-in lines: {counts:?}; {} jet bridges of {}, {} at a door; {} landmarks", args.name, parked.len(), map.ways.iter().filter(|w| w.tags.get("aeroway").is_some_and(|a| a == "parking_position")).count(), bridges.len(), map.ways.iter().filter(|w| w.tags.get("aeroway").is_some_and(|a| a == "jet_bridge")).count(), bridges.iter().filter(|b| b.serves.is_some()).count(), entries.len());
     fs::write(&args.entries, serde_json::to_vec(&entries)?)?;
@@ -168,7 +178,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 fn record(p: &Parked, plan: &Plan, foot: DVec3) -> Airliner {
-    let kind = p.kind();
+    let kind = p.kind;
     let g = geodesy::from_ecef(foot);
     let degrees = |xy: &DVec2| {
         let g = geodesy::from_ecef(plan.on_ellipsoid(*xy, 0.0));
@@ -190,47 +200,26 @@ fn record(p: &Parked, plan: &Plan, foot: DVec3) -> Airliner {
     }
 }
 
-/// The levels of an airliner on its stands.
-fn placed(shapes: &[Model], stands: &[(DVec3, DQuat)]) -> Vec<PlacedLevel> {
-    let origin = stands.iter().map(|s| s.0).sum::<DVec3>() / stands.len() as f64;
-    let placements: Vec<Placement> = stands.iter().map(|&(at, turn)| Placement { translation: (at - origin).as_vec3(), rotation: turn.as_quat(), scale: Vec3::ONE }).collect();
-    shapes.iter().map(|shape| PlacedLevel { model: Model { origin, ..shape.clone() }, placements: placements.clone() }).collect()
-}
-
-/// The landmark of a square: its airliners of one type and livery, or its
-/// jet bridges.
-fn entry(args: &Args, n: usize, plan: &Plan, what: &str, shapes: Vec<PlacedLevel>) -> Result<Listed, Box<dyn Error>> {
+/// The landmark of a square's jet bridges.
+fn jet_bridges(args: &Args, n: usize, plan: &Plan, shapes: Vec<PlacedLevel>) -> Result<Listed, Box<dyn Error>> {
     let (mut low, mut high) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
     let mut levels = Vec::new();
-    for (level, (placed, tolerance)) in shapes.iter().zip(LEVELS).enumerate() {
-        let mesh = placed.model.mesh();
-        let itself = [Placement { translation: Vec3::ZERO, rotation: Quat::IDENTITY, scale: Vec3::ONE }];
-        let placements = if placed.placements.is_empty() { &itself[..] } else { &placed.placements };
-        for v in &mesh.vertices {
-            for p in placements {
-                let at = plan.of(placed.model.origin + p.point(v.position).as_dvec3());
-                (low, high) = (low.min(at), high.max(at));
-            }
+    for (level, placed) in shapes.iter().enumerate() {
+        for v in &placed.mesh().vertices {
+            let at = plan.of(placed.model.origin + v.position.as_dvec3());
+            (low, high) = (low.min(at), high.max(at));
         }
         let bytes = placed.encode()?;
         let file = format!("{n}.{level}.lmk");
         fs::write(args.out.join(&file), &bytes)?;
-        levels.push(Level {
-            tolerance,
-            path: format!("{}/{file}", args.path),
-            bytes: bytes.len() as u64,
-            inflated: u32::from_le_bytes(bytes[4..8].try_into()?).into(),
-            digest: index::digest(&bytes),
-            triangles: (mesh.indices.len() / 3 * placements.len()) as u64,
-            pavement: None,
-        });
+        levels.push(listed(format!("{}/{file}", args.path), &bytes, placed));
     }
     let half = (high - low) / 2.0;
     let centre = plan.position((low + high) / 2.0);
     let tile = index::owner(centre, half.length());
     Ok(Listed {
         entry: Entry {
-            name: format!("{} {n}, {what}", args.name),
+            name: format!("{} {n}, jet bridges", args.name),
             attribution: vec![landmark_records::osm::ATTRIBUTION.into()],
             centre: centre.to_array(),
             half: [plan.east() * half.x, plan.north() * half.y, plan.up() * half.z].map(|v| v.to_array()),
@@ -239,6 +228,7 @@ fn entry(args: &Args, n: usize, plan: &Plan, what: &str, shapes: Vec<PlacedLevel
             tile: [u32::from(tile.level), tile.x, tile.y],
             levels,
             lights: None,
+            copies: None,
         },
         shadow_max_texel: SHADOW_TEXEL,
     })

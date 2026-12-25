@@ -239,6 +239,7 @@ fn main() -> Result<(), String> {
             }
             let placed = PlacedLevel {
                 model,
+                faces: Default::default(),
                 placements: placements.to_vec(),
             };
             let bytes = placed.encode()?;
@@ -274,6 +275,7 @@ fn main() -> Result<(), String> {
                 tile: [owner.level.into(), owner.x, owner.y],
                 levels: vec![level],
                 lights: None,
+                copies: None,
             };
             entries.push(entry);
         }
