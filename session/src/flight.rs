@@ -752,7 +752,8 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
     let autothrottle = crate::autothrottle::hands(&next.autothrottle, next.state.time, throttle_before, controls.throttle);
     // Of the FMS, what the pilot has not taken goes on.
     let (fms, autopilot, autothrottle) = if next.fms.engaged && !autopilot.engaged { crate::fms::let_go(&next.fms, &autopilot, &autothrottle, &next.state) } else { (next.fms, autopilot, autothrottle) };
-    let controls = if input::keys_give(input::function::PITCH, inputs) { crate::stops::stopped(ac, earth, &next.state, controls) } else { controls };
+    let stop = if input::keys_give(input::function::PITCH, inputs) { crate::stops::stopped } else { crate::stops::softened };
+    let controls = stop(ac, earth, &next.state, controls);
     // The parking brake holds until the pilot opens the throttle or
     // touches the brakes, and is then off.
     let parking_brake = flight.parking_brake && controls.throttle <= 0.0 && controls.brake <= 0.0;
