@@ -13,6 +13,7 @@ pub const CLIP: f64 = 0.08;
 /// camera's and a video's own sound is most of it. And their samples a second.
 pub const END: f64 = 10_000.0;
 pub const THIN: usize = 2;
+pub const ENDED: u32 = RATE as u32 / THIN as u32;
 
 /// The power in each third octave, and the A-weighted power.
 pub fn spectrum(x: &[f32]) -> ([f64; BANDS], f64) {
@@ -57,7 +58,7 @@ pub fn amplified(x: &[f32], gain: f64) -> Vec<f32> {
 pub fn ended(x: &[f32]) -> Clip {
     let x = sound::spectrum::between(x, RATE, 0.0, END);
     let gain = CLIP / spectrum(&x).1.sqrt().max(1e-12);
-    Clip::new(RATE as u32 / THIN as u32, &amplified(&x, gain).into_iter().step_by(THIN).collect::<Vec<_>>())
+    Clip::new(ENDED, &amplified(&x, gain).into_iter().step_by(THIN).collect::<Vec<_>>())
 }
 
 /// How far apart two spectra are over 50 Hz to 5 kHz: the root mean

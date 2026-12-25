@@ -21,6 +21,8 @@ LINING = .05
 NEAREST = .1
 # The part of a triangle nearer than this to the plane of the eye is cut off, metres.
 NEAR = 1e-3
+# The forward view: the tangents of 30 degrees to each side, and of 17 up and down.
+FORWARD = math.tan(math.radians(30)), math.tan(math.radians(17))
 
 
 def sub(a, b):
@@ -78,7 +80,8 @@ def see_through(faces, eye):
     """The rays that meet an opaque face, and those that go out through the back of one.
 
     Each of the second is a distance, the name of the face, and the ray.
-    The third value is the distance to the nearest face, metres.
+    The third value is the distance to the nearest face, metres. The last has the
+    rays that a drawn face stops, without the propeller.
     """
     fronts, backs, panes = {}, {}, {}
     for name, glass, corners in faces:
@@ -101,7 +104,15 @@ def see_through(faces, eye):
     holes = {cell: hit for cell, hit in backs.items()
              if apart(hit, fronts.get(cell)) > LINING and abs(apart(hit, panes.get(cell))) > LINING}
     nearest = min(hit[0] * math.hypot(*hit[2]) for hit in [*fronts.values(), *backs.values()])
-    return fronts.keys() | backs.keys(), holes, nearest
+    seen = {cell for cell, hit in fronts.items() if not hit[1].startswith("propeller")}
+    return fronts.keys() | backs.keys(), holes, nearest, seen
+
+
+def ahead(seen):
+    """The share of the forward view that the airframe covers: x is right, y is up, and z is aft."""
+    at = lambda i: abs((i + .5) / GRID * 2 - 1)
+    view = [(2, -1, i, j) for i in range(GRID) for j in range(GRID) if at(i) <= FORWARD[0] and at(j) <= FORWARD[1]]
+    return sum(cell in seen for cell in view) / len(view)
 
 
 def main():
@@ -114,7 +125,8 @@ def main():
     gltf, (first, last, sill) = glb.load(args.model), args.bow
     eye = next(node["extras"]["aircraft"]["pilot_eye"] for node in gltf["json"]["nodes"]
                if "aircraft" in node.get("extras", {}))
-    met, holes, nearest = see_through(triangles(gltf), eye)
+    met, holes, nearest, seen = see_through(triangles(gltf), eye)
+    print("the airframe covers {:.0%} of the forward view, 60 by 34 degrees".format(ahead(seen)))
     at = lambda hole: [e + hole[0] * r for e, r in zip(eye, hole[2])]
     holes = [hole for hole in holes.values() if not (first <= at(hole)[2] <= last and at(hole)[1] >= sill)]
     assert len(met) > GRID * GRID, "the eye is not in a cockpit"

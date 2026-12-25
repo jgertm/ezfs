@@ -25,6 +25,10 @@ pub fn found(path: &Path) -> PathBuf {
 }
 
 impl Audio {
+    pub fn ffmpeg(&self) -> PathBuf {
+        found(self.ffmpeg.as_ref().expect("--ffmpeg"))
+    }
+
     /// A video's samples between two times, s.
     pub fn of(&self, video: &str, from: f64, to: f64) -> Vec<f32> {
         let path = self
@@ -32,7 +36,7 @@ impl Audio {
             .iter()
             .find(|p| p.file_stem().is_some_and(|s| *s == *video))
             .unwrap_or_else(|| panic!("{video} is not among the recordings: name it in the `videos` of its target"));
-        let made = Command::new(found(self.ffmpeg.as_ref().expect("--ffmpeg")))
+        let made = Command::new(self.ffmpeg())
             .args(["-nostdin", "-v", "error", "-ss", &from.to_string(), "-t", &(to - from).to_string(), "-i"])
             .arg(found(path))
             .args(["-ac", "1", "-ar", &RATE.to_string(), "-f", "f32le", "-"])

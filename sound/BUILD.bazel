@@ -84,7 +84,39 @@ exports_files([
     "tools/compare.rs",
     "tools/flights.rs",
     "tools/looks.rs",
+    "tools/turns.rs",
 ])
+
+# The comparison's film, from two tones: whose turn it is, and how loud.
+rust_test(
+    name = "turns_test",
+    size = "small",
+    srcs = [
+        "tools/flights.rs",
+        "tools/looks.rs",
+        "tools/turns.rs",
+        "tools/turns_test.rs",
+    ],
+    crate_root = "tools/turns_test.rs",
+    data = [
+        "//render:font/glyphs.bin",
+        "@multitool//tools/ffmpeg",
+    ],
+    edition = "2024",
+    env = {
+        "FFMPEG": "$(rootpath @multitool//tools/ffmpeg)",
+        "GLYPHS": "$(rootpath //render:font/glyphs.bin)",
+    },
+    deps = [
+        ":page",
+        ":sound",
+        "//model",
+        "//sim",
+        "@crates//:base64",
+        "@crates//:glam",
+        "@crates//:png",
+    ],
+)
 
 # How an aircraft's sound is shown beside recordings and beside main's:
 # `compare`'s page, and a report of //comparisons.

@@ -19,6 +19,7 @@ mod audio;
 mod cases;
 mod flights;
 mod looks;
+mod turns;
 
 #[derive(Parser)]
 struct Args {
@@ -32,8 +33,8 @@ struct Args {
     model: PathBuf,
     #[arg(long, requires = "recordings")]
     list: Option<PathBuf>,
-    /// Where to write <name>.sound.json, the clips as WAV files, and
-    /// index.html.
+    /// Where to write <name>.sound.json, the clips as WAV files, index.html,
+    /// and by_turns.mp4: the recordings and the synthesizer by turns.
     #[arg(long, required_unless_present = "data")]
     out: Option<PathBuf>,
     /// Where to write <name>.sound.json alone, a file.
@@ -42,6 +43,9 @@ struct Args {
     /// Without recordings the page has the synthesizer alone.
     #[command(flatten)]
     audio: Audio,
+    /// The HUD's font, for the film.
+    #[arg(long)]
+    glyphs: PathBuf,
     /// An earlier run's --out.
     #[arg(long, requires = "out")]
     before: Option<PathBuf>,
@@ -189,6 +193,13 @@ fn main() {
             wav(&file("beside"), r.synthesizer.rate, &r.synthesizer.bytes()).expect("the WAV");
             wav(&file("recording"), r.recording.rate, &r.recording.bytes()).expect("the WAV");
         }
+    }
+    let turns = turns::turns(&now.cases);
+    if !turns.is_empty() {
+        let film = out.join("by_turns.mp4");
+        turns::film(&args.audio.ffmpeg(), &std::fs::read(&args.glyphs).expect("the font"), &args.name, looks::ENDED, &turns, &film);
+        println!("{}", film.display());
+        laps::lap("film");
     }
     let html = format!(
         "<!DOCTYPE html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>{0} sound</title><style>:root{{color-scheme:light dark;font:14px/1.4 system-ui}}body{{margin:1.5rem}}{1}</style><script>{2}</script><h1>{0} sound</h1>{3}</html>",
