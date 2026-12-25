@@ -263,12 +263,6 @@ local_path_override(
     path = "third_party/buildbuddy_executor",
 )
 
-bazel_dep(name = "adsb_lol")
-local_path_override(
-    module_name = "adsb_lol",
-    path = "third_party/adsb_lol",
-)
-
 bazel_dep(name = "uswtdb")
 local_path_override(
     module_name = "uswtdb",

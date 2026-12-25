@@ -28,6 +28,13 @@ pub fn with_commit(page: &str, commit: &str) -> Option<String> {
     page.contains(EMPTY).then(|| page.replace(EMPTY, &format!(r#"<meta name="ezfs-commit" content="{}">"#, commit.trim())))
 }
 
+/// The page of a server that fetches recorded flights (`//adsb`), where
+/// the page has a place to say so.
+pub fn with_recordings(page: &str) -> Option<String> {
+    const OFF: &str = r#"<meta name="ezfs-recordings" content="">"#;
+    page.contains(OFF).then(|| page.replace(OFF, r#"<meta name="ezfs-recordings" content="fetched">"#))
+}
+
 /// The type of a file that is not text: compressed already, or data
 /// that does not compress. The server leaves it uncompressed.
 pub const BINARY: &str = "application/octet-stream";
@@ -128,10 +135,9 @@ pub fn read_at((tar, offset, length): &(Arc<PathBuf>, u64, usize)) -> io::Result
     Ok(content)
 }
 
-/// The pages at a directory of their own: the About page (//about), what
-/// a site without recordings says to a link to one (//adsb), and
+/// The pages at a directory of their own: the About page (//about), and
 /// the Deck's download's page, which only the public site has.
-pub const PAGES: [&str; 3] = ["about", "adsb", "deck"];
+pub const PAGES: [&str; 2] = ["about", "deck"];
 
 /// Maps a request path to a file under `root`, refusing anything that
 /// would escape it.

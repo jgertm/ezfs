@@ -17,17 +17,11 @@ Use `broken=left_tip,engine1` to start without some parts. For their names, see 
 The simulator can fly the [recording](../recording/README.md) of a real flight. The flight starts in the air on the recorded path.
 The FMS flies the aircraft. Move the stick to take over.
 
-A link to an ADS-B Exchange map gives the aircraft and the time. The recording comes from [adsb.lol](../adsb/README.md).
+1. In the browser, open the pause menu. Select **Open recorded flight** and a trace file of readsb.
+2. In the native program, use `--trace FILE`.
 
-1. Open the aircraft and the day on the map. Copy the address of the page.
-2. In the browser, open the pause menu and select **Fly an ADS-B link**. Paste the address.
-3. As an alternative, open `/adsb?url=` with the address after it.
-4. In the native program, use `--adsb LINK`.
-
-The flight has the weather report of the nearest airport at that hour. Weather settings in the address replace the report.
-The address then contains the recording, the time, and the weather. It opens the same flight for another person.
-
-To use a trace file of readsb, select **Open recorded flight** or use `--trace FILE`. The file stays on the device.
+The file stays on the device. The flight does not have the weather of that hour. To set the weather, use the address.
+The simulator does not fetch recordings, unless an [option](../adsb/README.md#turn-it-on) turns this on.
 
 If the simulator does not have the aircraft type, a near relative flies the path. The screen tells the player.
 Add `aircraft=pc21` to fly a different aircraft on the path.

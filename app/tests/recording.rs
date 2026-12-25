@@ -26,15 +26,15 @@ fn trace() -> String {
 }
 
 #[test]
-fn a_recording_is_opened_from_the_menu_and_kept_over_a_reload() -> io::Result<()> {
-    let server = std::env::var("SERVER").expect("SERVER is set by the build");
-    // The server has the trace of a link too, so it asks no other.
+fn a_recording_is_opened_from_the_menu_and_by_default_none_is_fetched() -> io::Result<()> {
+    let program = std::env::var("SERVER").expect("SERVER is set by the build");
+    // A server that fetches has the trace of a link too, so it asks no other.
     let traces = std::path::PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("run by bazel")).join("traces");
     std::fs::create_dir_all(&traces)?;
     let mut packed = flate2::write::GzEncoder::new(std::fs::File::create(traces.join("abcdef-20625.json.gz"))?, flate2::Compression::fast());
     std::io::Write::write_all(&mut packed, trace().as_bytes())?;
     packed.finish()?;
-    let server = gallery::serve(std::path::Path::new(&server), &["--traces-dir", traces.to_str().expect("a path"), "--traces-from", "http://127.0.0.1:1"])?;
+    let server = gallery::serve(std::path::Path::new(&program), &["--fetch-recordings", "--traces-dir", traces.to_str().expect("a path"), "--traces-from", "http://127.0.0.1:1"])?;
     let chrome = &mut browser::Chrome::launch(640, 480)?;
     // By a link, in weather that the address says.
     let link = "https%3A%2F%2Fglobe.example.org%2F%3Ficao%3Dabcdef%26showTrace%3D2026-06-21%26timestamp%3D1782061500";
@@ -44,11 +44,16 @@ fn a_recording_is_opened_from_the_menu_and_kept_over_a_reload() -> io::Result<()
     assert_eq!(now["autopilot"], true, "{now}");
     assert_eq!(chrome.evaluate("location.search.includes('adsb=')")?, Value::Bool(false));
 
-    // By a file, from the menu of the same page.
+    // By a file, from the menu of a server as it is by default.
+    let server = gallery::serve(std::path::Path::new(&program), &[])?;
+    chrome.before_every_page("performance.setResourceTimingBufferSize(100000)")?;
+    chrome.open(&format!("http://localhost:{}/?stepped&sound=off&{PLAIN}&{}&{}", server.port, page::COARSE, page::DAY))?;
+    chrome.wait_for("!!document.body?.dataset.flight", chrome.patience())?;
     // The browser shows its dialog only for something the player did.
     chrome.evaluate("HTMLInputElement.prototype.click = function() { window.asked = this; window.active = navigator.userActivation.isActive }; true")?;
     press(chrome, "Escape")?;
     chrome.wait_for("document.body.dataset.menu === 'Paused'", chrome.patience())?;
+    assert_eq!(chrome.evaluate("document.body.innerText.toLowerCase().includes('ads-b')")?, Value::Bool(false));
     page::focus_row(chrome, "Open recorded flight")?;
     press(chrome, "Enter")?;
     chrome.wait_for("window.asked?.type === 'file' && window.active", chrome.patience())?;
@@ -58,23 +63,25 @@ fn a_recording_is_opened_from_the_menu_and_kept_over_a_reload() -> io::Result<()
     ))?;
 
     let flies = "location.search.includes('trace=abcdef-1782061200') && !window.asked && !!document.body?.dataset.flight";
-    for again in [false, true] {
-        if again {
-            chrome.evaluate("window.asked = true")?;
-            chrome.devtools("Page.reload", json!({}))?;
-        }
-        // While one page takes the place of another there is none to ask.
-        let limit = std::time::Instant::now() + chrome.patience();
-        while !matches!(chrome.evaluate(flies), Ok(Value::Bool(true))) {
-            assert!(std::time::Instant::now() < limit, "the recording is not flown: {:?}", chrome.evaluate("document.body.innerText"));
-            std::thread::sleep(std::time::Duration::from_millis(200));
-        }
-        let now = flight(chrome)?;
-        assert_eq!(now["autopilot"], true, "{now}");
-        assert!((now["lon"].as_f64().unwrap() + 122.2).abs() < 1e-4 && now["utc"].as_f64().unwrap() - BEGINS < 60.0, "{now}");
+    // While one page takes the place of another there is none to ask.
+    let limit = std::time::Instant::now() + chrome.patience();
+    while !matches!(chrome.evaluate(flies), Ok(Value::Bool(true))) {
+        assert!(std::time::Instant::now() < limit, "the recording is not flown: {:?}", chrome.evaluate("document.body.innerText"));
+        std::thread::sleep(std::time::Duration::from_millis(200));
     }
+    let now = flight(chrome)?;
+    assert_eq!(now["autopilot"], true, "{now}");
+    assert!((now["lon"].as_f64().unwrap() + 122.2).abs() < 1e-4 && now["utc"].as_f64().unwrap() - BEGINS < 60.0, "{now}");
+    // Nothing but the site's own files was asked for.
+    let elsewhere = "performance.getEntriesByType('resource').map(e => e.name).filter(url => !url.startsWith(location.origin + '/') && !url.startsWith('blob:') && !url.startsWith('data:') || url.includes('/adsb'))";
+    assert_eq!(chrome.evaluate(elsewhere)?, json!([]));
+    assert!(chrome.evaluate("performance.getEntriesByType('resource').length")?.as_u64() > Some(10));
     assert!(chrome.evaluate("location.search.includes('sound=off') && location.search.includes('date=2026-06-21')")?.as_bool() == Some(true));
     let problems = gallery::problems(chrome);
     assert!(problems.is_empty(), "the page reported: {problems:#?}");
+
+    // The address of a flight that was fetched, on a device without it.
+    chrome.open(&format!("http://localhost:{}/?{PLAIN}&trace=71be20-1720081992&date=2024-07-04&time=08:33:12", server.port))?;
+    chrome.wait_for("document.body?.innerText.includes('The recording is not on this device')", chrome.patience())?;
     Ok(())
 }

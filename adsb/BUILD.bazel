@@ -28,14 +28,6 @@ rust_test(
     edition = "2024",
 )
 
-# Served at adsb/ on the public site, which has no such service.
-# //server answers there itself.
-filegroup(
-    name = "page",
-    srcs = ["index.html"],
-    visibility = ["//web:__pkg__"],
-)
-
 # The searches, asked of a server in the test. No test asks adsb.lol or
 # GitHub.
 rust_test(
