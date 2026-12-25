@@ -62,11 +62,10 @@ fn the_172_takes_off_and_climbs_at_its_best_rate_speed() -> Result<(), String> {
     let field = t.altitude;
 
     // The handbook's short-field take-off (POH section 4, figure 5-5): a
-    // notch of flap, full throttle against the brakes, brakes off, the
+    // notch of flap, which the start has, full throttle against the brakes, brakes off, the
     // nose raised to lift off at 51 KIAS. Airspeeds here are calibrated,
     // as the simulation's are: the handbook's airspeed calibration with
     // 10 degrees of flap (figure 5-1) makes 51 KIAS 57.6 KCAS.
-    let flight = press(world, &flight, "KeyX");
     assert!((flight.controls.flaps - 1.0 / 3.0).abs() < 1e-9, "the flap lever at {}", flight.controls.flaps);
     let flight = wait(world, flight, 4.0);
     let flight = run_up(world, flight, 1.0, 2.0)?;

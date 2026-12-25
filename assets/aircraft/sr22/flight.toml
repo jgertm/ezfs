@@ -270,7 +270,9 @@ cockpit = [-0.031, 0.031]     # rad, 1.8 degrees either way; estimated from the 
 
 # poh:7-14: the marks on the yoke are the neutral, and that of the pitch is the take-off trim.
 # poh:7-15: the full nose right mark of the electric rudder trim has the label TAKEOFF.
+# poh:4-4, normal take-off: flaps 50 %.
 [takeoff_trim]
+flaps = "50%"
 pitch = 0.0
 roll = 0.0
 yaw = 1.0

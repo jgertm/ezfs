@@ -87,7 +87,7 @@ On the take-off roll at full power, the rudder needs approximately 100 N at the 
 
 - The pitch trim moves slower above 220 knots, as the dynamic pressure increases. The speed limit is an estimate.
 - The fin meets half of the slipstream rotation. This agrees with one pilot's report of the take-off, not with a measurement.
-- The take-off trims are computed for the least pilot force with the flaps up. The settings of the real aircraft are not published.
+- The take-off trims are computed for the least pilot force with flaps 20. The settings of the real aircraft are not published. When the flaps are up, trim the ailerons again.
 - The propeller tips can exceed their critical Mach number. Without wave drag, a constant blade drag replaces it.
 - The sections omit high-speed drag rise and shock effects. Published aircraft Mach limits exceed the validated subsonic range.
 - The engine uses estimated ground idle and fine pitch. The model omits pilot-controlled beta, reverse, and automatic feather.

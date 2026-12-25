@@ -125,7 +125,7 @@ pub enum Hold {
 /// out along it, flown there by `pilot`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Place {
-    /// On the runway on its parking brake (`Flight::on_runway`).
+    /// On the runway on its parking brake, the flaps up.
     Runway,
     /// Rolling along the centre line at full power at this airspeed, kt.
     Rolling { knots: f64 },
@@ -529,7 +529,11 @@ const CLIMB: f64 = 70.0;
 
 fn placed(world: &World, at: Place) -> Result<Flight, String> {
     let (ac, earth, site) = (world.aircraft, world.earth, world.site);
-    let runway = Flight::on_runway(ac, earth, site);
+    // No step has the flap lever, and at full power in level flight the 172
+    // passes the limit speed of its take-off flaps. Its handbook also takes
+    // off with them up.
+    let start = Flight::on_runway(ac, earth, site);
+    let runway = Flight { state: sim::State { flap: 0.0, ..start.state }, controls: Controls { flaps: 0.0, ..start.controls }, ..start };
     let heading = site.heading;
     let rolling = |knots: f64| pilot::accelerate(world, opened(runway), heading, 1.0, knots * KNOT, 60.0);
     let climbing = |feet: f64| -> Result<Flight, String> {

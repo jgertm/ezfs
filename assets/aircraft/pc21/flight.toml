@@ -378,11 +378,12 @@ gearing = 1.0                 # it moves the ailerons' neutral itself
 rig = 0.0157142                     # rad of the right aileron, up; rigged
 travel = [-0.07, 0.07]        # rad, 4 degrees either way with the rigging; estimated
 cockpit = [-0.052, 0.052]     # rad, 3 degrees either way; estimated
-# Not published. //session:takeoff_trim_test computes it: the least pilot force from brake release to the climb,
-# flaps up. With the take-off flap, 20 degrees, it is -0.53, -0.58 and 0.12.
+# Not published. //session:takeoff_trim_test computes it: the least pilot force from brake release to the climb.
+# The take-off flap of the type certificate's table (reference/limitations.toml).
 [takeoff_trim]
-pitch = -0.06
-roll = -0.26
+flaps = "20"
+pitch = -0.54
+roll = -0.58
 yaw = 0.13
 
 # Points that carry load on the ground: the bottom of each tyre with the

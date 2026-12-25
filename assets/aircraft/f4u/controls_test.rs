@@ -209,3 +209,62 @@ fn the_rudder_for_full_power_against_flight() {
     let rms = (squares / points.len() as f64).sqrt();
     assert!(rms < 2.0, "{rms:.1} degrees rms from flight");
 }
+
+/// The ailerons that hold the wings level at full power with the flaps and
+/// the gear down. The model needs more to the right than the aircraft did.
+#[test]
+fn the_ailerons_for_full_power_against_flight() {
+    let (book, ac) = (reference(), aircraft());
+    let table = book.table("wave_off");
+    let ac = ac.loaded(table.condition("weight_lb") * POUND, 0.0);
+    // The height at which the model has the power of the test: see the rudder's.
+    let height = 4500.0 * FOOT;
+    let points: Vec<[f64; 2]> = table.rows().map(|r| [r.get("mph"), r.get("aileron_deg")]).collect();
+    let flown = laps::parallel::map_singly(&points, |_, &[mph, _]| {
+        Day::STANDARD.earth(|earth| {
+            let t = trim(&ac, earth, &climbing(1.0, height, true_airspeed(mph * MPH, height, earth)));
+            assert!(t.converged, "{mph} mph");
+            let inputs = sim::rates(&ac, earth, &t.state, &t.controls).evaluation.inputs;
+            2.0 * inputs[sim::aircraft::Input::Aileron as usize] * ac.aileron_travel.to_degrees()
+        })
+    });
+    for ([mph, book], total) in points.iter().zip(&flown) {
+        println!("{mph} mph: ailerons {total:+.1} degrees in all, flight {book:+.1}");
+        assert!((total - book).abs() < 7.5, "{total:.1} degrees at {mph} mph, {book:.1} in flight");
+    }
+}
+
+/// A steady climb at full power, the flaps at `flap` and the gear down.
+fn climbing(flap: f64, height: f64, speed: f64) -> Problem {
+    let p = Problem::at_throttle(height, speed, 1.0);
+    let start = flightlab::trim::Steady { alpha: 0.12, gamma: 0.3, ..p.start };
+    Problem { flap, start, ..p }
+}
+
+/// The handbook's tabs for the take-off balance the propeller near the
+/// lift-off: the forces that hold the wings level and the heading, and the
+/// bank that develops hands off, at full power in the setting of the start.
+#[test]
+fn the_takeoff_tabs_balance_near_the_lift_off() {
+    let ac = aircraft();
+    let tabs = &ac.takeoff_trim;
+    let speeds = [80.0, 90.0, 100.0, 110.0, 120.0];
+    let flown = laps::parallel::map_singly(&speeds, |_, knots| {
+        Day::STANDARD.earth(|earth| {
+            // Clear of the ground, where the engine has its take-off power.
+            let p = Problem { roll_trim: tabs.roll.unwrap(), yaw_trim: tabs.yaw.unwrap(), ..climbing(ac.takeoff_flaps, 300.0, knots * flightlab::KNOT) };
+            let t = trim(&ac, earth, &p);
+            assert!(t.converged, "{knots} kt");
+            let c = measure::forces(&ac, &t);
+            let pounds = |axis, force: f64| force * ac.controls.strength(axis) / POUND_FORCE;
+            let after = |c: Controls| fly(&ac, earth, t.state, 1.0, 1, |_, _| c).0.omega.x.to_degrees();
+            (pounds(Axis::Roll, c.roll), pounds(Axis::Yaw, c.yaw), after(Controls { roll: 0.0, ..c }), after(Controls { roll: 0.0, yaw: 0.0, ..c }))
+        })
+    });
+    for (knots, (stick, pedals, held, free)) in speeds.iter().zip(&flown) {
+        println!("{knots} kt: stick {stick:+.1} lbf, pedals {pedals:+.0} lbf; after 1 s {held:+.1} deg/s with the stick free, {free:+.1} with the pedals free too");
+    }
+    let (stick, pedals, held, free) = flown[0];
+    assert!(stick.abs() < 0.5 && pedals.abs() < 15.0, "stick {stick} lbf, pedals {pedals} lbf");
+    assert!(held.abs() < 2.0 && free.abs() < 2.0, "it rolls at {held} and {free} deg/s");
+}

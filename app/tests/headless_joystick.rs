@@ -238,7 +238,7 @@ fn the_stick_has_every_control() {
     rig.play(STICK, "B1", |_| ());
     assert_ne!(camera(&rig.sim), before);
     let seen = rig.play(STICK, "A4", |sim| ["flaps", "airbrake", "gear"].map(|name| control(name)(sim)));
-    assert!(seen.iter().any(|c| c[0] > 0.0), "A4 back lowers the flaps");
+    assert!(seen.windows(2).any(|w| w[1][0] > w[0][0]), "A4 back lowers the flaps");
     assert_eq!(seen.last().map(|c| [c[1], c[2]]), Some([1.0, 1.0]), "the airbrake's and the gear's levers");
 }
 
@@ -349,7 +349,7 @@ fn the_throttle_goes_with_whatever_flies() {
         // The gear's lever: up, then down, whatever it was.
         let seen = rig.play(THROTTLE, "LEVER", control("gear"));
         assert_eq!((most(&seen), seen.last()), (1.0, Some(&0.0)), "with {with}");
-        assert!(rig.play(THROTTLE, "SW1", control("flaps")).iter().any(|&f| f > 0.0) || with != "nothing");
+        assert!(rig.play(THROTTLE, "SW1", control("flaps")).windows(2).any(|w| w[1] > w[0]) || with != "nothing");
         // Each click of the encoder is a press of 40 ms: up, then down.
         let start = rig.control("trim");
         let seen = rig.play(THROTTLE, "EN1", control("trim"));

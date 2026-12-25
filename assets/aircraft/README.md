@@ -210,7 +210,7 @@ See the [reference validator](../../tools/aircraft/check_reference.py) for the a
 13. Declare the aircraft targets with the [build macros](aircraft.bzl).
 14. Add the `[panel]` record to `airframe.toml`.
 15. Fit the [sound](#fit-the-sound) to recordings of the aircraft.
-16. Set the [take-off trim](#take-off-trim).
+16. Set the [take-off flaps and trim](#take-off-flaps-and-trim).
 17. Leave the posts and the roof out of the [cockpit view](#cockpit-view). Check the pilot's [eye point](#check-the-view-of-the-pilot) against a published drawing.
 18. Add the aircraft to the [fleet list](fleet.bzl).
 19. Add a cruise and a climb to the [autopilot test](../../session/tests/autopilot.rs). Add the never-exceed speed there.
@@ -219,22 +219,26 @@ See the [reference validator](../../tools/aircraft/check_reference.py) for the a
 22. Show the sound film to the user. Get the approval of the user before the merge.
 23. Show the user a film of the aircraft in the simulator, from outside and from the cockpit, before the merge.
 
-Steps 17 and 21 to 23 are required for each new aircraft. A person must see and hear the aircraft, because the tests do not find each error.
+Steps 16, 17, and 21 to 23 are required for each new aircraft. A person must see and hear the aircraft, because the tests do not find each error.
 
 The fleet target supplies the aircraft to the page, the sites, and the fleet tests. Do not list the aircraft in another package, except in a test with cases for each aircraft.
 
-### Take-off trim
+### Take-off flaps and trim
 
-An aircraft starts on a runway with the trims of `[takeoff_trim]` in `flight.toml`. They have the scale of the trim controls, from -1 to 1.
+An aircraft starts on a runway with the flaps and the trims of `[takeoff_trim]` in `flight.toml`.
+`flaps` is the name of a position of the flap lever. The trims have the scale of the trim controls, from -1 to 1.
 `pitch` is positive nose up, `roll` right wing down, and `yaw` nose right.
-Each aircraft must have the table. It must have `roll` and `yaw` only if the cockpit has these trims. If not, the build fails.
+Each aircraft must have the table, with a correct flap position. It must have `roll` and `yaw` only if the cockpit has these trims. If not, the build fails.
 
-1. Find the take-off setting in the flight manual. Write its source above the table.
+1. Find the flap position and the trim for the take-off in the flight manual. Write their source above the table.
 2. Convert the angle of a tab with its travel. Compare the result with the manual in `flight_test.rs`.
 3. If no setting is published, write zeros. The [take-off trim test](../../session/tests/takeoff_trim.rs) then gives the trims for the least pilot force.
 4. Write these trims in the file. Write above the table that they are computed.
 5. If the setting is published, add the aircraft to `PUBLISHED` in the test.
 6. Run `bazelisk test //session:takeoff_trim_test --test_arg=--nocapture --test_output=all`. Read the forces and the flight without the pilot.
+7. Release the controls at the lift-off speed and at the climb speed, with the take-off flaps and full power. The [F4U test](f4u/controls_test.rs) is an example.
+8. Confirm that the trims almost balance the aircraft. If they do not, write the reason in the README of the aircraft.
+9. Show the user the take-off flaps, the trims, and their sources at the hand-over.
 
 ### Check the view of the pilot
 

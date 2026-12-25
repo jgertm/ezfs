@@ -162,10 +162,10 @@ pub const PARKED: Controls = Controls {
     by_position: false,
 };
 
-/// `PARKED`, with the trims set for a take-off.
+/// `PARKED`, with the flaps and the trims set for a take-off.
 fn ready(ac: &Aircraft) -> Controls {
-    let trims = ac.takeoff_trim;
-    Controls { trim: trims.pitch, roll_trim: trims.roll.unwrap_or(0.0), yaw_trim: trims.yaw.unwrap_or(0.0), ..PARKED }
+    let trims = &ac.takeoff_trim;
+    Controls { flaps: ac.takeoff_flaps, trim: trims.pitch, roll_trim: trims.roll.unwrap_or(0.0), yaw_trim: trims.yaw.unwrap_or(0.0), ..PARKED }
 }
 
 impl Flight {
@@ -182,11 +182,11 @@ impl Flight {
         Flight { state: State::at_rest(ac, earth, lat, lon, heading, &ready(ac)), ..Flight::standing(ac, earth, lat, lon, heading) }
     }
 
-    /// As `parked`, but as on level ground, its rest not solved. Its trims
-    /// are set for a take-off.
+    /// As `parked`, but as on level ground, its rest not solved. Its flaps
+    /// and its trims are set for a take-off.
     pub fn standing(ac: &Aircraft, earth: &Earth, lat: f64, lon: f64, heading: f64) -> Flight {
         Flight {
-            state: State::parked(ac, earth, lat, lon, heading),
+            state: State { flap: ac.takeoff_flaps, ..State::parked(ac, earth, lat, lon, heading) },
             controls: Controls { brake: 0.0, ..ready(ac) },
             camera: Camera::Chase,
             look: Default::default(), actions: Default::default(), captured: 0, trigger: false,

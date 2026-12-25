@@ -291,8 +291,10 @@ cockpit = [-0.10, 0.10]
 washout = 3.0
 gain = [[0, 1.2], [3000, 1.2], [6000, 0.8], [10000, 0.6], [15000, 0.5], [22000, 0.4]]
 # Boeing's setting for flaps 1 and 5, 26,000 lb engines, 65 t and 20 % of the chord: 5.65 units
-# (reference/performance.toml, flight_test.rs). A start has the flaps up, for which there is none.
+# (reference/performance.toml, flight_test.rs).
+# Boeing's table and the rotation speed of airframe.toml are for flaps 5.
 [takeoff_trim]
+flaps = "5"
 pitch = 0.112
 roll = 0.0
 yaw = 0.0

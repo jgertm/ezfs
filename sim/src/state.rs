@@ -286,7 +286,8 @@ impl State {
 }
 
 impl State {
-    /// At rest where it is put, held by `c` (its brakes): on whatever
+    /// At rest where it is put, held by `c` (its brakes), its flaps where
+    /// `c` has the lever: on whatever
     /// ground is there, sloping or not, its weight, the idling
     /// propeller's thrust and the air's forces balanced by its gear and
     /// its tyres, and its engine idling steadily. `parked` stands it as
@@ -372,7 +373,7 @@ impl Rest {
             parked.engine_speed,
         ];
         let blade_pitch = ac.rotor.governor.map_or(0.0, |g| g.low_stop(true, c.throttle));
-        let base = State { blade_pitch, ..parked };
+        let base = State { blade_pitch, flap: c.flaps, ..parked };
         let base = crate::dynamics::spooled(ac, earth, &base, c);
         Rest { lat, lon, heading, controls: *c, ground, x, base, rounds: 0, done: None }
     }

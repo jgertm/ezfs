@@ -33,7 +33,7 @@ The pilot flies with a side yoke. The panel shows the primary instruments of the
 | Roll | Neutral: the line on the yoke is at the mark on the panel (page 7-14) |
 | Rudder, if electric | Full nose right, with the label TAKEOFF (page 7-15) |
 
-The aircraft starts on a runway with these trims. In the model, they are near the least pilot force for the take-off.
+The aircraft starts on a runway with these trims and flaps 50 %. In the model, they are near the least pilot force for the take-off.
 
 ## Performance and handling
 

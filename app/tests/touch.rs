@@ -562,7 +562,7 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     let point = at(chrome, side, "right")?;
     hands.tap(chrome, 1, point)?;
     steps(chrome, 2)?;
-    assert!((control(chrome, "flaps")? - 1.0 / 3.0).abs() < 1e-6, "{s}: FLAPS DN, a notch");
+    assert!((control(chrome, "flaps")? - 2.0 / 3.0).abs() < 1e-6, "{s}: FLAPS DN, a notch");
     // MORE: the fuel's row tapped, off and on again. Where on a row a
     // tap does what: headless_menu_touch_test.
     let cutoff = |chrome: &mut Chrome| chrome.evaluate("JSON.parse(document.body.dataset.controls).cutoff");

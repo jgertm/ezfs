@@ -21,8 +21,9 @@ fn flaps(sim: &mut headless::Sim) -> f64 {
 #[test]
 fn the_credits_open_and_close() {
     let sim = &mut settled(&format!("?still&stepped&date=2026-04-21&time=05:30&{}", headless::PLAIN), headless::SMALL);
+    // The 172 starts with a notch of flap.
     press(sim, "KeyX", "x");
-    assert!((flaps(sim) - 1.0 / 3.0).abs() < 1e-6);
+    assert!((flaps(sim) - 2.0 / 3.0).abs() < 1e-6);
     key(sim, "Escape");
     choose(sim, "Credits");
     assert_eq!(menu(sim), "Credits");
@@ -47,12 +48,12 @@ fn the_credits_open_and_close() {
 
     // The flight keys work nothing while it is open.
     press(sim, "KeyX", "x");
-    assert!((flaps(sim) - 1.0 / 3.0).abs() < 1e-6);
+    assert!((flaps(sim) - 2.0 / 3.0).abs() < 1e-6);
     key(sim, "Escape");
     assert_eq!(menu(sim), "Paused");
     resume(sim);
     press(sim, "KeyX", "x");
-    assert!((flaps(sim) - 2.0 / 3.0).abs() < 1e-6);
+    assert!((flaps(sim) - 1.0).abs() < 1e-6);
     assert!(held(sim, "KeyS", "s", 3, "pitch") > 0.3);
     key(sim, "Escape");
     choose(sim, "Credits");

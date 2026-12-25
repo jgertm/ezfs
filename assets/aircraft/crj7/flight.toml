@@ -279,10 +279,12 @@ cockpit = [-0.10, 0.10]
 [lateral_trim.rudder.damper]
 washout = 3.0
 gain = [[0, 1.2], [3000, 1.2], [6000, 0.8], [10000, 0.6], [15000, 0.5], [22000, 0.4]]
-# Not published. //session:takeoff_trim_test computes it: the least pilot force from brake release to the climb,
-# flaps up. With flaps 20 it is 0.62. The other two are neutral, as the aircraft is symmetric.
+# Not published. //session:takeoff_trim_test computes it: the least pilot force from brake release to the climb.
+# The other two are neutral, as the aircraft is symmetric.
+# The published take-off lengths and the rotation speed are for flaps 20 (reference/performance.toml).
 [takeoff_trim]
-pitch = 0.42
+flaps = "20"
+pitch = 0.62
 roll = 0.0
 yaw = 0.0
 

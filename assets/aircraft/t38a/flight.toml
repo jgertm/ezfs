@@ -261,10 +261,12 @@ cockpit = [-0.0349, 0.0349]
 washout = 1.0
 gain = [[0, 1.78], [9576, 1.22], [19152, 0.88], [28728, 0.68], [38304, 0.55], [47880, 0.48]]
 # The manual has a button that sets the horizontal tail for the take-off (p. 1-20), but not the angle.
-# //session:takeoff_trim_test computes it: the least pilot force from brake release to the climb,
-# flaps up. With flaps 60 % it is 0.56. The other two are neutral, as the aircraft is symmetric.
+# //session:takeoff_trim_test computes it: the least pilot force from brake release to the climb.
+# The other two are neutral, as the aircraft is symmetric.
+# manual:9-1: the take-off speeds are for flaps 60 %.
 [takeoff_trim]
-pitch = 0.53
+flaps = "60%"
+pitch = 0.56
 roll = 0.0
 yaw = 0.0
 

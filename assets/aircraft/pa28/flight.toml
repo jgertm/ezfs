@@ -269,8 +269,10 @@ cockpit = [-0.105, 0.105]     # rad, 6 degrees either way; estimated
 # neutral" for a short field. Neutral is the tab in line with the stabilator (mm:27-30-00).
 # With the pitch trim neutral, the model needs a pull of 29 lbf, and dives hands off.
 # //session:takeoff_trim_test computes it, 4.5 degrees of tab: the least pilot force from brake
-# release to the climb, flaps up.
+# release to the climb.
+# poh:4-17, normal take-off: flaps up.
 [takeoff_trim]
+flaps = "up"
 pitch = 0.375
 yaw = 0.0
 

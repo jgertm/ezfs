@@ -18,12 +18,12 @@ fn the_keyboard_flies_the_172() {
     assert!(readout(sim, "gs") < 3.0, "moving before the throttle is touched");
     assert!((400.0..1000.0).contains(&readout(sim, "rpm")), "idling at {} RPM", readout(sim, "rpm"));
     assert_eq!(readout(sim, "g"), 1.0, "the g meter standing");
-    assert_eq!(control(sim, "flaps"), 0.0);
+    assert!((control(sim, "flaps") - 1.0 / 3.0).abs() < 1e-6, "the flaps are out for the take-off");
 
     // A command key: the flap lever moves a notch at once.
     press(sim, "KeyX", "x");
     step(sim);
-    assert!((control(sim, "flaps") - 1.0 / 3.0).abs() < 1e-6, "the flap lever at {}", control(sim, "flaps"));
+    assert!((control(sim, "flaps") - 2.0 / 3.0).abs() < 1e-6, "the flap lever at {}", control(sim, "flaps"));
 
     // The stick, the ailerons and the pedals follow their keys while
     // they are held, each way, and spring back when they are let go.
