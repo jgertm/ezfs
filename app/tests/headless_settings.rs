@@ -92,7 +92,9 @@ fn the_address_is_the_session() {
         ("load-1", "120.5"),
         ("load-2", "0"),
         ("load-3", "10"),
-        ("load-4", "40"),
+        // From an address of before the tanks had a station each.
+        ("load-4", "20"),
+        ("load-5", "20"),
     ] {
         assert_eq!(f[key], value, "{key}: {before}");
     }
@@ -173,7 +175,7 @@ fn the_address_is_the_session() {
 
     // A setting the simulator cannot have stops it, saying which.
     let said = headless::try_start(&format!("?{OTHERS}&{PLAIN}&date=2026-04-20&time=17:30&load=170,170"), headless::SMALL).err().unwrap_or_default();
-    assert!(said.contains("load=170,170: 5 loads"), "{said}");
+    assert!(said.contains("load=170,170: 6 loads"), "{said}");
 }
 
 /// An address as a site shares it, its commas encoded and the site's own

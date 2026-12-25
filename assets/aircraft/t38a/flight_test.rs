@@ -182,23 +182,59 @@ fn the_oscillations_die_away() {
             let (_, t) = level(&ac, earth, feet, mach);
             let c = measure::forces(&ac, &t);
             let ring = |start: State, seconds: f64, of: &dyn Fn(&State, &Telemetry) -> f64| {
-                let (_, trace) = fly(&ac, earth, start, seconds, 2, |_, _| c);
+                let (_, trace) = fly(&ac, earth, start, seconds, 2, |_, _| Controls { damper_off: true, ..c });
                 let times: Vec<f64> = trace.iter().map(|x| x.state.time).collect();
                 let values: Vec<f64> = trace.iter().map(|x| of(&x.state, &x.telemetry)).collect();
                 measure::oscillation(&times, &values, 0.0)
             };
             let pitching = State { omega: t.state.omega + glam::DVec3::Y * 0.1, ..t.state };
             let yawing = State { omega: t.state.omega + glam::DVec3::Z * 0.1, ..t.state };
-            (ring(pitching, 6.0, &|s, _| s.omega.y), ring(yawing, 15.0, &|s, _| s.omega.z))
+            // What is left of the yaw rate from 2 s to 8 s, rms about the
+            // rate it ends with.
+            let left = |damper_off: bool| {
+                let (_, trace) = fly(&ac, earth, yawing, 15.0, 2, |_, _| Controls { damper_off, ..c });
+                let last = trace.last().unwrap().state.omega.z;
+                let start = trace[0].state.time;
+                let part: Vec<f64> = trace.iter().filter(|x| (2.0..8.0).contains(&(x.state.time - start))).map(|x| (x.state.omega.z - last).powi(2)).collect();
+                (part.iter().sum::<f64>() / part.len() as f64).sqrt().to_degrees()
+            };
+            (ring(pitching, 6.0, &|s, _| s.omega.y), ring(yawing, 15.0, &|s, _| s.omega.z), [left(true), left(false)])
         })
     });
-    for ((feet, mach), (pitch, yaw)) in points.iter().zip(&flown) {
-        println!("{feet} ft, Mach {mach}: short period {pitch:.2?} (s, damping), Dutch roll {yaw:.2?}");
-        // MIL-F-8785B, 3.2.2.1.2 and 3.3.1.1: level 2. The simulation has no
-        // stability augmentation.
+    for ((feet, mach), (pitch, yaw, [without, with])) in points.iter().zip(&flown) {
+        println!("{feet} ft, Mach {mach}: short period {pitch:.2?} (s, damping), Dutch roll {yaw:.2?}, yaw rate left {without:.2} deg/s, with the damper {with:.2}");
+        // MIL-F-8785B, 3.2.2.1.2 and 3.3.1.1: level 2 without the yaw
+        // damper.
         assert!(pitch.is_some_and(|(_, damping)| damping > 0.20), "{pitch:?}");
         assert!(yaw.is_some_and(|(_, damping)| damping > 0.02), "{yaw:?}");
+        assert!(*with < 0.5 * without, "{with} of {without}");
     }
+}
+
+/// The yaw damper has no more of the rudder than the trim does, leaves a
+/// rate that lasts alone, and takes the rudder's trim along when it is
+/// switched off (T.O. 1T-38A-1, p. 1-21).
+#[test]
+fn the_yaw_damper_works_through_the_trim() {
+    let ac = aircraft();
+    aloft(|earth| {
+        let (_, t) = level(&ac, earth, 5000.0, 0.6);
+        let rudder = |yawing: f64, lasting: f64, c: Controls| {
+            let s = State { omega: glam::DVec3::Z * yawing, yaw_lasting: lasting, ..t.state };
+            (sim::rates(&ac, earth, &s, &Controls { yaw: 0.0, ..c }).evaluation.inputs[Input::Rudder as usize] * ac.rudder_travel).to_degrees()
+        };
+        let on = measure::forces(&ac, &t);
+        let off = Controls { damper_off: true, ..on };
+        // What the damper adds to where the rudder floats in the same flow.
+        let adds = |yawing, lasting| rudder(yawing, lasting, on) - rudder(yawing, lasting, off);
+        let (slow, fast) = (adds(0.01, 0.0), adds(0.5, 0.0));
+        println!("rudder of the damper: {slow:.2} degrees at 0.6 deg/s, {fast:.2} at 29");
+        // Nose right asks for the trailing edge left, which is positive.
+        assert!(slow > 0.3 && fast > slow && fast < 2.1, "{slow} {fast}");
+        assert!(adds(0.2, 0.2).abs() < 1e-9 && (adds(-0.5, 0.0) + fast).abs() < 0.1);
+        let trimmed = |c: Controls| rudder(0.0, 0.0, Controls { yaw_trim: 1.0, ..c });
+        assert!((trimmed(on) - rudder(0.0, 0.0, on)).abs() > 1.0 && trimmed(off) == rudder(0.0, 0.0, off));
+    });
 }
 
 /// A dive at 60 degrees with maximum thrust, and the recovery.

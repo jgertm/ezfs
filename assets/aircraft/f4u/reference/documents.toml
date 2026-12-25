@@ -23,6 +23,14 @@ retrieved_from = "https://www.wwiiaircraftperformance.org/f4u/f4u-1d-acp.pdf"
 retrieved_on = "2026-12-21"
 sha256 = "46cd5adb3d58f1b47bc04c905cae0032fa99a176817102c8b819f5dd424e81a2"
 
+[trials]
+title = "Final Flight Report of Production Inspection Trials (TED No. BIS 2122) on Model FG-1A Airplane No. 14575"
+revision = "11 January 1945"
+publisher = "U.S. Naval Air Station, Patuxent River"
+retrieved_from = "https://www.wwiiaircraftperformance.org/f4u/FG-1A_14575.pdf"
+retrieved_on = "2026-12-25"
+sha256 = "58a0f19b6a8cbf7e83d8ee02f8ae3cdc64e0cf0e82afff86a04f210ba17511b4"
+
 [naca]
 title = "Measurements in Flight of the Flying Qualities of a Chance Vought F4U-4 Airplane"
 number = "RM A7C05"

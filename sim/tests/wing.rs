@@ -65,7 +65,7 @@ fn wing_of(section: Section, span: f64, chord: impl Fn(f64) -> f64, n: usize) ->
     Aircraft::new(Description {
         name: "wing".into(),
         mass: 1.0,
-        inertia: Inertia { xx: 1.0, yy: 1.0, zz: 1.0, xz: 0.0 },
+        inertia: Inertia { xx: 1.0, yy: 1.0, zz: 1.0, ..Inertia::default() },
         wing_area: 1.0,
         wing_span: span,
         chord: 1.0,
@@ -86,6 +86,7 @@ fn wing_of(section: Section, span: f64, chord: impl Fn(f64) -> f64, n: usize) ->
                 drive: Drive::Manual,
                 strength: None,
                 gear_up_stop: None,
+                trim_slows_above: None,
             };
             ControlSystem {
                 pitch: channel(Controller::Stick),

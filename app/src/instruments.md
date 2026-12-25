@@ -39,7 +39,8 @@ The airspeed dial has a window for the Mach number and labels in hundreds of kno
 The vertical-speed scale shows up to 6,000 feet per minute. One width of the turn needle shows a turn of 1.5 degrees per second.
 Each engine has a gauge for its speed and a gauge for its nozzle. The nozzle gauge follows the afterburner.
 Lamps show the gear and the speed brake. A window shows the flaps in percent.
-The layout is an estimate. The panel omits the angle of attack, the exhaust temperature, the fuel, the hydraulic gauges, and the rear cockpit.
+A window shows the fuel of the left and the right system in pounds. It is amber at low fuel.
+The layout is an estimate. The panel omits the angle of attack, the exhaust temperature, the fuel flow, the hydraulic gauges, and the rear cockpit.
 
 ## Drawing
 

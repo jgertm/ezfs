@@ -167,7 +167,7 @@ fn the_mouse_flies_the_simulator() {
     assert_eq!(control(sim, "roll"), 0.0);
 
     // A take-off and a turn, the stick on the mouse alone: full power
-    // with R, rotate at 55 kt, climb, then a 20-degree bank to the
+    // with R, rotate gently at 55 kt, climb, then a 20-degree bank to the
     // right held while the heading comes round 30 degrees.
     capture(sim);
     let mut stick = (0.0, 0.0);
@@ -178,7 +178,7 @@ fn the_mouse_flies_the_simulator() {
     sim.key_down("KeyR", "r", false);
     steps_until(sim, 400, "55 kt", |sim| readout(sim, "ias") >= 55.0);
     sim.key_up("KeyR");
-    to(sim, (0.0, 120.0));
+    to(sim, (0.0, 80.0));
     steps_until(sim, 150, "off the ground", |sim| flight(sim)["datum_height"].as_f64() > Some(15.0));
     // Climb at 500 fpm: pitch by the vertical speed; roll by the bank
     // and how fast it changes, since the ailerons set a rate of roll.

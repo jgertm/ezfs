@@ -288,7 +288,7 @@ impl Aircraft {
     pub fn carried(&self, part: Part) -> Vec<Part> {
         let tanks = |side: f64| {
             let on = move |at: &DVec3| at.y * side > IN_WING;
-            self.tanks.iter().enumerate().filter(move |(_, at)| on(at)).map(|(i, _)| Part::tank(i))
+            self.tanks.iter().enumerate().filter(move |(_, t)| on(&t.at)).map(|(i, _)| Part::tank(i))
         };
         // The gear is on the wing if the wing is below the centre of
         // gravity; a high wing's gear is on the fuselage.
@@ -307,8 +307,12 @@ impl Aircraft {
             return Some(Part::Fuselage);
         }
         let tank = (part as usize).checked_sub(Part::Tank1 as usize)?;
-        let y = self.tanks.get(tank)?.y;
-        Some(if y.abs() > IN_WING { Part::side(y, Part::LeftWing, Part::RightWing) } else { Part::Fuselage })
+        Some(self.in_wing(self.tanks.get(tank)?.at).unwrap_or(Part::Fuselage))
+    }
+
+    /// The wing that a tank at a point is in, if it is in one.
+    pub(crate) fn in_wing(&self, at: DVec3) -> Option<Part> {
+        (at.y.abs() > IN_WING).then(|| Part::side(at.y, Part::LeftWing, Part::RightWing))
     }
 
     /// Where a part is, body axes from the centre of gravity: where its fire
@@ -318,8 +322,8 @@ impl Aircraft {
             let (sum, n) = of.fold((DVec3::ZERO, 0.0), |(sum, n), at| (sum + at, n + 1.0));
             if n > 0.0 { sum / n } else { DVec3::ZERO }
         };
-        if let Some(at) = (part as usize).checked_sub(Part::Tank1 as usize).and_then(|i| self.tanks.get(i)) {
-            return *at;
+        if let Some(tank) = (part as usize).checked_sub(Part::Tank1 as usize).and_then(|i| self.tanks.get(i)) {
+            return tank.at;
         }
         if part.is_engine() {
             let jet = self.jets.get(part as usize - Part::Engine1 as usize);
@@ -339,7 +343,7 @@ impl Aircraft {
     /// The tank nearest to a point, if one is within `reach` metres. Body
     /// axes, from the centre of gravity.
     pub fn tank_near(&self, point: DVec3, reach: f64) -> Option<Part> {
-        let (i, at) = self.tanks.iter().enumerate().min_by(|a, b| a.1.distance(point).total_cmp(&b.1.distance(point)))?;
+        let (i, at) = self.tanks.iter().map(|t| t.at).enumerate().min_by(|a, b| a.1.distance(point).total_cmp(&b.1.distance(point)))?;
         (at.distance(point) < reach).then(|| Part::tank(i))
     }
 

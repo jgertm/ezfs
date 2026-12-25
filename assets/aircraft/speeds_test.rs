@@ -103,8 +103,9 @@ impl Flown {
     /// The model's stall, KEAS, flown at 3000 ft with the flap lever at
     /// `flap`, 0 to 1.
     fn stall(&self, flap: f64) -> f64 {
-        let (day, height) = aloft(3000.0);
-        day.earth(|earth| {
+        // As far above the ground as in tools/aircraft/model_speeds.rs.
+        let height = 3000.0 * FOOT;
+        Day { elevation: height - 4000.0, ..Day::STANDARD }.earth(|earth| {
             let steady = measure::stall_speed_steady(&self.ac, earth, height, flap);
             measure::stall_flown(&self.ac, earth, height, flap, 1.3 * steady).0 / KNOT
         })

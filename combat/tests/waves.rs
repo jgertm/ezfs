@@ -43,8 +43,9 @@ fn wave_follows_wave() {
             assert!(c.time() - since < 10.0 && c.over.is_none());
         }
         assert!(c.mended && c.hurt == 0.0);
-        let worn = State { damage: sim::damage::Damage { fire: [1.0; sim::damage::PARTS], ..s.damage }, ..s };
-        assert!(combat::suffered(&c, &ac, &worn).damage.is_whole());
+        let worn = State { damage: sim::damage::Damage { fire: [1.0; sim::damage::PARTS], ..s.damage }, used: [50.0; sim::fuel::MAX_TANKS], ..s };
+        let ready = combat::suffered(&c, &ac, &worn);
+        assert!(ready.damage.is_whole() && ready.used == s.used, "whole, and with full tanks");
         c = still(c);
         assert!(!c.mended);
     }

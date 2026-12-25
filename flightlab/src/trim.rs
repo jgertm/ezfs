@@ -135,6 +135,8 @@ pub struct Problem {
     /// trim's aileron and rudder are the stick and pedals from there.
     pub roll_trim: f64,
     pub yaw_trim: f64,
+    /// What the tanks have lost, kg: `State::used`.
+    pub used: [f64; sim::fuel::MAX_TANKS],
     /// The two numbers that are given; the other seven are solved for.
     pub given: [Variable; 2],
     /// Where to start: the given numbers, and a guess at the rest.
@@ -153,6 +155,7 @@ impl Problem {
             shut: Default::default(),
             roll_trim: 0.0,
             yaw_trim: 0.0,
+            used: Default::default(),
             given: [Variable::Speed, Variable::Gamma],
             start: Steady {
                 alpha: 0.05,
@@ -218,6 +221,7 @@ pub fn controls(p: &Problem, x: &Steady) -> Controls {
         airbrake: 0.0,
         roll_trim: p.roll_trim,
         yaw_trim: p.yaw_trim,
+        damper_off: false,
         // The trim's pilot holds the controls where the trim needs
         // them, as the scripted pilots that start from it do.
         by_position: true,
@@ -325,26 +329,25 @@ pub fn trim(ac: &Aircraft, earth: &Earth, p: &Problem) -> Trimmed {
     // The governor holds its speed if the blades can reach the pitch
     // that takes; otherwise they are on a stop. Newton's method finds the
     // pitch from a start not too far off it: from the one given, then
-    // from across the blades' travel.
+    // from across the blades' travel. A pitch outside the travel is not an
+    // answer while another start can still find one inside it.
+    let reached = |t: &Trimmed| t.converged && (0.0..=governor.travel).contains(&t.steady.blade_pitch);
     let starts = [p.start.blade_pitch, 0.15 * governor.travel, 0.45 * governor.travel, 0.75 * governor.travel];
-    let mut t = None;
+    let mut t: Option<Trimmed> = None;
     for pitch in starts.into_iter().filter(|&x| x > 0.0) {
         let governed = Problem {
             start: Steady { engine_speed: sim::propulsion::rad_per_s(governor.rpm), blade_pitch: pitch, ..p.start },
             ..*p
         };
         let attempt = solve_with(ac, earth, &governed, Variable::EngineSpeed);
-        let found = attempt.converged;
-        t = Some(attempt);
-        if found {
-            break;
+        if reached(&attempt) {
+            return attempt;
+        }
+        if attempt.converged || t.is_none() {
+            t = Some(attempt);
         }
     }
-    let t = t.expect("at least one start");
-    let pitch = t.steady.blade_pitch;
-    if t.converged && (0.0..=governor.travel).contains(&pitch) {
-        return t;
-    }
+    let pitch = t.expect("at least one start").steady.blade_pitch;
     let held = Problem { start: Steady { blade_pitch: pitch.clamp(0.0, governor.travel), ..p.start }, ..*p };
     solve_with(ac, earth, &held, Variable::BladePitch)
 }
@@ -360,7 +363,7 @@ fn solve_with(ac: &Aircraft, earth: &Earth, p: &Problem, held: Variable) -> Trim
         _ => 1e-4,
     };
 
-    let blank = State::at(crate::site(), 0.0, 0.0);
+    let blank = State { used: p.used, ..State::at(crate::site(), 0.0, 0.0) };
     let mut x = p.start;
     let (mut r, mut s) = residual(ac, earth, p, &x, &blank, 600);
     for _ in 0..40 {

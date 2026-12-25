@@ -36,7 +36,9 @@ struct Cli {
 /// The stall, KEAS, flown at 3000 ft with the flap lever at `flap`.
 pub fn stall(ac: &sim::Aircraft, flap: f64) -> f64 {
     let height = 3000.0 * FOOT;
-    let day = Day { elevation: height - 1000.0, ..Day::STANDARD };
+    // The ground is far enough below that a T-38A, which sinks in its stall
+    // and does not drop its nose, does not reach it first.
+    let day = Day { elevation: height - 4000.0, ..Day::STANDARD };
     day.earth(|earth| {
         let steady = measure::stall_speed_steady(ac, earth, height, flap);
         measure::stall_flown(ac, earth, height, flap, 1.3 * steady).0 / KNOT

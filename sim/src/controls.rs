@@ -229,6 +229,10 @@ pub struct Channel {
     /// its travel.
     #[serde(default)]
     pub gear_up_stop: Option<f64>,
+    /// The equivalent airspeed, m/s, above which the cockpit's trim moves
+    /// slower, as the dynamic pressure grows. None: always at full rate.
+    #[serde(default)]
+    pub trim_slows_above: Option<f64>,
 }
 
 /// How far the gear is up when the stop of `Channel::gear_up_stop` moves
@@ -375,6 +379,13 @@ impl Channel {
                 }
             }
         }
+    }
+
+    /// How fast the cockpit's trim moves at a dynamic pressure, Pa, over
+    /// its rate in slow flight: a step of it then moves the aircraft about
+    /// as much at each speed.
+    pub fn trim_rate(&self, qbar: f64) -> f64 {
+        self.trim_slows_above.map_or(1.0, |v| (0.5 * crate::atmosphere::SEA_LEVEL_DENSITY * v * v / qbar.max(1e-9)).min(1.0))
     }
 
     /// `p` within the stops that the surface has with the gear at `gear`,

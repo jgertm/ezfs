@@ -81,6 +81,10 @@ pub struct Flight {
     /// its speed a second, or slows down: see `carry`.
     #[serde(default)]
     pub spool: f64,
+    /// How fast the pitch trim moves at this speed, over its rate in slow
+    /// flight (`sim::controls::Channel::trim_rate`), as of the last frame.
+    #[serde(default = "full_rate")]
+    pub trim_rate: f64,
     /// Whether the parking brake is set: the wheel brakes are held on
     /// whatever the pilot's feet do. A flight that starts on a runway
     /// starts with it set, as an aircraft lined up is held, because a
@@ -133,6 +137,7 @@ pub const PARKED: Controls = Controls {
     airbrake: 0.0,
     roll_trim: 0.0,
     yaw_trim: 0.0,
+    damper_off: false,
     by_position: false,
 };
 
@@ -173,6 +178,7 @@ impl Flight {
             turn: 0.0,
             sway: [0.0; 2],
             spool: 0.0,
+            trim_rate: 1.0,
             parking_brake: true,
             lights: Switches::default(),
             autopilot: Default::default(),
@@ -508,7 +514,7 @@ pub fn apply(
             next
         }
         Command::MoveTrim(by) => Flight {
-            controls: Controls { trim: (flight.controls.trim + by).clamp(-input::TRIM_RANGE, input::TRIM_RANGE), ..flight.controls },
+            controls: Controls { trim: (flight.controls.trim + by * flight.trim_rate).clamp(-input::TRIM_RANGE, input::TRIM_RANGE), ..flight.controls },
             ..*flight
         },
         Command::SetThrottle(throttle) => Flight {
@@ -610,8 +616,14 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
     next
 }
 
+fn full_rate() -> f64 {
+    1.0
+}
+
 fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) -> Flight {
     let mut next = *flight;
+    let local = sim::geodesy::local(flight.state.pos);
+    next.trim_rate = ac.controls.pitch.trim_rate(sim::aero::air_at(earth, &flight.state, &local).qbar);
     // A trim for level flight, a speed further on. Found, it is set,
     // unless the pilot has moved the trim since asking.
     if let Some(solve) = flight.leveling.map(|s| crate::level_trim::advance(ac, earth, &s)) {
@@ -647,6 +659,7 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
     if !crate::actions::has(ac, crate::actions::Action::YawTrim) {
         controls.yaw_trim = next.controls.yaw_trim;
     }
+    controls.trim = next.controls.trim + (controls.trim - next.controls.trim) * next.trim_rate;
     controls.throttle = next.throttle_gesture.advance(controls.throttle, inputs.pad, inputs.pad_before, dt);
     let lever = inputs.pad.and_then(|pad| Some((pad.own.lever_of, pad.own.lever?)));
     (next.lever, controls.throttle) = input::lever::advance(next.lever, controls.throttle, lever, dt);

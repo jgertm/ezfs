@@ -190,6 +190,10 @@ pub fn relaxed(ac: &Aircraft, s: &State, e: &Evaluation, dt: f64) -> State {
         stick: e.stick,
         aileron: e.inputs[crate::aircraft::Input::Aileron as usize],
         rudder: e.inputs[crate::aircraft::Input::Rudder as usize],
+        yaw_lasting: match ac.lateral_trim.rudder.and_then(|k| k.damper) {
+            Some(d) => relax(s.yaw_lasting, s.omega.z, 1.0 / d.washout, dt, 1.0),
+            None => 0.0,
+        },
         ..*s
     };
     for i in 0..ac.strips.len() {
@@ -241,6 +245,7 @@ pub fn step(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -> S
             s.airbrake + (c.airbrake.clamp(0.0, 1.0) - s.airbrake).clamp(-dt / time, dt / time)
         }),
         tyres,
+        used: crate::fuel::after(ac, s, &r.evaluation.fuel_flow, dt),
         load_factor: r.load_factor(),
         pitching: r.angular_acceleration.y,
         damage: if earth.loads_break { after_strain(ac, s.damage.after(ac, c, dt), &r.strain, dt) } else { s.damage.after(ac, c, dt) },

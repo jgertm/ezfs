@@ -64,6 +64,8 @@ pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: Optio
         broken
     } else if t.stalled && !t.on_ground {
         "STALL"
+    } else if t.fuel_out {
+        "OUT OF FUEL"
     } else if t.strain.wings[0].max(t.strain.wings[1]) > 1.0 {
         "OVER G"
     } else if t.strain.speed > 1.0 {
@@ -72,6 +74,8 @@ pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: Optio
         "FLAPS OVERSPEED"
     } else if t.strain.gear > 1.0 {
         "GEAR OVERSPEED"
+    } else if t.fuel_low {
+        "LOW FUEL"
     } else {
         ""
     };

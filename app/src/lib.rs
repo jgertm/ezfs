@@ -1756,12 +1756,14 @@ fn frame(app: &mut App, now: f64) -> bool {
     }
     // What flies and how it is loaded, for tests that drive the page.
     let look = flight.look.current(flight.camera);
+    let body = sim::mass::properties(&app.aircraft, &flight.state);
     let shown = serde_json::json!({
         "aircraft": app.aircraft.name,
         "airport": app.code,
         "runway": app.runway,
-        "mass": (app.aircraft.mass * 1000.0).round() / 1000.0,
-        "arm": (app.aircraft.description.datum.x * 1e5).round() / 1e5,
+        "mass": (body.mass * 1000.0).round() / 1000.0,
+        "arm": ((app.aircraft.description.datum.x - body.centre.x) * 1e5).round() / 1e5,
+        "fuel": telemetry.fuel,
         "datum_height": (datum_height * 1e4).round() / 1e4,
         "ground_speed": (telemetry.ground_speed * 100.0).round() / 100.0,
         // Where it is, to a centimetre or so, which way it points, and
@@ -2921,11 +2923,15 @@ fn obey(app: &mut App, command: Command) {
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn element(window: &Window, id: &str) -> Option<web_sys::Element> { window.document()?.get_element_by_id(id) }
 
-/// The loads at each station of the aircraft: as flying, or
-/// its reference loading.
+/// The loads at each station of the aircraft now, or those of its
+/// reference loading: with what is left in the tanks.
 fn current_loads(app: &App) -> sim::loading::Loads {
     let reference = app.base.description.loading.as_ref().map(|l| sim::loading::loads(&l.reference));
-    app.flight.loads.or(reference).unwrap_or([0.0; sim::loading::MAX_STATIONS])
+    let mut loads = app.flight.loads.or(reference).unwrap_or([0.0; sim::loading::MAX_STATIONS]);
+    for (tank, left) in app.aircraft.tanks.iter().zip(sim::fuel::left(&app.aircraft, &app.flight.state)) {
+        loads[tank.station] = left;
+    }
+    loads
 }
 
 /// Loads the aircraft as `loads` says (None: its reference loading),
@@ -2938,6 +2944,7 @@ fn set_loads(app: &mut App, loads: Option<sim::loading::Loads>) {
     let state = &mut app.flight.state;
     state.vel += state.att * state.omega.cross(moved);
     state.pos += state.att * moved;
+    *state = sim::fuel::refilled(*state);
     app.flight.loads = loads.filter(|_| loaded.is_some());
     app.visual = Visual::new(app.visual.model.clone(), &ac);
     app.aircraft = ac;

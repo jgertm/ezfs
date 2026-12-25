@@ -117,7 +117,11 @@ fn full_aileron_to_vne_and_the_pedals_hold_less_slip_fast() {
         let speeds = [60.0, 100.0, VNE];
         let flights: Vec<Trimmed> = speeds.iter().map(|&kt| steady(&ac, earth, kt)).collect();
         let rates: Vec<f64> = flights.iter().map(|t| measure::roll_rate(&ac, earth, t, 1.0)).collect();
-        let slips: Vec<f64> = flights.iter().map(|t| measure::pedal_sideslip(&ac, earth, t, 1.0, 4.0)).collect();
+        let slips: Vec<f64> = flights
+            .iter()
+            // The mean of both pedals: the propeller helps the left one.
+            .map(|t| 0.5 * (measure::pedal_sideslip(&ac, earth, t, 1.0, 4.0) - measure::pedal_sideslip(&ac, earth, t, -1.0, 4.0)))
+            .collect();
         println!("roll rates {rates:.1?} deg/s, sideslips {slips:.1?} deg at {speeds:?} KEAS");
         // The Frise ailerons' hinge moments are small (Ch_delta -0.1):
         // 50 lb turns them to their stops at any speed to Vne, and the

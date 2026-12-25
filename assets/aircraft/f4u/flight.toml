@@ -36,7 +36,7 @@ xz = 0
 model = "subsonic"
 lift_slope = 6.0
 zero_lift_alpha = -0.0227 # -1.3 degrees
-stall_alpha = 0.3169
+stall_alpha = 0.3229
 negative_stall_alpha = -0.26
 stall_sharpness = 45.0
 separation_lag = 3.0
@@ -70,7 +70,7 @@ stall_alpha = 0.3
 negative_stall_alpha = -0.16
 stall_sharpness = 45.0
 separation_lag = 3.0
-drag_min = 0.035 # the tip is at Mach 0.83 to 0.95. The section model has no drag divergence
+drag_min = 0.021
 drag_min_lift = 0.4
 drag_rise = 0.012
 moment = -0.07
@@ -109,7 +109,7 @@ drag = 1.7
 
 [aero]
 circulation_lag = 3.0
-parasite_scale = 0.893
+parasite_scale = 0.7685
 profile_scale = 1.1
 
 [bodies.fuselage]
@@ -117,23 +117,27 @@ profile_scale = 1.1
 # "Fluid-Dynamic Drag", 1965).
 drag = [0.13, 1.0, 1.0]
 munk_factor = 0.85
+side_interference = 1.3 # NASA TN D-6946, fig. 4.1.2-1, a wing 0.65 of a half depth below the centre
 
 [bodies.gear]
 drag = [0.8,1,1]
 
 [propeller]
 section = "propeller"
-pitch_offset = 0.16
+pitch_offset = 0.0873 # 5 degrees from the flat face, where pitch is quoted, to the zero-lift line, as for the PC-21; estimated
 chord_scale = 1
 inertia = 95
-swirl = 0.5
+thickness = [[0.2, 0.3], [0.5, 0.11], [0.75, 0.08], [1.0, 0.06]] # estimated, a Hamilton Standard blade of solid aluminium
+fin_swirl = 1 # gives the rudder of NACA RM A7C05, fig. 23(b), at full power (controls_test.rs)
 
 # Massey: 2000 hp at 2700 crank rpm. Refer torque and speed to
 # the propeller shaft. Navy p. 1 gives a 2:1 gear ratio.
 
 [propeller.governor]
 rpm = 1350
-travel = 0.9
+# trials:9, a Hamilton Standard propeller on the FG-1A: 12 to 54 degrees at 72 inches.
+# The stations of a 2.4 m pitch have 11.8 degrees there, which is the low stop.
+travel = 0.733
 gain = 8
 rate = 0.35
 
@@ -143,13 +147,27 @@ rated_power = 1491400.0
 rated_rpm = 1350.0
 friction = 0.08
 temperature_exponent = 0.6772
-closed_throttle = 0.07
-ram_recovery = 0.2
+closed_throttle = 0.06 # sets the idle speed, 840 rev/min: poh:32 and 33, 800 to 900 and not less than 800
+ram_recovery = 0.46 # poh:46, military power: the critical altitude with and without ram, 18,500 and 16,000 ft, 23,000 and 21,000 ft
 pumping = 0.055
 indicated_fuel = 0.00000006979
 
+# Military power, 2700 rev/min, without ram (navy:1): 2000 hp from sea level to
+# 1,700 ft, 1755 hp at 5,400 ft, 1800 at 15,700, 1640 at 18,100, 1650 at 21,000.
+[engine.supercharger]
+power = [[0, 1.0], [518, 1.0], [1646, 0.8775], [4785, 0.9], [5517, 0.82], [6401, 0.825]]
+
+# poh:46: 83 US gal/h at 1070 hp, automatic lean, and 290 at 2000 hp, automatic
+# rich. Fuel at 6 lb/US gal.
+[engine.enrichment]
+above = 0.572
+fuel = 0.0000001352
+
 [controls.pitch]
 controller = "stick"
+# The pilot turns the tab's handwheel (poh:31), and turns it less as the force
+# from each turn grows with the dynamic pressure. m/s, 140 KEAS; estimated
+trim_slows_above = 72.0
 # NACA RM A7C05, fig. 3: 15.7 and 21.8 degrees on a 25.6-inch stick
 travel = [0.178, 0.247]
 
@@ -158,7 +176,7 @@ travel = [0.178, 0.247]
 [controls.pitch.hinge]
 alpha = -0.15
 delta = -0.3
-tab = -0.6 # twice `delta`; estimated, about twice the effect of the tab in fig. 20 of NACA RM A7C05
+tab = -0.48 # gives the stick force for each degree in fig. 20 of NACA RM A7C05 (controls_test.rs)
 
 [controls.roll]
 controller = "stick"
@@ -181,12 +199,12 @@ delta = -0.35
 
 # Handwheels on the left shelf set the rudder and aileron tabs (poh:24).
 # With each trim at zero, the rudder tab holds the fin offset in fast level
-# flight: 2.5 degrees of left rudder. Each trim moves its tab to both stops.
+# flight at 240 KEAS: 1.5 degrees of left rudder. Each trim moves its tab to both stops.
 [lateral_trim.rudder]
 gearing = 1 # estimated
-rig = -0.044
+rig = -0.0175
 travel = [-0.3142, 0.3142] # NACA RM A7C05, p. 6: 18 degrees each way
-cockpit = [-0.2702, 0.3582] # from the rigging to the stops
+cockpit = [-0.2967, 0.3317] # from the rigging to the stops
 
 # Only the left aileron has a trim tab, and it moves both ailerons.
 [lateral_trim.aileron]
@@ -408,27 +426,59 @@ range = [0.7, 2.0] # clean shapes to an airframe with gaps, stubs and cooling fl
 
 [[fit.parameter]]
 path = "sections.wing.drag_rise"
-start = 0.01
+start = 0.02
 range = [0.004, 0.035] # a smooth section to a span efficiency of 0.65. The open cowl flaps of a climb are in here
 
+[[fit.parameter]]
+path = "sections.propeller.drag_min"
+start = 0.016
+range = [0.012, 0.021] # up to the blades of the PC-21. The drag of shocks is apart
+
 [fit.record]
-sum_of_squares_start = 4.392
-sum_of_squares_fitted = 1.812
-checks_fitted = 6
+sum_of_squares_start = 9.256
+sum_of_squares_fitted = 4.573
+checks_fitted = 10
 checks_outside_tolerance = 0
 parameters = [
-  { path = "sections.wing.stall_alpha", start = 0.3, fitted = 0.3169 },
+  { path = "sections.wing.stall_alpha", start = 0.3, fitted = 0.3229 },
   { path = "flaps.flap.effectiveness", start = 0.8, fitted = 1.0 },
-  { path = "aero.parasite_scale", start = 1.0, fitted = 0.893 },
-  { path = "sections.wing.drag_rise", start = 0.01, fitted = 0.035 },
+  { path = "aero.parasite_scale", start = 1.0, fitted = 0.7685 },
+  { path = "sections.wing.drag_rise", start = 0.02, fitted = 0.035 },
+  { path = "sections.propeller.drag_min", start = 0.016, fitted = 0.021 },
 ]
 checks = [
-  { check = "idle stall, 0 deg flap [KCAS]", handbook = 85.0, simulated = 83.11, tolerance = 4.25 },
-  { check = "idle stall, 20 deg flap [KCAS]", handbook = 76.9, simulated = 77.0, tolerance = 3.845 },
-  { check = "idle stall, 30 deg flap [KCAS]", handbook = 74.7, simulated = 75.88, tolerance = 3.735 },
-  { check = "idle stall, 50 deg flap [KCAS]", handbook = 72.5, simulated = 74.37, tolerance = 3.625 },
-  { check = "military level, SL [KTAS]", handbook = 298.1, simulated = 297.9, tolerance = 11.92 },
-  { check = "military climb, SL [ft/min]", handbook = 2930.0, simulated = 3020.0, tolerance = 293.0 },
-  { check = "normal level, SL [KTAS]", handbook = 278.9, simulated = 275.8, tolerance = 11.16 },
-  { check = "normal climb, SL [ft/min]", handbook = 2280.0, simulated = 2386.0, tolerance = 228.0 },
+  { check = "idle stall, 0 deg flap [KCAS]", handbook = 85.0, simulated = 83.24, tolerance = 4.25 },
+  { check = "idle stall, 20 deg flap [KCAS]", handbook = 76.9, simulated = 77.11, tolerance = 3.845 },
+  { check = "idle stall, 30 deg flap [KCAS]", handbook = 74.7, simulated = 75.98, tolerance = 3.735 },
+  { check = "idle stall, 50 deg flap [KCAS]", handbook = 72.5, simulated = 74.59, tolerance = 3.625 },
+  { check = "military level, SL [KTAS]", handbook = 298.1, simulated = 296.3, tolerance = 11.92 },
+  { check = "military climb, SL [ft/min]", handbook = 2930.0, simulated = 2984.0, tolerance = 293.0 },
+  { check = "normal level, SL [KTAS]", handbook = 278.9, simulated = 281.1, tolerance = 11.16 },
+  { check = "normal climb, SL [ft/min]", handbook = 2280.0, simulated = 2494.0, tolerance = 228.0 },
+  { check = "military level, 5400 ft [KTAS]", handbook = 298.1, simulated = 305.3, tolerance = 14.9 },
+  { check = "military climb, 5400 ft [ft/min]", handbook = 2400.0, simulated = 2683.0, tolerance = 480.0 },
+  { check = "military level, 15700 ft [KTAS]", handbook = 334.6, simulated = 330.7, tolerance = 16.73 },
+  { check = "military climb, 15700 ft [ft/min]", handbook = 2250.0, simulated = 2601.0, tolerance = 450.0 },
+  { check = "military level, 23900 ft [KTAS]", handbook = 344.1, simulated = 346.7, tolerance = 17.21 },
+  { check = "military climb, 23900 ft [ft/min]", handbook = 1650.0, simulated = 1814.0, tolerance = 330.0 },
+  { check = "military level, 30000 ft [KTAS]", handbook = 330.2, simulated = 325.9, tolerance = 16.51 },
+  { check = "military climb, 30000 ft [ft/min]", handbook = 1000.0, simulated = 887.0, tolerance = 200.0 },
+  { check = "military climb to 10000 ft [min]", handbook = 3.8, simulated = 3.549, tolerance = 0.38 },
+  { check = "military climb to 20000 ft [min]", handbook = 8.3, simulated = 7.559, tolerance = 0.83 },
+  { check = "service ceiling, military power [ft]", handbook = 39800.0, simulated = 35780.0, tolerance = 4776.0 },
+  { check = "take-off run, 0 kt wind [ft]", handbook = 653.0, simulated = 645.8, tolerance = 97.95 },
+  { check = "take-off run, 15 kt wind [ft]", handbook = 412.0, simulated = 427.0, tolerance = 61.8 },
+  { check = "take-off run, 25 kt wind [ft]", handbook = 282.0, simulated = 304.6, tolerance = 42.3 },
+  { check = "trial take-off run, 0 kt wind [ft]", handbook = 720.0, simulated = 624.3, tolerance = 108.0 },
+  { check = "take-off speed [KTAS]", handbook = 72.13, simulated = 72.75, tolerance = 3.606 },
+  { check = "take-off run, 30 deg flap, 11700 lb, 0 ft [ft]", handbook = 680.0, simulated = 661.7, tolerance = 102.0 },
+  { check = "take-off run, 30 deg flap, 11700 lb, 3000 ft [ft]", handbook = 810.0, simulated = 825.8, tolerance = 121.5 },
+  { check = "take-off run, 30 deg flap, 11700 lb, 6000 ft [ft]", handbook = 1020.0, simulated = 1009.0, tolerance = 153.0 },
+  { check = "take-off run, 30 deg flap, 13100 lb, 0 ft [ft]", handbook = 910.0, simulated = 875.7, tolerance = 136.5 },
+  { check = "take-off run, 30 deg flap, 13100 lb, 3000 ft [ft]", handbook = 1080.0, simulated = 1090.0, tolerance = 162.0 },
+  { check = "take-off run, 30 deg flap, 13100 lb, 6000 ft [ft]", handbook = 1370.0, simulated = 1376.0, tolerance = 205.5 },
+  { check = "range in the slowest cruise [mi/US gal]", handbook = 4.135, simulated = 3.042, tolerance = 1.447 },
+  { check = "fuel flow, 2000 hp [US gal/h]", handbook = 290.0, simulated = 289.9, tolerance = 29.0 },
+  { check = "fuel flow, 1070 hp [US gal/h]", handbook = 83.0, simulated = 84.15, tolerance = 8.3 },
+  { check = "fuel flow, 570 hp [US gal/h]", handbook = 42.0, simulated = 45.0, tolerance = 4.2 },
 ]

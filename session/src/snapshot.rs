@@ -17,6 +17,7 @@
 
 use combat::Combat;
 use serde::{Deserialize, Serialize};
+use sim::loading::{self, Loading};
 
 use crate::airport::Airport;
 use crate::flight::Flight;
@@ -25,10 +26,11 @@ use crate::flight::Flight;
 pub const KEY: &str = "ezfs.flight";
 
 /// Increase the format version when the meaning of a stored value changes.
-pub const FORMAT: u32 = 9;
+pub const FORMAT: u32 = 10;
 
 /// The oldest format the reader accepts. A round of Air Combat in format 8
 /// has no armament, and its guns have fewer fields: the defaults replace them.
+/// The loads of a flight before format 10 have one station for a pair of tanks.
 const OLDEST: u32 = 8;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -58,6 +60,7 @@ pub struct Page<'a> {
     pub strips: usize,
     pub contacts: usize,
     pub airport: &'a Airport,
+    pub loading: Option<&'a Loading>,
 }
 
 /// Why a snapshot is not resumed.
@@ -124,5 +127,11 @@ pub fn restore(json: &str, page: &Page) -> Result<(Flight, Option<Combat>), Refu
     if snapshot.airport != *page.airport {
         return Err(Refused::Airport);
     }
-    Ok((snapshot.flight, snapshot.combat))
+    let older = |loads: loading::Loads| {
+        let l = page.loading?;
+        let stations = l.stations.iter().filter(|s| !s.halved).count();
+        loading::split(l, &loads[..stations]).map(|loads| loading::loads(&loads))
+    };
+    let loads = if snapshot.format < 10 { snapshot.flight.loads.and_then(older) } else { snapshot.flight.loads };
+    Ok((Flight { loads, ..snapshot.flight }, snapshot.combat))
 }

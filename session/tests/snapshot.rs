@@ -39,8 +39,8 @@ fn ourairports() -> Airport {
 /// (`DEFINING`), for these tests: a few of them.
 const DEFINING: &[&str] = &["airport", "aircraft", "date", "time", "wind"];
 
-fn page<'a>(airport: &'a Airport, ac: &Aircraft, settings: &'a str, id: &'a str) -> Page<'a> {
-    Page { settings, aircraft: id, strips: ac.strips.len(), contacts: ac.contacts.len(), airport }
+fn page<'a>(airport: &'a Airport, ac: &'a Aircraft, settings: &'a str, id: &'a str) -> Page<'a> {
+    Page { settings, aircraft: id, strips: ac.strips.len(), contacts: ac.contacts.len(), airport, loading: ac.description.loading.as_ref() }
 }
 
 fn started_at(ac: &Aircraft, airport: &Airport) -> Flight {
@@ -190,10 +190,12 @@ fn a_snapshot_of_an_older_build_resumes_and_another_format_does_not() {
     for field in ["lights", "parking_brake", "loads", "turn", "carried"] {
         older["flight"].as_object_mut().unwrap().remove(field).expect(field);
     }
-    for field in ["aileron", "rudder", "gear", "airbrake", "core", "blade_pitch"] {
+    for field in ["aileron", "rudder", "gear", "airbrake", "core", "blade_pitch", "yaw_lasting"] {
         older["flight"]["state"].as_object_mut().unwrap().remove(field).expect(field);
     }
+    older["flight"]["controls"].as_object_mut().unwrap().remove("damper_off").expect("damper_off");
     let resumed = restore(&older.to_string(), &on).expect("an older snapshot resumes").0;
+    assert!(!resumed.controls.damper_off);
     assert_eq!(resumed.state.pos, flight.state.pos);
     let shot = resumed.observer.unwrap();
     assert_eq!(shot.eye, old_eye);
@@ -202,7 +204,28 @@ fn a_snapshot_of_an_older_build_resumes_and_another_format_does_not() {
     // Format 7: the airport and the flight, nothing else.
     let seven = serde_json::json!({"airport": older["airport"], "flight": older["flight"]}).to_string();
     assert_eq!(restore(&seven, &on).err(), Some(Refused::Format));
-    older["format"] = 10.into();
+    older["format"] = 11.into();
     assert_eq!(restore(&older.to_string(), &on).err(), Some(Refused::Format));
     assert_eq!(restore("not a snapshot", &on).err(), Some(Refused::Unreadable));
+}
+
+/// A loaded flight saved in format 9 had one station for both tanks and
+/// said nothing of what they had used. It opens with the two halves, full.
+#[test]
+fn a_loading_of_format_9_opens_with_its_fuel_in_both_tanks() {
+    let ac = aircraft("c172sp");
+    let airport = faa();
+    let on = page(&airport, &ac, "", "c172sp");
+    let burnt = Flight { loads: Some(sim::loading::loads(&[77.0, 0.0, 10.0, 0.0, 60.0])), ..fly(&ac, started_at(&ac, &airport), 60, 0.02, &[]) };
+    let saved: serde_json::Value = serde_json::from_str(&save(&burnt, None, &on).expect("saved")).unwrap();
+    let mut older = saved.clone();
+    older["format"] = 9.into();
+    assert!(older["flight"]["state"].as_object_mut().unwrap().remove("used").is_some());
+    let resumed = restore(&older.to_string(), &on).expect("resumed").0;
+    assert_eq!(resumed.loads, Some(sim::loading::loads(&[77.0, 0.0, 10.0, 0.0, 30.0, 30.0])));
+    let flown = ac.load(&resumed.loads.unwrap()).unwrap();
+    assert_eq!(sim::fuel::left(&flown, &resumed.state)[..2], [30.0, 30.0]);
+    // One of today keeps what is used.
+    let today = restore(&saved.to_string(), &on).expect("resumed").0;
+    assert!(today.state.used[0] > 0.0 && exact(&today) == exact(&burnt));
 }

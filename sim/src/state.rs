@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::aircraft::{Aircraft, Contact, MAX_STRIPS};
 use crate::damage::Damage;
 use crate::earth::Earth;
+use crate::fuel::MAX_TANKS;
 use crate::ground::MAX_CONTACTS;
 use crate::jet::{Jet, MAX_JETS};
 use geodesy::gravity::normal_gravity;
@@ -19,7 +20,8 @@ use geodesy::{Geodetic, ned_frame, to_ecef};
 pub struct State {
     /// Seconds since the start of the flight.
     pub time: f64,
-    /// Position of the centre of gravity, ECEF, m.
+    /// Position of the centre of gravity as loaded, a point fixed in the
+    /// airframe (`mass`), ECEF, m.
     pub pos: DVec3,
     /// Velocity relative to the earth, ECEF, m/s.
     pub vel: DVec3,
@@ -77,6 +79,9 @@ pub struct State {
     pub aileron: f64,
     #[serde(default)]
     pub rudder: f64,
+    /// The yaw rate that lasts, rad/s, for a damper to leave alone.
+    #[serde(default)]
+    pub yaw_lasting: f64,
     /// The force the pilot applies about each axis, N: pulling, rolling
     /// right, pushing the right pedal. Not integrated: recorded each
     /// step for the instruments.
@@ -89,6 +94,9 @@ pub struct State {
     /// The pitch acceleration of the last step, rad/s^2, for the same.
     #[serde(default)]
     pub pitching: f64,
+    /// What has left each tank since the aircraft was loaded, kg: see `fuel`.
+    #[serde(default)]
+    pub used: [f64; MAX_TANKS],
     /// What is broken: see `damage`.
     #[serde(default, skip_serializing_if = "Damage::is_whole")]
     pub damage: Damage,
@@ -142,6 +150,9 @@ pub struct Controls {
     pub roll_trim: f64,
     #[serde(default)]
     pub yaw_trim: f64,
+    /// The switch of a stability augmenter (`aircraft::Damper`), off.
+    #[serde(default)]
+    pub damper_off: bool,
     /// Interpret pitch, roll, and yaw as position requests for a scripted pilot. See `controls` for the reference positions.
     /// The available pilot force limits the response. For hands-off flight, disable position control and request zero force.
     #[serde(default)]
@@ -191,9 +202,11 @@ impl State {
             airbrake: 0.0,
             aileron: 0.0,
             rudder: 0.0,
+            yaw_lasting: 0.0,
             stick: DVec3::ZERO,
             load_factor: 1.0,
             pitching: 0.0,
+            used: [0.0; MAX_TANKS],
             damage: Damage::default(),
         }
     }

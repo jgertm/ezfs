@@ -72,6 +72,8 @@ These differences remain:
 
 The stall speed changes by less than 1 kt with the entry speed. At 1,900 lb it follows the square root of the weight.
 At the maximum level speed, the trimmed aircraft needs no pedal force.
+Below the cruise speed, the aircraft rolls left when the pilot lets go: 9° in 20 s from 90 kt, and 17° from 80 kt.
+A light aircraft without lateral trim does the same (NASA TN D-3726, figure 22). Hold right rudder.
 With the throttle closed, the propeller continues to turn. It stops only with the fuel cut off, below approximately 70 kt.
 
 The [handling tests](handling_test.rs) identify the independent flight data and hold the discrepancies to their limits.

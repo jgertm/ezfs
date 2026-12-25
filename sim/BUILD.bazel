@@ -73,6 +73,24 @@ rust_test(
 )
 
 rust_test(
+    name = "fuel_test",
+    size = "small",
+    srcs = ["tests/fuel.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/t38a:flight",
+    ],
+    edition = "2024",
+    deps = [
+        ":sim",
+        "//flightlab",
+        "@crates//:glam",
+    ],
+)
+
+rust_test(
     name = "jets_test",
     size = "small",
     srcs = ["tests/jets.rs"],

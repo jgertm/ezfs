@@ -191,7 +191,7 @@ categories = ["acrobatic"]
 # With the empty airplane, 3100 kg at FS 4414 and WL 200 (cg.reference):
 # full usable fuel (675 l), 25 kg of baggage, and the two seats at the
 # same load, solved for the weight.
-reference = [125.475, 125.475, 675.0, 25.0]
+reference = [125.475, 125.475, 337.5, 337.5, 25.0]
 
 [loading.empty]
 source = "factsheet:p2"
@@ -217,6 +217,8 @@ wl = 850.0
 
 [[loading.station]]
 name = "Fuel"
+sides = ["Left fuel", "Right fuel"]
+tank = { low = 50.0 } # estimated
 basis = "estimated"
 note = "Two integral wing tanks (tcds:p5), taken as filling the wing box between the spars from the root to two-thirds of the half span: the middle of that, at 35 percent chord and the wing's mid depth there."
 fs = 4520.0

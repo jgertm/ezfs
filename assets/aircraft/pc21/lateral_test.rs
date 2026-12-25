@@ -103,3 +103,18 @@ fn in_the_climb_the_yaw_compensation_centres_the_ball_and_the_aileron_trim_holds
         assert!(g.early_roll_rate.abs() < 0.02 * h.early_roll_rate.abs(), "trimmed, rolls at {} degrees a second", g.early_roll_rate.to_degrees());
     });
 }
+
+/// "Only a small squeeze of right rudder was needed to hold the runway
+/// centreline initially" (reference/documents.toml, flight_international),
+/// with full power from the brakes. Taken as under 150 N, 34 lbf: a fifth
+/// of what 14 CFR 23.143 lets a pilot hold for a short time.
+#[test]
+fn the_take_off_roll_needs_a_small_squeeze_of_right_rudder() {
+    let ac = aircraft();
+    Day::STANDARD.earth(|earth| {
+        let (_, trace) = flightlab::measure::takeoff(&ac, earth, 20.0 / 34.0, 96.0 * KNOT, 120.0 * KNOT).expect("a take-off");
+        let pedal = [30.0, 60.0, 85.0].map(|kt| trace.iter().find(|x| x.telemetry.ias > kt * KNOT).expect("the roll").state.stick.z);
+        println!("pedal at 30, 60 and 85 KIAS: {pedal:.0?} N");
+        assert!(pedal.iter().all(|n| (20.0..150.0).contains(n)), "{pedal:?} N");
+    });
+}
