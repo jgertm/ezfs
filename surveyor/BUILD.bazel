@@ -170,7 +170,7 @@ PROGRAMS = {
         LIDAR + ["//landmark/records", "@crates//:tiff"],
     ),
     "highrise": (
-        ["highrise.rs", "campanile.rs", "pyramidal.rs", "datum.rs", "lidar.rs"],
+        ["highrise.rs", "pyramidal.rs", "datum.rs", "lidar.rs"],
         LIDAR + ["//landmark/records"],
     ),
     "piers": (

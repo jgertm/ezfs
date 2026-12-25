@@ -43,7 +43,10 @@ Four airports, Naval Air Station Alameda and the region tree tiles have exceptio
 | Mount Diablo | The summit beacon uses an estimated pulse and vertical beam spread. The lookout omits small antennas, stairs, and rails. |
 | Lick Observatory | Five domes remain closed. Shutter seams, roof divisions, and windows have limited detail. |
 | Mount Umunhum | The tower omits individual sealed openings and restoration details. |
-| Hoover Tower and SLAC | Carved ornament is unresolved. The western 285 m of the accelerator extend beyond the survey. The Klystron Gallery is a fly-through tunnel, a game element ([SLAC tunnel](../../landmark/tunnel/README.md)). |
+| Stanford Main Quad | The survey gives each roof, each gate and most piers. Hidden piers follow the measured spacing. Windows repeat, and the model omits carved ornament and the inscriptions. The beds of the inner court are flat. |
+| Stanford Memorial Church | The mosaic is a set of plain fields with its mean colours. It does not show the figures. Window positions on the sides and the back use estimates. The night light uses an estimated output. |
+| Hoover Tower | The model omits the carved ornament and the bells. The top 2 m of the finial use the published height. The night light uses an estimated output. |
+| SLAC | The western 285 m of the accelerator extend beyond the survey. The Klystron Gallery is a fly-through tunnel, a game element ([SLAC tunnel](../../landmark/tunnel/README.md)). |
 | Hangar One | The survey gives the shape. The walls and the roof have the silver cladding of 2025. Photographs give the height of each window band. The doors stay closed, and the model omits their tracks. From a distance, some door ribs show faint dark dashes. The airfield supplies the night light. |
 | Coit Tower | Flutes disappear with distance. The model omits entrance relief, glazing, the interior, and special-event light colours. |
 | Sutro Tower | The antenna profiles follow the 2010 survey. Regular lattice panels replace unresolved members. The model omits small dishes and stays. |
@@ -97,6 +100,26 @@ The district uses the regional light level for a home. The model lights 35 perce
 At a distance, the same filter as for regional buildings puts the light of groups of windows into points.
 The [181 Fremont photograph](https://181fremont.com/wp-content/uploads/2022/03/181_FactSheet_Digital_030122.pdf) shows light at the crown.
 The regional obstacle set supplies lights where the FAA lists them. The regional building model excludes each selected way and its parts.
+
+## Stanford colours
+
+These values are the reflectance of a surface in linear sRGB. The finishes are in [materials.wgsl](../../render/shaders/materials.wgsl).
+
+| Surface | Red | Green | Blue |
+|---|---|---|---|
+| Buff sandstone | 0.35 | 0.265 | 0.145 |
+| Red clay tile | 0.24 | 0.105 | 0.065 |
+| Paving of the inner court | 0.164 | 0.124 | 0.096 |
+| Concrete of Hoover Tower | 0.42 | 0.345 | 0.265 |
+
+1. The paving is the median of six clear Sentinel-2 L2A scenes from May and June of 2023 to 2025.
+2. A [photograph from Hoover Tower](https://commons.wikimedia.org/wiki/File:Stanford_Quad_and_Oval.jpg) (CC BY 2.0) shows the paving, the stone and the tile in one light.
+3. The paving gives the scale of the photograph. The position of the sun corrects each wall and each roof slope.
+4. The tile agrees with the Sentinel-2 value of the roofs, 0.19, 0.11 and 0.07 at the 75th percentile.
+
+A second photograph of the stone differs by 10 percent in green and by 40 percent in blue.
+The hue of the tower comes from three photographs. Its brightness is an estimate.
+The mosaic colours are ratios to the stone in one [photograph of the front](https://commons.wikimedia.org/wiki/File:Exterior_of_Stanford_Memorial_Church,_Stanford,_California_01.jpg).
 
 ## Bridges
 
@@ -189,6 +212,7 @@ Levi’s Stadium omits open steel concourses. Its display housings follow the su
 | San Francisco Civic Center | [City Hall dimensions](https://www.sf.gov/sites/default/files/2021-12/12746-DocentPresentation.pdf), [colonnade](https://sfch.budryerson.com/sfch_dome.html), [War Memorial facade](https://sfplanninggis.org/docs/landmarks_and_districts/LM84.pdf), [district photographs and landscape plans](https://sfplanning.org/civic-center-cultural-landscape-inventory) |
 | Marin County Civic Center | [County architectural history](https://www.marincounty.gov/departments/cultural-services/frank-lloyd-wright/history-frank-lloyd-wright-marin), [roof restoration photographs](https://rainbow415.com/projects/marin-county-civic-center/) |
 | The Music Concourse | [architect’s photographs](https://www.herzogdemeuron.com/projects/173-de-young-museum/), [Academy living roof](https://www.calacademy.org/exhibits/living-roof), [engineer’s description](https://www.arup.com/en-us/projects/california-academy-of-sciences/) |
+| Stanford Main Quad, Memorial Church and Hoover Tower | 2020 Santa Clara County lidar, [height of Hoover Tower](https://architectplanning.stanford.edu/hoover-tower), [size of the church](https://orsl.stanford.edu/sites/g/files/sbiybj15891/files/media/file/memchuself-guidedtourfy23.docx.pdf). The [models](../../landmark/stanford/) cite the photographs. |
 | Hoover Tower and the Stanford linear accelerator | [Stanford night photographs](https://arts.stanford.edu/artwork/hoover-tower-day-and-night/), [SLAC's length measurement](https://ahro.slac.stanford.edu/resources/slac-history/history-bits), [SLAC archival aerial photograph](https://ahro.slac.stanford.edu/resources/images) |
 | Hangar One at Moffett Field | [NASA restoration photographs](https://www.nasa.gov/centers-and-facilities/ames/hangar-one-restoration-project/), [Historic American Engineering Record, pp. 15–18](https://historicproperties.arc.nasa.gov/downloads/hangar1_haer_ca335.pdf) |
 | Coit Tower | [city height](https://sfrecpark.org/m/newsflash/Archive/Item/539?arcId=520), [preservation report](https://commissions.sfplanning.org/hpcpackets/2017-015688FED.pdf), [exterior photograph](https://www.loc.gov/item/2011632122/) |

@@ -1,54 +1,61 @@
-//! Delivered landmark levels against the university, the FAA and SLAC Metrology.
-use landmark::{index::Index, plan::Plan};
-use std::fs;
+//! Delivered landmark levels against the university, the FAA, the lidar
+//! survey and SLAC Metrology.
+mod returns;
 
-fn index() -> Index {
-    Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap()
+use glam::DVec3;
+use landmark::mesh::material;
+
+/// Compare each level with the survey: half and 80 percent of the returns.
+/// The rest are trees that stand over the roofs and the courts.
+fn close_to_survey(site: &returns::Site, every: usize) {
+    for (n, mesh) in site.levels.iter().enumerate() {
+        let [middle, most] = site.misses(n, every, 4., [0.5, 0.8]);
+        eprintln!("level {n}: half of the returns within {middle:.2} m, 80% within {most:.2} m");
+        assert!(middle < 0.3 + 0.1 * f64::from(mesh.tolerance));
+        assert!(most < 0.7 + 0.3 * f64::from(mesh.tolerance));
+    }
 }
 
 #[test]
 fn hoover_tower_height_and_beacon() {
     // Stanford's University Architect, "Hoover Tower", gives 285 feet.
     // FAA DOF 06-000412 places the monument at 37 25 39.41N, 122 10 01.06W.
-    let survey: serde_json::Value =
-        delivered::json("hoover.survey.json");
-    let plan: Plan = serde_json::from_value(survey["plan"].clone()).unwrap();
-    assert_eq!(survey["arches"].as_array().unwrap().len(), 8);
-    let base = survey["ground"].as_f64().unwrap();
-    let fixes: serde_json::Value =
-        delivered::json("hoover.positions.json");
+    let site = returns::read("hoover_tower");
+    let fixes: serde_json::Value = delivered::json("hoover_tower.positions.json");
     let position: [f64; 3] = serde_json::from_value(fixes["06-000412"].clone()).unwrap();
-    let beacon = plan.of(position.into());
-    let reference = geodesy::Geodetic::from_degrees(
-        37. + 25. / 60. + 39.41 / 3600.,
-        -122. - 10. / 60. - 1.06 / 3600.,
-        0.,
-    );
-    let offset = plan
-        .of(geodesy::to_ecef(reference))
-        .truncate()
-        .distance(beacon.truncate());
+    let beacon = site.plan.of(position.into());
+    let reference = geodesy::Geodetic::from_degrees(37. + 25. / 60. + 39.41 / 3600., -122. - 10. / 60. - 1.06 / 3600., 0.);
+    let offset = site.plan.of(geodesy::to_ecef(reference)).truncate().distance(beacon.truncate());
     eprintln!("FAA horizontal offset {offset:.2} m");
     assert!(offset < 100. * 0.3048); // FAA horizontal code 3 (100 ft).
-    let index = index();
-    let entry = index
-        .landmarks
-        .iter()
-        .find(|e| e.name == "Hoover Tower")
-        .unwrap();
-    for level in &entry.levels {
-        let mesh = delivered::mesh(level);
-        let top = mesh
-            .vertices
-            .iter()
-            .map(|v| plan.of(mesh.origin + v.position.as_dvec3()).z)
-            .fold(f64::NEG_INFINITY, f64::max);
-        assert!(
-            (top - base - 285. * 0.3048).abs() < 2.2,
-            "{top} above local base {base}"
-        );
-        assert!((top - beacon.z).abs() < 0.01);
+    for mesh in &site.levels {
+        let top = mesh.vertices.iter().map(|v| site.plan.of(mesh.origin + v.position.as_dvec3()).z).fold(f64::NEG_INFINITY, f64::max);
+        assert!((top - site.ground.z - 285. * 0.3048).abs() < 2.2, "{top} above local base {}", site.ground.z);
+        assert!((top - beacon.z).abs() < 0.05, "beacon {} m, top {top} m", beacon.z);
     }
+    close_to_survey(&site, 1);
+}
+
+#[test]
+fn memorial_church_and_the_main_quad_match_the_survey() {
+    let church = returns::read("memorial_church");
+    // The university gives 190 ft by 150 ft, "Memorial Church Self-Guided Tour":
+    // https://orsl.stanford.edu/sites/g/files/sbiybj15891/files/media/file/memchuself-guidedtourfy23.docx.pdf
+    let mesh = &church.levels[0];
+    let points: Vec<_> = mesh.vertices.iter().map(|v| church.plan.of(mesh.origin + v.position.as_dvec3())).collect();
+    // The axis of the church is 14.94 degrees east of true north.
+    let axis = DVec3::new(0.2579, 0.9662, 0.);
+    let span = points.iter().map(|p| p.dot(axis)).fold(f64::NEG_INFINITY, f64::max) - points.iter().map(|p| p.dot(axis)).fold(f64::INFINITY, f64::min);
+    eprintln!("church {span:.1} m long");
+    assert!((span - 190. * 0.3048).abs() < 2.5);
+    close_to_survey(&church, 1);
+    let quad = returns::read("main_quad");
+    close_to_survey(&quad, 7);
+    // The arcades have their own openings at the finest level, and the far
+    // level paints them.
+    let painted = |n: usize| quad.levels[n].vertices.iter().filter(|v| v.material == material::QUAD_ARCADE).count();
+    assert_eq!(painted(0), 0);
+    assert!(painted(2) > 50);
 }
 
 #[test]

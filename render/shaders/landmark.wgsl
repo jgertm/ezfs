@@ -907,15 +907,8 @@ fn fs(in: VsOut) -> FsOut {
             let top = 0.71 + 0.235 * mix(PI * 0.25, cap, material_visible(1.0, footprint.y));
             pane = u * material_cover(tex.x, 0.055, top, footprint.x);
         }
-        if finish.window.w == PAIRED {
-            let left = material_cover_repeating(tex.y - 0.26, 0.18, 1.0, footprint.y);
-            let right = material_cover_repeating(tex.y - 0.56, 0.18, 1.0, footprint.y);
-            pane = (left + right) * material_cover(tex.x, 0.84, 0.91, footprint.x);
-            let recess = material_cover_repeating(tex.y - 0.25, 0.50, 1.0, footprint.y);
-            surface.color *= 1.0 - 0.09 * recess * material_cover(tex.x, 0.0, 0.92, footprint.x);
-        }
         let tint = GLASS_TINTS[u32(finish.window.z)];
-        surface = Surface(mix(surface.color, tint, pane), 0.0, mix(surface.roughness, 0.05, pane), 0.04);
+        surface = Surface(mix(surface.color, tint, pane), 0.0, mix(surface.roughness, select(0.05, surface.roughness, finish.window.z == SHADE), pane), 0.04);
         // Salesforce's Day for Night crown and the occupied Palo Alto
         // panes are separate surfaces. Leave those lighting surveys intact.
         window_light *= pane;
@@ -1068,9 +1061,11 @@ fn fs(in: VsOut) -> FsOut {
     luminance += window_white * ward * window_on * window_light;
     // Estimated warm light transmitted through the temple spire lattice.
     if material == 91u { luminance += vec3f(10.0, 5.0, 1.2) * dusk; }
-    if material >= 19u && (finish.light & (FLOOD_WARM | FLOOD_WHITE)) != 0u {
+    if material >= 19u && (finish.light & (FLOOD_WARM | FLOOD_WHITE | FLOOD_COLOR)) != 0u {
         // White architectural floodlighting uses a representative reflected luminance.
-        let flood = select(vec3f(3.0, 1.6, 0.55), vec3f(3.0), finish.light == FLOOD_WHITE);
+        let flood = select(vec3f(3.0, 1.6, 0.55), vec3f(3.0), finish.light == FLOOD_WHITE)
+            // The warm lamps give the Palace's travertine (finish 19) the luminance above.
+            * select(vec3f(1.0), surface.color / vec3f(.66, .48, .30), finish.light == FLOOD_COLOR);
         luminance += flood * dusk * in.cover_light.y * (1.0 - max(dot(normal, up), 0.0));
     }
     if material >= 19u && (finish.light & (TUNNEL_LIT | TUNNEL_LAMP)) != 0u {

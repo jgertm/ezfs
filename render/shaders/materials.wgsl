@@ -126,7 +126,6 @@ const RAKE = 3u;
 const CYLINDER = 4u; // arc length and elevation on a revolved section
 const RECT = 1.;
 const ARCH = 2.;
-const PAIRED = 3.;
 const NONE = vec4f(0.);
 const CLOSED = vec4f(0.);
 // Window tint in a finish is an index into this glass palette. The campus
@@ -134,7 +133,11 @@ const CLOSED = vec4f(0.);
 const OFFICE_GLASS = 0.;
 const GREY_GLASS = 1.;
 const LAGOON_GLASS = 2.;
-const GLASS_TINTS = array(LOOK_WALLS[22], LOOK_WALLS[24], vec3f(.037,.16,.235));
+// The dark behind an open arch. It does not reflect the sky as glass does.
+const SHADE = 3.;
+const GLASS_TINTS = array(LOOK_WALLS[22], LOOK_WALLS[24], vec3f(.037,.16,.235), vec3f(.060,.046,.028));
+const QUAD_SANDSTONE = vec3f(.35,.265,.145);
+const TOWER_BUFF = vec3f(.42,.345,.265);
 const STANDARD = vec4f(.70,.58,GREY_GLASS,RECT); // width, height, glass tint, opening
 const QUARTZ = vec3f(.77,.76,.72);
 const OFF = 0u;
@@ -142,7 +145,6 @@ const OCCUPIED = 1u;
 const LIT_PANE = 2u;
 const FLOOD_WARM = 4u;
 const FLOOD_WHITE = 8u;
-const FLOOD_WINDOWS = FLOOD_WARM | OCCUPIED;
 // Lit by a tunnel's lamps, by day and by night (`TUNNEL_K`, landmark.wgsl).
 const TUNNEL_LIT = 16u;
 // A tunnel lamp's face, brighter than what it lights (`TUNNEL_LAMP_GAIN`, landmark.wgsl).
@@ -155,11 +157,13 @@ const WINDOW_POINTS = 256u;
 // An airport's halls (`HALL_LIGHT`, landmark.wgsl): glass above the
 // texture's zero alone.
 const HALL = 512u;
+// The lamps of `FLOOD_WARM` on a surface that shows its own colour.
+const FLOOD_COLOR = 1024u;
 // The mesh reserves IDs 19..98 inclusive. Replace an unused row when a
 // generator first uses a finish. Older renderers with this reservation draw
 // an unfamiliar finish as neutral matte grey, including after dusk.
 const UNUSED = Finish(0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, LOOK_WALLS[3]);
-const FINISHES = array<Finish, 121>(
+const FINISHES = array<Finish, 138>(
     Finish(0, .85, .18, PATCHES, vec4f(.085,0,0,0), METRIC, CLOSED, FLOOD_WARM, vec3f(.66,.48,.30)), // 19 Palace travertine
     Finish(0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE, vec3f(.73,.72,.69)), // 20 Floodlit concrete
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.43,.13,.055)), // 21 Terracotta
@@ -183,7 +187,7 @@ const FINISHES = array<Finish, 121>(
     Finish(0, .85, 0, PLAIN, NONE, SURVEY, STANDARD, OFF, LOOK_WALLS[18]), // 39 Concrete office frame
     Finish(0, .05, 0, PLAIN, NONE, METRIC, CLOSED, LIT_PANE, LOOK_WALLS[24]), // 40 Illuminated glass
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[11]), // 41 Metal roof
-    Finish(0, .85, .18, PLAIN, NONE, SURVEY, vec4f(.18,.07,GREY_GLASS,PAIRED), FLOOD_WINDOWS, LOOK_WALLS[1]), // 42 Campanile paired openings
+    UNUSED, // 42
     Finish(0, .9, .35, PATCHES, vec4f(.11,0,0,0), METRIC, CLOSED, OFF, LOOK_ROOFS[0]), // 43 Roof membrane
     Finish(0, .48, .18, RIBS, vec4f(1.45,.055/1.45,-.42,1), METRIC, CLOSED, OFF, LOOK_ROOFS[1]), // 44 Sheet cladding
     Finish(0, .8, 0, RIBS, vec4f(.7112,.32,-.48,1.12), RAKE, CLOSED, OFF, LOOK_ROOFS[1]), // 45 Bench seating
@@ -296,6 +300,25 @@ const FINISHES = array<Finish, 121>(
     Finish(0, .28, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.017,.045,.15)), // 137 Airliner navy
     Finish(0, .28, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.42,.018,.028)), // 138 Airliner red
     Finish(0, .28, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.010,.16,.19)), // 139 Airliner teal
+    // Stanford University's Main Quad, Memorial Church and Hoover Tower. The
+    // reflectances are measured (assets/landmarks/README.md, "Stanford colours").
+    Finish(0, .92, .30, COURSES, vec4f(.45,.95,.03,.30), METRIC, CLOSED, OFF, QUAD_SANDSTONE), // 140 Quarry-faced sandstone
+    Finish(0, .92, .30, PLAIN, NONE, SURVEY, vec4f(.40,.66,GREY_GLASS,RECT), OCCUPIED | WINDOW_POINTS, QUAD_SANDSTONE), // 141 Its windows
+    Finish(0, .92, .30, PLAIN, NONE, SURVEY, vec4f(.76,.90,SHADE,ARCH), OCCUPIED | WINDOW_POINTS, QUAD_SANDSTONE), // 142 Its arcades from afar
+    Finish(0, .9, .22, RIBS, vec4f(.25,.36,.32,1.-.32*.36), METRIC, CLOSED, OFF, vec3f(.24,.105,.065)), // 143 Red clay tile
+    Finish(0, .9, .15, PATCHES, vec4f(.10,0,0,0), METRIC, CLOSED, OFF, vec3f(.164,.124,.096)), // 144 Court paving
+    Finish(0, .95, .60, PATCHES, vec4f(.40,0,0,0), METRIC, CLOSED, OFF, vec3f(.055,.075,.030)), // 145 Planted beds
+    Finish(0, .92, .30, PLAIN, NONE, SURVEY, vec4f(.56,.90,OFFICE_GLASS,ARCH), OCCUPIED | WINDOW_POINTS, QUAD_SANDSTONE), // 146 Church windows
+    Finish(0, .6, .30, PLAIN, NONE, METRIC, CLOSED, FLOOD_COLOR, vec3f(.47,.39,.137)), // 147 Gold mosaic
+    Finish(0, .6, .55, PLAIN, NONE, METRIC, CLOSED, FLOOD_COLOR, vec3f(.22,.177,.145)), // 148 Mosaic of figures, mean colour
+    Finish(0, .6, .45, PLAIN, NONE, METRIC, CLOSED, FLOOD_COLOR, vec3f(.30,.246,.133)), // 149 Mosaic of leaves on gold
+    Finish(0, .6, .30, PLAIN, NONE, METRIC, CLOSED, FLOOD_COLOR, vec3f(.10,.14,.20)), // 150 Blue robes
+    Finish(0, .6, .30, PLAIN, NONE, METRIC, CLOSED, FLOOD_COLOR, vec3f(.25,.10,.075)), // 151 Red robes
+    Finish(0, .6, .30, PLAIN, NONE, METRIC, CLOSED, FLOOD_COLOR, vec3f(.42,.37,.30)), // 152 White robes
+    Finish(0, .9, .16, PATCHES, vec4f(.06,0,0,0), METRIC, CLOSED, OFF, TOWER_BUFF), // 153 Hoover Tower concrete
+    Finish(0, .9, .16, PATCHES, vec4f(.06,0,0,0), METRIC, CLOSED, FLOOD_COLOR, TOWER_BUFF), // 154 Its floodlit belfry
+    Finish(0, .9, .16, PLAIN, NONE, SURVEY, vec4f(.62,.90,SHADE,ARCH), FLOOD_COLOR, TOWER_BUFF), // 155 Its arched openings
+    Finish(0, .9, .16, PLAIN, NONE, SURVEY, vec4f(.26,.30,GREY_GLASS,RECT), OCCUPIED | WINDOW_POINTS, TOWER_BUFF), // 156 Its slits
 );
 
 fn finish_of(id: u32) -> Finish {

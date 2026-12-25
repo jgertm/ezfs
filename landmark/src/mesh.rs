@@ -144,7 +144,30 @@ pub mod material {
     /// A generator can assign a reserved row without changing this crate or
     /// either wire layout. IDs at and above COUNT are outside this format
     /// (the regional building draw uses 200).
-    pub const COUNT: u8 = AIRLINER_TEAL + 1;
+    pub const COUNT: u8 = TOWER_SLITS + 1;
+    /// Quarry-faced buff sandstone of Stanford University, and the same
+    /// stone with windows and with painted arches (`landmark/stanford`).
+    pub const QUAD_STONE: u8 = AIRLINER_TEAL + 1;
+    pub const QUAD_WINDOWS: u8 = AIRLINER_TEAL + 2;
+    pub const QUAD_ARCADE: u8 = AIRLINER_TEAL + 3;
+    pub const QUAD_TILE: u8 = AIRLINER_TEAL + 4;
+    pub const QUAD_PAVING: u8 = AIRLINER_TEAL + 5;
+    /// Shrubs and mulch in the round beds of the inner court.
+    pub const QUAD_BED: u8 = AIRLINER_TEAL + 6;
+    /// Tall arched windows of stained glass, and the fields of the church's mosaic.
+    pub const CHURCH_WINDOWS: u8 = AIRLINER_TEAL + 7;
+    pub const MOSAIC_GOLD: u8 = AIRLINER_TEAL + 8;
+    pub const MOSAIC_FIGURES: u8 = AIRLINER_TEAL + 9;
+    pub const MOSAIC_LEAVES: u8 = AIRLINER_TEAL + 10;
+    pub const MOSAIC_BLUE: u8 = AIRLINER_TEAL + 11;
+    pub const MOSAIC_RED: u8 = AIRLINER_TEAL + 12;
+    pub const MOSAIC_WHITE: u8 = AIRLINER_TEAL + 13;
+    /// The buff concrete of Hoover Tower: plain, floodlit, with the arched
+    /// openings of its top, and with the slits of its shaft.
+    pub const TOWER_CONCRETE: u8 = AIRLINER_TEAL + 14;
+    pub const TOWER_FLOODLIT: u8 = AIRLINER_TEAL + 15;
+    pub const TOWER_OPENINGS: u8 = AIRLINER_TEAL + 16;
+    pub const TOWER_SLITS: u8 = AIRLINER_TEAL + 17;
     /// The glossy paints of parked airliners, and the belt of a cabin's
     /// windows, dark or lit (`landmark/airliners`): one window for each
     /// unit along the sweep.
@@ -209,7 +232,6 @@ pub mod material {
     pub const WING_WINDOWS: u8 = 38;
     pub const OFFICE_STRIP: u8 = 39;
     pub const OFFICE_PANE: u8 = 40;
-    pub const CAMPANILE_FACE: u8 = 42;
     pub const METAL_ROOF: u8 = 41;
     pub const LIGHT_MEMBRANE: u8 = 43;
     pub const ARENA_CLADDING: u8 = 44;

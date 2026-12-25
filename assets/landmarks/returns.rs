@@ -30,7 +30,9 @@ pub fn read(id: &str) -> Site {
         assert_eq!(mesh.indices.len() as u64 / 3, level.triangles);
         eprintln!("{} m level: {} triangles, {} bytes", level.tolerance, level.triangles, level.bytes);
     }
-    assert!(entry.levels.last().unwrap().triangles * 5 < entry.levels[0].triangles);
+    // The far level is cheap, by itself or beside the nearest one.
+    let far = entry.levels.last().unwrap().triangles;
+    assert!(far < 1000 || far * 5 < entry.levels[0].triangles);
     let returns: Vec<[f64; 3]> = serde_json::from_value(survey["returns"].clone()).unwrap();
     let returns = returns.into_iter().map(|p| DVec3::from_array(p) * 0.01 + ground).collect();
     Site { plan, ground, levels, returns }

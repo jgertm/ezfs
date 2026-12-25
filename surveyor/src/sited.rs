@@ -27,6 +27,13 @@ struct Args {
     /// Mapped buildings that the model replaces.
     #[arg(long, value_delimiter = ',', required = true)]
     way: Vec<i64>,
+    /// Mapped multipolygons that the model replaces.
+    #[arg(long, value_delimiter = ',')]
+    relation: Vec<i64>,
+    /// Mapped buildings inside the site that another model makes. The
+    /// survey keeps no returns from them.
+    #[arg(long, value_delimiter = ',')]
+    without: Vec<i64>,
     /// UTM zone of the origin and the axis point, NAD 83(2011).
     #[arg(long)]
     zone: u8,
@@ -36,6 +43,15 @@ struct Args {
     /// Easting and northing of a point on the axis, m.
     #[arg(long, num_args = 2, required = true)]
     axis: Vec<f64>,
+    /// An obstacle of the FAA at the top of the design, and its height above
+    /// the measured ground, m. The survey writes its position for the
+    /// obstacle lights.
+    #[arg(long, requires_all = ["tip", "positions"])]
+    obstacle: Option<String>,
+    #[arg(long)]
+    tip: Option<f64>,
+    #[arg(long)]
+    positions: Option<PathBuf>,
     #[arg(long)]
     attribution: String,
     #[arg(long)]
@@ -66,17 +82,16 @@ fn main() -> Result<(), String> {
     let origin = place(&args.origin);
     let plan = Plan::at(Geodetic { height: 0., ..origin });
     let north = plan.of_geodetic(place(&args.axis)).truncate().normalize();
-    let outlines = args
-        .way
-        .iter()
-        .map(|&id| -> Result<Vec<[f64; 2]>, String> {
-            let line = map.way(id).and_then(|w| map.line(w)).ok_or_else(|| format!("missing way {id}"))?;
-            Ok(line
-                .iter()
-                .map(|&(lat, lon)| plan.flat(lat, lon).truncate().to_array())
-                .collect())
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let outline = |&id: &i64| -> Result<Vec<[f64; 2]>, String> {
+        let line = map.way(id).and_then(|w| map.line(w)).ok_or_else(|| format!("missing way {id}"))?;
+        Ok(line
+            .iter()
+            .map(|&(lat, lon)| plan.flat(lat, lon).truncate().to_array())
+            .collect())
+    };
+    let outlines = args.way.iter().map(outline).collect::<Result<Vec<_>, _>>()?;
+    let others = args.without.iter().map(outline).collect::<Result<Vec<_>, _>>()?;
+    let within = |shapes: &[Vec<[f64; 2]>], p: DVec3| shapes.iter().any(|o| inside(o, p.truncate()));
     let corners = || outlines.iter().flatten().map(|&p| DVec2::from_array(p));
     let lo = corners().reduce(DVec2::min).ok_or("no footprint")? - 10.;
     let hi = corners().reduce(DVec2::max).ok_or("no footprint")? + 10.;
@@ -92,7 +107,7 @@ fn main() -> Result<(), String> {
             2 => ground.push(p.z),
             // The classes split a steel exterior among building, other,
             // conductor and tower.
-            1 | 6 | 14 | 15 if outlines.iter().any(|o| inside(o, p.truncate())) => {
+            1 | 6 | 14 | 15 if within(&outlines, p) && !within(&others, p) => {
                 let key = ((p.x / CELL).floor() as i32, (p.y / CELL).floor() as i32);
                 let top = cells.entry(key).or_insert(p);
                 if p.z > top.z {
@@ -107,13 +122,17 @@ fn main() -> Result<(), String> {
     }
     let middle = ground.len() / 2;
     let base = *ground.select_nth_unstable_by(middle, f64::total_cmp).1;
+    if let (Some(number), Some(tip), Some(out)) = (args.obstacle, args.tip, args.positions) {
+        let position = plan.position(DVec3::Z * (base + tip)).to_array();
+        fs::write(out, json!({ number: position }).to_string()).map_err(|e| e.to_string())?;
+    }
     laps::lap("place the frame and measure the ground");
     // Centimetres from the ground at the origin, east, north and up.
     let returns: Vec<_> = cells.values().map(|p| [p.x, p.y, p.z - base].map(|v| (v * 100.).round() as i32)).collect();
     let data = json!({
         "name": args.name, "attribution": [map.attribution, args.attribution], "plan": plan,
         "origin": [0., 0., base], "north": north.to_array(),
-        "osm_ways": args.way, "osm_relations": [], "returns": returns,
+        "osm_ways": args.way, "osm_relations": args.relation, "returns": returns,
     });
     fs::write(args.out, data.to_string()).map_err(|e| e.to_string())
 }

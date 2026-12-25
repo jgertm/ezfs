@@ -1,5 +1,4 @@
 //! Measure the vertical section of a mapped building in a lidar cloud.
-mod campanile;
 mod datum;
 mod lidar;
 mod pyramidal;
@@ -20,9 +19,6 @@ struct Args {
     geoid18: PathBuf,
     #[arg(long)]
     attribution: String,
-    /// Measure a stepped masonry tower with an octagonal belfry.
-    #[arg(long, requires_all=["obstacle","positions"])]
-    campanile: bool,
     /// Published height of the illuminated crown above the facade, metres.
     #[arg(long, default_value_t = 0.)]
     lit_crown: f64,
@@ -107,22 +103,6 @@ fn main() -> Result<(), String> {
     ground.sort_unstable_by(f64::total_cmp);
     building.sort_unstable_by(|a, b| a.z.total_cmp(&b.z));
     let base = ground[ground.len() / 2];
-    if args.campanile {
-        let (mut data, apex) = campanile::survey(&map, &owned, plan, &building, base)?;
-        data["name"] = serde_json::json!(way.tags.get("name"));
-        data["osm_ways"] = serde_json::json!(owned);
-        data["osm_relations"] = serde_json::json!([]);
-        data["map_credit"] = serde_json::json!(map.attribution);
-        data["attribution"] = serde_json::json!(args.attribution);
-        fs::write(args.out, data.to_string()).map_err(|e| e.to_string())?;
-        let positions =
-            std::collections::BTreeMap::from([(args.obstacle.unwrap(), apex.to_array())]);
-        return fs::write(
-            args.positions.unwrap(),
-            serde_json::to_vec(&positions).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string());
-    }
     if let Some(shaft_id) = args.shaft {
         if !owned.contains(&shaft_id) {
             return Err("shaft outside the building outline".into());
