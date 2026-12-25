@@ -10,7 +10,7 @@
 //! |---|---|---|---|
 //! | 16 | 300 m | 0.4 m | itself, its outline simplified to 0.4 m, its roof as the map says |
 //! | 15 | 600 m | 0.8 m | itself, simplified to 0.8 m |
-//! | 14 to 11 | 1.2 to 9.8 km | 1.6 to 12.8 m | a block: neighbours merged (`blocks`), a pitched roof flat halfway up its rise |
+//! | 14 to 11 | 1.2 to 9.8 km | 1.6 to 12.8 m | a block: neighbours merged (`blocks`), a pitched roof flat; or a large hipped roof, itself |
 //! | 10 | 20 km | 25.6 m | a block, if it stands at least a quarter of the tolerance high; otherwise nothing |
 //!
 //! **Blocks.** Two buildings of a tile are merged where they are no
@@ -25,6 +25,11 @@
 //! (`shape::merge`): within a tolerance and a quarter of its members'
 //! outlines. Its
 //! foot is its lowest member's.
+//!
+//! A hipped roof that rises more than the tolerance is not within it
+//! when it is flat, and a district of them would change shape in one
+//! picture. Such a building stands alone and keeps its roof (`Item::rise`);
+//! a house is too low for this.
 //!
 //! **Gone.** A building or block is gone where it is less than a
 //! sixteenth of a pixel thick (`scene::GONE`), its thickness being the
@@ -43,8 +48,8 @@ pub const ROOT_LEVEL: u8 = 10;
 pub const LEAF_LEVEL: u8 = 16;
 /// The finest level at which buildings are merged into blocks.
 pub const BLOCKS: u8 = 14;
-/// The coarsest level that draws pitched roofs: coarser, a pitched roof
-/// is flat, halfway up its rise.
+/// The coarsest level that draws every pitched roof: coarser, a pitched
+/// roof is flat, but for a large hipped one (`Item::rise`).
 pub const ROOFS: u8 = 15;
 
 /// How far a tile's shapes may be from the buildings', m: 0.4 m at the
@@ -159,6 +164,9 @@ pub struct Item {
     /// Its buildings' lowest and highest tops above the ellipsoid, m.
     pub low: f64,
     pub high: f64,
+    /// The rise of its hipped roof, m, while it is one building that keeps
+    /// it: 0 for a house, another roof, or a block.
+    pub rise: f64,
     /// The ground each kind covers, m², by `Kind::code`.
     pub kinds: [f64; 7],
     /// What its buildings are made of, over their ground (`look::Mix`).
@@ -173,7 +181,8 @@ impl Item {
         kinds[b.kind.code() as usize] = area;
         let (wall, roof) = crate::look::of(b, area);
         let mix = crate::look::Mix::of(wall, roof, area);
-        Item { rings: b.rings.clone(), base: b.base, area, weighted: area * top, low: top, high: top, kinds, mix }
+        let rise = if b.roof == Roof::Hipped && b.kind != Kind::House { b.rise } else { 0.0 };
+        Item { rings: b.rings.clone(), base: b.base, area, weighted: area * top, low: top, high: top, rise, kinds, mix }
     }
 
     /// Its top: the mean of its buildings' weighted by their areas.
@@ -238,7 +247,10 @@ fn parts_from(left_out: u8, level: u8, items: &[Item], origin: DVec3) -> Vec<Par
     items
         .iter()
         .filter(|i| level > left_out || i.top() - i.base > t)
-        .map(|i| part(origin, i.kind(), Roof::Flat, &i.rings, i.base, i.top() - i.base, 0.0, level, i.mix.choice()))
+        .map(|i| {
+            let roof = if i.rise > 0.0 { Roof::Hipped } else { Roof::Flat };
+            part(origin, i.kind(), roof, &i.rings, i.base, i.top() - i.base - i.rise, i.rise, level, i.mix.choice())
+        })
         .collect()
 }
 
@@ -290,6 +302,10 @@ pub fn blocks(items: &[Item], t: f64) -> Vec<Item> {
                 }
                 let (p, q) = (boxes[a], boxes[b]);
                 if p[0] - 2.0 * t > q[2] || q[0] - 2.0 * t > p[2] || p[1] - 2.0 * t > q[3] || q[1] - 2.0 * t > p[3] {
+                    continue;
+                }
+                // A roof that keeps its shape stands alone.
+                if items[a].rise.max(items[b].rise) > t {
                     continue;
                 }
                 // Tops too far apart never join: no need to measure.
@@ -382,6 +398,7 @@ pub fn blocks(items: &[Item], t: f64) -> Vec<Item> {
             weighted: members.iter().map(|&m| items[m].weighted).sum(),
             low: members.iter().map(|&m| items[m].low).fold(f64::INFINITY, f64::min),
             high: members.iter().map(|&m| items[m].high).fold(f64::NEG_INFINITY, f64::max),
+            rise: if first.rise > t { first.rise } else { 0.0 },
             kinds,
             mix,
         }
@@ -419,5 +436,21 @@ mod tests {
         let parts = parts(ROOT_LEVEL, &up, origin);
         assert_eq!(parts.len(), 1, "at the root level the houses are gone, the tower stays");
         assert!(look(origin) >= 0.0 && look(origin) <= 1.0);
+    }
+
+    #[test]
+    fn a_large_hipped_roof_keeps_its_shape_until_it_is_within_the_tolerance() {
+        let at = [37.43, -122.17];
+        let plane = Plane::new(at);
+        let hall = |x: f64, rise: f64| Building { kind: Kind::Civic, roof: Roof::Hipped, rise, ..house(plane.from_plane([x, 0.0]), 8.0, 20.0) };
+        let row = [hall(0.0, 5.0), hall(21.0, 5.0), hall(42.0, 1.0), hall(63.0, 1.0)];
+        let origin = geodesy::to_ecef(geodesy::Geodetic::from_degrees(at[0], at[1], 0.0));
+        let near = blocks(&row.iter().map(Item::of).collect::<Vec<_>>(), 1.6);
+        let parts = parts(BLOCKS, &near, origin);
+        let mut shapes: Vec<_> = parts.iter().map(|p| (p.roof, p.height, p.rise)).collect();
+        shapes.sort_by(|a, b| b.2.total_cmp(&a.2));
+        assert_eq!(shapes, [(Roof::Hipped, 8.0, 5.0), (Roof::Hipped, 8.0, 5.0), (Roof::Flat, 9.0, 0.0)]);
+        let far = blocks(&near, 6.4);
+        assert_eq!((far.len(), far[0].rise), (1, 0.0), "one flat block, further out");
     }
 }

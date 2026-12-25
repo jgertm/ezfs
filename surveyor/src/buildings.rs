@@ -598,26 +598,98 @@ const GROUND_RETURNS: usize = 5;
 /// The most of a building's height that one of its levels takes, m.
 /// ESTIMATE: a hall's storey, twice an office's.
 const TALL_STOREY: f32 = 8.0;
+/// The least building, m², whose roof's shape is read from the lidar: a
+/// smaller one has too few returns.
+const SHAPED: f64 = 60.0;
+/// The side of a square of roof a plane is fitted to, m, and how far the
+/// returns may be from the plane, m, root mean square.
+const FACET: f64 = 3.0;
+const FACET_OFF: f64 = 0.15;
+/// The steepness of a pitched roof: 2 in 12 to 12 in 12.
+const STEEP: std::ops::RangeInclusive<f64> = 0.16..=1.0;
 /// The cell, m, in which a roof read at `LIDAR_SPACING` has a return.
 const ROOFED: f64 = 2.0;
 /// Ground beside a building is taken between these distances from its
 /// outline, m: past the eaves and a wall's foot, within its lot.
 const BESIDE: [f64; 2] = [2.0, 15.0];
 
+/// What the lidar says of a building.
+#[derive(Clone, Copy)]
+struct Measured {
+    /// Its top over the ground beside it, m.
+    top: f64,
+    /// Where its roof slopes from its walls: the eaves over the ground, and
+    /// how far in from the walls the slope goes, m.
+    pitched: Option<(f64, f64)>,
+}
+
+/// Whether a roof slopes from its walls, from its returns in the plane
+/// of its outline, `(place, height)`: its eaves' height, and how far in
+/// the slope goes. The share of the roof that slopes is that of the squares
+/// a plane fits; the slope is taken to be the ground nearest the walls,
+/// as steep as `rules::PITCH`, as it is drawn.
+fn pitched(flat: &[Vec<[f64; 2]>], returns: &[([f64; 2], f64)]) -> Option<(f64, f64)> {
+    let mut squares: std::collections::BTreeMap<(i64, i64), Vec<([f64; 2], f64)>> = Default::default();
+    for &(p, h) in returns {
+        squares.entry(((p[0] / FACET).floor() as i64, (p[1] / FACET).floor() as i64)).or_default().push((p, h));
+    }
+    let (mut steep, mut level) = (0usize, 0usize);
+    for of in squares.values().filter(|of| of.len() >= 6) {
+        let n = of.len() as f64;
+        let mean = |f: &dyn Fn(&([f64; 2], f64)) -> f64| of.iter().map(f).sum::<f64>() / n;
+        let (x, y, z) = (mean(&|q| q.0[0]), mean(&|q| q.0[1]), mean(&|q| q.1));
+        let (xx, xy, yy) = (mean(&|q| (q.0[0] - x).powi(2)), mean(&|q| (q.0[0] - x) * (q.0[1] - y)), mean(&|q| (q.0[1] - y).powi(2)));
+        let (xz, yz) = (mean(&|q| (q.0[0] - x) * (q.1 - z)), mean(&|q| (q.0[1] - y) * (q.1 - z)));
+        let det = xx * yy - xy * xy;
+        if det < 0.05 {
+            continue;
+        }
+        let (a, b) = ((xz * yy - yz * xy) / det, (yz * xx - xz * xy) / det);
+        let off = mean(&|q| (q.1 - z - a * (q.0[0] - x) - b * (q.0[1] - y)).powi(2)).sqrt();
+        if off > FACET_OFF {
+            continue;
+        }
+        if STEEP.contains(&a.hypot(b)) { steep += 1 } else { level += 1 }
+    }
+    let share = steep as f64 / (steep + level) as f64;
+    // Few squares fit: trees over it, or plant.
+    if steep + level < 4 || share < 0.4 || (steep + level) * 4 < squares.len() {
+        return None;
+    }
+    let mut depths: Vec<f64> = returns.iter().map(|(p, _)| shape::depth(flat, *p)).collect();
+    let mut sorted = depths.clone();
+    sorted.sort_by(f64::total_cmp);
+    let run = if share > 0.85 { sorted[sorted.len() - 1] } else { sorted[((sorted.len() - 1) as f64 * share) as usize] };
+    for (d, (_, h)) in depths.iter_mut().zip(returns) {
+        *d = h - rules::PITCH * d.min(run);
+    }
+    depths.sort_by(f64::total_cmp);
+    Some((depths[depths.len() / 2], run)).filter(|_| run > 1.0)
+}
+
 /// What a footprint gives as a building, its height from the first of
 /// `measured` (map, obstacle, lidar) or its levels, Microsoft's or the
 /// rule; its rise from the map, or the pitch rule.
-fn settle(f: &Footprint, given: Option<f64>, obstacle: Option<f64>, lidar: Option<f64>, microsoft: Option<f64>, base: f64) -> Building {
+fn settle(f: &Footprint, given: Option<f64>, obstacle: Option<f64>, lidar: Option<Measured>, microsoft: Option<f64>, base: f64) -> Building {
     let kind = f.kind;
-    let roof = building::house::roof(f);
+    let mut roof = building::house::roof(f);
     let flat: Vec<Vec<[f64; 2]>> = {
         let p = Plane::new(f.rings[0][0]);
         f.rings.iter().map(|r| r.iter().map(|&q| p.to_plane(q)).collect()).collect()
     };
+    // A roof the map does not name, as the lidar has it (a house's is
+    // `house`'s).
+    let sloped = lidar.and_then(|l| l.pitched).filter(|_| !f.roof_known && kind != Kind::House && shape::area(&flat) >= SHAPED);
+    let sloped = sloped.and_then(|(eaves, run)| Some((eaves, building::hip::hip(&flat, run)?.reach * rules::PITCH)));
+    if sloped.is_some() {
+        roof = Roof::Hipped;
+    }
     // The rise of a pitched roof: the map's, else its levels', else the
     // pitch over half the shorter side of the rectangle of this area
     // and perimeter.
-    let rise = if roof == Roof::Flat {
+    let rise = if let Some((_, rise)) = sloped {
+        rise
+    } else if roof == Roof::Flat {
         0.0
     } else if let Some(h) = f.roof_height {
         h as f64
@@ -640,7 +712,10 @@ fn settle(f: &Footprint, given: Option<f64>, obstacle: Option<f64>, lidar: Optio
     } else if let Some(o) = obstacle {
         measured(o, Basis::Obstacle)
     } else if let Some(l) = lidar {
-        measured(l, Basis::Lidar)
+        match sloped {
+            Some((eaves, rise)) if eaves > 2.0 => (Basis::Lidar, eaves, rise),
+            _ => measured(l.top, Basis::Lidar),
+        }
     } else if let Some(levels) = f.levels {
         (Basis::Levels, rules::walls(kind, levels as f64, roof), rise)
     } else if let Some(m) = microsoft {
@@ -1012,7 +1087,7 @@ pub fn heights(given: Given) -> Result<(Vec<Building>, Report), String> {
 /// difference does not depend on its vertical datum. And which of them
 /// are open to the sky: covered by the survey, with no roof over most of
 /// their ground.
-fn measure(all: &[(&Footprint, Option<f64>)], asked: &[usize], files: &[PathBuf], geoid18: &Path, roof_class: u8, [south, west, north, east]: [f64; 4]) -> Result<(HashMap<usize, f64>, HashSet<usize>), String> {
+fn measure(all: &[(&Footprint, Option<f64>)], asked: &[usize], files: &[PathBuf], geoid18: &Path, roof_class: u8, [south, west, north, east]: [f64; 4]) -> Result<(HashMap<usize, Measured>, HashSet<usize>), String> {
     let region = source::Bounds { south, west, north, east };
     let boxes: Vec<[f64; 4]> = asked.iter().map(|&n| {
         let r = &all[n].0.rings[0];
@@ -1050,7 +1125,7 @@ fn measure(all: &[(&Footprint, Option<f64>)], asked: &[usize], files: &[PathBuf]
     };
     let (roof_index, ground_index) = (index(&roofs.returns), index(&ground.returns));
     let covers = |p: [f64; 2]| covered.iter().any(|c| p[0] >= c.south && p[0] <= c.north && p[1] >= c.west && p[1] <= c.east);
-    let found: Vec<Option<(usize, Option<f64>, bool)>> = laps::parallel::map(asked, |k, &n| {
+    let found: Vec<Option<(usize, Option<Measured>, bool)>> = laps::parallel::map(asked, |k, &n| {
         let f = all[n].0;
         let b = boxes[k];
         if !covers([b[0], b[1]]) || !covers([b[2], b[3]]) {
@@ -1075,7 +1150,7 @@ fn measure(all: &[(&Footprint, Option<f64>)], asked: &[usize], files: &[PathBuf]
         // enough for one each.
         let cells: HashSet<(i64, i64)> = on.iter().map(|(q, _)| ((q[0] / ROOFED).floor() as i64, (q[1] / ROOFED).floor() as i64)).collect();
         let open = cells.len() as f64 * ROOFED * ROOFED < 0.5 * shape::area(&flat);
-        let mut roof: Vec<f64> = on.into_iter().map(|(_, h)| h).collect();
+        let mut roof: Vec<f64> = on.iter().map(|(_, h)| *h).collect();
         let mut beside: Vec<f64> = near(&ground_index, &ground.returns)
             .into_iter()
             .filter(|(p, _)| {
@@ -1092,9 +1167,10 @@ fn measure(all: &[(&Footprint, Option<f64>)], asked: &[usize], files: &[PathBuf]
         beside.sort_by(f64::total_cmp);
         let top = roof[(roof.len() * 9) / 10];
         let ground = beside[beside.len() / 2];
-        Some((n, Some(top - ground).filter(|h| *h > 1.0), open))
+        let pitched = pitched(&flat, &on).map(|(eaves, run)| (eaves - ground, run));
+        Some((n, Some(Measured { top: top - ground, pitched }).filter(|m| m.top > 1.0), open))
     });
-    let found: Vec<(usize, Option<f64>, bool)> = found.into_iter().flatten().collect();
+    let found: Vec<(usize, Option<Measured>, bool)> = found.into_iter().flatten().collect();
     Ok((found.iter().filter_map(|f| Some((f.0, f.1?))).collect(), found.iter().filter(|f| f.2).map(|f| f.0).collect()))
 }
 

@@ -4,7 +4,7 @@
 
 ezfs is a flight simulator for the browser and for native systems.
 The browser uses WebGPU. The native program uses wgpu with the graphics API of the host.
-The two programs share the flight model, the renderer, and the aircraft data.
+The programs share the flight model, renderer, and aircraft data.
 
 [Open the simulator](https://ezfs.fly).
 
@@ -19,9 +19,9 @@ The two programs share the flight model, the renderer, and the aircraft data.
 
 3. Open <http://127.0.0.1:8765> in a browser with WebGPU.
 
-Bazel downloads the compilers and the source data.
-To serve other devices on your network, omit `--address 127.0.0.1`.
-For a list of server options, run `bazelisk run //server -- --help`.
+Bazel downloads the compilers and source data.
+To serve other devices, omit `--address 127.0.0.1`.
+For options, run `bazelisk run //server -- --help`.
 
 ## Build and test
 
@@ -55,7 +55,7 @@ The [device files](input/README.md) supply the controls in the simulator.
 
 Run `bazelisk run -c opt //native -- --windowed` to fly in a window.
 See the [native guide](native/README.txt) for sound, gamepads, and benchmarks.
-See the [Steam Deck guide](deck/README.txt) for installation.
+See the [Steam Deck guide](deck/README.txt) to install it.
 
 ## Development
 
@@ -74,7 +74,7 @@ Terrain heights use the WGS 84 ellipsoid. The altimeter uses the EGM2008 geoid f
 See the [datum conversions](geodesy/README.md).
 
 The model includes Earth rotation and normal gravity. It uses the U.S. Standard Atmosphere 1976.
-The simulation clock uses UTC. Specify the date and time in the [flight settings](app/flight-settings.md) to repeat a flight.
+The simulation clock uses UTC. Set the date and time in the [flight settings](app/flight-settings.md) to repeat a flight.
 
 The [scene data guide](assets/README.md) lists build and test targets.
 
@@ -87,6 +87,7 @@ The [scene data guide](assets/README.md) lists build and test targets.
 | Automatic flight | The FMS does not take off, land, or avoid high ground. Recordings need similar aircraft. | [FMS](session/README.md#fms), [recordings](recording/README.md#limits) |
 | Water | Waves change reflected light on a flat surface. Sea level has no tide. | [Water and ground](render/README.md#water-and-ground), [terrain](assets/README.md#terrain-and-airports) |
 | Terrain and airports | Resolution and [ground covers](ground/README.md#limits) vary by region. Runway starts cover the conterminous United States. | [Scene data](assets/README.md) |
+| Buildings | Large steep roofs have no gables. | [Buildings](assets/README.md#regional-buildings) |
 | Landmarks | Survey gaps and bridge approaches use estimates. Many obstruction lights hover. | [Landmark accuracy](assets/landmarks/README.md#bridges) |
 | Collisions | Wheels and rotors strike nothing. | [Solids](solids/README.md#limits) |
 | Roads | Roads follow the terrain slope. Most widths and markings use design rules. | [Road and railway limits](road/README.md) |

@@ -3,6 +3,289 @@
  "about": "What buildings are made of, region by region: how often each wall and roof of building::look's tables is chosen for a use, where the map does not say. A region's shares are relative weights. The first region whose area holds a building is its; the last has no area and holds the rest. README, Buildings, What they are made of.",
  "regions": [
   {
+   "name": "stanford",
+   "about": "Stanford University's campus: sandstone and plaster of its colour under red clay tile, as Shepley, Rutan and Coolidge built the Main Quad and later buildings follow. The shares are estimates.",
+   "sources": [
+    "Area: OpenStreetMap way 29268613, amenity=university, simplified to 25 m (Open Database License 1.0).",
+    "Style: Richard Joncas, David J. Neuman and Paul V. Turner, Stanford University: The Campus Guide, Princeton Architectural Press, 1999: buff sandstone, round arches and red tile roofs of the Main Quad, and later buildings to match.",
+    "Low roofs: U.S. Department of Agriculture, National Agriculture Imagery Program, public domain, looked at for how many are pale."
+   ],
+   "area": [
+    [
+     37.44339,
+     -122.16744
+    ],
+    [
+     37.42995,
+     -122.15204
+    ],
+    [
+     37.42978,
+     -122.15427
+    ],
+    [
+     37.42684,
+     -122.15836
+    ],
+    [
+     37.42679,
+     -122.15914
+    ],
+    [
+     37.42345,
+     -122.1606
+    ],
+    [
+     37.42241,
+     -122.16176
+    ],
+    [
+     37.42227,
+     -122.16351
+    ],
+    [
+     37.42279,
+     -122.16521
+    ],
+    [
+     37.42127,
+     -122.16847
+    ],
+    [
+     37.41977,
+     -122.17002
+    ],
+    [
+     37.41919,
+     -122.17144
+    ],
+    [
+     37.41905,
+     -122.17468
+    ],
+    [
+     37.42061,
+     -122.17776
+    ],
+    [
+     37.42188,
+     -122.18216
+    ],
+    [
+     37.4257,
+     -122.18204
+    ],
+    [
+     37.42628,
+     -122.18457
+    ],
+    [
+     37.42866,
+     -122.18308
+    ],
+    [
+     37.429,
+     -122.18607
+    ],
+    [
+     37.42996,
+     -122.18587
+    ],
+    [
+     37.42992,
+     -122.18483
+    ],
+    [
+     37.43083,
+     -122.18483
+    ],
+    [
+     37.43187,
+     -122.18546
+    ],
+    [
+     37.43881,
+     -122.17607
+    ],
+    [
+     37.43774,
+     -122.1717
+    ],
+    [
+     37.44107,
+     -122.17027
+    ]
+   ],
+   "house": {
+    "height": 6.0,
+    "area": 200.0
+   },
+   "tall": 35.0,
+   "mid": 12.0,
+   "walls": {
+    "house": [
+     [
+      "white stucco",
+      15.0
+     ],
+     [
+      "cream stucco",
+      13.0
+     ],
+     [
+      "tan stucco",
+      12.0
+     ],
+     [
+      "grey stucco",
+      8.3
+     ],
+     [
+      "white siding",
+      18.0
+     ],
+     [
+      "blue-grey siding",
+      10.0
+     ],
+     [
+      "sage siding",
+      6.0
+     ],
+     [
+      "beige siding",
+      13.0
+     ],
+     [
+      "red brick house",
+      4.6
+     ]
+    ],
+    "flats": [
+     [
+      "sandstone",
+      2.0
+     ],
+     [
+      "sandstone precast",
+      3.0
+     ],
+     [
+      "cream stucco flats",
+      2.0
+     ]
+    ],
+    "industry": [
+     [
+      "white metal",
+      2.0
+     ],
+     [
+      "grey metal",
+      2.0
+     ],
+     [
+      "beige metal",
+      1.0
+     ],
+     [
+      "light tilt-up",
+      2.0
+     ],
+     [
+      "grey tilt-up",
+      2.0
+     ]
+    ],
+    "tall": [
+     [
+      "sandstone precast",
+      1.0
+     ],
+     [
+      "sandstone",
+      1.0
+     ]
+    ],
+    "mid": [
+     [
+      "sandstone precast",
+      4.0
+     ],
+     [
+      "sandstone",
+      3.0
+     ],
+     [
+      "sandstone arcade",
+      2.0
+     ]
+    ],
+    "low": [
+     [
+      "sandstone arcade",
+      5.0
+     ],
+     [
+      "sandstone",
+      3.0
+     ],
+     [
+      "sandstone precast",
+      2.0
+     ]
+    ]
+   },
+   "roofs": {
+    "house": [
+     [
+      "red clay tile",
+      3.0
+     ],
+     [
+      "clay tile",
+      3.0
+     ],
+     [
+      "weathered shingle",
+      2.0
+     ],
+     [
+      "brown shingle",
+      2.0
+     ]
+    ],
+    "low": [
+     [
+      "white membrane",
+      1.0
+     ],
+     [
+      "aged membrane",
+      3.0
+     ],
+     [
+      "grey cap sheet",
+      4.0
+     ],
+     [
+      "gravel",
+      2.0
+     ]
+    ],
+    "steep": [
+     [
+      "red clay tile",
+      9.0
+     ],
+     [
+      "clay tile",
+      1.0
+     ]
+    ]
+   }
+  },
+  {
    "name": "default",
    "about": "One rule for everywhere until a region has its own. Its homes' walls and roofs are the Pacific census division's (EIA, RECS 2024); its low-sloped roofs fit to what Berkeley Lab measured over San Francisco and San Jose; how colours share a material, and offices', flats' and sheds' walls, are estimates (README, World).",
    "sources": [

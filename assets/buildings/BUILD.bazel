@@ -165,6 +165,7 @@ buildings(
         "@noaa_lidar//:sf_bay_2025_palo_alto",
         "@noaa_lidar//:sf_bay_2025_pier80",
         "@noaa_lidar//:sf_bay_2025_salesforce",
+        "@noaa_lidar//:sclara_2020_stanford_campus",
         "@usgs_ept//:alameda_2021_oakland_berkeley",
     ],
     microsoft = [
