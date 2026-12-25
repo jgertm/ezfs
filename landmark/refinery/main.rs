@@ -711,7 +711,7 @@ fn placed(args: &Args, name: &str, file: &str, attribution: &[String], copies: &
             let mut model = model.clone();
             model.origin = origin;
             model.tolerance = *tolerance as f32;
-            (*tolerance, PlacedLevel { model, placements: placements.clone() })
+            (*tolerance, PlacedLevel { model, faces: Default::default(), placements: placements.clone() })
         })
         .collect();
     level_entry(args, name, file, attribution, &levels, thickness)

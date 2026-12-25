@@ -6,28 +6,29 @@
 use glam::{DVec3, Vec3};
 use landmark_format::mesh::{Model, Ring, Sweep, Template, TemplateVertex, material};
 
+use parked::Livery;
+
 use crate::kinds::{Chord, Kind};
 
 /// The levels, finest first: how far each is from the finest, m.
 pub const LEVELS: [f64; 4] = [0.05, 0.25, 0.7, 2.0];
 
-/// A plain paint of no airline: the fin's, the fuselage's lower part and
-/// whether the cabin's lights are on.
-#[derive(Clone, Copy)]
-pub struct Livery {
-    pub fin: u8,
-    pub belly: u8,
-    pub lit: bool,
-}
-
+/// Plain paints of no airline: the fuselage, the fin with the engines and
+/// the winglets, a second colour, and the belly; and whether the cabin's
+/// lights are on.
 pub const LIVERIES: [Livery; 4] = [
-    Livery { fin: material::AIRLINER_NAVY, belly: material::AIRLINER_GREY, lit: true },
-    Livery { fin: material::AIRLINER_RED, belly: material::AIRLINER_WHITE, lit: false },
-    Livery { fin: material::AIRLINER_TEAL, belly: material::AIRLINER_WHITE, lit: true },
-    Livery { fin: material::AIRLINER_NAVY, belly: material::AIRLINER_NAVY, lit: false },
+    livery(material::AIRLINER_NAVY, material::AIRLINER_GREY, true),
+    livery(material::AIRLINER_RED, material::AIRLINER_WHITE, false),
+    livery(material::AIRLINER_TEAL, material::AIRLINER_WHITE, true),
+    livery(material::AIRLINER_NAVY, material::AIRLINER_NAVY, false),
 ];
 
-const METAL: u8 = material::GALVANIZED_STEEL;
+const fn livery(accent: u8, belly: u8, lit: bool) -> Livery {
+    Livery { base: material::AIRLINER_WHITE, accent, trim: accent, belly, lit }
+}
+
+const METAL: u8 = material::AIRCRAFT_METAL;
+const STEEL: u8 = material::GALVANIZED_STEEL;
 pub const TYRE: u8 = material::REGIONAL_ROOF + 5;
 
 /// What a side sees of the sky, by how much its normal points up: chosen.
@@ -104,7 +105,7 @@ impl Build<'_> {
     fn leg(&mut self, back: f32, left: f32, thick: f32) {
         let up = |z: f32| ring(self.at(back, left, z), Vec3::X, Vec3::Y, [thick, thick], 0.0);
         let top = self.kind.belly + 0.3 * self.kind.depth;
-        self.sweep(round(4, |_| METAL), vec![up(self.kind.wheel / 2.0), up(top)]);
+        self.sweep(round(4, |_| STEEL), vec![up(self.kind.wheel / 2.0), up(top)]);
     }
 }
 
@@ -262,7 +263,7 @@ pub fn model(kind: &Kind, livery: Livery, level: usize) -> Model {
             b.wing(&kind.stabilizer, 0.09, side, material::AIRLINER_GREY);
         }
     }
-    b.fin(livery.fin);
+    b.fin(livery.accent);
     if level < 3 {
         let r = kind.engine / 2.0;
         let up = kind.engine_clear + r;
@@ -270,14 +271,18 @@ pub fn model(kind: &Kind, livery: Livery, level: usize) -> Model {
         let sides = [12, 6, 4][level];
         for side in [1.0, -1.0] {
             let left = side * kind.engine_out;
+            // The bare metal of the inlet's lip begins here.
+            let lip = (inlet + 0.05 * kind.nacelle, 0.93 * r, 0.93 * r, up);
             let barrel: &[(f32, f32, f32, f32)] = match level {
-                0 => &[(exit, 0.55 * r, 0.55 * r, up), (inlet + 0.72 * kind.nacelle, 0.86 * r, 0.86 * r, up), (inlet + 0.25 * kind.nacelle, r, r, up), (inlet, 0.86 * r, 0.86 * r, up)],
+                0 => &[(exit, 0.55 * r, 0.55 * r, up), (inlet + 0.72 * kind.nacelle, 0.86 * r, 0.86 * r, up), (inlet + 0.25 * kind.nacelle, r, r, up), lip],
+                1 => &[(exit, 0.6 * r, 0.6 * r, up), (inlet + 0.3 * kind.nacelle, r, r, up), lip],
                 _ => &[(exit, 0.6 * r, 0.6 * r, up), (inlet + 0.3 * kind.nacelle, r, r, up), (inlet, 0.86 * r, 0.86 * r, up)],
             };
-            b.body(round(sides, |_| livery.belly), left, barrel, 1.0);
+            b.body(round(sides, |_| livery.accent), left, barrel, 1.0);
             // The inlet's dark throat, and the exhaust's cone.
             let throat = inlet + 0.02;
             if level < 2 {
+                b.body(round(sides, |_| METAL), left, &[lip, (inlet, 0.86 * r, 0.86 * r, up)], 1.0);
                 b.body(round(sides, |_| TYRE), left, &[(throat, 0.86 * r, 0.86 * r, up), (throat, 0.0, 0.0, up)], 1.0);
             }
             if level == 0 {

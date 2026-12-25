@@ -60,6 +60,7 @@ RUST_PACKAGES = [
     "landmark/highrise",
     "landmark/levels",
     "landmark/mast",
+    "landmark/parked",
     "landmark/mast/description",
     "landmark/nfac",
     "landmark/power",

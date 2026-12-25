@@ -12,7 +12,7 @@ use landmark_records::{
     stands::{self, FACING, LeadIn, segment},
 };
 
-use crate::kinds::{B737, B777, B787, E175, KINDS, Kind};
+use crate::kinds::{B738, B77W, B789, CRJ7, Type};
 
 /// The share of the stands where an airliner fits that are left empty: the
 /// gates are nearly full. A choice.
@@ -44,40 +44,26 @@ pub fn chance(foot: DVec3, purpose: u32) -> f64 {
 
 /// An airliner on a stand, in the plan's coordinates.
 #[derive(Clone, Debug)]
-pub struct Parked {
+pub struct Parked<'a> {
     /// The lead-in line's way.
     pub way: i64,
-    pub kind: usize,
+    /// Its type, and where that is in the list of types.
+    pub kind: &'a Type,
+    pub number: usize,
     /// Where its nose wheel stands, and where its nose points.
     pub wheel: DVec2,
     pub ahead: DVec2,
 }
 
-impl Parked {
-    pub fn kind(&self) -> &'static Kind {
-        &KINDS[self.kind]
-    }
-
+impl Parked<'_> {
     /// A place `back` from the nose and `left` of the middle.
     pub fn at(&self, back: f32, left: f32) -> DVec2 {
-        self.wheel + self.ahead * f64::from(self.kind().nose_gear - back) + self.ahead.perp() * f64::from(left)
+        self.wheel + self.ahead * f64::from(self.kind.nose_gear - back) + self.ahead.perp() * f64::from(left)
     }
 
-    /// What it covers of the ground, as convex outlines: the fuselage, the
-    /// wings and the stabilizer.
+    /// What it covers of the ground, as convex outlines.
     pub fn outline(&self) -> Vec<Vec<DVec2>> {
-        let kind = self.kind();
-        let half = kind.width / 2.0;
-        let mut out = vec![vec![self.at(0.0, 0.0), self.at(1.2 * kind.width, half), self.at(kind.cabin[1], half), self.at(kind.length, 0.0), self.at(kind.cabin[1], -half), self.at(1.2 * kind.width, -half)]];
-        for side in [1.0, -1.0] {
-            for sections in [&kind.wing[..], &kind.stabilizer[..]] {
-                for pair in sections.windows(2) {
-                    let [a, b] = [pair[0], pair[1]];
-                    out.push(vec![self.at(a.lead, side * a.out), self.at(a.trail, side * a.out), self.at(b.trail, side * b.out), self.at(b.lead, side * b.out)]);
-                }
-            }
-        }
-        out
+        self.kind.outline.iter().map(|part| part.iter().map(|&[back, left]| self.at(back, left)).collect()).collect()
     }
 }
 
@@ -128,7 +114,7 @@ impl Around {
     }
 
     fn clear(&self, parked: &Parked) -> bool {
-        let gap = parked.kind().clearance();
+        let gap = parked.kind.clearance();
         parked.outline().iter().all(|part| {
             !self.map.buildings.iter().any(|b| nearer(part, b, gap, [true, true])) && !self.taxiways.iter().any(|t| nearer(part, t, TAXILANE, [true, false]))
         })
@@ -136,7 +122,7 @@ impl Around {
 
     /// Whether the airliner has as many jet bridges as a widebody.
     fn wide(&self, parked: &Parked) -> bool {
-        let kind = parked.kind();
+        let kind = parked.kind;
         let door = parked.at(kind.width * 2.0, kind.width);
         self.map.bridges.iter().filter(|(_, b)| b[0].distance(door).min(b[b.len() - 1].distance(door)) < SERVED).count() >= WIDE_BRIDGES
     }
@@ -147,13 +133,13 @@ pub fn flat(plan: &Plan, lat: f64, lon: f64) -> DVec2 {
 }
 
 fn apart(a: &Parked, b: &Parked) -> bool {
-    let gap = a.kind().clearance().max(b.kind().clearance());
+    let gap = a.kind.clearance().max(b.kind.clearance());
     let (one, other) = (a.outline(), b.outline());
     !one.iter().any(|p| other.iter().any(|q| nearer(p, q, gap, [true, true])))
 }
 
 /// The airliners of a map's stands.
-pub fn choose(map: &Extract, plan: &Plan) -> Vec<Parked> {
+pub fn choose<'a>(map: &Extract, plan: &Plan, types: &'a [Type]) -> Vec<Parked<'a>> {
     let around = Around::of(map, plan);
     let mut lines = Vec::new();
     for LeadIn { way, line, .. } in around.map.lead_ins(map, &|lat, lon| flat(plan, lat, lon)) {
@@ -163,17 +149,17 @@ pub fn choose(map: &Extract, plan: &Plan) -> Vec<Parked> {
         lines.push((way, end, (end - from).normalize()));
     }
     // A type on a stand, its nose wheel as near the line's end as it may be.
-    let fits = |&(way, end, ahead): &(i64, DVec2, DVec2), kind: usize| {
-        (0..=(BACK / 2.0) as usize).map(|n| Parked { way, kind, wheel: end - ahead * (2.0 * n as f64), ahead }).find(|p| around.clear(p))
+    let fits = |&(way, end, ahead): &(i64, DVec2, DVec2), number: usize| {
+        (0..=(BACK / 2.0) as usize).map(|n| Parked { way, kind: &types[number], number, wheel: end - ahead * (2.0 * n as f64), ahead }).find(|p| around.clear(p))
     };
     let toss = |line: &(i64, DVec2, DVec2), purpose: u32| chance(plan.position(line.1.extend(0.0)), purpose);
-    let widest = |line: &(i64, DVec2, DVec2)| if toss(line, 0) < 0.5 { [B777, B787] } else { [B787, B777] };
+    let widest = |line: &(i64, DVec2, DVec2)| if toss(line, 0) < 0.5 { [B77W, B789] } else { [B789, B77W] };
     // The gates go first, in the order of their noise, then the stands far
     // from any building.
     let mut order: Vec<_> = lines.iter().map(|line| (around.map.front(line.1).min(FACING), toss(line, 1), line)).collect();
     order.sort_by(|a, b| (a.0 >= FACING, a.1).partial_cmp(&(b.0 >= FACING, b.1)).expect("finite"));
     let order: Vec<_> = order.into_iter().map(|(_, _, line)| line).collect();
-    let mut parked: Vec<Parked> = Vec::new();
+    let mut parked: Vec<Parked<'a>> = Vec::new();
     let free = |parked: &[Parked], p: &Parked| parked.iter().all(|other| apart(p, other));
     // The widebodies' gates, then what is left for the narrow airliners.
     for line in &order {
@@ -185,7 +171,7 @@ pub fn choose(map: &Extract, plan: &Plan) -> Vec<Parked> {
         if parked.iter().any(|p| p.way == line.0) {
             continue;
         }
-        let kinds = if toss(line, 2) < REGIONAL { [E175, B737] } else { [B737, E175] };
+        let kinds = if toss(line, 2) < REGIONAL { [CRJ7, B738] } else { [B738, CRJ7] };
         if let Some(p) = kinds.into_iter().filter_map(|kind| fits(line, kind)).find(|p| free(&parked, p)) {
             parked.push(p);
         }

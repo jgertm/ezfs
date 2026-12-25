@@ -44,6 +44,7 @@ fn main() -> Result<(), String> {
         model.origin = array.plan.origin();
         Ok(landmark_format::mesh::PlacedLevel {
             model,
+            faces: Default::default(),
             placements: placement_list,
         })
     })?;

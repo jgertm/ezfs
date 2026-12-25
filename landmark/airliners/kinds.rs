@@ -1,20 +1,17 @@
-//! The airliners' sizes, m. A length is from the tip of the nose, back
+//! The types that a stand can hold. A narrow one is a playable aircraft
+//! (`landmark/parked`), measured on its model. No wide one is playable: the
+//! tables here give its sizes, m. A length is from the tip of the nose, back
 //! along the fuselage; a height is above the ground.
 //!
 //! The numbers a drawing gives are the makers':
 //!
-//! - Embraer 175: APM-2259, revision 22, 2.2.2 and 2.6, extended wingtip.
-//!   <https://www.embraer.com/media/g2tdpwcc/e175-apm_apm_175-1.pdf>
-//! - Boeing 737-800 with winglets: D6-58325-7, revision C, 2.2.6 and 2.3.3.
-//!   <https://www.boeing.com/content/dam/boeing/v2/airports/acaps/737NG_REV_C.pdf>
 //! - Boeing 787-9: D6-58333, revision Q, 2.2.2 and 2.3.2.
 //!   <https://www.boeing.com/content/dam/boeing/v2/airports/acaps/787_ACAP_Rev_Q.pdf>
 //! - Boeing 777-300ER: D6-58329-2, revision G, 2.2.2 and 2.3.2.
 //!   <https://www.boeing.com/content/dam/boeing/v2/airports/acaps/777-200LR-300ER-F_Rev_G.pdf>
 //!
 //! A door's place and its sill are from the same documents, the sill the
-//! middle of its range: Embraer figure 2.1 and table 2.2; 737, 2.7.1 and
-//! 2.3.3; 787, 2.7.1 and 2.3.2; 777, 2.7.1 and 2.3.2.
+//! middle of its range: 787, 2.7.1 and 2.3.2; 777, 2.7.1 and 2.3.2.
 //!
 //! The rest (a wing's edges, the fin, the stabilizer, a nacelle's length)
 //! is measured on the same drawings, to about 0.3 m.
@@ -37,8 +34,6 @@ pub struct Kind {
     pub name: &'static str,
     pub length: f32,
     pub span: f32,
-    /// Of the fin's top.
-    pub height: f32,
     /// The fuselage: its length, width, depth and the height of its belly.
     pub body: f32,
     pub width: f32,
@@ -72,6 +67,58 @@ pub struct Kind {
 }
 
 impl Kind {
+    /// What it covers of the ground: the fuselage, the wings and the
+    /// stabilizer. Places are back from the nose and left.
+    fn outline(&self) -> Vec<Vec<[f32; 2]>> {
+        let (half, cone) = (self.width / 2.0, 1.2 * self.width);
+        let mut out = vec![vec![[0.0, 0.0], [cone, half], [self.cabin[1], half], [self.length, 0.0], [self.cabin[1], -half], [cone, -half]]];
+        for side in [1.0, -1.0] {
+            for sections in [&self.wing[..], &self.stabilizer[..]] {
+                out.extend(sections.windows(2).map(|p| vec![[p[0].lead, side * p[0].out], [p[0].trail, side * p[0].out], [p[1].trail, side * p[1].out], [p[1].lead, side * p[1].out]]));
+            }
+        }
+        out
+    }
+}
+
+/// What the stands and the jet bridges know of a type, m. `back` is from
+/// the tip of the nose.
+#[derive(Clone, Debug)]
+pub struct Type {
+    pub name: &'static str,
+    pub length: f32,
+    pub span: f32,
+    pub width: f32,
+    /// How far back each door for a jet bridge is, and its sill.
+    pub doors: Vec<[f32; 2]>,
+    pub nose_gear: f32,
+    pub main_gear: f32,
+    pub track: f32,
+    /// What it covers of the ground, as convex outlines: back and left.
+    pub outline: Vec<Vec<[f32; 2]>>,
+}
+
+impl Type {
+    pub fn tabled(kind: &Kind) -> Type {
+        let Kind { name, length, span, width, nose_gear, main_gear, track, .. } = *kind;
+        Type { name, length, span, width, doors: kind.doors.to_vec(), nose_gear, main_gear, track, outline: kind.outline() }
+    }
+
+    pub fn measured(name: &'static str, size: &parked::Size) -> Type {
+        let back = |x: f32| size.nose - x;
+        Type {
+            name,
+            length: size.length,
+            span: size.span,
+            width: size.width,
+            doors: size.door.iter().map(|&[x, sill]| [back(x), sill]).collect(),
+            nose_gear: back(size.nose_gear),
+            main_gear: size.nose,
+            track: size.track,
+            outline: size.outline.iter().map(|part| part.iter().map(|&[x, left]| [back(x), left]).collect()).collect(),
+        }
+    }
+
     /// The code letter of the aerodrome reference code: ICAO Annex 14,
     /// volume I, table 1-1.
     pub fn code(&self) -> char {
@@ -95,69 +142,20 @@ impl Kind {
     }
 }
 
-pub const E175: usize = 0;
-pub const B737: usize = 1;
-pub const B787: usize = 2;
-pub const B777: usize = 3;
+/// The playable aircraft that stand at the gates, by the name of their model.
+pub const NARROW: [(&str, &str); 2] = [("b738", "737-800"), ("crj7", "CRJ-700")];
 
-pub const KINDS: [Kind; 4] = [
-    Kind {
-        name: "E175",
-        length: 31.68,
-        span: 28.65,
-        height: 9.86,
-        body: 31.68,
-        width: 3.01,
-        depth: 3.35,
-        belly: 1.45,
-        doors: &[[5.16, 2.58]],
-        nose_gear: 4.13,
-        main_gear: 15.53,
-        track: 5.20,
-        axles: 1,
-        wheel: 0.97,
-        inlet: 10.58,
-        engine_out: 4.0,
-        engine: 1.6,
-        nacelle: 3.1,
-        engine_clear: 0.5,
-        cabin: [6.0, 22.5],
-        pitch: 0.79,
-        wing: [chord(1.2, 11.7, 16.1, 1.9), chord(4.3, 13.4, 15.9, 2.25), chord(12.9, 18.0, 19.3, 3.1), chord(14.325, 19.3, 19.9, 4.88)],
-        stabilizer: [chord(0.6, 26.9, 31.0, 4.0), chord(5.0, 29.5, 31.2, 4.5)],
-        fin: [chord(4.4, 26.1, 30.6, 0.0), chord(9.86, 29.7, 31.1, 0.0)],
-    },
-    Kind {
-        name: "737-800",
-        length: 39.47,
-        span: 35.79,
-        height: 12.55,
-        body: 38.02,
-        width: 3.76,
-        depth: 4.01,
-        belly: 1.48,
-        doors: &[[5.03, 2.67]],
-        nose_gear: 4.09,
-        main_gear: 19.69,
-        track: 5.72,
-        axles: 1,
-        wheel: 1.13,
-        inlet: 13.36,
-        engine_out: 4.83,
-        engine: 2.1,
-        nacelle: 4.4,
-        engine_clear: 0.55,
-        cabin: [6.0, 31.0],
-        pitch: 0.51,
-        wing: [chord(1.5, 15.0, 21.5, 2.1), chord(5.4, 17.1, 21.4, 2.6), chord(16.9, 23.3, 25.0, 4.2), chord(17.895, 25.0, 26.01, 6.6)],
-        stabilizer: [chord(0.8, 33.8, 38.4, 5.2), chord(7.175, 37.9, 39.47, 5.6)],
-        fin: [chord(5.2, 32.6, 38.0, 0.0), chord(12.55, 37.2, 38.7, 0.0)],
-    },
+/// Where each is in the list of types: the narrow ones, then the wide.
+pub const B738: usize = 0;
+pub const CRJ7: usize = 1;
+pub const B789: usize = 2;
+pub const B77W: usize = 3;
+
+pub const WIDE: [Kind; 2] = [
     Kind {
         name: "787-9",
         length: 62.81,
         span: 60.12,
-        height: 17.02,
         body: 62.00,
         width: 5.77,
         depth: 5.94,
@@ -183,7 +181,6 @@ pub const KINDS: [Kind; 4] = [
         name: "777-300ER",
         length: 73.86,
         span: 64.80,
-        height: 18.5,
         body: 73.08,
         width: 6.20,
         depth: 6.20,

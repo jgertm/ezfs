@@ -9,6 +9,8 @@ rust_binary(
     deps = [
         "//geodesy",
         "//landmark/format",
+        "//landmark/parked",
+        "//landmark/parked:stand",
         "//landmark/records",
         "//landmark:ground",
         "//laps",

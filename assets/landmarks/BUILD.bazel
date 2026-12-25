@@ -3,6 +3,7 @@ load(":hospitals.bzl", "HOSPITALS", "HOSPITAL_LIGHTS", "HOSPITAL_POSITIONS", "ho
 load(":turbines.bzl", "turbines")
 load(":power_line.bzl", "power_line")
 load(":refinery.bzl", "industrial_site")
+load("//landmark/parked:defs.bzl", "parked_shape")
 load(":airliners.bzl", "parked_airliners")
 load(":billboards.bzl", "BILLBOARDS", "highway_billboards")
 load(":habitat.bzl", "habitat_clumps")
@@ -187,6 +188,13 @@ regional_vegetation(name = "regional_trees")
 # level 8 tiles 81 to 83 east and 180 to 182 north): south, west, north,
 # east, degrees.
 BAY_AREA_BOX = ["36.5625", "-123.046875", "38.671875", "-120.9375"]
+
+# The playable aircraft that stand on aprons (landmark/parked). All that are
+# parked have these files.
+[
+    parked_shape(name = "parked/" + name, model = "//assets/aircraft/%s:%s.glb" % (name, name), visibility = ["//visibility:public"])
+    for name in ["b738", "crj7"]
+]
 
 # An airliner on most stands of each airport whose lead-in lines are mapped
 # (landmark/airliners).

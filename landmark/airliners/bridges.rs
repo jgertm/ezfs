@@ -15,7 +15,6 @@ use landmark_format::mesh::{Model, material};
 use landmark_records::{osm::Extract, plan::Plan, stands};
 
 use crate::{
-    kinds::Kind,
     shape::{self, LEVELS, TYRE},
     stands::{Parked, crosses, flat, inside, nearer},
 };
@@ -97,7 +96,7 @@ impl Bridge {
 /// A door of an airliner in the plan: its place on the fuselage's side, the
 /// way out of it, and its sill.
 fn door(parked: &Parked, n: usize) -> (DVec2, DVec2, f64) {
-    let kind: &Kind = parked.kind();
+    let kind = parked.kind;
     let [back, sill] = kind.doors[n];
     (parked.at(back, kind.width / 2.0), parked.ahead.perp(), f64::from(sill))
 }
@@ -167,7 +166,7 @@ fn clear(bridge: &Bridge, around: &stands::Around, parked: &[Parked], others: &[
     around.buildings.iter().all(walls)
         && parked.iter().all(|p| {
             let serves = bridge.serves.is_some_and(|(way, _)| way == p.way);
-            let gap = if serves { ROOM } else { p.kind().clearance() };
+            let gap = if serves { ROOM } else { p.kind.clearance() };
             p.outline().iter().all(|part| apart(&tunnel, part, gap) && (serves || apart(&cab, part, gap)))
         })
         && others.iter().all(|other| other.outline().iter().all(|part| apart(&tunnel, part, ROOM) && apart(&cab, part, ROOM)))
@@ -182,7 +181,7 @@ pub fn choose(map: &Extract, plan: &Plan, parked: &[Parked], ground: Ground) -> 
     let mut pairs = Vec::new();
     for (n, f) in fixed.iter().enumerate() {
         for p in parked {
-            for d in 0..p.kind().doors.len() {
+            for d in 0..p.kind.doors.len() {
                 let far = door(p, d).0.distance(f.end);
                 if far < SERVED {
                     pairs.push((far, n, p, d));
@@ -200,7 +199,7 @@ pub fn choose(map: &Extract, plan: &Plan, parked: &[Parked], ground: Ground) -> 
         let (at, out, sill) = door(p, d);
         let gate = ground(fixed[n].rotunda()) + GATE;
         // It is the ground under the airliner that the sill is above.
-        let sill = ground(at - out * f64::from(p.kind().width) / 2.0) + sill;
+        let sill = ground(at - out * f64::from(p.kind.width) / 2.0) + sill;
         bridges.extend(fixed[n].reach(at + out * CAB, -out, gate, sill, serves).filter(|b| clear(b, &around, parked, &bridges)));
     }
     for f in &fixed {

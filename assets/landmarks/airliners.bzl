@@ -1,6 +1,7 @@
 """The airliners on an airport's stands: landmark/airliners/README.md."""
 
 load("//landmark:defs.bzl", "LandmarkInfo")
+load("//landmark/parked:defs.bzl", "ParkedShapeInfo", "shape_args")
 
 def _impl(ctx):
     meshes = ctx.actions.declare_directory(ctx.label.name)
@@ -12,6 +13,7 @@ def _impl(ctx):
     args = ctx.actions.args()
     args.add("--name", ctx.attr.title)
     args.add("--map", ctx.file.map)
+    shapes = shape_args(args, ctx.attr.shapes)
     args.add_all(ctx.files.terrain, before_each = "--terrain", expand_directories = False)
     args.add("--out", meshes.path)
     args.add("--path", meshes.short_path)
@@ -21,14 +23,14 @@ def _impl(ctx):
     ctx.actions.run(
         executable = ctx.executable._tool,
         arguments = [args],
-        inputs = [ctx.file.map] + ctx.files.terrain,
+        inputs = [ctx.file.map] + ctx.files.terrain + shapes,
         outputs = [meshes, entries, survey, bridges],
         mnemonic = "Airliners",
         progress_message = "Parking the airliners of %{label}",
     )
     return [
-        DefaultInfo(files = depset([entries, meshes, survey, bridges])),
-        LandmarkInfo(entry = entries, meshes = [meshes], ownership = ownership),
+        DefaultInfo(files = depset([entries, meshes, survey, bridges] + ctx.files.shapes)),
+        LandmarkInfo(entry = entries, meshes = [meshes] + ctx.files.shapes, ownership = ownership),
     ]
 
 parked_airliners = rule(
@@ -37,6 +39,7 @@ parked_airliners = rule(
     attrs = {
         "title": attr.string(mandatory = True, doc = "What its landmarks are called."),
         "map": attr.label(mandatory = True, allow_single_file = True, doc = "The OpenStreetMap extract (`osm_extract`)."),
+        "shapes": attr.label_list(default = [":parked/b738", ":parked/crj7"], providers = [ParkedShapeInfo], doc = "The playable airliners, parked (`parked_shape`)."),
         "terrain": attr.label(mandatory = True, doc = "The terrain the airliners stand on."),
         "_tool": attr.label(default = "//landmark/airliners", executable = True, cfg = "exec"),
     },

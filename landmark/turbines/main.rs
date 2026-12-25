@@ -408,6 +408,7 @@ fn build(args: &Args, name: &str, group: &[&Turbine]) -> Result<Entry, Box<dyn E
             t.diameter / 2.,
             turbine_rotors::clock(&t.model).expect("a clock for each model"),
         ),
+        faces: Default::default(),
         placements,
     };
     let bytes = placed.encode()?;
@@ -439,5 +440,6 @@ fn build(args: &Args, name: &str, group: &[&Turbine]) -> Result<Entry, Box<dyn E
         tile: [u32::from(tile.level), tile.x, tile.y],
         levels: vec![level],
         lights: None,
+        copies: None,
     })
 }
