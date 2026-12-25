@@ -102,10 +102,12 @@ struct Kept {
 
 /// How far the direction from a steady light to the eye may turn before
 /// what the light sends that way is worked out again, rad: 3.4 minutes
-/// of arc, a seventeenth of a degree. What a steady fixture sends
-/// changes over degrees; where its beam has an edge, the edge is seen
-/// that much late. Over the Peninsula at night a kept light sends
-/// within 1.2% of what it would, half of them within 0.1%. A light a
+/// of arc, a seventeenth of a degree. So a kept light sends exactly what
+/// its fixture sends in a direction at most that far from the eye's. It
+/// is no bound on how much that differs from what it would send now:
+/// what most fixtures send changes over degrees, but where a beam has an
+/// edge (a runway edge light's change from yellow to white) or falls to
+/// nothing, that is seen this much late. A light a
 /// kilometre away is worked out again when the eye has moved a metre, a
 /// frame of a flight at 60 m/s.
 const TURN: f64 = 1e-3;
@@ -284,27 +286,35 @@ impl Lights {
         self.near.iter().map(|&n| self.drawn[n as usize]).collect()
     }
 
-    /// For a test: of the steady lights last looked at, how many there
-    /// were, how many were not worked out again that frame, and how many
-    /// of those would now send something else by more than a fiftieth.
-    pub fn kept(&self) -> (usize, usize, usize) {
-        let (mut all, mut held, mut other) = (0, 0, 0);
+    /// For a test: the steady lights as the last frame had them.
+    pub fn kept(&self) -> KeptLights {
+        let mut lights = KeptLights::default();
         for &n in &self.near {
             let light = &self.placed[n as usize];
             let Some(kept) = self.kept.get(n as usize).and_then(Option::as_ref).filter(|_| steady(&light.fixture)) else { continue };
-            all += 1;
-            if kept.eye == self.eye {
-                continue;
-            }
-            held += 1;
-            let now = lights::seen(&light.fixture, self.drawn[n as usize], light.axes, light.phase, self.eye, 0.0).map_or(0.0, |seen| seen.modes.most());
-            let was = kept.seen.map_or(0.0, |seen| seen.modes.most());
-            if (now - was).abs() > 0.02 * now.max(was) {
-                other += 1;
-            }
+            let position = self.drawn[n as usize];
+            lights.all += 1;
+            lights.held += usize::from(kept.eye != self.eye);
+            lights.turned = lights.turned.max((kept.eye - position).angle_between(self.eye - position));
+            lights.other += usize::from(kept.seen != lights::seen(&light.fixture, position, light.axes, light.phase, kept.eye, 0.0));
         }
-        (all, held, other)
+        lights
     }
+}
+
+/// What `TURN` promises of the steady lights, for a test.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct KeptLights {
+    /// How many there are, and how many were not worked out again in the
+    /// last frame.
+    pub all: usize,
+    pub held: usize,
+    /// The most the direction from a light, where it now stands, to the
+    /// eye has turned since what it sends was worked out, rad.
+    pub turned: f64,
+    /// How many send something else than their fixture does from where
+    /// they now stand towards where the eye was then.
+    pub other: usize,
 }
 
 /// A light as the renderer takes it, if it sends enough to be seen.
