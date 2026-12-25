@@ -360,7 +360,9 @@ asked(
             "@crates//:glam",
             "@crates//:serde_json",
         ],
-        "fetches": [],
+        "fetches": [
+            ":app_native",
+        ],
         "fidelity": [
             "@crates//:serde_json",
         ],

@@ -3,7 +3,7 @@
 //! A file larger than `CAP` bytes becomes `native.log.1`, and a new file starts. Two files are kept.
 //!
 //! Each line has the UTC time, the seconds since the start, and one event.
-//! The events are the start, the GPU, the window, the surface, the gamepads, and the watchdog (`watchdog`).
+//! The events are the start, the GPU, the window, the surface, the gamepads, a file that could not be read, and the watchdog (`watchdog`).
 //! The log holds no personal data: no user names, no home paths, no positions.
 
 use std::fs::{File, OpenOptions};
