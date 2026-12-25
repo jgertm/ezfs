@@ -99,6 +99,29 @@ def inside(aircraft, first, last, inner, outer):
         assert points and not outside, "{} of {} points come out through the skin: {}".format(len(outside), len(points), outside[:5])
 
 
+def inlets(aircraft):
+    """The cooling air inlets show from ahead, one on each side of the spinner."""
+    step = .005
+    faces = [(material == "inlet_black", t) for material in ("inlet_black", "paint_white", "paint_trim", "paint_accent")
+             for t in triangles(aircraft, ("fuselage",), {material})]
+    lows, highs = zip(*[(min(p[1] for p in t), max(p[1] for p in t)) for black, t in faces if black])
+    first = {}
+    for black, ((x0, y0, z0), (x1, y1, z1), (x2, y2, z2)) in faces:
+        area = (x1-x0)*(y2-y0) - (x2-x0)*(y1-y0)
+        # A face is drawn from its front only, and the nose points to -z.
+        if area > -1e-9:
+            continue
+        for i in range(math.ceil(min(x0, x1, x2)/step), math.floor(max(x0, x1, x2)/step) + 1):
+            for j in range(math.ceil(max(min(y0, y1, y2), min(lows))/step), math.floor(min(max(y0, y1, y2), max(highs))/step) + 1):
+                u = ((i*step-x0)*(y2-y0) - (x2-x0)*(j*step-y0)) / area
+                v = ((x1-x0)*(j*step-y0) - (i*step-x0)*(y1-y0)) / area
+                if min(u, v, 1-u-v) >= 0:
+                    first[i, j] = min(first.get((i, j), (math.inf, False)), (z0 + u*(z1-z0) + v*(z2-z0), black))
+    for side in (-1, 1):
+        seen = sum(black for (i, _), (_, black) in first.items() if i*side > 0) * step**2
+        assert seen > .01, "{}: {:.4f} m2 of the inlet on side {} show".format(aircraft, seen, side)
+
+
 def airliner(aircraft):
     """No part of the lining is outside the skin and the glass, on parallel rays from the side, above and ahead."""
     step, cabin = .01, 4.6
@@ -125,6 +148,8 @@ def airliner(aircraft):
 
 if __name__ == "__main__":
     light("c172sp")
+    for aircraft in ("c172sp", "pa28"):
+        inlets(aircraft)
     # At the instrument panel and at the baggage wall, where the skin draws in.
     for first, last in ((1.2, 1.6), (3.8, 4.1)):
         inside("pa28", first, last, {"panel_charcoal"}, {"paint_white", "paint_trim", "paint_accent", "glass"})
