@@ -19,6 +19,7 @@ use sim::{Aircraft, DT, Earth, State};
 
 use crate::enemy::{Enemy, Hazard, Mind, Player, Post};
 use crate::field::{self, Place, WAVES};
+use crate::look::Light;
 
 /// What the time bonus starts from, and when it reaches zero, s.
 pub const BONUS: u32 = 5000;
@@ -325,6 +326,9 @@ pub struct Combat {
     /// None while the clouds are not drawn.
     #[serde(default)]
     pub utc: Option<f64>,
+    /// The light they see by.
+    #[serde(default)]
+    pub light: Light,
     /// They do not shoot.
     #[serde(default)]
     pub peace: bool,
@@ -437,6 +441,7 @@ pub fn begin(ac: &Aircraft, earth: &Earth, place: &Place) -> Combat {
         gates: field::gates(earth, place),
         posts,
         utc: None,
+        light: Light::default(),
         peace: false,
         mended: false,
         wounds: Vec::new(),
@@ -657,7 +662,7 @@ fn one(mut c: Combat, ac: &Aircraft, earth: &Earth, flown: Flown, trigger: bool,
     // The enemies fly, and with them the targets that they are.
     let were = c.targets.clone();
     if !c.enemies.is_empty() {
-        let player = Player { pos, vel: after.vel, acc: pulls(after), att, flies: !after.crashed && !c.struck, game: !c.peace, hunted: false, utc: c.utc, air: after.around.at(after.time) };
+        let player = Player { pos, vel: after.vel, acc: pulls(after), att, flies: !after.crashed && !c.struck, game: !c.peace, hunted: false, utc: c.utc, air: after.around.at(after.time), light: Light { lit: c.light.lit || trigger, ..c.light } };
         c = fly(c, ac, earth, &player, wind, then);
     }
 

@@ -67,7 +67,9 @@ The pilot has only the stick, the pedals, the trim, the throttle, and the airbra
 | Evade | Turns hard across the line to a player that aims at it from behind |
 
 The other enemies of a wave stay on patrol.
-An enemy does not see through the ground or a cloud ([look.rs](src/look.rs)). It then does not shoot.
+An enemy does not see through the ground, a cloud, the marine layer, a building, hard rain, or thick haze ([look.rs](src/look.rs)). It then does not shoot.
+At night an enemy sees a dark aircraft from approximately 400 m, and from 2 km below a full moon.
+It sees the lights and the fire of the guns from as far away as by day. A round thus starts with the lights off.
 It also does not see a player who is more than 1500 m behind its wings. A beginner sees 600 m behind.
 It then follows for 1 s to 8 s to where the player should be, and then goes back to its patrol.
 Two aircraft that meet head-on both turn right. A beginner turns away sooner, and then shows its tail.
@@ -133,7 +135,8 @@ DAMAGE is 100 % when the aircraft is lost. The edges of the picture turn red at 
 - The convergence distance, the tracer ratio, the change of rate between shots, and the number of hits are estimates.
 - The cannon use the dispersion of a 0.50-inch gun.
 - Wind does not move the balloons and the zeppelins. They do not shoot.
-- An enemy sees through marine cloud, buildings, and darkness.
+- An enemy sees through a building that is more than 600 m from the player, through trees, and through what is thinner than 1 m.
+- The light of a town does not help an enemy to see at night. A cloud above does not make the night darker.
 - The enemies in the Talon seldom hit a player who turns hard.
 - An enemy meets the turbulence, the thermals, and the rain that are about the player, not those about itself.
 - An enemy does not land, and it always has the aircraft and the armament of the player.

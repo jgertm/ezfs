@@ -68,22 +68,24 @@ impl Solids {
 
     /// The flight has flown `dt` more seconds: what it needs next, if it is
     /// time to ask, or `now`.
-    fn flown(&mut self, dt: f64, now: bool, index: &Index, state: &State, eyes: &[DVec3]) -> Option<solids::Wanted> {
+    fn flown(&mut self, dt: f64, now: bool, index: &Index, state: &State, eyes: &[DVec3], lines: &[Course]) -> Option<solids::Wanted> {
         self.flown += dt;
         if self.flown < self.next && !now {
             return None;
         }
         self.next = self.flown + AGAIN;
-        Some(self.world.ask(index, &std::iter::once(Course::of(state)).chain(eyes.iter().copied().map(Course::at)).collect::<Vec<_>>()))
+        Some(self.world.ask(index, &std::iter::once(Course::of(state)).chain(eyes.iter().copied().map(Course::at)).chain(lines.iter().copied()).collect::<Vec<_>>()))
     }
 }
 
 /// A frame of a flight flown for `dt` seconds. `eyes`: where the ground
 /// observer stands and will (`Observer::stands`); the first picture needs
-/// what is round there itself. `complete`: whether that picture was. `now`: ask in this frame, as a film does.
-pub fn frame(solids: &Shared, landmarks: &landmarks::Shared, buildings: &buildings::Shared, state: &State, eyes: &[DVec3], dt: f64, complete: bool, now: bool) {
+/// what is round there itself. `lines`: those that somebody looks at the
+/// aircraft along. `complete`: whether that picture was. `now`: ask in this frame, as a film does.
+#[allow(clippy::too_many_arguments)]
+pub fn frame(solids: &Shared, landmarks: &landmarks::Shared, buildings: &buildings::Shared, state: &State, eyes: &[DVec3], lines: &[Course], dt: f64, complete: bool, now: bool) {
     let first = (complete || !eyes.is_empty()) && solids.borrow().next == HEAD_START;
-    let Some(wanted) = solids.borrow_mut().flown(dt, now || first, &landmarks.borrow().index, state, eyes) else { return };
+    let Some(wanted) = solids.borrow_mut().flown(dt, now || first, &landmarks.borrow().index, state, eyes, lines) else { return };
     landmarks::request_pages(landmarks, &wanted.pages);
     for file in wanted.files {
         let there = match file.source {

@@ -33,6 +33,46 @@ pub fn least_sky_light(elevation: f64) -> f64 {
     300.0 * elevation.to_degrees().clamp(0.0, 10.0)
 }
 
+/// The light of the sun or the moon on level ground under a clear sky, as a
+/// share of what it is outside the air: with it `elevation` rad up, or down,
+/// in twilight. Janiczek and DeYoung, "Computer Programs for Sun and Moon
+/// Illuminance", U.S. Naval Observatory Circular 171, 1987. The first term
+/// is the beam's, over a path through a shell of air, and the second the
+/// sky's.
+fn through_air(elevation: f64) -> f64 {
+    const EARTH: f64 = 753.66156;
+    let u = elevation.sin();
+    let s = (EARTH * elevation.cos() / (EARTH + 1.0)).asin();
+    let path = EARTH * (s.cos() - u) + s.cos();
+    (-0.21 * path).exp() * u + 0.0289 * (-0.042 * path).exp() * (1.0 + (elevation.to_degrees() + 90.0) * u / 57.295_779_51)
+}
+
+/// The circular's light of the sun outside the air, and of a night without
+/// a moon, lx.
+const SUN: f64 = 133_775.0;
+const NIGHT: f64 = 0.0005;
+
+/// The moon this far down gives no light, rad.
+const MOON_DOWN: f64 = -10.0 * std::f64::consts::PI / 180.0;
+
+/// The share of the light of a moon that is up that comes from the sky and
+/// not from its disc: an estimate, the share of a clear day's.
+const FROM_SKY: f64 = 0.15;
+
+/// The mean luminance of a clear sky far from any town at `utc`, seen from
+/// `observer` (ECEF, m), cd/m^2, and the sun's elevation, rad. The sky is
+/// taken as uniform, so that it is the light it sheds over pi; by day, with
+/// the sun's own light in it, it is too bright.
+pub fn sky_luminance(utc: f64, observer: DVec3) -> (f64, f64) {
+    let up = geodesy::local(observer).frame * DVec3::NEG_Z;
+    let sky = crate::sky(utc, observer);
+    let elevation = |to: DVec3| to.dot(up).clamp(-1.0, 1.0).asin();
+    let (sun, moon) = (elevation(sky.sun), elevation(sky.moon));
+    let sunlight = SUN * through_air(sun.max(-0.5));
+    let moonlight = if moon > MOON_DOWN { crate::moon_illuminance(sky.moon_phase_angle, sky.moon_distance) * through_air(moon) } else { 0.0 };
+    ((sunlight + FROM_SKY * moonlight + NIGHT) / std::f64::consts::PI, sun)
+}
+
 /// The local solar hour at `observer` (ECEF, m), 0 to 24, with the sun
 /// in the direction `sun` (ECEF): 12 when it is highest, so that
 /// sunrise and sunset are as long before 12 as after it, and 0 midway
@@ -107,6 +147,31 @@ mod tests {
 
     fn place(lat: f64, lon: f64) -> DVec3 {
         to_ecef(Geodetic::from_degrees(lat, lon, 0.0))
+    }
+
+    /// The closed form holds to the circular's other one, its table's
+    /// polynomials in the elevation over 90 degrees.
+    #[test]
+    fn the_light_of_twilight_is_the_circulars() {
+        let table = [(20.0, [3.74, 3.97, -4.07, 1.47]), (5.0, [3.05, 13.28, -45.98, 64.33]), (-0.8, [2.88, 22.26, -207.64, 1034.30]), (-5.0, [2.88, 21.81, -258.11, -858.36]), (-12.0, [2.70, 12.17, -431.69, -1899.83]), (-18.0, [13.84, 262.72, 1447.42, 2797.93])];
+        for degrees in [60.0f64, 30.0, 10.0, 3.0, 0.0, -3.0, -6.0, -9.0, -12.0] {
+            let (_, c) = table.iter().find(|(from, _)| degrees >= *from).unwrap();
+            let x = degrees / 90.0;
+            let lux = 10f64.powf(c[0] + x * (c[1] + x * (c[2] + x * c[3])));
+            let ours = SUN * through_air(degrees.to_radians());
+            println!("sun {degrees:5}: {ours:.3e} lx, and {lux:.3e}");
+            assert!((ours / lux).log10().abs() < 0.3, "{degrees}: {ours} for {lux}");
+        }
+    }
+
+    #[test]
+    fn a_full_moon_lights_the_night() {
+        // 2026-04-02 and 2026-04-17 at midnight in California, near full and new.
+        let here = place(37.5, -122.0);
+        let sky = |day: f64| sky_luminance(1_775_116_800.0 + day * DAY, here).0;
+        let (full, new) = (sky(0.0), sky(15.0));
+        println!("full {full:.2e} cd/m^2, new {new:.2e}");
+        assert!((0.004..0.03).contains(&full) && (1e-4..3e-4).contains(&new));
     }
 
     fn hours(t: f64) -> f64 {

@@ -1547,10 +1547,11 @@ fn resume(app: &mut App) {
                     app.flight.state.used = used;
                 }
             }
-            // Air Combat chosen begins a round; left, the flight goes on.
+            // Air Combat chosen begins a round; left, the flight goes on, with
+            // the lights that a round puts out.
             let round = crate::air_combat::plays(app);
-            if !round {
-                app.combat = None;
+            if !round && app.combat.take().is_some() {
+                app.flight.lights = session::flight::Switches::default();
             }
             let reposition = (round && app.combat.is_none()) || d.airport.is_some() || changed || d.restart || d.aircraft_restart;
             if let Some((code, airport, end)) = d.airport.clone() {

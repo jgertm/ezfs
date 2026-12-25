@@ -602,7 +602,7 @@ pub(crate) fn air(flight: &flight::Flight) -> Air {
 /// Runs `f` with the earth as it is currently known: the ground from the
 /// terrain tiles that are loaded, and the sea where none is, in `air`.
 fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, air: Air, f: impl FnOnce(&Earth) -> R) -> R {
-    with_solids(geoid, tiles, air, &|_, _| false, &[], false, f)
+    with_solids(geoid, tiles, air, None, &|_, _| false, &[], false, f)
 }
 
 /// `with_earth` for a start that is made again once its ground has come
@@ -617,7 +617,7 @@ pub(crate) fn with_earth_for_now<R>(geoid: &Geoid, tiles: &Tiles, air: Air, f: i
 
 /// `with_earth`, with its `water` and what stands on it (`sim::solid`). `breaks`: whether the
 /// aircraft strikes that and can break; the cameras heed it in any flight.
-fn with_solids<R>(geoid: &Geoid, tiles: &Tiles, air: Air, water: sim::earth::Extent, stands: &[std::sync::Arc<sim::solid::Solid>], breaks: bool, f: impl FnOnce(&Earth) -> R) -> R {
+fn with_solids<R>(geoid: &Geoid, tiles: &Tiles, air: Air, marine: Option<&clouds::marine::MarineMap>, water: sim::earth::Extent, stands: &[std::sync::Arc<sim::solid::Solid>], breaks: bool, f: impl FnOnce(&Earth) -> R) -> R {
     let sea_level = |lat: f64, lon: f64| geoid.height(lat.to_degrees(), lon.to_degrees());
     let ground = |lat: f64, lon: f64| {
         tiles
@@ -630,6 +630,7 @@ fn with_solids<R>(geoid: &Geoid, tiles: &Tiles, air: Air, water: sim::earth::Ext
         sea_level: &sea_level,
         weather: air.0,
         utc: air.1,
+        marine,
         solids: if breaks { stands } else { &[] },
         stands,
         loads_break: breaks,
@@ -1148,7 +1149,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let family = tutorial::family(app);
     let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused };
     let water = |lat: f64, lon: f64| map::is_water(&app.map, &app.site, &cache.tiles, lat.to_degrees(), lon.to_degrees());
-    let (flight, mut view, telemetry, load_factor, waiting, datum_height, camera_height, heard, passing, run, combat, sight, smoke) = with_solids(&app.geoid, &cache.tiles, air(&app.flight), &water, &solids, app.start.settings.damage, |earth| {
+    let (flight, mut view, telemetry, load_factor, waiting, datum_height, camera_height, heard, passing, run, combat, sight, smoke) = with_solids(&app.geoid, &cache.tiles, air(&app.flight), app.marine.as_ref(), &water, &solids, app.start.settings.damage, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
@@ -1644,7 +1645,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         let eyes = app.flight.observer.map_or(Vec::new(), |shot| {
             with_earth(&app.geoid, &app.terrain.borrow().tiles, air(&app.flight), |earth| shot.stands(&app.aircraft, earth, &app.flight))
         });
-        solids::frame(&app.solids, &app.landmarks, &app.buildings, &app.flight.state, &eyes, dt, app.completed, app.film == Film::Exact);
+        let lines = air_combat::looked_along(app, telemetry.height);
+        solids::frame(&app.solids, &app.landmarks, &app.buildings, &app.flight.state, &eyes, &lines, dt, app.completed, app.film == Film::Exact);
     }
     // The airports whose far mesh draws all of their pavement: their
     // levels come without it. But a level whose pavement a chunk asks for
@@ -1830,6 +1832,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         // ft/min, and the height over the ground, ft.
         "ias": (telemetry.ias / 0.514_444 * 100.0).round() / 100.0,
         "alt": (telemetry.altitude / 0.3048 * 10.0).round() / 10.0,
+        "lights": [app.flight.lights.exterior, app.flight.lights.landing],
         "vs": (telemetry.vertical_speed / 0.3048 * 60.0).round(),
         "height": (telemetry.height / 0.3048 * 10.0).round() / 10.0,
         "on_ground": telemetry.on_ground,
@@ -1850,7 +1853,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         // whether the Aircraft Actions list is open.
         "camera": format!("{:?}", flight.camera),
         // Whether it is in something solid.
-        "camera_within": session::sight::within(&solids, view.camera_pos),
+        "camera_within": sim::sight::within(&solids, view.camera_pos),
         // How high it is over the ground or the water, m.
         "camera_height": (camera_height * 1e3).round() / 1e3,
         "look": [(look.yaw * 1e4).round() / 1e4, (look.pitch * 1e4).round() / 1e4],
@@ -2882,7 +2885,13 @@ fn beginning(app: &App, earth: &Earth, placing: Placing) -> flight::Beginning {
 fn begun(app: &App, earth: &Earth, placing: Placing, made: flight::Flight) -> flight::Flight {
     let before = &app.flight;
     match placing {
-        Placing::Runway(_) | Placing::Round => flight::started_again(before, made),
+        Placing::Runway(_) => flight::started_again(before, made),
+        // Without lights, by which the enemies would find it at night, but for
+        // those that the address asks for.
+        Placing::Round => {
+            let lights = Some(app.start.lights).filter(|&l| l != flight::Switches::default());
+            flight::Flight { lights: lights.unwrap_or(flight::Switches { exterior: false, landing: false }), ..flight::started_again(before, made) }
+        }
         Placing::Start => flight::Flight {
             camera: before.wreck.map_or(before.camera, |wreck| wreck.camera),
             lights: before.lights,

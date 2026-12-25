@@ -5,8 +5,8 @@
 //! controls fires. Free flight has none of it. The rules themselves are
 //! tested in `//combat:combat_test`.
 
-use headless::{Sim, act, button, choose, flight, frames, json, key, loaded, menu, pad, pause, press, resume, tap, until};
-use serde_json::Value;
+use headless::{Sim, act, button, choose, flight, frames, json as data, key, loaded, menu, pad, pause, press, resume, tap, until};
+use serde_json::{Value, json};
 
 const RATE: f64 = 60.0;
 
@@ -15,7 +15,7 @@ fn query(more: &str) -> String {
 }
 
 fn combat(sim: &Sim) -> Value {
-    json(sim, "data-combat")
+    data(sim, "data-combat")
 }
 
 /// A round just begun.
@@ -322,6 +322,22 @@ fn an_aircraft_without_guns_is_asked_to_change() {
     resume(&mut sim);
     until(&mut sim, 900, "the Corsair's round", |sim| sim.body("data-combat").is_some_and(|_| combat(sim)["ready"] == true));
     assert!(sim.address().contains("aircraft=f4u") && sim.address().contains("mode=combat"), "{}", sim.address());
+}
+
+/// A round is flown without lights, by which the enemies would find the
+/// aircraft at night; free flight after it has them again.
+#[test]
+fn a_round_is_flown_without_lights() {
+    let mut sim = armed("");
+    assert_eq!(flight(&sim)["lights"], json!([false, false]));
+    key(&mut sim, "Escape");
+    choose(&mut sim, "Mode");
+    resume(&mut sim);
+    frames(&mut sim, 3);
+    assert_eq!(sim.body("data-combat"), None);
+    assert_eq!(flight(&sim)["lights"], json!([true, true]));
+    let asked = armed("&lights=exterior");
+    assert_eq!(flight(&asked)["lights"], json!([true, false]));
 }
 
 /// The Aircraft screen's row of the armament: turned by the keys and by

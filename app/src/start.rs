@@ -87,7 +87,7 @@
 //! | `probe` | pixels whose luminance to read once the picture is settled, as `10,20;30,40`: see `measure.rs` | none |
 //! | `manifest` | the list of aircraft to offer, a path on the server: for tests | `assets/aircraft/aircraft.json` |
 //! | `volume` | the sound's level, from 0 to 4: 1 maps 89 Pa (133 dB) to full scale (`sound::synth::FULL_SCALE`), 0.5 is 6 dB quieter | 1 |
-//! | `lights` | the aircraft's own lights' switches that are on, `exterior` and `landing` (Controls, N and H), comma separated; `off` for none | both |
+//! | `lights` | the aircraft's own lights' switches that are on, `exterior` and `landing` (Controls, N and H), comma separated; `off` for none | both; none in a round of Air Combat |
 //! | `autopilot` | present: the autopilot engages at the start, as its long press engages it (`session::autopilot`); it does not engage on the ground. As `autopilot=100`, in its HDG mode: it turns to that true heading, degrees, and holds it | off |
 //!
 //! Once the picture is complete the page says so, and what drawing it

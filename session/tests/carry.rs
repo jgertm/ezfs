@@ -9,7 +9,7 @@ use session::airport::{Airport, Site};
 use session::flight::{Camera, Flight, apply, tick};
 use session::observer::{Observer, Shot};
 use sim::geodesy::{Geodetic, from_ecef, local};
-use session::sight;
+use sim::sight;
 use sim::solid::{HARD, Shape, Solid};
 use sim::{Aircraft, Controls, Earth, State, telemetry};
 

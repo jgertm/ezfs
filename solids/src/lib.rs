@@ -42,6 +42,11 @@ impl Course {
         Course { from: place, to: place }
     }
 
+    /// A line that is looked along.
+    pub fn between(from: DVec3, to: DVec3) -> Course {
+        Course { from, to }
+    }
+
     /// Whether the path comes within `beside` of a box, given by its middle
     /// and three half axes, each measured along the axes of the box.
     fn meets(&self, centre: DVec3, half: &[[f64; 3]; 3], beside: f64) -> bool {

@@ -1,11 +1,11 @@
-//! Where a camera can stand among solids (`sim::Earth::stands`), and what
-//! it sees past them. Each question is one straight way through them.
+//! Where a camera can stand among solids (`Earth::stands`), and what it or a
+//! pilot sees past them. Each question is one straight way through them.
 
 use std::sync::Arc;
 
 use glam::DVec3;
-use sim::geodesy;
-use sim::solid::{HARD, Solid};
+use crate::geodesy;
+use crate::solid::{HARD, Solid};
 
 /// Higher than any building over its floor, m.
 const SKY: f64 = 1000.0;

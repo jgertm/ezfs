@@ -39,6 +39,14 @@ rust_test(
     ],
 )
 
+# How far an aircraft is seen, against the paper that the model is of.
+rust_test(
+    name = "look_test",
+    size = "small",
+    crate = ":combat",
+    edition = "2024",
+)
+
 # The enemies in the full flight model, their pilots at the controls.
 rust_test(
     name = "enemies_test",
