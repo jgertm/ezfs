@@ -10,6 +10,26 @@ gear_time = 6
 
 # Radii of gyration about 13% span, 17% length and 20% span.
 
+# The lever's positions, degrees: steps of 10 to 50 (pilot's handbook, page 14).
+[[flap_positions]]
+name = "up"
+at = 0.0
+[[flap_positions]]
+name = "10"
+at = 0.2
+[[flap_positions]]
+name = "20"
+at = 0.4
+[[flap_positions]]
+name = "30"
+at = 0.6
+[[flap_positions]]
+name = "40"
+at = 0.8
+[[flap_positions]]
+name = "50"
+at = 1.0
+
 # What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
 # Pilot's handbook, pages 37 to 41, and its strength diagram: +7.0 g and
 # -3.4 g at 12,000 lb, the same weight when lighter up to +7.5 g; 410 kt at

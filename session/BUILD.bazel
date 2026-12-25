@@ -1,5 +1,6 @@
 load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("//tools:rust.bzl", "DEVELOPMENT")
+load("//assets/aircraft:fleet.bzl", "FLEET")
 
 # Where flights start: the record of an airport and the index of the
 # airports. What the tools that write those files link (//gazetteer,
@@ -356,6 +357,19 @@ rust_test(
         "//flightlab",
         "//input",
         "//laps",
+        "//sim",
+    ],
+)
+
+# The names of the flap lever's positions in each aircraft.
+rust_test(
+    name = "flaps_test",
+    size = "small",
+    srcs = ["tests/flaps.rs"],
+    data = ["//assets/airports:kpao_runways"] + ["//assets/aircraft/%s:flight" % aircraft for aircraft in FLEET],
+    edition = "2024",
+    deps = [
+        ":session",
         "//sim",
     ],
 )
