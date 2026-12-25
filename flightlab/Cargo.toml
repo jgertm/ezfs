@@ -11,8 +11,10 @@ path = "src/bench.rs"
 [dependencies]
 clap = { workspace = true }
 glam = { workspace = true }
+input = { path = "../input" }
 laps = { path = "../laps" }
 serde_json = { workspace = true }
+session = { path = "../session" }
 sim = { path = "../sim" }
 toml = { workspace = true }
 toml_edit = { workspace = true }

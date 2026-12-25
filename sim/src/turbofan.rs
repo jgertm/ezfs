@@ -83,8 +83,12 @@ pub struct Turbofan {
     pub flat_temperature: f64,
     /// The fan's highest speed when another engine has failed, over that
     /// with all of them: the reserve take-off thrust.
-    #[serde(default = "no_reserve")]
+    #[serde(default = "one")]
     pub reserve: f64,
+    /// The fan's highest speed without a limit of time, over that of the
+    /// take-off, which has five minutes: the maximum continuous thrust.
+    #[serde(default = "one")]
+    pub continuous: f64,
     /// The fan's idle speed on the ground, of 100 %.
     pub idle_speed: f64,
     /// Time constant of the fan's speed, s: near full speed, and at idle.
@@ -97,7 +101,7 @@ pub struct Turbofan {
     pub reverser: Option<Reverser>,
 }
 
-fn no_reserve() -> f64 {
+fn one() -> f64 {
     1.0
 }
 
@@ -258,6 +262,13 @@ impl Turbofan {
         self.design_speeds[0] * corrected * (self.flat_temperature / t2).min(1.0) * (t2 / SEA_LEVEL_TEMPERATURE).sqrt()
     }
 
+    /// The lever's place for the maximum continuous thrust.
+    pub fn continuous_lever(&self, air: &Air, mach: f64) -> f64 {
+        let most = self.most_speed(air, air.temperature * (1.0 + 0.2 * mach * mach));
+        let idle = self.idle_speed.hypot((WINDMILL * mach).min(1.0)).min(most);
+        ((self.continuous * most - idle) / (most - idle).max(1e-6)).clamp(0.0, 1.0)
+    }
+
     /// Where a jet's state heads for with the lever at `lever`, 0 to 1, or
     /// below 0 for reverse thrust, and how fast, 1/s: the fan, nothing, and
     /// the reverser's doors.
@@ -289,6 +300,9 @@ impl Turbofan {
         }
         if self.spool_times.iter().any(|&t| t <= 0.0) || self.reverser.is_some_and(|r| r.time <= 0.0) {
             return Err("turbofan: the spool's and the reverser's times must be positive".into());
+        }
+        if !(0.5..=1.0).contains(&self.continuous) {
+            return Err("turbofan: the continuous speed must be a part of the take-off's".into());
         }
         if self.reserve < 1.0 {
             return Err("turbofan: the reserve must not be below 1".into());
@@ -322,6 +336,7 @@ mod tests {
             rating: [1.0, 1.06],
             flat_temperature: 303.15,
             reserve: 1.0,
+            continuous: 0.9935,
             idle_speed: 0.21,
             spool_times: [1.0, 2.2],
             inertia: 60.0,
@@ -344,6 +359,7 @@ mod tests {
             turbine_efficiency: 0.8658,
             rpm: 7030.0,
             reserve: 1.034,
+            continuous: 1.0,
             idle_speed: 0.23,
             inertia: 15.0,
             ..cfm56()
@@ -387,6 +403,15 @@ mod tests {
         let (e, a) = (cf34(), air(0.0, 0.0));
         let thrust = net(&e, &a, 0.0, e.target(&a, 0.0, &Jet::default(), RESERVE, true).0.speed).0;
         assert!((thrust / 61_340.0 - 1.0).abs() < 0.01, "{thrust} N");
+    }
+
+    /// UK.TC.E.00104, 6: 11,521 daN for a CFM56-7B26 without a limit of time.
+    #[test]
+    fn has_its_continuous_thrust() {
+        let (e, a) = (cfm56(), air(0.0, 0.0));
+        let lever = e.continuous_lever(&a, 0.0);
+        let thrust = net(&e, &a, 0.0, e.target(&a, 0.0, &Jet::default(), lever, true).0.speed).0;
+        assert!((thrust / net(&e, &a, 0.0, 1.0).0 / (115_210.0 / 116_990.0) - 1.0).abs() < 0.002, "{thrust} N at {lever}");
     }
 
     /// The cruise thrust of the same databank's engine list, 24,376 N at

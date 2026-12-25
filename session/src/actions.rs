@@ -1,6 +1,7 @@
 //! Live Aircraft Actions. Render `rows` in the shared GPU UI and highlight
 //! `Flight.actions.selected`. Input capture and mutations live here, so both
 //! platforms have exactly the same behaviour without pausing the simulation.
+use crate::autopilot::{Climb, usual_climb};
 use crate::flight::Flight;
 use input::Function;
 use input::function::MENU;
@@ -47,6 +48,9 @@ pub struct State {
     /// whether it can be (`flight::fly`).
     #[serde(skip)]
     pub autopilot: bool,
+    /// The same of the autothrottle, from the list.
+    #[serde(skip)]
+    pub autothrottle: bool,
     /// The list is worked by taps, the touch controls shown: its rows
     /// and their ◄ ► are tapped (`tap`); the pad's d-pad and right stick
     /// stay the flight's, as with the list shut; and what has a key of
@@ -71,6 +75,9 @@ pub enum Action {
     LevelTrim,
     Autopilot,
     Heading,
+    Altitude,
+    Climb,
+    Autothrottle,
     RollTrim,
     YawTrim,
     YawDamper,
@@ -87,7 +94,7 @@ pub struct Row {
 }
 
 /// The list's order.
-const ORDER: [Action; 15] = [
+const ORDER: [Action; 18] = [
     Action::Gear,
     Action::Airbrake,
     Action::Reverse,
@@ -100,6 +107,9 @@ const ORDER: [Action; 15] = [
     Action::LevelTrim,
     Action::Autopilot,
     Action::Heading,
+    Action::Altitude,
+    Action::Climb,
+    Action::Autothrottle,
     Action::RollTrim,
     Action::YawTrim,
     Action::YawDamper,
@@ -118,6 +128,7 @@ pub(crate) fn has(ac: &Aircraft, action: Action) -> bool {
         Action::YawTrim => ac.lateral_trim.rudder.is_some_and(|t| t.cockpit.is_some()),
         Action::YawDamper => ac.lateral_trim.rudder.is_some_and(|t| t.damper.is_some()),
         Action::ExteriorLights | Action::LandingLights | Action::Fuel | Action::PitchTrim | Action::LevelTrim | Action::Autopilot | Action::Heading => true,
+        Action::Altitude | Action::Climb | Action::Autothrottle => true,
     }
 }
 
@@ -131,7 +142,12 @@ pub fn listed(ac: &Aircraft) -> Vec<Action> {
 /// a key of its own where the list is tapped (`State::tapped`).
 pub fn shown(ac: &Aircraft, flight: &Flight) -> Vec<Action> {
     let keyed = |a: &Action| flight.actions.tapped && matches!(a, Action::Flaps | Action::PitchTrim | Action::LevelTrim);
-    listed(ac).into_iter().filter(|a| !keyed(a)).collect()
+    // The autopilot's altitude while it holds one.
+    let there = |a: &Action| match a {
+        Action::Altitude | Action::Climb => flight.autopilot.engaged,
+        _ => true,
+    };
+    listed(ac).into_iter().filter(|a| !keyed(a) && there(a)).collect()
 }
 
 /// The rows the list shows, as it shows them: for what draws the list.
@@ -194,6 +210,17 @@ fn row(ac: &Aircraft, flight: &Flight, action: Action) -> Row {
         Action::Autopilot => ("Autopilot", 2, on(flight.autopilot.engaged)),
         // Its HDG mode: the heading, or off (LVL).
         Action::Heading => ("AP heading", 2, flight.autopilot.heading.map_or("off".to_string(), crate::autopilot::shown)),
+        // The altitude it holds or goes to, and how it goes there.
+        Action::Altitude => ("AP altitude", 2, flight.autopilot.altitude.map_or("off".to_string(), |m| format!("{:.0} ft", m / FOOT))),
+        Action::Climb => (
+            "AP climb",
+            2,
+            match flight.autopilot.climb.unwrap_or_else(|| usual_climb(&flight.state)) {
+                Climb::Vs(rate) => format!("{:.0} fpm", rate / FOOT * 60.0),
+                Climb::Flc(speed) => speed.shown().to_lowercase(),
+            },
+        ),
+        Action::Autothrottle => ("Autothrottle", 2, flight.autothrottle.speed.map_or("off".to_string(), |v| v.shown().to_lowercase())),
         Action::RollTrim => ("Aileron trim", 2, trim(c.roll_trim)),
         Action::YawTrim => ("Rudder trim", 2, trim(c.yaw_trim)),
         Action::YawDamper => ("Yaw damper", 2, on(!c.damper_off)),
@@ -217,6 +244,17 @@ pub(crate) fn flap_lever(ac: &Aircraft, lever: f64, notches: i32) -> f64 {
 /// The steps of the autopilot's heading, degrees: left and right go to
 /// the next multiple.
 pub const HEADING_STEP: f64 = 10.0;
+
+/// The steps of its altitude, ft, and of its vertical speed, ft/min.
+const ALTITUDE_STEP: f64 = 500.0;
+const CLIMB_STEP: f64 = 100.0;
+const FOOT: f64 = 0.3048;
+
+/// The next multiple of `step` above or below `value`.
+fn next(value: f64, step: f64, up: bool) -> f64 {
+    let steps = (value / step * 1e3).round() / 1e3;
+    step * if up { (steps + 1.0).floor() } else { (steps - 1.0).ceil() }
+}
 
 /// A activates/toggles; left and right select the value explicitly for
 /// switches, or change one notch of flaps or one step of a trim
@@ -263,6 +301,37 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
                 ap.heading = Some((next * HEADING_STEP).rem_euclid(360.0).to_radians());
             }
         }
+        // A: level off here. Left and right select another altitude, and it
+        // goes there.
+        Action::Altitude => {
+            let ap = &mut flight.autopilot;
+            *ap = match ap.altitude.filter(|_| direction != 0) {
+                Some(m) => crate::autopilot::select(ap, &flight.state, next(m / FOOT, ALTITUDE_STEP, direction > 0) * FOOT),
+                None => crate::autopilot::level_off(ap),
+            };
+        }
+        // A: at a vertical speed, or at the present airspeed.
+        Action::Climb => {
+            let now = flight.autopilot.climb.unwrap_or_else(|| usual_climb(&flight.state));
+            let by = match now {
+                Climb::Vs(_) if direction == 0 => flight.autopilot.airspeed.map_or(now, Climb::Flc),
+                Climb::Flc(_) if direction == 0 => usual_climb(&flight.state),
+                Climb::Vs(rate) => Climb::Vs((next(rate / FOOT * 60.0, CLIMB_STEP, direction > 0)).max(CLIMB_STEP) * FOOT / 60.0),
+                Climb::Flc(speed) => {
+                    // The autothrottle's is the one speed.
+                    if flight.autothrottle.engaged() {
+                        flight.autothrottle = flight.autothrottle.stepped(direction > 0);
+                    }
+                    Climb::Flc(speed.stepped(direction > 0))
+                }
+            };
+            let ap = &mut flight.autopilot;
+            ap.climb = Some(by);
+            ap.changing = ap.changing.map(|_| by);
+        }
+        // A: on at the present speed, or off. Left and right change the speed.
+        Action::Autothrottle if direction == 0 => flight.actions.autothrottle = true,
+        Action::Autothrottle => flight.autothrottle = flight.autothrottle.stepped(direction > 0),
         Action::RollTrim => c.roll_trim = (c.roll_trim + step).clamp(-1.0, 1.0),
         Action::YawTrim => c.yaw_trim = (c.yaw_trim + step).clamp(-1.0, 1.0),
         Action::YawDamper => c.damper_off = !toggle(!c.damper_off),

@@ -97,7 +97,7 @@ pub struct Flight {
     /// The aircraft's own lights' switches.
     #[serde(default)]
     pub lights: Switches,
-    /// The autopilot, the wing leveller (`autopilot`).
+    /// The autopilot (`autopilot`).
     #[serde(default)]
     pub autopilot: crate::autopilot::Autopilot,
     /// What it remembers for the cause of a crash.
@@ -110,6 +110,9 @@ pub struct Flight {
     /// ground at idle: its next press pulls the reverse levers (`reverse`).
     #[serde(default)]
     pub idle_released: bool,
+    /// The autothrottle (`autothrottle`).
+    #[serde(default)]
+    pub autothrottle: crate::autothrottle::Autothrottle,
 }
 
 /// The switches of an aircraft's own lights. A 172S has one each for
@@ -195,6 +198,7 @@ impl Flight {
             parking_brake: true,
             lights: Switches::default(),
             autopilot: Default::default(),
+            autothrottle: Default::default(),
             past: Default::default(),
             wreck: None,
             idle_released: false,
@@ -578,40 +582,12 @@ pub fn approach_speed(ac: &Aircraft) -> f64 {
 /// The equivalent airspeed at which the aircraft stalls in level flight with
 /// its flaps up, m/s.
 pub fn stall_speed(ac: &Aircraft) -> f64 {
-    lifts(ac, greatest_lift(ac))
+    lifts(ac, crate::stall::greatest_lift(ac, 0.0))
 }
 
 /// The equivalent airspeed at which a lift coefficient carries the weight, m/s.
 fn lifts(ac: &Aircraft, lift: f64) -> f64 {
     (ac.mass * sim::atmosphere::G0 / (0.5 * sim::atmosphere::SEA_LEVEL_DENSITY * ac.wing_area * lift)).sqrt()
-}
-
-/// The greatest lift coefficient the aircraft reaches with its flaps up
-/// and its engine idle before the flow parts from half its wing: over the
-/// angles of attack, each held until the flow about it is steady, less what
-/// the tail gives up to hold the nose there. The T-38A lifts more beyond,
-/// but only sinking.
-fn greatest_lift(ac: &Aircraft) -> f64 {
-    const SPEED: f64 = 70.0;
-    /// Clear of the ground, m.
-    const HEIGHT: f64 = 1000.0;
-    let controls = Controls::default();
-    let level = State::at(Geodetic { lat: 0.0, lon: 0.0, height: HEIGHT }, 0.0, SPEED).airborne(ac, &controls);
-    let up = level.pos.normalize();
-    let gravity = sim::geodesy::ned_frame(0.0, 0.0) * DVec3::Z * sim::atmosphere::G0;
-    let tail = ac.strips.iter().map(|strip| -strip.at.x).fold(0.0, f64::max);
-    let lift = |degrees: i32| {
-        let held = State { att: level.att * DQuat::from_rotation_y((degrees as f64).to_radians()), ..level };
-        let steady = (0..12).fold(held, |s, _| sim::dynamics::relaxed(ac, &s, &sim::rates(ac, &Earth::SMOOTH, &s, &controls).evaluation, 1.0));
-        let wing = || ac.strips.iter().zip(&steady.attached).filter(|(strip, _)| strip.main);
-        let attached = wing().map(|(_, attached)| attached).sum::<f64>() / wing().count() as f64;
-        (attached >= 0.5).then(|| {
-            let flown = sim::rates(ac, &Earth::SMOOTH, &steady, &controls);
-            (flown.acceleration - gravity).dot(up) + flown.evaluation.loads.moment.y.min(0.0) / tail / ac.mass
-        })
-    };
-    let most = (8..=22).map_while(lift).fold(0.0, f64::max);
-    ac.mass * most / (0.5 * Earth::SMOOTH.weather.air(HEIGHT).density * SPEED * SPEED * ac.wing_area)
 }
 
 /// The flap lever moves a detent at a time.
@@ -703,6 +679,10 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64, 
     if std::mem::take(&mut next.actions.autopilot) {
         next.autopilot = crate::autopilot::toggle(ac, earth, &next.autopilot, &next.state, &next.controls);
     }
+    if std::mem::take(&mut next.actions.autothrottle) {
+        next.autothrottle = crate::autothrottle::toggle(ac, earth, &next.autothrottle, &next.state, &next.controls);
+    }
+    let throttle_before = next.controls.throttle;
     let inputs = &Inputs::new(inputs.keys, &filtered).at(inputs.duty);
     next.trigger = input::trigger(inputs);
     next.look.advance(next.camera, inputs, dt);
@@ -723,6 +703,7 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64, 
     // The pilot's hands against the autopilot's: a deliberate input
     // disconnects it; the throttle stays the pilot's.
     let (autopilot, controls) = crate::autopilot::hands(&next.autopilot, next.state.time, controls);
+    let autothrottle = crate::autothrottle::hands(&next.autothrottle, next.state.time, throttle_before, controls.throttle);
     let controls = if input::keys_give(input::function::PITCH, inputs) { crate::stops::stopped(ac, earth, &next.state, controls) } else { controls };
     // The parking brake holds until the pilot opens the throttle or
     // touches the brakes, and is then off.
@@ -731,11 +712,21 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64, 
     let time = flight.leftover + dt * pace;
     let steps = (time / DT).floor();
     let state = State { around: flight.state.around.after(earth, flight.state.time, &sim::geodesy::local(flight.state.pos)), ..flight.state };
-    // The autopilot works its forces out before each step.
-    let (state, autopilot) = (0..steps as usize).fold((state, autopilot), |(s, ap), n| {
+    // With the autothrottle on, FLC is at its speed.
+    let at_its = |by: crate::autopilot::Climb| match (by, autothrottle.speed) {
+        (crate::autopilot::Climb::Flc(_), Some(speed)) => crate::autopilot::Climb::Flc(speed),
+        _ => by,
+    };
+    let autopilot = crate::autopilot::Autopilot { climb: autopilot.climb.map(at_its), changing: autopilot.changing.map(at_its), ..autopilot };
+    // One look further for the stall speeds, for what keeps above them.
+    let autothrottle = if autopilot.engaged || autothrottle.engaged() { crate::autothrottle::Autothrottle { stall: autothrottle.stall.advance(ac, flight.state.flap), ..autothrottle } } else { autothrottle };
+    // The automatics work out what they do before each step.
+    let (state, autopilot, autothrottle, controls) = (0..steps as usize).fold((state, autopilot, autothrottle, controls), |(s, ap, at, c), n| {
         let earth = &Earth { utc: earth.utc.map(|_| flight.utc + n as f64 * DT), ..*earth };
-        let (ap, flown) = crate::autopilot::fly(ac, earth, &ap, &s, &controls, DT);
-        (step(ac, earth, &s, &flown, DT), ap)
+        let (at, throttle) = crate::autothrottle::fly(ac, earth, &at, &s, &c, crate::autopilot::level_change(&ap, &s, earth), DT);
+        let c = Controls { throttle, ..c };
+        let (ap, flown) = crate::autopilot::fly(ac, earth, &ap, &s, &c, &at, DT);
+        (step(ac, earth, &s, &flown, DT), ap, at, c)
     });
     // The trim it has run the force off into is the aircraft's.
     let controls = if autopilot.engaged { Controls { trim: autopilot.trim, roll_trim: autopilot.roll_trim, yaw_trim: autopilot.yaw_trim, ..controls } } else { controls };
@@ -759,6 +750,7 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64, 
         parking_brake,
         trim_holds,
         autopilot,
+        autothrottle,
         past,
         ..next
     }

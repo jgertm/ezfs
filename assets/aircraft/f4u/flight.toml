@@ -145,6 +145,7 @@ rate = 0.35
 model = "piston"
 rated_power = 1491400.0
 rated_rpm = 1350.0
+continuous_power = 1249000.0 # navy:1, normal power: 1675 hp (the autothrottle's limit)
 friction = 0.08
 temperature_exponent = 0.6772
 closed_throttle = 0.06 # sets the idle speed, 840 rev/min: poh:32 and 33, 800 to 900 and not less than 800
