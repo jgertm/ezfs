@@ -127,6 +127,26 @@ pub(crate) fn begin(app: &App, earth: &Earth, flight: &Flight) -> Option<Combat>
     })
 }
 
+/// The highest that buildings stand over the ground round the aircraft, m,
+/// and how far off they are asked about: choices. A line to an enemy, who
+/// keeps higher, is over the city beyond.
+const TALL: f64 = 330.0;
+const NEAR: f64 = 600.0;
+
+/// The lines from the aircraft, `height` m over the ground, to the enemies
+/// that can see it, as far as a building can stand between.
+pub(crate) fn looked_along(app: &App, height: f64) -> Vec<solids::Course> {
+    let Some(c) = app.combat.as_ref().filter(|_| height < TALL) else { return Vec::new() };
+    let from = app.flight.state.pos;
+    let up = from.normalize();
+    let line = |to: DVec3| {
+        let way = to - from;
+        let share = (NEAR / way.length().max(1.0)).min((TALL - height) / way.dot(up).max(1.0)).min(1.0);
+        solids::Course::between(from, from + way * share)
+    };
+    c.enemies.iter().filter(|e| c.targets[e.target].up() && e.state.pos.distance(from) < combat::enemy::KEEPS).map(|e| line(e.state.pos)).collect()
+}
+
 /// The round after a frame in which the flight went from `before` to
 /// `flight`, which a target flown into has wrecked; and where the sight
 /// is. `utc`: the clouds' time, once they are drawn; `fight`: the guns fire whatever the pilot does;
@@ -139,7 +159,9 @@ pub(crate) fn frame(ac: &sim::Aircraft, earth: &Earth, combat: Option<Combat>, b
     let combat = match steps {
         0 => combat,
         _ => {
-            let combat = round::tick(Combat { peace, utc, ..combat }, ac, earth, Flown { before: &before.state, after: &flight.state }, flight.trigger || fight, steps);
+            let (sky, sun) = if combat.enemies.is_empty() { (0.0, 0.0) } else { sky::day::sky_luminance(flight.utc, flight.state.pos) };
+            let light = combat::look::Light { sky, sun, lit: flight.lights.exterior || flight.lights.landing };
+            let combat = round::tick(Combat { peace, utc, light, ..combat }, ac, earth, Flown { before: &before.state, after: &flight.state }, flight.trigger || fight, steps);
             flight.state = round::suffered(&combat, ac, &flight.state);
             combat
         }

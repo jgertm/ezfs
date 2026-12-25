@@ -81,7 +81,7 @@ fn duels(ac: &Aircraft, heading: f64, skill: f64, seconds: f64) -> (Vec<f64>, Co
         for i in 0..FRAME as u64 {
             // Between the waves, straight on.
             let t = near.unwrap_or(combat::Target { pos: before.pos + before.vel * 60.0, vel: before.vel, ..c.targets[0] });
-            let prey = combat::enemy::Player { pos: t.pos + t.vel * (i as f64 * DT), vel: t.vel, acc: t.acc, att: t.att, flies: true, game: near.is_some(), hunted: false, utc: None, air: None };
+            let prey = combat::enemy::Player { pos: t.pos + t.vel * (i as f64 * DT), vel: t.vel, acc: t.acc, att: t.att, flies: true, game: near.is_some(), hunted: false, utc: None, air: None, light: combat::look::Light::default() };
             // Clear of all but the one it is after, as an enemy keeps.
             let others = c.targets.iter().filter(|o| !o.gone && o.pos != t.pos && far(o) < 2000.0);
             let hazards: Vec<_> = if pilot.thinks(c.steps + i) { others.map(|o| combat::enemy::Hazard { pos: o.pos, vel: o.vel, radius: o.kind.half(ac).max_element() + 25.0, look: 5.0 }).collect() } else { Vec::new() };

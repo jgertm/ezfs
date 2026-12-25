@@ -47,9 +47,13 @@ const BEGINS: f64 = 0.4;
 
 /// How far it sees one that it is after, m, and how long it follows one
 /// that it no longer sees, s: a beginner, and what an ace adds.
-const KEEPS: f64 = 6300.0;
+pub const KEEPS: f64 = 6300.0;
 const LOSES: f64 = 1.0;
 const LOSES_ACE: f64 = 7.0;
+
+/// The area of an aircraft as another sees it, from any side, as a share of
+/// its wing's: a flat plate's mean (Cauchy). The fuselage is left out.
+const SEEN: f64 = 0.5;
 
 /// How near, m, and how well aimed, rad, a player behind it is a threat.
 const THREAT: f64 = 1100.0;
@@ -215,11 +219,13 @@ pub struct Player {
     pub game: bool,
     /// Others enough go after it.
     pub hunted: bool,
-    /// The time, UTC, that the clouds between are by (`look::clear`).
+    /// The time, UTC, that the clouds between are by, and the light
+    /// (`look::sees`).
     pub utc: Option<f64>,
     /// What changes slowly of the air about it, which its enemies fly in too:
     /// a session record holds the player's, so a replay is exact.
     pub air: Option<Slow>,
+    pub light: look::Light,
 }
 
 /// Something to keep clear of: where it is, how fast it moves, and how
@@ -313,7 +319,7 @@ fn think(e: Enemy, ac: &Aircraft, earth: &Earth, player: &Player, hazards: &[Haz
     // One behind its wings it sees near only.
     let sees_behind = SEES_BEHIND * (BEGINS + (1.0 - BEGINS) * e.skill);
     let within = if (player.pos - s.pos).dot(s.vel) > 0.0 { KEEPS } else { sees_behind };
-    let sees = player.flies && player.pos.distance(s.pos) < within && look::clear(earth, player.utc, s.pos, player.pos);
+    let sees = player.flies && player.pos.distance(s.pos) < within && look::sees(earth, player.utc, &player.light, s.pos, &look::Sought { pos: player.pos, area: SEEN * ac.wing_area, lit: player.light.lit });
     let saw = if sees { Some(Seen { time: now, pos: player.pos, vel: player.vel }) } else { e.saw };
     // Where it takes the player to be: on from where it last saw it.
     let taken = saw.filter(|_| !sees).map(|saw| Player { pos: saw.pos + saw.vel * (now - saw.time), vel: saw.vel, acc: DVec3::ZERO, ..*player });

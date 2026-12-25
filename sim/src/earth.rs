@@ -28,6 +28,9 @@ pub struct Earth<'a> {
     /// The air's departure from the standard atmosphere, and the wind.
     /// See `atmosphere`.
     pub weather: Weather,
+    /// How far the marine layer reaches over the terrain. None where that is
+    /// not known; it then hides nothing.
+    pub marine: Option<&'a clouds::marine::MarineMap>,
     /// What an aircraft can strike: `solid`.
     pub solids: &'a [Arc<Solid>],
     /// What a camera cannot see through, nor stand in: the same, but for a
@@ -70,6 +73,7 @@ impl Earth<'static> {
         water: &dry,
         sea_level: &ellipsoid,
         weather: Weather::STANDARD,
+        marine: None,
         solids: &[],
         stands: &[],
         loads_break: false,

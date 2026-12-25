@@ -20,6 +20,7 @@ pub mod loading;
 pub mod mass;
 pub mod propulsion;
 pub mod section;
+pub mod sight;
 pub mod solid;
 pub mod state;
 pub mod structure;

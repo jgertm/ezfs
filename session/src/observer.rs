@@ -7,7 +7,7 @@ use sim::geodesy::{self, Geodetic};
 use sim::{Aircraft, Earth};
 
 use crate::flight::Flight;
-use crate::sight;
+use sim::sight;
 
 const EYE_HEIGHT: f64 = 1.7;
 const MIN_TRACK_SPEED: f64 = 5.0;

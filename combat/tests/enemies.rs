@@ -221,11 +221,14 @@ fn a_round_with_enemies_repeats() {
     assert_eq!(c, one);
 }
 
-/// A ridge, or a deck of cloud, between an enemy and the player: it is not
+/// A ridge, a cloud, or hard rain between an enemy and the player: it is not
 /// seen, nor gone after, nor shot at; without them it is.
 #[test]
-fn an_enemy_does_not_see_through_a_hill_or_a_cloud() {
-    use clouds::{Clouds, Kind as Sort, Layer};
+fn an_enemy_does_not_see_through_what_hides_the_player() {
+    use clouds::{Clouds, Kind as Sort, Layer, Marine, marine::MarineMap};
+    use combat::look::{self, Light};
+    use sim::solid::{HARD, Shape, Solid};
+    use std::sync::Arc;
     clouds::tables::install(&std::fs::read(std::env::var("CLOUD_NOISE").unwrap()).unwrap()).unwrap();
     let ac = aircraft("f4u");
     let place = Place { lat: 0.65, lon: -2.13, heading: 0.0 };
@@ -234,26 +237,62 @@ fn an_enemy_does_not_see_through_a_hill_or_a_cloud() {
     let deck = Layer { kind: Sort::Stratus, oktas: 8, base: 700.0, top: 1100.0 };
     let overcast = sim::atmosphere::Weather { clouds: Clouds { layers: [Some(deck), None, None, None], ..Clouds::CLEAR }, ..Earth::SMOOTH.weather };
     let at = |north: f64, height: f64| geodesy::to_ecef(Geodetic { lat: 0.65 + north / 6.37e6, lon: -2.13, height });
-    let looks = |earth: &Earth, high: f64| {
+    let looks = |earth: &Earth, high: f64, light: Light, trigger: bool| {
         let mut c = combat::begin(&ac, earth, &place);
-        c.utc = Some(1.7e9);
+        (c.utc, c.light) = (Some(1.7e9), light);
         // It comes at the player from 4 km off, and the player at it.
         let (from, to) = (at(4000.0, high), at(0.0, 400.0));
         c.enemies.truncate(1);
         c.enemies[0].state = State { ..pointed(from, to, 120.0) };
         let s = pointed(to, from, 100.0);
-        let seen = combat::look::clear(earth, c.utc, from, to);
+        let sees = |c: &Combat, from, to| look::sees(earth, c.utc, &c.light, from, &look::Sought { pos: to, area: 0.5 * ac.wing_area, lit: c.light.lit });
+        let seen = sees(&c, from, to);
         for _ in 0..30 {
-            c = combat::tick(c, &ac, earth, Flown { before: &s, after: &s }, false, FRAME);
+            c = combat::tick(c, &ac, earth, Flown { before: &s, after: &s }, trigger, FRAME);
         }
-        assert_eq!(seen, combat::look::clear(earth, c.utc, to, from));
+        assert_eq!(seen, sees(&c, to, from));
         (seen, c.enemies[0].mind == Mind::Attack)
     };
+    let day = Light::default();
+    let looks_by_day = |earth: &Earth, high: f64| looks(earth, high, day, false);
     let hills = Earth { ground: &ridge, ..Earth::SMOOTH };
     let cloudy = Earth { weather: overcast, ..Earth::SMOOTH };
-    assert_eq!(looks(&Earth::SMOOTH, 1300.0), (true, true));
-    assert_eq!(looks(&hills, 1300.0), (false, false));
-    assert_eq!(looks(&cloudy, 1300.0), (false, false));
-    // Under the deck, both.
-    assert_eq!(looks(&cloudy, 600.0), (true, true));
+    assert_eq!(looks_by_day(&Earth::SMOOTH, 1300.0), (true, true));
+    assert_eq!(looks_by_day(&hills, 1300.0), (false, false));
+    assert_eq!(looks_by_day(&cloudy, 1300.0), (false, false));
+    // Under the deck, both; but not in the hard rain of a deep one.
+    assert_eq!(looks_by_day(&cloudy, 600.0), (true, true));
+    let deep = Layer { top: 9000.0, ..deck };
+    let rainy = sim::atmosphere::Weather { clouds: Clouds { layers: [Some(deep), None, None, None], ..Clouds::CLEAR }, ..Earth::SMOOTH.weather };
+    assert_eq!(looks_by_day(&Earth { weather: rainy, ..Earth::SMOOTH }, 600.0), (false, false));
+
+    // The marine layer over the sea, from 200 m to 700 m, with the player in
+    // it, and over a land that it does not reach.
+    let sea = |spill: f32| {
+        let frame = geodesy::ned_frame(0.65, -2.13);
+        MarineMap { origin: at(0.0, 0.0), east: frame * DVec3::Y, north: frame * DVec3::X, size: 8, spacing: 4000.0, points: vec![[spill, 0.0, 0.0]; 64] }
+    };
+    let coast = sim::atmosphere::Weather { clouds: Clouds { marine: Some(Marine { inversion: 700.0, thickness: 500.0 }), ..Clouds::CLEAR }, ..Earth::SMOOTH.weather };
+    let (over_sea, over_land) = (sea(0.0), sea(1e6));
+    let marine = |map| Earth { weather: coast, marine: Some(map), ..Earth::SMOOTH };
+    assert_eq!(looks_by_day(&marine(&over_sea), 1300.0), (false, false));
+    assert_eq!(looks_by_day(&marine(&over_land), 1300.0), (true, true));
+
+    // A tower before the player, and one beside the line. A mast hides nothing.
+    let tower = |east: f64, half: f64| {
+        let foot = geodesy::local(at(300.0, 0.0));
+        let corner = |n: usize| (foot.frame * DVec3::new([-20.0, 20.0][n & 1], east + [-half, half][n >> 1 & 1], [0.0, -900.0][n >> 2])).as_vec3();
+        let sides = [0, 1, 3, 0, 3, 2, 4, 7, 5, 4, 6, 7, 0, 5, 1, 0, 4, 5, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 7, 3, 1, 5, 7];
+        vec![Arc::new(Solid::new(at(300.0, 0.0), Shape::new((0..8).map(corner).collect(), &sides), Vec::new(), HARD).unwrap())]
+    };
+    let (before, beside) = (tower(0.0, 30.0), tower(80.0, 30.0));
+    let city = |stands| Earth { stands, ..Earth::SMOOTH };
+    assert_eq!(looks_by_day(&city(&before), 1300.0), (false, false));
+    assert_eq!(looks_by_day(&city(&beside), 1300.0), (true, true));
+
+    // At night, but for a light or the guns.
+    let night = Light { sky: 1.6e-4, sun: -0.7, lit: false };
+    assert_eq!(looks(&Earth::SMOOTH, 1300.0, night, false), (false, false));
+    assert_eq!(looks(&Earth::SMOOTH, 1300.0, Light { lit: true, ..night }, false), (true, true));
+    assert_eq!(looks(&Earth::SMOOTH, 1300.0, night, true), (false, true));
 }

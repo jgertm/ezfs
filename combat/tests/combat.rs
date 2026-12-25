@@ -445,6 +445,10 @@ fn a_round_does_not_depend_on_the_frames() {
     assert!(a.shots.iter().zip(&b.shots).all(|(a, b)| a.pos.distance(b.pos) < 1e-3));
     let json = serde_json::to_string(&a).unwrap();
     assert_eq!(serde_json::from_str::<Combat>(&json).unwrap(), a);
+    // One saved before the enemies went by the light.
+    let mut old: serde_json::Value = serde_json::from_str(&json).unwrap();
+    old.as_object_mut().unwrap().remove("light").unwrap();
+    assert_eq!(serde_json::from_value::<Combat>(old).unwrap(), a);
 }
 
 /// In a sky already cleared, the aircraft flown into a zeppelin that still

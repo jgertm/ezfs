@@ -23,5 +23,4 @@ pub mod autopilot;
 pub mod level_trim;
 pub mod look;
 pub mod observer;
-pub mod sight;
 pub mod stops;

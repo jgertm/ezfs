@@ -300,7 +300,7 @@ fn before_walls(stands: &[std::sync::Arc<sim::solid::Solid>], aim: DVec3, reach:
     for n in 0..5 {
         let angle = steep + (89.0f64.to_radians() - steep).max(0.0) * n as f64 / 4.0;
         let eye = at(if n == 0 { orbit } else { (level * angle.cos() - DVec3::Z * angle.sin()) * far });
-        let room = session::sight::room(stands, aim, eye);
+        let room = sim::sight::room(stands, aim, eye);
         let whole = aim.distance(eye);
         if room >= whole {
             return eye;

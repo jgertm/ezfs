@@ -18,11 +18,12 @@ The cameras also use the solids. The Damage row in the pause menu lets the aircr
 A `World` asks for each file that is less than 150 m from the course.
 It uses the finest level of each landmark and the finest tiles of the bridges and buildings.
 It keeps a file until the file is more than 300 m from the course.
+In Air Combat, the `World` also asks for the files along the first 600 m of the line to each enemy ([Air Combat](../combat/README.md)).
 The flight asks again each 0.2 s. The first request waits for the first picture.
 
 ## Cameras
 
-[sight.rs](../session/src/sight.rs) keeps the cameras out of hard solids:
+[sight.rs](../sim/src/sight.rs) keeps the cameras out of hard solids:
 
 - The ground observer stands at the planned place, or at the nearest place round it that is outside and sees the aircraft.
 - The observer looks for a new place when something hides the aircraft for 1 s.

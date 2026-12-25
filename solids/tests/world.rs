@@ -58,8 +58,12 @@ impl Site {
 
     /// Everything a flight asks for, at once.
     fn near(&mut self, course: &Course) -> Arc<[Arc<Solid>]> {
+        self.all(std::slice::from_ref(course))
+    }
+
+    fn all(&mut self, courses: &[Course]) -> Arc<[Arc<Solid>]> {
         loop {
-            let wanted = self.world.ask(&self.index, std::slice::from_ref(course));
+            let wanted = self.world.ask(&self.index, courses);
             if wanted.pages.is_empty() && wanted.files.is_empty() {
                 return self.world.solids();
             }
@@ -646,6 +650,16 @@ fn the_solids_cost_little() {
         let bytes: usize = solids.iter().map(|s| s.bytes()).sum();
         println!("{name}: {} solids, {triangles} triangles, {:.1} MB, {:.1} MB read, {took:.2} s", solids.len(), bytes as f64 / 1e6, (site.read - read) as f64 / 1e6);
         assert!(bytes < 64_000_000, "{bytes} bytes");
+        // With three enemies of Air Combat that look at it, from as many sides.
+        let looks = [(1.0, 0.3), (-0.8, 0.6), (0.1, -1.0)].map(|(n, e)| Course::between(start.pos, start.pos + start.att * DVec3::new(n, e, -0.3).normalize() * 600.0));
+        let read = site.read;
+        let watched = site.all(&[&[Course::of(&fast)], &looks[..]].concat());
+        let held: usize = watched.iter().map(|s| s.bytes()).sum();
+        let far = start.pos + start.att * DVec3::new(4000.0, 1200.0, -400.0);
+        let began = std::time::Instant::now();
+        let clear = (0..2000).filter(|_| std::hint::black_box(sim::sight::room(&watched, start.pos, far)) >= start.pos.distance(far)).count();
+        println!("  with three that look at it: {} solids, {:.1} MB, {:.1} MB more read; a look takes {:.1} µs ({clear})", watched.len(), held as f64 / 1e6, (site.read - read) as f64 / 1e6, began.elapsed().as_secs_f64() / 2000.0 * 1e6);
+        assert!(held < 64_000_000, "{held} bytes");
         // Down among the roofs, where every step tests triangles.
         for above in [160.0, 60.0] {
             let time = |solids: &[Arc<Solid>]| {
@@ -660,10 +674,10 @@ fn the_solids_cost_little() {
             // A camera to the side of it, and one on the ground 300 m away.
             let (aim, back, eye) = (at(lat, lon, above), at(lat, lon + 1.3e-4, above + 3.0), at(lat, lon + 3.4e-3, 1.7));
             let began = std::time::Instant::now();
-            let sum: f64 = (0..2000).map(|_| std::hint::black_box(session::sight::room(&solids, aim, back))).sum();
+            let sum: f64 = (0..2000).map(|_| std::hint::black_box(sim::sight::room(&solids, aim, back))).sum();
             let chase = began.elapsed().as_secs_f64() / 2000.0 * 1e6;
             let began = std::time::Instant::now();
-            let seen = (0..2000).filter(|_| std::hint::black_box(session::sight::within(&solids, eye) || session::sight::is_free(&solids, eye, aim))).count();
+            let seen = (0..2000).filter(|_| std::hint::black_box(sim::sight::within(&solids, eye) || sim::sight::is_free(&solids, eye, aim))).count();
             println!("  {above} m: the chase camera takes {chase:.1} µs ({:.1} m), the ground observer {:.1} µs ({seen})", sum / 2000.0, began.elapsed().as_secs_f64() / 2000.0 * 1e6);
             println!("  {above} m: a step takes {:.1} µs, and {:.1} µs without solids", best(&solids), best(&[]));
         }
