@@ -534,10 +534,9 @@ impl Sim {
         self.window.size.set((width, height));
     }
 
-    /// The steady lights of the last frame: how many, how many were
-    /// kept from an earlier frame, and how many of those would send
-    /// something else now (`lights::Lights::kept`).
-    pub fn lamps_kept(&self) -> (usize, usize, usize) {
+    /// The steady lights of the last frame, and what they keep from the
+    /// frames before it.
+    pub fn lamps_kept(&self) -> crate::lights::KeptLights {
         self.app.borrow().lights.borrow().kept()
     }
 

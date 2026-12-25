@@ -223,17 +223,39 @@ fn a_flight_does_not_wait_for_ground_that_has_failed() {
 /// again once the eye has moved enough to tell (`TURN` in
 /// `app/src/lights.rs`): carried at night past the lights of the
 /// Peninsula, 0.6 m a step, as far as a flight at 36 m/s goes in a
-/// frame. More than a third of the lights of a frame are kept ones, and
-/// every kept one sends within a fiftieth of what it would if it were
-/// worked out now.
+/// frame. More than a third of the lights are kept ones. In every frame,
+/// from the first, while the ground they stand on still comes, each light
+/// sends exactly what its fixture does in a direction within a
+/// milliradian of the eye's. How much that differs from what it would
+/// send now has no bound: at the edge of a beam it is all of it.
 #[test]
 fn steady_lamps_are_kept_between_frames_and_send_what_they_would() {
     let query = "?stepped&date=2026-06-22&time=06:00&lat=37.60&lon=-122.38&agl=300&heading=0&speed=6&carried&detail=0.25&shadows=off&casters=off&buildings=none&roads=off";
-    let sim = &mut settled(query, (640, 400));
-    run_for(sim, 3.0);
-    let (all, held, other) = sim.lamps_kept();
-    println!("{all} steady lights, {held} kept, {other} that would send something else");
-    assert!(all > 200, "{all} steady lights: the scene has too few to tell");
+    let sim = &mut headless::start(query, (640, 400));
+    sim.draw_every_frame();
+    let (mut all, mut held, mut turned) = (0, 0, 0.0f64);
+    let mut look = |sim: &headless::Sim, when: &str| {
+        let lights = sim.lamps_kept();
+        // An eye a thousandth of the distance to the side has turned by
+        // the arcsine of that, 2e-10 more.
+        assert!(lights.turned <= 1e-3 + 1e-9, "{when}: {lights:?}");
+        assert_eq!(lights.other, 0, "{when}: {lights:?}");
+        (all, held, turned) = (all + lights.all, held + lights.held, turned.max(lights.turned));
+        lights.all
+    };
+    let mut frames = 0;
+    while sim.body("data-settled").as_deref() != Some("true") {
+        assert!(frames < 900, "no complete picture");
+        sim.fly();
+        look(sim, &format!("frame {frames} of the start"));
+        frames += 1;
+    }
+    let steady = look(sim, "the start");
+    assert!(steady > 200, "{steady} steady lights: the scene has too few to tell");
+    for n in 0..60 {
+        step(sim);
+        look(sim, &format!("step {n}"));
+    }
+    println!("{frames} frames of the start: {held} of {all} kept, turned {turned:e} rad at the most");
     assert!(held * 3 > all, "{held} of {all} steady lights were kept from an earlier frame");
-    assert_eq!(other, 0, "of {held} kept lights");
 }
