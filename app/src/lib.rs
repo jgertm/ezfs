@@ -1340,7 +1340,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     laps.lap("terrain: needed");
     let unhurried = in_no_hurry(app, flight.paused);
     turn::frame(!unhurried, dt);
-    let allowed = elapsed * 1000.0 * MESHING_SHARE;
+    // A stepped flight gives one a frame, however fast the machine is.
+    let allowed = if steps.is_some() { f64::NEG_INFINITY } else { elapsed * 1000.0 * MESHING_SHARE };
     let meshing_from = clock(&app.window);
     let unmeshed = selection.mesh.iter().take(MESHES_WHILE_PAUSED).filter_map(|&id| cache.tiles.get(id)).map(|tile| {
         let parent = (tile.id.level > 0).then(|| cache.tiles.get(tile.id.ancestor(tile.id.level - 1))).flatten();

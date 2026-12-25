@@ -216,7 +216,10 @@ impl Sim {
     /// display's frames (`animate`); says the frame rate when it is new.
     pub fn fly(&mut self) -> Option<f64> {
         let began = platform::now();
-        if self.app.borrow().completed {
+        // A stepped flight does all that is ready: its work does not hang on
+        // the clock.
+        let stepped = self.app.borrow().stepped.is_some();
+        if self.app.borrow().completed && !stepped {
             platform::tend_flight();
             self.app.borrow().renderer.poll(false);
         } else {
