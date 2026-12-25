@@ -48,7 +48,7 @@ If the screen is too narrow for that group, the map is in the panel to the right
 The map cuts each symbol, line, and label at its frame.
 The map does not show when Airport, a pad editor, or a preview is open.
 The map shows 20 NM across its width. The current heading is at the top.
-The map gets its data from the chart tiles near the aircraft. The page asks for them after the start is complete.
+The map gets its data from the chart tiles near the aircraft. The page asks for them when the flight is ready, before the far scenery is complete.
 
 ## Tables
 

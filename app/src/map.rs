@@ -2,9 +2,10 @@
 //! map drawn into the menu's frame. `chart` makes the map; this module
 //! gives it the place, the ground and the tiles.
 //!
-//! The tiles of the place are asked for once the start's picture is
-//! complete, so a start waits for none of them: the index, then the
-//! tiles within `REACH` of the flight, as it flies. The pause menu draws
+//! The tiles of the place are asked for once the flight is ready to fly,
+//! so a start waits for none of them, and the menu need not wait for the
+//! rest of the scenery: the index, then the tiles within `REACH` of the
+//! flight, as it flies. A still asks for them once it is complete. The pause menu draws
 //! with the tiles that have come. Where none is, the map has the ground
 //! and the airports of the airports' index, if the page has it.
 //!
@@ -91,10 +92,10 @@ fn about(lat: f64, lon: f64) -> Vec<(u32, u32)> {
     (y0..=y1).flat_map(|y| (x0..=x1).map(move |x| (x.rem_euclid(columns as i64) as u32, y))).collect()
 }
 
-/// Asks for the index once the start is complete, and for the tiles
+/// Asks for the index once the flight is ready, and for the tiles
 /// about the flight that the index has; takes those that have come.
 pub(crate) fn want(app: &mut App) {
-    if !app.completed {
+    if !(app.completed || app.ready && !app.still) {
         return;
     }
     let map = &mut app.map;

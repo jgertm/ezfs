@@ -57,3 +57,27 @@ fn the_menu_has_the_map_that_a_thread_made() {
     }
     panic!("no map of all that has come: {}", sim.map());
 }
+
+/// The menu opened as soon as the flight is ready has the whole map long
+/// before the far scenery is there.
+#[test]
+fn the_menu_has_its_map_before_the_scenery_is_complete() {
+    headless::prepare_aside();
+    let mut sim = headless::start("?date=2026-04-20&time=19:00", (3024, 1726));
+    headless::until(&mut sim, 10_000, "ready", |sim| sim.marked("ready"));
+    headless::key(&mut sim, "Escape");
+    assert_eq!(headless::menu(&sim), "Paused");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !sim.completed() && std::time::Instant::now() < deadline {
+        let map = sim.map();
+        let count = |key: &str| map[key].as_u64().unwrap_or(0);
+        if count("tiles") > 0 && count("tiles") == count("asked") {
+            let labels = map["labels"].as_array().unwrap();
+            assert!(["KPAO", "KSFO", "San Jose"].iter().all(|name| labels.iter().any(|l| l == name)), "{labels:?}");
+            return;
+        }
+        sim.fly();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("no whole map before the scenery ({:?} to come): {}", sim.unfinished(), sim.map());
+}
