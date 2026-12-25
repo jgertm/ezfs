@@ -88,7 +88,8 @@ fn marched_ray(w: vec4u) -> Kept {
 }
 
 fn pack(k: Kept) -> vec4u {
-    return vec4u(pack2x16float(k.light.rg), pack2x16float(k.light.ba), pack2x16float(k.depth), pack2x16float(vec2f(k.rays, 0.0)));
+    let light = min(k.light, vec4f(HELD_MOST));
+    return vec4u(pack2x16float(light.rg), pack2x16float(light.ba), pack2x16float(k.depth), pack2x16float(vec2f(k.rays, 0.0)));
 }
 
 // The Catmull-Rom spline's weights for the four texels around a place
@@ -209,9 +210,10 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     var depth_total = 0.0;
     var foreground_edge = false;
 #if RAIN
-    // Whether any of them looked for a cloud, and whether any found one.
+    // Whether any of them looked for a cloud, and the rain's share of what
+    // hides the pixel.
     var clouded = false;
-    var found_cloud = false;
+    var rain_share = 0.0;
 #endif
     for (var k = 0; k < 9; k++) {
         let q = clamp(block + vec2i(k % 3 - 1, k / 3 - 1), vec2i(0), quarter - 1);
@@ -219,15 +221,16 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
         let r = marched_ray(texel);
         let gap = abs(r.depth.y - own);
 #if RAIN
-        let samples = unpack2x16float(texel.w);
-        clouded = clouded || samples.x > 0.0;
-        found_cloud = found_cloud || samples.y > 0.0;
+        clouded = clouded || (texel.w & 0xfffu) > 0u;
 #endif
         foreground_edge = foreground_edge || (min(r.depth.y, own) < RESOLVE_FOREGROUND && gap > RESOLVE_DEPTH_LIMIT);
         // Where its ray went through, and how near.
         let d = vec2f(pixel - min(q * CLOUD_BLOCK + turn, full - 1)) / f32(CLOUD_BLOCK);
         let w = max(1.0 - abs(d.x), 0.0) * max(1.0 - abs(d.y), 0.0) * depth_weight(gap);
         spread += w * r.light;
+#if RAIN
+        rain_share += w * unpack4x8unorm(texel.w).w;
+#endif
         if w > 0.0 {
             low = min(low, r.light.a);
             high = max(high, r.light.a);
@@ -239,6 +242,9 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
         depth_total += found;
         total += w;
     }
+#if RAIN
+    rain_share = select(1.0, rain_share / total, total > RESOLVE_MIN_SUPPORT);
+#endif
     // The bilinear footprint can be entirely clipped by a foreground
     // object even when some of the nine rays reached the background.
     // Search both rings with a kernel that reaches those samples.
@@ -385,11 +391,12 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     let fast = clamp((moving - 1.0) * RESOLVE_FAST, 0.0, RESOLVE_FASTEST);
     var volume = max(fresh_volume, volume_refresh(travel, history_depth));
 #if RAIN
-    // Where the rays found rain alone, though a cloud may be near, what is
-    // kept gives way soon, as where there is none (above).
-    if !found_cloud {
-        volume = max(volume, RESOLVE_FASTEST);
-    }
+    // The rain changes as the eye comes nearer, in all the pixels at once,
+    // and has no noise: what is kept gives way as far as it is rain. Else
+    // the pixels with a cloud behind the rain, whose own rays come seldom,
+    // show it as it was some seconds ago, and those without as it is: a line
+    // at the horizon.
+    volume = max(volume, RESOLVE_FASTEST * rain_share);
 #endif
     // On its turn, this frame's ray through it joins the mean of the
     // pixel's rays, each through a place in the pixel of its own.

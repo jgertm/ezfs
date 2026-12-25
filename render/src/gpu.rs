@@ -1587,7 +1587,7 @@ const TARGETS: [TargetDesc; 49] = [
     // fetch is counted to.
     table(Target::Coarse, "coarse level", (HEIGHTFIELD_SIZE as u32, HEIGHTFIELD_SIZE as u32)),
     // The clouds' light, transmittance, their distance and the scene's,
-    // and the samples taken, in pairs of 16-bit floats packed into whole
+    // and the samples taken, packed into whole
     // numbers (cloud_march.wgsl, cloud_resolve.wgsl): one texture to
     // read, where two would take a stage past WebGPU's default of 16.
     TargetDesc {
@@ -5654,7 +5654,7 @@ fn mean_march(picture: &[u8], width: u32, height: u32) -> [f64; 4] {
         for texel in row.chunks_exact(16).take(width as usize) {
             let word = |i: usize| u32::from_le_bytes(texel[4 * i..4 * i + 4].try_into().expect("four bytes"));
             let [_, depth] = unpack_halves(word(2));
-            let [steps, light] = unpack_halves(word(3));
+            let [steps, light] = [word(3) & 0xfff, word(3) >> 12 & 0xfff].map(|n| n as f32);
             for (sum, value) in sums.iter_mut().zip([depth, steps, light, 0.0]) {
                 *sum += value as f64;
             }

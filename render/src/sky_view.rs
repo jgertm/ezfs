@@ -45,8 +45,8 @@
 //! air and in haze. The same test holds the haze volume's light and
 //! transmittance to the tolerance at its slices' distances. The exposure
 //! is not among them: the tables keep the exposure they were made with,
-//! which their readers divide by. At night it may change only so far
-//! (`REEXPOSED`).
+//! which their readers divide by. It may change only so far (`REEXPOSED`
+//! at night, `REEXPOSED_DAY` by day).
 
 use glam::{DVec3, Vec3};
 
@@ -104,6 +104,16 @@ pub const GLOW_TRAVEL: f64 = 0.007 * crate::GLOW_FIELD_CELL;
 /// them.
 pub const REEXPOSED: f32 = 2.0;
 
+/// The same by day: four stops. After a jump of the clock from night to day
+/// the first table is made with the night's exposure, and the sky near the
+/// sun is then beyond what 16-bit floats hold.
+pub const REEXPOSED_DAY: f32 = 16.0;
+
+/// Whether the exposure changed by no more than `times`.
+fn same_exposure(made: &Made, now: &Made, times: f32) -> bool {
+    (1.0 / times..=times).contains(&(now.night.exposure / made.night.exposure))
+}
+
 /// The share of `CLIMB` and of `HORIZON_SHIFT` kept at night, when the
 /// light beside the horizon is a larger share of what is seen.
 pub const NIGHT_CLIMB: f64 = 0.5;
@@ -127,7 +137,7 @@ pub struct Made {
     pub sun_light: [f32; 3],
     /// Whether clouds are drawn.
     pub clouded: bool,
-    /// What only a night's table depends on.
+    /// What only a night's table depends on, but for the exposure.
     pub night: Night,
 }
 
@@ -164,7 +174,6 @@ fn same_night(made: &Night, now: &Night) -> bool {
         && made.camera.distance(now.camera) <= GLOW_TRAVEL
         && same_light(&made.moon_light, &now.moon_light)
         && same_light(&made.sky, &now.sky)
-        && (1.0 / REEXPOSED..=REEXPOSED).contains(&(now.exposure / made.exposure))
 }
 
 /// Whether a table made for `made` stands for the sky at `now` within
@@ -175,8 +184,8 @@ pub fn holds(made: &Made, now: &Made) -> bool {
     // seen by it.
     let high = made.height >= MIN_HEIGHT && now.height >= MIN_HEIGHT;
     let lights = match (is_day(made), is_day(now)) {
-        (true, true) => (now.sun_elevation - made.sun_elevation).abs() <= sun_turn(made.sun_elevation.min(now.sun_elevation)),
-        (false, false) => same_night(&made.night, &now.night),
+        (true, true) => (now.sun_elevation - made.sun_elevation).abs() <= sun_turn(made.sun_elevation.min(now.sun_elevation)) && same_exposure(made, now, REEXPOSED_DAY),
+        (false, false) => same_night(&made.night, &now.night) && same_exposure(made, now, REEXPOSED),
         _ => false,
     };
     let part = climb_kept(is_day(made));
@@ -225,6 +234,12 @@ mod tests {
         }
         assert!(holds(&at(1000.0, 30.0), &at(1000.0, 30.0 + 0.99 * sun_turn(30.0))));
         assert!(!holds(&at(1000.0, 30.0), &at(1000.0, 30.0 + 1.01 * sun_turn(30.0))));
+        // A table made at a night's exposure does not serve the day.
+        let exposed = |times: f32| {
+            let day = at(1000.0, 30.0);
+            holds(&day, &Made { night: Night { exposure: times * day.night.exposure, ..day.night }, ..day })
+        };
+        assert!(exposed(15.0) && exposed(1.0 / 15.0) && !exposed(17.0) && !exposed(1.0 / 17.0));
         // Not from day to night, nor under clouds.
         assert!(!holds(&at(1000.0, 3.0), &at(1000.0, 2.9999)));
         assert!(!holds(&Made { clouded: true, ..at(1000.0, 30.0) }, &at(1000.0, 30.0)));
