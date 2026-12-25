@@ -118,6 +118,9 @@ pub struct Flight {
     /// The FMS, while there is a path to fly (`fms`).
     #[serde(default)]
     pub fms: crate::fms::Fms,
+    /// The cue to raise the flaps (`flaps_up`).
+    #[serde(default)]
+    pub flaps_up: crate::flaps_up::Cue,
 }
 
 /// The switches of an aircraft's own lights. A 172S has one each for
@@ -212,6 +215,7 @@ impl Flight {
             autopilot: Default::default(),
             autothrottle: Default::default(),
             past: Default::default(),
+            flaps_up: Default::default(),
             wreck: None,
             idle_released: false,
             fms: Default::default(),
@@ -824,6 +828,7 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
     // turns in the simulation (`State::propeller_angle`).
     let simulated = steps * DT;
     let past = flight.past.after(ac, earth, (&flight.state, &state), &controls, &telemetry, simulated);
+    let flaps_up = flight.flaps_up.after(ac, &flight.state, (&state, &telemetry), (controls.flaps, !fms.engaged && !autothrottle.engaged()), simulated);
     let rolling = if telemetry.on_ground { (state.att.conjugate() * state.vel).x } else { 0.0 };
     Flight {
         state,
@@ -839,6 +844,7 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
         autothrottle,
         past,
         fms,
+        flaps_up,
         ..next
     }
 }

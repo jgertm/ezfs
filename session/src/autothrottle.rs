@@ -185,7 +185,7 @@ pub fn range(ac: &Aircraft, s: &State, c: &Controls, air: &AirData, stall: &stal
 pub fn limit(ac: &Aircraft, flap: f64, gear: f64, air: &AirData) -> Option<f64> {
     let structure = ac.structure.as_ref()?;
     let of_equivalent = |v: f64| indicated(air, v * (sim::atmosphere::SEA_LEVEL_DENSITY / air.density).sqrt());
-    let flaps = (flap > 0.02).then(|| structure.flaps.iter().find(|[at, _]| flap <= at + 0.02).or(structure.flaps.last()).map(|[_, v]| *v)).flatten();
+    let flaps = structure.flap_limit(flap);
     let gear = structure.gear.filter(|_| ac.gear_time.is_some() && gear < 0.98);
     let by_speed = [Some(structure.never_exceed), flaps, gear].into_iter().flatten().fold(f64::INFINITY, f64::min);
     let by_mach = structure.never_exceed_mach.map_or(f64::INFINITY, |mach| calibrated_airspeed(&AirData { mach, ..*air }));

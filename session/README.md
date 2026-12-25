@@ -183,6 +183,18 @@ The address switch `autopilot` engages it at the start (`app/src/start.rs`).
 - `//app:autopilot_test` tests the long and short press on touch and on a gamepad, and the key, on the page.
 - `//session:modes_test`, and one test for each jet (for example `b738_modes_test`), selects speeds, altitudes, and headings in each aircraft: in still air, in the living air of an afternoon, and in moderate turbulence. See [Autothrottle](#autothrottle).
 
+## Flaps cue
+
+The screen shows `FLAPS UP` in amber when the pilot forgets the flaps after a take-off or a go-around ([flaps_up.rs](src/flaps_up.rs)).
+The cue comes at 85 % of the limit speed of the flap position, or 7 s before that speed at the present acceleration.
+It goes when the pilot raises the flap lever. Above the limit, `FLAPS OVERSPEED` takes its place.
+
+The cue comes only while the thrust is greater than the drag and the aircraft does not descend. Thus an approach does not show it.
+While the autothrottle or the [FMS](#fms) controls the throttle, there is no cue. They keep the speed below the limit.
+
+`//session:flaps_up_test` flies a take-off, an approach, and a go-around in each aircraft, in still air and in turbulence.
+From the cue to the limit speed, the test requires 5 s. A go-around at 90 % of the limit or more has less time.
+
 ## Autothrottle
 
 The autothrottle (`src/autothrottle.rs`) holds an airspeed with the throttle. Above 25,000 ft a jet holds a Mach number.
