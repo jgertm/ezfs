@@ -345,6 +345,11 @@ fn cases() -> Vec<Case> {
         case("F4U climb 150 kt, full power", "f4u", |ac| trimmed(ac, 3000.0, 150.0, 1.0), 50.0, 310.0),
         case("T-38A cruise", "t38a", |ac| level(ac, 20_000.0, 495.0), 15.0, 50.0),
         case("T-38A climb 350 kt, part thrust", "t38a", |ac| trimmed(ac, 3000.0, 350.0, 0.5), 50.0, 310.0),
+        case("737 level 220 kt", "b738", |ac| level(ac, 5000.0, 220.0), 15.0, 50.0),
+        case("737 cruise", "b738", |ac| level(ac, 35_000.0, 452.0), 15.0, 50.0),
+        case("737 climb 250 kt, part thrust", "b738", |ac| trimmed(ac, 5000.0, 250.0, 0.45), 50.0, 310.0),
+        case("737 turn 30 bank 250 kt", "b738", |ac| turning(ac, level(ac, 5000.0, 250.0), 30.0, 0.0), 25.0, 100.0),
+        Case { updraft: true, ..case("737 updraft", "b738", |ac| level(ac, 5000.0, 250.0), 20.0, 50.0) },
     ]
 }
 
@@ -359,13 +364,14 @@ const AFTER: [(f64, f64); 2] = [(3.0, 3.0), (8.0, 12.0)];
 /// The never-exceed speeds, KEAS (the model's indicated airspeed is
 /// the equivalent airspeed): the 172S's Vne, 163 KIAS (POH 2-4), the
 /// PC-21's Vmo, 370 KEAS (TCDS 2), the F4U's estimated limit, and the
-/// T-38A's limit (T.O. 1T-38A-1, section V), as `assets/aircraft/*/airframe.toml`
+/// T-38A's limit (T.O. 1T-38A-1, section V), and the 737's Vmo, as `assets/aircraft/*/airframe.toml`
 /// give them.
 fn never_exceed(id: &str) -> f64 {
     match id {
         "pc21" => 370.0,
         "f4u" => 400.0,
         "t38a" => 710.0,
+        "b738" => 340.0,
         _ => 163.0,
     }
 }

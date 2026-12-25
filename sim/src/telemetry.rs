@@ -210,7 +210,7 @@ pub fn heard(ac: &Aircraft, earth: &Earth, s: &State) -> Heard {
         _ => 0.0,
     };
     // The state does not tell if a jet has fuel: one below idle has none.
-    let shut = std::array::from_fn(|i| ac.jets.get(i).is_some_and(|j| s.jets[i].speed < 0.9 * j.engine.idle_speed));
+    let shut = std::array::from_fn(|i| ac.jets.get(i).is_some_and(|j| s.jets[i].speed < 0.9 * j.engine.idle_speed()));
     let (runs, _) = crate::aero::jets(ac, &air, s, &Controls { shut, ..Controls::default() });
     Heard {
         jets: runs.map(|j| j.output),

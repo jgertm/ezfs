@@ -36,7 +36,7 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 
 ## Engine and propeller
 
-- The model has a maximum of one engine with a propeller, and four turbojets. Induced velocity is uniform across the disc. The propeller inflow has no swirl.
+- The model has a maximum of one engine with a propeller, and four jets: turbojets or turbofans. Induced velocity is uniform across the disc. The propeller inflow has no swirl.
 - The shocks at the blade tips add drag if the propeller has a `thickness`. They do not change the lift. The 172S and the PC-21 have none.
 - The piston engine uses the best-power mixture. Its fuel flow is that of a lean mixture. An `enrichment` adds the fuel of a rich mixture at high power.
 - A `supercharger` gives the power at full throttle at six heights. It has no lever, no lag, and no limit on the manifold pressure.
@@ -54,7 +54,10 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 - The intake loss depends on the flow and the Mach number. It omits the angle of attack and the sideslip.
 - The exhaust does not change the flow around the airframe. It has no swirl.
 - The fuel control lowers the speed in cold air. The model omits all other limits of the control.
-- Only a script can stop one of two turbojets. The pilot stops all of them together.
+- A turbofan has one lagged speed, that of its fan. Its core follows without a delay. Its parts keep their efficiency at each speed.
+- The air and the power that the aircraft takes from a turbofan are not modelled. The idle speed does not increase for the approach.
+- A thrust reverser does not blow on the airframe, and it does not take its own exhaust in at a low speed.
+- Only a script can stop one of two jets. The pilot stops all of them together.
 
 ## Controls and landing gear
 
@@ -65,7 +68,10 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 - The model omits control inertia, friction, breakout force, actuator rate limits, elevator weight, and downsprings.
 - Linear hinge moments omit changes at stall. The compressibility correction stops at critical Mach number.
 - Differential linkages use the gearing at the centre. Trim tabs omit separate lift. Roll spoilers and tabs omit independent hinge moments.
-- The airbrake adds drag without a pitching moment.
+- The airbrake adds drag without a pitching moment. Spoilers also decrease the lift of their strips.
+- Slats follow the flaps. They delay the stall of their strips. The area that slats and flaps add does not move the centre of lift.
+- The autobrake holds a deceleration on a dry runway. The model omits the brakes' heat, the rejected take-off setting, and the antiskid.
+- The tiller and the pedals are one control. The steering angle decreases with the speed.
 - Most hinge coefficients and all gearing use estimates. The PC-21 yaw compensation uses torque and dynamic pressure. The actual control law is unavailable.
 - The Cessna model has excessive pitch stiffness, elevator authority and rudder authority. It underestimates the effect of power on stability.
   See the [handling comparisons](../assets/aircraft/c172sp/handling_test.rs).
@@ -92,7 +98,7 @@ Above the dive speed, the control surfaces and the tail break after some seconds
 
 - The bend, the flutter times, and the difference in strength between left and right are estimates.
 - A load breaks a wing at the root only. It does not break the fuselage or the tail.
-- The strength of the gear comes from 14 CFR 23.473 and 23.499, not from the aircraft. It is thus too low for the F4U, which was built for carriers.
+- The strength of the gear comes from 14 CFR 23.473 and 23.499, or 25.473 for a transport, not from the aircraft. It is thus too low for the F4U, which was built for carriers.
 - The dive speeds of the 172S, the F4U-1D, and the T-38A are not published. The model uses the limit speed divided by 0.9.
 - The engine and the propeller do not break at a high speed.
 

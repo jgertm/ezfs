@@ -21,6 +21,14 @@
 //! Jets add as powers do. NASA TP-3053 (1991) has the levels of a J85 around
 //! it, which //sound:synth_test compares.
 //!
+//! A turbofan's are its core and two jets. The core's jet mixes with the
+//! bypass stream, which takes the place of the flight for it. The bypass
+//! stream mixes with the air outside, and is as cold as that. Both are
+//! simplifications of Stone's method for coaxial jets. TM X-71627 has no loss
+//! in the turbine, which a turbofan's many stages make large: its core has
+//! the level of L. S. Hultgren, NASA/TM-20220008026 (2022), equations (B 4a)
+//! with the constant of the SAE's method and (B 4b).
+//!
 //! A piston engine's (`Piston`), as tones at the orders of its cycle, two
 //! turns of the crankshaft: each cylinder's blowdown is a pulse of exhaust
 //! gas leaving the pipe, which radiates as a simple source of that volume
@@ -44,7 +52,7 @@
 
 use crate::model::{Band, Inputs, Tone};
 
-/// A turbojet at an instant, as `sim::jet::Output` has it.
+/// A turbojet, or the core of a turbofan, at an instant, as `sim::jet::Output` has it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Jet {
     /// Its nozzle, from the propeller's hub, body axes, m.
@@ -56,23 +64,28 @@ pub struct Jet {
     pub thrust: f64,
     pub velocity: f64,
     pub temperature: f64,
-    /// The air taken in, kg/s.
+    /// The air that goes through the burner, kg/s.
     pub flow: f64,
     /// The compressor's delivery pressure over that outside, its delivery
     /// temperature, K, and how much hotter the burner makes the gas, K.
     pub delivery_pressure: f64,
     pub delivery_temperature: f64,
     pub rise: f64,
+    /// A turbofan's stream round the core, kg/s and m/s; 0 for a turbojet.
+    pub bypass_flow: f64,
+    pub bypass_velocity: f64,
+    /// How much the gas cools in its turbines at the design point, K.
+    pub turbine_drop: f64,
 }
 
 /// The most jets an aircraft may have, and the numbers of one.
 pub const JETS: usize = 4;
-pub const JET_WORDS: usize = 11;
+pub const JET_WORDS: usize = 14;
 
 impl Jet {
     pub fn words(&self) -> [f64; JET_WORDS] {
         let [x, y, z] = self.nozzle;
-        [x, y, z, self.speed, self.thrust, self.velocity, self.temperature, self.flow, self.delivery_pressure, self.delivery_temperature, self.rise]
+        [x, y, z, self.speed, self.thrust, self.velocity, self.temperature, self.flow, self.delivery_pressure, self.delivery_temperature, self.rise, self.bypass_flow, self.bypass_velocity, self.turbine_drop]
     }
 
     pub fn from_words(w: &[f64]) -> Jet {
@@ -86,6 +99,9 @@ impl Jet {
             delivery_pressure: w[8],
             delivery_temperature: w[9],
             rise: w[10],
+            bypass_flow: w[11],
+            bypass_velocity: w[12],
+            turbine_drop: w[13],
         }
     }
 }
@@ -315,10 +331,17 @@ impl Place {
 
     /// Core noise, TM X-71627, of a mass flow, kg/s, with the pressure ratio
     /// and the delivery temperature of the compressor and the temperature
-    /// rise of the burner, K.
-    fn core(&self, mass: f64, ratio: f64, delivery: f64, rise: f64, peak: f64) -> Band {
+    /// rise of the burner, K; or of a turbofan, whose turbines cool the gas
+    /// by `drop`, K.
+    fn core(&self, mass: f64, ratio: f64, delivery: f64, rise: f64, drop: f64, peak: f64) -> Band {
         let rankine = 1.8;
         let oapwl = 56.5 + 10.0 * (mass / 0.4536 * (rise * rankine * ratio * self.temperature / delivery).powi(2)).max(1e-30).log10();
+        // Watts, over 1e-13 W.
+        let fan = || {
+            let power = self.sound.powi(2) * mass * (rise / delivery * ratio).powi(2) * (drop / self.temperature).powi(-4);
+            -60.53 + 10.0 * power.max(1e-30).log10() + 130.0
+        };
+        let oapwl = if drop > 0.0 { fan() } else { oapwl };
         let level = oapwl + directivity(self.theta) - 20.0 * self.distance.log10();
         Band { low: peak / 2.0, high: peak * 2.0, end: peak * 5.0, rms: 20e-6 * 10f64.powf(level / 20.0) }
     }
@@ -367,12 +390,14 @@ pub fn turbojets(s: &Inputs, heard: f64) -> [Band; 3] {
             return [Band::default(); 3];
         }
         let place = Place::new(s, j.nozzle);
-        let core = place.core(j.flow, j.delivery_pressure, j.delivery_temperature.max(1.0), j.rise, CORE_PEAK * j.speed.min(1.0) * heard);
+        let core = place.core(j.flow, j.delivery_pressure, j.delivery_temperature.max(1.0), j.rise, j.turbine_drop, CORE_PEAK * j.speed.min(1.0) * heard);
         // The nozzle's area as the jet fills it, with the density of the
         // fully expanded gas.
         let expanded = (j.temperature - j.velocity * j.velocity / (2.0 * BURNT_CP)).max(100.0);
-        let area = j.thrust / (place.pressure / (GAS * expanded) * j.velocity * j.velocity).max(1.0);
-        let mut mixing = place.mixing(j.velocity, expanded, area.max(1e-6), heard);
+        let area = |thrust: f64, velocity: f64, temperature: f64| (thrust / (place.pressure / (GAS * temperature) * velocity * velocity).max(1.0)).max(1e-6);
+        // What the core's jet mixes with.
+        let place = Place { flight: place.flight.max(j.bypass_velocity), ..place };
+        let mut mixing = place.mixing(j.velocity, expanded, area(j.thrust, j.velocity, expanded), heard);
         mixing.rms *= 10f64.powf(-bent(place.theta, place.convective(j.velocity)) / 20.0);
         // `mixing`'s highest corner is twice the peak.
         let corner = SHOCK_CORNER * mixing.high / 2.0;
@@ -382,7 +407,16 @@ pub fn turbojets(s: &Inputs, heard: f64) -> [Band; 3] {
         let shocks = Band { low: corner, high: corner, end: 0.0, rms: level * mixing.rms };
         [core, mixing, shocks]
     });
-    std::array::from_fn(|i| together(bands.map(|b| b[i])))
+    let around = s.jets.map(|j| {
+        if j.speed <= 0.05 || j.bypass_flow <= 0.0 || j.bypass_velocity <= 1.0 {
+            return Band::default();
+        }
+        let place = Place::new(s, j.nozzle);
+        let density = place.pressure / (GAS * place.temperature);
+        place.mixing(j.bypass_velocity, place.temperature, j.bypass_flow / (density * j.bypass_velocity), heard)
+    });
+    let [core, jets, shocks] = std::array::from_fn(|i| together(bands.map(|b| b[i])));
+    [core, together([jets, together(around)]), shocks]
 }
 
 /// The large eddies of a jet that go past the air faster than sound radiate
@@ -422,7 +456,7 @@ fn bent(theta: f64, convective: f64) -> f64 {
 const BENT: f64 = 140.0;
 
 /// Bands as one: their powers' sum, and their corners' means by power.
-fn together(bands: [Band; JETS]) -> Band {
+fn together<const N: usize>(bands: [Band; N]) -> Band {
     let power: f64 = bands.iter().map(|b| b.rms * b.rms).sum();
     if power <= 0.0 {
         return Band::default();
@@ -468,7 +502,7 @@ pub fn heard(e: &Exhaust, s: &Inputs, speed: f64, heard: f64) -> Heard {
             let rise = t.temperature_rise * (s.core.max(0.0) / speed).min(1.5);
             // Lower at idle: a recording of the PC-21 there (TRVp3RrUolo, 80 s)
             // has it at about 250 Hz. With the speed is an estimate.
-            out.core = place.core(mass, ratio, t3, rise, CORE_PEAK * speed.min(1.0) * heard);
+            out.core = place.core(mass, ratio, t3, rise, 0.0, CORE_PEAK * speed.min(1.0) * heard);
 
             // The jet: its velocity from its thrust, F = m (Vj - V0).
             let thrust = t.jet_thrust * s.core.max(0.0);

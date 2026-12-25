@@ -1,0 +1,12 @@
+[values.b738]
+title = "Dimensions and weights, 737-800 with winglets"
+citation = { document = "acaps", page = "2-5 and 2-14", pdf_page = 25 }
+span_m = 35.79
+length_m = 39.47
+height_m = 12.55
+wheelbase_m = 15.60
+tread_m = 5.72
+empty_kg = 41412
+zero_fuel_kg = 62732
+landing_kg = 66361
+takeoff_kg = 79016

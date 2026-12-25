@@ -562,6 +562,8 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3, corsair: bool) {
 mod jet;
 #[path = "instruments/pc21.rs"]
 mod pc21;
+#[path = "instruments/transport.rs"]
+mod transport;
 
 /// What the panel shows, and so which code draws it
 /// (`draw`). An airframe file's `panel.kind` names one
@@ -581,6 +583,8 @@ pub enum PanelKind {
     /// Round instruments of a 1960s jet trainer: an 800 kt airspeed dial
     /// with a Mach window, and gauges for two engines.
     Jet,
+    /// Five displays of a transport with two pilots and two turbofans.
+    Transport,
 }
 
 /// The attitude indicator's face, for a test of what covers it.
@@ -652,6 +656,7 @@ pub fn draw(
             pc21::draw(&mut panel, t);
         }
         PanelKind::Jet => jet::draw(&mut panel, t, omega),
+        PanelKind::Transport => transport::draw(&mut panel, t),
     }
     frame.project_panel(panel, origin - eye, rotation, scale, fov);
 }
@@ -683,6 +688,7 @@ mod tests {
                 PanelKind::SixPack | PanelKind::FighterSixPack => [DRUM_SKY, DRUM_GROUND],
                 PanelKind::Glass => [SKY, pc21::GROUND],
                 PanelKind::Jet => jet::SPHERE,
+                PanelKind::Transport => [SKY, transport::GROUND],
             };
             Some(AttitudeFace { aircraft: aircraft.id, panel, colors })
         };

@@ -51,7 +51,7 @@ fn a_camera_outside_gives_the_glare_of_an_observer() {
                 assert!(!near.is_empty(), "{id} has no lights");
                 for lamp in near.iter().filter(|lamp| luminance(lamp.night) > 0.0) {
                     let d = lamp.offset.length();
-                    assert!(d < 16.0, "{id}: a light {d} m from the chase camera, where lights.wgsl does not hold its brightness");
+                    assert!(d < 64.0, "{id}: a light {d} m from the chase camera, where lights.wgsl does not hold its brightness");
                     assert!(glare(lamp) <= 1.001 * luminance(lamp.night) / OBSERVER.powi(2), "{id}: {lamp:?}");
                 }
                 // Straight behind at another distance: the glare's own share

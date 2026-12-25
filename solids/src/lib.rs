@@ -187,6 +187,7 @@ fn building_solids(tile: &Tile) -> Vec<Arc<Solid>> {
 }
 
 /// The solids near a flight, and what is known of where others are.
+#[derive(Clone)]
 pub struct World {
     bridges: bridges::Root,
     buildings: building::tile::Root,

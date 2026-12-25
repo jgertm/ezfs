@@ -61,6 +61,8 @@ pub enum Action {
     #[default]
     Gear,
     Airbrake,
+    Reverse,
+    Autobrake,
     ExteriorLights,
     LandingLights,
     Fuel,
@@ -85,9 +87,11 @@ pub struct Row {
 }
 
 /// The list's order.
-const ORDER: [Action; 13] = [
+const ORDER: [Action; 15] = [
     Action::Gear,
     Action::Airbrake,
+    Action::Reverse,
+    Action::Autobrake,
     Action::ExteriorLights,
     Action::LandingLights,
     Action::Fuel,
@@ -107,6 +111,8 @@ pub(crate) fn has(ac: &Aircraft, action: Action) -> bool {
     match action {
         Action::Gear => ac.gear_time.is_some(),
         Action::Airbrake => ac.airbrake_time.is_some(),
+        Action::Reverse => ac.jets.iter().any(|j| j.engine.reverses()),
+        Action::Autobrake => !ac.description.autobrake.is_empty(),
         Action::Flaps => ac.description.flaps.contains_key(&sim::aircraft::Input::Flap),
         Action::RollTrim => ac.lateral_trim.aileron.is_some_and(|t| t.cockpit.is_some()),
         Action::YawTrim => ac.lateral_trim.rudder.is_some_and(|t| t.cockpit.is_some()),
@@ -131,7 +137,7 @@ pub fn shown(ac: &Aircraft, flight: &Flight) -> Vec<Action> {
 /// The rows the list shows, as it shows them: for what draws the list.
 /// The flight does not read them.
 pub fn rows(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
-    shown(ac, flight).into_iter().map(|action| row(flight, action)).collect()
+    shown(ac, flight).into_iter().map(|action| row(ac, flight, action)).collect()
 }
 
 /// The row chosen, of those shown: the first where the one chosen is
@@ -148,18 +154,28 @@ pub fn index(ac: &Aircraft, flight: &Flight) -> usize {
 }
 
 /// A listed action's row: its label, its group and what it is set to.
-fn row(flight: &Flight, action: Action) -> Row {
+fn row(ac: &Aircraft, flight: &Flight, action: Action) -> Row {
     let c = flight.controls;
     let on = |v| if v { "on" } else { "off" }.to_string();
     // To the step: a tenth of a percent (`input::trim::STEP`).
     let trim = |v: f64| format!("{:+.1}%", v * 100.0);
     let (label, group, value) = match action {
         Action::Gear => ("Gear", 0, if c.gear > 0.5 { "up" } else { "down" }.to_string()),
-        Action::Airbrake => ("Airbrake", 0, if c.airbrake > 0.5 { "out" } else { "in" }.to_string()),
+        Action::Airbrake => ("Airbrake", 0, if c.airbrake > 0.5 { "out" } else if c.spoilers_armed { "armed" } else { "in" }.to_string()),
+        Action::Reverse => ("Reverse", 0, on(c.reverse > 0.0)),
+        Action::Autobrake => (
+            "Autobrake",
+            0,
+            match usize::from(c.autobrake) {
+                0 => "off".to_string(),
+                n if n >= ac.description.autobrake.len() => "max".to_string(),
+                n => n.to_string(),
+            },
+        ),
         Action::ExteriorLights => ("Nav & strobe", 1, on(flight.lights.exterior)),
         Action::LandingLights => ("Landing & taxi", 1, on(flight.lights.landing)),
         Action::Fuel => ("Fuel", 1, on(!c.cutoff)),
-        Action::Flaps => ("Flaps", 2, format!("{:.0}%", c.flaps * 100.0)),
+        Action::Flaps => ("Flaps", 2, ac.flap_positions().swap_remove(flap_detent(ac, c.flaps)).0),
         Action::PitchTrim => ("Pitch trim", 2, trim(c.trim)),
         // Solving, found, or none to be had: "unable", the word a
         // pilot answers with what cannot be done.
@@ -185,6 +201,19 @@ fn row(flight: &Flight, action: Action) -> Row {
     Row { action, label, value, group }
 }
 
+/// The detent the flap lever is at, or nearest to (`Aircraft::flap_positions`).
+fn flap_detent(ac: &Aircraft, lever: f64) -> usize {
+    let off = |at: f64| (at - lever).abs();
+    let all = ac.flap_positions();
+    (0..all.len()).min_by(|&a, &b| off(all[a].1).total_cmp(&off(all[b].1))).unwrap_or(0)
+}
+
+/// The flap lever `notches` detents on, down for a positive number.
+pub(crate) fn flap_lever(ac: &Aircraft, lever: f64, notches: i32) -> f64 {
+    let all = ac.flap_positions();
+    all[(flap_detent(ac, lever) as i32 + notches).clamp(0, all.len() as i32 - 1) as usize].1
+}
+
 /// The steps of the autopilot's heading, degrees: left and right go to
 /// the next multiple.
 pub const HEADING_STEP: f64 = 10.0;
@@ -201,15 +230,23 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
     let c = &mut flight.controls;
     match action {
         Action::Gear => c.gear = toggle(c.gear > 0.5) as u8 as f64,
+        // In, armed for the touchdown if it can be, and out.
+        Action::Airbrake if ac.description.airbrake_flight < 1.0 => {
+            let now = if c.airbrake > 0.5 { 2 } else { i32::from(c.spoilers_armed) };
+            let next = if direction == 0 { (now + 1) % 3 } else { (now + direction.signum()).clamp(0, 2) };
+            (c.airbrake, c.spoilers_armed) = (f64::from(next / 2), next == 1);
+        }
         Action::Airbrake => c.airbrake = toggle(c.airbrake > 0.5) as u8 as f64,
+        Action::Reverse => c.reverse = if c.throttle <= 0.0 && toggle(c.reverse > 0.0) { 1.0 } else { 0.0 },
+        Action::Autobrake => {
+            let settings = ac.description.autobrake.len() as i32 + 1;
+            let now = i32::from(c.autobrake);
+            c.autobrake = if direction == 0 { (now + 1) % settings } else { (now + direction.signum()).clamp(0, settings - 1) } as u8;
+        }
         Action::ExteriorLights => flight.lights.exterior = toggle(flight.lights.exterior),
         Action::LandingLights => flight.lights.landing = toggle(flight.lights.landing),
         Action::Fuel => c.cutoff = !toggle(!c.cutoff),
-        Action::Flaps => {
-            c.flaps = ((c.flaps * 3.0).round() + if direction < 0 { -1.0 } else { 1.0 })
-                .clamp(0.0, 3.0)
-                / 3.0
-        }
+        Action::Flaps => c.flaps = flap_lever(ac, c.flaps, if direction < 0 { -1 } else { 1 }),
         Action::PitchTrim => c.trim = (c.trim + step * flight.trim_rate).clamp(-1.0, 1.0),
         Action::LevelTrim => flight.actions.asked |= direction == 0,
         Action::Autopilot => flight.actions.autopilot |= toggle(flight.autopilot.engaged) != flight.autopilot.engaged,

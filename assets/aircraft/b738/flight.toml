@@ -1,0 +1,394 @@
+# SI and body axes at the reference load. Fitted values are listed in fit.record.
+name = "Boeing 737-800"
+mass = 65000
+wing_area = 124.6
+wing_span = 34.32 # without the winglets
+chord = 3.96
+flap_time = 30 # estimated, from jxb fig. 46: 15 degrees in 9 s
+gear_time = 10 # estimated
+airbrake_time = 1.5 # estimated
+airbrake_flight = 0.6
+# Fully extended from flaps 1. The aircraft has a half-way position for flaps 1 to 5, and extends
+# the slats from it near the stall by itself: that is left out.
+slats = [[0, 0], [0.025, 1.0], [1.0, 1.0]]
+# 4, 5, 7.2 and 14 ft/s2: reported by pilots, no published figure was found.
+autobrake = [1.22, 1.52, 2.19, 4.27]
+
+[[flap_positions]]
+name = "up"
+at = 0.0
+[[flap_positions]]
+name = "1"
+at = 0.025
+[[flap_positions]]
+name = "2"
+at = 0.05
+[[flap_positions]]
+name = "5"
+at = 0.125
+[[flap_positions]]
+name = "10"
+at = 0.25
+[[flap_positions]]
+name = "15"
+at = 0.375
+[[flap_positions]]
+name = "25"
+at = 0.625
+[[flap_positions]]
+name = "30"
+at = 0.75
+[[flap_positions]]
+name = "40"
+at = 1.0
+
+# What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
+# 14 CFR 25.337 and 25.345: +2.5 g and -1 g, and 2 g with flaps. VMO is 340 KCAS and MMO 0.82
+# (tcds). jxb gives 200 kt with flaps 15 (p. 118) and 175 kt with flaps 30 (p. 74). The other
+# flap speeds and the gear's are estimates.
+[structure]
+load_factor = [2.5, -1.0]
+mass = 79015
+landing_mass = 66360
+never_exceed = 174.9
+never_exceed_mach = 0.82
+flaps = [[0.125, 128.6], [0.25, 108.0], [0.375, 102.9], [0.625, 97.7], [0.75, 90.0], [1.0, 83.3]]
+flaps_load_factor = 2.0
+gear = 138.9
+
+# Published with a simulation model for 58,094 kg (Liu and others, 2021), whose basis could not
+# be examined, and taken to the reference mass.
+[inertia]
+xx = 2.05e6
+yy = 3.70e6
+zz = 5.55e6
+xz = 1.6e5
+
+# An aft-loaded transonic section, about 0.12 thick. The angle of zero lift, which has the
+# incidence of the wing in it, and the stall angles against the Mach number are estimates.
+[sections.wing]
+model = "transonic"
+lift_slope = 6.1
+zero_lift_alpha = -0.035
+stall_alpha = 0.27
+negative_stall_alpha = -0.20
+stall_sharpness = 19.56
+separation_lag = 3.0
+drag_min = 0.0060
+drag_min_lift = 0.25
+drag_rise = 0.004
+moment = -0.075
+drag_broadside = 1.5
+critical_mach = 0.83
+stall_mach = [[0.25, 1.0], [0.5, 0.85], [0.8, 0.62], [0.95, 0.5]]
+
+[sections.tail]
+model = "transonic"
+lift_slope = 6.1
+zero_lift_alpha = 0.0
+stall_alpha = 0.28
+negative_stall_alpha = -0.28
+stall_sharpness = 25.0
+separation_lag = 3.0
+drag_min = 0.0065
+drag_min_lift = 0.0
+drag_rise = 0.008
+moment = 0.0
+drag_broadside = 1.4
+critical_mach = 0.85
+stall_mach = [[0.3, 1.0], [0.6, 0.95], [0.9, 0.8], [1.3, 0.8]]
+
+# Double slotted, and they move aft before they turn. The area is an estimate.
+[flaps.flap]
+effectiveness = 0.6962
+saturation = 0.8
+stall_shift = 0.15 # from Boeing's take-off field lengths
+area = [0.17, 0.15]
+drag = 1.729
+
+[flaps.slat]
+effectiveness = 0.0
+saturation = 1.0
+stall_shift = 0.0
+stall_delay = 0.276
+area = [0.07, 1.0] # an estimate
+drag = 0.0
+
+[flaps.aileron]
+effectiveness = 0.3 # estimated: a full wheel gives about 25 degrees a second at 250 kt
+saturation = 0.6
+stall_shift = 0.4
+drag = 1.7
+reversal = 2.5e4 # estimated: a full wheel turns it slower at a high speed than at 250 kt
+
+# Panels that rise ahead of the trailing edge: they take more lift than a flap of their chord.
+[flaps.flight_spoiler]
+effectiveness = 0.75
+saturation = 0.9
+stall_shift = 0.0
+drag = 2.6
+
+[flaps.ground_spoiler]
+effectiveness = 0.9
+saturation = 0.9
+stall_shift = 0.0
+drag = 2.6
+
+[flaps.elevator]
+effectiveness = 0.85
+saturation = 0.6
+stall_shift = 0.4
+drag = 1.7
+
+# The complete stabiliser turns: thin-aerofoil theory with a chord fraction of one.
+[flaps.elevator_trim]
+effectiveness = 1.0
+saturation = 10.0
+stall_shift = 1.0
+drag = 0.0
+
+[flaps.rudder]
+effectiveness = 0.85
+saturation = 0.6
+stall_shift = 0.4
+drag = 1.7
+
+[aero]
+circulation_lag = 3.0
+parasite_scale = 1.545
+profile_scale = 1.0
+
+[bodies.fuselage]
+drag = [0.085, 0.8, 0.8]
+munk_factor = 0.95
+side_interference = 1.3 # NASA TN D-6946, fig. 4.1.2-1, a low wing
+
+# The drag that rises near the greatest operating Mach number: an estimate.
+[bodies.fuselage.wave]
+section = 15.5
+length = 30.0
+excess = 2.0
+critical_mach = 0.77
+sweep = 0.48
+
+[bodies.nacelle]
+drag = [0.055, 0.6, 0.6]
+
+[bodies."main gear"]
+drag = [0.65, 1.0, 1.0]
+
+[bodies."nose gear"]
+drag = [0.65, 1.0, 1.0]
+
+# CFM56-7B26, fitted to its certified thrust and fuel flow (sim/src/turbofan.rs, tests).
+# The idle speed, the times, the inertia and the reverser are estimates.
+[turbofan]
+airflow = 353.4 # CFM International, 779 lb/s
+bypass_ratio = 5.1
+pressure_ratio = 27.6
+fan_pressure_ratio = 1.705
+exhaust_temperature = 905.0
+compressor_efficiency = 0.797
+fan_efficiency = 0.89
+turbine_efficiency = 0.883
+nozzle = 0.985
+intake_loss = [0.005, 0.005]
+rpm = 5175.0 # UK.TC.E.00104: 5382 rev/min is 104 %
+design_speeds = [1.0, 0.96]
+rating = [1.0, 1.06]
+flat_temperature = 303.15
+idle_speed = 0.21
+spool_times = [1.0, 2.2]
+inertia = 60.0
+direction = 1.0
+
+[turbofan.reverser]
+effect = 0.4
+speed = 0.85
+time = 2.0
+
+# The cabin's figures are estimates.
+[sound]
+canopy_density = 25.0
+canopy_run = 1.6
+canopy_area = 1.6
+wall_transfer = 0.25
+engine_transfer = 0.02
+resonances = []
+roars = []
+recording_level = [25, 23] # dB, outside and in the cockpit: as loud at full power as the F4U (session::sound::Table::gains)
+
+[sound.compressor]
+blades = 24
+rpm = 5175.0
+idle_speed = 0.21
+loudest = 0.9
+# From the certified noise below the approach (sound/tests/synth.rs), with the airframe's in it.
+level = 60.0
+level_behind = 80.0
+tones = []
+uneven = 0.004
+haze = 0.6
+hiss = [2.2, 14.0]
+
+# Two hydraulic systems move the surfaces. jxb, p. 97: the column needs 125 lb at full pull.
+# The travels are estimates.
+# The pilot gives each control its full travel.
+[controls.pitch]
+controller = "wheel"
+travel = [0.12, 0.17]
+strength = 556
+
+[controls.pitch.hinge]
+alpha = 0.0
+delta = -0.05
+
+[controls.pitch.drive]
+kind = "powered"
+feel = 556.0
+moment = 4.0e5
+
+[controls.roll]
+controller = "wheel"
+travel = [0.25, 0.25]
+strength = 70
+
+[controls.roll.hinge]
+alpha = 0.0
+delta = -0.2
+
+[controls.roll.drive]
+kind = "powered"
+feel = 70.0
+moment = 4.0e5
+
+[controls.yaw]
+controller = "pedals"
+travel = [0.07, 0.07]
+strength = 310
+
+[controls.yaw.hinge]
+alpha = 0.0
+delta = -0.2
+
+[controls.yaw.drive]
+kind = "powered"
+feel = 310.0
+moment = 4.0e5
+
+[lateral_trim.aileron]
+gearing = 1
+rig = 0
+travel = [-0.09, 0.09]
+cockpit = [-0.09, 0.09]
+
+# The yaw damper moves the rudder by up to 3 degrees with the flaps out: an estimate, as
+# its gains are.
+[lateral_trim.rudder]
+gearing = 1
+rig = 0
+travel = [-0.16, 0.16]
+cockpit = [-0.10, 0.10]
+
+[lateral_trim.rudder.damper]
+washout = 3.0
+gain = [[0, 1.2], [3000, 1.2], [6000, 0.8], [10000, 0.6], [15000, 0.5], [22000, 0.4]]
+
+# The stiffness of the main legs is that of the ground clearances of the empty and the full
+# aircraft (acaps 2.3.3). The rest is estimated.
+[[contacts]]
+name = "nose"
+pos = [14.51, 0, 3.095]
+stiffness = 255000
+damping = 30000
+mu_roll = 0.012
+mu_side = 0.7
+mu_brake = 0
+steer_max = 0.122
+tiller = 1.31
+max_compression = 0.45
+retracts = true
+
+[[contacts]]
+name = "left main"
+pos = [-1.09, -2.86, 3.206]
+stiffness = 1160000
+damping = 150000
+mu_roll = 0.012
+mu_side = 0.7
+mu_brake = 0.48 # from Boeing's landing field lengths
+steer_max = 0
+max_compression = 0.65
+retracts = true
+
+[[contacts]]
+name = "right main"
+pos = [-1.09, 2.86, 3.206]
+stiffness = 1160000
+damping = 150000
+mu_roll = 0.012
+mu_side = 0.7
+mu_brake = 0.48 # from Boeing's landing field lengths
+steer_max = 0
+max_compression = 0.65
+retracts = true
+
+[hull]
+points = [
+  [18.5, 0, 0.0], [16.0, 0, 1.4], [10.0, 0, 1.48], [0.0, 0, 1.48], [-7.0, 0, 1.46],
+  [-11.5, 0, 1.0], [-15.4, 0, 0.17], [-19.4, 0, -1.2],
+  [15.0, 0, -2.1], [0.0, 0, -2.53],
+  [3.6, -4.83, 2.38], [1.6, -4.83, 2.38], [3.6, 4.83, 2.38], [1.6, 4.83, 2.38],
+  [-5.0, -17.0, -1.25], [-5.0, 17.0, -1.25], [-7.2, -17.895, -3.68], [-7.2, 17.895, -3.68],
+  [-20.8, -7.175, -2.62], [-20.8, 7.175, -2.62], [-19.9, 0, -9.6],
+]
+
+[[fit.parameter]]
+path = "flaps.slat.stall_delay"
+start = 0.25
+range = [0.05, 0.5]
+
+[[fit.parameter]]
+path = "flaps.flap.effectiveness"
+start = 0.75
+range = [0.5, 1.2]
+
+[[fit.parameter]]
+path = "sections.wing.stall_sharpness"
+start = 22.0
+range = [12.0, 50.0]
+
+[[fit.parameter]]
+path = "aero.parasite_scale"
+start = 1.4
+range = [0.7, 2.2]
+
+[[fit.parameter]]
+path = "flaps.flap.drag"
+start = 1.5
+range = [0.2, 3.0]
+
+[fit.record]
+sum_of_squares_start = 2.348
+sum_of_squares_fitted = 0.9476
+checks_fitted = 10
+checks_outside_tolerance = 0
+parameters = [
+  { path = "flaps.slat.stall_delay", start = 0.25, fitted = 0.276 },
+  { path = "flaps.flap.effectiveness", start = 0.75, fitted = 0.6962 },
+  { path = "sections.wing.stall_sharpness", start = 22.0, fitted = 19.56 },
+  { path = "aero.parasite_scale", start = 1.4, fitted = 1.545 },
+  { path = "flaps.flap.drag", start = 1.5, fitted = 1.729 },
+]
+checks = [
+  { check = "VREF, flaps 30, 58500 kg [KIAS]", handbook = 140.0, simulated = 137.0, tolerance = 4.2 },
+  { check = "VREF, flaps 40, 66360 kg [KIAS]", handbook = 142.0, simulated = 143.6, tolerance = 4.26 },
+  { check = "angle of the greatest lift, flaps 40 [deg]", handbook = 19.7, simulated = 19.0, tolerance = 2.0 },
+  { check = "lift at 15.1 deg of the greatest, flaps 40 []", handbook = 0.91, simulated = 0.9139, tolerance = 0.05 },
+  { check = "cruise, 52700 kg [kg/nmi]", handbook = 4.72, simulated = 4.752, tolerance = 0.3776 },
+  { check = "cruise, 55900 kg [kg/nmi]", handbook = 4.89, simulated = 4.96, tolerance = 0.3912 },
+  { check = "cruise, 59000 kg [kg/nmi]", handbook = 5.32, simulated = 5.184, tolerance = 0.4256 },
+  { check = "approach, flaps 30, N1 [%]", handbook = 65.0, simulated = 64.81, tolerance = 4.0 },
+  { check = "approach, flaps 30, pitch [deg]", handbook = 0.0, simulated = 0.1714, tolerance = 1.5 },
+  { check = "go-around, flaps 15, thrust less drag [g]", handbook = 0.25, simulated = 0.246, tolerance = 0.03 },
+]

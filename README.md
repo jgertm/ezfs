@@ -82,7 +82,7 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 
 | Area | Limit | Details |
 |---|---|---|
-| Aircraft | A broken wing or tail has no stump. The controls have no friction, so a slow aircraft rolls when the pilot lets go. | [Flight model](sim/README.md), [F4U-1D limits](assets/aircraft/f4u/README.md#estimates-and-limits), [T-38A limits](assets/aircraft/t38a/README.md#flight-model-limits) |
+| Aircraft | A broken wing or tail has no stump. The controls have no friction, so a slow aircraft rolls when the pilot lets go. | [Flight model](sim/README.md), [F4U-1D limits](assets/aircraft/f4u/README.md#estimates-and-limits), [T-38A limits](assets/aircraft/t38a/README.md#flight-model-limits), [737-800 limits](assets/aircraft/b738/README.md#flight-model-limits) |
 | Weather | Hills cause no mountain waves. Clouds cause no icing or snow. | [Air and aerodynamics](sim/README.md#air-and-aerodynamics), [sky and clouds](render/README.md#sky-and-clouds) |
 | Water | Waves change reflected light on a flat surface. Sea level has no tide. | [Water and ground](render/README.md#water-and-ground), [terrain](assets/README.md#terrain-and-airports) |
 | Terrain and airports | Resolution and [ground covers](ground/README.md#limits) vary by region. Runway starts cover the conterminous United States. | [Scene data](assets/README.md) |

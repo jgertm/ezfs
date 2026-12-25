@@ -5,6 +5,7 @@ RUST_PACKAGES = [
     "app",
     "app/progress",
     "assets/aircraft",
+    "assets/aircraft/b738",
     "assets/aircraft/c172sp",
     "assets/aircraft/f4u",
     "assets/aircraft/pc21",

@@ -6,7 +6,7 @@ use flightlab::trim::{Problem, trim};
 use flightlab::fly;
 use glam::DVec3;
 use sim::aircraft::Description;
-use sim::jet::{Jet, Mounted, Reheat, Turbojet};
+use sim::jet::{Jet, JetEngine, Mounted, Reheat, Turbojet};
 use sim::{Aircraft, Controls, Earth, Geodetic, State, powerplant, rates, telemetry};
 
 const EARTH: Earth = Earth::SMOOTH;
@@ -34,7 +34,7 @@ fn aircraft() -> Aircraft {
         reheat: Some(Reheat { from: 0.8, temperature: 1800.0, efficiency: 0.8, pressure_loss: 0.04, time: 0.5 }),
     };
     let at = |x: f64, side: f64| DVec3::new(x, side * OUT, 0.0);
-    let jet = |side| Mounted { intake: at(0.5, side), nozzle: at(-0.5, side), axis: DVec3::X, engine };
+    let jet = |side| Mounted { intake: at(0.5, side), nozzle: at(-0.5, side), axis: DVec3::X, engine: JetEngine::Turbojet(engine) };
     let description: Description =
         serde_json::from_str(&std::fs::read_to_string("assets/aircraft/c172sp/flight.json").unwrap()).unwrap();
     Aircraft::new(Description { propeller: None, engine: None, jets: vec![jet(-1.0), jet(1.0)], ..description }).unwrap()
@@ -50,7 +50,7 @@ fn stands_at_rest_with_its_jets_idling() {
     let site = palo_alto();
     let brakes = Controls { brake: 1.0, ..Controls::default() };
     let start = State::at_rest(&ac, &EARTH, site.lat, site.lon, 1.0, &brakes);
-    assert_eq!(start.jets[..2], [Jet { speed: 0.4, reheat: 0.0 }; 2]);
+    assert_eq!(start.jets[..2], [Jet { speed: 0.4, ..Jet::default() }; 2]);
     assert_eq!(start.jets[2..], [Jet::default(); 2], "no jet is there");
     let (end, _) = fly(&ac, &EARTH, start, 10.0, 1, |_, _| brakes);
     assert!((end.pos - start.pos).length() < 1e-3 && end.vel.length() < 1e-4, "{}", end.vel);
@@ -115,7 +115,7 @@ fn the_spools_are_gyroscopes() {
     let t = trim(&ac, &EARTH, &Problem::level(1500.0, 60.0));
     let pitching = State { omega: DVec3::new(0.0, 0.2, 0.0), ..t.state };
     let mut heavy = ac.clone();
-    heavy.jets.iter_mut().for_each(|j| j.engine.inertia *= 2.0);
+    heavy.jets.iter_mut().for_each(|j| if let JetEngine::Turbojet(e) = &mut j.engine { e.inertia *= 2.0 });
     let at = |ac: &Aircraft| rates(ac, &EARTH, &pitching, &t.controls).angular_acceleration;
     let more = ac.inertia * (at(&heavy) - at(&ac));
     let w = pitching.omega.cross(sim::dynamics::spin(&ac, &pitching));

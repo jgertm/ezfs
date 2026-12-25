@@ -12,7 +12,7 @@ use sim::{Aircraft, Earth, powerplant};
 
 /// The lever at military thrust: the afterburner starts above it.
 fn military(ac: &Aircraft) -> f64 {
-    ac.jets[0].engine.reheat.expect("an afterburner").from
+    ac.jets[0].engine.reheat().expect("an afterburner").from
 }
 
 fn lever(ac: &Aircraft, afterburner: bool) -> f64 {

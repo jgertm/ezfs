@@ -69,6 +69,11 @@ const STILL: (f64, f64, f64) = (0.25, 0.1, 0.5 * G0 * DT);
 const SPINS: f64 = 12.0;
 const LEAVES: f64 = 6.0;
 
+/// The skin that the ground has crushed is flat: a round fuselage without its
+/// wings does not roll on for minutes. How much this slows its turn, rad/s
+/// each second: an estimate.
+const FLAT: f64 = 0.2;
+
 /// How fast a wreck sinks, m/s: an estimate. A small aeroplane floats for a
 /// minute or two, which is long to look at.
 const SINKS: f64 = 0.5;
@@ -309,9 +314,12 @@ fn stopped(ac: &Aircraft, touches: &[Touch], friction: f64, from: &State, s: Sta
     let pos = s.pos + deepest.out * (OUT * (depth(&deepest) - SLOP)).clamp(0.0, AT_MOST);
     if s.crashed {
         spin = spin.clamp_length_max(SPINS);
+        spin -= spin.clamp_length_max(FLAT * DT);
         vel -= deepest.out * (vel.dot(deepest.out) - LEAVES).max(0.0);
     }
     let vel = vel - spin.cross(centre);
     let omega = s.att.conjugate() * spin;
-    if_still(from, State { pos, vel, omega, ..s })
+    let next = State { pos, vel, omega, ..s };
+    // Water does not hold it: it only stops there for a moment. A shore does.
+    if touches.iter().all(|t| t.sinks.is_some()) { next } else { if_still(from, next) }
 }

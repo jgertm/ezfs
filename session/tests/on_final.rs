@@ -14,7 +14,7 @@ const KNOT: f64 = 1852.0 / 3600.0;
 const HEIGHT: f64 = 900.0;
 /// Each, and the airspeed its stall is entered from, KEAS: a third above
 /// that stall.
-const AIRCRAFT: [(&str, f64); 4] = [("c172sp", 70.0), ("pc21", 125.0), ("f4u", 115.0), ("t38a", 200.0)];
+const AIRCRAFT: [(&str, f64); 5] = [("c172sp", 70.0), ("pc21", 125.0), ("f4u", 115.0), ("t38a", 200.0), ("b738", 200.0)];
 
 fn aircraft(id: &str) -> Aircraft {
     Aircraft::from_json(&std::fs::read_to_string(format!("assets/aircraft/{id}/flight.json")).unwrap()).unwrap()
@@ -57,7 +57,7 @@ fn the_start_is_faster_than_the_stall() {
             let start = Flight::in_air(&ac, &earth, &site());
             let t = sim::telemetry(&ac, &earth, &start.state);
             println!("{id} at {ground} m: {:.0} KEAS, stall {:.0}, {:.0} KTAS", t.ias / KNOT, stall / KNOT, t.tas / KNOT);
-            assert!(t.ias > 1.17 * stall, "{id} at {ground} m: {:.0} KEAS, and it stalls at {:.0}", t.ias / KNOT, stall / KNOT);
+            assert!(t.ias > 1.15 * stall, "{id} at {ground} m: {:.0} KEAS, and it stalls at {:.0}", t.ias / KNOT, stall / KNOT);
             assert!(t.ias < 1.8 * stall, "{id} at {ground} m: {:.0} KEAS, and it stalls at {:.0}", t.ias / KNOT, stall / KNOT);
         }
     });

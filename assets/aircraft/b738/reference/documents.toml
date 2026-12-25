@@ -1,0 +1,35 @@
+[acaps]
+title = "737 Airplane Characteristics for Airport Planning"
+number = "D6-58325-7"
+revision = "C, October 2025"
+publisher = "Boeing Commercial Airplanes"
+retrieved_from = "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/737NG_REV_C.pdf"
+retrieved_on = "2026-12-25"
+sha256 = "22b1746201262dc34bb3ea46ae710b8802aff5c7df45ee73106f6f5ce9eb65bf"
+
+[tcds]
+title = "Type Certificate Data Sheet, Model 737 Series"
+number = "A16WE"
+revision = "45"
+publisher = "US Federal Aviation Administration"
+retrieved_from = "http://large.stanford.edu/courses/2017/ph240/wu1/docs/a16we.pdf"
+retrieved_on = "2026-12-25"
+sha256 = "892f329d1df0b46050c50d952006fc46c90f490446aa0b58ea2834f3b1676fd0"
+
+[jxb]
+title = "Air Accident Investigation Final Report, Boeing 737-8KN A6-FDN, Rostov-on-Don, 19 March 2016"
+number = "A6-FDN"
+revision = "2019"
+publisher = "Interstate Aviation Committee"
+retrieved_from = "https://tailstrike.com/media/oqsgixqq/190316.pdf"
+retrieved_on = "2026-12-25"
+sha256 = "07e628fce20cfc4acebae4577bdfe6021a810ff1db126a3a4df3d85f13b2c347"
+
+[dsb]
+title = "Crashed during approach, Boeing 737-800, near Amsterdam Schiphol Airport, 25 February 2009"
+number = "M2009LV0225_01"
+revision = "May 2010"
+publisher = "Dutch Safety Board"
+retrieved_from = "https://www.faa.gov/sites/faa.gov/files/Turkish%20Airlines%201951%20Amsterdam%20%20final%20accident%20report_0.pdf"
+retrieved_on = "2026-12-25"
+sha256 = "db4c8fbb81fa2859b34ab0664e454828d690b9a6e969dd66692a716fb1ea662c"

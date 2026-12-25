@@ -117,8 +117,9 @@ def strip_controls(airframe, surface, axis, lo, hi, chord, normal, mirrored):
         else:
             fraction = lerp(*numbers(airframe, control["chord"]), t) / chord
         towards = dot(DIRECTIONS[part["moves"][1]], normal)
-        if part["moves"][0] != "aft" or abs(towards) < 0.5:
-            raise ValueError("{}: `moves` must take the trailing edge along the surface's lift direction".format(name))
+        slat = part["control"] == "slat"
+        if part["moves"][0] != ("forward" if slat else "aft") or abs(towards) < 0.5:
+            raise ValueError("{}: `moves` must take the trailing edge, or a slat's nose, along the surface's lift direction".format(name))
         out.append({
             "input": part["control"],
             "sense": float(part["sense"]),
@@ -282,7 +283,8 @@ def propeller(airframe, flight):
 
 
 def jets(airframe, flight):
-    """The jets, from the left to the right: `[[aero.jet]]`'s places, a mirrored one on both sides, with `[jet]`'s engine."""
+    """The jets, from the left to the right: `[[aero.jet]]`'s places, a mirrored one on both sides, with the engine of `[jet]`, a turbojet, or `[turbofan]`."""
+    engine = {"turbofan": flight["turbofan"]} if "turbofan" in flight else {"turbojet": flight.get("jet")}
     out = []
     for spec in airframe["aero"].get("jet", []):
         up, right = math.radians(spec.get("axis_up", 0.0)), math.radians(spec.get("axis_right", 0.0))
@@ -292,7 +294,7 @@ def jets(airframe, flight):
                 "intake": place(spec["intake"]),
                 "nozzle": place(spec["nozzle"]),
                 "axis": unit((math.cos(up) * math.cos(right), side * math.sin(right), -math.sin(up))),
-                "engine": flight["jet"],
+                "engine": engine,
             })
     return sorted(out, key=lambda j: j["nozzle"][1])
 
@@ -375,7 +377,7 @@ def armament(airframe, flight, spec):
 
 def build(airframe, flight):
     """The flight model file's contents."""
-    out = {k: v for k, v in flight.items() if k not in ("bodies", "fit", "guns", "jet")}
+    out = {k: v for k, v in flight.items() if k not in ("bodies", "fit", "guns", "jet", "turbofan")}
     out["strips"] = [s for surface in airframe["aero"]["surface"] for s in surface_strips(airframe, surface)]
     out["bodies"] = bodies(airframe, flight)
     if "propeller" in airframe["aero"]:

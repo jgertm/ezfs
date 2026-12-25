@@ -1,5 +1,6 @@
-//! Turbojets, with or without an afterburner: thrust and fuel from the
-//! engine's cycle, at any height, speed and temperature.
+//! Jet engines: turbojets, with or without an afterburner, here, and
+//! turbofans in `turbofan`. Thrust and fuel come from the engine's cycle, at
+//! any height, speed and temperature.
 //!
 //! An aircraft has up to `MAX_JETS` of them, each at its own place and
 //! with its own state (`Jet`: its spool's speed and its afterburner), so
@@ -52,6 +53,7 @@ use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
 use crate::atmosphere::{Air, SEA_LEVEL_PRESSURE, SEA_LEVEL_TEMPERATURE};
+pub use crate::turbofan::{Reverser, Turbofan};
 
 /// The most jets an aircraft may have.
 pub const MAX_JETS: usize = 4;
@@ -59,17 +61,17 @@ pub const MAX_JETS: usize = 4;
 /// Specific heats at constant pressure, J/(kg K), and their ratio, of
 /// the air, the burnt gas, and the gas in an afterburner; and the lower
 /// heating value of kerosene, J/kg (Walsh and Fletcher, chapter 3).
-const COLD_CP: f64 = 1004.5;
-const HOT_CP: f64 = 1148.0;
+pub(crate) const COLD_CP: f64 = 1004.5;
+pub(crate) const HOT_CP: f64 = 1148.0;
 const REHEAT_CP: f64 = 1250.0;
-const COLD: f64 = 1.4;
-const HOT: f64 = 1.333;
-const HEAT: f64 = 43.0e6;
+pub(crate) const COLD: f64 = 1.4;
+pub(crate) const HOT: f64 = 1.333;
+pub(crate) const HEAT: f64 = 43.0e6;
 /// Of the burner: heat released, and pressure kept.
-const BURNER: f64 = 0.98;
-const BURNER_PRESSURE: f64 = 0.95;
+pub(crate) const BURNER: f64 = 0.98;
+pub(crate) const BURNER_PRESSURE: f64 = 0.95;
 /// The Mach number at which the intake's loss is that of flight.
-const INTAKE_MACH: f64 = 0.5;
+pub(crate) const INTAKE_MACH: f64 = 0.5;
 /// The afterburner burns above this speed, of full speed.
 const REHEAT_SPEED: f64 = 0.95;
 /// The spool's speed in a flight with no fuel, of full speed, per unit
@@ -136,16 +138,112 @@ pub struct Mounted {
     pub nozzle: DVec3,
     /// Unit vector along the engine, the way the thrust goes.
     pub axis: DVec3,
-    pub engine: Turbojet,
+    pub engine: JetEngine,
+}
+
+/// The engine of a jet.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JetEngine {
+    Turbojet(Turbojet),
+    Turbofan(Turbofan),
+}
+
+impl JetEngine {
+    /// The cycle at a flight Mach number, for a state, with or without fuel.
+    pub fn output(&self, air: &Air, mach: f64, jet: &Jet, firing: bool) -> Output {
+        match self {
+            JetEngine::Turbojet(e) => e.output(air, mach, jet, firing),
+            JetEngine::Turbofan(e) => e.output(air, mach, jet, firing),
+        }
+    }
+
+    /// Where a jet's state heads for with the lever at `lever`, below 0 for
+    /// reverse thrust, and how fast, 1/s, in the order of `Jet`'s fields.
+    pub fn target(&self, air: &Air, mach: f64, jet: &Jet, lever: f64, firing: bool) -> (Jet, [f64; 3]) {
+        match self {
+            JetEngine::Turbojet(e) => e.target(air, mach, jet, lever, firing),
+            JetEngine::Turbofan(e) => e.target(air, mach, jet, lever, firing),
+        }
+    }
+
+    /// The state the lever holds in a steady flight.
+    pub fn steady(&self, air: &Air, mach: f64, lever: f64, firing: bool) -> Jet {
+        // The afterburner lights at the speed that the lever gives, and a
+        // reversed fan speeds up when its doors are open.
+        let first = self.target(air, mach, &Jet::default(), lever, firing).0;
+        self.target(air, mach, &first, lever, firing).0
+    }
+
+    /// The angular momentum at a state of the spool that `Jet::speed` is
+    /// of, N m s, clockwise seen from behind.
+    pub fn momentum(&self, jet: &Jet) -> f64 {
+        let (direction, inertia) = match self {
+            JetEngine::Turbojet(e) => (e.direction, e.inertia),
+            JetEngine::Turbofan(e) => (e.direction, e.inertia),
+        };
+        direction.signum() * inertia * jet.speed * crate::propulsion::rad_per_s(self.rpm())
+    }
+
+    /// What `Jet::speed` is a fraction of, rev/min.
+    pub fn rpm(&self) -> f64 {
+        match self {
+            JetEngine::Turbojet(e) => e.rpm,
+            JetEngine::Turbofan(e) => e.rpm,
+        }
+    }
+
+    /// At idle on the ground, of full speed.
+    pub fn idle_speed(&self) -> f64 {
+        match self {
+            JetEngine::Turbojet(e) => e.idle_speed,
+            JetEngine::Turbofan(e) => e.idle_speed,
+        }
+    }
+
+    /// Whether it has a thrust reverser.
+    pub fn reverses(&self) -> bool {
+        matches!(self, JetEngine::Turbofan(e) if e.reverser.is_some())
+    }
+
+    pub fn reheat(&self) -> Option<Reheat> {
+        match self {
+            JetEngine::Turbojet(e) => e.reheat,
+            JetEngine::Turbofan(_) => None,
+        }
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        match self {
+            JetEngine::Turbojet(e) => e.check(),
+            JetEngine::Turbofan(e) => e.check(),
+        }
+    }
 }
 
 /// A jet's state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Jet {
-    /// Of full speed.
+    /// Of full speed: a turbofan's is its fan's.
     pub speed: f64,
     /// Of all of the afterburner, 0 to 1.
     pub reheat: f64,
+    /// The thrust reverser's doors, 0 closed to 1 open.
+    #[serde(default)]
+    pub reverse: f64,
+}
+
+impl Jet {
+    /// This state after `dt` on its way to `target`.
+    pub fn towards(&self, target: &Jet, rate: [f64; 3], dt: f64) -> Jet {
+        let part = |now: f64, to: f64, rate: f64| now + (to - now) * (1.0 - (-rate * dt).exp());
+        Jet {
+            speed: part(self.speed, target.speed, rate[0]),
+            reheat: part(self.reheat, target.reheat, rate[1]),
+            // The doors move at one speed.
+            reverse: self.reverse + (target.reverse - self.reverse).clamp(-rate[2] * dt, rate[2] * dt),
+        }
+    }
 }
 
 /// What a jet does at an instant.
@@ -167,6 +265,18 @@ pub struct Output {
     pub delivery_pressure: f64,
     pub delivery_temperature: f64,
     pub turbine_temperature: f64,
+    /// A turbofan's: the part of `airflow` that goes round the core, its
+    /// exhaust velocity, m/s, and the core's speed, of its full speed. The
+    /// temperature and the velocity of the exhaust above are the core's.
+    #[serde(default)]
+    pub bypass_flow: f64,
+    #[serde(default)]
+    pub bypass_velocity: f64,
+    #[serde(default)]
+    pub core_speed: f64,
+    /// How much the gas cools in a turbofan's turbines at the design point, K.
+    #[serde(default)]
+    pub turbine_drop: f64,
 }
 
 /// Stagnation pressure behind a normal shock over that ahead of it.
@@ -229,6 +339,7 @@ impl Turbojet {
                 delivery_pressure: p2 * ratio / air.pressure,
                 delivery_temperature: t2 * (1.0 + rise),
                 turbine_temperature: t2 * (1.0 + rise),
+                ..Output::default()
             };
         }
 
@@ -254,12 +365,13 @@ impl Turbojet {
             delivery_pressure: p2 * ratio / air.pressure,
             delivery_temperature: t2 * (1.0 + rise),
             turbine_temperature: t4,
+            ..Output::default()
         }
     }
 
     /// Where a jet's state heads for with the lever at `throttle`, and
     /// how fast, 1/s, for the spool and for the afterburner.
-    pub fn target(&self, air: &Air, mach: f64, jet: &Jet, throttle: f64, firing: bool) -> (Jet, [f64; 2]) {
+    pub fn target(&self, air: &Air, mach: f64, jet: &Jet, throttle: f64, firing: bool) -> (Jet, [f64; 3]) {
         let dry = self.reheat.map_or(1.0, |r| r.from);
         let lever = throttle.clamp(0.0, 1.0);
         let t2 = air.temperature * (1.0 + 0.2 * mach * mach);
@@ -270,20 +382,7 @@ impl Turbojet {
         };
         let lit = firing && jet.speed >= REHEAT_SPEED * self.most_speed(t2);
         let reheat = if lit && lever > dry { (lever - dry) / (1.0 - dry) } else { 0.0 };
-        (Jet { speed, reheat }, [1.0 / self.spool_time, self.reheat.map_or(1.0, |r| 1.0 / r.time)])
-    }
-
-    /// The state the lever holds in a steady flight.
-    pub fn steady(&self, air: &Air, mach: f64, throttle: f64, firing: bool) -> Jet {
-        // The afterburner lights at the speed that the lever gives.
-        let spool = self.target(air, mach, &Jet::default(), throttle, firing).0;
-        self.target(air, mach, &spool, throttle, firing).0
-    }
-
-    /// The spool's angular momentum at a state, N m s, clockwise seen
-    /// from behind.
-    pub fn momentum(&self, jet: &Jet) -> f64 {
-        self.direction.signum() * self.inertia * jet.speed * crate::propulsion::rad_per_s(self.rpm)
+        (Jet { speed, reheat, reverse: 0.0 }, [1.0 / self.spool_time, self.reheat.map_or(1.0, |r| 1.0 / r.time), 1.0])
     }
 
     pub fn check(&self) -> Result<(), String> {
@@ -333,6 +432,7 @@ mod tests {
     }
 
     fn net(e: &Turbojet, a: &Air, mach: f64, throttle: f64) -> (f64, f64) {
+        let e = JetEngine::Turbojet(*e);
         let o = e.output(a, mach, &e.steady(a, mach, throttle, true), true);
         ((o.gross - o.airflow * mach * a.speed_of_sound) / LB, o.fuel_flow / POUNDS_PER_HOUR)
     }
@@ -390,14 +490,13 @@ mod tests {
 
     #[test]
     fn spools_up_lights_its_afterburner_and_stops() {
-        let e = j85();
+        let e = JetEngine::Turbojet(j85());
         let a = air(0.0, 0.0);
         let run = |mut jet: Jet, mach: f64, throttle: f64, firing: bool, seconds: f64| {
             let mut lit = None;
             for i in 0..(seconds * 250.0) as usize {
                 let (to, rate) = e.target(&a, mach, &jet, throttle, firing);
-                jet.speed += (to.speed - jet.speed) * (1.0 - (-rate[0] / 250.0f64).exp());
-                jet.reheat += (to.reheat - jet.reheat) * (1.0 - (-rate[1] / 250.0f64).exp());
+                jet = jet.towards(&to, rate, 1.0 / 250.0);
                 if jet.reheat > 0.01 && lit.is_none() {
                     lit = Some(i as f64 / 250.0);
                 }
@@ -405,7 +504,7 @@ mod tests {
             (jet, lit)
         };
         let idle = e.steady(&a, 0.0, 0.0, true);
-        assert_eq!(idle, Jet { speed: 0.48, reheat: 0.0 });
+        assert_eq!(idle, Jet { speed: 0.48, ..Jet::default() });
         let (jet, lit) = run(idle, 0.0, 1.0, true, 12.0);
         assert!((jet.speed - 1.0).abs() < 1e-3 && (jet.reheat - 1.0).abs() < 1e-3, "{jet:?}");
         assert!((2.0..5.0).contains(&lit.expect("the afterburner lights")), "lit after {lit:?} s");
@@ -419,7 +518,7 @@ mod tests {
 
     #[test]
     fn cold_air_at_the_inlet_lowers_the_speed() {
-        let e = j85();
+        let e = JetEngine::Turbojet(j85());
         let tropopause = air(11000.0, 0.0);
         let slow = e.steady(&tropopause, 0.5, 0.8, true).speed;
         assert!((slow - (216.65f64 * 1.05 / 255.4).sqrt()).abs() < 1e-3, "{slow}");

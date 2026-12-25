@@ -71,6 +71,9 @@ pub struct State {
     pub gear: f64,
     #[serde(default)]
     pub airbrake: f64,
+    /// How hard the autobrake brakes, 0 to 1.
+    #[serde(default)]
+    pub autobrake: f64,
     /// Where the ailerons and the rudder are, as inputs (-1 to 1 of their
     /// travel, aileron roll right, rudder trailing edge left): the
     /// pilot's hands and feet from where the trims leave them. The next
@@ -140,13 +143,24 @@ pub struct Controls {
     /// Fuel cut off from one jet, in the order of the aircraft's.
     #[serde(default)]
     pub shut: [bool; MAX_JETS],
+    /// Reverse thrust levers, 0 stowed to 1, for jets that have a reverser.
+    /// Off the ground they do nothing: an interlock holds them.
+    #[serde(default)]
+    pub reverse: f64,
     /// Gear lever, 0 down, 1 up. With weight on the wheels the gear does
     /// not retract: a squat switch, as retractable gear has.
     #[serde(default)]
     pub gear: f64,
-    /// Airbrake switch, 0 in, 1 out.
+    /// Airbrake lever, 0 in, 1 out. `Description::airbrake_flight` limits
+    /// it off the ground.
     #[serde(default)]
     pub airbrake: f64,
+    /// The spoilers come up by themselves after the touchdown.
+    #[serde(default)]
+    pub spoilers_armed: bool,
+    /// The autobrake's setting, from 1 (`Description::autobrake`). 0 is off.
+    #[serde(default)]
+    pub autobrake: u8,
     /// Aileron and rudder trim in the cockpit, -1 to 1, for an aircraft
     /// that has them: positive trims roll right and nose right.
     #[serde(default)]
@@ -203,6 +217,7 @@ impl State {
             blade_pitch: 0.0,
             gear: 0.0,
             airbrake: 0.0,
+            autobrake: 0.0,
             aileron: 0.0,
             rudder: 0.0,
             yaw_lasting: 0.0,
@@ -217,7 +232,7 @@ impl State {
 
     /// The same flight in the air with the engine's states at what the
     /// controls ask for, a governor's blades near where they hold its speed,
-    /// and the gear up if it retracts: a start aloft.
+    /// and the gear and the flaps where their levers are: a start aloft.
     pub fn airborne(self, ac: &Aircraft, c: &Controls) -> State {
         let air = crate::atmosphere::air(0.0, 0.0);
         let drive = crate::propulsion::Drive {
@@ -245,6 +260,7 @@ impl State {
             engine_speed,
             blade_pitch: ac.rotor.pitch_along(self.vel.length(), engine_speed),
             gear: if ac.gear_time.is_some() { c.gear.clamp(0.0, 1.0) } else { 0.0 },
+            flap: c.flaps.clamp(0.0, 1.0),
             ..self
         }
     }
@@ -262,7 +278,7 @@ impl State {
             // Idling, near enough; the engine settles it.
             engine_speed: ac.engine.map_or(0.0, |e| crate::propulsion::rad_per_s(700.0).min(0.5 * e.rated_speed())),
             jets: std::array::from_fn(|i| {
-                ac.jets.get(i).map_or(Jet::default(), |j| Jet { speed: j.engine.idle_speed, reheat: 0.0 })
+                ac.jets.get(i).map_or(Jet::default(), |j| Jet { speed: j.engine.idle_speed(), ..Jet::default() })
             }),
             ..level
         }

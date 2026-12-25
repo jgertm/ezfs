@@ -322,13 +322,17 @@ pub fn inputs(ac: &Aircraft, earth: &Earth, s: &State, listener: DVec3, inside: 
         sound::exhaust::Jet {
             nozzle: (at.nozzle - ac.rotor.hub).to_array(),
             speed: s.jets[i].speed,
-            thrust: out.gross,
+            // The core's alone, where there is a stream round it.
+            thrust: if out.bypass_flow > 0.0 { (out.airflow - out.bypass_flow) * out.jet_velocity } else { out.gross },
             velocity: out.jet_velocity,
             temperature: out.jet_temperature,
-            flow: out.airflow,
+            flow: out.airflow - out.bypass_flow,
             delivery_pressure: out.delivery_pressure,
             delivery_temperature: out.delivery_temperature,
             rise: out.turbine_temperature - out.delivery_temperature,
+            bypass_flow: out.bypass_flow,
+            bypass_velocity: out.bypass_velocity,
+            turbine_drop: out.turbine_drop,
         }
     };
     sound::Inputs {

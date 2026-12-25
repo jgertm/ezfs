@@ -28,6 +28,9 @@ use crate::vortex::{Horseshoe, induced};
 /// few numbers per strip and is a fixed size.
 pub const MAX_STRIPS: usize = 32;
 
+/// The most controls on a strip: a slat, a flap and a spoiler.
+pub const STRIP_CONTROLS: usize = 3;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Description {
     pub name: String,
@@ -76,6 +79,22 @@ pub struct Description {
     /// Seconds an airbrake takes to extend fully. None for no airbrake.
     #[serde(default)]
     pub airbrake_time: Option<f64>,
+    /// The part of the airbrake's travel that it has in flight. The rest
+    /// raises the ground spoilers, with weight on the wheels.
+    #[serde(default = "one")]
+    pub airbrake_flight: f64,
+    /// Where the slats are for each flap position, both 0 to 1: straight
+    /// lines between. Empty for none.
+    #[serde(default)]
+    pub slats: Vec<[f64; 2]>,
+    /// The flap lever's detents, from up to full, as the cockpit names
+    /// them. Empty: four, evenly spaced.
+    #[serde(default)]
+    pub flap_positions: Vec<FlapPosition>,
+    /// The deceleration, m/s^2, that each setting of the autobrake holds,
+    /// from the lowest. Empty for none.
+    #[serde(default)]
+    pub autobrake: Vec<f64>,
     pub contacts: Vec<Contact>,
     pub hull: Hull,
     /// What can be loaded where, and the limits: see `loading`. An
@@ -90,6 +109,15 @@ pub struct Description {
     /// loading's empty aircraft: see `Aircraft::armed`.
     #[serde(default)]
     pub fitted: Option<usize>,
+}
+
+/// A detent of the flap lever.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlapPosition {
+    pub name: String,
+    /// The flaps there, 0 up to 1 full.
+    pub at: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -135,9 +163,17 @@ pub enum Input {
     /// Roll spoilers: the aileron command, for surfaces that only rise
     /// (their travel is one-sided) and behave as spoilers, not flaps.
     Spoiler,
+    /// The same spoilers when they are the airbrake as well: the aileron
+    /// command, and the airbrake's lever on both sides.
+    FlightSpoiler,
+    /// Spoilers that rise on the ground alone (`Airbrake::flight`).
+    GroundSpoiler,
+    /// Slats and other leading-edge devices: they follow the flaps
+    /// (`Description::slats`).
+    Slat,
 }
 
-pub const INPUTS: usize = 6;
+pub const INPUTS: usize = 9;
 
 /// Positions of the inputs, each -1 to 1 (0 to 1 for flaps), in the
 /// sense of the aircraft's model: elevator and tab trailing edge down,
@@ -187,8 +223,15 @@ pub struct StripControl {
 impl StripControl {
     /// Deflection in the section's sense (positive adds lift), rad.
     pub fn deflection(&self, inputs: &Inputs) -> f64 {
-        let s = inputs[self.input as usize] * self.sense;
-        self.sign * if s > 0.0 { s * self.max } else { -s * self.min }
+        let travel = |s: f64| if s > 0.0 { s * self.max } else { -s * self.min };
+        self.sign * match self.input {
+            // Both commands raise it, no farther than it goes.
+            Input::FlightSpoiler => {
+                let up = if self.max > -self.min { self.max } else { self.min };
+                (travel(inputs[Input::Aileron as usize] * self.sense) + inputs[self.input as usize] * up).clamp(self.min, self.max)
+            }
+            input => travel(inputs[input as usize] * self.sense),
+        }
     }
 }
 
@@ -418,6 +461,10 @@ pub struct Contact {
     pub mu_side: f64,
     pub mu_brake: f64,
     pub steer_max: f64,
+    /// The steering angle that a tiller gives at a walking pace, rad. It
+    /// falls to `steer_max`, the pedals', at the speed of a take-off run.
+    #[serde(default)]
+    pub tiller: Option<f64>,
     pub max_compression: f64,
     /// Whether it retracts with the gear. It carries load only with the
     /// gear down and locked.
@@ -475,7 +522,7 @@ pub struct Strip {
     pub chord_dir: DVec3,
     pub normal: DVec3,
     pub pitch_axis: DVec3,
-    pub controls: [Option<StripControl>; 2],
+    pub controls: [Option<StripControl>; STRIP_CONTROLS],
     /// How much circulation the strip loses to its own downwash, per unit
     /// of its circulation, at the steepest its lift curve gets.
     pub self_gain: f64,
@@ -650,6 +697,26 @@ fn fraction_inside(a: DVec3, b: DVec3, origin: DVec3, axis: DVec3, radius: f64) 
 }
 
 impl Aircraft {
+    /// Where the slats are with the flaps at `flap`.
+    pub fn slats(&self, flap: f64) -> f64 {
+        let table = &self.description.slats;
+        let after = table.iter().position(|p| p[0] > flap).unwrap_or(table.len());
+        match (after.checked_sub(1).map(|i| table[i]), table.get(after)) {
+            (Some([x0, y0]), Some(&[x1, y1])) => y0 + (y1 - y0) * (flap - x0) / (x1 - x0),
+            (Some([_, y]), None) => y,
+            (None, Some(&[_, y])) => y,
+            (None, None) => 0.0,
+        }
+    }
+
+    /// The flap lever's detents, from up to full: `(name, position)`.
+    pub fn flap_positions(&self) -> Vec<(String, f64)> {
+        match self.description.flap_positions.as_slice() {
+            [] => (0..=3).map(|i| f64::from(i) / 3.0).map(|at| (format!("{:.0}%", at * 100.0), at)).collect(),
+            named => named.iter().map(|p| (p.name.clone(), p.at)).collect(),
+        }
+    }
+
     pub fn from_json(text: &str) -> Result<Aircraft, String> {
         let description: Description = serde_json::from_str(text).map_err(|e| e.to_string())?;
         if let Some(l) = &description.loading {
@@ -680,7 +747,7 @@ impl Aircraft {
         };
         let fuselage = d.bodies.iter().find(|b| !b.profile.is_empty());
 
-        let mut flaps = [Flap { effectiveness: 1.0, saturation: 1.0, stall_shift: 0.0, drag: 0.0, reversal: None }; INPUTS];
+        let mut flaps = [Flap { effectiveness: 1.0, saturation: 1.0, stall_shift: 0.0, drag: 0.0, stall_delay: 0.0, area: None, reversal: None }; INPUTS];
         for (input, flap) in &d.flaps {
             flaps[*input as usize] = *flap;
         }
@@ -694,8 +761,8 @@ impl Aircraft {
             .strips
             .iter()
             .map(|s| {
-                if s.controls.len() > 2 {
-                    return Err(format!("a strip of {} has more than two controls", s.surface));
+                if s.controls.len() > STRIP_CONTROLS {
+                    return Err(format!("a strip of {} has more than {STRIP_CONTROLS} controls", s.surface));
                 }
                 if let Some(c) = s.controls.iter().find(|c| !d.flaps.contains_key(&c.input)) {
                     return Err(format!("no [flaps] entry for {:?}", c.input));
@@ -719,7 +786,7 @@ impl Aircraft {
                     let lerp = |k: usize| p[i][k] + t * (p[i + 1][k] - p[i][k]);
                     Some((DVec3::new(0.0, lerp(1), lerp(2)), lerp(3)))
                 });
-                let mut controls = [None; 2];
+                let mut controls = [None; STRIP_CONTROLS];
                 for (slot, c) in controls.iter_mut().zip(&s.controls) {
                     *slot = Some(*c);
                 }
@@ -1016,7 +1083,7 @@ impl Aircraft {
             hull_parts: Vec::new(),
             body_legs,
             part_masses,
-            bears: crate::ground::bears(d.structure.as_ref().map_or(d.mass, |s| s.mass), d.wing_area, &d.contacts),
+            bears: crate::ground::bears(d.structure.as_ref().map_or(d.mass, |s| s.mass), d.structure.as_ref().and_then(|s| s.landing_mass), d.wing_area, &d.contacts),
             points: Vec::new(),
             tanks,
             skeleton: Skeleton::default(),

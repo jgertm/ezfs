@@ -102,8 +102,9 @@ fn rates_after(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -
         up: s.att.conjugate() * (local.frame * DVec3::NEG_Z),
         height: g.height - (earth.ground)(g.lat, g.lon),
     };
-    let e = evaluate_after(ac, &air, s, c, Some(plane), dt);
     let ground = ground_loads(ac, earth, s, &local, c);
+    let c = &if ground.on_ground { *c } else { Controls { reverse: 0.0, ..*c } };
+    let e = evaluate_after(ac, &air, s, c, Some(plane), dt);
 
     let force = s.att * e.loads.force + ground.force;
     let gravity = normal_gravity(s.pos);
@@ -181,10 +182,7 @@ pub fn relaxed(ac: &Aircraft, s: &State, e: &Evaluation, dt: f64) -> State {
         core: relax(s.core, e.core_target, e.core_rate, dt, 1.0),
         jets: std::array::from_fn(|i| {
             let (now, run) = (s.jets[i], &e.jets[i]);
-            crate::jet::Jet {
-                speed: relax(now.speed, run.target.speed, run.rate[0], dt, 1.0),
-                reheat: relax(now.reheat, run.target.reheat, run.rate[1], dt, 1.0),
-            }
+            now.towards(&run.target, run.rate, dt)
         }),
         elevator: e.elevator,
         stick: e.stick,
@@ -242,8 +240,9 @@ pub fn step(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -> S
             s.gear + (lever.clamp(0.0, 1.0) - s.gear).clamp(-dt / time, dt / time)
         }),
         airbrake: ac.airbrake_time.map_or(0.0, |time| {
-            s.airbrake + (c.airbrake.clamp(0.0, 1.0) - s.airbrake).clamp(-dt / time, dt / time)
+            s.airbrake + (airbrake_lever(ac, s, c, r.on_ground) - s.airbrake).clamp(-dt / time, dt / time)
         }),
+        autobrake: autobrake(ac, s, c, &r, dt),
         tyres,
         used: crate::fuel::after(ac, s, &r.evaluation.fuel_flow, dt),
         load_factor: r.load_factor(),
@@ -256,6 +255,46 @@ pub fn step(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -> S
     let next = after_strikes(ac, earth.solids, s, next);
     // The airframe itself touches nothing in a flight that goes well.
     if next.crashed || r.crashed { wreck::after_touches(ac, earth, s, next, r.on_ground) } else { next }
+}
+
+/// With less lever than this the engines idle, for what works by itself
+/// after a landing.
+const IDLE_LEVER: f64 = 0.02;
+
+/// The speed, m/s, that turns the wheels fast enough for the armed spoilers:
+/// 60 kt, an estimate.
+const WHEELS_TURN: f64 = 31.0;
+
+/// Where the airbrake heads for: the lever, or all the way after a touchdown
+/// with the engines idle, if it is armed or the engines reverse.
+fn airbrake_lever(ac: &Aircraft, s: &State, c: &Controls, on_ground: bool) -> f64 {
+    let flight = ac.description.airbrake_flight;
+    let out = s.vel.length() > WHEELS_TURN || s.airbrake > flight;
+    let lever = c.airbrake.clamp(0.0, 1.0);
+    match on_ground {
+        true if out && c.throttle < IDLE_LEVER && (c.spoilers_armed || c.reverse > 0.0) && flight < 1.0 => 1.0,
+        true => lever,
+        false => lever.min(flight),
+    }
+}
+
+/// How fast the autobrake's pressure follows the deceleration, 1/s for each
+/// m/s^2 that is missing, and how fast it lets go, 1/s: estimates.
+const AUTOBRAKE_GAIN: f64 = 0.15;
+const AUTOBRAKE_RELEASE: f64 = 2.0;
+
+/// The autobrake after `dt`: it holds its setting's deceleration, with the
+/// spoilers and the reversers, from the touchdown until the pilot brakes or
+/// opens the throttle.
+fn autobrake(ac: &Aircraft, s: &State, c: &Controls, r: &Rates, dt: f64) -> f64 {
+    let asked = usize::from(c.autobrake).checked_sub(1).and_then(|i| ac.description.autobrake.get(i));
+    match asked {
+        Some(asked) if r.on_ground && c.throttle < IDLE_LEVER && c.brake < 0.05 => {
+            let slows = -r.acceleration.dot(s.vel.normalize_or_zero());
+            (s.autobrake + AUTOBRAKE_GAIN * (asked - slows) * dt).clamp(0.0, 1.0)
+        }
+        _ => (s.autobrake - AUTOBRAKE_RELEASE * dt).max(0.0),
+    }
 }
 
 /// `next` without the legs that bore too much. A skid that did is the end

@@ -34,6 +34,7 @@ rust_test(
     size = "small",
     srcs = ["tests/world.rs"],
     data = [
+        "//assets/aircraft/b738:flight",
         "//assets/aircraft/c172sp:flight",
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pc21:flight",

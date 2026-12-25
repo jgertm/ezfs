@@ -6,7 +6,7 @@ use input::{Inputs, Keys, Pad, Saved, Tracking};
 use session::flight::{self, Flight};
 use sim::{Aircraft, Earth};
 
-const FLEET: [&str; 4] = ["c172sp", "pc21", "f4u", "t38a"];
+const FLEET: [&str; 5] = ["b738", "c172sp", "pc21", "f4u", "t38a"];
 
 fn aircraft(id: &str) -> Aircraft {
     Aircraft::from_json(&std::fs::read_to_string(format!("assets/aircraft/{id}/flight.json")).unwrap()).unwrap()
@@ -64,7 +64,7 @@ const KEYS: Hold = Hold { pad: false, pull: 1.0, roll: 0.0, frame: 1.0 / 60.0 };
 #[test]
 fn the_keys_stop_short_of_the_limit_load() {
     let fleet = FLEET.map(aircraft);
-    let runs: Vec<_> = (0..4).flat_map(|n| [0.5, 0.7, 0.85].into_iter().flat_map(move |of| [300.0, 6000.0].map(|height| (n, of, height)))).collect();
+    let runs: Vec<_> = (0..FLEET.len()).flat_map(|n| [0.5, 0.7, 0.85].into_iter().flat_map(move |of| [300.0, 6000.0].map(|height| (n, of, height)))).collect();
     let told = laps::parallel::map(&runs, |_, &(n, of, height)| {
         let ac = &fleet[n];
         let limits = ac.structure.as_ref().unwrap();

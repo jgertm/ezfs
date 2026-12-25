@@ -227,3 +227,18 @@ fn a_fast_start_in_the_air_is_trimmed() {
         assert!(most <= 600, "{id}: a step of {most} evaluations");
     }
 }
+
+/// A start in the air on approach has its flaps down, not on their way
+/// there, and level flight is found with them: slower at the same power.
+#[test]
+fn a_start_with_flaps_is_trimmed_with_them() {
+    let ac = aircraft("c172sp");
+    let at = sim::Geodetic { height: 600.0, ..site().start() };
+    let [up, down] = [0.0, 1.0].map(|flaps| {
+        let controls = Controls { throttle: 0.8, flaps, ..Controls::default() };
+        let state = State::at(at, 0.5, 38.0).airborne(&ac, &controls);
+        assert_eq!(state.flap, flaps);
+        level_trim::level(&ac, &Earth::SMOOTH, &state, controls).expect("level flight").speed
+    });
+    assert!(down < 0.8 * up, "{down:.1} m/s with flaps, {up:.1} without");
+}

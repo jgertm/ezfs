@@ -61,7 +61,7 @@ fn wing_of(section: Section, span: f64, chord: impl Fn(f64) -> f64, n: usize) ->
             }
         })
         .collect();
-    let plain = Flap { effectiveness: 1.0, saturation: 1.0, stall_shift: 0.0, drag: 0.0, reversal: None };
+    let plain = Flap { effectiveness: 1.0, saturation: 1.0, stall_shift: 0.0, drag: 0.0, stall_delay: 0.0, area: None, reversal: None };
     Aircraft::new(Description {
         name: "wing".into(),
         mass: 1.0,
@@ -99,6 +99,10 @@ fn wing_of(section: Section, span: f64, chord: impl Fn(f64) -> f64, n: usize) ->
         flap_time: 1.0,
         gear_time: None,
         airbrake_time: None,
+        airbrake_flight: 1.0,
+        slats: vec![],
+        flap_positions: vec![],
+        autobrake: vec![],
         contacts: Vec::new(),
         hull: Hull { points: Vec::new() },
         loading: None,

@@ -196,6 +196,10 @@ From 90 to 160 degrees from the intake, the levels agree within 2 dB. Nearer the
 There, the measurements contain internal noise and shock noise, which the model omits.
 The model also omits the crackle of an afterburner. The change of its direction with the speed of the jet is an estimate.
 Behind an afterburner, the low frequencies are louder, and shocks add high frequencies. One recording of a T-38 gives this change.
+The noise of a turbofan has three parts: the core, the jet of the core, and the cold jet around it.
+The loss of core noise in the turbines comes from [NASA/TM-20220008026](https://ntrs.nasa.gov/citations/20220008026). Each jet mixes by itself, which is an estimate.
+`//sound:synth_test` compares the 737-800 with its certified noise. At the take-off, the model is 2 dB louder.
+No recording of a turbofan was used. The tones of its fan are an estimate, and the model has no buzz of a supersonic fan.
 The first two jets have their own tones. More jets make these tones louder. A jet without fuel is audible until it is below its idle speed.
 Outside, the sound of a jet aircraft is 20 dB below the calculated level. An afterburner is otherwise louder than the output permits.
 The compressor of a jet makes tones, their haze, and a hiss. The gearbox of each engine makes two tones, which change at the gear shift.

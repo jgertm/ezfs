@@ -7,7 +7,7 @@ use sim::damage::PARTS;
 use sim::{Aircraft, Controls, DT, Damage, Earth, Part, State, rates, step, telemetry};
 
 const EARTH: Earth = Earth::SMOOTH;
-const FLEET: [(&str, f64); 4] = [("c172sp", 55.0), ("pc21", 110.0), ("f4u", 110.0), ("t38a", 200.0)];
+const FLEET: [(&str, f64); 5] = [("b738", 120.0), ("c172sp", 55.0), ("pc21", 110.0), ("f4u", 110.0), ("t38a", 200.0)];
 
 fn aircraft(id: &str) -> Aircraft {
     flightlab::load(&format!("assets/aircraft/{id}/flight.json"))
@@ -61,7 +61,8 @@ fn a_lost_wing_rolls_to_its_side_and_a_lost_elevator_does_not_pitch() {
         let (start, c) = cruise(&ac, speed);
         for (part, side) in [(Part::LeftWing, -1.0), (Part::RightWing, 1.0), (Part::LeftTip, -1.0), (Part::RightTip, 1.0)] {
             let s = flown(&ac, broken(&ac, start, &[part]), &c, 0.3);
-            assert!(s.omega.x * side > 0.2, "{id} without {part:?} rolls at {}", s.omega.x);
+            // A long wing is slow to roll.
+            assert!(s.omega.x * side > 0.2_f64.min(3.0 / ac.wing_span), "{id} without {part:?} rolls at {}", s.omega.x);
         }
         let pulled = Controls { pitch: 0.5, ..c };
         let pitch = |s: State| (flown(&ac, s, &pulled, 0.5).omega - flown(&ac, s, &c, 0.5).omega).y;
@@ -221,12 +222,14 @@ fn limits(ac: &Aircraft) -> &sim::structure::Structure {
 
 const BREAKS: Earth = Earth { loads_break: true, ..EARTH };
 
-/// The stick back or forward to `g`, reached over two seconds and held to
-/// the end; and the most g on the way.
+/// The stick back or forward to `g`, reached over two seconds or more and
+/// held; and the most g on the way.
 fn pulled(ac: &Aircraft, start: State, c: &Controls, g: f64, seconds: f64) -> (State, f64) {
     let (mut most, mut held): (f64, f64) = (0.0, 0.0);
-    let end = (0..(seconds / DT) as usize).fold(start, |s, n| {
-        let wanted = 1.0 + (g - 1.0) * (n as f64 * DT / 2.0).min(1.0);
+    // A large aircraft follows the stick later.
+    let reach = ac.chord.max(2.0);
+    let end = (0..((seconds + reach) / DT) as usize).fold(start, |s, n| {
+        let wanted = 1.0 + (g - 1.0) * (n as f64 * DT / reach).min(1.0);
         let off = (wanted - s.load_factor) / g.abs();
         held += 1.5 * DT * off;
         let pitch = c.pitch + held + 0.3 * off - 0.4 * s.omega.y;
@@ -257,7 +260,7 @@ fn hard_flying_within_the_limits_breaks_nothing_and_past_them_a_wing_goes() {
                 let heavy = (ac.mass / limits(&ac).mass).max(1.0);
                 let [up, down] = limits(&ac).load_factor.map(|g| g / heavy);
                 for g in [0.93 * up, 0.87 * down] {
-                    let (end, most) = pulled(&ac, start, &c, g, 4.0);
+                    let (end, most) = pulled(&ac, start, &c, g, 2.0);
                     assert!(most / g > 0.8, "{id}: {most} g, not {g}");
                     assert!(end.damage.is_whole() && !end.crashed, "{id} at {most} g: {:?}", end.damage);
                 }
@@ -280,7 +283,7 @@ fn flaps_gear_and_tail_go_past_their_speeds_and_not_at_them() {
         let l = limits(&ac);
         // Held at a speed, by a flight that starts at it each half second.
         let at = |speed: f64, c: Controls, gear: f64, seconds: f64| {
-            let (start, trimmed) = cruise(&ac, 0.5 * l.never_exceed);
+            let (start, trimmed) = cruise(&ac, speed.max(0.55 * l.never_exceed).min(0.9 * l.never_exceed.min(230.0)));
             let c = Controls { flaps: c.flaps, gear, ..trimmed };
             let equivalent = (sim::atmosphere::SEA_LEVEL_DENSITY / sim::atmosphere::air(1500.0, 0.0).density).sqrt();
             let vel = start.vel.normalize() * speed * equivalent;
@@ -327,7 +330,7 @@ fn a_wreck_slides_on_and_comes_to_rest() {
     for (id, speed) in FLEET {
         let ac = aircraft(id);
         for (sink, bank, nose_down) in [(12.0, 0.0, 0.0), (20.0, 0.6, 0.2), (15.0, 3.0, 0.0), (0.5 * speed, -0.3, 1.2), (3.0, 1.5, -0.3)] {
-            let path = dropped(&ac, &BREAKS, 6.0, sink, speed, bank, nose_down, 40.0);
+            let path = dropped(&ac, &BREAKS, 6.0, sink, speed, bank, nose_down, f64::max(40.0, 2.0 * ac.wing_span));
             let crash = path.iter().position(|s| s.crashed).unwrap_or_else(|| panic!("{id}: no crash"));
             let end = path.last().unwrap();
             let slid = path[crash].pos.distance(end.pos);
@@ -357,6 +360,25 @@ fn a_hard_landing_breaks_the_gear_and_a_firm_one_does_not() {
     }
 }
 
+/// Along a shore, with the water under its right half: the ground under the
+/// other half holds it.
+#[test]
+fn a_wreck_across_a_shore_comes_to_rest() {
+    let shore = flightlab::site().lon;
+    for (id, _) in FLEET {
+        let ac = aircraft(id);
+        let earth = Earth { water: &move |_, lon| lon > shore, ..BREAKS };
+        for (sink, bank) in [(12.0, 0.0), (12.0, -0.3), (15.0, 3.0)] {
+            let path = dropped(&ac, &earth, 6.0, sink, 5.0, bank, 0.0, f64::max(60.0, 3.0 * ac.wing_span));
+            let still = path.iter().position(|s| s.crashed && s.vel == DVec3::ZERO);
+            let end = path.last().unwrap();
+            let place = sim::geodesy::from_ecef(end.pos);
+            println!("{id} {sink} {bank}: still at {:?} s, {:.1} m high, {:.1} m from the shore", still.map(|n| n as f64 * DT), place.height, (place.lon - shore) * 6.378e6 * place.lat.cos());
+            assert!(still.is_some(), "{id}: still moves at {} m/s, {} rad/s", end.vel.length(), end.omega.length());
+        }
+    }
+}
+
 /// Into deep water, at any attitude: the wreck stops at the surface, slows
 /// down on it, sinks out of sight and stays there, its fire out. An aircraft
 /// whole and on its wheels goes the same way.
@@ -367,10 +389,10 @@ fn a_wreck_in_water_sinks() {
         for breaks in [true, false] {
             let earth = Earth { water: &|_, _| true, loads_break: breaks, ..EARTH };
             for (sink, bank, nose_down) in [(1.0, 0.0, -0.05), (12.0, 0.0, 0.0), (15.0, 3.0, 0.0), (0.5 * speed, -0.3, 1.2)] {
-                let path = dropped(&ac, &earth, 6.0, sink, speed, bank, nose_down, 60.0);
+                let path = dropped(&ac, &earth, 6.0, sink, speed, bank, nose_down, f64::max(60.0, 3.0 * ac.wing_span));
                 let height = |s: &State| sim::geodesy::from_ecef(s.pos).height;
                 let crash = path.iter().position(|s| s.crashed).unwrap_or_else(|| panic!("{id}: no crash"));
-                let under = path.iter().position(|s| height(s) < -1.0).unwrap_or_else(|| panic!("{id}: it floats"));
+                let under = path.iter().position(|s| height(s) < -1.0).unwrap_or_else(|| panic!("{id}: it floats at {} m, {} m/s", height(path.last().unwrap()), path.last().unwrap().vel));
                 let end = path.last().unwrap();
                 let still = path.iter().position(|s| s.crashed && s.vel == DVec3::ZERO);
                 println!("{id} {breaks} {sink}: crash at {:.1} s, {:.0} m/s when 1 m under at {:.1} s, still at {:?} s, {:.1} m deep", crash as f64 * DT, path[under].vel.length(), under as f64 * DT, still.map(|n| n as f64 * DT), -height(end));

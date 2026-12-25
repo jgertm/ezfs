@@ -192,6 +192,17 @@ pub struct Flap {
     /// edition, section on flap drag, gives 1.7 for plain and split flaps
     /// and 0.9 for slotted ones.
     pub drag: f64,
+    /// Of a slat or another leading-edge device: how much later the section
+    /// stalls, rad for each radian of its travel. It keeps the flow attached
+    /// round the nose, and adds lift only there. The stall at a negative
+    /// angle stays where it is.
+    #[serde(default)]
+    pub stall_delay: f64,
+    /// The chord that the part adds as it moves out, over the section's, and
+    /// the deflection, rad, where all of it is out: a slat, or a flap that
+    /// moves aft before it turns (Fowler's). It grows in a straight line.
+    #[serde(default)]
+    pub area: Option<[f64; 2]>,
     /// The dynamic pressure, Pa, at which the control reverses: its load
     /// turns the elastic wing the other way, so its lift falls in a
     /// straight line to zero there. None: a stiff surface.
@@ -218,6 +229,10 @@ pub struct FlapEffect {
     pub zero_lift_shift: f64,
     /// Shift of both stall angles, rad.
     pub stall_shift: f64,
+    /// Shift of the stall angle upwards alone, rad.
+    pub stall_delay: f64,
+    /// The chord added, over the section's.
+    pub area: f64,
     /// Added moment coefficient about the quarter chord.
     pub moment: f64,
     /// Added profile drag coefficient.
@@ -250,6 +265,8 @@ pub fn flap_effect(d: &Deflected) -> FlapEffect {
     FlapEffect {
         zero_lift_shift: shift,
         stall_shift: f.stall_shift * shift,
+        stall_delay: f.stall_delay * d.deflection,
+        area: f.area.map_or(0.0, |[most, at]| most * (d.deflection / at).clamp(0.0, 1.0)),
         moment: moment * effective,
         drag: f.drag * d.chord_fraction.powf(1.38) * d.deflection.sin().powi(2),
         chord_line: d.chord_fraction * d.deflection,
@@ -265,6 +282,8 @@ impl std::ops::Add for FlapEffect {
         FlapEffect {
             zero_lift_shift: self.zero_lift_shift + o.zero_lift_shift,
             stall_shift: self.stall_shift + o.stall_shift,
+            stall_delay: self.stall_delay + o.stall_delay,
+            area: self.area + o.area,
             moment: self.moment + o.moment,
             drag: self.drag + o.drag,
             chord_line: self.chord_line + o.chord_line,
@@ -280,6 +299,8 @@ impl std::ops::Mul<f64> for FlapEffect {
         FlapEffect {
             zero_lift_shift: self.zero_lift_shift * k,
             stall_shift: self.stall_shift * k,
+            stall_delay: self.stall_delay * k,
+            area: self.area * k,
             moment: self.moment * k,
             drag: self.drag * k,
             chord_line: self.chord_line * k,
@@ -432,7 +453,7 @@ impl Subsonic {
     pub fn steady_attachment(&self, alpha: f64, flap: &FlapEffect) -> f64 {
         let alpha = wrap(alpha);
         let k = self.stall_sharpness;
-        logistic(k * (self.stall_alpha + flap.stall_shift - alpha))
+        logistic(k * (self.stall_alpha + flap.stall_shift + flap.stall_delay - alpha))
             * logistic(k * (alpha - self.negative_stall_alpha - flap.stall_shift))
     }
 
@@ -520,10 +541,14 @@ impl Section {
 
     /// `reynolds` is the Reynolds number of the chord.
     pub fn coefficients(&self, alpha: f64, mach: f64, reynolds: f64, attached: f64, flap: &FlapEffect) -> Coefficients {
-        match self {
+        let c = match self {
             Section::Subsonic(s) => s.coefficients(alpha, mach, attached, flap),
             Section::Transonic(t) => t.coefficients(alpha, mach, reynolds, attached, flap),
-        }
+        };
+        // They stay over the section's own chord. The added chord is taken as
+        // even about the quarter chord.
+        let chord = 1.0 + flap.area;
+        Coefficients { lift: c.lift * chord, drag: c.drag * chord, moment: c.moment * chord * chord }
     }
 
     /// The Mach number above which the section's compressibility rule
@@ -628,10 +653,24 @@ mod tests {
         }
     }
 
+    /// A slat puts off the stall, and leaves the flow at usual angles alone.
+    #[test]
+    fn a_slat_delays_the_stall_and_changes_nothing_before_it() {
+        let s = section();
+        let flap = Flap { effectiveness: 0.0, saturation: 1.0, stall_shift: 0.0, drag: 0.0, stall_delay: 0.25, area: None, reversal: None };
+        let (none, out) = (FlapEffect::default(), flap_effect(&Deflected { chord_fraction: 0.15, deflection: 1.0, flap }));
+        let at = |alpha: f64, e: &FlapEffect| s.coefficients(alpha, 0.0, s.steady_attachment(alpha, e), e);
+        let peak = |e: &FlapEffect| (0..600).map(|i| at(i as f64 * 0.001, e).lift).fold(0.0, f64::max);
+        assert!(peak(&out) > peak(&none) + 0.5);
+        for alpha in [0.0, 0.05, 0.1] {
+            assert!((at(alpha, &out).lift - at(alpha, &none).lift).abs() < 0.05 && at(alpha, &out).drag < at(alpha, &none).drag + 1e-3, "{alpha}");
+        }
+    }
+
     #[test]
     fn a_flap_adds_lift_drag_and_nose_down_moment_and_stalls_earlier() {
         let s = section();
-        let flap = Flap { effectiveness: 0.9, saturation: 0.7, stall_shift: 0.4, drag: 0.9, reversal: None };
+        let flap = Flap { effectiveness: 0.9, saturation: 0.7, stall_shift: 0.4, drag: 0.9, stall_delay: 0.0, area: None, reversal: None };
         let down = flap_effect(&Deflected { chord_fraction: 0.3, deflection: 0.35, flap });
         let none = FlapEffect::default();
         let at = |alpha: f64, e: &FlapEffect| s.coefficients(alpha, 0.0, s.steady_attachment(alpha, e), e);
@@ -675,7 +714,7 @@ mod tests {
             }
         }
         // A flap in supersonic flow: 4 E delta / beta, at its own middle.
-        let flap = Flap { effectiveness: 1.0, saturation: 10.0, stall_shift: 0.0, drag: 0.0, reversal: None };
+        let flap = Flap { effectiveness: 1.0, saturation: 10.0, stall_shift: 0.0, drag: 0.0, stall_delay: 0.0, area: None, reversal: None };
         let down = flap_effect(&Deflected { chord_fraction: 0.25, deflection: 0.04, flap });
         let (with, without) = (at(1.5, &down), at(1.5, &none));
         let lift = with.lift - without.lift;

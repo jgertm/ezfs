@@ -32,6 +32,8 @@ pub struct Visual {
     /// Its rotors, as the renderer finds them (`model::rotors`): for
     /// saying where their blades are drawn.
     rotors: Vec<model::Rotor>,
+    /// Where each node is as the model is drawn (`model::rest`).
+    rest: Vec<Mat4>,
     /// The parts whose loss takes each node along (`breaking`).
     parts: Vec<Vec<Part>>,
 }
@@ -63,6 +65,7 @@ impl Visual {
             reach: model::reach(&model, model.aircraft.reference_cg) as f64,
             rotors: model::rotors(&model),
             parts: crate::breaking::parts(&model),
+            rest: model::rest(&model),
             model,
             wheel_radius,
         }
@@ -95,8 +98,14 @@ fn pose(visual: &Visual, ac: &Aircraft, state: &State, c: &Controls, rolled: f64
             })
         })
     };
-    // The pedals turn the nose wheel through part of its travel only.
-    let steering = c.yaw.clamp(-1.0, 1.0) * ac.contacts.iter().map(|k| k.steer_max).fold(0.0, f64::max);
+    // The pedals turn the nose wheel through part of its travel only, and with a tiller farther
+    // at a walking pace.
+    let steering = c.yaw.clamp(-1.0, 1.0) * ac.contacts.iter().map(|k| sim::ground::steering(k, state.vel.length())).fold(0.0, f64::max);
+    // The jet on a node's side of the aircraft.
+    let jet = |node: usize| {
+        let right = visual.rest[node].w_axis.x > 0.0;
+        ac.jets.iter().position(|j| (j.nozzle.y > 0.0) == right).map(|i| (state.jets[i], ac.jets[i].engine.rpm()))
+    };
     let armament = ac.description.fitted.map(|i| ac.description.armaments[i].id.as_str());
     let there = |node: usize| !visual.parts[node].iter().any(|&part| state.damage.gone(part));
     model::pose(&visual.model, armament, there, |node, a: &Articulation| {
@@ -123,6 +132,19 @@ fn pose(visual: &Visual, ac: &Aircraft, state: &State, c: &Controls, rolled: f64
             // Doors that open while the gear moves, and are shut down and up.
             "gear_door" => (4.0 * state.gear.min(1.0 - state.gear)).clamp(0.0, 1.0),
             "airbrake" => state.airbrake,
+            "slat" => ac.slats(state.flap),
+            // Panels that rise with the airbrake's lever on both sides, and with the ailerons on one.
+            "flight_spoiler" => {
+                let lever = (state.airbrake / ac.description.airbrake_flight).min(1.0);
+                a.sense as f64 * (lever + a.sense as f64 * state.aileron).clamp(0.0, 1.0)
+            }
+            "ground_spoiler" => {
+                let flight = ac.description.airbrake_flight;
+                ((state.airbrake - flight) / (1.0 - flight).max(1e-9)).clamp(0.0, 1.0)
+            }
+            "reverser" => jet(node).map_or(0.0, |(jet, _)| jet.reverse),
+            // The state has no angle of the fan. It turns too fast for one to be seen.
+            "fan" => jet(node).map_or(0.0, |(jet, rpm)| (state.time * jet.speed * rpm / 60.0).fract() * std::f64::consts::TAU),
             "nose_wheel_steering" if a.max > 0.0 => steering / a.max as f64,
             "propeller" => state.propeller_angle,
             "wheel" => visual.wheel_radius[node].map_or(0.0, |radius| rolled / radius as f64),
