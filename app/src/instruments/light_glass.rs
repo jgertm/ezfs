@@ -1,7 +1,7 @@
 //! The two displays of a light aircraft with one piston engine, under one
 //! hood. The layout, the colours and the scales are our own.
-use super::transport::{BEZEL, CYAN, DIM, FEET, FEET_PER_MINUTE, GREEN, KNOTS, RED, TAPE, attitude, fitted, screen, tape, window};
-use super::{AirspeedMarks, Color, Face, GOLD, WHITE, polar, radial};
+use super::transport::{BEZEL, CYAN, DIM, FEET, FEET_PER_MINUTE, GREEN, KNOTS, RED, TAPE, attitude, bug, fitted, heading_bug, screen, tape, window};
+use super::{AirspeedMarks, Automatics, Color, Face, GOLD, WHITE, polar, radial};
 use render::ui::Frame;
 use sim::Telemetry;
 
@@ -18,11 +18,12 @@ const FOOT: f32 = 0.135;
 /// What a US gallon of fuel weighs, kg: 6.0 lb (SR22 handbook, P/N 13772-001, section 5).
 const GALLON: f64 = 6.0 * 0.45359237;
 
-fn flight(f: &mut Frame, x: f32, y: f32, t: &Telemetry, marks: &AirspeedMarks) {
+fn flight(f: &mut Frame, x: f32, y: f32, t: &Telemetry, a: &Automatics, marks: &AirspeedMarks) {
     screen(f, x, y, SCREEN);
     let (top, height) = (y + 17., 126.);
     let middle = top + height * 0.5;
     attitude(f, x + 124., middle, [148., height], t);
+    a.draw(f, x + 124., y + 4., 37., 8.5);
 
     let knots = (t.ias * KNOTS) as f32;
     tape(f, [x + 2., top, 44., height], 1., knots, KNOT, 10, 2, |n| n.to_string());
@@ -35,14 +36,20 @@ fn flight(f: &mut Frame, x: f32, y: f32, t: &Telemetry, marks: &AirspeedMarks) {
     }
     f.rect(x + 39., top.min(at(red)), 7., at(red) - top.min(at(red)), RED);
     f.clip(mark, [x + 2., top, 44., height]);
+    if let Some(to) = a.speed {
+        bug(f, [x + 2., top, 44., height], 1., knots, KNOT, (to * KNOTS) as f32);
+    }
     let fast = knots > red as f32;
     window(f, x + 1., middle, 38., &format!("{knots:.0}"), if t.stalled || fast { RED } else { WHITE });
-    Face::Display.centered(f, x + 22., y + 3., 11., "KIAS", CYAN);
+    Face::Display.centered(f, x + 22., y + 3., 11., &a.speed.map_or("KIAS".into(), |v| format!("{:.0}", v * KNOTS)), CYAN);
 
     let feet = (t.altitude * FEET) as f32;
     tape(f, [x + 202., top, 40., height], -1., feet, FOOT, 100, 2, |n| n.to_string());
+    if let Some(to) = a.altitude {
+        bug(f, [x + 202., top, 40., height], -1., feet, FOOT, (to * FEET) as f32);
+    }
     window(f, x + 199., middle, 44., &format!("{:.0}", (feet / 10.).round() * 10. + 0.), WHITE);
-    Face::Display.centered(f, x + 222., y + 3., 11., "FT", CYAN);
+    Face::Display.centered(f, x + 222., y + 3., 11., &a.altitude.map_or("FT".into(), |v| format!("{:.0}", v * FEET)), CYAN);
     // The vertical speed: a bar to 2000 ft/min, and its number.
     let climb = (t.vertical_speed * FEET_PER_MINUTE) as f32;
     let far = |v: f32| v.clamp(-2000., 2000.) * 0.03;
@@ -80,6 +87,9 @@ fn flight(f: &mut Frame, x: f32, y: f32, t: &Telemetry, marks: &AirspeedMarks) {
             };
             Face::Display.centered(f, tx, ty - 5., 10., &label, WHITE);
         }
+    }
+    if let Some(to) = a.heading {
+        heading_bug(f, cx, cy, r - 7., to.to_degrees() as f32 - heading, 45.);
     }
     f.clip(mark, [x + 50., top + height, 148., SCREEN[1] - height - 17.]);
     f.rect(cx - 18., top + height - 14., 36., 17., BEZEL);
@@ -141,7 +151,7 @@ fn systems(f: &mut Frame, x: f32, y: f32, t: &Telemetry) {
     }
 }
 
-pub(super) fn draw(f: &mut Frame, t: &Telemetry, marks: &AirspeedMarks) {
+pub(super) fn draw(f: &mut Frame, t: &Telemetry, a: &Automatics, marks: &AirspeedMarks) {
     // The hood: an arch over both displays, and the panel below it.
     let (cx, half, rise) = (378., 524., 34.);
     let arch = |grow: f32| {
@@ -156,6 +166,6 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry, marks: &AirspeedMarks) {
     };
     f.polygon(&arch(6.), HOOD);
     f.polygon(&arch(-6.), PANEL);
-    flight(f, 14., 11., t, marks);
+    flight(f, 14., 11., t, a, marks);
     systems(f, 298., 11., t);
 }

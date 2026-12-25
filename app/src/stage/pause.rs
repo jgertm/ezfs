@@ -35,6 +35,10 @@ pub(crate) fn text_size(_: &App) -> f32 {
 
 pub(crate) fn draw_actions(_: &App, _: &mut Frame) {}
 
+pub(crate) fn actions_key(_: &mut App, _: &str, _: bool) -> bool {
+    false
+}
+
 pub(crate) fn draw(_: &App, _: &mut Frame) {}
 
 pub(crate) fn watch_pointer(_: &crate::Shared) {}

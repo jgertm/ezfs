@@ -154,7 +154,7 @@ pub fn arrived(ac: &Aircraft, earth: &Earth, before: &Flight, made: Flight) -> F
     let autopilot = match before.autopilot.engaged {
         true => autopilot::engage(ac, earth, s, c).map_or(Autopilot::default(), |on| {
             let turns = before.autopilot.heading.is_some() || before.autopilot.path.is_some();
-            Autopilot { heading: turns.then(|| autopilot::heading(s)), climb: before.autopilot.climb, ..on }
+            Autopilot { heading: turns.then(|| autopilot::heading(s)), ..on }
         }),
         false => Autopilot::default(),
     };

@@ -673,12 +673,43 @@ impl Panel {
 /// panel's display, and says what goes beside it; None where there is none.
 pub type Map<'a> = dyn FnMut(&mut Frame, [f32; 4]) -> Option<Page> + 'a;
 
+/// What the displays show of the autopilot and the autothrottle: the words
+/// of their modes, and the values selected.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Automatics {
+    /// What fly now: the thrust, the bank and the climb; "" for none.
+    pub modes: [&'static str; 3],
+    /// What takes over by itself.
+    pub armed: &'static str,
+    /// The vertical mode does not do what is selected.
+    pub short: bool,
+    /// m/s indicated, m above sea level, and rad.
+    pub speed: Option<f64>,
+    pub altitude: Option<f64>,
+    pub heading: Option<f64>,
+}
+
+impl Automatics {
+    /// The words about (`x`, `y`), a column of `width` to each: green, white
+    /// for what is armed, and amber.
+    fn draw(&self, f: &mut Frame, x: f32, y: f32, width: f32, height: f32) {
+        let [thrust, lateral, vertical] = self.modes;
+        let vertical_color = if self.short { GOLD } else { transport::GREEN };
+        for (i, (word, color)) in [(thrust, transport::GREEN), (lateral, transport::GREEN), (vertical, vertical_color), (self.armed, WHITE)].into_iter().enumerate() {
+            if !word.is_empty() {
+                transport::fitted(f, x + (i as f32 - 1.5) * width, y, width - 5., height, word, color);
+            }
+        }
+    }
+}
+
 /// Draws an aircraft's cockpit panel.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     frame: &mut Frame,
     placed: &Panel,
     t: &Telemetry,
+    automatics: &Automatics,
     omega: glam::DVec3,
     eye: glam::Vec3,
     rotation: glam::Quat,
@@ -718,11 +749,11 @@ pub fn draw(
             panel.rect(cx - half, 24., 2. * half, 490., [0.11, 0.12, 0.13, 1.]);
             // No map is made for a display that the picture does not show.
             let shows = frame.shows_panel(size, pc21::MAP, origin - eye, rotation, scale, fov);
-            pc21::draw(&mut panel, t, &mut |f, rect| if shows { map(f, rect) } else { None });
+            pc21::draw(&mut panel, t, automatics, &mut |f, rect| if shows { map(f, rect) } else { None });
         }
         PanelKind::Jet => jet::draw(&mut panel, t, omega),
-        PanelKind::Transport => transport::draw(&mut panel, t, placed.transport.as_ref().expect("a transport's marks")),
-        PanelKind::LightGlass => light_glass::draw(&mut panel, t, placed.airspeed.as_ref().expect("a light glass panel has airspeed marks")),
+        PanelKind::Transport => transport::draw(&mut panel, t, automatics, placed.transport.as_ref().expect("a transport's marks")),
+        PanelKind::LightGlass => light_glass::draw(&mut panel, t, automatics, placed.airspeed.as_ref().expect("a light glass panel has airspeed marks")),
     }
     frame.project_panel(panel, origin - eye, rotation, scale, fov);
 }
@@ -809,7 +840,7 @@ mod tests {
         /// picture of `size` pixels, at `pitch` and `roll`, degrees.
         fn panel(&self, size: (u32, u32), pitch: f64, roll: f64) -> Frame {
             let mut frame = Frame::new(size, false);
-            draw(&mut frame, &self.panel, &cruise(pitch, roll), glam::DVec3::ZERO, self.eye(), glam::Quat::IDENTITY, COCKPIT_FOV, &mut |_, _| None);
+            draw(&mut frame, &self.panel, &cruise(pitch, roll), &Automatics::default(), glam::DVec3::ZERO, self.eye(), glam::Quat::IDENTITY, COCKPIT_FOV, &mut |_, _| None);
             frame
         }
 
@@ -880,7 +911,18 @@ mod tests {
             let (x0, x1) = (a[0].min(b[0]).min(c[0]).floor() as i64, a[0].max(b[0]).max(c[0]).ceil() as i64);
             let (y0, y1) = (a[1].min(b[1]).min(c[1]).floor() as i64, a[1].max(b[1]).max(c[1]).ceil() as i64);
             for py in y0.max(top)..y1.min(top + side) {
-                for px in x0.max(left)..x1.min(left + side) {
+                // Only the row's part between the triangle's edges, a pixel
+                // wider: most of a thin triangle's box is outside it.
+                let y = py as f64 + 0.5;
+                let across = |p: [f64; 2], q: [f64; 2]| {
+                    let v = (y - p[1]) / (q[1] - p[1]);
+                    (0. ..=1.).contains(&v).then_some(p[0] + v * (q[0] - p[0]))
+                };
+                let (from, to) = [across(a, b), across(b, c), across(c, a)].into_iter().flatten().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, r), x| (l.min(x), r.max(x)));
+                if from > to {
+                    continue;
+                }
+                for px in x0.max(left).max(from as i64 - 1)..x1.min(left + side).min(to as i64 + 2) {
                     let s = [px as f64 + 0.5, py as f64 + 0.5];
                     if [edge(a, b, s), edge(b, c, s), edge(c, a, s)].iter().all(|e| e * area.signum() >= 0.) {
                         covered[((py - top) * side + px - left) as usize] = true;

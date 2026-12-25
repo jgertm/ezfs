@@ -368,6 +368,21 @@ rust_test(
     ],
 )
 
+rust_test(
+    name = "panel_test",
+    size = "small",
+    srcs = ["tests/panel.rs"],
+    data = [
+        "//assets/aircraft/pc21:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    deps = [
+        ":session",
+        "//sim",
+    ],
+)
+
 # What the pilot feels in some weather, as CSV to chart.
 rust_binary(
     name = "ride",

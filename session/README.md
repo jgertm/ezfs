@@ -39,25 +39,52 @@ The mode names are those of FAA AC 25.1329-1C:
 |---|---|
 | LVL | It holds the wings level. It does not hold a heading. |
 | HDG | It turns the short way to the selected true heading, and holds this heading. |
-| NAV | It follows the ground track of a path. The [FMS](#fms) selects it. |
+| NAV | It follows the ground track of a path (see [FMS](#fms)). |
 | ALT | It holds an altitude. |
-| VS | It climbs or descends to the selected altitude at a vertical speed. |
+| VS | It climbs or descends at a vertical speed. |
 | FLC | It climbs or descends to the selected altitude at an airspeed. |
-| VPTH | It follows the heights of a path. The FMS selects it. |
+| VNAV | It follows the heights and the speeds of a path. It operates only with NAV. |
 
-It engages in LVL and ALT, and levels off. The AP heading row in Aircraft Actions selects the heading:
+It engages in LVL and ALT, and levels off.
+NAV and VNAV show only where there is a path.
 
-- Push A to start HDG at the present heading. This also engages the autopilot. Push A again to go back to LVL.
-- Push left or right to go to the next 10° of heading.
+### Panel
 
-While the autopilot is engaged, the list has two more rows.
-The AP altitude row selects an altitude in steps of 500 ft. The autopilot then goes to it. Push A to level off.
-The AP climb row selects the vertical speed in steps of 100 ft/min. Push A to change between VS and FLC.
-The first vertical speed is that of a 3° slope.
-FLC starts at the present airspeed. Push left or right to change it by 10 kt, or Mach 0.01 in a jet from 25,000 ft.
-The row stops at the least and the most speed of the [autothrottle](#autothrottle).
+The Autopilot row in Aircraft Actions opens the panel (`src/panel.rs`). The panel stays selected for the next time. B goes back to the list.
+The panel has the same rows in each mode. With the autopilot off, it shows only Autopilot, Speed, and Autothrottle.
 
-Without the autothrottle, FLC uses the power that the pilot sets. `AP` shows in amber, with a word, when FLC cannot do what is selected:
+| Row | Left and right | A |
+|---|---|---|
+| Lateral mode, Vertical mode | The mode before or after | The next mode |
+| Heading | 10° | HDG to this heading |
+| Altitude | 500 ft | FLC to this altitude with the autothrottle on, else VS |
+| Vert speed | 100 ft/min | VS at this vertical speed |
+| Speed | 10 kt, or Mach 0.01 in a jet from 25,000 ft | The autothrottle at this speed |
+
+- A new mode operates at once.
+- A new value operates at once only if a mode flies that value. Else it is only selected. The row is dim if no mode flies its value.
+- A new lateral mode ends NAV and VNAV. A new vertical mode or speed ends only VNAV.
+- The first vertical speed is that of a 3° slope to the selected altitude. FLC starts at the present airspeed.
+- The Speed row stops at the least and the most speed of the [autothrottle](#autothrottle).
+
+The word on the Altitude row:
+
+| Word | Meaning |
+|---|---|
+| `HOLD` | The aircraft is at this altitude, or levels off. |
+| `A: FLC`, `A: VS` | Nothing goes to this altitude. A starts this mode. |
+| `ARMED` | The mode goes to this altitude. ALT then starts automatically. |
+| `CAP` | The aircraft levels off at this altitude. |
+| `AWAY` | The vertical speed leads away from this altitude. ALT does not start. |
+
+The Speed row shows what holds the airspeed: the elevator (`BY PITCH`), the autothrottle (`BY POWER`), or nothing (`NOT HELD`).
+FLC without a different altitude to go to holds the present altitude.
+
+`//session:panel_test` has the table of inputs and modes. `//app:headless_autopilot_test` operates the panel with a gamepad, with keys, and with taps. Its outputs have a picture of each state.
+
+### Power in FLC
+
+Without the autothrottle, FLC uses the power that the pilot sets. The instrument line shows an amber word when FLC cannot do what is selected:
 
 | Word | Cause |
 |---|---|
@@ -71,7 +98,7 @@ Without the autothrottle, FLC uses the power that the pilot sets. `AP` shows in 
 | Gamepad or Steam Deck | Hold X (the left face button) for 0.5 s |
 | Touch | Hold MORE for 0.5 s |
 | Keyboard | Press `\` |
-| Any device | The Autopilot row in Aircraft Actions |
+| Any device | The Autopilot row on the panel |
 
 A short press of X or MORE opens Aircraft Actions. The list opens when the button comes up.
 A long press engages or disconnects the autopilot at 0.5 s, while the button is down. The list does not open.
@@ -90,8 +117,15 @@ The autopilot also disconnects when:
 - The wing flow does not stay attached (see Limits).
 
 The autopilot does not engage on the ground, after a crash, or with the wing stalled.
-The instrument line shows `AP` in green while the autopilot is engaged, with the modes other than LVL.
-ALT shows its altitude when the aircraft is level (`AP ALT 900 FT`).
+
+The instrument line shows the modes, for example `AP  HDG 270  FLC 160 KT  ALT 5000  AT CLIMB`:
+
+| Colour | Meaning |
+|---|---|
+| Green | The mode flies the aircraft now. ALT shows its altitude when the aircraft is level. |
+| White | `ALT` and the altitude at which ALT starts automatically |
+| Grey | `SEL` and a selected altitude to which nothing goes |
+
 `AP` shows in amber for 3 s after a disconnect or a refused engagement.
 
 ### Throttle
@@ -114,7 +148,7 @@ Control forces, trim, surface stops, and hinge moments apply to the autopilot as
 | Heading | Turn rate = 0.2/s × heading error. The bank is that of a coordinated turn at this rate and speed. In LVL, the bank is 0° | 30° of bank |
 | Roll | Bank rate = 1.0/s × (commanded bank − bank) | 10°/s |
 | ALT | Vertical speed = −0.2/s × altitude error | 500 ft/min |
-| VS, VPTH | The vertical speed of the mode, with a change of 0.05 g (VPTH: 0.1 g) | See Limits |
+| VS, VNAV | The vertical speed of the mode, with a change of 0.05 g (VNAV: 0.1 g) | See Limits |
 | FLC | The vertical speed at which the airspeed error decreases by 0.1/s, from the energy that the power gives | 2 kt/s. 0.1 g to 0.3 g, less in a turn |
 | Level-off | Constant deceleration, to be level in 15 s. It starts at about one eighth of the vertical speed: 250 ft for 2,000 ft/min | 0.05 g to 0.3 g |
 | Pitch | Pitch rate = 0.6/s × flight path angle error. To level off: 2.5/s × the error 0.6 s ahead | Recovery: 4°/s, load factor 0.5 g to 1.5 g. Steady: 2°/s, 0.8 g to 1.2 g |
@@ -169,7 +203,7 @@ Thus, where the throttle setting cannot hold the altitude, the aircraft descends
 It then keeps a steady speed and climbs or descends as the power permits, until the power can hold the altitude.
 Below 0.75 for 1 s, or with the wing stalled, the autopilot disconnects and shows amber `AP`.
 
-In VS, FLC, and VPTH, and in ALT with the autothrottle engaged, the airspeed has priority over the climb.
+In VS, FLC, and VNAV, and in ALT with the autothrottle engaged, the airspeed has priority over the climb.
 The autopilot keeps the airspeed above 1.13 times the stall speed and 3 kt or more below the limit speed.
 In ALT without the autothrottle, there is no speed limit. In level flight at any throttle setting, no aircraft reaches its never-exceed speed.
 `//assets/aircraft:speeds_test` checks this at sea level, where the level speed is highest.
@@ -213,8 +247,8 @@ From the cue to the limit speed, the test requires 5 s. A go-around at 90 % of t
 ## Autothrottle
 
 The autothrottle (`src/autothrottle.rs`) holds an airspeed with the throttle. Above 25,000 ft a jet holds a Mach number.
-The Autothrottle row in Aircraft Actions engages it at the present speed. Push left or right to select a speed in steps of 10 kt or Mach 0.01.
-The instrument line shows `AT` and the speed in green. `AT` shows in amber for 3 s after a disconnect or a refused engagement.
+The Autothrottle row on the [panel](#panel) engages it at the selected speed, or at the present speed if none is selected.
+The instrument line shows `AT` and the speed in green. It shows `AT CLIMB` or `AT IDLE` while FLC holds the speed. `AT` shows in amber for 3 s after a disconnect or a refused engagement.
 
 Throttle input from the pilot disconnects the autothrottle. The throttle then moves from its present position.
 It also disconnects without a running engine. The autopilot stays engaged.
@@ -226,7 +260,7 @@ The control law has no gains for an aircraft:
 2. It adds the force for the acceleration that the speed error needs. The limit is 2 kt/s.
 3. It finds the throttle for this thrust on the engine model of the aircraft.
 
-While the autopilot changes the altitude in FLC, the autothrottle sets full permitted power or idle.
+While the autopilot changes the altitude in FLC, the autothrottle sets full permitted power (`CLIMB`) or idle (`IDLE`).
 Where the power is not sufficient for a climb, the autopilot keeps the selected speed first. It climbs with the power that remains.
 
 | Limit | Value |
@@ -261,13 +295,13 @@ It gives the autopilot and the autothrottle their targets, and moves the flaps, 
 It never moves the aircraft itself. `Fms::off` gives the distance from the path, and `Fms::beyond` tells what the aircraft cannot do.
 
 `flight::tick_along` advances a flight with a path. `flight::begin_on` starts a flight in the air on a path at a time.
-The FMS row in Aircraft Actions shows only where there is a path. It engages and disconnects the FMS.
+NAV and VNAV on the [panel](#panel) engage it. NAV alone flies the track. The vertical mode, the speed, and the levers then stay with the pilot.
 
 These pilot inputs disconnect parts of it at once. The controls do not jump:
 
 - Stick or pitch trim input disconnects the FMS and the autopilot. The autothrottle holds its speed.
 - Throttle input disconnects the autothrottle. The FMS continues to fly the track and the height.
-- A new heading, altitude, or speed disconnects the FMS. The autopilot and the autothrottle continue.
+- A new lateral mode disconnects the FMS. A new vertical mode or speed ends VNAV, and NAV continues.
 
 | Function | Rule |
 |---|---|

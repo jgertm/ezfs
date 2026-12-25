@@ -402,7 +402,7 @@ pub fn begin_on(ac: &Aircraft, earth: &Earth, path: &Path, utc: f64) -> Option<B
     let heading = crate::autopilot::heading(&state);
     let autothrottle = crate::autothrottle::Autothrottle { stall, ..Default::default() };
     let flight = Flight { state, controls, utc, autothrottle, parking_brake: false, ..Flight::standing(ac, earth, g.lat, g.lon, heading) };
-    let (fms, autopilot, autothrottle) = crate::fms::engage(ac, earth, path, utc, &state, &controls, &flight.autopilot, &autothrottle)?;
+    let (fms, autopilot, autothrottle) = crate::fms::engage(ac, earth, path, utc, &state, &controls, &flight.autopilot, &autothrottle, true)?;
     let flight = Flight { fms, autopilot, autothrottle, ..flight };
     Some(Beginning { flight, left: Left::TrimThenBalance(crate::level_trim::start(ac, earth, &state, controls)) })
 }
@@ -715,10 +715,11 @@ pub fn tick_along(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Fl
     next
 }
 
-/// The flight with the FMS flying `path`, if it can.
-fn follow(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: Flight) -> Flight {
+/// The flight with the FMS flying `path`, if it can: NAV, and `vertical`
+/// VNAV too.
+fn follow(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: Flight, vertical: bool) -> Flight {
     let f = &flight;
-    match path.and_then(|path| crate::fms::engage(ac, earth, path, f.utc, &f.state, &f.controls, &f.autopilot, &f.autothrottle)) {
+    match path.and_then(|path| crate::fms::engage(ac, earth, path, f.utc, &f.state, &f.controls, &f.autopilot, &f.autothrottle, vertical)) {
         Some((fms, autopilot, autothrottle)) => Flight { fms, autopilot, autothrottle, ..flight },
         None => flight,
     }
@@ -766,10 +767,13 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
         next.autopilot = crate::autopilot::toggle(ac, earth, &next.autopilot, &next.state, &next.controls);
     }
     if std::mem::take(&mut next.actions.autothrottle) {
-        next.autothrottle = crate::autothrottle::toggle(ac, earth, &next.autothrottle, &next.state, &next.controls);
+        next.autothrottle = match next.autopilot.speed.take().filter(|_| !next.autothrottle.engaged()) {
+            Some(speed) => crate::autothrottle::engage(ac, earth, &next.autothrottle, &next.state, &next.controls, speed),
+            None => crate::autothrottle::toggle(ac, earth, &next.autothrottle, &next.state, &next.controls),
+        };
     }
-    if std::mem::take(&mut next.actions.fms) {
-        next = if next.fms.engaged { let_go(next) } else { follow(ac, earth, path, next) };
+    if let Some(vertical) = next.actions.follow.take() {
+        next = follow(ac, earth, path, next, vertical);
     }
     let throttle_before = next.controls.throttle;
     let inputs = &Inputs::new(inputs.keys, &filtered).at(inputs.duty);
@@ -809,7 +813,7 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
         (crate::autopilot::Climb::Flc(_), Some(speed)) => crate::autopilot::Climb::Flc(speed),
         _ => by,
     };
-    let autopilot = crate::autopilot::Autopilot { climb: autopilot.climb.map(at_its), changing: autopilot.changing.map(at_its), ..autopilot };
+    let autopilot = crate::autopilot::Autopilot { changing: autopilot.changing.map(at_its), ..autopilot };
     // One look further for the stall speeds, for what keeps above them.
     let autothrottle = if autopilot.engaged || autothrottle.engaged() { crate::autothrottle::Autothrottle { stall: autothrottle.stall.advance(ac, flight.state.flap), ..autothrottle } } else { autothrottle };
     // The automatics work out what they do before each step: the FMS what
@@ -823,7 +827,7 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
         };
         let (at, throttle) = crate::autothrottle::fly(ac, earth, &at, &s, &c, crate::autopilot::level_change(&ap, &s, earth), DT);
         let c = Controls { throttle, ..c };
-        let (ap, flown) = crate::autopilot::fly(ac, earth, &ap, &s, &c, &at, at.engaged() || fms.engaged, DT);
+        let (ap, flown) = crate::autopilot::fly(ac, earth, &ap, &s, &c, &at, at.engaged() || fms.engaged && fms.vertical, DT);
         (step(ac, earth, &s, &flown, DT), ap, at, fms, c)
     });
     // The trim it has run the force off into is the aircraft's.

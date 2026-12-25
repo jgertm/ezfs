@@ -1,6 +1,6 @@
 //! The glass panel of a transport aircraft with two pilots and two engines.
 //! The layout, the colours and the scales are our own.
-use super::{Color, Face, GOLD, SKY, WHITE, clip, polar, radial};
+use super::{Automatics, Color, Face, GOLD, SKY, WHITE, clip, polar, radial};
 use render::ui::Frame;
 use sim::Telemetry;
 
@@ -112,19 +112,39 @@ pub(super) fn tape(f: &mut Frame, [x, y, w, h]: [f32; 4], side: f32, value: f32,
     f.clip(mark, [x, y, w, h]);
 }
 
+/// The mark of a selected value on a tape's edge, at its end if the value is
+/// off it. `side` as `tape` has it.
+pub(super) fn bug(f: &mut Frame, [x, y, w, h]: [f32; 4], side: f32, value: f32, scale: f32, to: f32) {
+    let edge = if side > 0. { x + w } else { x };
+    let v = (y + h * 0.5 - (to - value) * scale).clamp(y, y + h);
+    f.polygon(&[[edge - side * 6., v], [edge, v - 5.], [edge, v + 5.]], CYAN);
+}
+
+/// The same of a heading on a compass about (`x`, `y`), within `most`
+/// degrees of its top.
+pub(super) fn heading_bug(f: &mut Frame, x: f32, y: f32, r: f32, off: f32, most: f32) {
+    let a = ((off + 540.).rem_euclid(360.) - 180.).clamp(-most, most);
+    let wide = (5. / r).to_degrees();
+    f.polygon(&[polar(x, y, r, a), polar(x, y, r + 7., a - wide), polar(x, y, r + 7., a + wide)], CYAN);
+}
+
 pub(super) fn window(f: &mut Frame, x: f32, y: f32, w: f32, text: &str, color: Color) {
     f.rect(x - 1., y - 10., w + 2., 20., WHITE);
     f.rect(x, y - 9., w, 18., GLASS);
     fitted(f, x + w * 0.5, y, w - 4., 14., text, color);
 }
 
-fn flight(f: &mut Frame, x: f32, y: f32, t: &Telemetry, marks: &Marks) {
+fn flight(f: &mut Frame, x: f32, y: f32, t: &Telemetry, a: &Automatics, marks: &Marks) {
     screen(f, x, y, SCREEN);
     let (top, height) = (y + 22., 146.);
     attitude(f, x + 101., top + height * 0.5, [104., height], t);
+    a.draw(f, x + 101., y + 5., 27., 8.);
 
     let knots = t.ias * KNOTS;
     tape(f, [x + 2., top, 42., height], 1., knots as f32, 1.35, 10, 2, |n| n.to_string());
+    if let Some(to) = a.speed {
+        bug(f, [x + 2., top, 42., height], 1., knots as f32, 1.35, (to * KNOTS) as f32);
+    }
     // The red band starts at the smaller of the two limits.
     let most = if t.mach > 0.1 { marks.airspeed.min(marks.mach / t.mach * knots) } else { marks.airspeed };
     let v = (top + height * 0.5 - (most - knots) as f32 * 1.35).min(top + height);
@@ -132,13 +152,16 @@ fn flight(f: &mut Frame, x: f32, y: f32, t: &Telemetry, marks: &Marks) {
         f.rect(x + 41., top, 4., v - top, RED);
     }
     window(f, x + 1., top + height * 0.5, 40., &format!("{knots:.0}"), if t.stalled || knots > most { RED } else { WHITE });
-    Face::Display.centered(f, x + 23., y + 6., 11., "KT", CYAN);
+    Face::Display.centered(f, x + 23., y + 6., 11., &a.speed.map_or("KT".into(), |v| format!("{:.0}", v * KNOTS)), CYAN);
     Face::Display.centered(f, x + 23., top + height + 8., 12., &if t.mach >= 0.4 { format!("M{:.2}", t.mach).replace("0.", ".") } else { String::new() }, WHITE);
 
     let feet = (t.altitude * FEET) as f32;
     tape(f, [x + 157., top, 40., height], -1., feet, 0.135, 100, 2, |n| n.to_string());
+    if let Some(to) = a.altitude {
+        bug(f, [x + 157., top, 40., height], -1., feet, 0.135, (to * FEET) as f32);
+    }
     window(f, x + 156., top + height * 0.5, 47., &format!("{:.0}", (feet / 10.).round() * 10. + 0.), WHITE);
-    Face::Display.centered(f, x + 178., y + 6., 11., "FT", CYAN);
+    Face::Display.centered(f, x + 178., y + 6., 11., &a.altitude.map_or("FT".into(), |v| format!("{:.0}", v * FEET)), CYAN);
     let climb = (t.vertical_speed * FEET_PER_MINUTE) as f32;
     // Even marks to 1000 ft/min, and closer ones to 6000.
     let far = |v: f32| (if v.abs() < 1000. { v.abs() * 0.032 } else { 32. + (v.abs() - 1000.) * 0.007 }).min(70.).copysign(v);
@@ -162,7 +185,7 @@ fn flight(f: &mut Frame, x: f32, y: f32, t: &Telemetry, marks: &Marks) {
 }
 
 /// An arc of the compass with the heading at its top.
-fn navigation(f: &mut Frame, x: f32, y: f32, t: &Telemetry) {
+fn navigation(f: &mut Frame, x: f32, y: f32, t: &Telemetry, a: &Automatics) {
     screen(f, x, y, SCREEN);
     let heading = t.heading.to_degrees() as f32;
     let (cx, cy, r) = (x + SCREEN[0] * 0.5, y + 178., 132.);
@@ -183,6 +206,9 @@ fn navigation(f: &mut Frame, x: f32, y: f32, t: &Telemetry) {
         if a % 6 == 0 {
             f.line(polar(cx, cy, r * 0.5, a as f32), polar(cx, cy, r * 0.5, a as f32 + 3.), 0.8, DIM);
         }
+    }
+    if let Some(to) = a.heading {
+        heading_bug(f, cx, cy, r, to.to_degrees() as f32 - heading, 45.);
     }
     f.clip(mark, [x, y, SCREEN[0], SCREEN[1]]);
     f.line([cx, cy - r], [cx, cy - 14.], 0.9, DIM);
@@ -264,15 +290,15 @@ fn systems(f: &mut Frame, x: f32, y: f32, t: &Telemetry, marks: &Marks) {
     }
 }
 
-pub(super) fn draw(f: &mut Frame, t: &Telemetry, marks: &Marks) {
+pub(super) fn draw(f: &mut Frame, t: &Telemetry, a: &Automatics, marks: &Marks) {
     f.polygon(&[[-30., 6.], [1230., 6.], [1240., 330.], [-40., 330.]], PANEL);
     // Below the edge of the shield.
     f.rect(-30., 6., 1260., 10., [0.05, 0.055, 0.06, 1.]);
     for x in [36., 956.] {
-        flight(f, x, 40., t, marks);
+        flight(f, x, 40., t, a, marks);
     }
     for x in [266., 726.] {
-        navigation(f, x, 40., t);
+        navigation(f, x, 40., t, a);
     }
     systems(f, 496., 40., t, marks);
 }

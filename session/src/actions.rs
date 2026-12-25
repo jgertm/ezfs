@@ -1,8 +1,8 @@
 //! Live Aircraft Actions. Render `rows` in the shared GPU UI and highlight
 //! `Flight.actions.selected`. Input capture and mutations live here, so both
 //! platforms have exactly the same behaviour without pausing the simulation.
-use crate::autopilot::{Climb, usual_climb};
 use crate::flight::Flight;
+use crate::panel::{self, Lateral, Vertical};
 use input::Function;
 use input::function::MENU;
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,10 @@ pub struct State {
     #[serde(skip)]
     pub selected: Action,
     pub open: bool,
+    /// The autopilot's panel is shown in place of the list. It stays so for
+    /// the next opening.
+    #[serde(skip)]
+    pub panel: bool,
     /// How long the list's left or right has been held on a trim
     /// (`input::trim`).
     #[serde(skip)]
@@ -48,11 +52,12 @@ pub struct State {
     /// whether it can be (`flight::fly`).
     #[serde(skip)]
     pub autopilot: bool,
-    /// The same of the autothrottle and of the FMS, from the list.
+    /// The same of the autothrottle; and NAV asked for, with VNAV or
+    /// without.
     #[serde(skip)]
     pub autothrottle: bool,
     #[serde(skip)]
-    pub fms: bool,
+    pub follow: Option<bool>,
     /// The aircraft's panel has a map (the app says so).
     #[serde(skip)]
     pub map: bool,
@@ -79,15 +84,20 @@ pub enum Action {
     Flaps,
     PitchTrim,
     LevelTrim,
-    Autopilot,
-    Heading,
-    Altitude,
-    Climb,
-    Autothrottle,
-    Fms,
+    /// Opens the autopilot's panel, whose rows are the next ones.
+    Panel,
     RollTrim,
     YawTrim,
     YawDamper,
+    Back,
+    Autopilot,
+    Lateral,
+    Heading,
+    Vertical,
+    Altitude,
+    Climb,
+    Speed,
+    Autothrottle,
 }
 #[derive(Clone, Debug)]
 pub struct Row {
@@ -95,13 +105,20 @@ pub struct Row {
     /// Short: the list is narrow on a phone, beside the touch controls.
     pub label: &'static str,
     pub value: String,
+    /// A word before the value: how it stands.
+    pub note: &'static str,
+    /// The word is the mode that A flies the value in: it is drawn after
+    /// what the device calls A.
+    pub offers: bool,
+    /// Nothing flies the value now.
+    pub dim: bool,
     /// Its group: the levers, the lights and fuel, the flaps and trims,
     /// the view. A gap is drawn between groups.
     pub group: u8,
 }
 
 /// The list's order.
-const ORDER: [Action; 20] = [
+const ORDER: [Action; 15] = [
     Action::Gear,
     Action::Airbrake,
     Action::Reverse,
@@ -113,15 +130,23 @@ const ORDER: [Action; 20] = [
     Action::Flaps,
     Action::PitchTrim,
     Action::LevelTrim,
-    Action::Autopilot,
-    Action::Heading,
-    Action::Altitude,
-    Action::Climb,
-    Action::Autothrottle,
-    Action::Fms,
+    Action::Panel,
     Action::RollTrim,
     Action::YawTrim,
     Action::YawDamper,
+];
+
+/// The rows of the autopilot's panel, always these while it is on.
+const PANEL: [Action; 9] = [
+    Action::Back,
+    Action::Autopilot,
+    Action::Lateral,
+    Action::Heading,
+    Action::Vertical,
+    Action::Altitude,
+    Action::Climb,
+    Action::Speed,
+    Action::Autothrottle,
 ];
 
 /// Whether the aircraft has what `action` works: a control it lacks
@@ -136,8 +161,8 @@ pub(crate) fn has(ac: &Aircraft, action: Action) -> bool {
         Action::RollTrim => ac.lateral_trim.aileron.is_some_and(|t| t.cockpit.is_some()),
         Action::YawTrim => ac.lateral_trim.rudder.is_some_and(|t| t.cockpit.is_some()),
         Action::YawDamper => ac.lateral_trim.rudder.is_some_and(|t| t.damper.is_some()),
-        Action::ExteriorLights | Action::LandingLights | Action::Fuel | Action::PitchTrim | Action::LevelTrim | Action::Autopilot | Action::Heading => true,
-        Action::Altitude | Action::Climb | Action::Autothrottle | Action::Fms | Action::MapRange => true,
+        Action::ExteriorLights | Action::LandingLights | Action::Fuel | Action::PitchTrim | Action::LevelTrim | Action::Panel | Action::MapRange => true,
+        a => PANEL.contains(&a),
     }
 }
 
@@ -148,17 +173,20 @@ pub fn listed(ac: &Aircraft) -> Vec<Action> {
 }
 
 /// What the list shows: what the aircraft has (`listed`), less what has
-/// a key of its own where the list is tapped (`State::tapped`).
+/// a key of its own where the list is tapped (`State::tapped`); or the
+/// autopilot's panel, of which only the switches and the speed show while
+/// it is off. The row back is for taps: a pad has a button for it.
 pub fn shown(ac: &Aircraft, flight: &Flight) -> Vec<Action> {
+    if flight.actions.panel {
+        let there = |a: &Action| match a {
+            Action::Back => flight.actions.tapped,
+            Action::Autopilot | Action::Speed | Action::Autothrottle => true,
+            _ => flight.autopilot.engaged,
+        };
+        return PANEL.into_iter().filter(there).collect();
+    }
     let keyed = |a: &Action| flight.actions.tapped && matches!(a, Action::Flaps | Action::PitchTrim | Action::LevelTrim);
-    // The autopilot's altitude while it holds one, and the FMS where there
-    // is a path to fly.
-    let there = |a: &Action| match a {
-        Action::Altitude | Action::Climb => flight.autopilot.engaged,
-        Action::Fms => flight.fms.available,
-        Action::MapRange => flight.actions.map,
-        _ => true,
-    };
+    let there = |a: &Action| *a != Action::MapRange || flight.actions.map;
     listed(ac).into_iter().filter(|a| !keyed(a) && there(a)).collect()
 }
 
@@ -184,6 +212,7 @@ pub fn index(ac: &Aircraft, flight: &Flight) -> usize {
 /// A listed action's row: its label, its group and what it is set to.
 fn row(ac: &Aircraft, flight: &Flight, action: Action) -> Row {
     let c = flight.controls;
+    let ap = &flight.autopilot;
     let on = |v| if v { "on" } else { "off" }.to_string();
     // To the step: a tenth of a percent (`input::trim::STEP`).
     let trim = |v: f64| format!("{:+.1}%", v * 100.0);
@@ -220,26 +249,83 @@ fn row(ac: &Aircraft, flight: &Flight, action: Action) -> Row {
             .to_string(),
         ),
         // With the trims: it holds the attitude and trims.
-        Action::Autopilot => ("Autopilot", 2, on(flight.autopilot.engaged)),
-        // Its HDG mode: the heading, or off (LVL).
-        Action::Heading => ("AP heading", 2, flight.autopilot.heading.map_or("off".to_string(), crate::autopilot::shown)),
-        // The altitude it holds or goes to, and how it goes there.
-        Action::Altitude => ("AP altitude", 2, flight.autopilot.altitude.map_or("off".to_string(), |m| format!("{:.0} ft", m / FOOT))),
-        Action::Climb => (
-            "AP climb",
-            2,
-            match flight.autopilot.climb.unwrap_or_else(|| usual_climb(&flight.state)) {
-                Climb::Vs(rate) => format!("{:.0} fpm", rate / FOOT * 60.0),
-                Climb::Flc(speed) => speed.shown().to_lowercase(),
-            },
+        Action::Panel => ("Autopilot", 2, if ap.engaged { "on ›" } else { "off ›" }.to_string()),
+        Action::Back => ("‹ Back", 0, String::new()),
+        Action::Autopilot => ("Autopilot", 0, on(ap.engaged)),
+        Action::Lateral => (
+            "Lateral mode",
+            1,
+            panel::lateral(flight).name().to_string(),
         ),
-        Action::Autothrottle => ("Autothrottle", 2, flight.autothrottle.speed.map_or("off".to_string(), |v| v.shown().to_lowercase())),
-        Action::Fms => ("FMS", 2, on(flight.fms.engaged)),
+        Action::Heading => ("Heading", 1, crate::autopilot::shown(panel::heading(flight))),
+        Action::Vertical => (
+            "Vertical mode",
+            2,
+            panel::vertical(flight).name().to_string(),
+        ),
+        Action::Altitude => ("Altitude", 2, panel::altitude(ap).map_or(String::new(), |m| format!("{:.0} ft", m / FOOT))),
+        Action::Climb => ("Vert speed", 2, format!("{} fpm", crate::autopilot::rate(panel::climb(flight)))),
+        Action::Speed => ("Speed", 3, panel::speed(flight).map_or(String::new(), |v| v.shown().to_lowercase())),
+        Action::Autothrottle => ("Autothrottle", 3, on(flight.autothrottle.engaged())),
         Action::RollTrim => ("Aileron trim", 2, trim(c.roll_trim)),
         Action::YawTrim => ("Rudder trim", 2, trim(c.yaw_trim)),
         Action::YawDamper => ("Yaw damper", 2, on(!c.damper_off)),
     };
-    Row { action, label, value, group }
+    let (note, dim) = stands(flight, action);
+    let offers = action == Action::Altitude && matches!(note, "FLC" | "VS");
+    Row { action, label, value, note, offers, dim, group }
+}
+
+/// Whether the elevator holds the airspeed: FLC, until it levels off.
+fn by_pitch(flight: &Flight) -> bool {
+    panel::vertical(flight) == Vertical::Flc && flight.autopilot.armed && flight.autopilot.capture.is_none()
+}
+
+/// How a row of the panel stands: its word, and whether it is dim: every
+/// value that no mode flies.
+fn stands(flight: &Flight, action: Action) -> (&'static str, bool) {
+    let ap = &flight.autopilot;
+    let (lateral, vertical) = (panel::lateral(flight), panel::vertical(flight));
+    match action {
+        Action::Lateral => (
+            match lateral {
+                Lateral::Lvl => "wings level",
+                Lateral::Hdg => "to the heading",
+                Lateral::Nav => "along the path",
+            },
+            false,
+        ),
+        Action::Heading => ("", lateral != Lateral::Hdg),
+        Action::Vertical => (
+            match vertical {
+                _ if ap.capture.is_some() => "levelling off",
+                Vertical::Alt => "hold altitude",
+                Vertical::Vs => "at vertical speed",
+                Vertical::Flc => "at speed",
+                Vertical::Vnav => "along the path",
+            },
+            false,
+        ),
+        Action::Altitude => match vertical {
+            Vertical::Vnav => ("", true),
+            Vertical::Vs if !ap.armed => ("AWAY", false),
+            _ if ap.capture.is_some() => ("CAP", false),
+            Vertical::Vs | Vertical::Flc if ap.armed => ("ARMED", false),
+            _ if ap.levelling || !panel::elsewhere(flight) => ("HOLD", false),
+            // What A does (`offers`).
+            _ if panel::way_there(flight) == Vertical::Flc => ("FLC", false),
+            _ => ("VS", false),
+        },
+        Action::Climb => ("", vertical != Vertical::Vs),
+        // Who holds it: the elevator in FLC, the autothrottle else.
+        Action::Speed => match (flight.autothrottle.engaged(), vertical) {
+            _ if by_pitch(flight) => ("by pitch", false),
+            (true, _) => ("by power", false),
+            (false, _) => ("not held", true),
+        },
+        Action::Autothrottle if flight.autothrottle.engaged() => (panel::thrust(flight), false),
+        _ => ("", false),
+    }
 }
 
 /// The detent the flap lever is at, or nearest to (`Aircraft::flap_positions`).
@@ -255,10 +341,6 @@ pub(crate) fn flap_lever(ac: &Aircraft, lever: f64, notches: i32) -> f64 {
     all[(flap_detent(ac, lever) as i32 + notches).clamp(0, all.len() as i32 - 1) as usize].1
 }
 
-/// The steps of the autopilot's heading, degrees: left and right go to
-/// the next multiple.
-pub const HEADING_STEP: f64 = 10.0;
-
 /// The ranges of a cockpit's map, nautical miles: a choice, each twice the
 /// one before; 40 within 80 is seen on the PC-21's (app/src/instruments.md).
 pub const MAP_RANGES: [f64; 5] = [5.0, 10.0, 20.0, 40.0, 80.0];
@@ -270,16 +352,7 @@ pub fn map_range(flight: &Flight) -> f64 {
     MAP_RANGES[usize::from(flight.map_range).min(MAP_RANGES.len() - 1)]
 }
 
-/// The steps of its altitude, ft, and of its vertical speed, ft/min.
-const ALTITUDE_STEP: f64 = 500.0;
-const CLIMB_STEP: f64 = 100.0;
 const FOOT: f64 = 0.3048;
-
-/// The next multiple of `step` above or below `value`.
-fn next(value: f64, step: f64, up: bool) -> f64 {
-    let steps = (value / step * 1e3).round() / 1e3;
-    step * if up { (steps + 1.0).floor() } else { (steps - 1.0).ceil() }
-}
 
 /// A activates/toggles; left and right select the value explicitly for
 /// switches, or change one notch of flaps or one step of a trim
@@ -317,57 +390,33 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
         Action::Flaps => c.flaps = flap_lever(ac, c.flaps, if direction < 0 { -1 } else { 1 }),
         Action::PitchTrim => c.trim = (c.trim + step * flight.trim_rate).clamp(-1.0, 1.0),
         Action::LevelTrim => flight.actions.asked |= direction == 0,
-        Action::Autopilot => flight.actions.autopilot |= toggle(flight.autopilot.engaged) != flight.autopilot.engaged,
-        // A: HDG at the present heading, the autopilot engaged for it if
-        // it is off, or back to LVL. Left and right turn the heading.
-        Action::Heading => {
-            *flight = crate::flight::let_go(*flight);
-            let ap = &mut flight.autopilot;
-            if direction == 0 {
-                ap.heading = if ap.heading.is_some() { None } else { Some(crate::autopilot::heading(&flight.state)) };
-                flight.actions.autopilot |= !ap.engaged;
-            } else if ap.engaged {
-                let steps = ap.heading.unwrap_or_else(|| crate::autopilot::heading(&flight.state)).to_degrees().round() / HEADING_STEP;
-                let next = if direction < 0 { (steps - 1.0).ceil() } else { (steps + 1.0).floor() };
-                ap.heading = Some((next * HEADING_STEP).rem_euclid(360.0).to_radians());
+        Action::Panel => {
+            if direction >= 0 {
+                (flight.actions.panel, flight.actions.selected) = (true, Action::Autopilot);
             }
         }
-        // A: level off here. Left and right select another altitude, and it
-        // goes there.
-        Action::Altitude => {
-            *flight = crate::flight::let_go(*flight);
-            let ap = &mut flight.autopilot;
-            *ap = match ap.altitude.filter(|_| direction != 0) {
-                Some(m) => crate::autopilot::select(ap, &flight.state, next(m / FOOT, ALTITUDE_STEP, direction > 0) * FOOT),
-                None => crate::autopilot::level_off(ap),
-            };
+        Action::Back => (flight.actions.panel, flight.actions.selected) = (false, Action::Panel),
+        Action::Autopilot => flight.actions.autopilot |= toggle(flight.autopilot.engaged) != flight.autopilot.engaged,
+        // The panel: left and right a mode or a step on; A the next mode, or
+        // the value flown.
+        Action::Lateral | Action::Heading | Action::Vertical | Action::Altitude | Action::Climb if !flight.autopilot.engaged => {}
+        Action::Lateral => panel::set_lateral(flight, panel::turned(panel::laterals(flight), panel::lateral(flight), direction)),
+        Action::Vertical => {
+            let (now, to) = (panel::vertical(flight), panel::turned(panel::verticals(flight), panel::vertical(flight), direction));
+            if to != now {
+                panel::set_vertical(flight, to);
+            }
         }
-        // A: at a vertical speed, or at the present airspeed.
-        Action::Climb => {
-            let now = flight.autopilot.climb.unwrap_or_else(|| usual_climb(&flight.state));
-            let by = match now {
-                Climb::Vs(_) if direction == 0 => flight.autopilot.airspeed.map_or(now, Climb::Flc),
-                Climb::Flc(_) if direction == 0 => usual_climb(&flight.state),
-                Climb::Vs(rate) => Climb::Vs((next(rate / FOOT * 60.0, CLIMB_STEP, direction > 0)).max(CLIMB_STEP) * FOOT / 60.0),
-                Climb::Flc(speed) => {
-                    // The autothrottle's is the one speed.
-                    if flight.autothrottle.engaged() {
-                        flight.autothrottle = flight.autothrottle.stepped(direction > 0);
-                    }
-                    Climb::Flc(flight.autopilot.stepped(speed, direction > 0))
-                }
-            };
-            let ap = &mut flight.autopilot;
-            ap.climb = Some(by);
-            ap.changing = ap.changing.map(|_| by);
-        }
-        // A: on at the present speed, or off. Left and right change the speed.
-        Action::Autothrottle if direction == 0 => flight.actions.autothrottle = true,
-        Action::Autothrottle => {
-            *flight = crate::flight::let_go(*flight);
-            flight.autothrottle = flight.autothrottle.stepped(direction > 0);
-        }
-        Action::Fms => flight.actions.fms |= toggle(flight.fms.engaged) != flight.fms.engaged,
+        Action::Heading if direction == 0 => panel::fly_heading(flight),
+        Action::Heading => panel::step_heading(flight, direction > 0),
+        Action::Altitude if direction == 0 => panel::fly_altitude(flight),
+        Action::Altitude => panel::step_altitude(flight, direction > 0),
+        Action::Climb if direction == 0 => panel::fly_climb(flight),
+        Action::Climb => panel::step_climb(flight, direction > 0),
+        Action::Speed if direction != 0 => panel::step_speed(flight, direction > 0),
+        // A on the speed: the autothrottle holds it.
+        Action::Speed => flight.actions.autothrottle |= !flight.autothrottle.engaged(),
+        Action::Autothrottle => flight.actions.autothrottle |= toggle(flight.autothrottle.engaged()) != flight.autothrottle.engaged(),
         Action::RollTrim => c.roll_trim = (c.roll_trim + step).clamp(-1.0, 1.0),
         Action::YawTrim => c.yaw_trim = (c.yaw_trim + step).clamp(-1.0, 1.0),
         Action::YawDamper => c.damper_off = !toggle(!c.damper_off),
@@ -388,7 +437,16 @@ pub fn tap(ac: &Aircraft, flight: &mut Flight, row: usize, direction: i32) {
     }
 }
 
-/// The shared app can call this for keyboard/pointer UI events too.
+/// Back: from the panel to the list, and from the list to the flight.
+pub fn back(flight: &mut Flight) {
+    if flight.actions.panel {
+        (flight.actions.panel, flight.actions.selected) = (false, Action::Panel);
+    } else {
+        flight.actions.open = false;
+    }
+}
+
+/// The row `delta` on, round and round: the pads', and the page's keys.
 pub fn navigate(ac: &Aircraft, flight: &mut Flight, delta: i32) {
     if flight.actions.open && delta != 0 {
         let listed = shown(ac, flight);
@@ -434,7 +492,7 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
         flight.captured |= CAPTURE;
         flight.actions.stick_held = true;
         if pressed(Function::Back) {
-            flight.actions.open = false;
+            back(flight);
         } else {
             flight.actions.stick_armed |= at_rest;
             let axis = |a| inputs.pad.and_then(|p| p.axes.get(a).copied()).filter(|_| flight.actions.stick_armed).unwrap_or(0.0);

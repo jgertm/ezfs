@@ -93,7 +93,10 @@ These shapes use filled polygons (`Frame::polygon`).
 ## Aircraft Actions
 
 The list title is ACTIONS and the aircraft type.
-It shows only the controls that the aircraft has, in four groups: levers; lights and fuel; flaps and trims; view.
+It shows only the controls that the aircraft has, in three groups: levers; lights and fuel; flaps and trims.
+The Autopilot row opens the [autopilot's panel](../session/README.md#panel) in place of the list. The title then has AUTOPILOT too.
+On a keyboard, `1` opens the list. The arrow keys, Enter, and Backspace operate it while it is open.
+A small grey word before a value shows its state. A row whose value has no function at this time is dim.
 The focused value is amber. Tests find rows by action (`actions_row`, `actions_rows`).
 
 ## Loading and errors

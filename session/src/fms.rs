@@ -1,7 +1,7 @@
 //! The flight management system: it flies the aircraft along a path in
 //! time (`flightpath::Path`), a recorded flight for one. It works out what
 //! the path asks where the aircraft is and gives it to the autopilot (NAV
-//! and VPTH, `autopilot::Guidance`) and the autothrottle (SPD), and it moves
+//! and VNAV, `autopilot::Guidance`) and the autothrottle (SPD), and it moves
 //! the flaps, the gear and the airbrake. It moves no surface itself, and
 //! the aircraft is only ever where its controls take it: how far that is
 //! from the path is measured (`Off`).
@@ -140,6 +140,9 @@ pub struct Beyond {
 #[serde(default)]
 pub struct Fms {
     pub engaged: bool,
+    /// VNAV: the heights, the speeds and the levers too, not NAV alone.
+    #[serde(default = "crate::autopilot::yes")]
+    pub vertical: bool,
     /// Whether there is a path to fly (`flight::tick_along`).
     #[serde(skip)]
     pub available: bool,
@@ -226,23 +229,30 @@ fn nearest(path: &Path, utc: f64, pos: DVec3) -> f64 {
     (0..8).fold(start.clamp(first, last), |t, _| (t + ahead(path, t, pos).clamp(-60.0, 60.0)).clamp(first, last))
 }
 
-/// Engages it, and the autopilot and the autothrottle where they are off;
-/// None where the autopilot cannot be engaged or the path is at its end.
-pub fn engage(ac: &Aircraft, earth: &Earth, path: &Path, utc: f64, s: &State, c: &Controls, ap: &Autopilot, at: &Autothrottle) -> Option<(Fms, Autopilot, Autothrottle)> {
+/// Engages it, NAV alone or with VNAV (`vertical`), and the autopilot where
+/// it is off, and for VNAV the autothrottle; None where the autopilot cannot be engaged or the path is at its end.
+pub fn engage(ac: &Aircraft, earth: &Earth, path: &Path, utc: f64, s: &State, c: &Controls, ap: &Autopilot, at: &Autothrottle, vertical: bool) -> Option<(Fms, Autopilot, Autothrottle)> {
     let along = nearest(path, utc, s.pos);
     if along >= path.span().1 {
         return None;
     }
     let ap = if ap.engaged { *ap } else { autopilot::engage(ac, earth, s, c).ok()? };
-    let at = if at.engaged() { *at } else { autothrottle::toggle(ac, earth, at, s, c) };
+    let at = if at.engaged() || !vertical { *at } else { autothrottle::toggle(ac, earth, at, s, c) };
     let levers = Levers { flaps: c.flaps, gear: c.gear, airbrake: c.airbrake };
-    Some((Fms { engaged: true, available: true, along, levers, ..Fms::default() }, Autopilot { changing: None, ..ap }, at))
+    let ap = if vertical { Autopilot { changing: None, ..ap } } else { ap };
+    Some((Fms { engaged: true, vertical, available: true, along, levers, ..Fms::default() }, ap, at))
 }
 
-/// Lets go: the autopilot levels off at the heading there, and
-/// the autothrottle at its speed.
+/// Lets go: the autopilot goes on at the heading there, and levels off if
+/// VNAV flew it; and the autothrottle at its speed.
 pub fn let_go(fms: &Fms, ap: &Autopilot, at: &Autothrottle, s: &State) -> (Fms, Autopilot, Autothrottle) {
-    let ap = if ap.path.is_some() { Autopilot { path: None, heading: Some(autopilot::heading(s)), changing: None, levelling: true, ..*ap } } else { *ap };
+    let ap = match ap.path {
+        Some(path) => {
+            let on = if path.vertical { autopilot::level_off(ap) } else { *ap };
+            Autopilot { path: None, heading: Some(autopilot::heading(s)), ..on }
+        }
+        None => *ap,
+    };
     (Fms { engaged: false, ..*fms }, ap, Autothrottle { ahead: 0.0, ..*at })
 }
 
@@ -312,7 +322,7 @@ pub fn fly(ac: &Aircraft, earth: &Earth, path: &Path, utc: f64, fms: &Fms, ap: &
     let asked = autothrottle::indicated(&air, tas);
     let altitude = earth.altitude(local.geodetic.lat, local.geodetic.lon, height);
     let (least, most) = autothrottle::range(ac, s, c, &air, &at.stall, 1.0);
-    let at = if at.engaged() {
+    let at = if at.engaged() && fms.vertical {
         let speed = match Speed::now(ac, altitude, &air) {
             Speed::Mach(_) => Speed::Mach(tas / air.air.speed_of_sound),
             Speed::Ias(_) => Speed::Ias(asked),
@@ -322,7 +332,7 @@ pub fn fly(ac: &Aircraft, earth: &Earth, path: &Path, utc: f64, fms: &Fms, ap: &
         *at
     };
 
-    let levers = levers(ac, &fms.levers, &air, &at, ias, asked, lands, stall);
+    let levers = if fms.vertical { levers(ac, &fms.levers, &air, &at, ias, asked, lands, stall) } else { fms.levers };
     let moved = |now: f64, before: f64, after: f64| if before == after { now } else { after };
     let c = Controls {
         flaps: moved(c.flaps, fms.levers.flaps, levers.flaps),
@@ -336,7 +346,7 @@ pub fn fly(ac: &Aircraft, earth: &Earth, path: &Path, utc: f64, fms: &Fms, ap: &
         speed: !(least..=most).contains(&asked) || (at.stop.is_some() && off.speed.abs() > BRAKE_OUT),
         height: wanted_height > here.place.height,
     };
-    let guidance = Guidance { turn, bank, climb, above, floor: (!lands).then_some(ground + CLEAR - height) };
+    let guidance = Guidance { turn, bank, climb, above, floor: (!lands).then_some(ground + CLEAR - height), vertical: fms.vertical };
     let fms = Fms { along, off, beyond, levers, wind: Some(wind), worked: Some(s.time), ..*fms };
     (fms, Autopilot { path: Some(guidance), ..*ap }, at, c)
 }

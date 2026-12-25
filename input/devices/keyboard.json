@@ -29,6 +29,7 @@
     {"at": "ShiftRight", "name": "Shift", "does": ["look"]},
     {"at": "KeyC", "name": "C", "does": ["camera"]},
     {"at": "Backslash", "name": "\\", "does": ["autopilot"]},
+    {"at": "Digit1", "name": "1", "does": ["actions"]},
     {"at": "KeyP", "name": "P", "does": ["pause"]},
     {"at": "Equal", "name": "=", "does": ["level-trim"]},
     {"at": "KeyU", "name": "U", "does": ["gear"]},

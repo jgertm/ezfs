@@ -458,21 +458,21 @@ impl Frame {
     }
 
     /// Compact live Aircraft Actions panel. The caller adapts shared session
-    /// rows to (label, value, group); pause screens always take precedence.
-    pub fn actions(&mut self, rows: &[(&str, &str, u8)], selected: usize, aircraft: &str) {
+    /// rows to `ActionRow`; pause screens always take precedence.
+    pub fn actions(&mut self, rows: &[ActionRow], selected: usize, crumbs: &str) {
         let scale = (self.size.1 as f32 / 800.0).clamp(0.65, 1.5);
-        self.actions_at(rows, selected, aircraft, 24.0 * scale, 66.0 * scale, 360.0 * scale, scale, false);
+        self.actions_at(rows, selected, crumbs, 24.0 * scale, 66.0 * scale, 360.0 * scale, scale, false);
     }
 
     /// The Aircraft Actions list at a place, width and scale of the
     /// caller's: the page's touch controls keep it between them. Its
-    /// title, ACTIONS and the aircraft's type; a row each, half a row
+    /// title, ACTIONS and `crumbs`, where the list is; a row each, half a row
     /// between groups; labels and values in ink, the focused row's value
     /// amber. `ends`: the rows are tapped (`actions_hit`), a ◄ and a ►
     /// at the ends of each row whose value is a number, the label and the
     /// value inside them; a switch's ON and OFF are tapped as they are.
     #[allow(clippy::too_many_arguments)]
-    pub fn actions_at(&mut self, rows: &[(&str, &str, u8)], selected: usize, aircraft: &str, x: f32, y: f32, width: f32, scale: f32, ends: bool) {
+    pub fn actions_at(&mut self, rows: &[ActionRow], selected: usize, crumbs: &str, x: f32, y: f32, width: f32, scale: f32, ends: bool) {
         if self.paused || rows.is_empty() {
             return;
         }
@@ -485,12 +485,12 @@ impl Frame {
         const GOLD: [f32; 4] = [1.0, 0.73, 0.34, 1.0];
         self.rect(x, y, width, actions_lines(rows) * line, [0.035, 0.055, 0.078, 0.92]);
         self.text(x + 16.0 * scale, y + 14.0 * scale, ts, "ACTIONS", INK);
-        let crumb = format!("/ {aircraft}");
+        let crumb = format!("/ {crumbs}");
         self.text(x + 16.0 * scale + 8.0 * advance, y + 14.0 * scale, ts, &crumb, DIM);
         for (i, at) in actions_tops(rows, y, scale).into_iter().enumerate() {
-            let (label, value, _) = rows[i];
+            let ActionRow { label, value, note, dim, .. } = rows[i];
             // Inside the ends' ◄ and ►, where they are drawn.
-            let arrows = ends && !matches!(value, "on" | "off");
+            let arrows = ends && !matches!(value, "on" | "off" | "");
             let inset = if arrows { 2.0 * advance } else { 0.0 };
             let (x, width) = (x + inset, width - 2.0 * inset);
             if i == selected {
@@ -513,7 +513,13 @@ impl Frame {
             if switch {
                 self.switch(x + width - 16.0 * scale, at, ts, value == "on");
             } else {
-                self.text(x + width - 16.0 * scale - value_width, at, ts, value, if i == selected { GOLD } else { INK });
+                self.text(x + width - 16.0 * scale - value_width, at, ts, value, if i == selected { GOLD } else if dim { DIM } else { INK });
+            }
+            // The word stands between them, where there is room for it.
+            let wide = font::display_chars(note).count() as f32 * advance;
+            let room = width - 32.0 * scale - value_width - (label.chars().count() + 1) as f32 * advance;
+            if !note.is_empty() && wide + advance <= room {
+                self.text(x + width - 16.0 * scale - value_width - advance - wide, at, ts, note, DIM);
             }
         }
     }
@@ -1089,17 +1095,30 @@ fn read(at: vec2i)->vec4f { return textureLoad(scene,clamp(at,vec2i(0),vec2i(tex
 }
 "#;
 
+/// A row of the Aircraft Actions list.
+#[derive(Clone, Copy, Debug)]
+pub struct ActionRow<'a> {
+    pub label: &'a str,
+    pub value: &'a str,
+    /// A small word before the value: how it stands.
+    pub note: &'a str,
+    /// The value is not in use now.
+    pub dim: bool,
+    /// Half a row stands between groups.
+    pub group: u8,
+}
+
 /// The Aircraft Actions list's height in rows (`Frame::actions_at`):
 /// its rows, the title's two, and half a row between groups.
 /// Where each row of the Aircraft Actions list drawn at `y` and `scale`
 /// (`Frame::actions_at`) has its text's top: under the title, a row
 /// each, half a row between groups.
-pub fn actions_tops(rows: &[(&str, &str, u8)], y: f32, scale: f32) -> Vec<f32> {
+pub fn actions_tops(rows: &[ActionRow], y: f32, scale: f32) -> Vec<f32> {
     let line = 30.0 * scale;
     let mut at = y + 1.5 * line;
     let mut out = Vec::with_capacity(rows.len());
     for (i, row) in rows.iter().enumerate() {
-        if i > 0 && rows[i - 1].2 != row.2 {
+        if i > 0 && rows[i - 1].group != row.group {
             at += 0.5 * line;
         }
         out.push(at);
@@ -1113,13 +1132,13 @@ pub fn actions_tops(rows: &[(&str, &str, u8)], y: f32, scale: f32) -> Vec<f32> {
 /// the row it is on, and which way. On a switch's ON 1, on its OFF -1;
 /// on a number's row its left quarter (its ◄) -1, its right quarter (its
 /// ►) 1; else 0. A row is as tall as its highlight.
-pub fn actions_hit(rows: &[(&str, &str, u8)], (x, y, width, scale): (f32, f32, f32, f32), ts: f32, (px, py): (f32, f32)) -> Option<(usize, i32)> {
+pub fn actions_hit(rows: &[ActionRow], (x, y, width, scale): (f32, f32, f32, f32), ts: f32, (px, py): (f32, f32)) -> Option<(usize, i32)> {
     if px < x || px >= x + width {
         return None;
     }
     let line = 30.0 * scale;
     let row = actions_tops(rows, y, scale).iter().position(|&at| py >= at - 7.0 * scale && py < at - 7.0 * scale + line)?;
-    if matches!(rows[row].1, "on" | "off") {
+    if matches!(rows[row].value, "on" | "off") {
         // The switch's two halves, as `Frame::switch` draws them.
         let (advance, pad) = (7.0 * ts / 8.0, ts / 2.0);
         let right = x + width - 16.0 * scale;
@@ -1144,8 +1163,8 @@ pub fn actions_hit(rows: &[(&str, &str, u8)], (x, y, width, scale): (f32, f32, f
     Some((row, way))
 }
 
-pub fn actions_lines(rows: &[(&str, &str, u8)]) -> f32 {
-    let gaps = rows.windows(2).filter(|w| w[0].2 != w[1].2).count();
+pub fn actions_lines(rows: &[ActionRow]) -> f32 {
+    let gaps = rows.windows(2).filter(|w| w[0].group != w[1].group).count();
     rows.len() as f32 + 2.0 + 0.5 * gaps as f32
 }
 

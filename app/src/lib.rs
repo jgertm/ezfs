@@ -980,6 +980,33 @@ fn unseen_now(app: &App) -> bool {
     app.unseen && app.settled && !app.still && !app.driven && app.frame as u64 % UNSEEN_EVERY != 0
 }
 
+/// What the cockpit's displays show of the autopilot and the autothrottle.
+fn automatics_shown(flight: &session::flight::Flight, t: &sim::Telemetry) -> instruments::Automatics {
+    use session::autothrottle::Speed;
+    use session::panel::{self, Vertical};
+    let (ap, engaged) = (&flight.autopilot, flight.autothrottle.engaged());
+    let thrust = match panel::thrust(flight) {
+        _ if !engaged => "",
+        "climb" => "CLB",
+        "idle" => "IDLE",
+        _ => "SPD",
+    };
+    let vertical = panel::vertical(flight);
+    let held = (engaged || ap.engaged && vertical == Vertical::Flc).then(|| panel::speed(flight)).flatten();
+    instruments::Automatics {
+        modes: if ap.engaged { [thrust, panel::lateral(flight).name(), if ap.capture.is_some() { "ALT CAP" } else { vertical.name() }] } else { [thrust, "", ""] },
+        armed: if ap.engaged && ap.changing.is_some() && ap.armed && ap.capture.is_none() && vertical != Vertical::Vnav { "ALT" } else { "" },
+        short: ap.engaged && ap.short.is_some(),
+        speed: held.map(|v| match v {
+            Speed::Ias(v) => v,
+            // The same air makes of it.
+            Speed::Mach(m) => t.ias * m / t.mach.max(0.01),
+        }),
+        altitude: panel::altitude(ap).filter(|_| ap.engaged && vertical != Vertical::Vnav),
+        heading: ap.heading.filter(|_| ap.engaged && !flight.fms.engaged),
+    }
+}
+
 /// Whether a frame may take the time that it needs: its picture is to be
 /// complete, and no flight waits for it.
 fn in_no_hurry(app: &App, paused: bool) -> bool {
@@ -1855,7 +1882,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The autopilot's modes as the instrument line shows them, the speed of
     // the autothrottle, and how far the FMS is from its path.
     let automatics = serde_json::json!({
-        "modes": session::autopilot::annunciation(&flight.autopilot),
+        "modes": session::autopilot::annunciation(&flight.autopilot).into_iter().map(|(text, _)| text).collect::<Vec<_>>().join("  "),
         "autothrottle": flight.autothrottle.speed.map(|v| v.shown()),
         "off": flight.fms.engaged.then_some(flight.fms.off),
     });
@@ -2090,7 +2117,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let ui = (hud_visible || cockpit).then(|| {
             let mut frame = render::ui::Frame::new(app.renderer.size(), app.pause.is_some());
             if cockpit && app.pause.is_none() && let Some(panel) = &app.entries[app.entry].panel {
-                instruments::draw(&mut frame, panel, &telemetry,
+                instruments::draw(&mut frame, panel, &telemetry, &automatics_shown(&app.flight, &telemetry),
                     app.flight.state.omega, app.visual.model.aircraft.pilot_eye, view.camera_rot.conjugate() * view.aircraft_rot, view.fov_y,
                     &mut |frame, rect| cockpit_map::draw(app, frame, rect, &telemetry, view.sun.direction));
             }
@@ -2805,6 +2832,10 @@ fn watch_keyboard(app: &Shared) {
                 return;
             }
             if during_setup(app, &code) {
+                event.prevent_default();
+                return;
+            }
+            if pause::actions_key(app, &code, event.repeat()) {
                 event.prevent_default();
                 return;
             }
