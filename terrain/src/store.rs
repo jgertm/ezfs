@@ -103,13 +103,23 @@ impl Tiles {
     /// The loaded tiles that are anywhere within `dlat` and `dlon` degrees
     /// of a place.
     pub fn about(&self, lat: f64, lon: f64, dlat: f64, dlon: f64) -> Patch {
-        let loaded = self.loaded.iter().filter(|(id, _)| near(**id, lat, lon, dlat, dlon)).map(|(id, tile)| (*id, tile.clone())).collect();
+        self.about_to(u8::MAX, lat, lon, dlat, dlon)
+    }
+
+    /// Those of them no deeper than `level`.
+    pub fn about_to(&self, level: u8, lat: f64, lon: f64, dlat: f64, dlon: f64) -> Patch {
+        let loaded = self.loaded.iter().filter(|(id, _)| id.level <= level && near(**id, lat, lon, dlat, dlon)).map(|(id, tile)| (*id, tile.clone())).collect();
         Patch { deepest: self.index.deepest(), loaded }
     }
 
     /// The `Patch::print` of the tiles `about` a place.
     pub fn print_about(&self, lat: f64, lon: f64, dlat: f64, dlon: f64) -> u64 {
-        self.loaded.keys().filter(|id| near(**id, lat, lon, dlat, dlon)).map(print).fold(0, u64::wrapping_add)
+        self.print_about_to(u8::MAX, lat, lon, dlat, dlon)
+    }
+
+    /// The `Patch::print` of the tiles `about_to` a place.
+    pub fn print_about_to(&self, level: u8, lat: f64, lon: f64, dlat: f64, dlon: f64) -> u64 {
+        self.loaded.keys().filter(|id| id.level <= level && near(**id, lat, lon, dlat, dlon)).map(print).fold(0, u64::wrapping_add)
     }
 
     /// Whether the finest tile there is at a point is loaded. It is not

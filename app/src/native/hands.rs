@@ -223,6 +223,24 @@ impl Sim {
         frame
     }
 
+    /// The corners of what lies over the last picture drawn, the cockpit's
+    /// panel among it: for a test to make a picture of.
+    pub fn over_picture(&self) -> Vec<([f32; 3], [f32; 4], [f32; 4])> {
+        // A panel's corners have their depth yet to be divided by.
+        let seen = |([x, y, w], color, stroke): ([f32; 3], _, _)| ([x / w, y / w, 1.0], color, stroke);
+        self.app.borrow().renderer.ui().map(|ui| ui.corners().into_iter().map(seen).collect()).unwrap_or_default()
+    }
+
+    /// Sets its range, nautical miles.
+    pub fn map_range(&mut self, range: f64) {
+        self.app.borrow_mut().flight.map_range = session::actions::MAP_RANGES.iter().position(|&r| r == range).expect("a range of the map") as u8;
+    }
+
+    /// What the cockpit's map shows: `cockpit_map::shown`.
+    pub fn cockpit_map(&self) -> serde_json::Value {
+        crate::cockpit_map::shown(&self.app.borrow())
+    }
+
     /// Where the pause menu draws its map, renderer pixels, and what it
     /// shows: `map::shown`.
     pub fn map(&self) -> serde_json::Value {

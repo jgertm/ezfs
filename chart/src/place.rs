@@ -28,10 +28,18 @@ impl Rect {
     }
 }
 
+/// A text's width, pixels, at a cap height, its letters `advance` cap
+/// heights apart and `letter` wide. In this order: an eighth or a quarter loses nothing.
+pub fn width(text: &str, size: f32, [advance, letter]: [f32; 2]) -> f32 {
+    let more = text.chars().count().saturating_sub(1) as f32;
+    (if text.is_empty() { 0.0 } else { more * (8.0 * advance) + 8.0 * letter }) * size / 8.0
+}
+
 pub struct Placer {
     bounds: Rect,
-    /// The cap height, pixels.
+    /// The cap height, pixels, and from a letter to the next, cap heights.
     pub size: f32,
+    letters: [f32; 2],
     /// What labels and symbols keep clear of: symbols.
     clear: Vec<Rect>,
     /// What labels alone keep clear of: the aircraft and the north mark.
@@ -41,13 +49,13 @@ pub struct Placer {
 }
 
 impl Placer {
-    pub fn new(bounds: Rect, size: f32) -> Placer {
-        Placer { bounds, size, clear: Vec::new(), marks: Vec::new(), placed: Vec::new() }
+    pub fn new(bounds: Rect, size: f32, letters: [f32; 2]) -> Placer {
+        Placer { bounds, size, letters, clear: Vec::new(), marks: Vec::new(), placed: Vec::new() }
     }
 
-    /// A text's width: Departure Mono's advance is 7/8 of its cap height.
+    /// A text's width, pixels.
     pub fn width(&self, text: &str) -> f32 {
-        text.chars().count() as f32 * 7.0 * self.size / 8.0
+        width(text, self.size, self.letters)
     }
 
     pub fn keep_clear(&mut self, r: Rect) {

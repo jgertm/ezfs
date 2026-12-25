@@ -5,7 +5,7 @@
 
 mod raster;
 
-use app::native::skip_clock;
+use app::native::{hold_clock, skip_clock};
 use headless::{Sim, flight, frames, key, loaded, menu, pad, press, step, steps_until, tap, until};
 use raster::picture;
 use serde_json::Value;
@@ -342,6 +342,9 @@ fn from_the_ground_from_a_wreck_and_to_a_runway() {
 fn a_gamepad_goes_there() {
     let mut sim = paused(&place("lat=37.50&lon=-122.20&agl=700&heading=0&speed=60"));
     let mut pad = pad("Xbox 360 Controller (XInput STANDARD GAMEPAD)", "standard");
+    // How far the stick and the trigger go is the test's, not the machine's.
+    hold_clock();
+    sim.fly();
     tap(&mut sim, &mut pad, 6);
     let hold = |sim: &mut Sim, pad: &mut input::Pad, stick: f64, trigger: f64, frames: usize| {
         (pad.axes[2], pad.buttons[7], pad.timestamp) = (stick, trigger, pad.timestamp + 1.0);

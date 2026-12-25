@@ -215,7 +215,7 @@ rust_test(
     srcs = ["tests/controller.rs"],
     data = ["//assets/aircraft/c172sp:flight", "//assets/aircraft/pc21:flight", "//assets/airports:kpao_runways"],
     edition = "2024",
-    deps = [":session", "//input", "//sim"],
+    deps = [":session", "//input", "//sim", "@crates//:serde_json"],
 )
 
 # Trim for level flight, end to end: each aircraft from a climb, a

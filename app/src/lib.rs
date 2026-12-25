@@ -64,6 +64,11 @@ mod pause;
 #[path = "stage/pause.rs"]
 mod pause;
 #[cfg(not(stage))]
+mod cockpit_map;
+#[cfg(stage)]
+#[path = "stage/cockpit_map.rs"]
+mod cockpit_map;
+#[cfg(not(stage))]
 mod map;
 #[cfg(stage)]
 #[path = "stage/map.rs"]
@@ -253,6 +258,8 @@ struct App {
     sea_tiles: usize,
     /// The pause menu's map's tiles (`map`).
     map: map::Map,
+    /// The map on the cockpit's display (`cockpit_map`).
+    cockpit_map: cockpit_map::Display,
     /// No cloud is drawn or read before the noise is there, and a flight
     /// with cloud in its weather waits for it (`cloud_noise`).
     noise: Noise,
@@ -1003,6 +1010,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         return false;
     }
     map::want(app);
+    app.flight.actions.map = cockpit_map::style(app).is_some();
     // A test's lost device (`lose`): once three frames are drawn.
     if app.renderer.frame() == 3 && app.start.lose.is_some_and(|lose| lose.now(app.recovery.is_some())) {
         app.renderer.lose_device();
@@ -1963,6 +1971,7 @@ fn frame(app: &mut App, now: f64) -> bool {
                     clouds.as_ref().map(|s| (s.layers.map(|l| l.map(|l| l.layer)), s.marine.map(|m| m.marine))),
                     // The Aircraft Actions list, drawn over the picture.
                     (app.flight.actions.open, session::actions::index(&app.aircraft, &app.flight)),
+                    app.cockpit_map.print(),
                 )
             ),
         )
@@ -2082,7 +2091,8 @@ fn frame(app: &mut App, now: f64) -> bool {
             let mut frame = render::ui::Frame::new(app.renderer.size(), app.pause.is_some());
             if cockpit && app.pause.is_none() && let Some(panel) = &app.entries[app.entry].panel {
                 instruments::draw(&mut frame, panel, &telemetry,
-                    app.flight.state.omega, app.visual.model.aircraft.pilot_eye, view.camera_rot.conjugate() * view.aircraft_rot, view.fov_y);
+                    app.flight.state.omega, app.visual.model.aircraft.pilot_eye, view.camera_rot.conjugate() * view.aircraft_rot, view.fov_y,
+                    &mut |frame, rect| cockpit_map::draw(app, frame, rect, &telemetry, view.sun.direction));
             }
             if !hud_visible { return frame; }
             frame.text_size = pause::text_size(app);
@@ -3690,6 +3700,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         sea: sea::Sea::of(geoid_digest),
         sea_tiles: 0,
         map: map::Map::default(),
+        cockpit_map: cockpit_map::Display::default(),
         window,
         canvas,
         aircraft,

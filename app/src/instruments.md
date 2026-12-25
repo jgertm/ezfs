@@ -21,7 +21,23 @@ The central primary flight display has a round attitude display, circular speed 
 The altitude pointer turns once per 1,000 feet. Pitch marks have ten-degree intervals.
 The altitude-trend bar projects altitude six seconds ahead. It uses 26 panel pixels per 100 feet.
 
-Two inactive multifunction displays flank the primary display. The bezel keys and lower controls have no function.
+The left display shows a [moving map](../../chart/README.md) with the heading up and the aircraft in the middle.
+Photographs of the aircraft give the items in the first column. The items in the second column are estimates.
+
+| Seen on the aircraft | Estimate |
+|---|---|
+| A chart on the full left display: pale land, cyan water, dark lettering | The exact colours, the height bands, and the look of airports and airspace |
+| A compass rose, the heading above it, and a dotted ring at half the range | The rose and the route on top of the chart |
+| The range at the right edge, with arrows, and the ranges 40 and 80 | The ranges 5, 10, and 20 |
+| A white route with a yellow active leg | The colour of the selected heading, and the diamond of the track |
+| Cyan words beside the keys, with a box around an active word | The selection of the words |
+
+The map shows no woods, because the terrain tiles have none. Its green is a band of height.
+By night the chart is darker, and the lettering is pale. This is an estimate.
+**Map range** in the Aircraft Actions list sets the range from 5 NM to 80 NM. The route shows while there is a path for the flight management system.
+The lower blocks show ground speed (`GS`), track (`TRK`), distance (`NM`), and time to go (`TTG`) to the end of the active leg.
+
+The right multifunction display is inactive. The bezel keys and lower controls have no function.
 The model omits the secondary display, up-front controller, and optical head-up display.
 Dimensions, lettering, and scale limits use estimates.
 
@@ -72,5 +88,8 @@ The project supplies its own stroke lettering for the panel and a separate bitma
 - [analogue C172 panel](https://northstarvfr.com/blogs/news/how-to-get-an-instrument-rating-7-steps-to-follow)
 - [Cessna speed references](../../assets/aircraft/c172sp/reference/speeds.toml)
 - [PC-21 supplier cockpit photograph and display description, page 2](https://assets.markallengroup.com/article-images/20063/CWCEC-WP-Pilatus.pdf#page=2)
+- [PC-21 brochure](https://oldwww.pilatus-aircraft.com/data/document/Pilatus-Aircraft-Ltd-PC-21-Brochure.pdf), pages 15, 17, 20, 25, 40, and 41: the map and the navigation page
+- [Skies Magazine on the PC-21](https://oldwww.pilatus-aircraft.com/data/news/Skies-Magazine-Article-PC-21-Pilatus-Aircraft-Ltd.pdf), page 4: the chart over water
+- [Flight test of the PC-21](https://www.flightglobal.com/flight-test-pilatus-pc-21-fast-learner/84147.article): the digital map is on the left display
 - [T-38A flight manual, T.O. 1T-38A-1 (1967), figure 1-8](../../assets/aircraft/t38a/reference/documents.toml)
 - [FAA Pilot’s Handbook, chapter 8](https://www.faa.gov/regulationspolicies/handbooksmanuals/aviation/phak/chapter-8-flight-instruments)
