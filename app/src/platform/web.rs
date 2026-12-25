@@ -27,6 +27,11 @@ pub fn kept<T, E>(_: &str, _: &[u8], make: impl FnOnce() -> Result<T, E>) -> Res
 /// The page keeps no list of files that it could not read (native.rs).
 pub fn may_be_absent(_: &str) {}
 
+/// Says to the telemetry that a file could not be prepared, with why.
+pub fn unread(why: &str) {
+    crate::beacon::say("error", why.to_owned());
+}
+
 /// Ends in a task after this one. The browser is sent what a task
 /// asked of its GPU when the task ends, and runs what other tasks wait
 /// for.

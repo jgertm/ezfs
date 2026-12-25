@@ -26,6 +26,7 @@ The simulator is deterministic for the same inputs and the same clock. The repla
 | Inputs | Keys, the mouse, the gamepads, the window size, the display rate, the display modes, a scene, and a gamepad layout | Each change |
 | Level | The render scale, the detail rung, the frame rate, the reach, the display rate, and the reason | Each change, and after each key item |
 | Second | The number of terrain tiles loaded, a hash of their set, and the GPU time of each pass | Each second |
+| Note | A file of the site that the program could not read, and why | When it occurs |
 | Key item | The address, the flight state as JSON, the keys held, the mouse capture, the time of the last frame, and the exposure | Each 5 s |
 
 The frame flags give a frame to the GPU (`GAVE`), a held flight (`WAITING`), the pause, the menu, a complete picture, and a crash.

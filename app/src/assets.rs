@@ -236,7 +236,7 @@ pub async fn load_decoded<T: Send + 'static>(
         if !elsewhere() {
             let bytes = load_bytes(path).await?;
             crate::turn::heavy().await;
-            return decode(bytes).map_err(|e| Error::from(format!("{path}: {e}")));
+            return decoded(path, bytes, decode);
         }
         let slot = crate::gate::slot(path).await;
         let result = crate::platform::read_decoded(path, decode).await;
@@ -247,8 +247,19 @@ pub async fn load_decoded<T: Send + 'static>(
     {
         let bytes = load_bytes(path).await?;
         crate::turn::heavy().await;
-        decode(bytes).map_err(|e| Error::from(format!("{path}: {e}")))
+        decoded(path, bytes, decode)
     }
+}
+
+/// What `decode` makes of a file that came. The picture leaves out a file
+/// it cannot read, so why is said where someone sees it
+/// (`platform::unread`).
+fn decoded<T>(path: &str, bytes: Vec<u8>, decode: impl FnOnce(Vec<u8>) -> Result<T, String>) -> Result<T, Error> {
+    decode(bytes).map_err(|e| {
+        let why = format!("{path}: {e}");
+        crate::platform::unread(&why);
+        Error::from(why)
+    })
 }
 
 /// What `make` makes, on a thread that prepares the assets where there is
@@ -272,7 +283,7 @@ pub async fn load_light<T: Send + 'static>(
             return load_decoded(path, decode).await;
         }
     }
-    decode(load_bytes(path).await?).map_err(|e| Error::from(format!("{path}: {e}")))
+    decoded(path, load_bytes(path).await?, decode)
 }
 
 /// A file the build packed for the wire (`packed`), as it was before:

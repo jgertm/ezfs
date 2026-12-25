@@ -188,9 +188,14 @@ pub fn may_be_absent(path: &str) {
     FAILURES.lock().unwrap().retain(|failure| !(failure.starts_with(&format!("{path}: ")) && failure.ends_with("not in the site")));
 }
 
+/// Notes a file that could not be read or prepared, with why.
+pub fn unread(why: &str) {
+    FAILURES.lock().unwrap().push(why.to_owned());
+}
+
 fn noted<T>(path: &str, result: Result<T, Error>) -> Result<T, Error> {
     if let Err(e) = &result {
-        FAILURES.lock().unwrap().push(format!("{path}: {e}"));
+        unread(&format!("{path}: {e}"));
     }
     result
 }

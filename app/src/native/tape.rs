@@ -74,6 +74,13 @@ impl Sim {
         self.recording.as_mut().map(|r| &mut r.tape)
     }
 
+    /// Writes what the program says into the record, if it records.
+    pub fn note(&mut self, text: &str) {
+        if let Some(tape) = self.tape() {
+            tape.encoder().note(text);
+        }
+    }
+
     /// Writes the pads given, where they differ from those last written.
     pub(super) fn record_pads(&mut self, pads: &[input::Pad]) {
         if let Some(tape) = self.tape() {

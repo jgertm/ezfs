@@ -54,6 +54,8 @@ struct Program {
     /// What the surface last said, for the log, and the frames since the log's last report (`Tally`).
     said: &'static str,
     tally: Tally,
+    /// The files that could not be read since the start.
+    unread: u32,
     /// The fidelity's level as last written to the log (`data-level`).
     level: Option<String>,
     /// `--frame-log`'s file, the frames finished when it was last
@@ -146,6 +148,9 @@ const REPORT: Duration = Duration::from_secs(300);
 
 /// The changes of the surface written to the log between two reports.
 const CHANGES: u32 = 20;
+
+/// The files that could not be read written to the log in one run; the reports count them all.
+const UNREAD: u32 = 40;
 
 /// The changes of the fidelity's level written to the log between two reports.
 const LEVELS: u32 = 60;
@@ -364,6 +369,15 @@ impl Program {
             }
             self.level = level;
         }
+        // A picture without a file that could not be read looks whole: the
+        // log and the session's record say which file, and why.
+        for failure in app::native::failures() {
+            self.unread += 1;
+            if self.unread <= UNREAD {
+                crate::log::line(&format!("could not read {failure}"));
+                sim.note(&format!("could not read {failure}"));
+            }
+        }
         if let Some(log) = self.frame_log.as_mut() {
             log.frame(sim, now);
         }
@@ -371,9 +385,10 @@ impl Program {
             recorder.after_frame(sim);
         }
         if let Some(report) = self.tally.frame(now, sim.renderer().surface_gave()) {
+            let unread = if self.unread > 0 { format!(", {} files not read", self.unread) } else { String::new() };
             crate::log::line(&match sim.level() {
-                Some(level) => format!("{report}; {level}"),
-                None => report,
+                Some(level) => format!("{report}{unread}; {level}"),
+                None => format!("{report}{unread}"),
             });
         }
         if sim.surface_lost() {
@@ -606,7 +621,7 @@ fn run(program: Program) -> Result<(), String> {
 }
 
 fn program(cli: Cli, root: PathBuf, mode: Mode) -> Program {
-    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default(), level: None, frame_log: None, display: None, titled_from: Instant::now(), recorder: None, #[cfg(target_os = "linux")] gamescope: None }
+    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default(), unread: 0, level: None, frame_log: None, display: None, titled_from: Instant::now(), recorder: None, #[cfg(target_os = "linux")] gamescope: None }
 }
 
 /// Flies from the page's address's `query`.
