@@ -63,6 +63,7 @@ use glam::DVec3;
 use crate::aircraft::{Aircraft, INPUTS, Input, Inputs, MAX_STRIPS, Strip};
 use crate::atmosphere::{Air, SEA_LEVEL_DENSITY, SEA_LEVEL_PRESSURE};
 use crate::controls::{Axis, Balance};
+use crate::damage::{Damage, Part};
 use crate::earth::Earth;
 use crate::jet::{Jet, MAX_JETS, Output};
 use crate::propulsion::{RotorLoads, Slipstream};
@@ -235,8 +236,11 @@ pub fn jets(ac: &Aircraft, a: &AirData, s: &State, c: &Controls) -> ([JetRun; MA
     let mut runs = [JetRun::default(); MAX_JETS];
     let mut loads = Loads::default();
     for (i, j) in ac.jets.iter().enumerate() {
-        let firing = !c.cutoff && !c.shut[i];
+        // A jet that is stopped for good turns in the wind without fuel.
+        let left = s.damage.left(Part::engine(i));
+        let firing = !c.cutoff && !c.shut[i] && left > 0.0;
         let output = j.engine.output(&a.air, a.mach, &s.jets[i], firing);
+        let output = if left == 1.0 || left <= 0.0 { output } else { Output { gross: output.gross * left, airflow: output.airflow * left, ..output } };
         let (target, rate) = j.engine.target(&a.air, a.mach, &s.jets[i], c.throttle, firing);
         runs[i] = JetRun { output, target, rate, steady: j.engine.steady(&a.air, a.mach, c.throttle, firing) };
         let taken = -(a.v_body + s.omega.cross(j.intake)) * output.airflow;
@@ -256,8 +260,20 @@ const STILL_PRESSURE: f64 = 1.0;
 /// Flow speeds below this, m/s, carry no loads worth computing.
 const STILL: f64 = 0.05;
 
+/// The drag coefficient that holes and torn skin add to a strip when
+/// nearly all of its lift is gone: an estimate, a tenth of a plate's
+/// broadside on.
+const TORN: f64 = 0.2;
+/// The share of its lift that the bent wing of a wreck has lost: an
+/// estimate.
+const BENT: f64 = 0.95;
+
+/// Seconds in which an engine that is stopped for good, or that has lost
+/// its propeller, stops its shaft: an estimate.
+const SEIZE_TIME: f64 = 0.5;
+
 /// The flap effects of a strip's controls together.
-fn flaps(ac: &Aircraft, strip: &Strip, inputs: &Inputs, qbar: f64) -> FlapEffect {
+fn flaps(ac: &Aircraft, strip: &Strip, inputs: &Inputs, qbar: f64, damage: &Damage) -> FlapEffect {
     strip.controls.iter().flatten().fold(FlapEffect::default(), |sum, c| {
         let flap = ac.flaps[c.input as usize];
         let stiff = flap_effect(&Deflected { chord_fraction: c.chord_fraction, deflection: c.deflection(inputs), flap });
@@ -267,7 +283,7 @@ fn flaps(ac: &Aircraft, strip: &Strip, inputs: &Inputs, qbar: f64) -> FlapEffect
             supersonic_shift: stiff.supersonic_shift * left,
             ..stiff
         };
-        sum + e * c.span_fraction
+        sum + e * (c.span_fraction * damage.left(Part::control(c.input, strip.at.y)))
     })
 }
 
@@ -320,15 +336,21 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
 
     // The propeller and its slipstream.
     let hub_flow = flow_at(ac.rotor.hub);
-    let rotor = ac.rotor.loads(air, hub_flow, s.engine_speed, s.induced, s.blade_pitch);
+    let rotor = ac.rotor.loads(air, hub_flow, s.engine_speed, s.induced, s.blade_pitch).scaled(s.damage.left(Part::Propeller));
     let slipstream = Slipstream::new(&ac.rotor, air, hub_flow, &rotor, s.induced);
     let ram = ac.rotor.ram(air, hub_flow, s.induced);
     // Weight on the wheels: a contact at or below the ground plane.
-    let on_ground = ground.is_some_and(|g| ac.contacts.iter().any(|k| -k.pos.dot(g.up) >= g.height));
+    let on_ground = ground.is_some_and(|g| ac.contacts.iter().any(|k| -k.pos.dot(g.up) >= g.height && !s.damage.gone(k.part())));
     let drive = crate::propulsion::Drive { on_ground, ..drive(a, s, c, ram) };
-    let engine_torque = ac.engine.map_or(0.0, |e| e.torque(&drive));
+    let shaft = s.damage.shaft(s.time);
+    let engine_torque = if ac.engine.is_some() && shaft <= 0.0 {
+        // What brings the shaft to rest and holds it there.
+        rotor.torque - ac.rotor.inertia * s.engine_speed / SEIZE_TIME
+    } else {
+        ac.engine.map_or(0.0, |e| e.torque(&drive)) * shaft
+    };
     let (core_target, core_rate) = ac.engine.map_or((0.0, 1.0), |e| e.core_target(&drive));
-    let jet = ac.rotor.axis * ac.engine.map_or(0.0, |e| e.jet_thrust(&drive));
+    let jet = ac.rotor.axis * (ac.engine.map_or(0.0, |e| e.jet_thrust(&drive)) * shaft);
     let (jets, jet_loads) = jets(ac, a, s, c);
 
     // The flow at each strip, outside and inside the slipstream.
@@ -452,7 +474,7 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     };
     let (mut wing_area, mut wing_attached) = (0.0, 0.0);
     for (i, strip) in ac.strips.iter().enumerate() {
-        let flap = flaps(ac, strip, &inputs, a.qbar);
+        let flap = flaps(ac, strip, &inputs, a.qbar, &s.damage);
         let f = strip.in_slipstream;
         let (mut force, mut moment, mut circulation, mut steady) =
             strip_loads(strip, air, flows[i], s.attached[i], &flap);
@@ -464,6 +486,14 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
             circulation = circulation * (1.0 - f) + w.2 * f;
             steady = steady * (1.0 - f) + w.3 * f;
             speed = speed * (1.0 - f) + washed[i].length() * f;
+        }
+        let bent = if s.crashed && strip.main { BENT } else { 0.0 };
+        let worn = s.damage.worn(strip.part).max(bent);
+        if worn > 0.0 {
+            let torn = if worn < 1.0 { TORN * worn } else { 0.0 };
+            force = force * (1.0 - worn) + flows[i] * (0.5 * a.density * flows[i].length() * strip.area * torn);
+            moment *= 1.0 - worn;
+            circulation *= 1.0 - worn;
         }
         e.loads = e.loads + Loads { force, moment: strip.at.cross(force) + moment };
         e.circulation[i] = circulation;
@@ -480,7 +510,7 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     }
 
     // The bodies.
-    for (body, &(wash, behind, off)) in ac.bodies.iter().zip(&ac.body_wash) {
+    for ((body, &(wash, behind, off)), legs) in ac.bodies.iter().zip(&ac.body_wash).zip(&ac.body_legs) {
         let mut flow = flow_at(body.at);
         if wash > 0.0 {
             // The shaft runs through a fuselage: the slipstream turns one
@@ -496,6 +526,7 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
         // almost no cross force and one broadside on has a bluff body's.
         let across = flow.y.hypot(flow.z);
         let out = if body.retracts { 1.0 - s.gear } else { 1.0 } * if body.airbrake { s.airbrake } else { 1.0 };
+        let out = out * standing(&s.damage, legs);
         let friction = body.wave.map_or(1.0, |w| {
             crate::section::friction(a.mach, air.density * flow.length() * w.length / air.viscosity)
         });
@@ -515,6 +546,12 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
 
     e.loads = e.loads + Loads { force: rotor.force + jet, moment: ac.rotor.hub.cross(rotor.force + jet) + rotor.moment } + jet_loads;
     e
+}
+
+/// The share of a body's drag that is still there: that of the gear legs
+/// it is, and all of any other body.
+fn standing(damage: &Damage, legs: &[Part]) -> f64 {
+    if legs.is_empty() { 1.0 } else { legs.iter().filter(|&&leg| !damage.gone(leg)).count() as f64 / legs.len() as f64 }
 }
 
 /// What the engine meets: the controls, the shaft and the air.

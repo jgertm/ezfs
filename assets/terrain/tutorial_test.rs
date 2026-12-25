@@ -59,7 +59,7 @@ fn with_world<T>(run: impl FnOnce(&World) -> T) -> T {
         tiles.height(lat, lon).unwrap()
     };
     let sea_level = |lat: f64, lon: f64| geoid.height(lat.to_degrees(), lon.to_degrees());
-    let earth = Earth { ground: &ground, sea_level: &sea_level, weather: sim::atmosphere::Weather::STANDARD, obstacles: &[] };
+    let earth = Earth { ground: &ground, sea_level: &sea_level, ..Earth::SMOOTH };
     let ac = Aircraft::from_json(&fs::read_to_string("assets/aircraft/c172sp/flight.json").unwrap()).unwrap();
     let site = runway_31();
     run(&World { aircraft: &ac, earth: &earth, site: &site })

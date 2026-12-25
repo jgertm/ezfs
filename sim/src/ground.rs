@@ -35,7 +35,10 @@
 use glam::{DQuat, DVec2, DVec3};
 
 use crate::aircraft::{Aircraft, Contact};
-use crate::earth::{Earth, Surface};
+use crate::damage::Part;
+use crate::earth::{Earth, Extent, Surface};
+use crate::atmosphere::G0;
+use crate::structure::ULTIMATE;
 use crate::state::{Controls, State};
 use geodesy::Local;
 
@@ -58,7 +61,11 @@ pub struct GroundLoads {
     /// About the centre of gravity, body frame, N m.
     pub moment: DVec3,
     pub on_ground: bool,
+    /// A point of the hull is in the ground, or a leg has no travel left:
+    /// the end of an aircraft that does not break.
     pub crashed: bool,
+    /// Which contacts bear more than breaks them (`bears`).
+    pub broken: [bool; MAX_CONTACTS],
     /// For each contact, how fast its tyre's deflection (along, across)
     /// is being fed, m/s, and the rate at which it relaxes, 1/s.
     pub tyre_feed: [DVec2; MAX_CONTACTS],
@@ -72,6 +79,7 @@ pub struct GroundLoads {
 struct Motion<'a> {
     local: &'a Local,
     ground: Surface<'a>,
+    water: Extent<'a>,
     /// Body to local NED.
     att: DQuat,
     /// Local NED, m/s.
@@ -91,18 +99,23 @@ impl Motion<'_> {
         (self.ground)(at.lat, at.lon) - at.height
     }
 
-    /// The unit vector out of the ground under a body-frame point, local
-    /// NED.
-    fn normal(&self, point: DVec3) -> DVec3 {
-        let arm = self.att * point;
-        let height = |north: f64, east: f64| {
-            let at = self.local.offset(arm + DVec3::new(north, east, 0.0));
-            (self.ground)(at.lat, at.lon)
-        };
-        let rise_north = (height(SLOPE_BASE, 0.0) - height(-SLOPE_BASE, 0.0)) / (2.0 * SLOPE_BASE);
-        let rise_east = (height(0.0, SLOPE_BASE) - height(0.0, -SLOPE_BASE)) / (2.0 * SLOPE_BASE);
-        DVec3::new(-rise_north, -rise_east, -1.0).normalize()
+    /// The same for a contact, which water does not bear: a wheel goes in.
+    fn stands(&self, point: DVec3) -> f64 {
+        let depth = self.depth(point);
+        let at = self.local.offset(self.att * point);
+        if depth > 0.0 && (self.water)(at.lat, at.lon) { 0.0 } else { depth }
     }
+}
+
+/// The unit vector out of the ground at a place `arm` from `local`, NED.
+pub(crate) fn normal(ground: Surface, local: &Local, arm: DVec3) -> DVec3 {
+    let height = |north: f64, east: f64| {
+        let at = local.offset(arm + DVec3::new(north, east, 0.0));
+        ground(at.lat, at.lon)
+    };
+    let rise_north = (height(SLOPE_BASE, 0.0) - height(-SLOPE_BASE, 0.0)) / (2.0 * SLOPE_BASE);
+    let rise_east = (height(0.0, SLOPE_BASE) - height(0.0, -SLOPE_BASE)) / (2.0 * SLOPE_BASE);
+    DVec3::new(-rise_north, -rise_east, -1.0).normalize()
 }
 
 /// One contact that touches: its lever arm and force, local NED, and
@@ -110,17 +123,19 @@ impl Motion<'_> {
 struct Touch {
     arm: DVec3,
     force: DVec3,
+    /// The part of it square to the ground, N.
+    normal: f64,
     feed: DVec2,
     decay: DVec2,
 }
 
 fn contact_force(m: &Motion, c: &Controls, contact: &Contact, deflection: DVec2, gravity: f64) -> Option<Touch> {
-    let depth = m.depth(contact.pos);
+    let depth = m.stands(contact.pos);
     if depth <= 0.0 {
         return None;
     }
-    let out = m.normal(contact.pos);
     let arm = m.att * contact.pos;
+    let out = normal(m.ground, m.local, arm);
     let vel = m.vel + m.att * m.omega.cross(contact.pos);
     // Compression and its rate are measured square to the ground.
     let compression = depth * -out.z;
@@ -152,6 +167,7 @@ fn contact_force(m: &Motion, c: &Controls, contact: &Contact, deflection: DVec2,
     Some(Touch {
         arm,
         force: forward * grip(0) + right * grip(1) + out * normal,
+        normal,
         feed: slip,
         decay,
     })
@@ -176,6 +192,7 @@ pub fn contact_depths(ac: &Aircraft, earth: &Earth, s: &State) -> Vec<f64> {
     let m = Motion {
         local: &local,
         ground: earth.ground,
+        water: earth.water,
         att: to_ned * s.att,
         vel: to_ned * s.vel,
         omega: s.omega,
@@ -194,21 +211,23 @@ pub fn ground_loads(
     let m = Motion {
         local,
         ground: earth.ground,
+        water: earth.water,
         att: to_ned * s.att,
         vel: to_ned * s.vel,
         omega: s.omega,
     };
-    let hull_hit = ac.hull.points.iter().any(|&p| m.depth(p) > 0.0)
-        || crate::obstacle::hit(earth.obstacles, ac.hull.points.iter().map(|&p| s.pos + s.att * p));
+    let mut hull = ac.hull.points.iter().zip(&ac.hull_parts).filter(|&(_, &part)| part == Part::Fuselage || !s.damage.gone(part)).map(|(&p, _)| p);
+    let carries = |k: &Contact| !(k.retracts && s.gear > 0.0) && !(k.part().is_gear() && s.damage.gone(k.part()));
+    let hull_hit = hull.any(|p| m.depth(p) > 0.0);
     let collapsed = ac
         .contacts
         .iter()
-        .any(|k| !(k.retracts && s.gear > 0.0) && m.depth(k.pos) > k.max_compression);
+        .any(|k| carries(k) && m.stands(k.pos) > k.max_compression);
 
     let gravity = geodesy::gravity::normal_gravity(s.pos).length();
     let mut loads = GroundLoads { crashed: hull_hit || collapsed, ..GroundLoads::default() };
     for (i, k) in ac.contacts.iter().enumerate().take(MAX_CONTACTS) {
-        if k.retracts && s.gear > 0.0 {
+        if !carries(k) {
             continue;
         }
         if let Some(touch) = contact_force(&m, c, k, s.tyres[i], gravity) {
@@ -218,9 +237,47 @@ pub fn ground_loads(
             loads.tyre_feed[i] = touch.feed;
             loads.tyre_decay[i] = touch.decay;
             loads.touching[i] = true;
+            loads.broken[i] = touch.normal > ac.bears[i] || m.depth(k.pos) > k.max_compression;
         }
     }
     loads
+}
+
+/// The speed of the descent that a landing gear is made for, m/s: 14 CFR
+/// 23.473(d), 4.4 (W/S)^(1/4) ft/s in lb/ft^2, from 7 to 10 ft/s.
+fn sink(mass: f64, wing_area: f64) -> f64 {
+    const POUND_PER_SQUARE_FOOT: f64 = 4.882_43;
+    (4.4 * (mass / wing_area / POUND_PER_SQUARE_FOOT).powf(0.25)).clamp(7.0, 10.0) * 0.3048
+}
+
+/// The load that breaks each contact of an aircraft of this mass, N: 1.5
+/// times (14 CFR 23.303) the most in a landing at `sink`, the wing with two
+/// thirds of the weight (23.473(e)). A main leg takes half of the aircraft,
+/// and the one on the centreline what stands on it, or 2.25 times its load
+/// at rest if that is more (23.499(a)). A skid bears all its travel.
+pub(crate) fn bears(mass: f64, wing_area: f64, contacts: &[Contact]) -> Vec<f64> {
+    const LIFT: f64 = 2.0 / 3.0;
+    const STEP: f64 = 1e-4;
+    let hardest = |k: &Contact, mass: f64, sink: f64| {
+        let (mut x, mut v, mut most) = (0.0, sink, 0.0f64);
+        while v > 0.0 {
+            let force = k.spring(x) + k.damping * v;
+            most = most.max(force);
+            v += (G0 * (1.0 - LIFT) - force / mass) * STEP;
+            x += v * STEP;
+        }
+        most
+    };
+    let main = contacts.iter().find(|k| matches!(k.part(), Part::LeftGear | Part::RightGear)).map_or(0.0, |k| k.pos.x);
+    let load = |k: &Contact| match k.part() {
+        Part::Fuselage => f64::INFINITY,
+        Part::CentreGear => {
+            let share = mass * (main / (main - k.pos.x)).clamp(0.02, 0.5);
+            hardest(k, share, sink(mass, wing_area)).max(2.25 * share * G0)
+        }
+        _ => hardest(k, 0.5 * mass, sink(mass, wing_area)),
+    };
+    contacts.iter().map(|k| ULTIMATE * load(k)).collect()
 }
 
 /// Which contacts touch the ground.

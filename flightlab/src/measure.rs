@@ -496,7 +496,9 @@ pub fn stall_flown(ac: &Aircraft, earth: &Earth, altitude: f64, flap: f64, from:
     let separated = |s: &State| ac.strips.iter().zip(&s.attached).any(|(strip, attached)| strip.main && *attached < 0.7);
     let broke = trace.iter().position(|x| x.state.omega.y < -0.05 && x.telemetry.ias < 0.95 * from && separated(&x.state));
     let stopped = trace.iter().position(|x| x.controls.pitch >= 0.999).map(|i| i + 20);
-    let end = [broke, stopped].into_iter().flatten().min().unwrap_or(trace.len() - 1).min(trace.len() - 1);
+    // An aircraft that reaches the ground before that has flown no slower.
+    let crashed = trace.iter().position(|x| x.state.crashed).map(|i| i.saturating_sub(1));
+    let end = [broke, stopped, crashed].into_iter().flatten().min().unwrap_or(trace.len() - 1).min(trace.len() - 1);
     let lowest = trace[..=end].iter().map(|x| x.telemetry.ias).fold(f64::MAX, f64::min);
     (lowest, trace)
 }

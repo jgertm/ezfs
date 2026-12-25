@@ -9,6 +9,8 @@ use session::airport::{Airport, Site};
 use session::flight::{Camera, Flight, apply, tick};
 use session::observer::{Observer, Shot};
 use sim::geodesy::{Geodetic, from_ecef, local};
+use session::sight;
+use sim::solid::{HARD, Shape, Solid};
 use sim::{Aircraft, Controls, Earth, State, telemetry};
 
 const EARTH: &Earth = &Earth::SMOOTH;
@@ -29,9 +31,13 @@ fn runway_31() -> Site {
 /// A carried flight `steps` sixtieths of a second on, with nobody at
 /// the controls.
 fn carried(ac: &Aircraft, flight: Flight, steps: usize) -> Flight {
+    carried_over(ac, EARTH, flight, steps)
+}
+
+fn carried_over(ac: &Aircraft, earth: &Earth, flight: Flight, steps: usize) -> Flight {
     let (keys, pads) = (Keys::new(), Tracking::default());
     let inputs = Inputs::new(&keys, &pads);
-    (0..steps).fold(flight, |flight, _| tick(ac, EARTH, &flight, &inputs, 1.0 / 60.0))
+    (0..steps).fold(flight, |flight, _| tick(ac, earth, &flight, &inputs, 1.0 / 60.0))
 }
 
 /// In the air over 37.5 N 122.1 W at 900 m, heading 320 at 60 m/s, the
@@ -238,4 +244,83 @@ fn observer_cuts_on_turns_and_tracks_through_the_zenith() {
         assert!(right.dot(next_right) > 0.995, "camera rolled abruptly crossing the zenith");
         right = next_right;
     }
+}
+
+/// A building without a floor, `size` long, wide and high, m, whose foot's
+/// middle is at a place, ECEF.
+fn building(foot: DVec3, size: DVec3) -> std::sync::Arc<Solid> {
+    let axes = local(foot).frame;
+    // North, east, up, from 2 m under the ground.
+    let corner = |n: usize| axes * DVec3::new(((n & 1) as f64 - 0.5) * size.x, ((n >> 1 & 1) as f64 - 0.5) * size.y, if n >> 2 == 0 { 2.0 } else { -size.z });
+    let corners = (0..8).map(|n| corner(n).as_vec3()).collect();
+    let walls = [[4, 5, 7], [4, 7, 6], [0, 1, 5], [0, 5, 4], [1, 3, 7], [1, 7, 5], [3, 2, 6], [3, 6, 7], [2, 0, 4], [2, 4, 6]];
+    // North, east and up are left-handed: each is turned round.
+    let indices: Vec<u32> = walls.iter().flat_map(|&[a, b, c]| [a, c, b]).collect();
+    Solid::new(foot, Shape::new(corners, &indices), Vec::new(), HARD).unwrap().into()
+}
+
+#[test]
+fn observer_stands_outside_of_buildings_and_sees_past_them() {
+    let ac = aircraft("c172sp");
+    let flight = Flight { camera: Camera::Observer, ..airborne(&ac, 0.0) };
+    let eye = |shot: Observer| DVec3::from_array(shot.eye);
+    let planned = eye(Observer::start(&ac, EARTH, &flight));
+    let size = DVec3::new(60.0, 60.0, 100.0);
+    let over = [building(planned, size)];
+    assert!(sight::within(&over, planned) && !sight::within(&over, planned + local(planned).frame * DVec3::new(0.0, 0.0, -100.0)));
+    let earth = Earth { stands: &over, ..Earth::SMOOTH };
+    let free = |shot: Observer, flight: &Flight| !sight::within(&over, eye(shot)) && sight::is_free(&over, eye(shot), flight.state.pos);
+    let shot = Observer::start(&ac, &earth, &flight);
+    let moved = eye(shot).distance(planned);
+    println!("moved {moved:.1} m");
+    assert!((25.0..=120.0).contains(&moved) && free(shot, &flight));
+
+    // One that comes when the shot has begun moves the observer at once.
+    let begun = carried(&ac, flight, 30);
+    assert_eq!(eye(begun.observer.unwrap()), planned);
+    let next = carried_over(&ac, &earth, begun, 1);
+    assert!(free(next.observer.unwrap(), &next));
+    assert_eq!(next.observer.unwrap().shot, Shot::Crossing);
+
+    // One that hides the aircraft for a second ends the shot.
+    let frame = local(planned).frame.conjugate();
+    let to = frame * (flight.state.pos - planned);
+    let beside = local(planned).offset(DVec3::new(to.x, to.y, 0.0).normalize() * 20.0);
+    let before = [building(sim::geodesy::to_ecef(beside), DVec3::new(20.0, 20.0, 300.0))];
+    let earth = Earth { stands: &before, ..Earth::SMOOTH };
+    let held = carried_over(&ac, &earth, begun, 30);
+    assert_eq!(eye(held.observer.unwrap()), planned);
+    let cut = carried_over(&ac, &earth, held, 45);
+    assert_eq!(cut.observer.unwrap().shot, Shot::Broadside);
+    assert!(sight::is_free(&before, eye(cut.observer.unwrap()), cut.state.pos));
+}
+
+#[test]
+fn the_way_back_from_the_aircraft_shortens_before_a_wall_and_not_at_once() {
+    let foot = sim::geodesy::to_ecef(Geodetic::from_degrees(37.5, -122.1, 0.0));
+    let axes = local(foot).frame;
+    let at = |north: f64, east: f64, up: f64| foot + axes * DVec3::new(north, east, -up);
+    // 40 m by 40 m: its south wall is at -20 m.
+    let solids = [building(foot, DVec3::new(40.0, 40.0, 50.0))];
+    let mut last = None;
+    for n in 0..=3000 {
+        // An aircraft that comes away to the south, seen from the north.
+        let north = 10.0 - n as f64 * 0.01 - 30.0;
+        let (aim, eye) = (at(north, 5.0, 30.0), at(north + 11.0, 7.0, 33.0));
+        let (whole, room) = (aim.distance(eye), sight::room(&solids, aim, eye));
+        let stands = aim + (eye - aim) * (room / whole);
+        assert!(!sight::within(&solids, stands), "{north}");
+        if let Some(last) = last {
+            assert!((room - last as f64).abs() < 0.02, "{north}: from {last} to {room}");
+        }
+        last = Some(room);
+        if n == 3000 {
+            assert_eq!(room, whole);
+        }
+    }
+    // A wire on the way is nothing, and nor is an open sky.
+    let wire = [building(at(0.0, 0.0, 0.0), DVec3::new(0.05, 40.0, 50.0))];
+    let (aim, eye) = (at(-5.0, 0.0, 30.0), at(5.0, 0.0, 33.0));
+    assert!(!sight::is_free(&wire, aim, eye));
+    assert_eq!(sight::room(&wire, aim, eye), aim.distance(eye));
 }

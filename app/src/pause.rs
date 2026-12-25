@@ -218,6 +218,7 @@ enum Action {
     Setup,
     Url(String),
     Sound,
+    Damage,
     Fullscreen,
     /// A row of the pad's tuning (`tune.rs`).
     Tune(crate::tune::Knob),
@@ -803,6 +804,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
             gap(&mut rows);
             rows.push(row("Controls", Action::Screen(Screen::Help)));
             rows.push(row("Sound", Action::Sound).switch(app.audio.on()));
+            rows.push(row("Damage", Action::Damage).switch(app.start.settings.damage));
             // Only where it does something: where the page can go full
             // screen and is not yet (`fullscreen`); not natively, nor in
             // the Deck's kiosk, nor on an iPhone.
@@ -1116,6 +1118,7 @@ fn activate(app: &mut App, action: Action) {
             }
         }
         Action::Sound => crate::toggle_sound(app),
+        Action::Damage => crate::toggle_damage(app),
         Action::Fullscreen => crate::fullscreen::toggle(app),
         Action::Resume => resume(app),
         Action::Mode => turn_mode(app),
@@ -1432,6 +1435,7 @@ fn resume(app: &mut App) {
             let armed = d.base.description.fitted != app.base.description.fitted;
             if let Some((text, model)) = replacement {
                 let base = d.base.clone();
+                let model = crate::breaking::breakable(model, &base);
                 app.renderer.set_model(&model).map_err(platform::error)?;
                 app.audio.set_aircraft(&base, &text);
                 app.visual = Visual::new(model, &base);

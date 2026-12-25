@@ -1,0 +1,573 @@
+//! Scripted flights among what the game draws of the Bay Area, read from
+//! the site's files as the game reads them: under the large bridges and
+//! into them, and low over San Francisco by the hundred, each held to the
+//! drawn triangles by a test of its own.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use flightlab::trim::{Problem, Trimmed, trim};
+use flightlab::Straight;
+use glam::{DQuat, DVec3};
+use landmark::index::{Index, Page};
+use sim::geodesy::{Geodetic, ned_frame, to_ecef};
+use sim::solid::{HARD, Solid};
+use sim::{Aircraft, Controls, DT, Earth, State, step, telemetry};
+use solids::{Course, World};
+
+/// Mean sea level about San Francisco, m above the ellipsoid (EGM2008).
+const SEA: f64 = -32.5;
+
+fn sea(_: f64, _: f64) -> f64 {
+    SEA
+}
+
+fn earth(solids: &[Arc<Solid>]) -> Earth<'_> {
+    Earth { ground: &sea, sea_level: &sea, solids, ..Earth::SMOOTH }
+}
+
+/// One test at a time: each uses every core, and one of them measures.
+static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    ALONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+const AIRCRAFT: [&str; 4] = ["c172sp", "f4u", "pc21", "t38a"];
+
+struct Site {
+    files: site::Site,
+    index: Index,
+    world: World,
+    read: u64,
+}
+
+impl Site {
+    fn open() -> Site {
+        let root = Path::new(".");
+        let tars = std::fs::read_to_string("solids/tars.index").unwrap();
+        let files = site::Site::open_indexed(root, &tars).unwrap();
+        let text = |path: &str| String::from_utf8(files.read(path).unwrap()).unwrap();
+        let world = World::new(
+            landmark::bridges::Root::from_json(&text("assets/bridges/bridges.json")).unwrap(),
+            building::tile::Root::from_json(&text("assets/buildings/buildings.json")).unwrap(),
+        );
+        let index = Index::from_root_json(&text("assets/landmarks/index.json")).unwrap();
+        Site { files, index, world, read: 0 }
+    }
+
+    /// Everything a flight asks for, at once.
+    fn near(&mut self, course: &Course) -> Arc<[Arc<Solid>]> {
+        loop {
+            let wanted = self.world.ask(&self.index, std::slice::from_ref(course));
+            if wanted.pages.is_empty() && wanted.files.is_empty() {
+                return self.world.solids();
+            }
+            // From the last: a page's cells are numbered on from those there.
+            for cell in wanted.pages {
+                let path = self.index.cells[cell as usize].page.as_ref().unwrap().path.clone();
+                let page = Page::from_json(&String::from_utf8(self.files.read(&path).unwrap()).unwrap()).unwrap();
+                self.index.merge(cell as usize, page, |_| true);
+            }
+            let read = laps::parallel::map(&wanted.files, |_, file| {
+                let bytes = self.files.read(&file.path).unwrap_or_else(|e| panic!("{}: {e}", file.path));
+                assert_eq!(file.bytes, bytes.len() as u64, "{}", file.path);
+                (file.source, bytes.len(), file.clone().read(&bytes).unwrap())
+            });
+            for (source, bytes, read) in read {
+                self.read += bytes as u64;
+                self.world.put(source, read);
+            }
+            self.world.enter(|_| false);
+        }
+    }
+}
+
+/// A trimmed flight moved to a place, on a heading, rad.
+fn placed(t: &Trimmed, at: DVec3, heading: f64) -> State {
+    let g = sim::geodesy::from_ecef(at);
+    let here = flightlab::site();
+    let turn = ned_frame(g.lat, g.lon) * DQuat::from_rotation_z(heading) * ned_frame(here.lat, here.lon).conjugate();
+    State { pos: at, vel: turn * t.state.vel, att: turn * t.state.att, ..t.state }
+}
+
+/// The flight on for `seconds` or until it crashes, held straight and level.
+fn fly(ac: &Aircraft, earth: &Earth, t: &Trimmed, start: State, heading: f64, seconds: f64) -> State {
+    let mut straight = Straight::new(&t.controls, heading);
+    let height = telemetry(ac, earth, &start).altitude;
+    let mut s = start;
+    for _ in 0..(seconds / DT) as usize {
+        if s.crashed {
+            break;
+        }
+        let now = telemetry(ac, earth, &s);
+        let (roll, yaw) = straight.fly(&s, &now);
+        let pitch = t.controls.pitch + 4.0 * (t.steady.alpha - now.pitch) - 1.0 * s.omega.y + 0.02 * (height - now.altitude);
+        s = step(ac, earth, &s, &Controls { roll, yaw, pitch: pitch.clamp(-1.0, 1.0), ..t.controls }, DT);
+    }
+    s
+}
+
+fn at(lat: f64, lon: f64, above_sea: f64) -> DVec3 {
+    to_ecef(Geodetic::from_degrees(lat, lon, SEA + above_sea))
+}
+
+/// `from` moved over the sea, m north and east.
+fn moved(lat: f64, lon: f64, north: f64, east: f64) -> (f64, f64) {
+    (lat + north / 111_000.0, lon + east / (111_320.0 * lat.to_radians().cos()))
+}
+
+/// The middle of a bridge's opening, found from its solids: where within
+/// 170 m of a place the lowest thing over the water is highest, how high
+/// that is, and the way the deck goes there, rad from north.
+fn opening(solids: &[Arc<Solid>], lat: f64, lon: f64) -> ((f64, f64), f64, f64) {
+    // In steps of 12 m.
+    const REACH: i32 = 14;
+    let within = |a: DVec3, b: DVec3, radius: f64| solids.iter().any(|s| s.crush == HARD && s.meets(&[a, b], radius));
+    let hit = |a: DVec3, b: DVec3| within(a, b, 0.1);
+    let columns: Vec<(i32, i32)> = (-REACH..=REACH).flat_map(|n| (-REACH..=REACH).map(move |e| (n, e))).collect();
+    let underside = |(lat, lon): (f64, f64), foot: f64| {
+        let (mut low, mut high) = (foot, 150.0);
+        if !hit(at(lat, lon, low), at(lat, lon, high)) {
+            return None;
+        }
+        while high - low > 0.1 {
+            let middle = 0.5 * (low + high);
+            if hit(at(lat, lon, foot), at(lat, lon, middle)) { high = middle } else { low = middle }
+        }
+        Some(low)
+    };
+    let under = laps::parallel::map(&columns, |_, &(n, e)| {
+        let place = moved(lat, lon, 12.0 * n as f64, 12.0 * e as f64);
+        // A deck and not a wire over the water beside it.
+        let wide = |height: f64| {
+            [(3.0, 0.0), (-3.0, 0.0), (0.0, 3.0), (0.0, -3.0)].iter().all(|&(n, e)| {
+                let (lat, lon) = moved(place.0, place.1, n, e);
+                hit(at(lat, lon, height - 1.0), at(lat, lon, height + 3.0))
+            })
+        };
+        underside(place, 2.0).filter(|&height| wide(height)).map(|height| (place, height))
+    });
+    let (place, height) = under.into_iter().flatten().max_by(|a, b| a.1.total_cmp(&b.1)).expect("no bridge");
+    // Just over its underside, the deck goes on along itself.
+    let along = |heading: f64| {
+        (-10..=10)
+            .filter(|k| {
+                let (lat, lon) = moved(place.0, place.1, heading.cos() * 15.0 * *k as f64, heading.sin() * 15.0 * *k as f64);
+                hit(at(lat, lon, height - 1.0), at(lat, lon, height + 3.0))
+            })
+            .count()
+    };
+    let headings: Vec<f64> = (0..60).map(|k| (3.0 * k as f64).to_radians()).collect();
+    let most = headings.iter().map(|&h| along(h)).max().unwrap();
+    let best: Vec<f64> = headings.into_iter().filter(|&h| along(h) == most).collect();
+    let mean = best.iter().fold((0.0, 0.0), |(s, c), h| (s + (2.0 * h).sin(), c + (2.0 * h).cos()));
+    let along = 0.5 * mean.0.atan2(mean.1);
+    // Between its piers: the middle of the longest stretch along it that
+    // is free at half the height.
+    let by = |k: i32| moved(place.0, place.1, along.cos() * 4.0 * k as f64, along.sin() * 4.0 * k as f64);
+    let free = |k: &i32| {
+        let ends = [-RUN, RUN].map(|d| moved(by(*k).0, by(*k).1, -along.sin() * d, along.cos() * d));
+        // With room for the wings.
+        !within(at(ends[0].0, ends[0].1, 0.5 * height), at(ends[1].0, ends[1].1, 0.5 * height), (0.4 * height).min(8.0))
+    };
+    let mut longest = (0, -1);
+    let mut from = None;
+    for k in -40..=41 {
+        match (from, k < 41 && free(&k)) {
+            (None, true) => from = Some(k),
+            (Some(first), false) => {
+                longest = std::cmp::max_by_key(longest, (first, k - 1), |(a, b)| b - a);
+                from = None;
+            }
+            _ => {}
+        }
+    }
+    assert!(longest.1 >= longest.0, "no way through between the piers");
+    let middle = by((longest.0 + longest.1) / 2);
+    (middle, underside(middle, 0.5 * height).expect("the deck goes on"), along)
+}
+
+/// How far before and beyond a bridge a flight goes, m: short of the next
+/// one beside it.
+const RUN: f64 = 130.0;
+
+/// Near the middle of the widest opening of each large bridge.
+const BRIDGES: [(&str, f64, f64); 7] = [
+    ("Golden Gate", 37.8197, -122.4786),
+    ("Bay Bridge, west", 37.7955, -122.3820),
+    ("Bay Bridge, east", 37.8155, -122.3575),
+    ("Richmond-San Rafael", 37.9345, -122.4340),
+    ("San Mateo-Hayward", 37.5845, -122.2500),
+    ("Dumbarton", 37.5070, -122.1170),
+    ("Carquinez", 38.0610, -122.2255),
+];
+
+/// Whether something is less than 1.5 m under a point.
+fn lies_on(solids: &[Arc<Solid>], point: DVec3) -> bool {
+    let down = -point.normalize();
+    solids.iter().flat_map(|s| s.triangles()).any(|[a, b, c]| {
+        let out = (b - a).cross(c - a);
+        let far = (a - point).dot(out) / down.dot(out);
+        let at = point + down * far;
+        (0.0..1.5).contains(&far) && [(a, b), (b, c), (c, a)].iter().all(|&(p, q)| (q - p).cross(at - p).dot(out) >= 0.0)
+    })
+}
+
+#[test]
+fn an_aircraft_flies_under_each_large_bridge_and_not_through_it() {
+    let _alone = alone();
+    let ac = flightlab::load("assets/aircraft/c172sp/flight.json");
+    let speed = 55.0;
+    let t = trim(&ac, &Earth::SMOOTH, &Problem::level(50.0, speed));
+    let mut site = Site::open();
+    for (name, lat, lon) in BRIDGES {
+        let mut solids: Vec<Arc<Solid>> = Vec::new();
+        for (north, east) in [(0.0, 0.0), (250.0, 250.0), (250.0, -250.0), (-250.0, 250.0), (-250.0, -250.0)] {
+            let (lat, lon) = moved(lat, lon, north, east);
+            let near = site.near(&Course::of(&State { pos: at(lat, lon, 30.0), vel: DVec3::ZERO, ..t.state }));
+            let more: Vec<_> = near.iter().filter(|s| !solids.iter().any(|have| Arc::ptr_eq(have, s))).cloned().collect();
+            solids.extend(more);
+        }
+        let ((lat, lon), height, along) = opening(&solids, lat, lon);
+        let heading = along + std::f64::consts::FRAC_PI_2;
+        let from = moved(lat, lon, -heading.cos() * RUN, -heading.sin() * RUN);
+        let pass = |above_sea: f64| fly(&ac, &earth(&solids), &t, placed(&t, at(from.0, from.1, above_sea), heading), heading, 2.0 * RUN / speed);
+        println!("{name}: {height:.1} m over the water at {lat:.4} {lon:.4}, the deck at {:.0}°", along.to_degrees());
+        assert!(height > 12.0, "{name}: no opening");
+        let under = pass(0.5 * height + 0.5);
+        assert!(!under.crashed && under.damage.is_whole(), "{name}: struck under it, {:?}", under.damage);
+        let into = pass(height + 1.2);
+        assert!(into.crashed, "{name}: flew through its deck, {:?}", into.damage);
+        // The wreck does not hang on the side of the deck.
+        let end = (0..(20.0 / DT) as usize).fold(into, |s, _| step(&ac, &earth(&solids), &s, &t.controls, DT));
+        let left = telemetry(&ac, &earth(&solids), &end).altitude;
+        println!("  into it: {:?}, and at last {left:.1} m over the water at {:.1} m/s", into.damage, end.vel.length());
+        assert!(left < 5.0 || lies_on(&solids, end.pos), "{name}: the wreck hangs {left} m over the water");
+    }
+    println!("{} MB read", site.read / 1_000_000);
+}
+
+/// The triangles near a flight, for a second opinion: no tree of boxes, and
+/// the aircraft as points on its outside.
+struct Drawn {
+    triangles: Vec<[DVec3; 3]>,
+}
+
+/// Points on the outside of the aircraft, body axes, 0.6 m apart or less.
+fn outside(ac: &Aircraft) -> Vec<DVec3> {
+    let mut points = Vec::new();
+    for s in &ac.strips {
+        let (a, b) = (s.horseshoe.a, s.horseshoe.b);
+        let spans = ((b - a).length() / 0.5).ceil() as usize;
+        let chords = (s.chord / 0.5).ceil() as usize;
+        for i in 0..=spans {
+            for j in 0..=chords {
+                points.push(a + (b - a) * (i as f64 / spans as f64) + s.chord_dir * s.chord * (0.25 - j as f64 / chords as f64));
+            }
+        }
+    }
+    for body in &ac.bodies {
+        for w in body.profile.windows(2) {
+            let steps = ((w[0][0] - w[1][0]).abs() / 0.5).ceil().max(1.0) as usize;
+            for i in 0..=steps {
+                let f = i as f64 / steps as f64;
+                let c: [f64; 4] = std::array::from_fn(|k| w[0][k] + (w[1][k] - w[0][k]) * f);
+                for k in 0..12 {
+                    let (sin, cos) = (k as f64 * std::f64::consts::TAU / 12.0).sin_cos();
+                    points.push(DVec3::new(c[0], c[1] + c[3] * sin, c[2] + c[3] * cos));
+                }
+            }
+        }
+    }
+    let r = &ac.rotor;
+    if r.present() {
+        let across = r.axis.any_orthonormal_vector();
+        for k in 0..32 {
+            let (sin, cos) = (k as f64 * std::f64::consts::TAU / 32.0).sin_cos();
+            points.extend([0.5, 1.0].map(|f| r.hub + (across * cos + r.axis.cross(across) * sin) * r.radius * f));
+        }
+    }
+    points
+}
+
+/// Whether a segment goes through a triangle (Moller and Trumbore, "Fast,
+/// minimum storage ray/triangle intersection", J. Graphics Tools 2, 1997).
+fn through(from: DVec3, to: DVec3, [a, b, c]: &[DVec3; 3]) -> bool {
+    let way = to - from;
+    let (e, f) = (*b - *a, *c - *a);
+    let p = way.cross(f);
+    let det = e.dot(p);
+    if det.abs() < 1e-12 {
+        return false;
+    }
+    let t = from - *a;
+    let u = t.dot(p) / det;
+    let q = t.cross(e);
+    let v = way.dot(q) / det;
+    let at = f.dot(q) / det;
+    u >= 0.0 && v >= 0.0 && u + v <= 1.0 && (0.0..=1.0).contains(&at)
+}
+
+/// The distance from a point to a triangle (Ericson, "Real-time collision
+/// detection", 2005, section 5.1.5).
+fn distance(p: DVec3, [a, b, c]: &[DVec3; 3]) -> f64 {
+    let edge = |a: DVec3, b: DVec3| {
+        let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-30)).clamp(0.0, 1.0);
+        p.distance(a + (b - a) * t)
+    };
+    let n = (*b - *a).cross(*c - *a);
+    let inside = [(a, b), (b, c), (c, a)].iter().all(|(a, b)| (**b - **a).cross(p - **a).dot(n) >= 0.0);
+    if inside && n.length_squared() > 0.0 { (p - *a).dot(n.normalize()).abs() } else { edge(*a, *b).min(edge(*b, *c)).min(edge(*c, *a)) }
+}
+
+impl Drawn {
+    /// What is drawn within `reach` of the way from one point to another,
+    /// of the buildings and the landmarks there.
+    fn about(solids: &[Arc<Solid>], from: DVec3, to: DVec3, reach: f64) -> Drawn {
+        let (low, high) = (from.min(to) - reach, from.max(to) + reach);
+        let near = |t: &[DVec3; 3]| (t[0].min(t[1]).min(t[2]).cmple(high) & t[0].max(t[1]).max(t[2]).cmpge(low)).all();
+        Drawn { triangles: solids.iter().filter(|s| s.crush == HARD).flat_map(|s| s.triangles()).filter(near).collect() }
+    }
+}
+
+/// A number from 0 to 1, by the pass and what it is for.
+fn random(pass: u32, what: u32) -> f64 {
+    noise::xxh32(noise::WORLD_SEED, &[pass, what]) as f64 / u32::MAX as f64
+}
+
+/// Low over San Francisco, from the Financial District to the Mission: a
+/// box, degrees.
+const CITY: [[f64; 2]; 2] = [[37.755, 37.800], [-122.425, -122.395]];
+const PASSES: u32 = 240;
+
+#[test]
+fn what_is_struck_low_over_the_city_is_what_is_drawn_there() {
+    let _alone = alone();
+    let fleet: Vec<(Aircraft, Trimmed)> = [("c172sp", 55.0), ("pc21", 110.0), ("f4u", 130.0), ("t38a", 260.0)]
+        .iter()
+        .map(|&(id, speed)| {
+            let ac = flightlab::load(&format!("assets/aircraft/{id}/flight.json"));
+            let t = trim(&ac, &Earth::SMOOTH, &Problem::level(50.0, speed));
+            (ac, t)
+        })
+        .collect();
+    let mut site = Site::open();
+    // The passes in the order of their places, so that what one read is
+    // there for the next.
+    let mut passes: Vec<(u32, f64, f64)> = (0..PASSES).map(|n| (n, random(n, 0), random(n, 1))).collect();
+    passes.sort_by_key(|&(_, a, o)| ((a * 6.0) as u32, (o * 100.0) as u32));
+    let loaded: Vec<_> = passes
+        .iter()
+        .map(|&(n, a, o)| {
+            let (ac, t) = &fleet[n as usize % fleet.len()];
+            let (lat, lon) = (CITY[0][0] + a * (CITY[0][1] - CITY[0][0]), CITY[1][0] + o * (CITY[1][1] - CITY[1][0]));
+            let start = placed(t, at(lat, lon, 25.0 + 130.0 * random(n, 2).powi(2)), std::f64::consts::TAU * random(n, 3));
+            let solids: Vec<Arc<Solid>> = site.near(&Course::of(&start)).iter().filter(|s| s.crush == HARD).cloned().collect();
+            (n, ac, t, start, solids)
+        })
+        .collect();
+    let results = laps::parallel::map(&loaded, |_, (n, ac, t, start, solids)| {
+        const STEPS: usize = 500;
+        // The flight, and its first strike by the simulation.
+        let (free, solid) = (earth(&[]), earth(solids));
+        let mut path = vec![*start];
+        let mut struck = None;
+        for i in 0..STEPS {
+            let s = path[i];
+            let next = step(ac, &free, &s, &t.controls, DT);
+            if struck.is_none() && !step(ac, &solid, &s, &t.controls, DT).damage.is_whole() {
+                struck = Some(i);
+            }
+            path.push(State { damage: Default::default(), crashed: false, ..next });
+        }
+        // By the triangles, one by one.
+        let points = outside(ac);
+        let reach = points.iter().map(|p| p.length()).fold(0.0, f64::max) + 2.0;
+        let mut crossed = None;
+        let mut nearest = f64::INFINITY;
+        const LEAP: usize = 4;
+        for i in (0..STEPS).step_by(LEAP) {
+            let (a, b) = (&path[i], &path[i + LEAP]);
+            let drawn = Drawn::about(solids, a.pos, b.pos, reach);
+            if drawn.triangles.is_empty() {
+                continue;
+            }
+            for &p in &points {
+                let (from, to) = (a.pos + a.att * p, b.pos + b.att * p);
+                for t in &drawn.triangles {
+                    if crossed.is_none() && through(from, to, t) {
+                        crossed = Some(i);
+                    }
+                }
+            }
+            if struck.is_some_and(|k| (i..i + LEAP).contains(&k)) {
+                let k = &path[struck.unwrap()];
+                nearest = points.iter().flat_map(|&p| drawn.triangles.iter().map(move |t| distance(k.pos + k.att * p, t))).fold(f64::INFINITY, f64::min);
+            }
+            // What it goes through later says nothing more.
+            if struck.is_some_and(|k| k < i) {
+                break;
+            }
+        }
+        (*n, struck, crossed, nearest, start.vel.length() * DT)
+    });
+    // What a step costs on the passes that strike nothing, µs.
+    let (mut mean, mut worst) = ((0.0, 0), 0.0f64);
+    for ((_, ac, t, start, solids), _) in loaded.iter().zip(&results).filter(|(_, r)| r.1.is_none()).take(24) {
+        let time = |solids: &[Arc<Solid>]| {
+            let earth = earth(solids);
+            let began = std::time::Instant::now();
+            (0..500).fold(*start, |s, _| step(ac, &earth, &s, &t.controls, DT));
+            began.elapsed().as_secs_f64() / 500.0 * 1e6
+        };
+        let more = time(solids).min(time(solids)) - time(&[]).min(time(&[]));
+        mean = (mean.0 + more, mean.1 + 1);
+        worst = worst.max(more);
+    }
+    println!("the solids add {:.2} µs to a step in the mean of the passes, {worst:.2} µs in the worst", mean.0 / mean.1 as f64);
+    let (mut hits, mut misses) = (0, 0);
+    for (n, struck, crossed, nearest, step) in results {
+        match (struck, crossed) {
+            (None, None) => misses += 1,
+            // The points are on the skin and the pieces a little inside it.
+            (Some(at), _) => {
+                hits += 1;
+                assert!(nearest < 0.5 + step, "pass {n} struck something {nearest:.2} m away at step {at}");
+            }
+            (None, Some(at)) => panic!("pass {n} went through something drawn at step {at}"),
+        }
+        // A thing between two of the points is struck and not crossed.
+        if let (Some(at), Some(by)) = (struck, crossed) {
+            assert!(at < by + 60, "pass {n}: struck at step {at}, went through something at {by}");
+        }
+    }
+    println!("{hits} passes struck something and {misses} did not; {} solids held, {:.1} MB; {} MB read", site.world.solids().len(), site.world.bytes() as f64 / 1e6, site.read / 1_000_000);
+    assert!(hits > 40 && misses > 40, "{hits} {misses}");
+}
+
+/// What the solids cost: their memory over the densest part of the city, and
+/// a step of the flight among them against one with none.
+/// A runway is free: each aircraft on its wheels, from end to end of each
+/// runway about the Bay, on the line between the surveyed ends.
+#[test]
+fn no_runway_has_anything_on_it() {
+    let _alone = alone();
+    let mut site = Site::open();
+    let airports = session::index::Index::from_json(&std::fs::read_to_string("assets/airports/airports.json").unwrap()).unwrap();
+    let fleet = AIRCRAFT.map(|name| flightlab::load(&format!("assets/aircraft/{name}/flight.json")));
+    let (mut runways, mut among) = (0, 0);
+    for airport in &airports.airports {
+        for runway in &airport.runways {
+            let [a, b] = &runway.ends;
+            if !((36.5..38.7).contains(&a.lat) && (-123.2..-121.0).contains(&a.lon)) {
+                continue;
+            }
+            let [from, to] = [a, b].map(|e| to_ecef(Geodetic::from_degrees(e.lat, e.lon, e.height)));
+            runways += 1;
+            let (north, east) = ((b.lat - a.lat).to_radians(), (b.lon - a.lon).to_radians() * a.lat.to_radians().cos());
+            let level = |_: f64, _: f64| a.height;
+            let parked = fleet.each_ref().map(|ac| State::parked(ac, &Earth { ground: &level, sea_level: &level, ..Earth::SMOOTH }, a.lat.to_radians(), a.lon.to_radians(), east.atan2(north)));
+            let solids = site.near(&Course::of(&State { vel: (to - from) / solids::AHEAD, ..parked[0] }));
+            among += solids.len();
+            for (ac, parked) in fleet.iter().zip(&parked) {
+                for piece in &ac.skeleton.pieces {
+                    let start = |c: &DVec3| parked.pos + parked.att * *c;
+                    let swept: Vec<DVec3> = piece.corners[..piece.count].iter().flat_map(|c| [start(c), start(c) + (to - from)]).collect();
+                    assert!(!solids.iter().any(|s| s.meets(&swept, piece.radius)), "{} {}: the {:?} of the {}", airport.icao, a.id, piece.part, ac.name);
+                }
+            }
+        }
+    }
+    println!("{runways} runways, {among} solids beside them");
+    assert!(runways > 30 && among > runways, "{runways} runways, {among} solids");
+}
+
+#[test]
+fn the_solids_cost_little() {
+    let _alone = alone();
+    let ac = flightlab::load("assets/aircraft/c172sp/flight.json");
+    let mut site = Site::open();
+    for (name, lat, lon, speed) in [("C172 over the Financial District", 37.7930, -122.4010, 55.0), ("400 m/s over the Mission", 37.7600, -122.4180, 400.0)] {
+        let t = trim(&ac, &Earth::SMOOTH, &Problem::level(100.0, 55.0));
+        let start = placed(&t, at(lat, lon, 160.0), 0.4);
+        let fast = State { vel: start.vel * (speed / 55.0), ..start };
+        let read = site.read;
+        let began = std::time::Instant::now();
+        let solids = site.near(&Course::of(&fast));
+        let took = began.elapsed().as_secs_f64();
+        let triangles: usize = solids.iter().map(|s| s.shape.triangles()).sum();
+        let bytes: usize = solids.iter().map(|s| s.bytes()).sum();
+        println!("{name}: {} solids, {triangles} triangles, {:.1} MB, {:.1} MB read, {took:.2} s", solids.len(), bytes as f64 / 1e6, (site.read - read) as f64 / 1e6);
+        assert!(bytes < 64_000_000, "{bytes} bytes");
+        // Down among the roofs, where every step tests triangles.
+        for above in [160.0, 60.0] {
+            let time = |solids: &[Arc<Solid>]| {
+                let earth = earth(solids);
+                let at = State { pos: at(lat, lon, above), ..start };
+                let began = std::time::Instant::now();
+                let end = (0..2000).fold(at, |s, _| State { damage: Default::default(), crashed: false, ..step(&ac, &earth, &s, &t.controls, DT) });
+                assert!(end.pos.is_finite());
+                began.elapsed().as_secs_f64() / 2000.0 * 1e6
+            };
+            let best = |solids: &[Arc<Solid>]| (0..5).map(|_| time(solids)).fold(f64::INFINITY, f64::min);
+            // A camera to the side of it, and one on the ground 300 m away.
+            let (aim, back, eye) = (at(lat, lon, above), at(lat, lon + 1.3e-4, above + 3.0), at(lat, lon + 3.4e-3, 1.7));
+            let began = std::time::Instant::now();
+            let sum: f64 = (0..2000).map(|_| std::hint::black_box(session::sight::room(&solids, aim, back))).sum();
+            let chase = began.elapsed().as_secs_f64() / 2000.0 * 1e6;
+            let began = std::time::Instant::now();
+            let seen = (0..2000).filter(|_| std::hint::black_box(session::sight::within(&solids, eye) || session::sight::is_free(&solids, eye, aim))).count();
+            println!("  {above} m: the chase camera takes {chase:.1} µs ({:.1} m), the ground observer {:.1} µs ({seen})", sum / 2000.0, began.elapsed().as_secs_f64() / 2000.0 * 1e6);
+            println!("  {above} m: a step takes {:.1} µs, and {:.1} µs without solids", best(&solids), best(&[]));
+        }
+    }
+}
+
+/// The files of a building come while an aircraft is inside it, as they can
+/// after a start: it flies out through the wall whole. The building counts
+/// once the aircraft is out.
+#[test]
+fn a_building_that_comes_round_an_aircraft_does_not_break_it() {
+    let _alone = alone();
+    let ac = flightlab::load("assets/aircraft/c172sp/flight.json");
+    let speed = 60.0;
+    let t = trim(&ac, &Earth::SMOOTH, &Problem::level(50.0, speed));
+    let mut site = Site::open();
+    // Westward over Market Street's towers, 90 m over the sea.
+    let start = |k: i32| {
+        let (lat, lon) = moved(37.7915, -122.3990, 15.0 * f64::from(k / 40 - 10), 15.0 * f64::from(k % 40 - 20));
+        placed(&t, at(lat, lon, 90.0), -std::f64::consts::FRAC_PI_2)
+    };
+    let near = site.near(&Course::of(&start(420)));
+    let within = |s: &State| near.iter().any(|solid| sim::solid::is_within(&ac, solid, s));
+    let touches = |s: &State| near.iter().any(|solid| solid.meets(&[s.pos], ac.skeleton.reach));
+    let inside: Vec<State> = (0..800).map(start).filter(|s| within(s) && !touches(s)).collect();
+    println!("{} of 800 places are inside a building and clear of its walls", inside.len());
+    assert!(inside.len() > 5);
+    let mut out = 0;
+    for &from in &inside {
+        // Out through the wall, the solids listed as the game lists them.
+        site.world.start();
+        let mut s = from;
+        for _ in 0..1500 {
+            site.world.enter(|solid| sim::solid::is_within(&ac, solid, &s));
+            let solids = site.world.solids();
+            s = step(&ac, &earth(&solids), &s, &t.controls, DT);
+            if solids.len() == near.len() {
+                out += 1;
+                break;
+            }
+            // The next building, of another file.
+            if !s.damage.is_whole() {
+                assert!(!solids.is_empty());
+                break;
+            }
+        }
+        // Held all the time, the same walls end the flight.
+        let mut held = std::iter::successors(Some(from), |s| Some(step(&ac, &earth(&near), s, &t.controls, DT))).take(1500);
+        assert!(held.any(|s| !s.damage.is_whole()));
+    }
+    println!("{out} of them flew out whole");
+    assert!(2 * out > inside.len());
+}

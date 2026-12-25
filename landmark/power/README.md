@@ -40,7 +40,6 @@ The [description](../../assets/landmarks/san_mateo_power.json) of a line gives i
 - The wires do not move, and their sag does not change with temperature or load.
 - The wires stop at the first and last towers.
 - The model omits ladders, work platforms, and signs.
-- Aircraft can pass through the towers and wires.
 
 ## Levels of detail
 

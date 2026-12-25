@@ -653,6 +653,7 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
     // The pilot's hands against the autopilot's: a deliberate input
     // disconnects it; the throttle stays the pilot's.
     let (autopilot, controls) = crate::autopilot::hands(&next.autopilot, next.state.time, controls);
+    let controls = if input::keys_give(input::function::PITCH, inputs) { crate::stops::stopped(ac, earth, &next.state, controls) } else { controls };
     // The parking brake holds until the pilot opens the throttle or
     // touches the brakes, and is then off.
     let parking_brake = flight.parking_brake && controls.throttle <= 0.0 && controls.brake <= 0.0;

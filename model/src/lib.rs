@@ -5,6 +5,7 @@
 //! Everything is in the model frame: x right, y up, z aft, origin at the
 //! manufacturer's datum, metres and radians.
 
+mod cut;
 mod legs;
 mod rotor;
 
@@ -13,6 +14,7 @@ use std::collections::BTreeMap;
 use glam::{Mat4, Vec3};
 use serde::Deserialize;
 
+pub use cut::cut;
 pub use legs::{Leg, legs};
 pub use rotor::{BANDS, Band, Rotor, is_blade, rotors};
 
@@ -315,16 +317,17 @@ pub fn load(glb: &[u8]) -> Result<Model, String> {
 /// share an input usually get the same value, but need not: wheels of
 /// different sizes share `wheel` and turn through different angles.
 ///
-/// The parts of an armament other than `armament` shrink to a point, so
-/// they cover nothing: which one is carried changes no draw.
-pub fn pose(model: &Model, armament: Option<&str>, control: impl Fn(usize, &Articulation) -> f32) -> Vec<Mat4> {
+/// The parts of an armament other than `armament`, and the nodes that are
+/// not `there`, shrink to a point with all below them, so they cover
+/// nothing: what is carried and what has broken off changes no draw.
+pub fn pose(model: &Model, armament: Option<&str>, there: impl Fn(usize) -> bool, control: impl Fn(usize, &Articulation) -> f32) -> Vec<Mat4> {
     model.nodes.iter().enumerate().fold(Vec::new(), |mut placed: Vec<Mat4>, (index, node)| {
         let parent = node.parent.map_or(Mat4::IDENTITY, |p| placed[p]);
         let motion = node
             .articulation
             .as_ref()
             .map_or(Mat4::IDENTITY, |a| a.motion(control(index, a)));
-        let there = node.armament.is_none() || node.armament.as_deref() == armament;
+        let there = there(index) && (node.armament.is_none() || node.armament.as_deref() == armament);
         let size = if there { Mat4::IDENTITY } else { Mat4::from_scale(Vec3::ZERO) };
         placed.push(parent * Mat4::from_translation(node.translation) * motion * size);
         placed
@@ -334,7 +337,7 @@ pub fn pose(model: &Model, armament: Option<&str>, control: impl Fn(usize, &Arti
 /// The pose with every control at zero and no armament: the model as it
 /// was drawn.
 pub fn rest(model: &Model) -> Vec<Mat4> {
-    pose(model, None, |_, _| 0.0)
+    pose(model, None, |_| true, |_, _| 0.0)
 }
 
 /// How far the model as it was drawn reaches from `point` (model frame):

@@ -12,7 +12,7 @@ use crate::{Combat, Happened, Kind, Over};
 
 /// How loud an explosion is at 1 m, Pa, and how long, s (`sound::Blast`):
 /// for the ear, as the guns are.
-const BURNS: (f64, f64) = (40_000.0, 0.03);
+pub const BURNS: (f64, f64) = (40_000.0, 0.03);
 const POPS: (f64, f64) = (12_000.0, 0.012);
 
 /// The recoil over the round's own momentum: the gas leaves with the rest.

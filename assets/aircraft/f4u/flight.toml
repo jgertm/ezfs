@@ -10,6 +10,19 @@ gear_time = 6
 
 # Radii of gyration about 13% span, 17% length and 20% span.
 
+# What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
+# Pilot's handbook, pages 37 to 41, and its strength diagram: +7.0 g and
+# -3.4 g at 12,000 lb, the same weight when lighter up to +7.5 g; 410 kt at
+# sea level, and at height the curves to 390, 375, 340, 307 and 273 kt, which
+# are Mach 0.70 to 0.74; flaps 200 kt; 380 kt for the gear to extend.
+[structure]
+load_factor = [7.5, -3.4]
+mass = 5080
+never_exceed = 210.9
+never_exceed_mach = 0.73
+flaps = [[1.0, 102.9]]
+gear = 195.5
+
 [inertia]
 xx = 12670
 yy = 14000

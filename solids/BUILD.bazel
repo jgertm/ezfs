@@ -1,0 +1,59 @@
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
+load("//site:defs.bzl", "tars_index")
+
+# What an aircraft can strike, from the files that the game draws.
+rust_library(
+    name = "solids",
+    srcs = ["src/lib.rs"],
+    # The formats alone, under the name of all of them (//landmark).
+    aliases = {"//landmark/format": "landmark"},
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//building",
+        "//landmark/format",
+        "//sim",
+        "//terrain",
+        "@crates//:glam",
+    ],
+)
+
+tars_index(
+    name = "tars_index",
+    out = "tars.index",
+    tars = "//web:standing_tars",
+)
+
+# Scripted flights under the large bridges, into them, and low over San
+# Francisco, among the solids of the site's own files.
+rust_test(
+    name = "world_test",
+    size = "small",
+    srcs = ["tests/world.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/t38a:flight",
+        "//assets/airports",
+        ":tars_index",
+        "//web:standing",
+    ],
+    aliases = {"//landmark/format": "landmark"},
+    edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = [
+        ":solids",
+        "//building",
+        "//flightlab",
+        "//landmark/format",
+        "//laps",
+        "//noise",
+        "//session",
+        "//sim",
+        "//site",
+        "@crates//:glam",
+    ],
+)

@@ -88,15 +88,14 @@ fn one_press_of_view_after_a_crash_and_the_aircraft_takes_off() {
     // Nose down at 20 m over the city.
     let sim = &mut settled(&format!("?lat=37.7793&lon=-122.4193&agl=20&pitch=-60&speed=50&heading=0&scale=off&stepped&{DAY}"), headless::SMALL);
     steps_until(sim, 100, "the crash", |sim| flight(sim)["crashed"] == true);
-    // The keyboard has no key for a new start; the pad's is named as it
-    // prints it.
-    assert_eq!(text(sim, "warning"), "CRASHED · Pause to restart");
+    // The pad's button is named as it prints it.
+    assert_eq!(text(sim, "warning"), "CRASHED · ENTER TO FLY AGAIN");
 
     // View, once.
     let pad = &mut headless::pad("Fake Pad (STANDARD GAMEPAD Vendor: 2dc8 Product: 6003)", "standard");
     headless::button(sim, pad, 8, false);
     assert_eq!(text(sim, "pad"), "Fake Pad");
-    assert_eq!(text(sim, "warning"), "CRASHED · VIEW to reset / Pause to restart");
+    assert_eq!(text(sim, "warning"), "CRASHED · VIEW TO FLY AGAIN");
     headless::button(sim, pad, 8, true);
     steps_until(sim, 100, "the runway", |sim| flight(sim)["airport"] == "KPAO" && flight(sim)["crashed"] == false);
     headless::button(sim, pad, 8, false);
@@ -112,7 +111,22 @@ fn one_press_of_view_after_a_crash_and_the_aircraft_takes_off() {
 
     // Full power, the stick back once it is fast, and away.
     headless::button(sim, pad, 5, true);
-    steps_until(sim, 900, "28 m/s", |sim| flight(sim)["ground_speed"].as_f64().unwrap() > 28.0);
+    // The right pedal holds the runway against the propeller, or the
+    // aircraft runs into the hangars on its left.
+    let along = rest["heading"].as_f64().unwrap();
+    for _ in 0..900 {
+        let now = flight(sim);
+        if now["ground_speed"].as_f64().unwrap() > 28.0 || now["crashed"] == true {
+            break;
+        }
+        match now["heading"].as_f64().unwrap() < along {
+            true => sim.key_down("KeyE", "e", false),
+            false => sim.key_up("KeyE"),
+        }
+        step(sim);
+    }
+    sim.key_up("KeyE");
+    assert_eq!(flight(sim)["crashed"], false, "{}", flight(sim));
     pad.axes[1] = 0.5;
     headless::button(sim, pad, 5, true);
     steps_until(sim, 900, "the climb", |sim| flight(sim)["crashed"] == true || flight(sim)["datum_height"].as_f64().unwrap() > 15.0);

@@ -32,7 +32,7 @@ A row that opens a screen tells tests which screen it opens (`data-pause`, `acti
 
 Paused has a Mode row: Free flight or Air Combat. In Air Combat, it also has New round.
 The Mode row asks for a different aircraft if the selected aircraft has no guns.
-Paused has four groups: Resume; the five settings screens, each with its value; the two restarts; and Controls, Sound, Full screen, About, and Credits.
+Paused has four groups: Resume; the five settings screens, each with its value; the two restarts; and Controls, Sound, Damage, Full screen, About, and Credits.
 Resume shows the number of staged screens. Discard changes shows when a change is staged.
 A restart applies staged changes, restarts the flight, and resumes.
 About shows the short commit identifier of the build (`//web:commit`). A site without a commit, such as `//server:packed`, shows no identifier.

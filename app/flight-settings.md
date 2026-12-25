@@ -8,6 +8,9 @@ For example, `?airport=KSQL&runway=30&wind=270,15` selects San Carlos runway 30 
 Use `mode=combat` to start a round of [Air Combat](../combat/README.md). Without this key, the mode is free flight.
 Use `--query '?airport=KSQL&runway=30&wind=270,15'` in the native program.
 
+Use `damage=off` for a flight in which no load and no object breaks the aircraft. The ground still does. The [pitch keys](../input/README.md#selection) then have their full force. The Damage row in the pause menu does the same.
+Use `broken=left_tip,engine1` to start without some parts. For their names, see [damage.rs](../sim/src/damage.rs).
+
 For units, ranges, and defaults, see the [settings table](src/settings.rs).
 The browser stores the gamepad layout on the device.
 

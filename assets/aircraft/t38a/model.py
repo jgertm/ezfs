@@ -324,7 +324,7 @@ LETTERS = {
 }
 
 
-def markings(body, at_wing):
+def markings(body):
     def flank(sign, x0, z0, size, skin):
         # Text and stars read from the left to the right on both sides.
         def project(u, v, off):
@@ -341,15 +341,15 @@ def markings(body, at_wing):
                 box = [(u + 5.4 * k - 10, v) for u, v in ((x0, z0), (x1, z0), (x1, z1), (x0, z1))]
                 yield decal("black", flank(sign, 5.35, .22, .043, lambda x, z: half_width(body, x, z)), box, .004, 1)
 
-    def panel(sign, side):
-        def project(u, v, off):
-            y = 2.55 + sign * .38 * u
-            st = at_wing(y)
-            x, _, z = on_section(st, .42 - .38 * v / st["chord"], side, off)
-            return x, sign * y, z
-        return project
-    yield from insignia(panel(-1, 0))
-    yield from insignia(panel(1, 1))
+
+def wing_marking(sign, at_wing):
+    """On the upper surface of the left wing and the lower one of the right: of the wing's own part, which can break off."""
+    def project(u, v, off):
+        y = 2.55 + sign * .38 * u
+        st = at_wing(y)
+        x, _, z = on_section(st, .42 - .38 * v / st["chord"], 0 if sign < 0 else 1, off)
+        return x, sign * y, z
+    return insignia(project)
 
 
 # --- lifting surfaces --------------------------------------------------------
@@ -578,11 +578,13 @@ def build(airframe):
     body = forebody(airframe)
     probe = lathe("steel", (0, 0, .10), AFT, [(0, .010), (.25, .012), (.26, .020), (1.0, .024), (1.05, 0)], 12)
     add("fuselage", [forebody_skin(body), rear_skin(), probe] + both(intake()) + list(nozzles(airframe))
-        + list(canopy(body)) + list(cockpit(body)) + list(markings(body, planform(wing))) + both(wheel_wells()))
+        + list(canopy(body)) + list(cockpit(body)) + list(markings(body)) + both(wheel_wells()))
     travel = {name: part["travel"] for name, part in airframe["parts"].items() if "travel" in part}
     for spec in airframe["aero"]["surface"]:
         for sign in (1, -1) if spec.get("mirror") else (1,):
             surface_parts(add, spec, sign, travel)
+    for name, sign in (("wing_left", -1), ("wing_right", 1)):
+        next(p for p in parts if p["name"] == name)["meshes"].extend(wing_marking(sign, planform(wing)))
     ground = airframe["checks"]["ground"]
     gear = airframe["gear"]
     sizes = dict(wl=ground["wl"], track=gear["track"], main=gear["main_wheel"] / 2, nose=gear["nose_wheel"] / 2)

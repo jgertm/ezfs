@@ -3002,7 +3002,12 @@ fn rotor_uniforms(aircraft: &Aircraft, view: &View, model: Mat4, pixel: f32) -> 
         return out;
     }
     for (slot, rotor) in out.iter_mut().zip(&aircraft.rotors) {
-        let to_view = model * view.aircraft_nodes.get(rotor.node).copied().unwrap_or(Mat4::IDENTITY);
+        let node = view.aircraft_nodes.get(rotor.node).copied().unwrap_or(Mat4::IDENTITY);
+        // Broken off: shrunk to a point (`model::pose`).
+        if node.determinant() == 0.0 {
+            continue;
+        }
+        let to_view = model * node;
         let hub = to_view.transform_point3(rotor.axis * rotor.plane);
         let axis = to_view.transform_vector3(rotor.axis).normalize();
         let first = to_view.transform_vector3(rotor.first).normalize();

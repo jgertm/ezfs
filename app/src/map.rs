@@ -145,16 +145,27 @@ pub(crate) fn want(app: &mut App) {
     }
 }
 
+/// Whether the ground at a place, degrees, is water, as the terrain's tiles
+/// say it is and no runway does, which can stand on piles.
+pub(crate) fn is_water(map: &Map, runway: &session::airport::Site, tiles: &terrain::Tiles, lat: f64, lon: f64) -> bool {
+    tiles.water(lat, lon).is_some_and(|w| w > 0.5) && !runway.holds(sim::Geodetic::from_degrees(lat, lon, 0.0)) && !is_runway(map, lat, lon)
+}
+
+/// Whether a paved runway of the map's tiles that have come is at a place,
+/// degrees.
+fn is_runway(map: &Map, lat: f64, lon: f64) -> bool {
+    about(lat, lon).iter().filter_map(|at| map.tiles.get(at)).flat_map(|t| &t.airports).filter(|a| a.hard != Some(false)).flat_map(|a| &a.runways).any(|r| r.holds(lat, lon))
+}
+
 /// The flow resistivity of the ground at a place, rad, as the terrain's
 /// tiles, the runway in use and the map's tiles that have come say it is.
 pub(crate) fn resistivity(map: &Map, runway: &session::airport::Site, tiles: &terrain::Tiles, lat: f64, lon: f64) -> f64 {
     use sound::ground::{GRASS, PAVED, WATER};
     let (at, lat, lon) = (sim::Geodetic { lat, lon, height: 0.0 }, lat.to_degrees(), lon.to_degrees());
     let in_use = runway.holds(at);
-    let paved = || about(lat, lon).iter().filter_map(|at| map.tiles.get(at)).flat_map(|t| &t.airports).filter(|a| a.hard != Some(false)).flat_map(|a| &a.runways).any(|r| r.holds(lat, lon));
-    if tiles.water(lat, lon).is_some_and(|w| w > 0.5) && !in_use {
+    if is_water(map, runway, tiles, lat, lon) {
         WATER
-    } else if in_use || tiles.cover(lat, lon).is_some_and(|c| c >= 0.5) || paved() {
+    } else if in_use || tiles.cover(lat, lon).is_some_and(|c| c >= 0.5) || is_runway(map, lat, lon) {
         PAVED
     } else {
         GRASS

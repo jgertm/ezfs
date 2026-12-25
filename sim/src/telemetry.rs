@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::aero::{air_at, calibrated_airspeed};
 use crate::aircraft::Aircraft;
+use crate::damage::Part;
 use crate::earth::Earth;
 use crate::ground::ground_loads;
 use crate::state::{Controls, State};
@@ -56,6 +57,9 @@ pub struct Telemetry {
     pub attached: f64,
     pub stalled: bool,
     pub on_ground: bool,
+    /// How hard the airframe is loaded: see `structure`.
+    #[serde(default)]
+    pub strain: crate::structure::Strain,
     /// Whether the aircraft has aileron and rudder trim in the cockpit.
     #[serde(default)]
     pub aileron_trim: bool,
@@ -80,6 +84,7 @@ pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
         .filter(|(strip, _)| strip.main)
         .fold((0.0, 0.0), |(area, sum), (strip, f)| (area + strip.area, sum + strip.area * f));
     let attached = if area > 0.0 { attached / area } else { 1.0 };
+    let on_ground = ground_loads(ac, earth, s, &local, &Controls::default()).on_ground;
     Telemetry {
         lat: g.lat,
         lon: g.lon,
@@ -109,7 +114,9 @@ pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
         airbrake: ac.airbrake_time.map(|_| s.airbrake),
         attached,
         stalled: air.tas > 5.0 && attached < STALLED,
-        on_ground: ground_loads(ac, earth, s, &local, &Controls::default()).on_ground,
+        on_ground,
+        // The g meter shows the ground's push too.
+        strain: crate::structure::strain(ac, s, if on_ground { 0.0 } else { s.load_factor }, air.qbar, air.mach),
         aileron_trim: ac.lateral_trim.aileron.is_some_and(|k| k.cockpit.is_some()),
         rudder_trim: ac.lateral_trim.rudder.is_some_and(|k| k.cockpit.is_some()),
     }
@@ -136,15 +143,15 @@ pub fn powerplant(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Powe
     let flow = -(air.v_body + s.omega.cross(ac.rotor.hub));
     let ram = ac.rotor.ram(&air.air, flow, s.induced);
     let drive = crate::aero::drive(&air, s, c, ram);
-    let power = ac.engine.map_or(0.0, |e| e.torque(&drive)) * s.engine_speed;
+    let power = ac.engine.map_or(0.0, |e| e.torque(&drive)) * s.damage.shaft(s.time) * s.engine_speed;
     let (runs, loads) = crate::aero::jets(ac, &air, s, c);
     let jets = runs.map(|j| j.output);
     Powerplant {
         power,
         power_fraction: ac.engine.map_or(0.0, |e| power / e.rated_power()),
         fuel_flow: ac.engine.map_or(0.0, |e| e.fuel_flow(&drive)) + jets.iter().map(|j| j.fuel_flow).sum::<f64>(),
-        thrust: ac.rotor.loads(&air.air, flow, s.engine_speed, s.induced, s.blade_pitch).thrust
-            + ac.engine.map_or(0.0, |e| e.jet_thrust(&drive))
+        thrust: ac.rotor.loads(&air.air, flow, s.engine_speed, s.induced, s.blade_pitch).thrust * s.damage.left(Part::Propeller)
+            + ac.engine.map_or(0.0, |e| e.jet_thrust(&drive)) * s.damage.shaft(s.time)
             + loads.force.x,
         jets,
     }
@@ -180,7 +187,7 @@ pub struct Heard {
 pub fn heard(ac: &Aircraft, earth: &Earth, s: &State) -> Heard {
     let air = air_at(earth, s, &local(s.pos));
     let flow = -(air.v_body + s.omega.cross(ac.rotor.hub));
-    let loads = ac.rotor.loads(&air.air, flow, s.engine_speed, s.induced, s.blade_pitch);
+    let loads = ac.rotor.loads(&air.air, flow, s.engine_speed, s.induced, s.blade_pitch).scaled(s.damage.left(Part::Propeller));
     let upwash: glam::DVec3 = ac
         .strips
         .iter()

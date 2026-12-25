@@ -1,4 +1,4 @@
-//! Writes the levels, the index entry and the collision volume of a
+//! Writes the levels, the index entry and the course of a
 //! fly-through tunnel along a surveyed straight hall.
 use clap::Parser;
 use glam::{DVec2, DVec3};
@@ -42,9 +42,9 @@ struct Cli {
     name: String,
     #[arg(long)]
     entry: PathBuf,
-    /// The collision volume, `sim::obstacle::Tube` as JSON.
+    /// The way through it, `tunnel::Course` as JSON.
     #[arg(long)]
-    solid: PathBuf,
+    course: PathBuf,
     #[arg(long, value_delimiter = ',', required = true)]
     tolerances: Vec<f64>,
     #[arg(long, value_delimiter = ',', required = true)]
@@ -250,7 +250,7 @@ fn main() -> Result<(), String> {
     let mut json = serde_json::to_string_pretty(&entry).map_err(|e| e.to_string())?;
     json.push('\n');
     fs::write(&cli.entry, json).map_err(|e| format!("{}: {e}", cli.entry.display()))?;
-    let mut solid = serde_json::to_string_pretty(&tunnel::tube(&cli.name, &line, &section)).map_err(|e| e.to_string())?;
-    solid.push('\n');
-    fs::write(&cli.solid, solid).map_err(|e| format!("{}: {e}", cli.solid.display()))
+    let mut course = serde_json::to_string_pretty(&tunnel::course(&line, &section)).map_err(|e| e.to_string())?;
+    course.push('\n');
+    fs::write(&cli.course, course).map_err(|e| format!("{}: {e}", cli.course.display()))
 }

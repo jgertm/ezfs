@@ -1,10 +1,15 @@
 //! The surfaces of the earth the simulation flies over, and its weather.
 
+use std::sync::Arc;
+
 use crate::atmosphere::Weather;
-use crate::obstacle::Tube;
+use crate::solid::Solid;
 
 /// A height above the ellipsoid at every latitude and longitude (rad), m.
 pub type Surface<'a> = &'a dyn Fn(f64, f64) -> f64;
+
+/// Whether something is so at a latitude and longitude, rad.
+pub type Extent<'a> = &'a dyn Fn(f64, f64) -> bool;
 
 /// The ground and the sea, both as heights above the WGS 84 ellipsoid.
 ///
@@ -16,18 +21,30 @@ pub type Surface<'a> = &'a dyn Fn(f64, f64) -> f64;
 pub struct Earth<'a> {
     /// The solid surface: terrain, or the sea bed's lid of water.
     pub ground: Surface<'a>,
+    /// Where the ground is water, which bears no wheel and no wreck.
+    pub water: Extent<'a>,
     /// Mean sea level: the geoid.
     pub sea_level: Surface<'a>,
     /// The air's departure from the standard atmosphere, and the wind.
     /// See `atmosphere`.
     pub weather: Weather,
-    /// Structures that crash an aircraft that touches them: `obstacle`.
-    pub obstacles: &'a [Tube],
+    /// What an aircraft can strike: `solid`.
+    pub solids: &'a [Arc<Solid>],
+    /// What a camera cannot see through, nor stand in: the same, but for a
+    /// flight that strikes nothing.
+    pub stands: &'a [Arc<Solid>],
+    /// Whether an aircraft breaks past what it bears: `structure`.
+    pub loads_break: bool,
 }
 
 /// The ellipsoid itself, for a surface with nothing on it.
 pub fn ellipsoid(_lat: f64, _lon: f64) -> f64 {
     0.0
+}
+
+/// No water anywhere.
+pub fn dry(_lat: f64, _lon: f64) -> bool {
+    false
 }
 
 impl Earth<'_> {
@@ -44,8 +61,11 @@ impl Earth<'static> {
     /// An earth with no terrain whose sea level is the ellipsoid.
     pub const SMOOTH: Earth<'static> = Earth {
         ground: &ellipsoid,
+        water: &dry,
         sea_level: &ellipsoid,
         weather: Weather::STANDARD,
-        obstacles: &[],
+        solids: &[],
+        stands: &[],
+        loads_break: false,
     };
 }

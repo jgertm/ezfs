@@ -171,11 +171,9 @@ pub fn controls(previous: &Controls, holds: &trim::Holds, inputs: &Inputs, dt: f
     let pad = |pair| from_pad(inputs.duty, pair, inputs.pad);
     let one = |function| inputs.pad.map_or(0.0, |pad| gamepad::value(pad, inputs.duty, function));
     let stick = |current: f64, pair: Pair| {
-        let (held, deflected) = (keys(pair), pad(pair));
-        // Both pedals, or both ways of a pair, are the pilot's too.
-        let pedals = one(pair.more) != 0.0 || one(pair.less) != 0.0;
-        if deflected != 0.0 || pedals {
-            return deflected;
+        let held = keys(pair);
+        if !keys_give(pair, inputs) {
+            return pad(pair);
         }
         let released = from_pad(inputs.duty, pair, inputs.pad_before) != 0.0;
         let from = if released { 0.0 } else { current };
@@ -204,6 +202,13 @@ pub fn controls(previous: &Controls, holds: &trim::Holds, inputs: &Inputs, dt: f
         by_position: false,
     };
     (controls, trim::Holds { pitch: pitch_hold, roll: roll_hold, yaw: yaw_hold })
+}
+
+/// Whether the force on a sprung control is the keys': no pad has it.
+pub fn keys_give(pair: Pair, inputs: &Inputs) -> bool {
+    let one = |function| inputs.pad.map_or(0.0, |pad| gamepad::value(pad, inputs.duty, function));
+    // Both pedals, or both ways of a pair, are the pilot's too.
+    from_pad(inputs.duty, pair, inputs.pad) == 0.0 && one(pair.more) == 0.0 && one(pair.less) == 0.0
 }
 
 #[cfg(test)]

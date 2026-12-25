@@ -6,6 +6,8 @@
 
 mod air_combat;
 mod assets;
+mod breaking;
+mod burning;
 #[cfg(target_arch = "wasm32")]
 mod audio;
 #[cfg(all(not(target_arch = "wasm32"), not(stage)))]
@@ -104,6 +106,7 @@ mod tutorial;
 mod terrain_view;
 mod tiles;
 mod sea;
+mod solids;
 pub mod turn;
 
 use std::cell::RefCell;
@@ -292,6 +295,8 @@ struct App {
     /// where its display was last drawn, for a pointer (`air_combat`).
     combat: Option<::combat::Combat>,
     sight: Option<air_combat::Sight>,
+    /// The smoke and the bangs of an aircraft that breaks.
+    burning: burning::Burning,
     combat_hits: RefCell<Vec<([f32; 4], air_combat::Hit)>>,
     combat_shown: Option<String>,
     /// Whether the last frame left the aircraft on its wheels.
@@ -311,6 +316,8 @@ struct App {
     bridges: bridges::Shared,
     /// The ordinary buildings, likewise.
     buildings: buildings::Shared,
+    /// What the aircraft can strike.
+    solids: solids::Shared,
     /// The lights drawn as points: the landmarks' and the region's.
     lights: lights::Shared,
     /// The roads: their index, and the tables in the renderer.
@@ -407,7 +414,7 @@ struct App {
     completed: bool,
     /// The parts that the last frame's picture still waited for, each by
     /// its name; empty for a part that is there (`native::Sim::unfinished`).
-    lacks: [&'static str; 15],
+    lacks: [&'static str; 16],
     /// Whether the flight has been ready to begin: marked `ezfs:ready`,
     /// when the loading screen goes (`READY_REACH`).
     ready: bool,
@@ -575,7 +582,7 @@ type Shared = Rc<RefCell<App>>;
 /// terrain tiles that are loaded, and the sea where none is, in the
 /// flight's weather.
 fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, f: impl FnOnce(&Earth) -> R) -> R {
-    with_obstacles(geoid, tiles, weather, &[], f)
+    with_solids(geoid, tiles, weather, &|_, _| false, &[], false, f)
 }
 
 /// `with_earth` for a start that is made again once its ground has come
@@ -585,11 +592,12 @@ fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather
 pub(crate) fn with_earth_for_now<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, f: impl FnOnce(&Earth) -> R) -> R {
     let sea_level = |lat: f64, lon: f64| geoid.height_if_there(lat.to_degrees(), lon.to_degrees()).unwrap_or(0.0);
     let ground = |lat: f64, lon: f64| tiles.height(lat.to_degrees(), lon.to_degrees()).unwrap_or_else(|| sea_level(lat, lon));
-    f(&Earth { ground: &ground, sea_level: &sea_level, weather, obstacles: &[] })
+    f(&Earth { ground: &ground, sea_level: &sea_level, weather, ..Earth::SMOOTH })
 }
 
-/// `with_earth`, with structures that crash the aircraft (`sim::obstacle`).
-fn with_obstacles<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, obstacles: &[sim::obstacle::Tube], f: impl FnOnce(&Earth) -> R) -> R {
+/// `with_earth`, with its `water` and what stands on it (`sim::solid`). `breaks`: whether the
+/// aircraft strikes that and can break; the cameras heed it in any flight.
+fn with_solids<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, water: sim::earth::Extent, stands: &[std::sync::Arc<sim::solid::Solid>], breaks: bool, f: impl FnOnce(&Earth) -> R) -> R {
     let sea_level = |lat: f64, lon: f64| geoid.height(lat.to_degrees(), lon.to_degrees());
     let ground = |lat: f64, lon: f64| {
         tiles
@@ -598,9 +606,12 @@ fn with_obstacles<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Wea
     };
     f(&Earth {
         ground: &ground,
+        water,
         sea_level: &sea_level,
         weather,
-        obstacles,
+        solids: if breaks { stands } else { &[] },
+        stands,
+        loads_break: breaks,
     })
 }
 
@@ -1110,11 +1121,13 @@ fn frame(app: &mut App, now: f64) -> bool {
     let noiseless = !cloud_noise(app);
     let cache = app.terrain.borrow();
     let combat = app.combat.take();
+    let smoke = std::mem::take(&mut app.burning);
     let inputs = Inputs::new(&app.keys, &app.pads).at(duty);
-    let obstacles = app.landmarks.borrow().solids.clone();
+    let solids = app.solids.borrow_mut().stand(&app.aircraft, &app.flight.state);
     let family = tutorial::family(app);
     let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused };
-    let (flight, mut view, telemetry, load_factor, waiting, datum_height, heard, run, combat, sight) = with_obstacles(&app.geoid, &cache.tiles, app.flight.weather, &obstacles, |earth| {
+    let water = |lat: f64, lon: f64| map::is_water(&app.map, &app.site, &cache.tiles, lat.to_degrees(), lon.to_degrees());
+    let (flight, mut view, telemetry, load_factor, waiting, datum_height, camera_height, heard, run, combat, sight, smoke) = with_solids(&app.geoid, &cache.tiles, app.flight.weather, &water, &solids, app.start.settings.damage, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
@@ -1134,6 +1147,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             run => (flight::tick(&app.aircraft, earth, &app.flight, &inputs, dt), run),
         };
         let (combat, sight) = air_combat::frame(&app.aircraft, earth, combat, &app.flight, &mut flight, app.start.fight.is_some());
+        let smoke = burning::frame(smoke, &app.aircraft, earth, &app.flight.state, &flight.state, combat.is_some());
         laps.lap("flight: tick");
         let mut view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &flight, app.sun_illuminance, exposure, app.renderer.picture_size());
         laps.lap("flight: view");
@@ -1179,16 +1193,19 @@ fn frame(app: &mut App, now: f64) -> bool {
         // the centre of gravity moves with the loading, the datum not.
         let datum = sim::geodesy::from_ecef(flight.state.pos + flight.state.att * app.aircraft.description.datum);
         let datum_height = datum.height - (earth.ground)(datum.lat, datum.lon);
+        let eye = sim::geodesy::from_ecef(view.camera_pos);
+        let camera_height = eye.height - (earth.ground)(eye.lat, eye.lon);
         // The g meter: one more evaluation of the flight a frame.
         let load_factor = sim::rates(&app.aircraft, earth, &flight.state, &flight.controls).load_factor();
         // What the engine sounds like where the camera is.
         let mut heard = session::sound::at_camera(&app.aircraft, earth, &flight, view.camera_pos, &|lat, lon| map::resistivity(&app.map, &app.site, &cache.tiles, lat, lon));
         heard.0.blasts = air_combat::heard(&app.aircraft, earth, combat.as_ref(), &flight, view.camera_pos, heard.0.speed_of_sound);
-        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, heard, run, combat, sight)
+        heard.0.blasts = burning::heard(&smoke, heard.0.blasts, view.camera_pos, heard.0.speed_of_sound);
+        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, camera_height, heard, run, combat, sight, smoke)
     });
     let held = app.placing.is_some() || telemetry.height < TERRAIN_NEEDED_BELOW;
     let lost = if waiting && held && app.pause.is_none() { ground_lost(app, &cache, &telemetry) } else { None };
-    (app.combat, app.sight) = (combat, sight);
+    (app.combat, app.sight, app.burning) = (combat, sight, smoke);
     if let Some(why) = lost {
         drop(cache);
         stop(app, &why);
@@ -1469,6 +1486,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         ("glow", glowing.1),
         ("light files", app.lights.borrow().is_idle()),
         ("pipelines", !app.renderer.waiting_for_pipelines()),
+        // For a flight that is to be the same each time, and nothing else.
+        ("solids", app.film != Film::Exact || !app.solids.borrow().waits()),
     ];
     app.lacks = parts.map(|(part, there)| if there { "" } else { part });
     let complete = parts.iter().all(|&(_, there)| there);
@@ -1568,6 +1587,12 @@ fn frame(app: &mut App, now: f64) -> bool {
         )
     };
     landmarks::request_pages(&app.landmarks, &pages);
+    if app.ready && !app.still && app.pause.is_none() && !app.flight.paused && !waiting {
+        let eyes = app.flight.observer.map_or(Vec::new(), |shot| {
+            with_earth(&app.geoid, &app.terrain.borrow().tiles, app.flight.weather, |earth| shot.stands(&app.aircraft, earth, &app.flight))
+        });
+        solids::frame(&app.solids, &app.landmarks, &app.buildings, &app.flight.state, &eyes, dt, app.completed, app.film == Film::Exact);
+    }
     // The airports whose far mesh draws all of their pavement: their
     // levels come without it. But a level whose pavement a chunk asks for
     // comes with it: the far mesh does not draw all of that chunk, which
@@ -1753,9 +1778,20 @@ fn frame(app: &mut App, now: f64) -> bool {
         "on_ground": telemetry.on_ground,
         "parking_brake": flight.parking_brake,
         "crashed": flight.state.crashed,
+        // The parts that are not whole.
+        "damage": flight.state.damage,
+        // The puffs of its smoke and fire.
+        "smoke": app.burning.puffs.len(),
+        // What the aircraft can strike: how many solids are held, their
+        // memory, and whether a file of them is on its way.
+        "solids": app.solids.borrow().told(),
         // The camera, how far it is turned from straight ahead, and
         // whether the Aircraft Actions list is open.
         "camera": format!("{:?}", flight.camera),
+        // Whether it is in something solid.
+        "camera_within": session::sight::within(&solids, view.camera_pos),
+        // How high it is over the ground or the water, m.
+        "camera_height": (camera_height * 1e3).round() / 1e3,
         "look": [(look.yaw * 1e4).round() / 1e4, (look.pitch * 1e4).round() / 1e4],
         // The chase camera's distance, m, and lens, degrees, where a
         // start sets them (`chase`).
@@ -1928,7 +1964,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             });
         }
         let number = app.renderer.frame();
-        app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, hud::waits_for(waiting), app.combat.is_some(), restart_button(app)));
+        app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, hud::waits_for(waiting), (app.combat.is_none() && app.tutorial.is_none()).then(|| air_combat::again(app))));
         let hud_visible = !app.start.bare && !app.driven;
         let cockpit = app.flight.camera == flight::Camera::Cockpit && !hidden;
         let ui = (hud_visible || cockpit).then(|| {
@@ -1963,7 +1999,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             // marches is the same whenever it is marched.
             clouds_back_to_back: app.still && complete,
             clouds_still: app.still,
-            fight: air_combat::picture(app),
+            fight: burning::picture(&app.burning, air_combat::picture(app)),
             ..view
         });
         // The light of the brightest glare, if any, for a test or a shot to
@@ -2157,7 +2193,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             }
         }
     }
-    app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, hud::waits_for(waiting), app.combat.is_some(), restart_button(app)));
+    app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, hud::waits_for(waiting), (app.combat.is_none() && app.tutorial.is_none()).then(|| air_combat::again(app))));
     pause::publish(app);
     keeps
 }
@@ -2824,7 +2860,7 @@ fn gamepad_flies(app: &App) -> bool {
 
 /// What the pad that flies prints on its button for a new start on the
 /// runway: none on the touch controls and on a joystick without one.
-fn restart_button(app: &App) -> Option<&'static str> {
+pub(crate) fn restart_button(app: &App) -> Option<&'static str> {
     let pad = flying_pad(app).filter(|pad| pad.id != input::touch::ID)?;
     match pad.own.kind {
         input::device::Kind::Joystick => pad.own.name(input::Function::StartOnRunway),
@@ -2867,7 +2903,7 @@ fn obey(app: &mut App, command: Command) {
     // A new start. In Air Combat each is a new round.
     let placing = match command {
         Command::StartOnRunway | Command::StartInAir | Command::NewRound if air_combat::plays(app) => Some(Placing::Round),
-        Command::StartOnRunway => Some(Placing::Runway(flight::Runway::LinedUp)),
+        Command::StartOnRunway | Command::NewRound => Some(Placing::Runway(flight::Runway::LinedUp)),
         Command::StartInAir => Some(Placing::Runway(flight::Runway::Final)),
         _ => None,
     };
@@ -2960,6 +2996,12 @@ fn set_mouse(app: &mut App, tuning: input::mouse::Tuning) {
 fn toggle_sound(app: &mut App) {
     app.audio.toggle_mute();
     app.start.settings.sound = app.audio.on();
+    remember(app, &[]);
+}
+
+/// Whether the aircraft strikes what stands on the ground, from the menu.
+fn toggle_damage(app: &mut App) {
+    app.start.settings.damage = !app.start.settings.damage;
     remember(app, &[]);
 }
 
@@ -3258,6 +3300,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         let ((entries, entry, text, model), terrain, home, index) = futures_util::future::try_join4(load_aircraft(&start), tiles::open(), assets::load_text(assets::AIRPORT), index).await?;
         let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;
         let base = start.settings.armed(&base).map_err(error)?;
+        let model = breaking::breakable(model, &base);
         let (loaded, loads) = start::loaded(&start, &base).map_err(error)?;
         let home = airport::Airport::from_json(&home).map_err(|e| error(format!("{}: {e}", assets::AIRPORT)))?;
         let chosen = start::chosen(&start, &home, index.as_deref()).map_err(error)?;
@@ -3431,6 +3474,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         terrain,
         lights,
         landmarks,
+        solids: solids::open(&bridges, &buildings),
         bridges,
         buildings,
         roads,
@@ -3473,6 +3517,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         beginning: None,
         combat,
         sight: None,
+        burning: Default::default(),
         combat_hits: Default::default(),
         combat_shown: None,
         on_ground: false,
@@ -3509,7 +3554,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         most: plan.most,
         settled: false,
         completed: false,
-        lacks: [""; 15],
+        lacks: [""; 16],
         ready: false,
         terrain_completed: false,
         rescened: false,

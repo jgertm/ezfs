@@ -10,6 +10,7 @@ rust_library(
     deps = [
         "//clouds",
         "//geodesy",
+        "//noise",
         "@crates//:glam",
         "@crates//:serde",
         "@crates//:serde_json",
@@ -42,6 +43,25 @@ rust_test(
         "//assets/aircraft/c172sp:flight",
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pc21:flight",
+    ],
+    edition = "2024",
+    deps = [
+        ":sim",
+        "//flightlab",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "damage_test",
+    size = "small",
+    srcs = ["tests/damage.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/t38a:flight",
     ],
     edition = "2024",
     deps = [

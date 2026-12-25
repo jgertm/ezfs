@@ -425,8 +425,8 @@ const OBSERVER: f64 = 500.0 * 0.3048;
 /// there. A camera outside gives each light the glare that it has from
 /// `OBSERVER`, if it is nearer than that. The light itself keeps its
 /// intensity.
-pub fn aircraft(
-    lights: &[model::Light],
+pub fn aircraft<'a>(
+    lights: impl Iterator<Item = &'a model::Light>,
     switches: session::flight::Switches,
     origin: DVec3,
     axes: DQuat,

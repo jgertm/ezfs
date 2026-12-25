@@ -13,7 +13,7 @@
 //! draws, or makes samples.
 
 pub mod field;
-mod heard;
+pub mod heard;
 pub mod round;
 pub mod sight;
 

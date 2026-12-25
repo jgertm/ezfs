@@ -23,6 +23,7 @@
 //! | `marine` | Weather | inversion and thickness, m: `427,300`; `summer` | none |
 //! | `load` | Weight & balance | each station's load in its own unit, in the menu's order: `170,170,0,0,0,53` | the reference loading |
 //! | `sound` | Paused's Sound row, J | `off` | on |
+//! | `damage` | Paused's Damage row | `off`: the aircraft goes through everything but the ground | on |
 //! | `tutorial` | Paused's Tutorial row | a step's name, as `climb`; empty for the first | none |
 //! | `stick` | Controls | the flying pad's stick: dead zone %, curve %, snap °, as `12,30,7`; or `relaxed`, `direct` | `12,30,7` |
 //! | `trigger` | Controls | the flying pad's triggers' dead zone, % | `12` |
@@ -81,7 +82,7 @@ pub const DEFAULT_WIND: (f64, f64) = (300.0, 5.0);
 /// The keys of the settings, in the order they are printed.
 pub const KEYS: &[&str] = &[
     "aircraft", "armament", "airport", "runway", "mode", "date", "time", "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds",
-    "marine", "load", "sound", "tutorial", "stick", "trigger", "look", "touch", "invert", "mouse",
+    "marine", "load", "sound", "damage", "tutorial", "stick", "trigger", "look", "touch", "invert", "mouse",
 ];
 
 /// What is played: a flight with nothing to do but fly, or a round of
@@ -154,6 +155,8 @@ pub struct Settings {
     pub load: Option<Vec<f64>>,
     /// The engine's sound.
     pub sound: bool,
+    /// Whether the aircraft strikes what stands on the ground.
+    pub damage: bool,
     /// The tutorial's step that runs, by its name
     /// (`session::tutorial::STEPS`); None when no tutorial runs. The
     /// tutorial's own flight (`session::tutorial`) is not written here.
@@ -184,6 +187,7 @@ impl Default for Settings {
             marine: None,
             load: None,
             sound: true,
+            damage: true,
             tutorial: None,
             tuning: None,
             mouse: input::mouse::Tuning::default(),
@@ -312,6 +316,9 @@ impl Settings {
                 "sound" if value == "off" => s.sound = false,
                 "sound" if value == "on" || value.is_empty() => s.sound = true,
                 "sound" => return Err(format!("sound={value}: off or on")),
+                "damage" if value == "off" => s.damage = false,
+                "damage" if value == "on" || value.is_empty() => s.damage = true,
+                "damage" => return Err(format!("damage={value}: off or on")),
                 "tutorial" => {
                     let name = if value.is_empty() { session::tutorial::STEPS[0].name } else { value };
                     session::tutorial::named(name).ok_or_else(|| {
@@ -368,6 +375,7 @@ impl Settings {
             self.load.as_ref().map_or(String::new(), |l| l.iter().map(f64::to_string).collect::<Vec<_>>().join(",")),
         );
         put("sound", !self.sound, "off".into());
+        put("damage", !self.damage, "off".into());
         put("tutorial", self.tutorial.is_some(), self.tutorial.clone().unwrap_or_default());
         if let Some(t) = &self.tuning {
             for (key, value) in [("stick", t.print_stick()), ("trigger", t.print_trigger()), ("look", t.print_look()), ("touch", t.print_touch()), ("invert", t.print_invert())] {
@@ -525,6 +533,7 @@ mod tests {
                 marine: (u(i, 15) < 0.5).then(|| clouds::Marine { inversion: 50.0 + u(i, 16) * 1950.0, thickness: 1.0 + u(i, 17) * 999.0 }),
                 load: (u(i, 18) < 0.5).then(|| (0..1 + (u(i, 19) * 7.99) as u64).map(|k| (u(i, 20 + k) * 4000.0).round() / 10.0).collect()),
                 sound: u(i, 30) < 0.5,
+                damage: u(i, 49) < 0.5,
                 tutorial: (u(i, 31) < 0.5).then(|| session::tutorial::STEPS[(u(i, 32) * session::tutorial::STEPS.len() as f64) as usize].name.into()),
                 tuning: (u(i, 31) < 0.5)
                     .then(|| {

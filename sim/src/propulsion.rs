@@ -642,6 +642,20 @@ impl Rotor {
     }
 }
 
+impl RotorLoads {
+    /// The loads of a propeller that does `share` of its work.
+    pub fn scaled(self, share: f64) -> RotorLoads {
+        RotorLoads {
+            force: self.force * share,
+            moment: self.moment * share,
+            torque: self.torque * share,
+            thrust: self.thrust * share,
+            induced_target: self.induced_target * share,
+            ..self
+        }
+    }
+}
+
 /// The propeller's wake as the surfaces behind it meet it.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Slipstream {

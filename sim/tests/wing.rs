@@ -94,6 +94,7 @@ fn wing_of(section: Section, span: f64, chord: impl Fn(f64) -> f64, n: usize) ->
             }
         },
         lateral_trim: Default::default(),
+        structure: None,
         flap_time: 1.0,
         gear_time: None,
         airbrake_time: None,

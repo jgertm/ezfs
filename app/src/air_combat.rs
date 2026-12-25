@@ -16,9 +16,10 @@
 //! round is placed on has come. `at` and `reticle` are places in the
 //! picture, right and up, -1 to 1 at its edges; null where behind.
 
-use ::combat::{self as round, Combat, Flown, Happened, Kind, Over, Smoke, Target, field, sight};
+use ::combat::{self as round, Combat, Flown, Happened, Kind, Over, Puff, Smoke, Target, field, sight};
 use glam::{DVec3, Vec3};
 use input::Duty;
+use render::combat::{Fight, Look, Sprite};
 use render::ui::{Font, Frame};
 use session::flight::{Beginning, Flight};
 use sim::Earth;
@@ -64,9 +65,23 @@ pub(crate) fn duty(app: &App) -> Duty {
 }
 
 /// Which commands the keys and the pad's buttons give: a round's while
-/// one is played, on the ground too.
+/// one is played, on the ground too, and a wreck's, which has no other.
 pub(crate) fn commanded(app: &App) -> Duty {
-    if app.combat.is_some() && app.pause.is_none() { Duty::Combat } else { Duty::Flight }
+    if (app.combat.is_some() || wrecked(app)) && app.pause.is_none() { Duty::Combat } else { Duty::Flight }
+}
+
+/// Whether a flight without a round has ended in a crash.
+pub(crate) fn wrecked(app: &App) -> bool {
+    app.flight.state.crashed && app.combat.is_none() && app.tutorial.is_none()
+}
+
+/// The key, or the pad's button, or a tap, for `NewRound`.
+pub(crate) fn again(app: &App) -> &'static str {
+    match app.pads.pad.as_ref().map(|p| p.id.as_str()) {
+        Some(input::touch::ID) => "TAP",
+        Some(input::mouse::ID) | None => "ENTER",
+        Some(_) => crate::restart_button(app).unwrap_or("ENTER"),
+    }
 }
 
 /// Whether a round is under way, which only the pause menu's New round
@@ -168,6 +183,12 @@ pub(crate) enum Hit {
 /// something of the display.
 #[cfg_attr(any(stage, not(target_arch = "wasm32")), allow(dead_code))]
 pub(crate) fn point(app: &mut App, x: f32, y: f32) -> bool {
+    // The line that says how to fly again (`pause::draw`).
+    let (w, h) = (app.renderer.size().0 as f32, app.renderer.size().1 as f32);
+    if wrecked(app) && app.pause.is_none() && (x / w - 0.5).abs() < 0.3 && (0.12..0.28).contains(&(y / h)) {
+        crate::obey(app, input::Command::NewRound);
+        return true;
+    }
     if app.pause.is_some() || app.combat.is_none() {
         return false;
     }
@@ -543,12 +564,7 @@ fn result(app: &App, b: &mut Brush, c: &Combat, over: Over) {
     b.frame.text(left + edge, y + 4.0 * u, ts, "SCORE", INK);
     b.frame.text(left + width - edge - font.width(&total, 2.0 * ts), y, 2.0 * ts, &total, GOLD);
     y += 28.0 * u;
-    // The key, or the pad's button, or a tap.
-    let key = match app.pads.pad.as_ref().map(|p| p.id.as_str()) {
-        Some(input::touch::ID) => "TAP",
-        Some(input::mouse::ID) | None => "ENTER",
-        Some(_) => "VIEW",
-    };
+    let key = again(app);
     let (cap, says) = (font.width(key, ts) + 8.0 * u, font.width("NEW ROUND", ts));
     let x = (w - cap - 8.0 * u - says) / 2.0;
     b.frame.rect(x, y - 3.0 * u, cap, ts + 6.0 * u, GOLD);
@@ -572,9 +588,16 @@ pub(crate) fn heard(ac: &sim::Aircraft, earth: &Earth, combat: Option<&Combat>, 
     combat.map_or(sound::Blasts::default(), |c| round::heard(c, ac, earth, &flight.state, &who))
 }
 
+const LIGHT: Sprite = Sprite { look: Look::Streak, from: DVec3::ZERO, to: DVec3::ZERO, radius: 0.0, glow: Vec3::ZERO, smoke: 0.0, cover: 1.0, number: 0.0, age: 0.0 };
+
+/// Tells a sprite made at a time and a place from the others.
+fn number(born: f64, at: DVec3) -> f32 {
+    (noise::xxh32(noise::COMBAT_LOOK.key().0, &[(born * 1e3) as u32, (at.x * 10.0) as i64 as u32, (at.y * 10.0) as i64 as u32]) % 1000) as f32 / 100.0
+}
+
 /// What the renderer draws of the round, seen from the aircraft.
-pub(crate) fn picture(app: &App) -> Option<render::combat::Fight> {
-    use render::combat::{Fight, Kind as Shape, Look, Sprite, Target as Drawn};
+pub(crate) fn picture(app: &App) -> Option<Fight> {
+    use render::combat::{Kind as Shape, Target as Drawn};
     let (c, guns) = (app.combat.as_ref()?, guns(app)?);
     let now = c.time();
     let state = &app.flight.state;
@@ -592,25 +615,28 @@ pub(crate) fn picture(app: &App) -> Option<render::combat::Fight> {
         gone: gone(t) as f32,
         number: i as u32,
     });
-    let number = |born: f64, at: DVec3| (noise::xxh32(noise::COMBAT_LOOK.key().0, &[(born * 1e3) as u32, (at.x * 10.0) as i64 as u32, (at.y * 10.0) as i64 as u32]) % 1000) as f32 / 100.0;
-    let light = Sprite { look: Look::Streak, from: DVec3::ZERO, to: DVec3::ZERO, radius: 0.0, glow: Vec3::ZERO, smoke: 0.0, cover: 1.0, number: 0.0, age: 0.0 };
     let tracers = c.shots.iter().filter(|s| s.tracer).map(|s| {
         // No longer than its way from the gun.
         let flown = (f64::from(s.age) * sim::DT).min(STREAK);
-        Sprite { from: s.pos - (s.vel - state.vel) * flown, to: s.pos, radius: 0.12, glow: Vec3::new(9.0, 3.2, 0.7), ..light }
+        Sprite { from: s.pos - (s.vel - state.vel) * flown, to: s.pos, radius: 0.12, glow: Vec3::new(9.0, 3.2, 0.7), ..LIGHT }
     });
     let flashes = c.guns.iter().zip(&guns.muzzles).filter_map(|(gun, &muzzle)| {
         let since = gun.since(now)?;
         let at = state.pos + state.att * (muzzle + DVec3::X * 0.35);
-        (0.0..MUZZLE).contains(&since).then(|| Sprite { look: Look::Flash, from: at, to: at, radius: 0.55, glow: Vec3::new(5.0, 3.0, 1.1), number: number(gun.last, muzzle), age: (since / MUZZLE) as f32 * 0.6, ..light })
+        (0.0..MUZZLE).contains(&since).then(|| Sprite { look: Look::Flash, from: at, to: at, radius: 0.55, glow: Vec3::new(5.0, 3.0, 1.1), number: number(gun.last, muzzle), age: (since / MUZZLE) as f32 * 0.6, ..LIGHT })
     });
-    let puffs = c.puffs.iter().flat_map(|p| {
+    Some(Fight { targets: targets.collect(), sprites: tracers.chain(flashes).chain(puffs(&c.puffs, now)).collect() })
+}
+
+/// Smoke and fire as they are drawn at a time.
+pub(crate) fn puffs(puffs: &[Puff], now: f64) -> impl Iterator<Item = Sprite> + '_ {
+    puffs.iter().flat_map(move |p| {
         let since = now - p.born;
         let f = (since / p.what.life()).clamp(0.0, 1.0) as f32;
         // Thrown out, and slowed by the air.
         let at = p.pos + p.vel * 3.0 * (1.0 - (-since / 3.0).exp());
         let size = p.size as f32;
-        let puff = Sprite { look: Look::Puff, from: at, to: at, number: number(p.born, p.pos), age: f, ..light };
+        let puff = Sprite { look: Look::Puff, from: at, to: at, number: number(p.born, p.pos), age: f, ..LIGHT };
         let left = 1.0 - f;
         let parts = match p.what {
             Smoke::Hit => [
@@ -618,6 +644,7 @@ pub(crate) fn picture(app: &App) -> Option<render::combat::Fight> {
                 Some(Sprite { radius: size * (0.3 + 0.6 * f), glow: Vec3::new(4.0, 1.8, 0.5) * left * left, smoke: 0.08, cover: 0.8 * left, ..puff }),
             ],
             Smoke::Dust => [Some(Sprite { radius: size * (0.3 + 0.7 * f.sqrt()), smoke: 0.30, cover: 0.75 * left, ..puff }), None],
+            Smoke::Spray => [Some(Sprite { radius: size * (0.3 + 0.7 * f.sqrt()), smoke: 0.75, cover: 0.85 * left, ..puff }), None],
             Smoke::Fire => [Some(Sprite { radius: size * (0.55 + 0.6 * f), glow: Vec3::new(5.5, 2.6, 0.9) * left, smoke: 0.05, cover: 0.95 * (1.0 - f * f), ..puff }), None],
             Smoke::Smoke => [Some(Sprite { radius: size * (0.45 + 1.3 * f.sqrt()), smoke: 0.07, cover: 0.85 * left.powf(1.2), ..puff }), None],
             Smoke::Blast => [
@@ -626,6 +653,5 @@ pub(crate) fn picture(app: &App) -> Option<render::combat::Fight> {
             ],
         };
         parts.into_iter().flatten()
-    });
-    Some(Fight { targets: targets.collect(), sprites: tracers.chain(flashes).chain(puffs).collect() })
+    })
 }

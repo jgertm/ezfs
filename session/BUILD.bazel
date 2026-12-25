@@ -221,6 +221,30 @@ rust_test(
 # A steady high-g turn flown with a pad's thumb through the input path:
 # the bank holds while the thumb holds the pull.
 rust_test(
+    name = "stops_test",
+    size = "small",
+    srcs = ["tests/stops.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/t38a:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = [
+        ":session",
+        "//flightlab",
+        "//input",
+        "//laps",
+        "//sim",
+    ],
+)
+
+rust_test(
     name = "high_g_turn_test",
     size = "small",
     srcs = ["tests/high_g_turn.rs"],

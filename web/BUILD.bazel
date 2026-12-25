@@ -183,6 +183,28 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# What stands on the ground, for a test of what an aircraft strikes: the
+# tars, and the files beside them.
+filegroup(
+    name = "standing_tars",
+    srcs = [
+        ":bridges",
+        ":buildings_tiles",
+    ],
+    visibility = ["//solids:__pkg__"],
+)
+
+filegroup(
+    name = "standing",
+    srcs = [
+        ":bridges_root",
+        ":buildings_root",
+        ":shipped_assets_landmarks",
+        ":standing_tars",
+    ],
+    visibility = ["//solids:__pkg__"],
+)
+
 # Where each file is in which of the tars: read by a program that
 # serves the site, so that it does not read the tars' headers each time
 # it starts (site/defs.bzl).
@@ -261,8 +283,6 @@ START = [
     "assets/clouds/noise.bin.fspk",
     "assets/land/land.json",
     "assets/landmarks/index.json",
-    # The collision volumes, `landmarks::SOLIDS` (app/src/landmarks.rs).
-    "assets/landmarks/slac_tunnel.solid.json",
     "assets/roads/roads.json",
     "assets/sky/atmosphere.json",
     "assets/sky/stars.bin",

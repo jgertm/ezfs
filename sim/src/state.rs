@@ -8,6 +8,7 @@ use glam::{DMat3, DQuat, DVec2, DVec3, EulerRot};
 use serde::{Deserialize, Serialize};
 
 use crate::aircraft::{Aircraft, Contact, MAX_STRIPS};
+use crate::damage::Damage;
 use crate::earth::Earth;
 use crate::ground::MAX_CONTACTS;
 use crate::jet::{Jet, MAX_JETS};
@@ -88,6 +89,9 @@ pub struct State {
     /// The pitch acceleration of the last step, rad/s^2, for the same.
     #[serde(default)]
     pub pitching: f64,
+    /// What is broken: see `damage`.
+    #[serde(default, skip_serializing_if = "Damage::is_whole")]
+    pub damage: Damage,
 }
 
 fn one() -> f64 {
@@ -156,7 +160,7 @@ impl State {
     /// How fast the propeller turns, rad/s, the way it turns: for what is
     /// drawn and heard of it.
     pub fn propeller_speed(&self) -> f64 {
-        if self.crashed { 0.0 } else { self.engine_speed }
+        self.engine_speed
     }
 
     /// Level, at a position and true heading, moving forward at `speed`.
@@ -190,6 +194,7 @@ impl State {
             stick: DVec3::ZERO,
             load_factor: 1.0,
             pitching: 0.0,
+            damage: Damage::default(),
         }
     }
 

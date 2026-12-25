@@ -11,7 +11,7 @@ use headless::{Sim, fill, flight, frames, key, menu, pause, press, start, text, 
 
 /// In the air, below the height where a flight waits for its ground, over
 /// the flat Central Valley.
-const LOW: &str = "?lat=37.90&lon=-121.45&agl=250&autopilot&speed=100&heading=90&date=2026-04-20&time=17:30";
+const LOW: &str = "?lat=37.90&lon=-121.45&agl=250&autopilot&speed=75&heading=90&date=2026-04-20&time=17:30";
 const DAY: &str = "?agl=900&speed=60&heading=310&date=2026-04-20&time=17:30";
 const NOISE: &str = "assets/clouds/noise.bin";
 const AIRPORTS: &str = "assets/airports/airports.json";

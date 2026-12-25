@@ -29,26 +29,49 @@ pub fn waits_for(waiting: bool) -> Option<&'static str> {
     waiting.then(|| if crate::platform::connection::lost() { "NO CONNECTION" } else { "LOADING TERRAIN" })
 }
 
+/// The worst of what is broken: a fire, or a part that is no longer there.
+fn broken(damage: &sim::Damage) -> Option<&'static str> {
+    use sim::Part::*;
+    let named = [
+        (LeftWing, "LEFT WING LOST"), (RightWing, "RIGHT WING LOST"), (LeftTail, "LEFT TAIL LOST"), (RightTail, "RIGHT TAIL LOST"),
+        (Fin, "FIN LOST"), (Elevator, "ELEVATOR LOST"), (Propeller, "PROPELLER LOST"), (Engine1, "ENGINE FAILED"),
+        (Engine2, "ENGINE 2 FAILED"), (Engine3, "ENGINE 3 FAILED"), (Engine4, "ENGINE 4 FAILED"), (Rudder, "RUDDER LOST"),
+        (LeftAileron, "LEFT AILERON LOST"), (RightAileron, "RIGHT AILERON LOST"), (LeftTip, "LEFT WING TIP LOST"),
+        (RightTip, "RIGHT WING TIP LOST"), (LeftFlap, "LEFT FLAP LOST"), (RightFlap, "RIGHT FLAP LOST"),
+        (CentreGear, "GEAR LEG LOST"), (LeftGear, "LEFT GEAR LOST"), (RightGear, "RIGHT GEAR LOST"),
+    ];
+    if damage.is_whole() {
+        return None;
+    }
+    let burns = damage.fire.iter().any(|&fire| fire > 0.0);
+    if burns { Some("FIRE") } else { named.into_iter().find(|&(part, _)| damage.gone(part)).map(|(_, said)| said) }
+}
+
 /// What each readout should say, keyed by element id. A number rounded
 /// to nothing from below is -0.0, which prints its sign: 0.0 is added.
-/// In a round of Air Combat its own display says that it is lost.
 /// `loading` is what the flight waits for, if it does (`waits_for`).
-/// `restart` is what the pad that flies calls its button for a new start.
-pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: Option<&str>, combat: bool, restart: Option<&str>) -> Vec<(&'static str, String)> {
-    let crashed = match restart {
-        Some(button) => format!("CRASHED · {button} to reset / Pause to restart"),
-        None => "CRASHED · Pause to restart".into(),
-    };
-    let warning = if flight.state.crashed && combat {
-        ""
-    } else if flight.state.crashed {
-        &crashed
+/// `again`: what starts a new flight after a crash; None where another
+/// display says that the aircraft is lost.
+pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: Option<&str>, again: Option<&str>) -> Vec<(&'static str, String)> {
+    let crashed = again.map_or(String::new(), |again| format!("CRASHED · {again} TO FLY AGAIN"));
+    let warning = if flight.state.crashed {
+        crashed.as_str()
     } else if flight.paused {
         "PAUSED"
     } else if let Some(what) = loading {
         what
+    } else if let Some(broken) = broken(&flight.state.damage) {
+        broken
     } else if t.stalled && !t.on_ground {
         "STALL"
+    } else if t.strain.wings[0].max(t.strain.wings[1]) > 1.0 {
+        "OVER G"
+    } else if t.strain.speed > 1.0 {
+        "OVERSPEED"
+    } else if t.strain.flaps > 1.0 {
+        "FLAPS OVERSPEED"
+    } else if t.strain.gear > 1.0 {
+        "GEAR OVERSPEED"
     } else {
         ""
     };

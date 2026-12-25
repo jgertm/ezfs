@@ -82,11 +82,12 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 
 | Area | Limit | Details |
 |---|---|---|
-| Aircraft | The airframe does not bend, and no load breaks it. The T-38A has no stability augmenter. Fuel use does not reduce the aircraft mass. All loads and fuel are on the centreline. The 172S, trimmed slow, rolls hands off: 7° in 20 s at 93 kt, throttle 0.61. The F4U-1D needs too little right rudder at low speed with full power. | [Flight model](sim/README.md), [F4U-1D limits](assets/aircraft/f4u/README.md#estimates-and-limits), [T-38A limits](assets/aircraft/t38a/README.md#flight-model-limits) |
+| Aircraft | A broken wing or tail has no stump. The T-38A has no stability augmenter. Fuel use does not reduce the aircraft mass. All loads and fuel are on the centreline. The 172S, trimmed slow, rolls hands off: 7° in 20 s at 93 kt, throttle 0.61. The F4U-1D needs too little right rudder at low speed with full power. | [Flight model](sim/README.md), [F4U-1D limits](assets/aircraft/f4u/README.md#estimates-and-limits), [T-38A limits](assets/aircraft/t38a/README.md#flight-model-limits) |
 | Weather | Wind is uniform. Clouds do not cause turbulence, icing, or precipitation. | [Air and aerodynamics](sim/README.md#air-and-aerodynamics), [sky and clouds](render/README.md#sky-and-clouds) |
 | Water | Waves change reflected light on a flat surface. Sea level has no tide. | [Water and ground](render/README.md#water-and-ground), [terrain](assets/README.md#terrain-and-airports) |
 | Terrain and airports | Resolution and [ground covers](ground/README.md#limits) vary by region. Runway starts cover the conterminous United States. | [Scene data](assets/README.md) |
-| Landmarks | Survey gaps and bridge approaches use estimates. Aircraft pass through most landmarks. Many obstruction lights hover. | [Landmark accuracy](assets/landmarks/README.md#bridges) |
+| Landmarks | Survey gaps and bridge approaches use estimates. Many obstruction lights hover. | [Landmark accuracy](assets/landmarks/README.md#bridges) |
+| Collisions | Wheels and rotors strike nothing. | [Solids](solids/README.md#limits) |
 | Roads | Roads follow the terrain slope. Most widths and markings use design rules. | [Road and railway limits](road/README.md) |
 | Light | The sky, shadows, and night lights use approximations. | [Image limits](render/README.md) |
 | Sound | The propeller, exhaust, and cabin use estimated parameters. | [Aircraft sound limits](sound/README.md) |
@@ -95,7 +96,7 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 | Joysticks | Two devices, on Linux. | [Limits](input/README.md#limits) |
 | Replay | A replay cannot repeat the tile arrival order or the device load. | [Session records](record/README.md#limits) |
 | Build tools | Rust programs get the same maths results on each host. Python tools and Rust constants use the host C library. | [Hermetic maths](tools/rust/README.md#hermetic-maths) |
-| Game elements | The SLAC Klystron Gallery is a fly-through tunnel, about 1.6 times the real section. Only the tunnel walls crash an aircraft. Air Combat targets do not move or shoot. The guns have no recoil. | [SLAC tunnel](landmark/tunnel/README.md), [Air Combat](combat/README.md#limits) |
+| Game elements | The SLAC Klystron Gallery is a fly-through tunnel, about 1.6 times the real section. Air Combat targets do not move or shoot. The guns have no recoil. | [SLAC tunnel](landmark/tunnel/README.md), [Air Combat](combat/README.md#limits) |
 
 ## Glossary
 
@@ -118,7 +119,7 @@ See the [credits guide](credits/README.md) for attribution, derived data, and un
 
 | To find | Open |
 |---|---|
-| Flight dynamics, aircraft systems, and model tests | [Flight model](sim/), [flight tests](flightlab/), [aircraft data](assets/aircraft/README.md) |
+| Flight dynamics, aircraft systems, and model tests | [Flight model](sim/), [flight tests](flightlab/), [collisions](solids/), [aircraft data](assets/aircraft/README.md) |
 | Controls, flight state, and instruments | [Controls](input/), [flight session](session/), [instruments](app/src/instruments.md) |
 | Native program and Steam Deck installation | [Native guide](native/README.txt), [Steam Deck guide](deck/README.txt) |
 | Remote actions on the Steam Deck | [Deck worker](deck/worker/README.md) |

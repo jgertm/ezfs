@@ -55,6 +55,41 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 - Gear struts use linear springs and damping. Retractable gear carries load only when down and locked. Gear drag omits the doors.
 - Service and parking brakes use the same friction coefficient. A parked PC-21 can slide or tip on a steep slope.
 
+## Damage
+
+`State::damage` gives the wear and the fire of each part. See [damage.rs](src/damage.rs) for the parts and the effects.
+
+- The mass of a part that is gone, the drag of holes, and the times of fires are estimates.
+- A wing breaks at its root or at 60 % of its half span. It leaves no stump and does not strike the aircraft.
+- A damaged control surface loses part of its effect. The stick force does not change, and the surface does not jam.
+- A leak in a tank does not change the fuel.
+- The times and the depth of the power losses of a worn engine are estimates.
+
+## Structure
+
+The `[structure]` record of an aircraft holds its published limits. See [structure.rs](src/structure.rs) for the rules.
+A part bends above its limit load. It breaks at 1.5 times the limit after three seconds, and sooner at a higher load.
+Above the dive speed, the control surfaces and the tail break after some seconds.
+
+- The bend, the flutter times, and the difference in strength between left and right are estimates.
+- A load breaks a wing at the root only. It does not break the fuselage or the tail.
+- The strength of the gear comes from 14 CFR 23.473 and 23.499, not from the aircraft. It is thus too low for the F4U, which was built for carriers.
+- The dive speeds of the 172S, the F4U-1D, and the T-38A are not published. The model uses the limit speed divided by 0.9.
+- The engine and the propeller do not break at a high speed.
+
+## A crash
+
+The aircraft crashes when the fuselage touches the ground or breaks. The wreck then falls and slides until it lies still.
+See [wreck.rs](src/wreck.rs) for the contacts, the friction, and the speeds that break a part.
+In a flight with `Earth::loads_break` off, each contact without a wheel is a crash, and no part breaks.
+
+- The friction, the speeds that break a part, and the speed that sets the fuel on fire are estimates.
+- The wreck loses each part whole. The part disappears and does not fall by itself.
+- The fuselage stays in one piece, and the ground does not change.
+- Water stops what meets it as the ground does. It then bears no wheel, and the wreck sinks at 0.5 m/s, which is an estimate.
+- The depth of the water is not known. A wreck stops when all of it is under the surface.
+- A wreck slower than 10 m/s loses no more parts on an object.
+
 ## Loads and instruments
 
 Loads act as point masses. Paired seats and tanks divide the load equally.
