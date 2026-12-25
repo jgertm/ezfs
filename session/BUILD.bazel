@@ -193,6 +193,7 @@ rust_test(
     size = "small",
     srcs = ["tests/on_final.rs"],
     data = [
+        "//assets/aircraft/b738:flight",
         "//assets/aircraft/c172sp:flight",
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pc21:flight",
@@ -221,6 +222,7 @@ rust_test(
     size = "small",
     srcs = ["tests/autopilot.rs"],
     data = [
+        "//assets/aircraft/b738:flight",
         "//assets/aircraft/c172sp:flight",
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pc21:flight",
@@ -300,6 +302,7 @@ rust_test(
     size = "small",
     srcs = ["tests/stops.rs"],
     data = [
+        "//assets/aircraft/b738:flight",
         "//assets/aircraft/c172sp:flight",
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pc21:flight",

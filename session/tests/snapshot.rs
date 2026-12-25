@@ -187,13 +187,18 @@ fn a_snapshot_of_an_older_build_resumes_and_another_format_does_not() {
     older["flight"]["observer"] = serde_json::json!({
         "eye": old_eye, "along": [1.0, 0.0, 0.0], "since": 0.0
     });
-    for field in ["lights", "parking_brake", "loads", "turn", "carried"] {
+    for field in ["lights", "parking_brake", "loads", "turn", "carried", "idle_released"] {
         older["flight"].as_object_mut().unwrap().remove(field).expect(field);
     }
-    for field in ["aileron", "rudder", "gear", "airbrake", "core", "blade_pitch", "yaw_lasting", "around"] {
+    for field in ["aileron", "rudder", "gear", "airbrake", "core", "blade_pitch", "yaw_lasting", "autobrake", "around"] {
         older["flight"]["state"].as_object_mut().unwrap().remove(field).expect(field);
     }
-    older["flight"]["controls"].as_object_mut().unwrap().remove("damper_off").expect("damper_off");
+    for field in ["damper_off", "reverse", "spoilers_armed", "autobrake"] {
+        older["flight"]["controls"].as_object_mut().unwrap().remove(field).expect(field);
+    }
+    for jet in older["flight"]["state"]["jets"].as_array_mut().unwrap() {
+        jet.as_object_mut().unwrap().remove("reverse").expect("reverse");
+    }
     let resumed = restore(&older.to_string(), &on).expect("an older snapshot resumes").0;
     assert!(!resumed.controls.damper_off);
     assert_eq!(resumed.state.pos, flight.state.pos);

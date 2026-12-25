@@ -98,8 +98,8 @@ impl Part {
     /// The control surface that an input moves at `y`.
     pub(crate) fn control(input: Input, y: f64) -> Part {
         match input {
-            Input::Aileron | Input::Spoiler => Part::side(y, Part::LeftAileron, Part::RightAileron),
-            Input::Flap => Part::side(y, Part::LeftFlap, Part::RightFlap),
+            Input::Aileron | Input::Spoiler | Input::FlightSpoiler | Input::GroundSpoiler => Part::side(y, Part::LeftAileron, Part::RightAileron),
+            Input::Flap | Input::Slat => Part::side(y, Part::LeftFlap, Part::RightFlap),
             Input::Elevator | Input::ElevatorTrim => Part::Elevator,
             Input::Rudder => Part::Rudder,
         }

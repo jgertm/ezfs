@@ -196,6 +196,9 @@ pub fn controls(previous: &Controls, holds: &trim::Holds, inputs: &Inputs, dt: f
         shut: previous.shut,
         gear: previous.gear,
         airbrake: previous.airbrake,
+        spoilers_armed: previous.spoilers_armed,
+        autobrake: previous.autobrake,
+        reverse: previous.reverse,
         damper_off: previous.damper_off,
         roll_trim: (previous.roll_trim + roll_trim).clamp(-TRIM_RANGE, TRIM_RANGE),
         yaw_trim: (previous.yaw_trim + yaw_trim).clamp(-TRIM_RANGE, TRIM_RANGE),
@@ -203,6 +206,12 @@ pub fn controls(previous: &Controls, holds: &trim::Holds, inputs: &Inputs, dt: f
         by_position: false,
     };
     (controls, trim::Holds { pitch: pitch_hold, roll: roll_hold, yaw: yaw_hold })
+}
+
+/// How far a pair of buttons is held, by keys or by a pad, -1 to 1.
+pub fn held(pair: Pair, inputs: &Inputs) -> f64 {
+    let key = |function| key_held(inputs.duty, function, inputs.keys) as i32;
+    (f64::from(key(pair.more) - key(pair.less)) + from_pad(inputs.duty, pair, inputs.pad)).clamp(-1.0, 1.0)
 }
 
 /// Whether the force on a sprung control is the keys': no pad has it.

@@ -1,0 +1,741 @@
+name = "Boeing 737-800"
+icao_type = "B738"
+
+[units]
+length = "m"
+length_m = 1.0
+weight = "kg"
+weight_kg = 1.0
+
+[sources.acaps]
+title = "Boeing D6-58325-7, 737 Airplane Characteristics for Airport Planning, revision C, October 2025"
+url = "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/737NG_REV_C.pdf"
+
+[sources.tcds]
+title = "FAA type certificate data sheet A16WE, revision 45"
+url = "http://large.stanford.edu/courses/2017/ph240/wu1/docs/a16we.pdf"
+
+[sources.jxb]
+title = "Interstate Aviation Committee, final report on Boeing 737-8KN A6-FDN"
+url = "https://tailstrike.com/media/oqsgixqq/190316.pdf"
+
+[sources.dsb]
+title = "Dutch Safety Board, Crashed during approach, Boeing 737-800, near Amsterdam Schiphol Airport, 25 February 2009"
+url = "https://www.faa.gov/sites/faa.gov/files/Turkish%20Airlines%201951%20Amsterdam%20%20final%20accident%20report_0.pdf"
+
+[sources.jenkinson]
+title = "L. Jenkinson, P. Simpkin, D. Rhodes, Civil Jet Aircraft Design, aircraft data file"
+
+[sources.sim]
+title = "Estimates"
+
+[overall]
+span = 35.79 # acaps 2-14, with winglets
+area = 124.6 # jenkinson, without them
+length = 39.47 # acaps 2-14
+fuselage = 38.02
+height = 12.55
+tail_span = 14.35
+
+# acaps 2-14, a vector drawing, read to 0.1 m. Station zero is the tip of the nose,
+# waterline zero the ground. The side view stands about 0.5 m too low on its wheels: the
+# heights are those of the ground clearances (acaps 2.3.3), in the middle between
+# the empty and the full aircraft.
+# [FS, top WL, bottom WL, half width]
+[fuselage]
+sections = [
+  [0.00, 2.99, 2.95, 0.02],
+  [0.05, 3.13, 2.76, 0.12],
+  [0.20, 3.35, 2.51, 0.28],
+  [0.50, 3.59, 2.31, 0.51],
+  [1.00, 3.86, 2.05, 0.71],
+  [1.50, 4.05, 1.85, 0.89],
+  [2.00, 4.50, 1.69, 1.06],
+  [2.50, 4.80, 1.57, 1.20],
+  [3.00, 4.97, 1.50, 1.34],
+  [3.50, 5.08, 1.47, 1.47],
+  [4.00, 5.15, 1.46, 1.57],
+  [5.00, 5.27, 1.46, 1.74],
+  [6.00, 5.36, 1.46, 1.83],
+  [7.00, 5.43, 1.46, 1.87],
+  [8.00, 5.47, 1.46, 1.88],
+  [10.0, 5.48, 1.46, 1.88],
+  [14.0, 5.48, 1.46, 1.88],
+  [20.0, 5.48, 1.46, 1.88],
+  [25.0, 5.48, 1.47, 1.88],
+  [26.0, 5.48, 1.49, 1.88],
+  [27.0, 5.48, 1.55, 1.88],
+  [28.0, 5.48, 1.66, 1.88],
+  [29.0, 5.48, 1.78, 1.87],
+  [30.0, 5.47, 1.92, 1.84],
+  [31.0, 5.46, 2.10, 1.76],
+  [32.0, 5.46, 2.30, 1.63],
+  [33.0, 5.45, 2.53, 1.45],
+  [34.0, 5.44, 2.78, 1.24],
+  [35.0, 5.41, 3.07, 0.99],
+  [36.0, 5.33, 3.38, 0.72],
+  [37.0, 5.12, 3.72, 0.44],
+  [37.5, 4.94, 3.90, 0.32],
+  [38.02, 4.66, 4.14, 0.21],
+]
+
+# The envelope is worked out from the greatest static gear loads (acaps 7.3.1) at three
+# taxi weights: the nose gear's at the forward limit, a main gear's at the aft one. By the
+# published limits of 10 and 31 % (jxb, p. 72) the chord is 3.96 m with its leading edge at FS 17.8.
+[cg]
+normal_forward = [[41000, 18.01], [70750, 18.01], [78471, 18.15], [79242, 18.34]]
+normal_aft = [[41000, 19.10], [70750, 19.10], [78471, 18.90], [79242, 18.69]]
+
+[cg.reference]
+weight = 65000
+fs = 18.60
+wl = 2.95 # estimated
+
+# acaps 2-5: 41,412 kg empty as operated, 62,731 kg without fuel, 20,897 kg of fuel. The
+# arms, the parts of the tanks and the reference load, 162 passengers of 84 kg with 14 kg of
+# baggage each, are estimates. The empty moment gives the reference centre of gravity.
+[loading]
+basis = "estimated"
+categories = ["normal"]
+reference = [6800, 6800, 900, 1388, 3850, 3850, 0]
+
+[loading.empty]
+weight = 41412
+moment = 755552.0
+wl = 2.88302
+
+[[loading.station]]
+name = "Forward cabin"
+fs = 12.5
+wl = 3.4
+max = 9000
+
+[[loading.station]]
+name = "Aft cabin"
+fs = 24.5
+wl = 3.4
+max = 9000
+
+[[loading.station]]
+name = "Forward hold"
+fs = 10.5
+wl = 2.1
+max = 3558
+
+[[loading.station]]
+name = "Aft hold"
+fs = 26.0
+wl = 2.2
+max = 4850
+
+[[loading.station]]
+name = "Main tanks"
+sides = ["Left main tank", "Right main tank"]
+fs = 20.3
+bl = 7.0
+wl = 2.75
+max = 7830
+tank = { low = 907 }
+
+[[loading.station]]
+name = "Centre tank"
+fs = 17.8
+wl = 2.1
+max = 13067
+tank = {}
+
+[[loading.limit]]
+name = "Zero fuel weight"
+stations = ["Forward cabin", "Aft cabin", "Forward hold", "Aft hold"]
+max = 21319
+
+[speeds.rotation]
+basis = "derived"
+source = "jxb:fig. 46"
+note = "1.05 of the 1 g stall speed with flaps 5 at 65 t."
+kcas = 136
+flap = 0.125
+
+[speeds.best_climb]
+basis = "model"
+
+[speeds.approach]
+basis = "derived"
+source = "jxb:69"
+note = "Flaps 30 at 65 t. The 140 kt are for 58.5 t."
+kias = 148
+flap = 0.75
+
+[speeds.cruise]
+basis = "published"
+source = "jenkinson"
+note = "Long range cruise."
+ktas = 452
+altitude_ft = 39000
+
+[speeds.never_exceed]
+symbol = "Vmo"
+basis = "published"
+source = "tcds"
+kcas = 340
+mach = 0.82
+
+[checks]
+tolerance = 0.015
+
+[checks.ground]
+wl = 0.0
+fs = 19.69
+resting_on = ["main_wheel_left", "main_wheel_right", "nose_wheel"]
+
+[[flight_check]]
+field = "mass"
+equals = "cg.reference.weight"
+tolerance = 0.05
+
+[[flight_check]]
+field = "wing_area"
+equals = "overall.area"
+tolerance = 0.01
+
+[[flight_check]]
+field = "turbofan.rpm"
+equals = 5175 # CFM56-7B: 5382 rev/min is 104 %, UK.TC.E.00104
+tolerance = 1
+
+# acaps 2-14. The leading edge has its kink at the engine and the trailing edge at
+# BL 5.5. The plan goes on through the fuselage, with an area of 124.9 m2. The heights
+# are the clearances. The incidences are estimates.
+# Stations are [aft, right, up, chord, incidence].
+[[aero.surface]]
+name = "wing"
+section = "wing"
+mirror = true
+span_axis = "bl"
+stations = [
+  [14.030, 0, 2.02, 7.440, 3.8],
+  [15.000, 1.88, 2.10, 6.470, 3.5],
+  [17.470, 5.50, 2.52, 4.000, 2.0],
+  [20.087, 10.50, 3.22, 2.822, 0.8],
+  [22.705, 15.50, 3.98, 1.643, -0.6],
+  [23.490, 17.00, 4.20, 1.290, -1.0],
+]
+strips = [1, 2, 2, 2, 1]
+# The flap at the root and the slats hold the flow along the complete span: the strakes of
+# the nacelle do it across the gap at the engine, and the strip in the fuselage stands for
+# the lift that the wing puts there. [slats] has the ends of the parts.
+controls = [
+  {part="krueger_right", mirror_part="krueger_left", from=0.0, to=3.69, chord_fraction=[0.10,0.12]},
+  {part="slat_right", mirror_part="slat_left", from=3.69, to=17.00, chord_fraction=[0.14,0.17]},
+  {part="flap_inner_right", mirror_part="flap_inner_left", from=1.95, to=5.45, chord_fraction=[0.24,0.30]},
+  {part="flap_outer_right", mirror_part="flap_outer_left", from=5.55, to=10.45, chord_fraction=[0.28,0.28]},
+  {part="aileron_right", mirror_part="aileron_left", from=10.60, to=15.40, chord_fraction=[0.24,0.27]},
+  {part="ground_spoiler_right", mirror_part="ground_spoiler_left", from=2.60, to=5.10, chord_fraction=[0.12,0.14]},
+  {part="flight_spoiler_right", mirror_part="flight_spoiler_left", from=5.90, to=10.30, chord_fraction=[0.16,0.18]},
+]
+
+[[aero.surface]]
+name = "winglet"
+section = "tail"
+mirror = true
+span_axis = "wl"
+stations = [[23.490, 17.00, 4.20, 1.290, 0], [25.20, 17.895, 6.63, 0.600, 0]]
+strips = [1]
+
+# Outside the fuselage the tail is that of the drawing, and has 31 m2 (jenkinson, 32.4). The
+# inner strip stands for the lift that the tail puts on the narrow cone: an estimate.
+[[aero.surface]]
+name = "stabilizer"
+section = "tail"
+mirror = true
+span_axis = "bl"
+stations = [[34.40, 0, 4.70, 2.200, 0], [33.48, 1.0, 4.82, 4.000, 0], [37.94, 7.175, 5.57, 1.530, 0]]
+strips = [1, 2]
+controls = [
+  {part="stabilizer_right", mirror_part="stabilizer_left", from=0.95, to=7.175, chord_fraction=[1.0,1.0]},
+  {part="elevator_right", mirror_part="elevator_left", from=1.0, to=7.0, chord_fraction=[0.26,0.34]},
+]
+
+# The drawing's fin, taken together in height to the published 12.55 m: its area above
+# the fuselage is then 23.3 m2 (jenkinson, 23.13).
+[[aero.surface]]
+name = "fin"
+section = "tail"
+span_axis = "wl"
+aspect_factor = 1.55
+stations = [[31.20, 0, 4.75, 5.690, 0], [31.77, 0, 5.48, 5.270, 0], [37.29, 0, 12.55, 1.270, 0]]
+strips = [1, 2]
+controls = [
+  {part="rudder", from=5.75, to=12.30, chord_fraction=[0.28,0.36]},
+]
+
+[[aero.body]]
+name = "fuselage"
+sections = "fuselage.sections"
+fullness = 0.785
+
+[[aero.body]]
+name = "nacelle"
+mirror_name = "left nacelle"
+at = [15.4, 4.83, 1.60]
+areas = [3.6, 8.2, 8.2]
+
+[[aero.body]]
+name = "main gear"
+mirror_name = "left main gear"
+at = [19.69, 2.86, 1.0]
+areas = [1.6, 1.8, 0.6]
+retracts = true
+
+[[aero.body]]
+name = "nose gear"
+at = [4.09, 0, 0.8]
+areas = [0.55, 0.9, 0.3]
+retracts = true
+
+[[aero.jet]]
+intake = [13.36, 4.83, 1.62]
+nozzle = [17.30, 4.83, 1.68]
+mirror = true
+
+[slats]
+krueger = [2.05, 3.65]
+slat = [5.95, 16.70]
+
+[controls]
+aileron = { positive = "roll right", range = [-1, 1] }
+spoiler = { positive = "roll right", range = [-1, 1] }
+flap = { positive = "extend", range = [0, 1] }
+slat = { positive = "extend", range = [0, 1] }
+rudder = { positive = "trailing edge left", range = [-1, 1] }
+elevator = { positive = "trailing edge down", range = [-1, 1] }
+elevator_trim = { positive = "aircraft nose up", range = [-1, 1] }
+flight_spoiler = { positive = "extend", range = [0, 1] }
+ground_spoiler = { positive = "extend", range = [0, 1] }
+reverser = { positive = "extend", range = [0, 1] }
+gear = { positive = "retract", range = [0, 1] }
+nose_wheel_steering = { positive = "nose right", range = [-1, 1] }
+wheel = { positive = "roll forward", unit = "rad" }
+fan = { positive = "clockwise from behind", unit = "rad" }
+
+# The travels are estimates, but for the 40 degrees of the flaps.
+[parts.krueger_left]
+kind = "hinge"
+control = "slat"
+sense = 1
+positive = "forward down"
+moves = ["forward", "down"]
+basis = "estimated"
+travel = [0, 60]
+
+[parts.slat_left]
+kind = "hinge"
+control = "slat"
+sense = 1
+positive = "forward down"
+moves = ["forward", "down"]
+basis = "estimated"
+travel = [0, 25]
+
+[parts.flap_inner_left]
+kind = "hinge"
+control = "flap"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [0, 40]
+
+[parts.flap_outer_left]
+kind = "hinge"
+control = "flap"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [0, 40]
+
+[parts.aileron_left]
+kind = "hinge"
+control = "aileron"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [-20, 20]
+
+[parts.flight_spoiler_left]
+kind = "hinge"
+control = "flight_spoiler"
+sense = -1
+positive = "aft up"
+moves = ["aft", "up"]
+basis = "estimated"
+travel = [0, 38]
+
+[parts.ground_spoiler_left]
+kind = "hinge"
+control = "ground_spoiler"
+sense = 1
+positive = "aft up"
+moves = ["aft", "up"]
+basis = "estimated"
+travel = [0, 60]
+
+# The trim turns the complete stabiliser.
+[parts.stabilizer_left]
+kind = "hinge"
+control = "elevator_trim"
+sense = -1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [-12.9, 4.2]
+
+[parts.elevator_left]
+kind = "hinge"
+control = "elevator"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [-24, 20]
+
+[parts.reverser_left]
+kind = "slide"
+control = "reverser"
+sense = 1
+positive = "aft"
+moves = ["aft", "aft"]
+basis = "estimated"
+travel = [0, 0.5]
+
+[parts.fan_left]
+kind = "spin"
+control = "fan"
+sense = 1
+positive = "up right"
+moves = ["up", "right"]
+basis = "estimated"
+
+[parts.main_gear_left]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "down right"
+moves = ["down", "right"]
+basis = "estimated"
+travel = [0, 88]
+
+[parts.main_brace_left]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "down left"
+moves = ["down", "left"]
+basis = "estimated"
+travel = [0, 38]
+
+[parts.main_wheel_left]
+kind = "spin"
+control = "wheel"
+sense = 1
+positive = "up forward"
+moves = ["up", "forward"]
+basis = "estimated"
+
+[parts.krueger_right]
+kind = "hinge"
+control = "slat"
+sense = 1
+positive = "forward down"
+moves = ["forward", "down"]
+basis = "estimated"
+travel = [0, 60]
+
+[parts.slat_right]
+kind = "hinge"
+control = "slat"
+sense = 1
+positive = "forward down"
+moves = ["forward", "down"]
+basis = "estimated"
+travel = [0, 25]
+
+[parts.flap_inner_right]
+kind = "hinge"
+control = "flap"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [0, 40]
+
+[parts.flap_outer_right]
+kind = "hinge"
+control = "flap"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [0, 40]
+
+[parts.aileron_right]
+kind = "hinge"
+control = "aileron"
+sense = -1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [-20, 20]
+
+[parts.flight_spoiler_right]
+kind = "hinge"
+control = "flight_spoiler"
+sense = 1
+positive = "aft up"
+moves = ["aft", "up"]
+basis = "estimated"
+travel = [0, 38]
+
+[parts.ground_spoiler_right]
+kind = "hinge"
+control = "ground_spoiler"
+sense = 1
+positive = "aft up"
+moves = ["aft", "up"]
+basis = "estimated"
+travel = [0, 60]
+
+[parts.stabilizer_right]
+kind = "hinge"
+control = "elevator_trim"
+sense = -1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [-12.9, 4.2]
+
+[parts.elevator_right]
+kind = "hinge"
+control = "elevator"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [-24, 20]
+
+[parts.reverser_right]
+kind = "slide"
+control = "reverser"
+sense = 1
+positive = "aft"
+moves = ["aft", "aft"]
+basis = "estimated"
+travel = [0, 0.5]
+
+[parts.fan_right]
+kind = "spin"
+control = "fan"
+sense = 1
+positive = "up right"
+moves = ["up", "right"]
+basis = "estimated"
+
+[parts.main_gear_right]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "down left"
+moves = ["down", "left"]
+basis = "estimated"
+travel = [0, 88]
+
+[parts.main_brace_right]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "down right"
+moves = ["down", "right"]
+basis = "estimated"
+travel = [0, 38]
+
+[parts.main_wheel_right]
+kind = "spin"
+control = "wheel"
+sense = 1
+positive = "up forward"
+moves = ["up", "forward"]
+basis = "estimated"
+
+[parts.rudder]
+kind = "hinge"
+control = "rudder"
+sense = 1
+positive = "aft left"
+moves = ["aft", "left"]
+basis = "estimated"
+travel = [-26, 26]
+
+[parts.nose_gear]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "down forward"
+moves = ["down", "forward"]
+basis = "estimated"
+travel = [0, 100]
+
+[parts.nose_brace]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "down forward"
+moves = ["down", "forward"]
+basis = "estimated"
+travel = [0, 50]
+
+[parts.nose_strut]
+kind = "hinge"
+control = "nose_wheel_steering"
+sense = 1
+positive = "forward right"
+moves = ["forward", "right"]
+basis = "estimated"
+travel = [-78, 78]
+
+[parts.nose_wheel]
+kind = "spin"
+control = "wheel"
+sense = 1
+positive = "up forward"
+moves = ["up", "forward"]
+basis = "estimated"
+
+[parts.nose_door_left]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "down right"
+moves = ["down", "right"]
+basis = "estimated"
+travel = [0, 88]
+
+[parts.nose_door_right]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "down left"
+moves = ["down", "left"]
+basis = "estimated"
+travel = [0, 88]
+
+# acaps 2-14 and 7.2: the tyres are H44.5x16.5-21 and 27x7.75-15. The spaces between the
+# twin wheels are read from the drawing.
+[gear]
+track = 5.72
+main_fs = 19.69
+nose_fs = 4.09
+main_wheel = 1.13
+main_tyre = 0.419
+main_spacing = 0.86
+nose_wheel = 0.686
+nose_tyre = 0.197
+nose_spacing = 0.41
+
+# A livery of our own, of no airline.
+[livery.materials]
+white = { color = [0.80, 0.81, 0.82], metallic = 0.0, roughness = 0.28 }
+grey = { color = [0.50, 0.52, 0.54], metallic = 0.0, roughness = 0.38 }
+tail = { color = [0.008, 0.115, 0.135], metallic = 0.0, roughness = 0.28 }
+seam = { color = [0.20, 0.21, 0.22], metallic = 0.0, roughness = 0.6 }
+glass = { color = [0.018, 0.024, 0.030], metallic = 0.0, roughness = 0.08 }
+rubber = { color = [0.014, 0.014, 0.015], metallic = 0.0, roughness = 0.85 }
+metal = { color = [0.56, 0.57, 0.58], metallic = 0.85, roughness = 0.30 }
+steel = { color = [0.42, 0.43, 0.45], metallic = 0.7, roughness = 0.40 }
+fan = { color = [0.16, 0.165, 0.175], metallic = 0.7, roughness = 0.35 }
+duct = { color = [0.30, 0.31, 0.32], metallic = 0.1, roughness = 0.5 }
+exhaust = { color = [0.13, 0.115, 0.10], metallic = 0.7, roughness = 0.45 }
+interior = { color = [0.20, 0.205, 0.205], metallic = 0.0, roughness = 0.8 }
+ceiling = { color = [0.36, 0.36, 0.35], metallic = 0.0, roughness = 0.85 }
+dark = { color = [0.030, 0.032, 0.036], metallic = 0.0, roughness = 0.75 }
+seat = { color = [0.050, 0.055, 0.065], metallic = 0.0, roughness = 0.9 }
+light = { color = [0.75, 0.78, 0.80], metallic = 0.2, roughness = 0.15 }
+
+[[checks.dimension]]
+what = "span"
+measure = "extent"
+nodes = "all"
+axis = "bl"
+equals = "overall.span"
+
+[[checks.dimension]]
+what = "length"
+measure = "extent"
+nodes = "all"
+axis = "fs"
+equals = "overall.length"
+
+[[checks.dimension]]
+what = "height"
+measure = "height"
+nodes = "all"
+equals = "overall.height"
+
+[[checks.dimension]]
+what = "span of the tail"
+measure = "extent"
+nodes = ["stabilizer_left", "stabilizer_right"]
+axis = "bl"
+equals = "overall.tail_span"
+
+[[checks.dimension]]
+what = "wheel track"
+measure = "separation"
+from = "main_wheel_left"
+to = "main_wheel_right"
+axis = "bl"
+equals = "gear.track"
+
+[[checks.dimension]]
+what = "wheel base"
+measure = "separation"
+from = "nose_wheel"
+to = "main_wheel_right"
+axis = "fs"
+equals = 15.60 # acaps 2-14
+
+[[checks.hidden]]
+what = "nose gear inside the fuselage"
+pose = { gear = 1 }
+side = "below"
+inner = ["nose_wheel", "nose_gear", "nose_strut", "nose_brace"]
+outer = ["fuselage", "nose_door_left", "nose_door_right"]
+
+[[checks.hidden]]
+what = "main gear below the wing's skin"
+pose = { gear = 1 }
+side = "above"
+inner = ["main_gear_left", "main_gear_right", "main_brace_left", "main_brace_right"]
+outer = ["wing_left", "wing_right", "ground_spoiler_left", "ground_spoiler_right", "flap_inner_left", "flap_inner_right", "fuselage"]
+
+[[checks.hidden]]
+what = "main braces in the belly"
+pose = { gear = 1 }
+side = "below"
+inner = ["main_brace_left", "main_brace_right"]
+outer = ["wing_left", "wing_right", "fuselage", "main_gear_left", "main_gear_right"]
+
+# Cockpit panel: what the overlay draws (assets/aircraft/README.md). The eye is 2.49 m behind
+# the nose and 0.51 m from the middle (acaps 4.4). Its height there, 3.74 m, is that of a drawing
+# whose fuselage stands 0.5 m too low, as in acaps 2-14.
+[panel]
+kind = "transport"
+size = [1200, 300]
+centre = [0.0, 3.865, 1.78]
+scale = 0.0011
+
+[panel.attitude]
+eye = [-0.51, 4.24, 2.49]
+centre = [137, 135]
+radius = 50

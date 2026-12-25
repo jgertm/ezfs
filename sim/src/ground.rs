@@ -147,7 +147,7 @@ struct Touch {
     decay: DVec2,
 }
 
-fn contact_force(m: &Motion, c: &Controls, contact: &Contact, deflection: DVec2, gravity: f64, wetness: f64) -> Option<Touch> {
+fn contact_force(m: &Motion, steer: f64, brake: f64, contact: &Contact, deflection: DVec2, gravity: f64, wetness: f64) -> Option<Touch> {
     let depth = m.stands(contact.pos);
     if depth <= 0.0 {
         return None;
@@ -160,7 +160,7 @@ fn contact_force(m: &Motion, c: &Controls, contact: &Contact, deflection: DVec2,
     let normal = (contact.spring(compression) - contact.damping * vel.dot(out)).max(0.0);
 
     // Wheel heading on the ground plane, steered for the nose wheel.
-    let (sin_s, cos_s) = (c.yaw.clamp(-1.0, 1.0) * contact.steer_max).sin_cos();
+    let (sin_s, cos_s) = (steer.clamp(-1.0, 1.0) * steering(contact, vel.length())).sin_cos();
     let heading = m.att * DVec3::new(cos_s, sin_s, 0.0);
     let forward = (heading - out * heading.dot(out)).normalize_or_zero();
     let right = forward.cross(out);
@@ -168,7 +168,7 @@ fn contact_force(m: &Motion, c: &Controls, contact: &Contact, deflection: DVec2,
 
     // The tyre's stiffness is such that it gives all its side friction
     // at the deflection of the full slip angle.
-    let dry = contact.mu_brake * c.brake.clamp(0.0, 1.0);
+    let dry = contact.mu_brake * brake;
     let braked = if wetness > 0.0 { dry + wetness * (dry.min(wet(slip.x)) - dry) } else { dry };
     let most = DVec2::new(contact.mu_roll + braked, contact.mu_side) * normal;
     let full_side = RELAXATION_LENGTH * FULL_SLIP_ANGLE.tan();
@@ -191,6 +191,15 @@ fn contact_force(m: &Motion, c: &Controls, contact: &Contact, deflection: DVec2,
         feed: slip,
         decay,
     })
+}
+
+/// The steering angle of full pedal at a speed over the ground, rad.
+pub fn steering(contact: &Contact, speed: f64) -> f64 {
+    /// Where the tiller's part begins to fall and where it has gone, m/s: a
+    /// brisk taxi and an early take-off run. Estimates.
+    const TAXI: (f64, f64) = (5.0, 20.0);
+    let tiller = ((TAXI.1 - speed) / (TAXI.1 - TAXI.0)).clamp(0.0, 1.0);
+    contact.steer_max + contact.tiller.map_or(0.0, |most| (most - contact.steer_max) * tiller)
 }
 
 /// A tyre's deflection a step later: fed at `feed`, relaxing at `decay`.
@@ -251,7 +260,7 @@ pub fn ground_loads(
         if !carries(k) {
             continue;
         }
-        if let Some(touch) = contact_force(&m, c, k, s.tyres[i], gravity, wetness) {
+        if let Some(touch) = contact_force(&m, c.yaw, c.brake.clamp(0.0, 1.0).max(s.autobrake), k, s.tyres[i], gravity, wetness) {
             loads.force += local.frame * touch.force;
             loads.moment += m.att.conjugate() * touch.arm.cross(touch.force);
             loads.on_ground = true;
@@ -276,15 +285,18 @@ fn sink(mass: f64, wing_area: f64) -> f64 {
 /// thirds of the weight (23.473(e)). A main leg takes half of the aircraft,
 /// and the one on the centreline what stands on it, or 2.25 times its load
 /// at rest if that is more (23.499(a)). A skid bears all its travel.
-pub(crate) fn bears(mass: f64, wing_area: f64, contacts: &[Contact]) -> Vec<f64> {
-    const LIFT: f64 = 2.0 / 3.0;
+///
+/// A transport has a design landing mass, `landing`, and 14 CFR 25.473: 10
+/// ft/s, with a lift of the whole weight.
+pub(crate) fn bears(mass: f64, landing: Option<f64>, wing_area: f64, contacts: &[Contact]) -> Vec<f64> {
+    let (mass, sink, lift) = landing.map_or((mass, sink(mass, wing_area), 2.0 / 3.0), |m| (m, 3.048, 1.0));
     const STEP: f64 = 1e-4;
     let hardest = |k: &Contact, mass: f64, sink: f64| {
         let (mut x, mut v, mut most) = (0.0, sink, 0.0f64);
         while v > 0.0 {
             let force = k.spring(x) + k.damping * v;
             most = most.max(force);
-            v += (G0 * (1.0 - LIFT) - force / mass) * STEP;
+            v += (G0 * (1.0 - lift) - force / mass) * STEP;
             x += v * STEP;
         }
         most
@@ -294,9 +306,9 @@ pub(crate) fn bears(mass: f64, wing_area: f64, contacts: &[Contact]) -> Vec<f64>
         Part::Fuselage => f64::INFINITY,
         Part::CentreGear => {
             let share = mass * (main / (main - k.pos.x)).clamp(0.02, 0.5);
-            hardest(k, share, sink(mass, wing_area)).max(2.25 * share * G0)
+            hardest(k, share, sink).max(2.25 * share * G0)
         }
-        _ => hardest(k, 0.5 * mass, sink(mass, wing_area)),
+        _ => hardest(k, 0.5 * mass, sink),
     };
     contacts.iter().map(|k| ULTIMATE * load(k)).collect()
 }

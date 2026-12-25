@@ -17,7 +17,7 @@
 //! - rotation (Vr): no less than the model's stall with the flap the
 //!   speed is flown with, as 14 CFR 23.51(a) has it (VR not less than
 //!   VS1), and no more than 1.3 times it.
-//! - approach: no less than 1.25 times the model's stall with full flap,
+//! - approach: no less than 1.25 times the model's stall with the flaps of the landing,
 //!   and no more than 1.6 times it: about the 1.3 times the rule asks of
 //!   a reference approach speed (14 CFR 23.73), and an approach that is
 //!   still an approach at the top of a published range.
@@ -69,6 +69,11 @@ fn speed(entry: &Value, kind: &str) -> Option<Speed> {
         altitude_ft: s["altitude_ft"].as_f64(),
         flap: s["flap"].as_f64(),
     })
+}
+
+fn symbol(entry: &Value, kind: &str) -> String {
+    let s = entry["speeds"].as_array().and_then(|all| all.iter().find(|s| s["kind"] == kind));
+    s.and_then(|s| s["symbol"].as_str()).unwrap_or("").to_string()
 }
 
 /// An aircraft of the list, with what it needs to read its airspeeds.
@@ -189,14 +194,16 @@ fn agrees(entry: &Value, f: &Flown) -> Findings {
     {
         let vr = speed(entry, "rotation").expect("a rotation speed");
         let flap = vr.flap.unwrap_or(0.0);
+        // The approach's flaps, or all of them.
+        let landing_flap = speed(entry, "approach").and_then(|s| s.flap).unwrap_or(1.0);
         let (stall_clean, stall_full, stall_takeoff) = std::thread::scope(|scope| {
             let clean = scope.spawn(|| f.stall(0.0));
-            let full = scope.spawn(|| f.stall(1.0));
+            let full = scope.spawn(|| f.stall(landing_flap));
             let takeoff = (flap != 0.0).then(|| scope.spawn(|| f.stall(flap)));
             let clean = clean.join().expect("a stall");
             (clean, full.join().expect("a stall"), takeoff.map_or(clean, |thread| thread.join().expect("a stall")))
         });
-        println!("{}: {:.0} kg, stalls at {stall_clean:.1} KEAS flaps up, {stall_full:.1} KEAS full flap", f.id, f.ac.mass);
+        println!("{}: {:.0} kg, stalls at {stall_clean:.1} KEAS flaps up, {stall_full:.1} KEAS with the flap lever at {landing_flap:.2}", f.id, f.ac.mass);
 
         for s in entry["speeds"].as_array().into_iter().flatten() {
             let Some(compare) = s.get("compare") else { continue };
@@ -247,7 +254,7 @@ fn agrees(entry: &Value, f: &Flown) -> Findings {
             findings.check(
                 low_margin >= 1.25 && high_margin <= 1.6,
                 format!(
-                    "{}: approach {} {} is {} KCAS, {} times the model's stall with full flap",
+                    "{}: approach {} {} is {} KCAS, {} times the model's stall with the flaps of the landing",
                     f.id,
                     range(app.low, app.high, 0),
                     app.unit,
@@ -277,8 +284,11 @@ fn agrees(entry: &Value, f: &Flown) -> Findings {
             assert!(t.converged, "{}: no level flight at full throttle at sea level", f.id);
             t.steady.speed / KNOT
         });
+        // A never exceed speed is a dive's. A transport's greatest operating
+        // speed is one that its crew keeps, and its thrust can pass it.
+        let operating = symbol(entry, "never_exceed") == "Vmo";
         findings.check(
-            level < limit,
+            (level < limit) != operating,
             format!("{}: never exceed {:.0} {} is {limit:.0} KCAS; the model's top speed level at sea level is {level:.0} KEAS", f.id, vne.low, vne.unit),
         );
     }

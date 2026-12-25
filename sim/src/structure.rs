@@ -49,6 +49,10 @@ pub struct Structure {
     /// The limit load factor with the flaps out.
     #[serde(default)]
     pub flaps_load_factor: Option<f64>,
+    /// The design landing mass of a transport, kg: its gear bears what 14
+    /// CFR 25.473 asks at that mass (`ground::bears`).
+    #[serde(default)]
+    pub landing_mass: Option<f64>,
     /// With the gear not up. `None` for fixed gear.
     #[serde(default)]
     pub gear: Option<f64>,

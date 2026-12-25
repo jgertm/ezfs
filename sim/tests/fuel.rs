@@ -8,7 +8,7 @@ use sim::mass::properties;
 use sim::{Aircraft, Controls, DT, Earth, Part, State, powerplant, rates, step, telemetry};
 
 const EARTH: Earth = Earth::SMOOTH;
-const FLEET: [(&str, f64); 4] = [("c172sp", 55.0), ("pc21", 110.0), ("f4u", 110.0), ("t38a", 200.0)];
+const FLEET: [(&str, f64); 5] = [("b738", 120.0), ("c172sp", 55.0), ("pc21", 110.0), ("f4u", 110.0), ("t38a", 200.0)];
 const POUND: f64 = 0.453_592_37;
 
 fn aircraft(id: &str) -> Aircraft {
@@ -69,7 +69,7 @@ fn an_aircraft_with_burnt_fuel_is_one_loaded_with_less() {
     for (id, speed) in FLEET {
         let ac = aircraft(id);
         let (start, c) = cruise(&ac, speed);
-        let used: Vec<f64> = ac.tanks.iter().enumerate().map(|(i, t)| t.holds * [0.9, 0.3][i]).collect();
+        let used: Vec<f64> = ac.tanks.iter().enumerate().map(|(i, t)| t.holds * [0.9, 0.3, 0.6][i]).collect();
         let less = filled(&ac, &ac.tanks.iter().zip(&used).map(|(t, used)| t.holds - used).collect::<Vec<_>>());
         let mut s = State { omega: DVec3::new(0.3, 0.1, -0.05), ..start };
         s.used[..used.len()].copy_from_slice(&used);

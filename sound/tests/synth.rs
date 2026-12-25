@@ -697,6 +697,82 @@ fn the_t38s_levels() {
     }
 }
 
+/// The 737's chase camera and its left pilot's eye from the centre of
+/// gravity, body axes, m.
+const B738_CHASE: glam::DVec3 = glam::DVec3::new(-50.0, 0.0, -14.0);
+const B738_EYE: glam::DVec3 = glam::DVec3::new(15.4, -0.5, -1.5);
+
+/// The 737 as the page hears it: louder with thrust, and never as far as
+/// the limiter. The cold stream of its fan is as loud as the core's.
+#[test]
+fn the_737s_levels() {
+    let (ac, sound) = of("B738");
+    let levels = flightlab::Day::STANDARD.earth(|earth| {
+        let site = flightlab::site();
+        [("idle", 0.0), ("part", 0.6), ("take-off", 1.0)].map(|(name, throttle)| {
+            let set = sim::Controls { throttle, brake: 1.0, ..Default::default() };
+            let s = sim::State::at_rest(&ac, earth, site.lat, site.lon, 0.0, &set);
+            [("chase", B738_CHASE, false), ("cockpit", B738_EYE, true), ("450 m to the side", glam::DVec3::new(0.0, 450.0, 0.0), false)].map(|(place, at, inside)| {
+                let heard = mixed(&sound, &session::sound::inputs(&ac, earth, &s, s.pos + s.att * at, inside));
+                let out = render_voices(&heard);
+                let peak = out.iter().fold(0.0f32, |a, x| a.max(x.abs())) as f64 / sound::synth::FULL_SCALE;
+                println!("{name}, {place}: {:.1} dB, {:.1} dB(A), peak {peak:.2} of full scale, fan at {:.0} Hz", spl(rms(&out)), level_a(&heard), heard.whines[0].frequency);
+                assert!(peak < 0.7, "{name}, {place}: {peak:.2} of full scale");
+                spl(rms(&out))
+            })
+        })
+    });
+    for place in 0..3 {
+        assert!(levels[1][place] > levels[0][place] + 5.0 && levels[2][place] > levels[1][place] + 3.0, "{levels:?}");
+    }
+}
+
+/// The independent reference: the certified noise of the 737-800 with
+/// CFM56-7B26 engines at 79,015 and 66,360 kg, 93.8 EPNdB beside the take-off
+/// and 96.5 EPNdB under the approach (EASA TCDSN EASA.IM.A.120.4, issue 32,
+/// record A1723). The measuring points are those of ICAO Annex 16, volume I,
+/// 3.3.1: 450 m to the side, and 120 m below. The effective level is taken as
+/// the greatest level in dB(A), 13 dB more for the perceived noise, and the
+/// time within 10 dB of it over 10 s, halved for its triangle.
+#[test]
+fn the_737s_certified_noise() {
+    let (ac, sound) = of("B738");
+    let pass = |kg: f64, knots: f64, climb: Option<f64>, flap: f64, listener: [f64; 2]| {
+        flightlab::Day::STANDARD.earth(|earth| {
+            let ac = ac.loaded(kg, 0.0);
+            let v = knots * 1852.0 / 3600.0;
+            let p = match climb {
+                Some(throttle) => flightlab::trim::Problem::at_throttle(300.0, v, throttle),
+                None => {
+                    let p = flightlab::trim::Problem::level(300.0, v);
+                    flightlab::trim::Problem { start: flightlab::trim::Steady { gamma: -3f64.to_radians(), ..p.start }, ..p }
+                }
+            };
+            let t = flightlab::trim::trim(&ac, earth, &flightlab::trim::Problem { flap, ..p });
+            assert!(t.converged);
+            // The listener goes by along the path of the flight.
+            let step = 0.25;
+            let levels: Vec<f64> = (-80..160).map(|i| {
+                let along = t.state.vel * (-step * i as f64);
+                let level = sim::geodesy::ned_frame(37.4585f64.to_radians(), -122.1120f64.to_radians());
+                let at = t.state.pos + along + level * glam::DVec3::new(0.0, listener[0], listener[1]);
+                let heard = voices(&sound, &session::sound::inputs(&ac, earth, &t.state, at, false));
+                level_a(&heard)
+            }).collect();
+            let most = levels.iter().copied().fold(f64::MIN, f64::max);
+            let long = levels.iter().filter(|l| **l > most - 10.0).count() as f64 * step;
+            (most, long, most + 13.0 + 10.0 * (0.5 * long / 10.0).log10())
+        })
+    };
+    // The sound beside the take-off is greatest when the aircraft is about 300 m up.
+    let beside = pass(79_015.0, 165.0, Some(1.0), 0.125, [450.0, 300.0]);
+    let below = pass(66_360.0, 152.0, None, 0.75, [0.0, 120.0]);
+    for (what, (most, long, level), certified) in [("beside the take-off", beside, 93.8), ("below the approach", below, 96.5)] {
+        println!("{what}: {most:.1} dB(A), {long:.1} s, {level:.1} EPNdB, certified {certified}");
+        assert!((level - certified).abs() < 6.0, "{what}: {level:.1} against {certified}");
+    }
+}
+
 /// The T-38A on its brakes at a throttle, heard from a place: the voices, the
 /// samples and the turns a second of its first engine.
 fn t38(throttle: f64, at: glam::DVec3, inside: bool) -> (sound::Voices, Vec<f32>, f64) {
@@ -1236,7 +1312,7 @@ fn the_ground_observer_hears_the_pass() {
 #[test]
 fn no_aircraft_is_lost_beside_another() {
     // The climb's and the cruise's speeds, m/s.
-    let levels = [("F4U", 70.0, 110.0), ("PC21", 85.0, 120.0), ("C172", 38.0, 50.0), ("T38A", 200.0, 200.0)].map(|(name, climb, cruise)| {
+    let levels = [("F4U", 70.0, 110.0), ("PC21", 85.0, 120.0), ("C172", 38.0, 50.0), ("T38A", 200.0, 200.0), ("B738", 110.0, 130.0)].map(|(name, climb, cruise)| {
         let text = std::fs::read_to_string(std::env::var(name).unwrap()).unwrap();
         let ac = sim::Aircraft::from_json(&text).unwrap();
         let table = session::sound::table(&text).unwrap().unwrap();
@@ -1261,6 +1337,8 @@ fn no_aircraft_is_lost_beside_another() {
                         // A jet is long for its span, and its pilot is far ahead.
                         ("T38A", true) => T38_EYE,
                         ("T38A", false) => T38_CHASE,
+                        ("B738", true) => B738_EYE,
+                        ("B738", false) => B738_CHASE,
                         (_, true) => glam::DVec3::new(-0.3, -0.2, -0.8),
                         (_, false) => glam::DVec3::new(-1.5 * span, 0.0, -0.5 * span),
                     };

@@ -220,9 +220,10 @@ pub fn near_table(weights: &[f64; LEVELS]) -> [f32; NEAR_ENTRIES] {
 }
 
 /// Within how many metres of the eye a light draws all its glare with its
-/// own quad, not the pyramid: the aircraft's own from its cockpit or its
-/// chase camera (lights.wgsl's `GLARE_EYE`).
+/// own quad, not the pyramid (lights.wgsl's `GLARE_EYE`), and an aircraft's
+/// light, which is always on, from a chase camera (`GLARE_OWN`).
 pub const EYE: f64 = 20.0;
+pub const OWN: f64 = 80.0;
 
 /// Minimum glare in exposed units, as a fraction of exposure white.
 /// Skip the glare passes when all sources fall below this threshold at `NEAR_FADE` pixels.

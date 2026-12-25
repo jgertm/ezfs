@@ -1,0 +1,57 @@
+load("//assets/aircraft:aircraft.bzl", "aircraft_flight", "aircraft_model", "aircraft_reference")
+load("//tools/rust:defs.bzl", "rust_sources")
+
+rust_sources()
+
+exports_files(["airframe.toml"])
+
+aircraft_model(
+    name = "b738",
+    airframe = "airframe.toml",
+    deflected_pose = {
+        "aileron": "1",
+        "elevator": "-1",
+        "rudder": "1",
+        "flap": "1",
+        "slat": "1",
+        "ground_spoiler": "1",
+        "reverser": "1",
+    },
+    details = {
+        "engine": ["reverser_right"],
+        "main_gear": ["main_gear_left"],
+        "nose": ["nose_gear"],
+        "tail": ["stabilizer_left", "rudder"],
+    },
+    extra_poses = {
+        "landing": ["flap=1", "slat=1"],
+        "up": ["gear=1"],
+    },
+    flight = ":flight",
+    max_triangles = 60000,
+    model = "model.py",
+    reference = ":reference",
+    visibility = ["//visibility:public"],
+)
+
+aircraft_reference(
+    name = "reference",
+    srcs = [
+        "reference/performance.toml",
+        "reference/specifications.toml",
+    ],
+    documents = "reference/documents.toml",
+    visibility = ["//visibility:public"],
+)
+
+aircraft_flight(
+    name = "flight",
+    airframe = "airframe.toml",
+    fit = "fit.rs",
+    flight = "flight.toml",
+    handbook = "handbook.rs",
+    model = ":b738",
+    reference = ":reference",
+    test_srcs = ["flight_test.rs", "performance_test.rs"],
+    visibility = ["//visibility:public"],
+)

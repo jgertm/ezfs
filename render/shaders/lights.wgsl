@@ -121,13 +121,15 @@ fn veil(theta: f32) -> f32 {
 const GLARE_NEAR = 10.0;
 const GLARE_NEAR_FADE = 8.0;
 
-// A light within this many metres of the eye, the aircraft's own from
-// its cockpit or its chase camera, draws all its glare with its own quad,
+// A light within this many metres of the eye draws all its glare with its own quad,
 // as far as GLARE_REACH pixels, fading out over its last quarter, and is
 // not splatted into the pyramid: a handful of quads, and the pyramid's
 // passes are not run for them alone (`glare::EYE`). So does any light in a
 // picture where few have glare to see (`glare::few`).
 const GLARE_EYE = 20.0;
+// The same for an aircraft's light: the chase camera is 10 m from a small
+// aircraft and 50 m from an airliner. `glare::OWN`.
+const GLARE_OWN = 80.0;
 const GLARE_REACH = 160.0;
 // Its quad reaches no farther than its glare can be seen: `glare::FAINTEST`,
 // exposed.
@@ -283,12 +285,14 @@ fn vs(@builtin(vertex_index) index: u32, lamp: LampIn) -> VsOut {
     let seen_to = clamp(sqrt(20.0 * brightest / GLARE_FAINTEST) / pixel_degrees, GLARE_NEAR, GLARE_REACH);
     // Or of any light, where so few have glare to see that the pyramid is not
     // run (`glare::few`).
-    let whole = distance < GLARE_EYE || (frame.glare_weights[0].x < 0.5 && seen_to > GLARE_NEAR);
+    let always_on = lamp.switches.x >= ALWAYS_ON;
+    let near = select(GLARE_EYE, GLARE_OWN, always_on);
+    let whole = distance < near || (frame.glare_weights[0].x < 0.5 && seen_to > GLARE_NEAR);
     let reach = max(3.0 * sigma, select(GLARE_NEAR, seen_to, whole));
     var most = select(0.0, 1e9, whole);
-    if whole && lamp.switches.x >= ALWAYS_ON {
-        // Without a limit at GLARE_EYE, as beyond it.
-        let limit = LAMP_BRIGHTEST * exp2(16.0 * smoothstep(0.8, 1.0, distance / GLARE_EYE));
+    if whole && always_on {
+        // Without a limit at GLARE_OWN, as beyond it.
+        let limit = LAMP_BRIGHTEST * exp2(16.0 * smoothstep(0.8, 1.0, distance / near));
         most = limit / max(brightest, 1e-9);
         peak *= min(limit / max(max(peak.r, max(peak.g, peak.b)) * frame.exposure.x, 1e-9), 1.0);
     }

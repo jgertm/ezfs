@@ -1,0 +1,74 @@
+[[table]]
+id = "takeoff"
+title = "Take-off field length, dry runway, 26,000 lb engines, sea level, 15 C"
+citation = { document = "acaps", page = "3-36", pdf_page = 96 }
+notes = [
+  "Without winglets, with the best flap setting. Read to about 100 ft.",
+  "The longest of: 1.15 times the take-off with both engines, the take-off with one that fails at V1, and the stop from V1 (14 CFR 25.109 and 25.113).",
+]
+keys = ["weight_lb"]
+columns = ["weight_lb", "field_ft"]
+checks = [{ column = "field_ft", increases_with = "weight_lb" }]
+rows = [[120000, 3750], [140000, 4750], [160000, 6200], [174200, 7800]]
+
+[[table]]
+id = "landing"
+title = "Landing field length, dry runway, flaps 30, sea level"
+citation = { document = "acaps", page = "3-51", pdf_page = 111 }
+notes = ["The distance from 50 ft to a stop over 0.6 (14 CFR 121.195). Read to about 100 ft."]
+keys = ["weight_lb"]
+columns = ["weight_lb", "field_ft"]
+checks = [{ column = "field_ft", increases_with = "weight_lb" }]
+rows = [[110000, 4440], [146300, 5800]]
+
+# Lines of one take-off weight, 174,200 lb, cross four lines of full tanks: the pairs of fuel and
+# range are 46,063 lb and 2850 nmi, 52,508 and 3400, 59,509 and 4050, 66,484 and 4720. What the
+# last ton of fuel adds to the range is the consumption at the end of the cruise. The weight there
+# is that without fuel and an assumed 2300 kg of reserves.
+[[table]]
+id = "cruise"
+title = "Fuel for each nautical mile at the long range cruise speed"
+citation = { document = "acaps", page = "3-5", pdf_page = 65 }
+conditions = { altitude_ft = 39000, ktas = 452 }
+notes = ["Differences of values read from the chart of payload and range, without winglets. The altitude and the speed are from L. Jenkinson and others, Civil Jet Aircraft Design, data file: 2187 kg/h."]
+keys = ["weight_kg"]
+columns = ["weight_kg", "kg_per_nmi"]
+checks = [{ column = "kg_per_nmi", increases_with = "weight_kg" }]
+rows = [[52700, 4.72], [55900, 4.89], [59000, 5.32]]
+
+[[table]]
+id = "stall"
+title = "Speeds for the approach"
+citation = { document = "jxb", page = "111", pdf_page = 111 }
+notes = [
+  "The reference speed is 1.23 times the stall speed at 1 g (14 CFR 25.125).",
+  "Flaps 40: 142 kt at the greatest landing weight, from the FAA's list of approach categories. The 139 kt of the Dutch Safety Board's report (p. 65) has no weight beside it.",
+]
+keys = ["flap"]
+columns = ["flap", "weight_kg", "vref_kias"]
+rows = [[30, 58500, 140], [40, 66360, 142]]
+
+# Boeing's curve of lift against the angle of the body, whose axes have no unit. Only ratios
+# are taken from it.
+[[table]]
+id = "lift"
+title = "Lift with flaps 40 against the angle of attack of the body"
+citation = { document = "dsb", page = "201", pdf_page = 201 }
+conditions = { greatest_deg = 19.7, before_deg = 15.1 }
+notes = ["Read from the figure to about half a degree. Lift is relative to its greatest value; the figure's zero is assumed to be zero lift."]
+keys = ["alpha_deg"]
+columns = ["alpha_deg", "of_greatest"]
+rows = [[15.1, 0.91], [19.7, 1.0], [25.0, 0.65], [31.0, 0.34]]
+
+[values.flight]
+title = "The flight recorder's approach and go-around of A6-FDN at 54 t"
+citation = { document = "jxb", page = "91", pdf_page = 91 }
+notes = ["Read from figure 46. The approach is the mean of 30 s. The go-around is the mean of 15 s after the flaps reach 15 degrees. The acceleration is along the body: the thrust less the drag, over the weight."]
+weight_kg = 54000
+approach_kias = 155
+approach_ft_min = -600
+approach_n1 = 65
+approach_pitch_deg = 0
+climb_kias = 185
+climb_n1 = 101
+climb_accel_g = 0.25

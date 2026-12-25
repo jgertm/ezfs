@@ -33,7 +33,7 @@ fn alone() -> std::sync::MutexGuard<'static, ()> {
     ALONE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-const AIRCRAFT: [&str; 4] = ["c172sp", "f4u", "pc21", "t38a"];
+const AIRCRAFT: [&str; 5] = ["c172sp", "f4u", "pc21", "t38a", "b738"];
 
 struct Site {
     files: site::Site,
@@ -340,11 +340,13 @@ fn random(pass: u32, what: u32) -> f64 {
 /// box, degrees.
 const CITY: [[f64; 2]; 2] = [[37.755, 37.800], [-122.425, -122.395]];
 const PASSES: u32 = 240;
+/// How many steps after a point of the skin a piece inside it may strike.
+const LATER: usize = 60;
 
 #[test]
 fn what_is_struck_low_over_the_city_is_what_is_drawn_there() {
     let _alone = alone();
-    let fleet: Vec<(Aircraft, Trimmed)> = [("c172sp", 55.0), ("pc21", 110.0), ("f4u", 130.0), ("t38a", 260.0)]
+    let fleet: Vec<(Aircraft, Trimmed)> = [("c172sp", 55.0), ("pc21", 110.0), ("f4u", 130.0), ("t38a", 260.0), ("b738", 130.0)]
         .iter()
         .map(|&(id, speed)| {
             let ac = flightlab::load(&format!("assets/aircraft/{id}/flight.json"));
@@ -369,11 +371,12 @@ fn what_is_struck_low_over_the_city_is_what_is_drawn_there() {
         .collect();
     let results = laps::parallel::map(&loaded, |_, (n, ac, t, start, solids)| {
         const STEPS: usize = 500;
-        // The flight, and its first strike by the simulation.
+        // The flight, and its first strike by the simulation: a little
+        // longer, for what a point goes through at the end.
         let (free, solid) = (earth(&[]), earth(solids));
         let mut path = vec![*start];
         let mut struck = None;
-        for i in 0..STEPS {
+        for i in 0..STEPS + LATER {
             let s = path[i];
             let next = step(ac, &free, &s, &t.controls, DT);
             if struck.is_none() && !step(ac, &solid, &s, &t.controls, DT).damage.is_whole() {
@@ -387,7 +390,7 @@ fn what_is_struck_low_over_the_city_is_what_is_drawn_there() {
         let mut crossed = None;
         let mut nearest = f64::INFINITY;
         const LEAP: usize = 4;
-        for i in (0..STEPS).step_by(LEAP) {
+        for i in (0..STEPS + LATER).step_by(LEAP) {
             let (a, b) = (&path[i], &path[i + LEAP]);
             let drawn = Drawn::about(solids, a.pos, b.pos, reach);
             if drawn.triangles.is_empty() {
@@ -396,7 +399,7 @@ fn what_is_struck_low_over_the_city_is_what_is_drawn_there() {
             for &p in &points {
                 let (from, to) = (a.pos + a.att * p, b.pos + b.att * p);
                 for t in &drawn.triangles {
-                    if crossed.is_none() && through(from, to, t) {
+                    if i < STEPS && crossed.is_none() && through(from, to, t) {
                         crossed = Some(i);
                     }
                 }
@@ -439,7 +442,7 @@ fn what_is_struck_low_over_the_city_is_what_is_drawn_there() {
         }
         // A thing between two of the points is struck and not crossed.
         if let (Some(at), Some(by)) = (struck, crossed) {
-            assert!(at < by + 60, "pass {n}: struck at step {at}, went through something at {by}");
+            assert!(at < by + LATER, "pass {n}: struck at step {at}, went through something at {by}");
         }
     }
     println!("{hits} passes struck something and {misses} did not; {} solids held, {:.1} MB; {} MB read", site.world.solids().len(), site.world.bytes() as f64 / 1e6, site.read / 1_000_000);
@@ -549,7 +552,7 @@ fn jet_bridges_and_terminals_are_solid_and_a_start_at_a_stand_is_whole() {
             .flat_map(|e| solids::landmark(&site.files.read(e["levels"][0]["path"].as_str().unwrap()).unwrap()).unwrap())
             .collect();
         let bridges = bridges.as_array().unwrap();
-        for bridge in bridges {
+        let passes: Vec<(&serde_json::Value, State, f64)> = bridges.iter().map(|bridge| {
             let [a, b] = ["rotunda", "end"].map(|end| {
                 let [lat, lon, height] = numbers(&bridge[end]);
                 to_ecef(Geodetic::from_degrees(lat, lon, height))
@@ -563,10 +566,12 @@ fn jet_bridges_and_terminals_are_solid_and_a_start_at_a_stand_is_whole() {
             let local = ned_frame(g.lat, g.lon).conjugate() * (b - a);
             let heading = local.y.atan2(local.x) + std::f64::consts::FRAC_PI_2;
             let start = placed(&t, middle, heading);
-            let start = State { pos: middle - start.vel * 0.5, ..start };
-            let end = fly(&fleet[0], &earth(&alone), &t, start, heading, 1.0);
-            assert!(!end.damage.is_whole(), "{name}: flew through the jet bridge of way {}", bridge["way"]);
-        }
+            (&bridge["way"], State { pos: middle - start.vel * 0.5, ..start }, heading)
+        }).collect();
+        laps::parallel::map_singly(&passes, |_, (way, start, heading)| {
+            let end = fly(&fleet[0], &earth(&alone), &t, *start, *heading, 1.0);
+            assert!(!end.damage.is_whole(), "{name}: flew through the jet bridge of way {way}");
+        });
 
         // The ground at a stand: that of the airliner nearest to it.
         let parked = json(&format!("assets/landmarks/{name}_airliners.survey.json"));
@@ -580,8 +585,10 @@ fn jet_bridges_and_terminals_are_solid_and_a_start_at_a_stand_is_whole() {
             })
             .collect();
         let stands = airport["stands"].as_array().unwrap();
-        let mut within = 0;
-        for stand in stands {
+        // Beside or under the bridge of an airliner on this stand, or on one
+        // that shares its gate.
+        let within: Vec<(&serde_json::Value, &Aircraft, f64, State)> = laps::parallel::map_range(stands.len(), |n| {
+            let stand = &stands[n];
             let line = stand["line"].as_array().unwrap();
             let [[x0, y0], stop] = [&line[line.len() - 2], &line[line.len() - 1]].map(numbers::<2>);
             let heading = (stop[0] - x0).atan2(stop[1] - y0);
@@ -589,26 +596,34 @@ fn jet_bridges_and_terminals_are_solid_and_a_start_at_a_stand_is_whole() {
             let ground = grounds.iter().min_by(|a, b| a.0.distance(there).total_cmp(&b.0.distance(there))).unwrap().1;
             let level = |_: f64, _: f64| ground;
             let g = sim::geodesy::from_ecef(there);
-            for (ac, turn) in fleet.iter().flat_map(|ac| [(ac, 0.0), (ac, std::f64::consts::PI)]) {
-                let at = State::parked(ac, &Earth { ground: &level, sea_level: &level, ..Earth::SMOOTH }, g.lat, g.lon, heading + turn);
-                if !alone.iter().any(|s| sim::solid::is_within(ac, s, &at)) {
-                    continue;
-                }
-                // Beside or under the bridge of an airliner on this stand,
-                // or on one that shares its gate. The aircraft stands there
-                // whole on its parking brake, the solids listed as the game lists them.
-                within += 1;
+            let starts = fleet.iter().flat_map(|ac| [(ac, 0.0), (ac, std::f64::consts::PI)]).map(|(ac, turn)| {
+                (stand, ac, ground, State::parked(ac, &Earth { ground: &level, sea_level: &level, ..Earth::SMOOTH }, g.lat, g.lon, heading + turn))
+            });
+            starts.filter(|(_, ac, _, at)| alone.iter().any(|s| sim::solid::is_within(ac, s, at))).collect::<Vec<_>>()
+        })
+        .into_iter()
+        .flatten()
+        .collect();
+        let worlds: Vec<World> = within
+            .iter()
+            .map(|(.., at)| {
                 site.near(&still(at.pos));
                 site.world.start();
-                let mut s = at;
-                for _ in 0..(1.0 / DT) as usize {
-                    site.world.enter(|solid| sim::solid::is_within(ac, solid, &s));
-                    let solids = site.world.solids();
-                    s = step(ac, &Earth { ground: &level, sea_level: &level, solids: &solids, ..Earth::SMOOTH }, &s, &Controls { brake: 1.0, ..Controls::default() }, DT);
-                }
-                assert!(s.damage.is_whole() && !s.crashed, "{name}: the {} breaks at stand {} (way {}), {:?}", ac.name, stand["name"], stand["way"], s.damage);
+                site.world.clone()
+            })
+            .collect();
+        // The aircraft stands there whole on its parking brake, the solids listed as the game lists them.
+        laps::parallel::map_singly(&within, |n, &(stand, ac, ground, at)| {
+            let level = |_: f64, _: f64| ground;
+            let (mut world, mut s) = (worlds[n].clone(), at);
+            for _ in 0..(1.0 / DT) as usize {
+                world.enter(|solid| sim::solid::is_within(ac, solid, &s));
+                let solids = world.solids();
+                s = step(ac, &Earth { ground: &level, sea_level: &level, solids: &solids, ..Earth::SMOOTH }, &s, &Controls { brake: 1.0, ..Controls::default() }, DT);
             }
-        }
+            assert!(s.damage.is_whole() && !s.crashed, "{name}: the {} breaks at stand {} (way {}), {:?}", ac.name, stand["name"], stand["way"], s.damage);
+        });
+        let within = within.len();
         println!("{name}: {terminals} terminals, {} jet bridges, {} stands, {within} starts within a jet bridge", bridges.len(), stands.len());
         assert!(terminals > 0 && bridges.len() >= 25 && stands.len() >= 25, "{name}");
     }
@@ -676,17 +691,17 @@ fn a_building_that_comes_round_an_aircraft_does_not_break_it() {
     let inside: Vec<State> = (0..800).map(start).filter(|s| within(s) && !touches(s)).collect();
     println!("{} of 800 places are inside a building and clear of its walls", inside.len());
     assert!(inside.len() > 5);
-    let mut out = 0;
-    for &from in &inside {
-        // Out through the wall, the solids listed as the game lists them.
-        site.world.start();
-        let mut s = from;
+    // Which fly out through the wall, the solids listed as the game lists them.
+    let flown = laps::parallel::map_singly(&inside, |_, &from| {
+        let mut world = site.world.clone();
+        world.start();
+        let (mut s, mut out) = (from, false);
         for _ in 0..1500 {
-            site.world.enter(|solid| sim::solid::is_within(&ac, solid, &s));
-            let solids = site.world.solids();
+            world.enter(|solid| sim::solid::is_within(&ac, solid, &s));
+            let solids = world.solids();
             s = step(&ac, &earth(&solids), &s, &t.controls, DT);
             if solids.len() == near.len() {
-                out += 1;
+                out = true;
                 break;
             }
             // The next building, of another file.
@@ -698,7 +713,9 @@ fn a_building_that_comes_round_an_aircraft_does_not_break_it() {
         // Held all the time, the same walls end the flight.
         let mut held = std::iter::successors(Some(from), |s| Some(step(&ac, &earth(&near), s, &t.controls, DT))).take(1500);
         assert!(held.any(|s| !s.damage.is_whole()));
-    }
+        out
+    });
+    let out = flown.iter().filter(|out| **out).count();
     println!("{out} of them flew out whole");
     assert!(2 * out > inside.len());
 }

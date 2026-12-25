@@ -106,6 +106,10 @@ pub struct Flight {
     /// Its crash, as it is shown (`ending::after`).
     #[serde(default)]
     pub wreck: Option<crate::ending::Wreck>,
+    /// Whether the button that closes the throttle has been let go on the
+    /// ground at idle: its next press pulls the reverse levers (`reverse`).
+    #[serde(default)]
+    pub idle_released: bool,
 }
 
 /// The switches of an aircraft's own lights. A 172S has one each for
@@ -141,6 +145,9 @@ pub const PARKED: Controls = Controls {
     shut: [false; sim::jet::MAX_JETS],
     gear: 0.0,
     airbrake: 0.0,
+    spoilers_armed: false,
+    autobrake: 0,
+    reverse: 0.0,
     roll_trim: 0.0,
     yaw_trim: 0.0,
     damper_off: false,
@@ -190,6 +197,7 @@ impl Flight {
             autopilot: Default::default(),
             past: Default::default(),
             wreck: None,
+            idle_released: false,
         }
     }
 
@@ -531,8 +539,8 @@ pub fn apply(
             controls: Controls { throttle: throttle.clamp(0.0, 1.0), ..flight.controls },
             ..*flight
         },
-        Command::FlapsDown => with_flap_lever(flight, 1.0),
-        Command::FlapsUp => with_flap_lever(flight, -1.0),
+        Command::FlapsDown => with_flap_lever(ac, flight, 1),
+        Command::FlapsUp => with_flap_lever(ac, flight, -1),
         Command::ToggleFuel => Flight {
             controls: Controls { cutoff: !flight.controls.cutoff, ..flight.controls },
             ..*flight
@@ -601,15 +609,29 @@ fn greatest_lift(ac: &Aircraft) -> f64 {
     ac.mass * most / (0.5 * Earth::SMOOTH.weather.air(HEIGHT).density * SPEED * SPEED * ac.wing_area)
 }
 
-/// The flap lever moves a notch at a time.
-pub const FLAP_NOTCHES: f64 = 3.0;
+/// The flap lever moves a detent at a time.
+fn with_flap_lever(ac: &Aircraft, flight: &Flight, notches: i32) -> Flight {
+    let flaps = crate::actions::flap_lever(ac, flight.controls.flaps, notches);
+    Flight { controls: Controls { flaps, ..flight.controls }, ..*flight }
+}
 
-fn with_flap_lever(flight: &Flight, notches: f64) -> Flight {
-    let lever = ((flight.controls.flaps * FLAP_NOTCHES).round() + notches).clamp(0.0, FLAP_NOTCHES);
-    Flight {
-        controls: Controls { flaps: lever / FLAP_NOTCHES, ..flight.controls },
-        ..*flight
+/// How fast a held button moves the reverse levers, 1/s.
+const REVERSE_RATE: f64 = 1.0;
+
+/// The throttle and the reverse levers after `dt`, and whether the throttle's
+/// button has been let go at idle. On the ground, a new press of the button
+/// that closes the throttle pulls the reverse levers. The one that opens it
+/// stows them first. `asked` is the button, -1 to 1.
+fn reverse(ac: &Aircraft, earth: &Earth, flight: &Flight, c: Controls, asked: f64, dt: f64) -> (Controls, bool) {
+    let idle = c.throttle <= 0.0 || c.reverse > 0.0;
+    let lands = || sim::ground::contact_depths(ac, earth, &flight.state).iter().any(|&d| d > 0.0);
+    if !idle || !crate::actions::has(ac, crate::actions::Action::Reverse) || !lands() {
+        return (Controls { reverse: 0.0, ..c }, false);
     }
+    let released = flight.idle_released || asked >= 0.0;
+    let moved = if released { (c.reverse - asked * REVERSE_RATE * dt).clamp(0.0, 1.0) } else { c.reverse };
+    let throttle = if c.reverse > 0.0 { 0.0 } else { c.throttle };
+    (Controls { reverse: moved, throttle, ..c }, released)
 }
 
 /// Shortest signed angle from `from` to `to`.
@@ -692,6 +714,7 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64, 
     controls.throttle = next.throttle_gesture.advance(controls.throttle, inputs.pad, inputs.pad_before, dt);
     let lever = inputs.pad.and_then(|pad| Some((pad.own.lever_of, pad.own.lever?)));
     (next.lever, controls.throttle) = input::lever::advance(next.lever, controls.throttle, lever, dt);
+    (controls, next.idle_released) = reverse(ac, earth, flight, controls, input::held(input::function::THROTTLE, inputs), dt);
     // The pilot's hands against the autopilot's: a deliberate input
     // disconnects it; the throttle stays the pilot's.
     let (autopilot, controls) = crate::autopilot::hands(&next.autopilot, next.state.time, controls);

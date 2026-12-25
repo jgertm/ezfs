@@ -243,13 +243,13 @@ pub struct Evaluation {
 }
 
 /// A jet at an instant: what it does, what its state heads for and how
-/// fast, 1/s (the spool and the afterburner), and where that ends with the
+/// fast, 1/s (the spool, the afterburner and the reverser), and where that ends with the
 /// lever held.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct JetRun {
     pub output: Output,
     pub target: Jet,
-    pub rate: [f64; 2],
+    pub rate: [f64; 3],
     pub steady: Jet,
 }
 
@@ -259,14 +259,15 @@ pub fn jets(ac: &Aircraft, a: &AirData, s: &State, c: &Controls) -> ([JetRun; MA
     let mut runs = [JetRun::default(); MAX_JETS];
     let mut loads = Loads::default();
     let supplied = crate::fuel::supplied(ac, s);
+    let lever = if c.reverse > 0.0 { -c.reverse } else { c.throttle };
     for (i, j) in ac.jets.iter().enumerate() {
         // A jet that is stopped for good turns in the wind without fuel.
         let left = s.damage.left(Part::engine(i));
         let firing = supplied && !c.cutoff && !c.shut[i] && left > 0.0;
         let output = j.engine.output(&a.air, a.mach, &s.jets[i], firing);
-        let output = if left == 1.0 || left <= 0.0 { output } else { Output { gross: output.gross * left, airflow: output.airflow * left, ..output } };
-        let (target, rate) = j.engine.target(&a.air, a.mach, &s.jets[i], c.throttle, firing);
-        runs[i] = JetRun { output, target, rate, steady: j.engine.steady(&a.air, a.mach, c.throttle, firing) };
+        let output = if left == 1.0 || left <= 0.0 { output } else { Output { gross: output.gross * left, airflow: output.airflow * left, bypass_flow: output.bypass_flow * left, ..output } };
+        let (target, rate) = j.engine.target(&a.air, a.mach, &s.jets[i], lever, firing);
+        runs[i] = JetRun { output, target, rate, steady: j.engine.steady(&a.air, a.mach, lever, firing) };
         let taken = a.flow(s.omega, j.intake) * output.airflow;
         loads = loads + Loads::at(j.nozzle, j.axis * output.gross) + Loads::at(j.intake, taken);
     }
@@ -446,6 +447,7 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     // surfaces.
     let mut inputs: Inputs = [0.0; INPUTS];
     inputs[Input::Flap as usize] = s.flap.clamp(0.0, 1.0);
+    inputs[Input::Slat as usize] = ac.slats(s.flap);
     inputs[Input::ElevatorTrim as usize] = c.trim.clamp(-1.0, 1.0);
     let trims = lateral_trims(ac, a, s, c, engine_torque, on_ground);
     let mut stick = DVec3::ZERO;
@@ -480,6 +482,10 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     }
     let aileron = inputs[Input::Aileron as usize];
     inputs[Input::Spoiler as usize] = aileron;
+    // The first part of the airbrake's travel is the flight's.
+    let flight = ac.description.airbrake_flight;
+    inputs[Input::FlightSpoiler as usize] = (s.airbrake / flight).min(1.0);
+    inputs[Input::GroundSpoiler as usize] = ((s.airbrake - flight) / (1.0 - flight).max(1e-9)).clamp(0.0, 1.0);
     let u = inputs[Input::Elevator as usize];
     let elevator = if u > 0.0 { u * down_stop } else { -u * up_stop };
 

@@ -2771,11 +2771,13 @@ fn glare_drawn(view: &View, atmosphere: Option<&Atmosphere>, exposure: f64, pict
             let offset = lamp.offset.as_dvec3();
             let d = offset.length();
             let high = view.ground.altitude + up.dot(offset).max(0.0);
-            (cd / (d * d).max(0.25) * (-haze(high) * d).exp(), offset)
+            let near = if lamp.switch[0] >= 1e9 { crate::glare::OWN } else { crate::glare::EYE };
+            (cd / (d * d).max(0.25) * (-haze(high) * d).exp(), offset, near)
         })
-        .filter(|&(e, _)| crate::glare::drawn(e, exposure, pixel_degrees))
+        .filter(|&(e, ..)| crate::glare::drawn(e, exposure, pixel_degrees))
         // A light by the eye draws its own (`glare::EYE`).
-        .filter(|&(_, offset)| offset.length() >= crate::glare::EYE)
+        .filter(|&(_, offset, near)| offset.length() >= near)
+        .map(|(e, offset, _)| (e, offset))
         .filter(|&(_, offset)| in_field(offset))
         .collect();
     lights.sort_by(|a, b| b.0.total_cmp(&a.0));

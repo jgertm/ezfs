@@ -11,8 +11,9 @@ use sim::{Aircraft, Controls, Earth, State, step};
 const SHARE: f64 = 0.95;
 
 /// How far ahead the load is looked at, s, and in what steps: as far as the
-/// lift lags the stick. It is looked at again in each frame.
-const AHEAD: f64 = 0.3;
+/// lift lags the stick, which is longer in a large aircraft: at least, and for
+/// each metre of the chord. It is looked at again in each frame.
+const AHEAD: (f64, f64) = (0.3, 0.12);
 const STEP: f64 = 0.02;
 
 /// No wing here gives a larger coefficient of lift, flaps and all.
@@ -46,7 +47,7 @@ pub fn stopped(ac: &Aircraft, earth: &Earth, s: &State, controls: Controls) -> C
     let ahead = |pitch: f64| {
         let held = Controls { pitch, ..controls };
         let path = std::iter::successors(Some(*s), |s| Some(step(ac, earth, s, &held, STEP)));
-        path.skip(1).take((AHEAD / STEP).round() as usize).map(|s| borne(ac, &s, s.load_factor)).fold(0.0, f64::max)
+        path.skip(1).take((AHEAD.0.max(AHEAD.1 * ac.chord) / STEP).round() as usize).map(|s| borne(ac, &s, s.load_factor)).fold(0.0, f64::max)
     };
     let most = ahead(controls.pitch);
     if most <= SHARE {

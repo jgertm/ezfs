@@ -45,6 +45,7 @@ The [pose implementation](../../model/src/lib.rs) and the [model check](../../to
 - Positive elevator and elevator trim move the trailing edge down. Positive aileron gives right roll. Positive rudder moves the trailing edge left.
 - Flap travel runs from zero to one. Spoilers use the signed roll input with one-sided travel.
 - Gear uses zero for down and locked and one for up. Doors close at both ends of the gear travel.
+- A slat uses zero for retracted and one for extended. Its `moves` starts with `forward`.
 - An airbrake uses zero for retracted and one for extended. The nose wheel uses a fraction of its steering travel.
 - Propeller and wheel inputs use radians. Wheel radius, ground height, and ground pitch determine the rotation for a distance travelled.
 
@@ -106,7 +107,7 @@ Define the pivot and axis in the geometry. Check the resulting motion against th
 Each lifting-surface station gives leading-edge FS, BL, WL, chord, and incidence.
 Use degrees for station incidence. Order stations from root to tip.
 Use `mirror` for a symmetric surface. Align strip boundaries with control boundaries where possible.
-Use a maximum of 32 strips for the aircraft and two controls for each strip.
+Use a maximum of 32 strips for the aircraft and three controls for each strip.
 Make each strip at least a third of its chord wide. Narrower strips make the lifting line unsteady.
 Use almost equal strip widths on the two sides of each flap end. A narrow strip there stalls abruptly.
 Specify propeller rotation as seen from behind. Use radius and chord fractions for blade sections.
@@ -115,6 +116,17 @@ Then use `turn` for the angle in degrees from there to the low pitch stop.
 
 Fit the `[jet]` record to published thrust at several speeds and temperatures, and to the fuel flow. See [the cycle](../../sim/src/jet.rs).
 The thrust of an installed engine is less than its rating on a test bed. Fit the intake loss to the difference.
+
+Give a turbofan in `[turbofan]` instead. Fit it to the certified thrust and fuel flow. See [its cycle](../../sim/src/turbofan.rs).
+
+### Transport aircraft
+
+- Give the flap lever's detents in `[[flap_positions]]`, and the slats for each flap position in `slats`.
+- Use the `slat` input for a leading-edge device. Give its delay of the stall as `stall_delay` in `[flaps.slat]`.
+- Give the chord that a slat or a flap adds, and the deflection where it is all out, as `area`.
+- Use `flight_spoiler` for the panels that also roll the aircraft, and `ground_spoiler` for the others. Give `airbrake_flight`.
+- For a stabiliser that moves for trim, use the `elevator_trim` input with a chord fraction of one.
+- Give the decelerations of the autobrake in `autobrake`, the nose wheel's `tiller`, and the `landing_mass` in `[structure]`.
 
 ### Fast aircraft
 

@@ -671,7 +671,9 @@ fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed, how: Flare) -> Opt
     if !glide.converged {
         return None;
     }
-    let mut straight = Straight::new(&glide.controls, 0.0);
+    // Spoilers that come up by themselves are armed, as transports land.
+    let held = Controls { spoilers_armed: ac.description.airbrake_flight < 1.0, ..glide.controls };
+    let mut straight = Straight::new(&held, 0.0);
     let sink = -rate_of_climb(&glide);
     let on_the_nose_wheel = nose_wheel_attitude(ac, earth) + 2f64.to_radians();
     let mut touched = false;
@@ -690,13 +692,13 @@ fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed, how: Flare) -> Opt
             let yaw = (2.0 * off - 1.0 * s.omega.z).clamp(-1.0, 1.0);
             if !nose_down {
                 stick += (0.0 - stick) * 2.0 * DT;
-                return Controls { pitch: stick, roll, yaw, throttle: 0.0, ..glide.controls };
+                return Controls { pitch: stick, roll, yaw, throttle: 0.0, ..held };
             }
             // The stick comes back as the speed goes, so that the tail
             // does not come down on the runway.
             let back = ((45.0 * crate::KNOT - t.ias) / (15.0 * crate::KNOT)).clamp(0.0, 1.0);
             stick += (back - stick) * 2.0 * DT;
-            return Controls { pitch: stick, roll, yaw, brake: 1.0, throttle: 0.0, ..glide.controls };
+            return Controls { pitch: stick, roll, yaw, brake: 1.0, throttle: 0.0, ..held };
         }
         // The flare: below a few metres, ask for a sink rate that falls
         // with height, and hold the aircraft off with the stick until it
@@ -704,9 +706,9 @@ fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed, how: Flare) -> Opt
         if wheels < how.height {
             let wanted = (sink * wheels / how.height).max(how.settle);
             stick = flare.output(-t.vertical_speed - wanted, s.omega.y).clamp(0.0, 1.0);
-            return Controls { pitch: stick, roll, yaw, throttle: 0.0, ..glide.controls };
+            return Controls { pitch: stick, roll, yaw, throttle: 0.0, ..held };
         }
-        Controls { pitch: stick, roll, yaw, ..glide.controls }
+        Controls { pitch: stick, roll, yaw, ..held }
     });
     let over = trace.iter().position(|x| x.telemetry.height - trace_height(ac) <= 50.0 * FOOT)?;
     let down = trace.iter().position(|x| x.telemetry.on_ground)?;

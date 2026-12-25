@@ -15,6 +15,7 @@ pub mod fuel;
 pub mod ground;
 pub mod gusts;
 pub mod jet;
+pub mod turbofan;
 pub mod loading;
 pub mod mass;
 pub mod propulsion;
