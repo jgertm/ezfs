@@ -12,7 +12,8 @@ The page reports a failure after 15 seconds without a frame.
 A test that starts the simulator thus needs a GPU. Give it `tags = NEEDS_GPU`. No machine runs these tests now.
 
 - Use a [headless test](../app/headless/README.md) for a behaviour that does not need a browser.
-- Declare the test with `browser_test` from `gallery/browser.bzl`. The rule keeps the test off remote machines, where Chrome cannot use its sandbox.
+- Declare the test with `browser_test` from `gallery/browser.bzl`. With `--config=rbe`, the test runs on BuildBuddy, [without the sandbox of Chrome](../tools/buildbuddy/README.md#remote-execution). On this machine, Chrome keeps its sandbox.
+- Declare the processors of the test with `tags = ["cpu:8"]`. The default is 4.
 
 Chrome ends when the process that started it ends, also after a signal. `//browser:ends_test` checks this.
 After a signal, the scratch folder `ezfs-chrome-<pid>-<n>` stays in the temporary folder.

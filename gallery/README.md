@@ -5,6 +5,7 @@ Chrome draws it on SwiftShader, a software Vulkan. This takes 1 to 4 minutes for
 The test compares its image with the accepted reference. It also checks the [costs](#costs) of the scene.
 
 The gallery targets are `manual`. `bazelisk test //...` does not draw a scene.
+With `--config=rbe`, BuildBuddy draws the scenes and films the clips. The files are the same as from this machine.
 The references are in `gallery/reference/`. The directory has no references now.
 
 ## Inspect a scene
@@ -53,6 +54,13 @@ bazelisk run //gallery:clips -- --out /tmp/ezfs-clips --frames 6 kpao-final
 
 Use `--at 1.2,1.3` to select frames by time in seconds.
 Most scenes omit the aircraft that carries the camera. Set `draw_aircraft = True` for a scene that shows the aircraft.
+
+## Time limit
+
+Chrome has 900 seconds to settle a picture and 900 seconds to film a clip. On SwiftShader, two types of target exceed this limit:
+
+- A batch with a scene of layered clouds, such as `bay-three-layers`.
+- A clip of 180 frames. A frame takes 8 to 10 seconds. Use `--//gallery:clip_timing=1,10` for a clip of 10 frames.
 
 ## Costs
 

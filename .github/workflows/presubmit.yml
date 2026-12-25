@@ -18,7 +18,7 @@ permissions:
 env:
   # BuildBuddy's Ubuntu 24.04 image for its runners (`Ubuntu24_04Image` in
   # https://github.com/buildbuddy-io/buildbuddy/blob/master/server/util/platform/platform.go).
-  # The glibc of the default image is too old for the tests' Chrome.
+  # The same Ubuntu release as the remote machines' (tools/buildbuddy/BUILD.bazel).
   RUNNER_IMAGE: docker://gcr.io/flame-public/rbe-ubuntu24-04@sha256:be9853fc45092d2cf2bda3abed30d22182881659a50bf35c7125161d7cfc8a75
 
 jobs:
