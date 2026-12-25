@@ -42,11 +42,11 @@ Lamps show the gear and the speed brake. A window shows the flaps in percent.
 A window shows the fuel of the left and the right system in pounds. It is amber at low fuel.
 The layout is an estimate. The panel omits the angle of attack, the exhaust temperature, the fuel flow, the hydraulic gauges, and the rear cockpit.
 
-## Boeing 737-800
+## Boeing 737-800 and CRJ-700
 
 Five displays show the flight, the heading, and the systems. Each pilot has a flight display and a heading display.
 The flight display has an attitude display between tapes for speed and altitude. The tapes have marks at 10 knots and at 100 feet.
-A red band starts at 340 knots or Mach 0.82, whichever is less. The bar beside the altitude shows the vertical speed up to 6,000 feet per minute.
+A red band starts at the greatest operating airspeed or Mach number, whichever is less. The bar beside the altitude shows the vertical speed up to 6,000 feet per minute.
 The height above the ground shows below 2,500 feet. The bar below the bank scale shows the slip.
 The centre display shows the fan speeds, the reversers, the fuel, the flaps in degrees, the spoilers, and the gear.
 The layout, the colours, and the scales are our own. The panel omits the route, the autopilot modes, the standby instruments, and the temperatures.

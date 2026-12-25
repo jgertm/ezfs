@@ -7,7 +7,7 @@ use sim::damage::PARTS;
 use sim::{Aircraft, Controls, DT, Damage, Earth, Part, State, rates, step, telemetry};
 
 const EARTH: Earth = Earth::SMOOTH;
-const FLEET: [(&str, f64); 5] = [("b738", 120.0), ("c172sp", 55.0), ("pc21", 110.0), ("f4u", 110.0), ("t38a", 200.0)];
+const FLEET: [(&str, f64); 6] = [("b738", 120.0), ("crj7", 120.0), ("c172sp", 55.0), ("pc21", 110.0), ("f4u", 110.0), ("t38a", 200.0)];
 
 fn aircraft(id: &str) -> Aircraft {
     flightlab::load(&format!("assets/aircraft/{id}/flight.json"))
@@ -348,10 +348,14 @@ fn a_wreck_slides_on_and_comes_to_rest() {
 fn a_hard_landing_breaks_the_gear_and_a_firm_one_does_not() {
     for (id, speed) in FLEET {
         let ac = aircraft(id);
-        // The wheels just over the ground, at the attitude the mains take first.
+        // The wheels just over the ground, and the nose wheel, if the aircraft
+        // has one, 0.05 rad higher than on the ground: the mains take it first.
+        let fore = |a: &&sim::aircraft::Contact, b: &&sim::aircraft::Contact| a.pos.x.total_cmp(&b.pos.x);
+        let (front, rear) = (ac.contacts.iter().max_by(fore).unwrap().pos, ac.contacts.iter().min_by(fore).unwrap().pos);
+        let stands = if rear.x < 0.0 && front.y == 0.0 { ((rear.z - front.z) / (front.x - rear.x)).max(0.0) } else { 0.0 };
         let low = ac.contacts.iter().map(|k| k.pos.z).fold(0.0, f64::max);
         let lost = |sink: f64| {
-            let end = *dropped(&ac, &BREAKS, low + 0.05, sink, 0.6 * speed, 0.0, -0.05, 2.0).last().unwrap();
+            let end = *dropped(&ac, &BREAKS, low + 0.05, sink, 0.6 * speed, 0.0, stands - 0.05, 2.0).last().unwrap();
             (Part::ALL.into_iter().filter(|&p| end.damage.gone(p)).collect::<Vec<_>>(), end.crashed)
         };
         let breaks = (10..80).map(|n| 0.1 * n as f64).find(|&sink| !lost(sink).0.is_empty());

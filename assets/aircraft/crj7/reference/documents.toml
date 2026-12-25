@@ -1,0 +1,26 @@
+[apm]
+title = "CRJ700 Airport Planning Manual"
+number = "CSP B-020"
+revision = "15, 17 December 2015"
+publisher = "Bombardier Aerospace"
+retrieved_from = "https://customer.aero.bombardier.com/webd/BAG/CustSite/BRAD/RACSDocument.nsf/51aae8b2b3bfdf6685256c300045ff31/ec63f8639ff3ab9d85257c1500635bd8/$FILE/ATTE8Q23.pdf/CRJ700APMR15.pdf"
+retrieved_on = "2026-12-25"
+sha256 = "195e92c0b358f347342a51d4f084a13f721fc099015b82439f7acd22b7ad45ce"
+
+[tcds]
+title = "Type Certificate Data Sheet, CL-600-2C10"
+number = "IM.A.673"
+revision = "2, 1 June 2020"
+publisher = "European Union Aviation Safety Agency"
+retrieved_from = "https://www.caa.co.uk/Documents/Download/3934/ca692457-336e-4190-840e-cd26cf498935/2890"
+retrieved_on = "2026-12-25"
+sha256 = "9d88914a3c7beb7e12090e9e98085705942724de91571a799da66a37c1ac5bb2"
+
+[noise]
+title = "Type Certificate Data Sheet for Noise, CL-600-2C10"
+number = "TCDSN IM.A.673"
+revision = "with IM.A.673 issue 2"
+publisher = "European Union Aviation Safety Agency"
+retrieved_from = "https://www.caa.co.uk/Documents/Download/3934/ca692457-336e-4190-840e-cd26cf498935/2891"
+retrieved_on = "2026-12-25"
+sha256 = "5bdce2dd2bc64700eedc40f8ec052493f69d13230e084df64c1b07962ae0a2cb"

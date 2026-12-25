@@ -54,8 +54,8 @@ fn fly(ac: &Aircraft, earth: &Earth, listeners: &Listeners, seg: &Segment, secon
 }
 
 /// Sound as the page makes it: the synthesiser given each frame's
-/// inputs, the volume at 1, the output limited.
-fn render(ac: &sound::Aircraft, frames: &[sound::Inputs]) -> Vec<f32> {
+/// inputs, the volume at 1 with the aircraft's own gain, the output limited.
+fn render(ac: &sound::Aircraft, frames: &[sound::Inputs], gain: f64) -> Vec<f32> {
     let mut synth = sound::Synth::new(RATE);
     let mut volume = sound::Volume::new(RATE);
     let per_frame = (RATE * FRAME).round() as usize;
@@ -63,7 +63,7 @@ fn render(ac: &sound::Aircraft, frames: &[sound::Inputs]) -> Vec<f32> {
     for (inputs, block) in frames.iter().zip(out.chunks_mut(per_frame)) {
         let v = sound::mixed(ac, inputs);
         synth.render(&v, block);
-        volume.apply(block, 1.0);
+        volume.apply(block, gain);
     }
     out
 }
@@ -119,11 +119,12 @@ fn main() {
     });
     laps::lap("fly");
 
-    let jobs: Vec<(String, Vec<sound::Inputs>)> = segments
+    let [outside, inside] = table.gains();
+    let jobs: Vec<(String, Vec<sound::Inputs>, f64)> = segments
         .into_iter()
-        .flat_map(|(name, cockpit, chase)| [(format!("{name}-cockpit"), cockpit), (format!("{name}-chase"), chase)])
+        .flat_map(|(name, cockpit, chase)| [(format!("{name}-cockpit"), cockpit, inside), (format!("{name}-chase"), chase, outside)])
         .collect();
-    let timings = laps::parallel::map(&jobs, |_, (name, frames)| {
+    let timings = laps::parallel::map(&jobs, |_, (name, frames, gain)| {
         // In Pa for the spectrogram, and as output for the WAV.
         let started = std::time::Instant::now();
         let mut synth = sound::Synth::new(RATE);
@@ -135,7 +136,7 @@ fn main() {
         let took = started.elapsed().as_secs_f64();
         let half = frames.len() / 2;
         let bpf = frames[half..].iter().map(|i| sound::voices(&heard, i).blade_passing).sum::<f64>() / (frames.len() - half) as f64;
-        let output = render(&heard, frames);
+        let output = render(&heard, frames, *gain);
         // Each voice's level at the segment's last frame, dB re 20 uPa.
         let last = sound::mixed(&heard, frames.last().unwrap());
         let db = |pa: f64| 20.0 * (pa.max(1e-12) / 20e-6).log10();

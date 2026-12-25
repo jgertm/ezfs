@@ -3,70 +3,10 @@
 use flightlab::fitting::Check;
 use flightlab::measure;
 use flightlab::reference::Reference;
-use flightlab::trim::{self, Problem, Steady, Trimmed, trim};
-use flightlab::{Day, FOOT, KNOT};
-use sim::atmosphere::{G0, SEA_LEVEL_DENSITY};
-use sim::{Aircraft, Earth, Part, State, powerplant};
-
-/// The flap lever's place for a setting in degrees.
-pub fn flap(ac: &Aircraft, name: &str) -> f64 {
-    ac.flap_positions().iter().find(|(n, _)| n == name).unwrap_or_else(|| panic!("flaps {name}")).1
-}
-
-/// A standard day with the ground out of the way.
-pub fn aloft() -> Day {
-    Day { elevation: -1000.0, ..Day::STANDARD }
-}
-
-/// The lift coefficient and the moment coefficient about the centre of
-/// gravity at an angle of attack of the body, deg, with the flow settled.
-pub fn settled(ac: &Aircraft, flap: f64, degrees: f64) -> measure::Coefficients {
-    aloft().earth(|earth| {
-        let level = Problem::level(1500.0, 120.0 * KNOT);
-        let p = Problem { flap, tab: 0.3, stick_free: false, ..level };
-        let x = Steady { alpha: degrees.to_radians(), throttle: 0.0, ..level.start };
-        let c = trim::controls(&p, &x);
-        let s = trim::state(&p, &x, &State::at(flightlab::site(), 0.0, 60.0));
-        let s = trim::settle(ac, earth, s, &c, 400);
-        measure::coefficients(ac, earth, &s, &c).0
-    })
-}
-
-/// The lift coefficient of the complete aircraft at an angle of attack of
-/// the body, deg.
-pub fn lift(ac: &Aircraft, flap: f64, degrees: f64) -> f64 {
-    settled(ac, flap, degrees).lift
-}
-
-/// The greatest of a figure over the angles of attack, and its angle, deg.
-fn greatest(of: impl Fn(f64) -> f64) -> (f64, f64) {
-    (24..50).map(|i| 0.5 * i as f64).map(|a| (of(a), a)).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap()
-}
-
-/// The greatest lift coefficient, and its angle of attack, deg.
-pub fn greatest_lift(ac: &Aircraft, flap: f64) -> (f64, f64) {
-    greatest(|a| lift(ac, flap, a))
-}
-
-/// The stall speed at one g (14 CFR 25.103), m/s: from the greatest steady
-/// lift, less what the tail gives up to hold the aircraft there.
-pub fn stall(ac: &Aircraft, flap: f64) -> f64 {
-    let tail = ac.strips.iter().filter(|s| matches!(s.part, Part::LeftTail | Part::RightTail));
-    let arm = -tail.map(|s| s.at.x).fold(0.0, f64::min);
-    let (most, _) = greatest(|a| {
-        let c = settled(ac, flap, a);
-        c.lift + c.pitch * ac.chord / arm
-    });
-    (2.0 * ac.mass * G0 / (SEA_LEVEL_DENSITY * ac.wing_area * most)).sqrt()
-}
-
-/// A trim with a path angle or a throttle and any flaps.
-pub fn steady(ac: &Aircraft, earth: &Earth, p: Problem, flap: f64) -> Option<Trimmed> {
-    [0.05, 0.1, 0.0, 0.15, 0.2].into_iter().find_map(|alpha| {
-        let t = trim(ac, earth, &Problem { flap, start: Steady { alpha, ..p.start }, ..p });
-        t.converged.then_some(t)
-    })
-}
+use flightlab::transport::{aloft, cruise_checks, flap, greatest_lift, lift, stall, steady};
+use flightlab::trim::{Problem, Steady, Trimmed};
+use flightlab::{FOOT, KNOT};
+use sim::Aircraft;
 
 /// The first jet's speed over its rated one.
 fn n1(t: &Trimmed) -> f64 {
@@ -93,19 +33,8 @@ pub fn checks(r: &Reference) -> Vec<Check> {
         Some(lift(ac, 1.0, before) / greatest_lift(ac, 1.0).0)
     }));
 
-    let cruise = r.table("cruise");
-    let (h, tas) = (cruise.condition("altitude_ft") * FOOT, cruise.condition("ktas") * KNOT);
-    for row in cruise.rows() {
-        let [weight, used] = ["weight_kg", "kg_per_nmi"].map(|c| row.get(c));
-        // The differences of the ranges are read to about 6%.
-        checks.push(Check::new(format!("cruise, {weight} kg"), "kg/nmi", used, 0.08 * used, true, move |ac, _| {
-            let ac = ac.loaded(weight, 0.0);
-            aloft().earth(|earth| {
-                let t = steady(&ac, earth, Problem::level(h, tas), 0.0)?;
-                Some(powerplant(&ac, earth, &t.state, &t.controls).fuel_flow / tas * 1852.0)
-            })
-        }));
-    }
+    // The differences of the ranges are read to about 6%.
+    checks.extend(cruise_checks(r, 0.08));
 
     let v = |k: &str| r.value("flight", k);
     let weight = v("weight_kg");

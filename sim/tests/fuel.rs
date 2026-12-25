@@ -8,7 +8,7 @@ use sim::mass::properties;
 use sim::{Aircraft, Controls, DT, Earth, Part, State, powerplant, rates, step, telemetry};
 
 const EARTH: Earth = Earth::SMOOTH;
-const FLEET: [(&str, f64); 5] = [("b738", 120.0), ("c172sp", 55.0), ("pc21", 110.0), ("f4u", 110.0), ("t38a", 200.0)];
+const FLEET: [(&str, f64); 6] = [("b738", 120.0), ("crj7", 120.0), ("c172sp", 55.0), ("pc21", 110.0), ("f4u", 110.0), ("t38a", 200.0)];
 const POUND: f64 = 0.453_592_37;
 
 fn aircraft(id: &str) -> Aircraft {

@@ -16,6 +16,7 @@
 
 An aircraft script implements `build(airframe)`. It returns named parts, pivots, meshes, and articulation records.
 Keep model scripts independent of `bpy`. See the [description format](ezfs_blender/description.py) and [geometry functions](ezfs_blender/geometry.py).
+Transport aircraft share the [transport parts](ezfs_blender/transport.py): the fuselage, the flight deck, the wing, the tail, the fan, and the gear.
 
 The `blender_model` rule calls the script and exports a binary glTF file.
 The exporter sets outward normals and single-sided materials.

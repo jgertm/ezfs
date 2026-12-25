@@ -1,0 +1,44 @@
+[[table]]
+id = "takeoff"
+title = "Take-off field length, dry runway, flaps 20, sea level, 15 C"
+citation = { document = "apm", page = "00-03-02, figure 1", pdf_page = 90 }
+notes = [
+  "Read from a vector drawing, to about 30 ft.",
+  "The reserve thrust is armed: an engine gives 9 % more when the other fails.",
+]
+keys = ["weight_lb"]
+columns = ["weight_lb", "field_ft"]
+checks = [{ column = "field_ft", increases_with = "weight_lb" }]
+rows = [[56000, 3556], [62000, 3962], [68000, 4587], [75000, 5499]]
+
+[[table]]
+id = "landing"
+title = "Landing field length, dry runway, flaps 45, sea level"
+citation = { document = "apm", page = "00-03-03, figure 1", pdf_page = 98 }
+notes = ["The distance from 50 ft to a stop over 0.6 (14 CFR 121.195). Read from a vector drawing, to about 10 m."]
+keys = ["weight_kg"]
+columns = ["weight_kg", "field_m"]
+checks = [{ column = "field_m", increases_with = "weight_kg" }]
+rows = [[26000, 1384], [30391, 1548], [34000, 1681]]
+
+[[table]]
+id = "approach"
+title = "Speed over the threshold, flaps 45"
+citation = { document = "apm", page = "00-03-03, figure 2", pdf_page = 100 }
+notes = ["The reference speed is 1.23 times the stall speed at 1 g (14 CFR 25.125)."]
+keys = ["weight_kg"]
+columns = ["weight_kg", "vref_kias"]
+checks = [{ column = "vref_kias", increases_with = "weight_kg" }]
+rows = [[25000, 125.0], [30391, 135.5], [34000, 143.3]]
+
+# What the last fuel adds to the range is the consumption at the end of the cruise.
+[[table]]
+id = "cruise"
+title = "Fuel for each nautical mile in the cruise"
+citation = { document = "apm", page = "00-03-01, figure 1", pdf_page = 86 }
+conditions = { altitude_ft = 37000, ktas = 447 }
+notes = ["Differences of values read from the chart of payload and range: 6.4 lb near 64,000 lb and 5.88 lb near 59,500 lb. The chart does not give the altitude and the speed. The speed is that of the maker's brochure, Mach 0.78, and the altitude an estimate."]
+keys = ["weight_kg"]
+columns = ["weight_kg", "kg_per_nmi"]
+checks = [{ column = "kg_per_nmi", increases_with = "weight_kg" }]
+rows = [[27000, 2.67], [29000, 2.90]]

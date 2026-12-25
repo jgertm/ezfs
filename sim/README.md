@@ -55,6 +55,7 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 - The exhaust does not change the flow around the airframe. It has no swirl.
 - The fuel control lowers the speed in cold air. The model omits all other limits of the control.
 - A turbofan has one lagged speed, that of its fan. Its core follows without a delay. Its parts keep their efficiency at each speed.
+- A turbofan can have a reserve. The engine adds it at full throttle when another engine has no fuel or has failed, at any height and speed.
 - The air and the power that the aircraft takes from a turbofan are not modelled. The idle speed does not increase for the approach.
 - A thrust reverser does not blow on the airframe, and it does not take its own exhaust in at a low speed.
 - Only a script can stop one of two jets. The pilot stops all of them together.

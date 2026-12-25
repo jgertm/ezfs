@@ -701,18 +701,20 @@ fn the_t38s_levels() {
 /// gravity, body axes, m.
 const B738_CHASE: glam::DVec3 = glam::DVec3::new(-50.0, 0.0, -14.0);
 const B738_EYE: glam::DVec3 = glam::DVec3::new(15.4, -0.5, -1.5);
+/// Those of the CRJ-700.
+const CRJ7_CHASE: glam::DVec3 = glam::DVec3::new(-41.0, 0.0, -11.5);
+const CRJ7_EYE: glam::DVec3 = glam::DVec3::new(13.2, -0.5, -1.1);
 
-/// The 737 as the page hears it: louder with thrust, and never as far as
+/// A transport as the page hears it: louder with thrust, and never as far as
 /// the limiter. The cold stream of its fan is as loud as the core's.
-#[test]
-fn the_737s_levels() {
-    let (ac, sound) = of("B738");
+fn transport_levels(name: &str, chase: glam::DVec3, eye: glam::DVec3) {
+    let (ac, sound) = of(name);
     let levels = flightlab::Day::STANDARD.earth(|earth| {
         let site = flightlab::site();
         [("idle", 0.0), ("part", 0.6), ("take-off", 1.0)].map(|(name, throttle)| {
             let set = sim::Controls { throttle, brake: 1.0, ..Default::default() };
             let s = sim::State::at_rest(&ac, earth, site.lat, site.lon, 0.0, &set);
-            [("chase", B738_CHASE, false), ("cockpit", B738_EYE, true), ("450 m to the side", glam::DVec3::new(0.0, 450.0, 0.0), false)].map(|(place, at, inside)| {
+            [("chase", chase, false), ("cockpit", eye, true), ("450 m to the side", glam::DVec3::new(0.0, 450.0, 0.0), false)].map(|(place, at, inside)| {
                 let heard = mixed(&sound, &session::sound::inputs(&ac, earth, &s, s.pos + s.att * at, inside));
                 let out = render_voices(&heard);
                 let peak = out.iter().fold(0.0f32, |a, x| a.max(x.abs())) as f64 / sound::synth::FULL_SCALE;
@@ -727,16 +729,26 @@ fn the_737s_levels() {
     }
 }
 
-/// The independent reference: the certified noise of the 737-800 with
-/// CFM56-7B26 engines at 79,015 and 66,360 kg, 93.8 EPNdB beside the take-off
-/// and 96.5 EPNdB under the approach (EASA TCDSN EASA.IM.A.120.4, issue 32,
-/// record A1723). The measuring points are those of ICAO Annex 16, volume I,
+#[test]
+fn the_737s_levels() {
+    transport_levels("B738", B738_CHASE, B738_EYE);
+}
+
+#[test]
+fn the_crj700s_levels() {
+    transport_levels("CRJ7", CRJ7_CHASE, CRJ7_EYE);
+}
+
+/// A weight, kg, a speed, kt, the flap lever's place, and the certified noise, EPNdB.
+type Certified = (f64, f64, f64, f64);
+
+/// The certified noise beside the take-off and under the approach. The
+/// measuring points are those of ICAO Annex 16, volume I,
 /// 3.3.1: 450 m to the side, and 120 m below. The effective level is taken as
 /// the greatest level in dB(A), 13 dB more for the perceived noise, and the
 /// time within 10 dB of it over 10 s, halved for its triangle.
-#[test]
-fn the_737s_certified_noise() {
-    let (ac, sound) = of("B738");
+fn certified_noise(name: &str, take_off: Certified, approach: Certified) {
+    let (ac, sound) = of(name);
     let pass = |kg: f64, knots: f64, climb: Option<f64>, flap: f64, listener: [f64; 2]| {
         flightlab::Day::STANDARD.earth(|earth| {
             let ac = ac.loaded(kg, 0.0);
@@ -765,12 +777,26 @@ fn the_737s_certified_noise() {
         })
     };
     // The sound beside the take-off is greatest when the aircraft is about 300 m up.
-    let beside = pass(79_015.0, 165.0, Some(1.0), 0.125, [450.0, 300.0]);
-    let below = pass(66_360.0, 152.0, None, 0.75, [0.0, 120.0]);
-    for (what, (most, long, level), certified) in [("beside the take-off", beside, 93.8), ("below the approach", below, 96.5)] {
+    let beside = pass(take_off.0, take_off.1, Some(1.0), take_off.2, [450.0, 300.0]);
+    let below = pass(approach.0, approach.1, None, approach.2, [0.0, 120.0]);
+    for (what, (most, long, level), certified) in [("beside the take-off", beside, take_off.3), ("below the approach", below, approach.3)] {
         println!("{what}: {most:.1} dB(A), {long:.1} s, {level:.1} EPNdB, certified {certified}");
+    }
+    for (what, (_, _, level), certified) in [("beside the take-off", beside, take_off.3), ("below the approach", below, approach.3)] {
         assert!((level - certified).abs() < 6.0, "{what}: {level:.1} against {certified}");
     }
+}
+
+/// With CFM56-7B26 engines: EASA TCDSN EASA.IM.A.120.4, issue 32, record A1723.
+#[test]
+fn the_737s_certified_noise() {
+    certified_noise("B738", (79_015.0, 165.0, 0.125, 93.8), (66_360.0, 152.0, 0.75, 96.5));
+}
+
+/// EASA TCDSN IM.A.673 for the CL-600-2C10.
+#[test]
+fn the_crj700s_certified_noise() {
+    certified_noise("CRJ7", (34_020.0, 160.0, 0.1778, 89.4), (30_391.0, 145.0, 1.0, 92.6));
 }
 
 /// The T-38A on its brakes at a throttle, heard from a place: the voices, the
@@ -1312,7 +1338,7 @@ fn the_ground_observer_hears_the_pass() {
 #[test]
 fn no_aircraft_is_lost_beside_another() {
     // The climb's and the cruise's speeds, m/s.
-    let levels = [("F4U", 70.0, 110.0), ("PC21", 85.0, 120.0), ("C172", 38.0, 50.0), ("T38A", 200.0, 200.0), ("B738", 110.0, 130.0)].map(|(name, climb, cruise)| {
+    let levels = [("F4U", 70.0, 110.0), ("PC21", 85.0, 120.0), ("C172", 38.0, 50.0), ("T38A", 200.0, 200.0), ("B738", 110.0, 130.0), ("CRJ7", 100.0, 130.0)].map(|(name, climb, cruise)| {
         let text = std::fs::read_to_string(std::env::var(name).unwrap()).unwrap();
         let ac = sim::Aircraft::from_json(&text).unwrap();
         let table = session::sound::table(&text).unwrap().unwrap();
@@ -1339,6 +1365,8 @@ fn no_aircraft_is_lost_beside_another() {
                         ("T38A", false) => T38_CHASE,
                         ("B738", true) => B738_EYE,
                         ("B738", false) => B738_CHASE,
+                        ("CRJ7", true) => CRJ7_EYE,
+                        ("CRJ7", false) => CRJ7_CHASE,
                         (_, true) => glam::DVec3::new(-0.3, -0.2, -0.8),
                         (_, false) => glam::DVec3::new(-1.5 * span, 0.0, -0.5 * span),
                     };

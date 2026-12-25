@@ -7,6 +7,7 @@ RUST_PACKAGES = [
     "assets/aircraft",
     "assets/aircraft/b738",
     "assets/aircraft/c172sp",
+    "assets/aircraft/crj7",
     "assets/aircraft/f4u",
     "assets/aircraft/pc21",
     "assets/aircraft/t38a",

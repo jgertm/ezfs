@@ -1,0 +1,13 @@
+[values.crj7]
+title = "Dimensions and weights"
+citation = { document = "apm", page = "00-02-02, 3 and 4", pdf_page = 31 }
+notes = ["The weights are from the certificate, the empty weight from 00-03-01, figure 1."]
+span_m = 23.25
+length_m = 32.48
+height_m = 7.46
+wheelbase_m = 15.01
+tread_m = 4.12
+empty_kg = 19731
+zero_fuel_kg = 28260
+landing_kg = 30391
+takeoff_kg = 34019

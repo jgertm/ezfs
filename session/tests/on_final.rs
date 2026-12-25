@@ -12,9 +12,9 @@ use sim::{Aircraft, Earth};
 const KNOT: f64 = 1852.0 / 3600.0;
 /// Where each is stalled, m: clear of the ground.
 const HEIGHT: f64 = 900.0;
-/// Each, and the airspeed its stall is entered from, KEAS: a third above
+/// Each, and the airspeed its stall is entered from, KEAS: about a quarter to a third above
 /// that stall.
-const AIRCRAFT: [(&str, f64); 5] = [("c172sp", 70.0), ("pc21", 125.0), ("f4u", 115.0), ("t38a", 200.0), ("b738", 200.0)];
+const AIRCRAFT: [(&str, f64); 6] = [("c172sp", 70.0), ("pc21", 125.0), ("f4u", 115.0), ("t38a", 200.0), ("b738", 200.0), ("crj7", 182.0)];
 
 fn aircraft(id: &str) -> Aircraft {
     Aircraft::from_json(&std::fs::read_to_string(format!("assets/aircraft/{id}/flight.json")).unwrap()).unwrap()

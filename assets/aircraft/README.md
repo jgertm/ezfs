@@ -69,6 +69,7 @@ The build copies these records into the [list of aircraft](../../tools/aircraft/
 | `scale` | Metres for each panel pixel |
 | `attitude.eye` | The pilot eye point in the model frame, in metres. The model check compares it with the model. |
 | `attitude.centre`, `attitude.radius` | The attitude indicator face in panel pixels |
+| `transport` | The marks of the kind `transport`: the greatest `airspeed` in knots and `mach`, the `fan` speed in percent at the rated speed, its `fan_limit`, and the capacity of the left, centre, and right `tanks` in kilograms |
 
 Each kind has fixed dial ranges and markings. `six_pack` shows the airspeed limits of the 172S.
 Use a kind again only if its ranges and markings agree with the aircraft.

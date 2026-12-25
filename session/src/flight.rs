@@ -588,8 +588,9 @@ fn lifts(ac: &Aircraft, lift: f64) -> f64 {
 
 /// The greatest lift coefficient the aircraft reaches with its flaps up
 /// and its engine idle before the flow parts from half its wing: over the
-/// angles of attack, each held until the flow about it is steady. The
-/// T-38A lifts more beyond, but only sinking.
+/// angles of attack, each held until the flow about it is steady, less what
+/// the tail gives up to hold the nose there. The T-38A lifts more beyond,
+/// but only sinking.
 fn greatest_lift(ac: &Aircraft) -> f64 {
     const SPEED: f64 = 70.0;
     /// Clear of the ground, m.
@@ -598,12 +599,16 @@ fn greatest_lift(ac: &Aircraft) -> f64 {
     let level = State::at(Geodetic { lat: 0.0, lon: 0.0, height: HEIGHT }, 0.0, SPEED).airborne(ac, &controls);
     let up = level.pos.normalize();
     let gravity = sim::geodesy::ned_frame(0.0, 0.0) * DVec3::Z * sim::atmosphere::G0;
+    let tail = ac.strips.iter().map(|strip| -strip.at.x).fold(0.0, f64::max);
     let lift = |degrees: i32| {
         let held = State { att: level.att * DQuat::from_rotation_y((degrees as f64).to_radians()), ..level };
         let steady = (0..12).fold(held, |s, _| sim::dynamics::relaxed(ac, &s, &sim::rates(ac, &Earth::SMOOTH, &s, &controls).evaluation, 1.0));
         let wing = || ac.strips.iter().zip(&steady.attached).filter(|(strip, _)| strip.main);
         let attached = wing().map(|(_, attached)| attached).sum::<f64>() / wing().count() as f64;
-        (attached >= 0.5).then(|| (sim::rates(ac, &Earth::SMOOTH, &steady, &controls).acceleration - gravity).dot(up))
+        (attached >= 0.5).then(|| {
+            let flown = sim::rates(ac, &Earth::SMOOTH, &steady, &controls);
+            (flown.acceleration - gravity).dot(up) + flown.evaluation.loads.moment.y.min(0.0) / tail / ac.mass
+        })
     };
     let most = (8..=22).map_while(lift).fold(0.0, f64::max);
     ac.mass * most / (0.5 * Earth::SMOOTH.weather.air(HEIGHT).density * SPEED * SPEED * ac.wing_area)

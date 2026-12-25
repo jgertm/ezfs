@@ -81,6 +81,10 @@ pub struct Turbofan {
     pub rating: [f64; 2],
     /// The highest inlet temperature with that rating, K.
     pub flat_temperature: f64,
+    /// The fan's highest speed when another engine has failed, over that
+    /// with all of them: the reserve take-off thrust.
+    #[serde(default = "no_reserve")]
+    pub reserve: f64,
     /// The fan's idle speed on the ground, of 100 %.
     pub idle_speed: f64,
     /// Time constant of the fan's speed, s: near full speed, and at idle.
@@ -91,6 +95,10 @@ pub struct Turbofan {
     pub direction: f64,
     #[serde(default)]
     pub reverser: Option<Reverser>,
+}
+
+fn no_reserve() -> f64 {
+    1.0
 }
 
 /// A thrust reverser in the fan's duct.
@@ -258,6 +266,7 @@ impl Turbofan {
         let doors = if lever < 0.0 && self.reverser.is_some() { 1.0 } else { 0.0 };
         let most = match self.reverser {
             Some(r) if doors > 0.0 => r.speed.min(self.most_speed(air, t2)),
+            _ if lever > 1.0 => self.most_speed(air, t2) * self.reserve,
             _ => self.most_speed(air, t2),
         };
         // The flight helps to turn the fan at idle.
@@ -280,6 +289,9 @@ impl Turbofan {
         if self.spool_times.iter().any(|&t| t <= 0.0) || self.reverser.is_some_and(|r| r.time <= 0.0) {
             return Err("turbofan: the spool's and the reverser's times must be positive".into());
         }
+        if self.reserve < 1.0 {
+            return Err("turbofan: the reserve must not be below 1".into());
+        }
         Ok(())
     }
 }
@@ -288,6 +300,7 @@ impl Turbofan {
 mod tests {
     use super::*;
     use crate::atmosphere::air;
+    use crate::jet::RESERVE;
 
     /// CFM International's CFM56-7B26, as the Boeing 737-800 has it. Its
     /// component efficiencies are fitted to the figures below.
@@ -307,11 +320,32 @@ mod tests {
             design_speeds: [1.0, 0.96],
             rating: [1.0, 1.06],
             flat_temperature: 303.15,
+            reserve: 1.0,
             idle_speed: 0.21,
             spool_times: [1.0, 2.2],
             inertia: 60.0,
             direction: 1.0,
             reverser: Some(Reverser { effect: 0.4, speed: 0.85, time: 2.0 }),
+        }
+    }
+
+    /// General Electric's CF34-8C5B1, as the CRJ-700 has it. Its component
+    /// efficiencies and pressures are fitted to the figures below.
+    fn cf34() -> Turbofan {
+        Turbofan {
+            airflow: 185.0,
+            bypass_ratio: 5.13,
+            pressure_ratio: 22.08,
+            fan_pressure_ratio: 1.564,
+            exhaust_temperature: 902.5,
+            compressor_efficiency: 0.8152,
+            fan_efficiency: 0.8783,
+            turbine_efficiency: 0.8658,
+            rpm: 7030.0,
+            reserve: 1.034,
+            idle_speed: 0.23,
+            inertia: 15.0,
+            ..cfm56()
         }
     }
 
@@ -329,20 +363,29 @@ mod tests {
         (0.5 * (low + high), net(e, a, mach, high).1)
     }
 
-    /// The rated thrust: UK CAA type certificate data sheet UK.TC.E.00104.
+    /// The rated thrust: UK CAA type certificate data sheets UK.TC.E.00104
+    /// and UK.TC.E.00119 (the normal take-off thrust).
     /// The fuel at the four settings of the landing and take-off cycle:
-    /// ICAO Aircraft Engine Emissions Databank, 8CM051.
+    /// ICAO Aircraft Engine Emissions Databank, 8CM051 and 8GE112.
     #[test]
     fn has_the_thrust_and_the_fuel_flow_of_its_certification() {
-        let e = cfm56();
         let a = air(0.0, 0.0);
-        let rated = 116_990.0;
-        let thrust = net(&e, &a, 0.0, 1.0).0;
-        assert!((thrust / rated - 1.0).abs() < 0.02, "{thrust} N");
-        for (part, published) in [(1.0, 1.221), (0.85, 0.999), (0.30, 0.338), (0.07, 0.113)] {
-            let fuel = giving(&e, &a, 0.0, part * rated).1.fuel_flow;
-            assert!((fuel / published - 1.0).abs() < 0.05, "{part}: {fuel} kg/s against {published}");
+        for (e, rated, fuels) in [(cfm56(), 116_990.0, [1.221, 0.999, 0.338, 0.113]), (cf34(), 56_360.0, [0.606, 0.497, 0.171, 0.063])] {
+            let thrust = net(&e, &a, 0.0, 1.0).0;
+            assert!((thrust / rated - 1.0).abs() < 0.02, "{thrust} N");
+            for (part, published) in [1.0, 0.85, 0.30, 0.07].into_iter().zip(fuels) {
+                let fuel = giving(&e, &a, 0.0, part * rated).1.fuel_flow;
+                assert!((fuel / published - 1.0).abs() < 0.05, "{part}: {fuel} kg/s against {published}");
+            }
         }
+    }
+
+    /// UK.TC.E.00119: 61.34 kN for a CF34-8C5B1 when the other engine fails.
+    #[test]
+    fn gives_its_reserve_when_another_fails() {
+        let (e, a) = (cf34(), air(0.0, 0.0));
+        let thrust = net(&e, &a, 0.0, e.target(&a, 0.0, &Jet::default(), RESERVE, true).0.speed).0;
+        assert!((thrust / 61_340.0 - 1.0).abs() < 0.01, "{thrust} N");
     }
 
     /// The cruise thrust of the same databank's engine list, 24,376 N at

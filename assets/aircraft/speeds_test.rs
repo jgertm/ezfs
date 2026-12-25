@@ -20,7 +20,8 @@
 //! - approach: no less than 1.25 times the model's stall with the flaps of the landing,
 //!   and no more than 1.6 times it: about the 1.3 times the rule asks of
 //!   a reference approach speed (14 CFR 23.73), and an approach that is
-//!   still an approach at the top of a published range.
+//!   still an approach at the top of a published range. A transport's is
+//!   1.23 times it (14 CFR 25.125), less 4 % for the model's stall.
 //! - cruise: the model reaches it in level flight at full throttle at its
 //!   altitude, to within 4 %, the handbook tests' tolerance for top speeds.
 //! - never exceed: above the model's greatest speed in level flight at
@@ -251,8 +252,10 @@ fn agrees(entry: &Value, f: &Flown) -> Findings {
         if let Some(app) = speed(entry, "approach") {
             let (low, high) = (f.calibrated(&app.unit, app.low, f64::MAX), f.calibrated(&app.unit, app.high, f64::MAX));
             let (low_margin, high_margin) = (low / stall_full, high / stall_full);
+            let transport = f.ac.description.structure.as_ref().is_some_and(|s| s.landing_mass.is_some());
+            let least = if transport { 1.18 } else { 1.25 };
             findings.check(
-                low_margin >= 1.25 && high_margin <= 1.6,
+                low_margin >= least && high_margin <= 1.6,
                 format!(
                     "{}: approach {} {} is {} KCAS, {} times the model's stall with the flaps of the landing",
                     f.id,
