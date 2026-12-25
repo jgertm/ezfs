@@ -236,7 +236,9 @@ cockpit = [-0.2618, 0.2618]
 # poh:34, the check list for the take-off: the rudder tab six degrees nose right, the aileron tab
 # six degrees right wing down, the elevator tab one degree nose up. The tabs' travels give the
 # trims (flight_test.rs).
+# poh:34, II 10.c: 20 degrees is the setting recommended.
 [takeoff_trim]
+flaps = "20"
 pitch = 0.05
 roll = 0.4
 yaw = 0.3685

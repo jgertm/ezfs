@@ -211,6 +211,7 @@
   }
  },
  "takeoff_trim": {
+  "flaps": "0%",
   "pitch": 0.0
  },
  "contacts": [

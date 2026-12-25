@@ -58,7 +58,7 @@ fn the_page_takes_keys_touch_a_pad_and_clicks_and_keeps_its_address() -> io::Res
 
     // A key: the flap lever.
     press(c, "KeyX")?;
-    c.wait_for("JSON.parse(document.body.dataset.controls).flaps > 0", patience)?;
+    c.wait_for("JSON.parse(document.body.dataset.controls).flaps > 0.5", patience)?;
 
     // A touch: the touch controls show.
     c.devtools("Emulation.setTouchEmulationEnabled", json!({"enabled": true, "maxTouchPoints": 5}))?;

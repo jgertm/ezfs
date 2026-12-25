@@ -29,7 +29,7 @@
 //! | `rpm` | the propeller's speed the flight starts with, rev/min, as `1995`; and, carried, how fast it grows, e-folds a second, as `1,2.5` (from 1 rev/min to 1,800 in three seconds; negative for spooling down): for a still or a clip of the propeller at a speed, or spooling up | the flight's own |
 //! | `propeller-angle` | how far the propeller has turned when the flight starts, degrees, the way it turns: where its blades stand | 0 |
 //! | `gear` | `up` or `down`: where a start in the air has its gear, if it retracts, and its lever | down |
-//! | `flaps` | the name of the flap position that a start in the air has set | up |
+//! | `flaps` | the name of the flap position that a start in the air has set; on a runway the flaps are out for the take-off | up |
 //! | `chase` | the chase camera's turn about the aircraft, degrees, as `yaw,pitch`: yaw to the right, pitch up (negative: from below, the view up). The right stick sets the same. As `yaw,pitch,distance,lens`, also its distance from the aircraft, m, and its vertical field of view, degrees: a long lens from far back. With `fit` as the distance, the camera stands where the aircraft fills the picture. With `camera=cockpit`, `yaw,pitch` turns the pilot's head | `0,0` |
 //! | `fight` | with `mode=combat`: how many seconds, to 30, the aircraft has flown straight on with its guns firing when the flight starts, which they go on doing: for a picture of a fight | none |
 //! | `broken` | the parts that are off the aircraft when the flight starts, by their names (`sim::Part`), as `left_wing,rudder`: for a picture or a test | none |
@@ -865,17 +865,12 @@ pub fn solved_in(start: &Start) -> (Weather, Option<f64>) {
 pub fn loaded(start: &Start, base: &Aircraft) -> Result<(Aircraft, Option<sim::loading::Loads>), String> {
     let loads = start.settings.loads(base.description.loading.as_ref())?;
     if let Some(name) = &start.flaps {
-        flap_position(base, name).ok_or_else(|| format!("flaps={name}: the aircraft has no such position"))?;
+        base.flap_position(name).ok_or_else(|| format!("flaps={name}: the aircraft has no such position"))?;
     }
     Ok(match loads.and_then(|l| base.load(&l)) {
         Some(ac) => (ac, loads),
         None => (base.clone(), None),
     })
-}
-
-/// The flap setting that the aircraft calls `name`.
-fn flap_position(ac: &Aircraft, name: &str) -> Option<f64> {
-    ac.flap_positions().into_iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, at)| at)
 }
 
 /// The point whose terrain must be loaded before `flight` can be called.
@@ -904,7 +899,7 @@ pub fn begin(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site) -> Beginn
     let on_runway = || Flight::standing(ac, earth, lat, lon, heading);
     if start.agl > 0.0 {
         let height = (earth.ground)(lat, lon) + start.agl;
-        let flaps = start.flaps.as_ref().and_then(|name| flap_position(ac, name)).unwrap_or(0.0);
+        let flaps = start.flaps.as_ref().and_then(|name| ac.flap_position(name)).unwrap_or(0.0);
         let controls = Controls { throttle: 0.6, flaps, gear: if start.gear_up { 1.0 } else { 0.0 }, ..Controls::default() };
         let state = State::at(Geodetic { lat, lon, height }, heading, speed(start, ac)).airborne(ac, &controls);
         session::flight::begin_in_trim(ac, earth, Flight { state, controls, parking_brake: false, ..on_runway() })

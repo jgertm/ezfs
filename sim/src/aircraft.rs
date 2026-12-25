@@ -67,7 +67,7 @@ pub struct Description {
     /// feet off: their tabs, rigging and trims. None of it: centred.
     #[serde(default)]
     pub lateral_trim: LateralTrim,
-    /// Where the trims are for a take-off.
+    /// Where the flaps and the trims are for a take-off.
     pub takeoff_trim: TakeoffTrim,
     /// What the airframe bears; without it no load breaks the aircraft.
     #[serde(default)]
@@ -111,6 +111,21 @@ pub struct Description {
     /// loading's empty aircraft: see `Aircraft::armed`.
     #[serde(default)]
     pub fitted: Option<usize>,
+}
+
+impl Description {
+    /// The flap lever's detents, from up to full: `(name, position)`.
+    pub fn named_flaps(&self) -> Vec<(String, f64)> {
+        match self.flap_positions.as_slice() {
+            [] => (0..=3).map(|i| f64::from(i) / 3.0).map(|at| (format!("{:.0}%", at * 100.0), at)).collect(),
+            named => named.iter().map(|p| (p.name.clone(), p.at)).collect(),
+        }
+    }
+
+    /// The flap lever's position that the cockpit calls `name`, 0 to 1.
+    pub fn flap_position(&self, name: &str) -> Option<f64> {
+        self.named_flaps().into_iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, at)| at)
+    }
 }
 
 /// A detent of the flap lever.
@@ -370,12 +385,14 @@ pub struct LateralTrim {
     pub wing_incidence: Option<f64>,
 }
 
-/// Where the trims are set for a take-off, each as `Controls` has it, -1 to
-/// 1: nose up, right wing down and nose right. A trim that the cockpit has is
-/// given, and no other.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+/// Where the flaps and the trims are set for a take-off, each trim as
+/// `Controls` has it, -1 to 1: nose up, right wing down and nose right. A
+/// trim that the cockpit has is given, and no other.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TakeoffTrim {
+    /// The name of the flap lever's position (`Aircraft::flap_positions`).
+    pub flaps: String,
     pub pitch: f64,
     #[serde(default)]
     pub roll: Option<f64>,
@@ -634,6 +651,8 @@ pub struct Aircraft {
     /// Travel of the pitch control's surface in the section's sense, rad.
     pub pitch_travel: (f64, f64),
     pub lateral_trim: LateralTrim,
+    /// Where the flap lever is for a take-off, 0 to 1, with `takeoff_trim`.
+    pub takeoff_flaps: f64,
     pub takeoff_trim: TakeoffTrim,
     pub structure: Option<Structure>,
     /// The ailerons' and the rudder's travel, rad, each way: what an
@@ -740,12 +759,14 @@ impl Aircraft {
         }
     }
 
-    /// The flap lever's detents, from up to full: `(name, position)`.
+    /// `Description::flap_positions`.
     pub fn flap_positions(&self) -> Vec<(String, f64)> {
-        match self.description.flap_positions.as_slice() {
-            [] => (0..=3).map(|i| f64::from(i) / 3.0).map(|at| (format!("{:.0}%", at * 100.0), at)).collect(),
-            named => named.iter().map(|p| (p.name.clone(), p.at)).collect(),
-        }
+        self.description.named_flaps()
+    }
+
+    /// `Description::flap_position`.
+    pub fn flap_position(&self, name: &str) -> Option<f64> {
+        self.description.flap_position(name)
     }
 
     pub fn from_json(text: &str) -> Result<Aircraft, String> {
@@ -1040,6 +1061,7 @@ impl Aircraft {
         let inertia = d.inertia.matrix();
         d.controls.check()?;
         d.takeoff_trim.check(&d.lateral_trim)?;
+        let takeoff_flaps = d.flap_position(&d.takeoff_trim.flaps).ok_or_else(|| format!("takeoff_trim: the flap lever has no position `{}`", d.takeoff_trim.flaps))?;
         d.armaments.iter().try_for_each(Armament::check)?;
         if d.fitted.is_some_and(|i| i >= d.armaments.len()) {
             return Err("the armament fitted is not there".into());
@@ -1104,7 +1126,8 @@ impl Aircraft {
             controls: d.controls,
             pitch_travel,
             lateral_trim: d.lateral_trim,
-            takeoff_trim: d.takeoff_trim,
+            takeoff_flaps,
+            takeoff_trim: d.takeoff_trim.clone(),
             structure: d.structure.clone(),
             aileron_travel,
             rudder_travel,

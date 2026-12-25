@@ -150,7 +150,7 @@ fn the_rudder_and_aileron_trims_take_out_the_forces() {
 fn starts_with_the_handbooks_tabs() {
     let ac = aircraft();
     let book = flightlab::reference::Reference::load("assets/aircraft/f4u/reference");
-    let trims = ac.takeoff_trim;
+    let trims = &ac.takeoff_trim;
     let tab = |t: Option<sim::aircraft::Trimmer>, trim: Option<f64>| {
         let t = t.unwrap();
         (t.surface(trim.unwrap(), 0.0, 0.0, true, 0.0) / t.gearing).to_degrees()

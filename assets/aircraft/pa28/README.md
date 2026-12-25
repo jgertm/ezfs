@@ -86,7 +86,7 @@ The rigging makes the aircraft fly hands off at 65 % power at 6,000 ft. See the 
 - The inertia comes from the airplane of NASA TP-1306, scaled to the mass of the Archer III.
 - The propulsion model draws from both tanks. The aircraft has a fuel selector for one tank at a time.
 - The utility category has lower weight limits. The model does not change the load limits with the category.
-- The start has the pitch trim for the least pilot force, 4.5° of tab. The handbook gives no angle.
+- The start has the pitch trim for the least pilot force, 4.5° of tab. The handbook gives no angle. At full power hands off, the aircraft rolls left, because it has no aileron trim.
 - The model has no G1000 panel, no autopilot of its own, and no air conditioner.
 
 See the [shared aircraft format](../README.md) for units, axes, articulation, and loading.

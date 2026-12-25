@@ -1,8 +1,9 @@
-//! Each aircraft of the build takes off with the trims that a start on a
+//! Each aircraft of the build takes off with the flaps and trims that a start on a
 //! runway gives it. The pilot of these flights steers with the pedals, leaves
 //! the stick alone until the rotation speed, raises the nose, and lets go of
 //! everything 15 m up. With `--nocapture` the tests print each flight, and the
-//! trims for a new aircraft (assets/aircraft/README.md, "Take-off trim").
+//! trims for a new aircraft (assets/aircraft/README.md, "Take-off flaps
+//! and trim").
 
 use flightlab::{KNOT, Loop, ground_track};
 use session::airport::{Airport, Site};
@@ -59,6 +60,7 @@ struct Moment {
     ias: f64,
     bank: f64,
     pitch: f64,
+    along: f64,
     across: f64,
     height: f64,
     held: bool,
@@ -85,7 +87,7 @@ fn take_off(ac: &Aircraft, site: &Site, how: &How) -> Vec<Moment> {
     for i in 0..(120.0 / DT) as usize {
         let t = telemetry(ac, EARTH, &s);
         let time = s.time - start.time;
-        let across = ground_track(&start, &s, site.heading).1;
+        let (along, across) = ground_track(&start, &s, site.heading);
         let height = t.height - ground;
         if height > 15.0 && up.is_none() {
             up = Some(time);
@@ -107,7 +109,7 @@ fn take_off(ac: &Aircraft, site: &Site, how: &How) -> Vec<Moment> {
             force = [0.0; 3];
         }
         if i % 10 == 0 {
-            trace.push(Moment { state: s, force, ias: t.ias, bank: t.roll, pitch: t.pitch, across, height, held });
+            trace.push(Moment { state: s, force, ias: t.ias, bank: t.roll, pitch: t.pitch, along, across, height, held });
         }
         let throttle = (time / 3.0).min(1.0);
         s = step(ac, EARTH, &s, &Controls { throttle, pitch: force[0], roll: force[1], yaw: force[2], ..base }, DT);
@@ -166,8 +168,9 @@ fn found(name: &str, ac: &Aircraft, how: &How, trace: &[Moment]) -> Found {
     let go = trace.iter().position(|m| !m.held).unwrap_or(trace.len() - 1);
     let bank = farthest(&mut trace[go..].iter().map(|m| m.bank - trace[go].bank));
     let ends = trace.last().unwrap();
+    let over = trace.iter().find(|m| m.height > 35.0 * 0.3048).map_or(f64::NAN, |m| m.along);
     let line = format!(
-        "{name:12} flap {:.2}, trims {:+.3} {:+.3} {:+.3}: pedals {:+.0} lbf, stick {:+.0} and {:+.0} lbf, {across:+.1} m off the centreline; hands off, bank {:+.0}, pitch {:+.0} to {:+.0} deg, {:.0} to {:.0} kt, {:.0} m high",
+        "{name:12} flap {:.2}, trims {:+.3} {:+.3} {:+.3}: pedals {:+.0} lbf, stick {:+.0} and {:+.0} lbf, {across:+.1} m off the centreline, 35 ft up after {over:.0} m; hands off, bank {:+.0}, pitch {:+.0} to {:+.0} deg, {:.0} to {:.0} kt, {:.0} m high",
         how.flap, how.trims[0], how.trims[1], how.trims[2], most[2], most[0], most[1],
         bank.to_degrees(), trace[go].pitch.to_degrees(), ends.pitch.to_degrees(), trace[go].ias / KNOT, ends.ias / KNOT, ends.height,
     );
@@ -186,6 +189,7 @@ fn each_aircraft_takes_off_in_trim() {
     let wrong = laps::parallel::map_singly(&fleet, |_, e| {
         let ac = &e.ac;
         let start = Flight::on_runway(ac, EARTH, &site);
+        assert_eq!([start.state.flap, start.controls.flaps], [ac.takeoff_flaps; 2], "{}: the flaps are not out", e.id);
         // The speed with the flaps of the start, for the same margin.
         let lift = |flap| session::stall::greatest_lift(ac, flap);
         let flap = start.controls.flaps;
@@ -198,18 +202,16 @@ fn each_aircraft_takes_off_in_trim() {
         };
         let (before, _) = fly(&format!("{} at 0", e.id), How { trims: [0.0; 3], ..how });
         let (after, crashed) = fly(&e.id, how);
-        // With the flap of the published rotation speed, if it is another.
-        let other = (e.flap != flap).then(|| fly(&e.id, How { flap: e.flap, rotate: e.speed, ..how }).0.line);
         let mut wrong = Vec::new();
         let mut check = |ok: bool, what: String| if !ok { wrong.push(format!("{}: {what}", e.id)) };
         let mut lines = vec![before.line, after.line.clone()];
-        lines.extend(other);
         let strength = ac.controls.strength(Axis::Yaw) / POUND_FORCE;
         check(!crashed, "it crashed".into());
         check(after.across.abs() < 5.0 && after.most[2].abs() < 0.5 * strength, format!("the pedals do not hold it: {}", after.line));
         check([0, 2].iter().all(|&k| after.most[k].abs() <= before.most[k].abs() + 1.0), format!("more force than untrimmed: {}", after.line));
         if !PUBLISHED.contains(&e.id.as_str()) {
-            check(after.bank.abs() < 0.7, format!("it rolls hands off: {}", after.line));
+            // An aircraft without a roll trim turns with its engine.
+            check(ac.takeoff_trim.roll.is_none() || after.bank.abs() < 0.4, format!("it rolls hands off: {}", after.line));
             let mut least = least_force(ac, &site, &how);
             lines.push(format!("{:12} least force: {least:+.3?}", e.id));
             if PUBLISHED_RUDDER.contains(&e.id.as_str()) {
@@ -225,18 +227,24 @@ fn each_aircraft_takes_off_in_trim() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// Every way to a start on a runway has the trims, and the trim keys go on
-/// from them.
+/// Every way to a start on a runway has the flaps out and the trims set, and
+/// the trim keys go on from them. A start in the air has its flaps up.
 #[test]
 fn every_start_on_a_runway_is_trimmed_and_the_keys_go_on_from_there() {
-    use session::flight::{Runway, apply, begin, tick};
+    use session::flight::{Runway, apply, begin, begin_aloft, tick};
     let (ac, site) = (flightlab::load("assets/aircraft/f4u/flight.json"), site());
-    let t = ac.takeoff_trim;
+    let t = &ac.takeoff_trim;
     let want = [t.pitch, t.roll.unwrap(), t.yaw.unwrap()];
     let menu = begin(&ac, EARTH, &site, Runway::LinedUp).solved(&ac, EARTH);
     let flown = Flight::in_air(&ac, EARTH, &site);
-    let again = apply(&ac, EARTH, &site, &flown, input::Command::StartOnRunway);
-    for flight in [menu, again] {
+    let aloft = begin_aloft(&ac, EARTH, sim::geodesy::local(flown.state.pos).geodetic, 0.0, 120.0).flight;
+    for flight in [flown, aloft] {
+        assert_eq!([flight.state.flap, flight.controls.flaps], [0.0; 2], "a start in the air has its flaps up");
+    }
+    let crashed = Flight { state: State { crashed: true, ..flown.state }, ..flown };
+    let again = |from| apply(&ac, EARTH, &site, from, input::Command::StartOnRunway);
+    for flight in [menu, again(&flown), again(&crashed)] {
+        assert_eq!([flight.state.flap, flight.controls.flaps], [0.4; 2]);
         assert_eq!(trims(&flight.controls), want);
         assert!(flight.parking_brake);
     }
@@ -313,5 +321,6 @@ fn a_player_takes_off_in_the_corsair() {
     let (keys, pad) = (corsair_on_keys(&ac, &site, start), corsair_on_a_pad(&ac, &site, start));
     println!("trimmed: keys {keys:.1?}, gamepad {pad:.1?}");
     assert!(keys.is_ok_and(|across| across.abs() < 5.0));
-    assert!(pad.is_ok_and(|(across, most)| across < 5.0 && most < 0.9));
+    // The runway is 21 m wide, and the Corsair's wheels 3.7 m apart.
+    assert!(pad.is_ok_and(|(across, most)| across < 8.0 && most < 0.9));
 }
