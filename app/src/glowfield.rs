@@ -2,11 +2,11 @@
 //! sky's glow over cities and the eye's adaptation over them: the glow
 //! field (`render::Renderer::set_glow_field`), from what the tiles of
 //! roads that have arrived say of their land (`road::grid::upward`).
-//! Made on the heightfield's plane, about its origin, whenever the
-//! heightfield is made and when tiles of roads have arrived since.
+//! Made on the heightfield's plane, about its origin, after each new
+//! heightfield and when tiles of roads have arrived since.
 
 use glam::DVec3;
-use render::{GLOW_FIELD_CELL, GLOW_FIELD_SIZE};
+use render::{GLOW_FIELD_CELL, GLOW_FIELD_SIZE, GlowPlane};
 use sim::geodesy;
 use terrain::TileId;
 
@@ -46,6 +46,12 @@ impl Field {
             }));
         }
         self.cells.len() == n * n
+    }
+
+    /// Where the field lies.
+    pub fn plane(&self) -> GlowPlane {
+        let (origin, east, north, ..) = self.plane;
+        GlowPlane { origin, east, north }
     }
 
     /// The prepared field, lm/m²: rows from the south, each from the west.
