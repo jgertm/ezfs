@@ -36,9 +36,14 @@ fn rows(sim: &Sim) -> Vec<String> {
     pause(sim)["rows"].as_array().into_iter().flatten().filter_map(|r| r.as_str().map(String::from)).collect()
 }
 
-/// What the session is: the weather flown in, the aircraft, its mass,
-/// and the menu's fields that are settings (the time's aside, which
-/// moves on), the runway marked and the sound's row.
+/// The aircraft's mass, kg.
+fn mass(sim: &Sim) -> f64 {
+    flight(sim)["mass"].as_f64().unwrap()
+}
+
+/// What the session is: the weather flown in, the aircraft, and the
+/// menu's fields that are settings (the time's aside, which moves on), the
+/// runway marked and the sound's row.
 fn session(sim: &mut Sim) -> Value {
     let weather = json(sim, "data-weather");
     let flown = flight(sim);
@@ -58,7 +63,6 @@ fn session(sim: &mut Sim) -> Value {
     json!({
         "weather": weather,
         "aircraft": flown["aircraft"],
-        "mass": flown["mass"],
         "fields": fields,
         "entry": p["entries"][p["entry"].as_u64().unwrap() as usize]["id"],
         "runway": runway,
@@ -161,6 +165,7 @@ fn the_address_is_the_session() {
     );
     assert_eq!(sim.address(), expected);
     let changed = session(sim);
+    let loaded_mass = mass(sim);
     // A visit to the menu that changes nothing writes nothing.
     assert_eq!(sim.address(), expected);
     assert_eq!(changed["sound"], json!(["Sound   on"]));
@@ -171,6 +176,9 @@ fn the_address_is_the_session() {
     until(sim, 900, "the scene loaded", Sim::completed);
     assert_eq!(sim.address(), expected);
     assert_eq!(session(sim), changed);
+    // But for the fuel that the engine burns meanwhile: the loads count in
+    // steps of more.
+    assert!((mass(sim) - loaded_mass).abs() < 2.0, "{} kg, and {loaded_mass} kg before", mass(sim));
     let utc = flight(sim)["utc"].as_f64().unwrap();
     // 2026-05-01 06:00 UTC.
     assert!((0.0..120.0).contains(&(utc - 1_777_615_200.0)), "utc {utc}");
