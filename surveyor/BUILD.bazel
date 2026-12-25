@@ -201,6 +201,10 @@ PROGRAMS = {
         ["round_towers.rs", "datum.rs", "nadcon.rs", "lidar.rs", "local_cloud.rs"],
         LIDAR + ["//lights/records", "//landmark/records", "@crates//:tiff"],
     ),
+    "crowns": (
+        ["crowns.rs", "datum.rs", "lidar.rs"],
+        LIDAR + ["//landmark/records", "//landmark/vegetation/surveyed", "@crates//:serde"],
+    ),
     "sited": (
         ["sited.rs", "datum.rs", "lidar.rs"],
         LIDAR + ["//landmark/records"],

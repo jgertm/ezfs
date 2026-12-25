@@ -21,6 +21,7 @@ pub mod glare;
 pub mod bridges;
 mod aside;
 mod cull;
+mod foliage;
 mod thin;
 mod scopes;
 mod gpu;

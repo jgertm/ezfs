@@ -14,5 +14,5 @@ rust_library(
         visibility = ["//visibility:public"],
         deps = [":stanford", "//landmark/format", "//landmark/solid", "@crates//:clap", "@crates//:glam"],
     )
-    for main in ["church.rs", "hoover.rs", "quad.rs"]
+    for main in ["church.rs", "hoover.rs", "mausoleum.rs", "quad.rs"]
 ]

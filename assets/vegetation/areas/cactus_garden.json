@@ -1,0 +1,13 @@
+{
+  "name": "Arizona Cactus Garden",
+  "include": [{"way": 525728184}],
+  "least": 0.4,
+  "grain": 0.5,
+  "kinds": [
+    {"kind": "conifer", "basis": "estimated", "height": [5, 80], "radius": [0, 1.6]},
+    {"kind": "eucalyptus", "basis": "estimated", "height": [18, 80]},
+    {"kind": "live_oak", "basis": "estimated", "height": [5, 80]},
+    {"kind": "cactus", "basis": "estimated", "height": [1.6, 5]},
+    {"kind": "agave", "basis": "estimated"}
+  ]
+}

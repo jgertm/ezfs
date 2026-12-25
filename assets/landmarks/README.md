@@ -46,6 +46,7 @@ Four airports, Naval Air Station Alameda and the region tree tiles have exceptio
 | Stanford Main Quad | The survey gives each roof, each gate and most piers. Hidden piers follow the measured spacing. Windows repeat, and the model omits carved ornament and the inscriptions. The beds of the inner court are flat. |
 | Stanford Memorial Church | The mosaic is a set of plain fields with its mean colours. It does not show the figures. Window positions on the sides and the back use estimates. The night light uses an estimated output. |
 | Hoover Tower | The model omits the carved ornament and the bells. The top 2 m of the finial use the published height. The night light uses an estimated output. |
+| Stanford Mausoleum | The survey gives the roof, the podium, the steps and the sphinxes. Photographs give the columns and the door. The model omits the carving and the inscription. All four sphinxes have one shape. |
 | SLAC | The western 285 m of the accelerator extend beyond the survey. The Klystron Gallery is a fly-through tunnel, a game element ([SLAC tunnel](../../landmark/tunnel/README.md)). |
 | Hangar One | The survey gives the shape. The walls and the roof have the silver cladding of 2025. Photographs give the height of each window band. The doors stay closed, and the model omits their tracks. From a distance, some door ribs show faint dark dashes. The airfield supplies the night light. |
 | Coit Tower | Flutes disappear with distance. The model omits entrance relief, glazing, the interior, and special-event light colours. |
@@ -119,6 +120,7 @@ These values are the reflectance of a surface in linear sRGB. The finishes are i
 
 A second photograph of the stone differs by 10 percent in green and by 40 percent in blue.
 The hue of the tower comes from three photographs. Its brightness is an estimate.
+The granite of the Mausoleum measures 0.55 to 0.60 of its white marble in the same light, in a [photograph of the front](https://commons.wikimedia.org/wiki/File:Stanford_Mausoleum_front.JPG).
 The mosaic colours are ratios to the stone in one [photograph of the front](https://commons.wikimedia.org/wiki/File:Exterior_of_Stanford_Memorial_Church,_Stanford,_California_01.jpg).
 
 ## Bridges
@@ -213,6 +215,7 @@ Levi’s Stadium omits open steel concourses. Its display housings follow the su
 | Marin County Civic Center | [County architectural history](https://www.marincounty.gov/departments/cultural-services/frank-lloyd-wright/history-frank-lloyd-wright-marin), [roof restoration photographs](https://rainbow415.com/projects/marin-county-civic-center/) |
 | The Music Concourse | [architect’s photographs](https://www.herzogdemeuron.com/projects/173-de-young-museum/), [Academy living roof](https://www.calacademy.org/exhibits/living-roof), [engineer’s description](https://www.arup.com/en-us/projects/california-academy-of-sciences/) |
 | Stanford Main Quad, Memorial Church and Hoover Tower | 2020 Santa Clara County lidar, [height of Hoover Tower](https://architectplanning.stanford.edu/hoover-tower), [size of the church](https://orsl.stanford.edu/sites/g/files/sbiybj15891/files/media/file/memchuself-guidedtourfy23.docx.pdf). The [models](../../landmark/stanford/) cite the photographs. |
+| Stanford Mausoleum | 2020 Santa Clara County lidar. The [model](../../landmark/stanford/mausoleum.rs) cites the photographs. |
 | Hoover Tower and the Stanford linear accelerator | [Stanford night photographs](https://arts.stanford.edu/artwork/hoover-tower-day-and-night/), [SLAC's length measurement](https://ahro.slac.stanford.edu/resources/slac-history/history-bits), [SLAC archival aerial photograph](https://ahro.slac.stanford.edu/resources/images) |
 | Hangar One at Moffett Field | [NASA restoration photographs](https://www.nasa.gov/centers-and-facilities/ames/hangar-one-restoration-project/), [Historic American Engineering Record, pp. 15–18](https://historicproperties.arc.nasa.gov/downloads/hangar1_haer_ca335.pdf) |
 | Coit Tower | [city height](https://sfrecpark.org/m/newsflash/Archive/Item/539?arcId=520), [preservation report](https://commissions.sfplanning.org/hpcpackets/2017-015688FED.pdf), [exterior photograph](https://www.loc.gov/item/2011632122/) |

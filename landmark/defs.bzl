@@ -928,6 +928,7 @@ airship_hangar = _surveyed_meshes("AirshipHangar", "//landmark/airship:modeller_
 full_scale_tunnel = _surveyed_meshes("FullScaleTunnel", "//landmark/nfac:modeller_nfac", tolerances = ["0.4", "1.6", "6.4"])
 hoover_tower = _surveyed_meshes("HooverTower", "//landmark/stanford:modeller_hoover", tolerances = ["0.2", "0.8", "3.2"])
 memorial_church = _surveyed_meshes("MemorialChurch", "//landmark/stanford:modeller_church", tolerances = ["0.2", "0.8", "3.2"])
+stanford_mausoleum = _surveyed_meshes("StanfordMausoleum", "//landmark/stanford:modeller_mausoleum", tolerances = ["0.1", "0.5", "2"])
 main_quad = _surveyed_meshes("MainQuad", "//landmark/stanford:modeller_quad", tolerances = ["0.2", "0.8", "3.2"])
 highrises = _surveyed_meshes("Highrises", "//modeller:modeller_highrises")
 halls = _surveyed_meshes("Halls", "//modeller:modeller_halls")

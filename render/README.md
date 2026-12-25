@@ -6,6 +6,7 @@ It draws far buildings with one sample: a cell where a pixel is 3.2 m or more at
 By day, it averages a pixel of a far building with the pixels beside it if few of them are like it. Thus small houses crawl less, and larger buildings keep their edges.
 The average becomes weaker after sunset. It stops when the Sun is 6° below the horizon, and then the edges can crawl more.
 It also draws the large bodies of an airport with one sample: those four pixels or more across at the far end of the airport.
+It draws the crowns of near trees with one sample: see the [tiles of trees](../assets/vegetation/README.md#tiles).
 Thus the hybrid picture differs from the four-sample picture at the far buildings' edges. Elsewhere the two pictures are almost the same.
 It draws lights with one sample. The `samples` setting also accepts `1` or `4` for the whole scene.
 
