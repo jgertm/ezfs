@@ -1287,6 +1287,22 @@ rust_test(
     deps = ["//render:render_lean"],
 )
 
+# What the page tells the scale's control while the tiles of a new level
+# come, alone.
+rust_test(
+    name = "fidelity_test",
+    srcs = ["src/fidelity.rs"],
+    crate_root = "src/fidelity.rs",
+    edition = "2024",
+    size = "small",
+    deps = [
+        "//render:render_lean",
+        "//telemetry",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
 # Every step's words, for every family, in two lines on every screen.
 rust_test(
     name = "tutorial_words_test",

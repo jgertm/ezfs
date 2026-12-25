@@ -343,6 +343,10 @@ pub enum Input {
     /// Nothing measured until now on is comparable with what came
     /// before: the tab hidden or shown, the ground loading, a scene set.
     Interrupt(f64),
+    /// The tiles that a new level asked for are still on their way, ms:
+    /// the window starts again, for their cost is the change's, not the
+    /// level's. A scale that is too much for the GPU still falls (`hot`).
+    Loading(f64),
     /// The canvas has new bounds.
     Resized(f64, Bounds),
     /// The buildings' tiles have not kept up with the flight for a
@@ -447,6 +451,8 @@ pub struct State {
     frames: Vec<Sample>,
     /// Frames before this are left out.
     from: f64,
+    /// `hot` leaves out frames before this: after an interruption.
+    unheated: f64,
     /// When the level last changed.
     changed: f64,
     /// No rung is climbed before this.
@@ -502,6 +508,7 @@ impl State {
             ticks: Vec::new(),
             frames: Vec::new(),
             from: now + SETTLE,
+            unheated: f64::NEG_INFINITY,
             changed: now,
             ladder_from: now,
             before: None,
@@ -644,6 +651,11 @@ pub fn step(mut s: State, input: Input) -> State {
             s
         }
         Input::Interrupt(now) => interrupt(s, now),
+        Input::Loading(now) => {
+            s.frames.clear();
+            s.from = s.from.max(now + SETTLE);
+            s
+        }
         Input::Resized(now, bounds) => {
             s.bounds = bounds;
             s.level.scale = s.level.scale.clamp(bounds.least, bounds.most);
@@ -693,6 +705,7 @@ fn interrupt(mut s: State, now: f64) -> State {
     s.ticks.clear();
     s.tick = Some(now);
     s.from = now + SETTLE;
+    s.unheated = s.from;
     s
 }
 
@@ -704,7 +717,7 @@ fn hot(mut s: State, sample: Sample) -> State {
     let gpu = sample.gpu.unwrap_or(0.0);
     // The time of a frame that is not known yet is that of the one before.
     // After an interruption nothing counts for as long as for `frame`.
-    let from = if s.from > s.changed + SETTLE { s.from } else { s.changed + HOT_FROM };
+    let from = s.unheated.max(s.changed + HOT_FROM);
     if gpu == s.last_gpu || sample.now < from {
         return s;
     }
@@ -788,6 +801,7 @@ fn change(mut s: State, now: f64, level: Level, load: Load, why: Why) -> State {
     s.why = why;
     s.changed = now;
     s.from = now + SETTLE;
+    s.unheated = f64::NEG_INFINITY;
     s.settled = false;
     s.stalled = false;
     s
@@ -1493,6 +1507,27 @@ mod tests {
         let after: Vec<_> = levels.iter().filter(|(at, _)| *at > 30_000.0).collect();
         assert!(after[0].0 < 30_000.0 + 10.0 * 1000.0 / 60.0 && after[0].1.scale < 1.0, "{levels:?}");
         assert!(after.iter().all(|(_, l)| l.rate == 60.0 && l.scale >= 0.75), "{levels:?}");
+    }
+
+    /// The scale rises, the city comes into view, and the tiles that the
+    /// larger picture asked for are on their way for five seconds: it
+    /// falls within a few frames all the same.
+    #[test]
+    fn a_scale_that_is_too_much_falls_while_its_tiles_come() {
+        let mut s = State::new(0.0, DECK, None);
+        let mut fell = None;
+        for n in 0..300 {
+            let now = n as f64 * 1000.0 / 60.0;
+            s = step(s, Input::Tick(now));
+            s = step(s, Input::Loading(now));
+            // Each time a little different, as measured times are.
+            let gpu = if now < 1000.0 { 8.0 } else { 20.0 } + (n % 7) as f64 * 0.01;
+            s = step(s, Input::Frame(Sample { now, interval: 16.7, cpu: 11.0, gpu: Some(gpu) }));
+            assert!(s.load.is_none(), "no window is judged while they come");
+            fell = fell.or((s.level.scale < 1.0).then_some(now));
+        }
+        assert!(fell.is_some_and(|at| (1000.0..1100.0).contains(&at)), "{fell:?}");
+        assert!(s.level.scale >= 0.75 && s.level.rate == 60.0 && s.level.rung == 0, "{:?}", s.level);
     }
 
     /// One long frame, or two, of the GPU, and any number of the page's

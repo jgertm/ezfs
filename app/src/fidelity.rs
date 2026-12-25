@@ -18,7 +18,8 @@
 //! the buildings' and the landmarks' detail by the picture's pixels, and
 //! the tiles that then come and are meshed on the page's thread are the
 //! change's cost once, not the level's: judged as the level's, a step up
-//! on a loaded GPU was taken back again and again (2026-12-04).
+//! on a loaded GPU was taken back again and again (2026-12-04). A scale
+//! that the GPU cannot hold still falls at once (`scale::Input::Loading`).
 //!
 //! **Fed** (`fidelity=fed`, for a test): the page's own ticks and frames
 //! are not given to the controller; `window.ezfsFidelityFeed(json)`
@@ -184,10 +185,11 @@ impl Fidelity {
             None => self.step(Input::Tick(now)),
             Some(hz) => self.display_ticks(now, hz),
         }
-        let loading = self.incomplete && now - self.applied_at < LOADING;
-        if !measuring || loading {
+        if !measuring {
             self.step(Input::Interrupt(now));
             self.last_done = None;
+        } else if self.incomplete && now - self.applied_at < LOADING {
+            self.step(Input::Loading(now));
         }
     }
 
@@ -445,4 +447,48 @@ fn store(saved: &Saved) {
         let part = path.with_extension("part");
         let _ = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&part, json)).and_then(|()| std::fs::rename(&part, path));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rise of the scale that was too much, as the Steam Deck flew it on
+    /// 2026-12-25 at 256 s of the record: at 0.75 the GPU took 6.5 ms; the
+    /// picture grew to full size; the city came into view 0.6 s later and
+    /// the GPU then took 28 ms; the tiles that the larger picture asked for
+    /// were on their way for more than 5 s. How long the picture stays too
+    /// large, ms, and the frames that are late meanwhile.
+    #[test]
+    fn a_picture_that_grew_too_large_does_not_wait_for_its_tiles() {
+        let size = (1280, 800);
+        let mut f = Fidelity::new(0.0, size, 1.0, "a Deck", 1.0, 1.0, false, 1.0, scale::FAVOURED, false);
+        f.state.level.scale = 0.75;
+        f.display = Some(60.0);
+        let (mut now, mut n, mut grown, mut late) = (0.0, 0u32, None, 0);
+        while now < 60_000.0 {
+            f.tick(now, size, 1.0, "a Deck", true);
+            if let Some(level) = f.changed(now) {
+                if grown.is_none() && level.scale == 1.0 {
+                    grown = Some(now);
+                } else if grown.is_some() {
+                    break;
+                }
+            }
+            f.incomplete = grown.is_some_and(|at| now - at < 8000.0);
+            let city = grown.is_some_and(|at| now - at > 600.0);
+            // Each time a little different, as measured times are.
+            let gpu = (if city { 28.0 } else { 11.5 }) * (f.state.level.scale as f64).powi(2) + f64::from(n % 7) * 0.01;
+            // The next frame starts at the display's next tick after this one is done.
+            let interval = (gpu / (1000.0 / 60.0)).ceil() * 1000.0 / 60.0;
+            late += u32::from(interval > 25.0);
+            f.done(now, now + gpu, 11.0, Some(gpu));
+            now += interval;
+            n += 1;
+        }
+        let grown = grown.expect("the scale rises where the GPU has room");
+        println!("full size for {:.0} ms, {late} late frames, then {}", now - grown, f.state.level.scale);
+        assert!(f.state.level.scale < 1.0);
+        assert!(now - grown < 1000.0 && late <= 5, "full size for {:.0} ms, {late} late frames", now - grown);
+    }
 }
