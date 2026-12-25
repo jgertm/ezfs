@@ -55,5 +55,6 @@ fn rain_along(dir: vec3f, mu: f32, limit: f32) -> Rain {
     let direct = rain_at(azimuth, middle * level, 2.0).rgb;
     let towards = select(frame.sun_dir.xyz, frame.moon_dir.xyz, ambient.a > 0.5);
     let light = ambient.rgb + direct * (clamp(met.z / met.x, 0.0, 1.0) * cloud_phase(dot(dir, towards), 1.0));
-    return Rain(light * (1.0 - through), through, middle);
+    // The map's light is exposed.
+    return Rain(light * ((1.0 - through) / frame.exposure.x), through, middle);
 }
