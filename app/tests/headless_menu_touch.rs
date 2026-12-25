@@ -221,3 +221,29 @@ fn the_armament_by_a_tap() {
     tap_row(&mut sim, "Armament", 0.5);
     assert_eq!(armament(&sim), "browning");
 }
+
+/// Reset all on the Gamepad screen, by a finger held on its row; a tap
+/// does nothing.
+#[test]
+fn a_finger_held_resets_the_pad() {
+    let id = "Xbox 360 Controller (STANDARD GAMEPAD Vendor: 045e Product: 028e)";
+    let mut sim = start();
+    let mut pad = headless::pad(id, "standard");
+    headless::tap(&mut sim, &mut pad, 0);
+    headless::key(&mut sim, "Escape");
+    headless::choose(&mut sim, "Controls");
+    headless::choose(&mut sim, "Gamepad");
+    headless::focus_row(&mut sim, "Dead zone");
+    headless::key(&mut sim, "ArrowRight");
+    let changed = |sim: &Sim| pause(sim)["rows"].to_string().contains("Dead zone   13 %");
+    assert!(changed(&sim), "{}", pause(&sim)["rows"]);
+    reveal(&mut sim, "Reset all");
+    tap_row(&mut sim, "Reset all", 0.5);
+    frames(&mut sim, 200);
+    assert!(changed(&sim), "a tap reset it");
+    let r = row(&sim, "Reset all").unwrap();
+    let (x, y) = point(&r, (0.5, 0.5));
+    assert!(sim.touch_down(1, x, y));
+    until(&mut sim, 3000, "the hold", |sim| pause(sim)["rows"].to_string().contains("Dead zone   12 %"));
+    sim.touch_up(1);
+}

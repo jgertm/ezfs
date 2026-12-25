@@ -379,6 +379,9 @@ asked(
             ":app_native",
             "//input",
         ],
+        "kept_pads": [
+            ":app_native",
+        ],
         "map": [
             "//sound",
             "@crates//:png",
@@ -419,6 +422,10 @@ asked(
         ],
         "scene_order": [
             ":app_native",
+        ],
+        "sea": [
+            ":app_native",
+            "@crates//:libc",
         ],
         "settings": [
             "@crates//:serde_json",
@@ -1277,6 +1284,14 @@ rust_test(
     size = "small",
     tags = ["cpu:8"],
     deps = ["//assets/terrain:built", "//render:render_lean", "//scene", "//sim", "//terrain", "@crates//:glam"],
+)
+
+rust_test(
+    name = "held_test",
+    srcs = ["src/held.rs"],
+    crate_root = "src/held.rs",
+    edition = "2024",
+    size = "small",
 )
 
 rust_test(

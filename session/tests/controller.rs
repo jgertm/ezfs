@@ -114,6 +114,22 @@ fn a_menu_s_capture_holds_the_pad_s_flaps_and_not_the_keys() {
     assert_eq!(f.controls.flaps, 1.0 / 3.0);
 }
 
+/// The Actions button held as a menu opens, and let go of in it: the
+/// flight goes on with the list closed.
+#[test]
+fn a_press_taken_into_a_menu_opens_nothing_after_it() {
+    let ac = aircraft("c172sp");
+    let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
+    let mut tracking = Tracking::default();
+    f = frame(&ac, f, &mut tracking, pad(&[], &[]));
+    f = frame(&ac, f, &mut tracking, pad(&[2], &[]));
+    assert!(f.actions.press.down);
+    f.reset_menu_input();
+    f = frame(&ac, f, &mut tracking, pad(&[], &[]));
+    f = frame(&ac, f, &mut tracking, pad(&[], &[]));
+    assert!(!f.actions.open, "the list opened by itself");
+}
+
 #[test]
 fn capability_gates_and_pause_camera_boundaries() {
     let ac = aircraft("c172sp");
@@ -411,4 +427,41 @@ fn a_stick_held_as_the_list_opens_waits_to_be_let_go() {
     f = frame(&ac, f, &mut tracking, pad(&[], &[]));
     f = frame(&ac, f, &mut tracking, pad(&[], &[(3, 1.0)]));
     assert_eq!(actions::selected(&ac, &f), actions::Action::LandingLights);
+}
+
+/// With the autopilot on, whose trim moves all the time, the level trim
+/// found is not set, and the row does not say that it is.
+#[test]
+fn a_level_trim_not_set_is_not_called_set() {
+    let ac = aircraft("c172sp");
+    let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
+    let mut tracking = Tracking::default();
+    f = flight::apply(&ac, &Earth::SMOOTH, &site(), &f, input::Command::ToggleAutopilot);
+    assert!(f.autopilot.engaged);
+    for _ in 0..30 {
+        f = frame(&ac, f, &mut tracking, pad(&[], &[]));
+    }
+    f.actions.asked = true;
+    f = frame(&ac, f, &mut tracking, pad(&[], &[]));
+    assert!(f.leveling.is_some());
+    while f.leveling.is_some() {
+        f = frame(&ac, f, &mut tracking, pad(&[], &[]));
+    }
+    assert_eq!(f.actions.level, None);
+}
+
+/// The 172 has no aileron or rudder trim: their keys do not disconnect
+/// its autopilot. Its elevator trim's do.
+#[test]
+fn the_keys_of_an_absent_trim_leave_the_autopilot_on() {
+    let ac = aircraft("c172sp");
+    let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
+    f = flight::apply(&ac, &Earth::SMOOTH, &site(), &f, input::Command::ToggleAutopilot);
+    for (key, engaged) in [("BracketLeft", true), ("Period", true), ("KeyG", false)] {
+        let keys: Keys = [key.to_string()].into();
+        for _ in 0..12 {
+            f = flight::tick(&ac, &Earth::SMOOTH, &f, &Inputs::new(&keys, &Tracking::default()), 1.0 / 60.0);
+        }
+        assert_eq!(f.autopilot.engaged, engaged, "after {key}");
+    }
 }

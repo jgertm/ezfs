@@ -101,7 +101,7 @@ const ORDER: [Action; 12] = [
 
 /// Whether the aircraft has what `action` works: a control it lacks
 /// (the 172S's gear, airbrake, aileron and rudder trims) is not listed.
-fn has(ac: &Aircraft, action: Action) -> bool {
+pub(crate) fn has(ac: &Aircraft, action: Action) -> bool {
     match action {
         Action::Gear => ac.gear_time.is_some(),
         Action::Airbrake => ac.airbrake_time.is_some(),

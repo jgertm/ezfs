@@ -43,8 +43,8 @@ pub struct Page {
     pub size: Cell<(u32, u32)>,
     /// The gamepads as last read (`crate::native::Sim::set_pads`).
     pub pads: RefCell<Vec<input::Pad>>,
-    /// The pads' layouts set up, by id, as JSON; kept while the program
-    /// runs.
+    /// The pads' layouts set up, by id, as JSON, with the tunings
+    /// (`crate::gamepad`).
     pub layouts: RefCell<HashMap<String, String>>,
     /// The address a page would have: the query the program started
     /// with, then the session's settings as they change (`remember`).

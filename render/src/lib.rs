@@ -515,6 +515,27 @@ pub fn seen_threshold(b: f32) -> f32 {
     10f32.powf(0.57 * l + 0.05 * l * l - 6.66).max(8e-7)
 }
 
+/// Whether the earth's curve hides a lamp from an `eye` m above mean sea
+/// level, the lamp `distance` m away and `rise` m over the eye's own
+/// horizontal plane, on an earth of `radius` m. The sphere tested lies 10
+/// m under sea level, the eye and the lamp, whichever is the lowest: a
+/// runway may lie below sea level, and the terrain drawn hides the rest.
+/// Without the cancellation of r² - R², which in f32 is wrong by hundreds
+/// of metres from a cockpit on the ground. The lights shader's
+/// `behind_the_curve` (shaders/lights.wgsl).
+pub fn behind_the_curve(eye: f32, distance: f32, rise: f32, radius: f32) -> bool {
+    if rise >= 0.0 {
+        return false;
+    }
+    let lamp = eye + rise + 0.5 * (distance * distance - rise * rise) / radius;
+    let floor = eye.min(lamp).min(0.0) - 10.0;
+    let above = eye - floor;
+    let c = above * (2.0 * (radius + floor) + above);
+    let b = (radius + eye) * rise / distance;
+    let disc = b * b - c;
+    disc > 0.0 && c / (disc.sqrt() - b) < distance - 50.0
+}
+
 /// The background luminance the eye is adapted to at `exposure`, cd/m²:
 /// a reflected-light meter's, calibration 12.5, at the exposure's EV100.
 pub fn adapted(exposure: f32) -> f32 {
@@ -895,6 +916,28 @@ mod tests {
         // The meter's background is the luminance metered at EV100.
         let ev100 = 10.0f32;
         assert!((adapted(exposure(ev100)) - 12.5 * ev100.exp2() / 100.0).abs() < 1e-3);
+    }
+
+    /// The lamps of a runway at sea level, or under it as at Oakland and in
+    /// the Imperial Valley, are seen down its length from the cockpit and
+    /// from the air; one beyond the horizon is not.
+    #[test]
+    fn the_curve_hides_no_runway_light() {
+        // Heights above sea level, m, over a level arc: how far below the
+        // eye's horizontal plane the lamp is.
+        let hidden = |eye: f32, lamp: f32, distance: f32, radius: f32| {
+            behind_the_curve(eye, distance, lamp - eye - 0.5 * distance * distance / radius, radius)
+        };
+        for step in 0..100 {
+            let radius = 6_371_000.0 + 0.5 * step as f32;
+            for (field, up) in [(0.0, 1.5), (0.0, 3.0), (-0.2, 1.6), (-10.0, 1.6), (-55.0, 1.6), (-55.0, 60.0), (-430.0, 300.0), (3000.0, 2.0)] {
+                for distance in (100..8000).step_by(50) {
+                    assert!(!hidden(field + up, field, distance as f32, radius), "field at {field} m, eye {up} m over it, {distance} m off");
+                }
+            }
+            assert!(hidden(2.0, 1.0, 30_000.0, radius));
+            assert!(hidden(3000.0, 0.0, 300_000.0, radius));
+        }
     }
 
     /// A wind turbine's L-864, 2,000 cd effective at night (AC

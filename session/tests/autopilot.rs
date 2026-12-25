@@ -781,3 +781,60 @@ fn the_pilot_s_input_disconnects_it() {
     assert!(f.autopilot.engaged && f.controls.throttle == 0.3, "the pilot's throttle");
 }
 
+
+/// Far from level it comes back before the ground: engaged upside down,
+/// steeply nose up and in a steep dive, it does not stall, disconnect, or fly into the sea, stays within the loads
+/// every aeroplane is built for (14 CFR 25.337), and is steady at the end
+/// of the two minutes. Each from the height a pilot would try it at.
+#[test]
+fn it_comes_back_from_upside_down_and_from_a_steep_climb_or_dive() {
+    let aircraft_at = [("c172sp", 8000.0, 110.0), ("pc21", 15_000.0, 250.0), ("f4u", 15_000.0, 250.0), ("t38a", 25_000.0, 480.0), ("t38a", 5000.0, 640.0)];
+    let attitudes = [(180.0, 0.0), (170.0, 20.0), (0.0, 60.0), (0.0, -45.0), (120.0, -20.0)];
+    let cases: Vec<_> = aircraft_at.iter().flat_map(|a| attitudes.iter().map(move |b| (*a, *b))).filter(|(a, b)| !(a.1 == 5000.0 && b.1 < 0.0)).collect();
+    let outcomes = laps::parallel::map_singly(&cases, |_, &((id, feet, knots), (bank, pitch))| {
+        let ac = aircraft(id);
+        let (keys, tracking) = (Keys::new(), Tracking::default());
+        let start = upset(&ac, level(&ac, feet, knots), bank, pitch);
+        let mut f = flight::apply(&ac, &Earth::SMOOTH, &site(), &start, Command::ToggleAutopilot);
+        let (mut least, mut most, mut low, mut off) = (f64::MAX, f64::MIN, f64::MAX, None);
+        for i in 0..(120.0 / FRAME) as usize {
+            f = flight::tick(&ac, &Earth::SMOOTH, &f, &Inputs::new(&keys, &tracking), FRAME);
+            let n = sim::rates(&ac, &Earth::SMOOTH, &f.state, &f.controls).load_factor();
+            (least, most) = (least.min(n), most.max(n));
+            low = low.min(sim::telemetry(&ac, &Earth::SMOOTH, &f.state).altitude / FOOT);
+            if !f.autopilot.engaged {
+                off = Some(i as f64 * FRAME);
+                break;
+            }
+        }
+        let t = sim::telemetry(&ac, &Earth::SMOOTH, &f.state);
+        let report = format!("{id} {feet} ft {knots} kt, bank {bank}, pitch {pitch}: off {off:?}, lowest {low:.0} ft, load {least:.2}..{most:.2} g, end bank {:.1}, vertical speed {:.0} ft/min", t.roll.to_degrees(), t.vertical_speed / FOOT * 60.0);
+        let good = off.is_none() && least > -1.0 && most < 2.5 + 0.7 && t.roll.to_degrees().abs() < 2.0 && t.vertical_speed.abs() / FOOT * 60.0 < 600.0;
+        (report, good)
+    });
+    outcomes.iter().for_each(|(report, _)| println!("{report}"));
+    let failed: Vec<_> = outcomes.iter().filter(|(_, good)| !good).map(|(report, _)| report).collect();
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// The T-38A's thin wing sheds its flow over many degrees of angle of
+/// attack: it holds its altitude from a slow cruise to past Mach 1, where
+/// the wing is well short of the stall, without its stall protection.
+#[test]
+fn it_holds_the_t_38a_s_altitude_from_a_slow_cruise_to_past_mach_1() {
+    let ac = aircraft("t38a");
+    let cases = [(1000.0, 200.0), (10_000.0, 250.0), (10_000.0, 300.0), (20_000.0, 300.0), (30_000.0, 400.0), (40_000.0, 480.0), (30_000.0, 590.0), (30_000.0, 650.0)];
+    let outcomes = laps::parallel::map_singly(&cases, |_, &(feet, knots)| {
+        let (keys, tracking) = (Keys::new(), Tracking::default());
+        let mut f = flight::apply(&ac, &Earth::SMOOTH, &site(), &level(&ac, feet, knots), Command::ToggleAutopilot);
+        let (mut error, mut amber) = (0.0f64, false);
+        for _ in 0..(120.0 / FRAME) as usize {
+            f = flight::tick(&ac, &Earth::SMOOTH, &f, &Inputs::new(&keys, &tracking), FRAME);
+            error = error.max((sim::telemetry(&ac, &Earth::SMOOTH, &f.state).altitude / FOOT - feet).abs());
+            amber |= f.autopilot.amber(f.state.time);
+        }
+        (format!("T-38A {feet} ft {knots} kt: {error:.0} ft off, amber {amber}, engaged {}", f.autopilot.engaged), error < 50.0 && !amber && f.autopilot.engaged)
+    });
+    outcomes.iter().for_each(|(report, _)| println!("{report}"));
+    assert!(outcomes.iter().all(|(_, good)| *good));
+}

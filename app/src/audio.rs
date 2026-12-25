@@ -56,6 +56,17 @@ impl Audio {
         self.enabled && !self.muted
     }
 
+    /// Silences a page that has stopped, which sends no more words.
+    pub fn stop(&mut self) {
+        if self.told
+            && let Ok(sound) = Reflect::get(&self.window, &JsValue::from_str("ezfsSound"))
+        {
+            call(&sound, "configure", &JsValue::FALSE);
+            self.told = false;
+        }
+        self.enabled = false;
+    }
+
     /// Sends an instant's words, with the recording's gain where the camera
     /// is: once a frame.
     pub fn frame(&mut self, inputs: &sound::Inputs, gain: f64, paused: bool) {

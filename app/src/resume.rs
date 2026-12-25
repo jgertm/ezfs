@@ -54,10 +54,15 @@ pub fn forget() {
     }
 }
 
-/// Writes the flight now.
+/// Writes the flight now. One that waits for its ground is not yet the
+/// flight (`Placing`): none is kept, and a reload starts it as the
+/// address says.
 pub fn save(app: &App) {
     if !app.keeps_flight {
         return;
+    }
+    if app.placing.is_some() {
+        return forget();
     }
     let settings = settings(&app.window);
     let page = Page {

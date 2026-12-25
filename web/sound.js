@@ -11,6 +11,10 @@
 // press counts too (`gamepadconnected`, which it fires): Chrome takes
 // a press it sees as a user activation, and the Steam Deck's launcher
 // lets the page make sound without one (deck/src/launcher.rs).
+//
+// The context stops while the page is hidden, which draws no frames and
+// so sends no words. The gesture resumes any that does not run: Safari
+// can leave one "interrupted" after a call.
 
 export class Sound {
   constructor(build) {
@@ -27,17 +31,21 @@ export class Sound {
     const gesture = () => {
       this.gestured = true;
       if (this.context) {
-        if (this.context.state === "suspended") this.context.resume().catch(() => {});
+        if (this.enabled && this.context.state !== "running") this.context.resume().catch(() => {});
       } else {
         this.start();
       }
     };
     for (const type of ["keydown", "pointerdown", "gamepadconnected"]) addEventListener(type, gesture, { capture: true });
+    document.addEventListener("visibilitychange", () => {
+      (document.hidden || !this.enabled ? this.context?.suspend() : this.context?.resume())?.catch(() => {});
+    });
   }
 
   configure(enabled) {
     this.enabled = enabled;
-    if (enabled && this.gestured) this.start();
+    if (!enabled) this.context?.suspend().catch(() => {});
+    else if (this.gestured) this.start();
   }
 
   start() {

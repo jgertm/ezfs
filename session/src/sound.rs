@@ -313,6 +313,7 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
 /// An instant's inputs for a listener at `listener` (ECEF, m) who rides
 /// with the aircraft, inside it or not.
 pub fn inputs(ac: &Aircraft, earth: &Earth, s: &State, listener: DVec3, inside: bool) -> sound::Inputs {
+    let s = &at_rest(s);
     let h = sim::heard(ac, earth, s);
     let body = s.att.conjugate() * (listener - s.pos) - ac.rotor.hub;
     let jet = |i: usize| {
@@ -350,6 +351,12 @@ pub fn inputs(ac: &Aircraft, earth: &Earth, s: &State, listener: DVec3, inside: 
         blasts: Default::default(),
         ground: Default::default(),
     }
+}
+
+/// The state that is heard: a crashed aircraft lies still with its engines
+/// stopped, where `State` keeps the speeds that it struck the ground with.
+fn at_rest(s: &State) -> State {
+    if s.crashed { State { vel: DVec3::ZERO, omega: DVec3::ZERO, core: 0.0, jets: Default::default(), ..*s } } else { *s }
 }
 
 /// The ground's flow resistivity at a latitude and longitude, rad, Pa s/m^2
@@ -410,7 +417,7 @@ pub fn at_camera(ac: &Aircraft, earth: &Earth, flight: &Flight, camera: DVec3, r
         return (heard, 1.0);
     }
     let shot = flight.observer.unwrap_or_else(|| Observer::start(ac, earth, flight));
-    let passing = s.att.conjugate() * -s.vel;
+    let passing = s.att.conjugate() * -at_rest(s).vel;
     (sound::Inputs { listener_velocity: passing.to_array(), ..heard }, shot.gain(ac, camera.distance(s.pos)))
 }
 

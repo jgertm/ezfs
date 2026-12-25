@@ -57,6 +57,13 @@ impl Sim {
     /// Starts to record this simulator's inputs and frames.
     pub fn record(&mut self) {
         self.recording = Some(Box::new(Recording { tape: Tape::new(), json: Vec::with_capacity(16 * 1024), text: String::with_capacity(1024), level: None, cost: (0, 0, 0) }));
+        // What was kept from a run before (`gamepad`): a replay has none.
+        let kept: std::collections::BTreeMap<String, String> = self.window.layouts.borrow().clone().into_iter().collect();
+        if let Some(tape) = self.tape() {
+            for (id, layout) in &kept {
+                tape.encoder().layout(id, layout);
+            }
+        }
     }
 
     /// Whether the program should take the tape's buffer now.

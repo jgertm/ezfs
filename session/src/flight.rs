@@ -196,14 +196,14 @@ impl Flight {
     /// Require fresh flight input after a pause or a menu transition.
     pub fn reset_menu_input(&mut self) {
         self.actions.open = false;
+        self.actions.press = Default::default();
         self.captured = crate::actions::CAPTURE;
         self.throttle_gesture = Default::default();
     }
 
-    /// On final for the runway: 5 km out, 300 m above the runway, at 90
-    /// kt or, for an aircraft whose wing is too heavily loaded for that,
-    /// at the speed where it flies at a lift coefficient of 0.9, well
-    /// short of any wing's stall.
+    /// On final for the runway: 5 km out on its centreline, 300 m above
+    /// the runway or higher where the ground on the way is, at
+    /// `approach_speed`, tracking the runway with its nose into the wind.
     pub fn in_air(ac: &Aircraft, earth: &Earth, site: &Site) -> Flight {
         begin(ac, earth, site, Runway::Final).solved(ac, earth)
     }
@@ -211,19 +211,51 @@ impl Flight {
     /// As `in_air`, the trim not yet set for level flight: to solve it
     /// at once takes the time of several frames (`level_trim`).
     fn in_air_untrimmed(ac: &Aircraft, earth: &Earth, site: &Site) -> Flight {
+        let ground = |at: Geodetic| (earth.ground)(at.lat, at.lon);
         let threshold = site.on_centreline(-site.length / 2.0);
+        let highest = final_approach(site).map(ground).fold(f64::NEG_INFINITY, f64::max);
         let start = Geodetic {
-            height: (earth.ground)(threshold.lat, threshold.lon) + 300.0,
-            ..site.on_centreline(-5000.0 - site.length / 2.0)
+            height: (ground(threshold) + 300.0).max(highest + CLEAR_ON_FINAL),
+            ..site.on_centreline(-FINAL - site.length / 2.0)
         };
         let controls = Controls { throttle: 0.5, ..Controls::default() };
+        let speed = true_airspeed(earth, start, approach_speed(ac));
+        // Into the wind by as much as the wind across the runway asks.
+        let wind = earth.weather.wind;
+        let across = wind.y * site.heading.cos() - wind.x * site.heading.sin();
+        let heading = site.heading - (across / speed).clamp(-1.0, 1.0).asin();
         Flight {
-            state: State::at(start, site.heading, approach_speed(ac)).airborne(ac, &controls),
+            state: in_the_wind(earth, start, State::at(start, heading, speed).airborne(ac, &controls)),
             controls,
             parking_brake: false,
             ..Flight::standing(ac, earth, start.lat, start.lon, site.heading)
         }
     }
+}
+
+/// How far from the runway's end a start on final is, m.
+const FINAL: f64 = 5000.0;
+
+/// How far above the highest ground on the way to the runway a start on
+/// final is, m, at the least.
+const CLEAR_ON_FINAL: f64 = 150.0;
+
+/// The way of a start on final to the runway's end, a point each 250 m:
+/// where the ground must be known before the start is made.
+pub fn final_approach(site: &Site) -> impl Iterator<Item = Geodetic> {
+    let (site, points) = (*site, (FINAL / 250.0) as usize);
+    (0..=points).map(move |n| site.on_centreline(-250.0 * n as f64 - site.length / 2.0))
+}
+
+/// An equivalent airspeed at a place as the true one there, m/s.
+fn true_airspeed(earth: &Earth, at: Geodetic, equivalent: f64) -> f64 {
+    let density = earth.weather.air(earth.altitude(at.lat, at.lon, at.height)).density;
+    equivalent * (sim::atmosphere::SEA_LEVEL_DENSITY / density).sqrt()
+}
+
+/// `state`, made at a place in still air, in air that moves with the wind.
+fn in_the_wind(earth: &Earth, at: Geodetic, state: State) -> State {
+    State { vel: state.vel + sim::geodesy::ned_frame(at.lat, at.lon) * earth.weather.wind, ..state }
 }
 
 /// Where a start at a runway is.
@@ -293,7 +325,7 @@ pub fn begin_in_trim(ac: &Aircraft, earth: &Earth, flight: Flight) -> Beginning 
 pub fn begin_aloft(ac: &Aircraft, earth: &Earth, at: Geodetic, heading: f64, speed: f64) -> Beginning {
     let gear = if ac.gear_time.is_some() { 1.0 } else { 0.0 };
     let controls = Controls { throttle: 0.85, gear, ..Controls::default() };
-    let state = State::at(at, heading, speed).airborne(ac, &controls);
+    let state = in_the_wind(earth, at, State::at(at, heading, speed).airborne(ac, &controls));
     Beginning {
         flight: Flight { state, controls, parking_brake: false, ..Flight::standing(ac, earth, at.lat, at.lon, heading) },
         left: Left::TrimThenBalance(crate::level_trim::start(ac, earth, &state, controls)),
@@ -510,11 +542,37 @@ fn command_airbrake(ac: &Aircraft, flight: &Flight, out: bool) -> Flight {
     Flight { controls: Controls { airbrake, ..flight.controls }, ..*flight }
 }
 
-/// The speed a start in the air flies at, m/s.
+/// The equivalent airspeed a start in the air flies at, m/s: 90 kt or,
+/// for a wing too heavily loaded for that, where it flies at a lift
+/// coefficient of 0.9, and never less than 1.2 times the stall with the
+/// flaps up. For the T-38A at 10,000 lb that is the 163 KIAS of its final
+/// approach (`speeds.approach`) and the 15 kt that no flaps add.
 pub fn approach_speed(ac: &Aircraft) -> f64 {
-    let weight = ac.mass * 9.806_65;
-    let lift = 0.5 * sim::atmosphere::SEA_LEVEL_DENSITY * ac.wing_area * 0.9;
-    (weight / lift).sqrt().max(46.0)
+    let at = |lift: f64| (ac.mass * sim::atmosphere::G0 / (0.5 * sim::atmosphere::SEA_LEVEL_DENSITY * ac.wing_area * lift)).sqrt();
+    at(0.9).max(46.0).max(1.2 * at(greatest_lift(ac)))
+}
+
+/// The greatest lift coefficient the aircraft reaches with its flaps up
+/// and its engine idle before the flow parts from half its wing: over the
+/// angles of attack, each held until the flow about it is steady. The
+/// T-38A lifts more beyond, but only sinking.
+fn greatest_lift(ac: &Aircraft) -> f64 {
+    const SPEED: f64 = 70.0;
+    /// Clear of the ground, m.
+    const HEIGHT: f64 = 1000.0;
+    let controls = Controls::default();
+    let level = State::at(Geodetic { lat: 0.0, lon: 0.0, height: HEIGHT }, 0.0, SPEED).airborne(ac, &controls);
+    let up = level.pos.normalize();
+    let gravity = sim::geodesy::ned_frame(0.0, 0.0) * DVec3::Z * sim::atmosphere::G0;
+    let lift = |degrees: i32| {
+        let held = State { att: level.att * DQuat::from_rotation_y((degrees as f64).to_radians()), ..level };
+        let steady = (0..12).fold(held, |s, _| sim::dynamics::relaxed(ac, &s, &sim::rates(ac, &Earth::SMOOTH, &s, &controls).evaluation, 1.0));
+        let wing = || ac.strips.iter().zip(&steady.attached).filter(|(strip, _)| strip.main);
+        let attached = wing().map(|(_, attached)| attached).sum::<f64>() / wing().count() as f64;
+        (attached >= 0.5).then(|| (sim::rates(ac, &Earth::SMOOTH, &steady, &controls).acceleration - gravity).dot(up))
+    };
+    let most = (8..=22).map_while(lift).fold(0.0, f64::max);
+    ac.mass * most / (0.5 * Earth::SMOOTH.weather.air(HEIGHT).density * SPEED * SPEED * ac.wing_area)
 }
 
 /// The flap lever moves a notch at a time.
@@ -560,8 +618,9 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
         next.leveling = Some(solve);
         if let Some(found) = solve.outcome() {
             next.leveling = None;
-            next.actions.level = Some(found.is_some());
-            if let Some(level) = found.filter(|_| next.controls.trim == solve.trim()) {
+            let asked = next.controls.trim == solve.trim();
+            next.actions.level = asked.then_some(found.is_some());
+            if let Some(level) = found.filter(|_| asked) {
                 next.controls.trim = level.tab;
             }
         }
@@ -580,6 +639,14 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
     next.trigger = input::trigger(inputs);
     next.look.advance(next.camera, inputs, dt);
     let (mut controls, trim_holds) = input::controls(&next.controls, &next.trim_holds, inputs, dt);
+    // The keys of a trim the aircraft does not have do nothing, not even
+    // to the autopilot.
+    if !crate::actions::has(ac, crate::actions::Action::RollTrim) {
+        controls.roll_trim = next.controls.roll_trim;
+    }
+    if !crate::actions::has(ac, crate::actions::Action::YawTrim) {
+        controls.yaw_trim = next.controls.yaw_trim;
+    }
     controls.throttle = next.throttle_gesture.advance(controls.throttle, inputs.pad, inputs.pad_before, dt);
     let lever = inputs.pad.and_then(|pad| Some((pad.own.lever_of, pad.own.lever?)));
     (next.lever, controls.throttle) = input::lever::advance(next.lever, controls.throttle, lever, dt);

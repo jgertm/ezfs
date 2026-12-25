@@ -185,6 +185,40 @@ fn the_geoid_comes_in_tiles_about_the_start_and_the_rest_later() {
     assert!(most <= 1, "{most} tiles taken in one frame of the flight");
 }
 
+/// A tile of the geoid on the other side of the earth and the clouds'
+/// noise that cannot be read, under a clear sky: the flight goes on
+/// without them.
+#[test]
+fn a_file_that_the_flight_does_not_need_does_not_end_it() {
+    let over = std::path::PathBuf::from(std::env::var("TEST_TMPDIR").expect("a directory")).join("over");
+    for file in ["assets/geoid/tiles/02_25.geoid", "assets/clouds/noise.bin.fspk"] {
+        let path = over.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"not it").unwrap();
+    }
+    let sim = &mut headless::start_over(&format!("?date=2026-04-20&time=17:30&{}", headless::PLAIN), headless::SMALL, over);
+    headless::until(sim, 3000, "every tile but one", |sim| sim.body("data-geoid-tiles").as_deref() == Some("647"));
+    let before = flight(sim)["utc"].as_f64().unwrap();
+    headless::frames(sim, 30);
+    assert!(flight(sim)["utc"].as_f64().unwrap() > before, "the flight goes on");
+}
+
+/// The finest terrain ahead of a low flight cannot be read: the flight,
+/// which must not go on without it, says so and does not wait for ever.
+#[test]
+#[should_panic(expected = "assets/terrain/bay_area_drawn_8_83_181/13/2681/5802.ter")]
+fn a_flight_does_not_wait_for_ground_that_has_failed() {
+    let over = std::path::PathBuf::from(std::env::var("TEST_TMPDIR").expect("a directory")).join("lost");
+    let tile = over.join("assets/terrain/bay_area_drawn_8_83_181/13/2681/5802.ter");
+    std::fs::create_dir_all(tile.parent().unwrap()).unwrap();
+    std::fs::write(tile, b"not it").unwrap();
+    // East over the San Joaquin Valley, from the tile before it.
+    let query = format!("?lat=37.50&lon=-121.095&agl=150&heading=90&speed=100&carried&stepped&date=2026-04-20&time=17:30&{}", headless::PLAIN);
+    let sim = &mut headless::start_over(&query, headless::SMALL, over);
+    sim.steps(300);
+    headless::frames(sim, 600);
+}
+
 /// What a steady light sends is kept between frames, and worked out
 /// again once the eye has moved enough to tell (`TURN` in
 /// `app/src/lights.rs`): carried at night past the lights of the

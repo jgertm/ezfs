@@ -200,6 +200,20 @@ fn luminance_of(c: vec3f) -> f32 {
     return dot(c, vec3f(0.2126, 0.7152, 0.0722));
 }
 
+// `render::behind_the_curve`.
+fn behind_the_curve(eye: f32, distance: f32, rise: f32, radius: f32) -> bool {
+    if rise >= 0.0 {
+        return false;
+    }
+    let lamp = eye + rise + 0.5 * (distance * distance - rise * rise) / radius;
+    let floor = min(min(eye, lamp), 0.0) - 10.0;
+    let above = eye - floor;
+    let c = above * (2.0 * (radius + floor) + above);
+    let b = (radius + eye) * rise / distance;
+    let disc = b * b - c;
+    return disc > 0.0 && c / (sqrt(disc) - b) < distance - 50.0;
+}
+
 @vertex
 fn vs(@builtin(vertex_index) index: u32, lamp: LampIn) -> VsOut {
     let nowhere = VsOut(vec4f(2.0, 2.0, 0.0, 1.0), vec2f(0.0), vec3f(0.0), 1.0, vec3f(0.0), 1.0, 1.0, 0.0, 0.0, vec3f(0.0), 0.0, 0.0);
@@ -210,10 +224,8 @@ fn vs(@builtin(vertex_index) index: u32, lamp: LampIn) -> VsOut {
     }
     let dir = lamp.offset / distance;
     // Behind the earth's curve: hidden whatever terrain is drawn.
-    let r = camera_radius();
-    let mu = dot(dir, frame.up.xyz);
-    let ground = to_ground(r, mu, ground_radius());
-    if ground >= 0.0 && ground < distance - 50.0 {
+    let rise = dot(lamp.offset, frame.up.xyz);
+    if behind_the_curve(frame.planet.w, distance, rise, ground_radius()) {
         return nowhere;
     }
 

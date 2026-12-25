@@ -233,15 +233,18 @@ pub fn standardise(pad: &Pad, saved: &Saved) -> Option<(Pad, Origin)> {
     }
 }
 
-/// Whether anything on a standard-layout pad is held or deflected.
+/// Whether anything on a standard-layout pad is held or deflected, or a
+/// thumb is on the touch controls.
 fn in_use(pad: &Pad) -> bool {
-    (0..pad.axes.len()).any(|i| axis(pad, i) != 0.0) || pad.buttons.iter().any(|&b| b > PRESSED)
+    pad.own.touched || (0..pad.axes.len()).any(|i| axis(pad, i) != 0.0) || pad.buttons.iter().any(|&b| b > PRESSED)
 }
 
 /// Which of the connected pads, all in the standard layout, flies: the
 /// one most recently used. The current pad stays while it is in use or
 /// nothing else is; a pad that is picked up takes over, the latest to
-/// have changed if there are several.
+/// have changed if there are several. A mouse stays where it was put, so
+/// that off centre and without a button held it does not count as in use
+/// against another pad.
 fn choose<'a>(current: Option<u32>, pads: &'a [Pad]) -> Option<&'a Pad> {
     let latest = |pads: &mut dyn Iterator<Item = &'a Pad>| {
         pads.fold(None, |best: Option<&Pad>, pad| match best {
@@ -250,9 +253,11 @@ fn choose<'a>(current: Option<u32>, pads: &'a [Pad]) -> Option<&'a Pad> {
         })
     };
     let current = pads.iter().find(|pad| Some(pad.index) == current);
+    let holds = |pad: &&Pad| in_use(pad) && (pad.own.kind != Kind::Mouse || pad.buttons.iter().any(|&b| b > PRESSED));
     current
-        .filter(|pad| in_use(pad))
-        .or_else(|| latest(&mut pads.iter().filter(|pad| in_use(pad))))
+        .filter(holds)
+        .or_else(|| latest(&mut pads.iter().filter(|pad| in_use(pad) && Some(pad.index) != current.map(|c| c.index))))
+        .or(current.filter(|pad| in_use(pad)))
         .or(current)
         .or_else(|| latest(&mut pads.iter()))
 }
@@ -641,6 +646,42 @@ mod tests {
         let (tracking, _) = poll(&tracking, &[resting(0), touch(&[])], &Saved::new());
         let (_, commands) = poll(&tracking, &[Pad { timestamp: 90.0, ..with_button(resting(0), 3, 1.0) }, touch(&[])], &Saved::new());
         assert!(commands.is_empty());
+    }
+
+    /// A thumb that has just landed deflects nothing yet, and one on the
+    /// throttle or the sky never does.
+    #[test]
+    fn a_thumb_on_the_touch_controls_takes_over_from_an_idle_pad() {
+        use crate::touch::{Finger, Role, Touch};
+        for role in [Role::Stick { from: (90.0, 300.0) }, Role::Throttle { from: 0.0, y: 300.0 }, Role::Look { last: (90.0, 300.0) }] {
+            let (tracking, _) = poll(&Tracking::default(), &[resting(0)], &Saved::new());
+            let thumb = Touch { fingers: vec![Finger { id: 1, role, at: (90.0, 300.0), seen: false }], ..Touch::default() };
+            let (_, pad, _) = crate::touch::sample(&thumb, &crate::touch::Layout::new(800.0, 400.0, Default::default(), crate::touch::Mode::Flight), false, 1 << 20, 50.0);
+            let (tracking, _) = poll(&tracking, &[resting(0), pad], &Saved::new());
+            assert_eq!(tracking.pad.as_ref().map(|p| p.id.as_str()), Some(crate::touch::ID), "{role:?}");
+        }
+    }
+
+    /// A mouse off centre stays there: it is not in use for that.
+    #[test]
+    fn a_pad_takes_over_from_a_mouse_left_off_centre() {
+        let stick = |held: bool| {
+            let mut mouse = crate::mouse::moved(&crate::mouse::captured(&Default::default(), 0.0), &Default::default(), 0.0, 200.0, false, 1.0);
+            if held {
+                mouse = crate::mouse::pressed(&mouse, 0, Duty::Combat, 2.0);
+            }
+            crate::mouse::sample(&mouse, &Default::default(), 9).1.expect("a mouse that flies")
+        };
+        let index = |tracking: &Tracking| tracking.pad.as_ref().map(|pad| pad.index);
+        let pushed = Pad { timestamp: 9.0, ..with_axis(resting(0), 0, 0.8) };
+        let (tracking, _) = poll(&Tracking::default(), &[resting(0), stick(false)], &Saved::new());
+        assert_eq!(index(&tracking), Some(9), "the mouse flies");
+        let (held, _) = poll(&tracking, &[resting(0), stick(false)], &Saved::new());
+        assert_eq!(index(&held), Some(9), "and goes on with the pad idle");
+        let (firing, _) = poll(&tracking, &[pushed.clone(), stick(true)], &Saved::new());
+        assert_eq!(index(&firing), Some(9), "and with a button of it held");
+        let (tracking, _) = poll(&tracking, &[pushed, stick(false)], &Saved::new());
+        assert_eq!(index(&tracking), Some(0), "the pad picked up flies");
     }
 
     #[test]

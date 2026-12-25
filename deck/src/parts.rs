@@ -23,7 +23,7 @@
 //!  "installer": {"path": "ezfs-deck.py", "sha256": "…", "size": 41000},
 //!  "unpacked": 2537000000, "download": 2390000000,
 //!  "parts": [{"name": "site-_main-assets-roads", "sha256": "…", "size": 1234,
-//!             "gzip": false, "files": ["site/_main/assets/roads/roads.json", …],
+//!             "unpacked": 1200, "gzip": false, "files": ["site/_main/assets/roads/roads.json", …],
 //!             "chunks": [{"key": "0123456789abcdef/deck/site-_main-assets-roads.0", "sha256": "…", "size": 1234}]}]}
 //! ```
 //!
@@ -325,6 +325,7 @@ fn pack(name: &str, files: &[File], objects: &Path, chunk: u64) -> io::Result<Va
         "name": object,
         "sha256": sha256,
         "size": size,
+        "unpacked": total,
         "gzip": gzipped,
         "files": files.iter().map(|f| f.path.clone()).collect::<Vec<_>>(),
         "chunks": chunks,

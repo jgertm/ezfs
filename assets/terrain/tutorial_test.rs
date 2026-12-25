@@ -2,7 +2,7 @@
 //! tutorial leaves the heading and the altitude to the learner: the
 //! level step ends at any height from `SENSIBLE` above the runway. After
 //! the tutorial the autopilot flies (`session::autopilot`: wings level,
-//! altitude hold, full power). It does not steer, and the end's line
+//! altitude hold). It does not steer, and the end's line
 //! says so and how to take control.
 //!
 //! The hills west of the Bay rise to 2,800 ft within 16 km of the

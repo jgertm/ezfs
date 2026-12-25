@@ -222,3 +222,28 @@ fn the_mouse_flies_the_simulator() {
     step(sim);
     assert!(!sim.mouse_flies());
 }
+
+/// The mouse let go of off centre, and a gamepad picked up: the pad
+/// flies, and once it is at rest the stick is at centre, not where the
+/// mouse was left.
+#[test]
+fn a_gamepad_takes_over_from_a_mouse_left_off_centre() {
+    let sim = &mut settled(&format!("?still&stepped&date=2026-04-20&time=17:30&{}", headless::PLAIN), headless::SMALL);
+    let mut pad = headless::pad("Test Pad (STANDARD GAMEPAD)", "standard");
+    sim.set_pads(vec![pad.clone()]);
+    capture(sim);
+    sim.mouse_moved(0.0, 200.0);
+    step(sim);
+    assert!(control(sim, "pitch") > 0.1);
+    let mut roll = |sim: &mut Sim, to: f64| {
+        pad.axes[0] = to;
+        pad.timestamp += 1.0;
+        sim.set_pads(vec![pad.clone()]);
+        step(sim);
+        step(sim);
+    };
+    roll(sim, 1.0);
+    assert!(control(sim, "roll") > 0.9, "the pad's roll is {}", control(sim, "roll"));
+    roll(sim, 0.0);
+    assert!(control(sim, "pitch").abs() < 0.01, "the mouse's pull came back: {}", control(sim, "pitch"));
+}

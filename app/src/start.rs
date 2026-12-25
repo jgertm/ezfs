@@ -364,6 +364,33 @@ const MAX_PIXELS: u32 = 8192;
 const MIN_STEP_RATE: u32 = 10;
 const MAX_STEP_RATE: u32 = 1000;
 
+/// Whether a key is one that sites add to the addresses they link to, to
+/// count who follows them.
+fn counts(key: &str) -> bool {
+    ["fbclid", "gclid", "msclkid"].contains(&key) || key.starts_with("utm_")
+}
+
+/// A value of an address with its `%2C` and the like read (RFC 3986,
+/// section 2.1); a `%` that begins none stays.
+fn decoded(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let digit = |i: usize| bytes.get(i).and_then(|&b| (b as char).to_digit(16)).map(|d| d as u8);
+    let (mut out, mut i) = (Vec::with_capacity(bytes.len()), 0);
+    while i < bytes.len() {
+        match (bytes[i], digit(i + 1), digit(i + 2)) {
+            (b'%', Some(high), Some(low)) => {
+                out.push(high << 4 | low);
+                i += 3;
+            }
+            (byte, ..) => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// Reads a query string, with or without its leading `?`.
 pub fn parse(query: &str) -> Result<Start, String> {
     let number = |key: &str, value: &str| {
@@ -377,7 +404,9 @@ pub fn parse(query: &str) -> Result<Start, String> {
     let (mut lat, mut lon) = (None, None);
     for pair in query.trim_start_matches('?').split('&').filter(|p| !p.is_empty()) {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        let value = &*decoded(value);
         match key {
+            _ if counts(key) => {}
             "lat" => lat = Some(number(key, value)?),
             "lon" => lon = Some(number(key, value)?),
             "agl" => start.agl = number(key, value)?.max(0.0),
@@ -726,8 +755,8 @@ const HOME_LONGITUDE: f64 = -122.1150;
 /// The start a page flies: `start` itself, or with a tutorial in its
 /// address the tutorial's flight in place of the address's (the 172 on
 /// Palo Alto's runway 31, in the chase view, calm and clear, today at
-/// the sun's highest there). The address's settings are left as they
-/// are: the page prints those, and a tutorial ended leaves them.
+/// the sun's highest there). The page prints the address's (`kept`), and
+/// a tutorial ended leaves those.
 pub fn flown(start: &Start) -> Start {
     let Some(tutorial) = &start.settings.tutorial else { return start.clone() };
     let address = &start.settings;
@@ -747,6 +776,16 @@ pub fn flown(start: &Start) -> Start {
         ..crate::settings::Settings::default()
     };
     Start { settings, place: None, agl: 0.0, heading: None, camera: Camera::Chase, paused: false, ..start.clone() }
+}
+
+/// The settings the address keeps: its own, but in a tutorial not those
+/// of another aircraft than the 172 it flies, which are not the 172's.
+pub fn kept(start: &Start) -> crate::settings::Settings {
+    let settings = start.settings.clone();
+    match settings.tutorial {
+        Some(_) => crate::settings::Settings { aircraft: None, armament: None, load: None, ..settings },
+        None => settings,
+    }
 }
 
 /// The time to start at, UTC POSIX seconds: the date and time asked

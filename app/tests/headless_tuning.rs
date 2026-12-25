@@ -254,3 +254,18 @@ fn the_mouse_yoke_is_tuned_on_the_gamepad_screen() {
     key(sim, "Enter");
     assert_eq!(row(sim, "Travel"), "Travel   400 px");
 }
+
+/// Set up gamepad with a pad there: its questions are the rows of the
+/// screen it was chosen on, until Escape.
+#[test]
+fn the_setup_asks_on_the_gamepad_screen() {
+    let (mut sim, _) = open("", ID, &[]);
+    let sim = &mut sim;
+    gamepad_screen(sim);
+    choose(sim, "Set up gamepad");
+    frames(sim, 2);
+    let rows = |sim: &Sim| pause(sim)["rows"].to_string();
+    assert!(rows(sim).contains("Setting up"), "{}", rows(sim));
+    key(sim, "Escape");
+    until(sim, 60, "the tuning's rows", |sim| rows(sim).contains("Dead zone"));
+}
