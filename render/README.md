@@ -28,7 +28,7 @@ A small lit window can then look harder or broken, and a thin part can have gaps
 - A blocker that a coarse map omits gets no penumbra. Terrain and aircraft shadows omit the solar penumbra.
 - The shadows on a plant less than eight pixels wide omit the solar penumbra.
 - Ambient light at a landmark depends on its own geometry. Nearby terrain and other landmarks do not screen the sky.
-- Exposure follows the whole image. The model omits slow dark adaptation. It responds to the mean brightness of a flashing light.
+- Exposure follows the whole image, also while scenery loads. The model omits slow dark adaptation. It responds to the mean brightness of a flashing light.
 - With four samples, foreground ground can hide part of the glare around a runway light.
 - Point lights use one glare model for all viewers. Road lamps illuminate the ground, but their heads do not appear as points.
 - Road lights use mapped tags and rules for each road class. Their light passes through objects and does not illuminate landmarks.

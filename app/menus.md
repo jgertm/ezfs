@@ -99,6 +99,7 @@ The focused value is amber. Tests find rows by action (`actions_row`, `actions_r
 ## Loading and errors
 
 The loading screen is HTML in [page.html](../web/page.html), at the menu text size.
+It goes when the near scenery is there and the camera has the exposure for the light.
 It shows the step, the progress of the step, and a bar of 24 cells for the full start.
 Under the bar, it shows the step number of the three steps (download, compile, draw) and the site.
 Without a connection, it shows `No connection` as the step.
