@@ -312,7 +312,7 @@ def main():
     report["pass_times"] = any(r.get("summary", {}).get("passes") for rr in results.values() for r in rr)
     reports.mkdir(parents=True, exist_ok=True)
     path = reports / f"{stamp}-{build['commit'][:12]}.json"
-    path.write_text(json.dumps(report, indent=1) + "\n")
+    path.write_text(json.dumps(report, separators=(",", ":")) + "\n")
     with open(perf / "trend.jsonl", "a") as trend:
         for route in report["routes"] if not (side or args.hold) else []:
             trend.write(json.dumps({"time": stamp, "build": build, "status": "measured", "recorded": args.record, "find_window": args.find_window, "route": route["name"], "median": route["median"], "spread": route["spread"], "runs": [r.get("status") for r in route["runs"]]}) + "\n")
