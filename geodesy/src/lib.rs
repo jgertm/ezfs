@@ -136,6 +136,23 @@ pub fn from_ecef(p: DVec3) -> Geodetic {
     WGS84.from_ecef(p)
 }
 
+/// The latitude and longitude of a point within a few kilometres of the
+/// ellipsoid, rad: those of `from_ecef` to 3 nanometres on the ground,
+/// without its rounds. It is one step of B. R. Bowring, "Transformation
+/// from spatial to geographical coordinates", Survey Review 23 (181),
+/// 323-327, 1976, which is exact on the ellipsoid.
+pub fn near_ellipsoid(p: DVec3) -> (f64, f64) {
+    let Ellipsoid { a, f } = WGS84;
+    let e2 = WGS84.e2();
+    let r = (p.x * p.x + p.y * p.y).sqrt();
+    // The reduced latitude of the point below, by its sine and cosine.
+    let across = r * (1.0 - f);
+    let long = (p.z * p.z + across * across).sqrt();
+    let (sin, cos) = (p.z / long, across / long);
+    let up = p.z + e2 / (1.0 - e2) * a * (1.0 - f) * sin * sin * sin;
+    (up.atan2(r - e2 * a * cos * cos * cos), p.y.atan2(p.x))
+}
+
 /// Rotation from the local NED frame (north, east, down) at a point on
 /// the earth into ECEF.
 pub fn ned_frame(lat: f64, lon: f64) -> DQuat {
@@ -229,6 +246,21 @@ mod tests {
                     let got = from_ecef(p);
                     assert_eq!([got.lat, got.lon, got.height].map(f64::to_bits),
                                [expected.lat, expected.lon, expected.height].map(f64::to_bits));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_point_near_the_ellipsoid_is_where_the_rounds_put_it() {
+        for lat in -90..=90 {
+            for lon in (-180..=180).step_by(15) {
+                for (height, within) in [(-300.0, 3e-9), (0.0, 3e-9), (300.0, 3e-9), (9_000.0, 1e-6)] {
+                    let p = to_ecef(Geodetic::from_degrees(0.997 * f64::from(lat), f64::from(lon), height));
+                    let (want, got) = (from_ecef(p), near_ellipsoid(p));
+                    // On the ground, m.
+                    let off = [got.0 - want.lat, got.1 - want.lon].map(|rad| rad.abs() * WGS84.a);
+                    assert!(off[0] < within && off[1] == 0.0, "{lat}, {lon}, {height}: {off:?} m");
                 }
             }
         }

@@ -30,7 +30,7 @@ pub fn build(around: DVec3, tiles: &Tiles, geoid: &Geoid, wind: DVec3) -> Height
 /// of the fetch. The whole is 131,072 heights and 65,536 cells, with a
 /// march for each cell of water at the level's upwind edges
 /// (`fetch::MARCH_WORK`): some 50 to 60 frames, a second at 60 frames a
-/// second, each with 2 to 3 ms of it on the bench worker.
+/// second, each with 1 to 2 ms of it on the build server.
 pub const FRAME_WORK: usize = 4096;
 
 /// A heightfield as it is made, some of it at a time. A flight makes
@@ -82,8 +82,8 @@ impl Building {
         let (origin, east, north, up, radius) = (self.origin, self.east, self.north, self.up, self.radius);
         let sample = |k: usize| {
             let (level, i, j) = (k / (n * n), k % n, k % (n * n) / n);
-            let p = geodesy::from_ecef(Heightfield::position(origin, east, north, up, radius, level, i, j));
-            let (lat, lon) = (p.lat.to_degrees(), p.lon.to_degrees());
+            let (lat, lon) = geodesy::near_ellipsoid(Heightfield::position(origin, east, north, up, radius, level, i, j));
+            let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
             let tile = tiles.finest_loaded(lat, lon);
             let height = tile.map(|tile| tile.height(lat, lon)).unwrap_or_else(|| geoid.height(lat, lon));
             let water = (level == 1 && moving_air).then(|| tile.map(|tile| tile.water(lat, lon)).unwrap_or(0.0) >= 0.5);

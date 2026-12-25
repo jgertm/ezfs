@@ -543,6 +543,9 @@ struct App {
     /// How many landmarks of the list have been given the window
     /// luminance of the buildings about them (`set_landmark_window`).
     windows_told: usize,
+    /// How many landmarks' roadway lamps waited for their landmark, and
+    /// how many landmarks there were, when they were last sought there.
+    decks_sought: (usize, usize),
     /// Where the terrain's triangles the last frame drew are
     /// (`terrain_view::tally`).
     terrain_drawn: std::collections::BTreeMap<String, u64>,
@@ -1186,8 +1189,10 @@ fn frame(app: &mut App, now: f64) -> bool {
             app.renderer.add_apron(apron);
         }
         // Each landmark's roadway lamps once its page of the list has
-        // come and its number is known.
-        if !app.lights.borrow().decks.is_empty() {
+        // come and its number is known. The list, of ten thousand, is
+        // searched when there is more of it or there are other lamps.
+        let listed = app.landmarks.borrow().index.landmarks.len();
+        if app.decks_sought != (app.lights.borrow().decks.len(), listed) {
             let landmarks = app.landmarks.borrow();
             let number = |path: &str| landmarks.index.landmarks.iter().position(|e| e.levels.first().is_some_and(|l| l.path == path));
             let decks = std::mem::take(&mut app.lights.borrow_mut().decks);
@@ -1197,6 +1202,7 @@ fn frame(app: &mut App, now: f64) -> bool {
                     None => app.lights.borrow_mut().decks.push((path, lamps)),
                 }
             }
+            app.decks_sought = (app.lights.borrow().decks.len(), listed);
         }
         // Each landmark's lit ward window luminance, the ward's light
         // shared out as the block under it shares its own (`window_scale`),
@@ -3702,6 +3708,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         telemetry,
         buildings_drawn: Default::default(),
         windows_told: 0,
+        decks_sought: (0, 0),
         terrain_drawn: Default::default(),
         pavement_drawn: Default::default(),
         driven: start.driven,

@@ -40,8 +40,12 @@ pub fn spread<R: Send>(n: usize, f: impl Fn(usize) -> R + Sync) -> Vec<R> {
 
 /// Whether the tiles have water at a point, ECEF.
 pub fn wet(tiles: &Tiles, p: DVec3) -> bool {
-    let g = geodesy::from_ecef(p);
-    tiles.water(g.lat.to_degrees(), g.lon.to_degrees()).unwrap_or(0.0) >= 0.5
+    wet_at(tiles, geodesy::near_ellipsoid(p))
+}
+
+/// As `wet`, at a latitude and longitude, rad.
+fn wet_at(tiles: &Tiles, (lat, lon): (f64, f64)) -> bool {
+    tiles.water(lat.to_degrees(), lon.to_degrees()).unwrap_or(0.0) >= 0.5
 }
 
 /// The fetch from `start` (ECEF, on the ellipsoid), marching upwind over
@@ -49,16 +53,17 @@ pub fn wet(tiles: &Tiles, p: DVec3) -> bool {
 /// of a unit vector.
 fn march(tiles: &Tiles, start: DVec3, towards: [f64; 2]) -> f64 {
     let mut p = start;
+    let (mut lat, mut lon) = geodesy::near_ellipsoid(start);
     let mut gone = 0.0;
     while gone < LIMIT {
         let step = (0.05 * gone).max(2.0 * HEIGHTFIELD_SPACING[1]);
-        let g = geodesy::from_ecef(p);
-        let frame = geodesy::ned_frame(g.lat, g.lon);
+        let frame = geodesy::ned_frame(lat, lon);
         let back = -(frame * DVec3::new(towards[0], towards[1], 0.0));
-        let next = geodesy::from_ecef(p + back * step);
-        p = geodesy::to_ecef(geodesy::Geodetic { height: 0.0, ..next });
+        // The longest step ends 800 m above the ellipsoid.
+        (lat, lon) = geodesy::near_ellipsoid(p + back * step);
+        p = geodesy::to_ecef(geodesy::Geodetic { lat, lon, height: 0.0 });
         gone += step;
-        if !wet(tiles, p) {
+        if !wet_at(tiles, (lat, lon)) {
             return gone;
         }
     }

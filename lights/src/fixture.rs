@@ -186,6 +186,12 @@ fn flashes(fixture: &Fixture) -> [Option<Flash>; 3] {
     }
 }
 
+/// Whether a fixture flashes. One that does not sends at every moment
+/// what it sends on average.
+pub(crate) fn flashing(fixture: &Fixture) -> bool {
+    flashes(fixture).iter().any(Option::is_some)
+}
+
 /// What a mapped fixture sends towards an observer.
 pub trait Photometry {
     /// The illuminance at which its control changes its mode, lx: see
@@ -310,14 +316,16 @@ impl Photometry for Fixture {
     }
 
     fn intensity(&self, toward: Toward, utc: f64, phase: f64) -> Modes {
-        let az = toward.azimuth();
-        let el = toward.elevation();
+        // Each is an arc function, and few fixtures need both.
+        let az = || toward.azimuth();
+        let el = || toward.elevation();
         match *self {
             Fixture::RunwayEdge { yellow_ahead } => {
-                let (colour, average) = if yellow_ahead && az.abs() < 90.0 { (Colour::AviationYellow, 67.0) } else { (INCANDESCENT, 125.0) };
-                Modes::night_only(colour.rgb() * (MIRL_NIGHT * average * l861_vertical(el)) as f32)
+                let (colour, average) = if yellow_ahead && az().abs() < 90.0 { (Colour::AviationYellow, 67.0) } else { (INCANDESCENT, 125.0) };
+                Modes::night_only(colour.rgb() * (MIRL_NIGHT * average * l861_vertical(el())) as f32)
             }
             Fixture::Threshold => {
+                let (az, el) = (az(), el());
                 if az.abs() < 90.0 {
                     // Table 3-2's nested rectangles about the approach,
                     // within table 3-3's 46 cd of green over the half.
@@ -333,7 +341,7 @@ impl Photometry for Fixture {
             Fixture::TaxiwayEdge => {
                 // Table 3-3: 2 cd from 0 to 6 degrees, "visible from 15
                 // to 90"; the rest is a rule.
-                let i = interpolate(el, &[(-5.0, 0.0), (0.0, 2.0), (6.0, 2.0), (15.0, 0.5), (90.0, 0.2)]);
+                let i = interpolate(el(), &[(-5.0, 0.0), (0.0, 2.0), (6.0, 2.0), (15.0, 0.5), (90.0, 0.2)]);
                 Modes::night_only(Colour::AviationBlue.rgb() * (MIRL_NIGHT * i) as f32)
             }
             Fixture::HeliportPerimeter => {
@@ -341,14 +349,14 @@ impl Photometry for Fixture {
                 // from 0 to 15 degrees and 5 cd from 16 to 90, the same
                 // in every azimuth (G.1.1). Below the level is a rule.
                 // The perimeter lights have no intensity steps.
-                let i = interpolate(el, &[(-5.0, 0.0), (0.0, 15.0), (15.0, 15.0), (16.0, 5.0), (90.0, 5.0)]);
+                let i = interpolate(el(), &[(-5.0, 0.0), (0.0, 15.0), (15.0, 15.0), (16.0, 5.0), (90.0, 5.0)]);
                 Modes::night_only(Colour::AviationGreen.rgb() * i as f32)
             }
             Fixture::Reil => {
                 // Style E at its low step by night: 300 cd effective
                 // over 10 by 30 degrees (AC 150/5345-51B table 1 and
                 // paragraph 3.4.1), its axis aimed 10 degrees up.
-                let beam = Nested::rectangles(&[(15.0, -5.0, 5.0, 300.0)]).at(az, el - 10.0);
+                let beam = Nested::rectangles(&[(15.0, -5.0, 5.0, 300.0)]).at(az(), el() - 10.0);
                 let on = showing(REIL_FLASH, utc, phase);
                 let (drawn, _) = shown(beam, REIL_FLASH.duration);
                 Modes::night_only(XENON.rgb() * if on { drawn as f32 } else { 0.0 })
@@ -360,8 +368,12 @@ impl Photometry for Fixture {
                 // middle; red half the white everywhere. The change
                 // from red to white is 3 minutes of arc wide
                 // (paragraph 3.2.1), here a straight mix.
-                let v = el - aim as f64;
-                let white = 30_000.0 * (-((az / 7.47).powi(2) + (v / 2.99).powi(2))).exp() * smooth_edge(az.abs(), 10.0, 12.0);
+                let az = az();
+                if az.abs() >= PAPI_EDGE {
+                    return Modes::default();
+                }
+                let v = el() - aim as f64;
+                let white = 30_000.0 * (-((az / 7.47).powi(2) + (v / 2.99).powi(2))).exp() * smooth_edge(az.abs(), 10.0, PAPI_EDGE);
                 let w = (v / (3.0 / 60.0) + 0.5).clamp(0.0, 1.0) as f32;
                 let colour = Colour::AviationRed.rgb() * 0.5 * (1.0 - w) + INCANDESCENT.rgb() * w;
                 let full = colour * white as f32;
@@ -373,11 +385,11 @@ impl Photometry for Fixture {
                 // each 150 ms (75 to 300) as a beam sweeps past
                 // (paragraphs 3.3.1 and 3.3.2). When a beam passes
                 // depends on where it is seen from.
-                let turn = (utc / BEACON_TURN + phase + az / 360.0).rem_euclid(1.0);
+                let turn = (utc / BEACON_TURN + phase + az() / 360.0).rem_euclid(1.0);
                 let width = BEACON_FLASH / BEACON_TURN;
                 // Table 1: 25,000 cd effective at 1 and 2 degrees,
                 // 50,000 at 3 to 7, 25,000 at 8 to 10; beyond, rules.
-                let effective = interpolate(el, &[(-3.0, 0.0), (0.0, 12_500.0), (1.5, 25_000.0), (3.0, 50_000.0), (7.0, 50_000.0), (9.0, 25_000.0), (15.0, 5_000.0), (40.0, 500.0), (90.0, 0.0)]);
+                let effective = interpolate(el(), &[(-3.0, 0.0), (0.0, 12_500.0), (1.5, 25_000.0), (3.0, 50_000.0), (7.0, 50_000.0), (9.0, 25_000.0), (15.0, 5_000.0), (40.0, 500.0), (90.0, 0.0)]);
                 let (drawn, _) = shown(effective, BEACON_FLASH);
                 let white = if turn < width { INCANDESCENT.rgb() * drawn as f32 } else { Vec3::ZERO };
                 // Green 0.15 of the white (the note under table 1).
@@ -389,8 +401,8 @@ impl Photometry for Fixture {
                 // candlepower. The 1928 AIEE description of an airway beacon
                 // gives six revolutions/min and a two-degree upward aim.
                 // Approximate the pencil beam by a Gaussian in elevation.
-                let v = 0.5_f64.powf(((el-2.) / 2.).powi(2));
-                let on = showing(MEMORIAL_FLASH, utc, phase + az / 360.);
+                let v = 0.5_f64.powf(((el()-2.) / 2.).powi(2));
+                let on = showing(MEMORIAL_FLASH, utc, phase + az() / 360.);
                 Modes::night_only(INCANDESCENT.rgb() * if on { (1.0e7*v) as f32 } else { 0. })
             }
             Fixture::Dcb24 { range_nm, flash } => {
@@ -401,7 +413,7 @@ impl Photometry for Fixture {
                 // USCG Aids to Navigation Manual – Technical, M16500.3A,
                 // table 6-13. Continue the log slope of the measured outer
                 // beam beyond its 15% point. Off-axis light falls rapidly.
-                let elevation = el.abs();
+                let elevation = el().abs();
                 let vertical = if elevation <= 2.3 {
                     0.5_f64.powf((elevation / 2.3).powi(2))
                 } else {
@@ -410,29 +422,29 @@ impl Photometry for Fixture {
                 let peak = shown(effective * vertical, flash.duration).0;
                 Modes::night_only(INCANDESCENT.rgb() * if showing(flash, utc, phase) { peak as f32 } else { 0. })
             }
-            Fixture::L810 => Modes::twilight_and_night(Colour::AviationRed.rgb() * (32.5 * l810_vertical(el)) as f32),
+            Fixture::L810 => Modes::twilight_and_night(Colour::AviationRed.rgb() * (32.5 * l810_vertical(el())) as f32),
             Fixture::L810Flashing => {
                 let on = showing(L864_FLASH, utc, phase);
-                Modes::twilight_and_night(Colour::AviationRed.rgb() * if on { (32.5 * l810_vertical(el)) as f32 } else { 0.0 })
+                Modes::twilight_and_night(Colour::AviationRed.rgb() * if on { (32.5 * l810_vertical(el())) as f32 } else { 0.0 })
             }
             Fixture::L864 | Fixture::TurbineL864 { .. } => {
                 let on = match *self {
                     Fixture::TurbineL864 { farm } => farm_showing(farm, utc, phase),
                     _ => showing(L864_FLASH, utc, phase),
                 };
-                let (drawn, _) = shown(2000.0 * medium_vertical(el), L864_FLASH.duration);
+                let (drawn, _) = shown(2000.0 * medium_vertical(el()), L864_FLASH.duration);
                 Modes::twilight_and_night(Colour::AviationRed.rgb() * if on { drawn as f32 } else { 0.0 })
             }
-            Fixture::L865 => l865(el, utc, phase, true),
+            Fixture::L865 => l865(el(), utc, phase, true),
             Fixture::L864L865 => {
-                let white = l865(el, utc, phase, false);
+                let white = l865(el(), utc, phase, false);
                 let red = Fixture::L864.intensity(toward, utc, phase);
                 Modes { day: white.day, twilight: white.twilight, night: red.night }
             }
             Fixture::L856 => {
                 // Table 3-2: 270,000, 20,000 and 2,000 cd effective by
                 // day, twilight and night, at 40 a minute.
-                let profile = medium_vertical(el);
+                let profile = medium_vertical(el());
                 let at = |effective: f64, flash: Flash| {
                     if showing(flash, utc, phase) { XENON.rgb() * shown(effective * profile, flash.duration).0 as f32 } else { Vec3::ZERO }
                 };
@@ -464,15 +476,15 @@ impl Photometry for Fixture {
                 // round in azimuth and within 20 degrees of the level,
                 // is a rule.
                 let d = 2000.0 * 0.9144 / 1852.0;
-                let i = 3.43e6 * 2e-7 * d * d * 0.8f64.powf(-d) * interpolate(el.abs(), &[(20.0, 1.0), (40.0, 0.1), (90.0, 0.0)]);
-                let (colour, shows) = if green { (Colour::AviationGreen, true) } else { (Colour::AviationRed, az.abs() <= 90.0) };
+                let i = 3.43e6 * 2e-7 * d * d * 0.8f64.powf(-d) * interpolate(el().abs(), &[(20.0, 1.0), (40.0, 0.1), (90.0, 0.0)]);
+                let (colour, shows) = if green { (Colour::AviationGreen, true) } else { (Colour::AviationRed, az().abs() <= 90.0) };
                 Modes::night_only(colour.rgb() * if shows { i as f32 } else { 0.0 })
             }
-            Fixture::Position { side } => Modes::always(position(side, az, el)),
+            Fixture::Position { side } => Modes::always(position(side, az(), el())),
             Fixture::Anticollision { white, rate } => {
                 // 14 CFR 23.1401(f): effective intensity by the angle
                 // above or below the aircraft's horizontal plane.
-                let effective = step(el.abs(), &[(5.0, 400.0), (10.0, 240.0), (20.0, 80.0), (30.0, 40.0), (75.0, 20.0)]).unwrap_or(0.0);
+                let effective = step(el().abs(), &[(5.0, 400.0), (10.0, 240.0), (20.0, 80.0), (30.0, 40.0), (75.0, 20.0)]).unwrap_or(0.0);
                 let flash = Flash::per_minute(rate as f64, if white { 0.0005 } else { 0.15 });
                 let on = showing(flash, utc, phase);
                 let (drawn, _) = shown(effective, flash.duration);
@@ -498,6 +510,8 @@ pub const MIRL_NIGHT: f64 = 0.3;
 /// (AC 150/5345-28H paragraph 3.3.8); 20% for an airport in a city, a
 /// rule.
 const PAPI_NIGHT: f32 = 0.2;
+/// How far to either side a PAPI sends anything, degrees: a rule.
+const PAPI_EDGE: f64 = 12.0;
 
 /// L-849: 120 flashes a minute (style E, AC 150/5345-51B paragraph
 /// 3.4.2), each a xenon discharge of about a millisecond.

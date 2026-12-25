@@ -9643,7 +9643,7 @@ impl Renderer {
                         // be (`landmark_fade`'s floor), where the camera
                         // is no higher than its top.
                         let up = middle.normalize();
-                        let over = ((camera - h.origin).dot(up) - cell.high() as f64).max(0.0);
+                        let over = ((camera - h.origin).dot(up) - cell.whole.high as f64).max(0.0);
                         let level = ((over / far) as f32).max(0.01);
                         let on_ground = across / level.sqrt();
                         // The most of its triangles, the thickest
@@ -11565,7 +11565,7 @@ impl Renderer {
             if sunlight.nearest_in_ball(offset + held.centre, held.around) >= nearest {
                 return nearest;
             }
-            held.cells.iter().filter(|cell| cell.count > 0).fold(nearest, |nearest, cell| nearest.min(sunlight.nearest_of(&cell.whole().from_camera(offset, cell.up, up))))
+            held.cells.iter().filter(|cell| cell.count > 0).fold(nearest, |nearest, cell| nearest.min(sunlight.nearest_of(&cell.whole.from_camera(offset, cell.up, up))))
         })
     }
 
@@ -11857,8 +11857,8 @@ impl Renderer {
             let offset = (held.origin - view.camera_pos).as_vec3();
             for cell in held.cells.iter().zip(casts).filter(|(_, casts)| **casts).map(|(cell, _)| cell) {
                 // Near enough for it to matter where in the cell they are.
-                let whole = [cell.whole()];
-                for lump in if heights.far(offset + cell.centre, cell.radius) { &whole[..] } else { &cell.lumps } {
+                let far = heights.far(offset + cell.centre, cell.radius);
+                for lump in if far { std::slice::from_ref(&cell.whole) } else { &cell.lumps[..] } {
                     heights.add(&lump.from_camera(offset, cell.up, view.ground.up));
                 }
             }
