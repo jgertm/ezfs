@@ -35,8 +35,6 @@ const LETTERS: render::ui::Font = render::ui::Font::Display;
 const BEYOND: f32 = 24.0;
 /// How far from its origin a sheet is used, m: its plane is true there.
 const FAR: f64 = 60_000.0;
-/// How many frames there are from one look at a block's scenery to the next's.
-const LOOK: u64 = 4;
 /// How many blocks the threads make at once.
 const AT_ONCE: usize = 4;
 /// How far from the flight the chart's tiles are wanted at the most, m; the
@@ -379,10 +377,7 @@ fn keep(app: &App, state: &mut State, own: [f32; 2], most: f32, style: &'static 
     if !whole || state.making.len() >= most {
         return;
     }
-    // One block is looked at, each few frames, for what has come since it was made.
-    if !now && !app.frame.is_multiple_of(LOOK) {
-        return;
-    }
+    // One block a frame is looked at for what has come since it was made.
     for _ in 0..if now { near.len() } else { 1 } {
         state.look = (state.look + 1) % near.len();
         let (at, sheet) = (near[state.look], state.now.as_ref().unwrap());
