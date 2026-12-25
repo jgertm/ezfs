@@ -35,8 +35,9 @@
 //!   and the present speed, at most `MOST_BANK`: the same turn-in and
 //!   roll-out at any speed. In LVL the bank wanted is none.
 //! - **Roll**: the bank's rate is `K_BANK` times what the bank lacks of
-//!   the one wanted, at most `ROLL_RATE` either way, through level and
-//!   never through inverted.
+//!   the one wanted, at most `ROLL_RATE` either way (up to
+//!   `FAR_ROLL_RATE` past 60 degrees), through level and never through
+//!   inverted.
 //! - **Altitude**: the altitude the altimeter shows set to QNH, which in
 //!   this atmosphere is the height above sea level (`sim::atmosphere`).
 //!   It takes the altitude at the moment it engages and holds that one.
@@ -47,7 +48,8 @@
 //! - **Pitch**: the flight path angle the vertical speed wanted needs;
 //!   the pitch attitude's rate is `K_PITCH` times what the flight path
 //!   lacks, at most `PITCH_RATE`, and never a pull or a push outside
-//!   `LOAD_FACTOR`: firm limits, to recover from an upset. Once steady
+//!   `LOAD_FACTOR`: firm limits, to recover from an upset, and wider far
+//!   from level (`FAR_LOAD_FACTOR`). Once steady
 //!   (the bank within `STEADY_BANK` of the one wanted, the vertical speed within
 //!   `STEADY_VS` of what it wants and the load factor within
 //!   `HOLD_LOAD_FACTOR`) it keeps to `HOLD_PITCH_RATE` and
@@ -126,6 +128,21 @@ pub const UPSET_VS: f64 = 1000.0 * 0.3048 / 60.0;
 /// flight, as a passenger takes it, and enough to hold the nose up in a
 /// 45-degree bank (1.41 g) while it rolls out.
 pub const LOAD_FACTOR: (f64, f64) = (0.5, 1.5);
+/// Far from level it takes more, to be back before the ground or the
+/// stall. With the flight path from the first to the second of these
+/// from level, rad, its limits widen to `FAR_LOAD_FACTOR`, g, the least
+/// limit load any aeroplane is built for (14 CFR 25.337(b)), and
+/// `FAR_PITCH_RATE`. Nose high or upside down it unloads the wing, to
+/// half a g under what the attitude carries and no further than no load,
+/// where half a g would hold the nose where it is (FAA, "Airplane Upset
+/// Recovery Training Aid", 2.6.3). Straight up the speed can run out
+/// first: then the wing stalls and it disconnects. Banked from the
+/// first to the second of `FAR_BANK` it rolls at up to `FAR_ROLL_RATE`.
+const FAR_PATH: (f64, f64) = (20.0 * PI / 180.0, 45.0 * PI / 180.0);
+pub const FAR_LOAD_FACTOR: f64 = 2.5;
+const FAR_PITCH_RATE: f64 = 15.0 * PI / 180.0;
+const FAR_BANK: (f64, f64) = (60.0 * PI / 180.0, 90.0 * PI / 180.0);
+const FAR_ROLL_RATE: f64 = 30.0 * PI / 180.0;
 /// Those it asks for once steady, g: a fifth of a g either way, which a
 /// passenger barely notices. With the wings level; in a turn, times the
 /// load factor of a level turn at the bank wanted.
@@ -183,12 +200,14 @@ const K_TRIM: f64 = 1.0 / 3.0;
 pub const TRIM_RATE: f64 = 0.02;
 
 /// The main wing's attached fraction (as the sections head for it at
-/// the angle of attack they meet, `sim::aero::Evaluation::attached`)
-/// under which it lowers the nose: about four degrees of angle of attack
-/// short of the stall for a gentle stall, two for a sharp one
-/// (`sim::section`'s logistic of 15 to 60 per radian). And under which,
-/// for `FAIL_TIME`, it gives up.
+/// the angle of attack they meet, `sim::aero::Evaluation::attached`, for
+/// a stall of `SHARPNESS`) under which it lowers the nose: 2.8 degrees of
+/// angle of attack short of the stall. And under which, for `FAIL_TIME`,
+/// it gives up: 1.4 degrees short.
 pub const PROTECT: f64 = 0.9;
+/// How abrupt the stall is that `PROTECT` and `FAIL` are for, 1/rad: the
+/// 172S's and the F4U's (`sim::section::Subsonic::stall_sharpness`).
+const SHARPNESS: f64 = 45.0;
 const K_PROTECT: f64 = 1.0;
 pub const FAIL: f64 = 0.75;
 pub const FAIL_TIME: f64 = 1.0;
@@ -283,14 +302,19 @@ impl Autopilot {
 }
 
 /// The main wing's attached fraction as its sections head for it, area
-/// weighted.
+/// weighted, each as a section of `SHARPNESS` has it as far short of the
+/// stall: a thin wing whose flow goes over many degrees (the T-38A's) has
+/// lost a tenth of it in its cruise, a long way short of the stall.
 fn wing_flow(ac: &Aircraft, e: &sim::aero::Evaluation) -> f64 {
     let (area, sum) = ac
         .strips
         .iter()
         .zip(&e.attached)
         .filter(|(strip, _)| strip.main)
-        .fold((0.0, 0.0), |(area, sum), (strip, f)| (area + strip.area, sum + strip.area * f));
+        .fold((0.0, 0.0), |(area, sum), (strip, f)| {
+            let odds = ((1.0 - f) / f.max(1e-9)).max(0.0);
+            (area + strip.area, sum + strip.area / (1.0 + odds.powf(SHARPNESS / strip.section.low_speed().stall_sharpness)))
+        });
     if area > 0.0 { sum / area } else { 1.0 }
 }
 
@@ -316,6 +340,12 @@ pub fn shown(heading: f64) -> String {
 fn bank_wanted(held: Option<f64>, heading: f64, speed: f64) -> f64 {
     let lacks = held.map_or(0.0, |held| (held - heading + PI).rem_euclid(TAU) - PI);
     (K_HDG * lacks * speed / G).atan().clamp(-MOST_BANK, MOST_BANK)
+}
+
+/// From `near` to `far` as `angle`, either way, goes from the first of
+/// `over` to the second.
+fn between(near: f64, far: f64, over: (f64, f64), angle: f64) -> f64 {
+    near + (far - near) * ((angle.abs() - over.0) / (over.1 - over.0)).clamp(0.0, 1.0)
 }
 
 /// Engages it, if it can be: not on the ground, not crashed, not with
@@ -434,7 +464,8 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     // rate that gives that bank rate.
     let turn = bank_wanted(ap.heading, yaw, inertial);
     let tilt = bank - turn;
-    let bank_rate = (-K_BANK * tilt).clamp(-ROLL_RATE, ROLL_RATE);
+    let roll_rate = between(ROLL_RATE, FAR_ROLL_RATE, FAR_BANK, bank);
+    let bank_rate = (-K_BANK * tilt).clamp(-roll_rate, roll_rate);
     let p_wanted = bank_rate - (q * sin_bank + r_ * cos_bank) * pitch.clamp(-1.0, 1.0).tan();
 
     // Altitude: the one it engaged at. The gentle limits once steady,
@@ -456,21 +487,23 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     let hold = (HOLD_LOAD_FACTOR.0 / turn.cos(), HOLD_LOAD_FACTOR.1 / turn.cos());
     let gentle = (hold.0..=hold.1).contains(&n);
     let steady = if ap.steady { tilt.abs() < UPSET_BANK && off < UPSET_VS } else { tilt.abs() < STEADY_BANK && off < STEADY_VS && gentle };
-    let (rate_limit, loads) = if steady { (HOLD_PITCH_RATE, hold) } else { (PITCH_RATE, LOAD_FACTOR) };
+    let path = (climb / inertial).clamp(-1.0, 1.0).asin();
+    let level = pitch.cos() * cos_bank;
+    // Half a g under what the attitude carries, never a push.
+    let firm = ((level - 0.5).clamp(0.0, LOAD_FACTOR.0), between(LOAD_FACTOR.1, FAR_LOAD_FACTOR, FAR_PATH, path));
+    let (rate_limit, loads) = if steady { (HOLD_PITCH_RATE, hold) } else { (between(PITCH_RATE, FAR_PITCH_RATE, FAR_PATH, path), firm) };
 
     // Pitch: the flight path that climb needs, at most `rate_limit`,
     // within the load factors; banked steeply, not at all until the
     // wings come up.
-    let path = (climb / inertial).clamp(-1.0, 1.0).asin();
     let path_wanted = (climb_wanted / inertial).clamp(-1.0, 1.0).asin();
     let pitch_rate = (K_PITCH * (path_wanted - path)).clamp(-rate_limit, rate_limit);
     let upright = ((cos_bank - 0.5) / 0.3).clamp(0.0, 1.0);
     let mut q_wanted = upright * (pitch_rate + r_ * sin_bank) / cos_bank.max(0.5);
-    let level = pitch.cos() * cos_bank;
     q_wanted = q_wanted.clamp(G * (loads.0 - level) / speed, G * (loads.1 - level) / speed);
     // And as the load factor is, which the angle of attack builds
     // behind the pitch rate: no more pull once at the limit.
-    q_wanted = q_wanted.clamp(q + 2.0 * G * (LOAD_FACTOR.0 - n) / speed, q + 2.0 * G * (LOAD_FACTOR.1 - n) / speed);
+    q_wanted = q_wanted.clamp(q + 2.0 * G * (firm.0 - n) / speed, q + 2.0 * G * (firm.1 - n) / speed);
     // Never into the stall: where the wing's flow begins to go, the nose
     // comes down.
     let flow = wing_flow(ac, &r.evaluation);

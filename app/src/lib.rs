@@ -48,6 +48,7 @@ mod touch;
 #[path = "stage/touch.rs"]
 mod touch;
 mod heightfield;
+mod held;
 mod hud;
 pub mod instruments;
 #[cfg(not(stage))]
@@ -140,6 +141,8 @@ pub(crate) const MAX_FRAME: f64 = 0.1;
 enum Noise {
     Absent,
     Asked(Rc<RefCell<Option<Result<Vec<u8>, String>>>>),
+    /// It did not come, and why: only a sky with cloud needs it.
+    Failed(String),
     There,
 }
 
@@ -164,7 +167,8 @@ fn sea_level_there(app: &mut App) -> bool {
         wanted.extend(placing.all_points(app).iter().flat_map(|&(lat, lon)| sea::wanted(lat, lon, 0.0)));
     }
     let flown = app.completed && !app.still && !app.driven && !app.flight.paused;
-    let there = app.sea.take(&mut app.geoid, flown).and_then(|()| app.sea.there(&mut app.geoid, &wanted));
+    app.sea.take(&mut app.geoid, flown);
+    let there = app.sea.there(&mut app.geoid, &wanted);
     if app.completed {
         app.sea.rest(&app.geoid, lat, lon);
     }
@@ -176,16 +180,29 @@ fn sea_level_there(app: &mut App) -> bool {
     }
     match there {
         Ok(there) => there,
-        // The page stops with the reason; the program ends.
-        #[cfg(target_arch = "wasm32")]
         Err(e) => {
-            fatal(&e);
-            app.stopped = true;
+            stop(app, &e);
             false
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        Err(e) => panic!("{e}"),
     }
+}
+
+/// Stops the page with the reason; ends the program.
+fn stop(_app: &mut App, why: &str) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        fatal(why);
+        _app.stopped = true;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    panic!("{why}");
+}
+
+/// Why a flight that waits for its ground would wait for ever: a file of
+/// the ground under it, or where it is to be placed, has failed.
+fn ground_lost(app: &App, cache: &tiles::TileCache, at: &sim::Telemetry) -> Option<String> {
+    let points = app.placing.map_or_else(|| vec![(at.lat.to_degrees(), at.lon.to_degrees())], |placing| placing.all_points(app));
+    points.iter().find_map(|&(lat, lon)| cache.failure(lat, lon)).map(String::from)
 }
 
 /// Whether a frame now would fly the flight on the ground a frame then
@@ -923,6 +940,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     // A renderer that has stopped drawing draws nothing more: the page
     // starts again with less, or ends (`recover`).
     if app.stopped {
+        #[cfg(target_arch = "wasm32")]
+        app.audio.stop();
         return false;
     }
     if let Some(failure) = app.renderer.failure() {
@@ -1059,6 +1078,10 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         None => input::gamepad::poll_tuned(&app.pads, &flying, &app.saved, &app.tunings),
     };
+    let by_mouse = |pads: &input::Tracking| pads.pad.as_ref().is_some_and(|pad| pad.id == input::mouse::ID);
+    if by_mouse(&app.pads) && !by_mouse(&pads) {
+        app.mouse.state = input::mouse::relieved(&app.mouse.state);
+    }
     app.pads = pads;
     let duty = air_combat::duty(app);
     let commands = match air_combat::commanded(app) {
@@ -1163,7 +1186,14 @@ fn frame(app: &mut App, now: f64) -> bool {
         heard.0.blasts = air_combat::heard(&app.aircraft, earth, combat.as_ref(), &flight, view.camera_pos, heard.0.speed_of_sound);
         (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, heard, run, combat, sight)
     });
+    let held = app.placing.is_some() || telemetry.height < TERRAIN_NEEDED_BELOW;
+    let lost = if waiting && held && app.pause.is_none() { ground_lost(app, &cache, &telemetry) } else { None };
     (app.combat, app.sight) = (combat, sight);
+    if let Some(why) = lost {
+        drop(cache);
+        stop(app, &why);
+        return false;
+    }
     let hidden = app.hide_aircraft || app.combat.as_ref().is_some_and(|c| c.struck);
     app.waited = waiting;
     app.audio.frame(&heard.0, heard.1, flight.paused || app.pause.is_some());
@@ -1898,7 +1928,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             });
         }
         let number = app.renderer.frame();
-        app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, waiting, app.combat.is_some()));
+        app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, waiting, app.combat.is_some(), restart_button(app)));
         let hud_visible = !app.start.bare && !app.driven;
         let cockpit = app.flight.camera == flight::Camera::Cockpit && !hidden;
         let ui = (hud_visible || cockpit).then(|| {
@@ -2127,7 +2157,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             }
         }
     }
-    app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, waiting, app.combat.is_some()));
+    app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, waiting, app.combat.is_some(), restart_button(app)));
     pause::publish(app);
     keeps
 }
@@ -2149,6 +2179,12 @@ fn cloud_noise(app: &mut App) -> bool {
             });
         }
         Noise::Absent => {}
+        // The page stops with the reason; the program ends.
+        Noise::Failed(why) if app.flight.weather.clouds.any() => {
+            let why = why.clone();
+            stop(app, &why);
+        }
+        Noise::Failed(_) => {}
         Noise::Asked(coming) => {
             let Some(got) = coming.borrow_mut().take() else { return false };
             match got.and_then(|bytes| install_cloud_noise(&mut app.renderer, &bytes)) {
@@ -2159,14 +2195,7 @@ fn cloud_noise(app: &mut App) -> bool {
                     // waited for it, and its picture was not complete.
                     return true;
                 }
-                // The page stops with the reason; the program ends.
-                #[cfg(target_arch = "wasm32")]
-                Err(e) => {
-                    fatal(&e);
-                    app.noise = Noise::Asked(Rc::new(RefCell::new(None)));
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                Err(e) => panic!("{e}"),
+                Err(why) => app.noise = Noise::Failed(why),
             }
         }
     }
@@ -2377,7 +2406,7 @@ fn forget_unused(app: &mut App) {
     if loaded.len() <= keep {
         return;
     }
-    let mut loaded: Vec<(TileId, u64)> = loaded.drain(..).map(|id| (id, app.frame - app.last_used.get(&id).copied().unwrap_or(app.frame))).collect();
+    let mut loaded: Vec<(TileId, u64)> = loaded.drain(..).map(|id| (id, held::idle(&mut app.last_used, id, app.frame))).collect();
     loaded.sort_by_key(|&(_, idle)| std::cmp::Reverse(idle));
     let mut held = loaded.len();
     let budgeted = app.budget.is_some();
@@ -2615,7 +2644,13 @@ fn watch_keyboard(app: &Shared) {
     listen(&window, "keyup", {
         let app = app.clone();
         move |event: KeyboardEvent| {
-            app.borrow_mut().keys.remove(&event.code());
+            let (code, keys) = (event.code(), &mut app.borrow_mut().keys);
+            keys.remove(&code);
+            // macOS does not say that a key was let go of while Command
+            // was down: with Command, all are let go of.
+            if code.starts_with("Meta") {
+                keys.clear();
+            }
         }
     });
     listen(&window, "blur", {
@@ -2699,14 +2734,14 @@ enum Placing {
 
 impl Placing {
     /// Where the ground must be the finest, degrees: the start of the
-    /// runway, and its threshold, which a start on final is placed
-    /// above; or the place asked for.
+    /// runway and its end, and the way to it of a start on final; or the
+    /// place asked for.
     fn points(self, start: &start::Start, site: &Site) -> Vec<(f64, f64)> {
         match self {
-            Placing::Runway(_) => [site.start(), site.on_centreline(-site.length / 2.0)]
-                .iter()
-                .map(|p| (p.lat.to_degrees(), p.lon.to_degrees()))
-                .collect(),
+            Placing::Runway(runway) => {
+                let way = (runway == flight::Runway::Final).then(|| flight::final_approach(site));
+                [site.start(), site.on_centreline(-site.length / 2.0)].into_iter().chain(way.into_iter().flatten()).map(|p| (p.lat.to_degrees(), p.lon.to_degrees())).collect()
+            }
             Placing::Start => vec![start::place(start, site)],
             Placing::Round => Vec::new(),
         }
@@ -2787,6 +2822,16 @@ fn gamepad_flies(app: &App) -> bool {
     flying_pad(app).is_some()
 }
 
+/// What the pad that flies prints on its button for a new start on the
+/// runway: none on the touch controls and on a joystick without one.
+fn restart_button(app: &App) -> Option<&'static str> {
+    let pad = flying_pad(app).filter(|pad| pad.id != input::touch::ID)?;
+    match pad.own.kind {
+        input::device::Kind::Joystick => pad.own.name(input::Function::StartOnRunway),
+        _ => Some(input::family::Family::of(&pad.id).name(8)),
+    }
+}
+
 /// The gamepad, joystick or touch controls that fly, if any do.
 fn flying_pad(app: &App) -> Option<&input::Pad> {
     app.pads.pad.as_ref().filter(|pad| pad.id != input::mouse::ID)
@@ -2828,14 +2873,14 @@ fn obey(app: &mut App, command: Command) {
     };
     if placing.is_none() {
         let cache = app.terrain.borrow();
-        let flight = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| flight::apply(&app.aircraft, earth, &app.site, &app.flight, command));
+        let flight = with_earth_for_now(&app.geoid, &cache.tiles, app.flight.weather, |earth| flight::apply(&app.aircraft, earth, &app.site, &app.flight, command));
         drop(cache);
         app.flight = flight;
     }
     if let Some(placing) = placing {
         place_for_now(app, placing);
         repicture(app);
-        // A reload now resumes the new start, not the flight before.
+        // A reload now does not resume the flight before.
         resume::save(app);
     }
 }
@@ -3067,7 +3112,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     #[cfg(not(target_arch = "wasm32"))]
     let _ = build;
     // A tutorial flies its own flight; the address keeps its settings.
-    let address = start.settings.clone();
+    let address = start::kept(&start);
     let start = start::flown(&start);
     loading::began(&window, "assets", "");
     // Everything the first frame needs, asked for at once: on a slow
@@ -3651,7 +3696,7 @@ fn hooks(app: &Shared) {
 /// whoever asks loads the page instead.
 async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     let start = start::parse(query).map_err(error)?;
-    let address = start.settings.clone();
+    let address = start::kept(&start);
     let start = start::flown(&start);
     let unindexed = start.settings.airport.is_some() && shared.borrow().index.is_none();
     if unindexed {

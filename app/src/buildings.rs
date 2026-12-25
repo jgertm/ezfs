@@ -314,11 +314,7 @@ impl Buildings {
     /// Hands the renderer the tiles to draw that it has not, notes what
     /// was used in `frame`, and lets go of what has not been for a while.
     pub fn settle(&mut self, renderer: &mut render::Renderer, selection: &Selection, frame: u64) {
-        for id in &selection.used {
-            if let Some(entry) = self.meshes.get_mut(id) {
-                entry.1 = frame;
-            }
-        }
+        crate::held::note(&mut self.meshes, &selection.used, frame);
         for id in selection.draws.iter().chain(&selection.casters) {
             if !renderer.has_bridges(key(*id))
                 && let Some((mesh, _)) = self.meshes.get(id)
@@ -488,7 +484,7 @@ async fn fetch(buildings: &Shared, node: Node) -> Result<(), Error> {
     };
     let mut b = buildings.borrow_mut();
     b.children.insert(tile.id, tile.children.clone());
-    b.meshes.insert(tile.id, (Rc::new(made), u64::MAX / 2));
+    b.meshes.insert(tile.id, (Rc::new(made), crate::held::ARRIVED));
     if let Some(far) = far {
         b.far.insert(tile.id, Rc::new(far));
     }

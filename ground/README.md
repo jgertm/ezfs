@@ -50,3 +50,4 @@ To add a region, put it before the last region and give its `area`.
 - One mixture applies to all regions, because `styles.json` has one region. Its sources are surveys of Sacramento and Houston.
 - Only regional terrain has covers. The world terrain has samples 600 m apart and has none.
 - Where OpenStreetMap has no land use and no buildings are known, a town has no cover.
+- The fine ground pattern lies on the plane of the starting airport. It stretches with distance: 1.3 times at 4,000 km.

@@ -11,7 +11,7 @@ use input::Keys;
 use session::airport::{Airport, Site};
 use session::flight::Flight;
 use session::pilot::{FRAME, Hand, Seen, Straight, Wanted, World, hands, see, turned};
-use session::tutorial::{self, Asked, Family, Place, Run, STEPS};
+use session::tutorial::{self, Asked, Done, Family, Place, Run, STEPS};
 use sim::{Aircraft, Earth};
 
 const EARTH: &Earth = &Earth::SMOOTH;
@@ -193,6 +193,15 @@ fn sloppy_learners_fly_the_whole_tutorial_without_a_mistake() -> Result<(), Stri
         assert_eq!(seen, (0..STEPS.len()).collect::<Vec<_>>(), "{style:?}");
     }
     Ok(())
+}
+
+/// The level step wants a height without a word of it: the climb before
+/// it has come so high.
+#[test]
+fn the_climb_ends_where_the_level_step_can() {
+    let done = |name: &str| STEPS[tutorial::named(name).unwrap()].done;
+    let (Done::Height(climbed), Done::Level { height, .. }) = (done("climb"), done("level")) else { panic!("other steps") };
+    assert!(climbed >= height, "{climbed} ft climbed, {height} ft wanted");
 }
 
 #[test]

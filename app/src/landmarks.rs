@@ -606,6 +606,9 @@ impl Landmarks {
         }
         self.arrived = deferred;
         for (level, mesh, chunks) in self.arrived_far.drain(..) {
+            if !crate::held::wants_pavement(&self.held, level, self.index.landmarks[level.0].levels.len()) {
+                continue;
+            }
             renderer.upload_pavement(key(level), &mesh);
             self.paved.insert(level, chunks);
             self.unpaved.remove(&level);

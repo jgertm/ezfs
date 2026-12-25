@@ -23,13 +23,19 @@ const KNOTS: f64 = 1.943_844;
 const FEET: f64 = 3.280_84;
 const FEET_PER_MINUTE: f64 = 196.850_4;
 
-/// What each readout should say, keyed by element id.
+/// What each readout should say, keyed by element id. A number rounded
+/// to nothing from below is -0.0, which prints its sign: 0.0 is added.
 /// In a round of Air Combat its own display says that it is lost.
-pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: bool, combat: bool) -> Vec<(&'static str, String)> {
+/// `restart` is what the pad that flies calls its button for a new start.
+pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: bool, combat: bool, restart: Option<&str>) -> Vec<(&'static str, String)> {
+    let crashed = match restart {
+        Some(button) => format!("CRASHED · {button} to reset / Pause to restart"),
+        None => "CRASHED · Pause to restart".into(),
+    };
     let warning = if flight.state.crashed && combat {
         ""
     } else if flight.state.crashed {
-        "CRASHED · View to reset / Pause to restart"
+        &crashed
     } else if flight.paused {
         "PAUSED"
     } else if loading {
@@ -43,9 +49,9 @@ pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: bool,
     vec![
         ("ias", format!("{:.0}", t.ias * KNOTS)),
         ("gs", format!("{:.0}", t.ground_speed * KNOTS)),
-        ("alt", format!("{:.0}", (t.altitude * FEET / 10.0).round() * 10.0)),
+        ("alt", format!("{:.0}", (t.altitude * FEET / 10.0).round() * 10.0 + 0.0)),
         ("hdg", format!("{:03.0}", t.heading.to_degrees().round() % 360.0)),
-        ("vs", format!("{:+.0}", (t.vertical_speed * FEET_PER_MINUTE / 50.0).round() * 50.0)),
+        ("vs", format!("{:+.0}", (t.vertical_speed * FEET_PER_MINUTE / 50.0).round() * 50.0 + 0.0)),
         ("g", format!("{load_factor:.1}")),
         ("thr", format!("{:.0}", c.throttle * 100.0)),
         // To the trim's step, a tenth of a percent (`input::trim::STEP`).

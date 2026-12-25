@@ -70,6 +70,7 @@ The code has no data about a model of a device. The build finds each file in the
 
 The pad that the pilot used last flies the aircraft. A pad is a gamepad, a stick, the mouse, or the touch controls.
 A stick at rest does not take control from a different pad. The keyboard always operates.
+A mouse that holds the controls off centre gives them up to a gamepad or a thumb that moves.
 A throttle or pedals add their controls to the pad that flies. If no pad is connected, they operate alone.
 
 ## Gladiator controls

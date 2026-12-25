@@ -160,6 +160,7 @@ def main():
     check(current.is_symlink() and os.readlink(current) == f"versions/{m1['version']}", "current is the version installed")
     names = [name for part in m1["parts"] for name in part["files"]]
     check(all((current / name).is_file() for name in names), f"all {len(names)} files unpacked")
+    check(sum(part["unpacked"] for part in m1["parts"]) == m1["unpacked"], "each part says how large it is unpacked")
     check({"ezfs-native", "native.json", "steam/capsule.png", "steam/hero.png"} <= set(names), "the program, its credits and the artwork among them")
     check((current / "data" / "data.txt").read_text() == "one\n", "the first build's file")
     check((root / "ezfs-deck.py").read_bytes() == installer.read_bytes(), "the installer is kept beside the install")
@@ -232,15 +233,32 @@ def main():
     check(refused.returncode != 0 and "not the bytes" in refused.stdout + refused.stderr, "a wrong chunk is refused")
     check(not (work / "elsewhere" / "current").exists(), "and nothing is installed from it")
 
-    # 6. Uninstall.
+    # 6. A directory with others' files is not installed into, and what
+    # is no install is not uninstalled.
+    Served.root = v2
+    games = root.parent
+    (games / "another game").mkdir()
+    refused = run(sys.executable, installer, "install", "--dir", str(games), "--site", origin, "--data", origin, "--steam-restart", "no", ok=False)
+    check(refused.returncode != 0 and not (games / "install.json").exists(), "a directory with other things in it is refused")
+    refused = run(sys.executable, installer, "uninstall", "--dir", str(games), "--yes", "--steam-restart", "no", ok=False)
+    check(refused.returncode != 0 and (games / "another game").is_dir() and root.is_dir(), "the directory that holds the install is not uninstalled")
+
+    # 7. Uninstall, with a file of somebody's in the install.
+    (root / "mine.txt").write_text("mine")
     run(sys.executable, root / "ezfs-deck.py", "uninstall", "--yes", "--steam-restart", "no")
-    check(not root.exists(), "the install is gone")
+    check([p.name for p in root.iterdir()] == ["mine.txt"], "the install is gone, and nothing else")
     shortcuts = list(vdf_read((config / "shortcuts.vdf").read_bytes())["shortcuts"].values())
     check(shortcuts == [OTHER], "only the other shortcut is left")
     check((config / "shortcuts.vdf").read_bytes() == original, "shortcuts.vdf is byte for byte as it was")
     check(not any((config / "grid").iterdir()), "the artwork is gone")
     check('"ezfs"' not in configset.read_text() and '"620"' in configset.read_text(), "the controller template is gone, the other kept")
     check(not desktop.exists(), "the menu entry is gone")
+
+    # 8. Again, alone in its directory: that goes too.
+    (root / "mine.txt").unlink()
+    run(sys.executable, installer, "install", "--site", origin, "--data", origin, "--steam-restart", "no")
+    run(sys.executable, installer, "uninstall", "--yes", "--steam-restart", "no")
+    check(not root.exists(), "nothing is left of an install alone")
     server.shutdown()
 
 

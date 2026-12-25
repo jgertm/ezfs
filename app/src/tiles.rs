@@ -1,7 +1,7 @@
 //! Terrain tiles in the browser: which are loaded, and fetching more.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use terrain::{Fetch, Index, Item, Page, TileId, Tiles};
@@ -18,8 +18,9 @@ pub struct TileCache {
     pub tiles: Tiles,
     /// Tiles and index pages asked for and not yet arrived.
     in_flight: HashSet<Item>,
-    /// Addresses that could not be fetched or read; not asked for again.
-    failed: HashSet<String>,
+    /// Addresses that could not be fetched or read, and why; not asked
+    /// for again.
+    failed: HashMap<String, String>,
     /// How many tiles have been loaded or let go of (`changes`).
     changes: u64,
 }
@@ -54,6 +55,13 @@ impl TileCache {
         self.failed.len()
     }
 
+    /// Why the finest ground at a point, degrees, will not come, if a file
+    /// that it needs has failed.
+    pub fn failure(&self, lat: f64, lon: f64) -> Option<&str> {
+        let needed = towards(&self.tiles, self.tiles.candidates(lat, lon));
+        needed.iter().filter(|fetch| fetch.certain).find_map(|fetch| self.failed.get(&fetch.address())).map(String::as_str)
+    }
+
     pub fn is_idle(&self) -> bool {
         self.in_flight.is_empty()
     }
@@ -70,7 +78,7 @@ pub async fn open() -> Result<SharedTiles, Error> {
     Ok(Rc::new(RefCell::new(TileCache {
         tiles: Tiles::new(index),
         in_flight: HashSet::new(),
-        failed: HashSet::new(),
+        failed: HashMap::new(),
         changes: 0,
     })))
 }
@@ -152,7 +160,7 @@ pub fn request(cache: &SharedTiles, wanted: impl IntoIterator<Item = TileId>) {
         let free = MAX_IN_FLIGHT.saturating_sub(c.in_flight.len());
         towards(&c.tiles, wanted)
             .into_iter()
-            .filter(|fetch| !c.in_flight.contains(&fetch.item) && !c.failed.contains(&fetch.address()))
+            .filter(|fetch| !c.in_flight.contains(&fetch.item) && !c.failed.contains_key(&fetch.address()))
             .take(free)
             .collect()
     };
@@ -164,8 +172,8 @@ pub fn request(cache: &SharedTiles, wanted: impl IntoIterator<Item = TileId>) {
             let mut c = cache.borrow_mut();
             c.in_flight.remove(&wanted.item);
             // What could not be fetched is not asked for again.
-            if result.is_err() {
-                c.failed.insert(wanted.address());
+            if let Err(why) = result {
+                c.failed.insert(wanted.address(), crate::said(&why));
                 if !wanted.certain {
                     crate::platform::may_be_absent(&wanted.address());
                 }

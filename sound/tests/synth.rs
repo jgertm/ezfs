@@ -1450,3 +1450,61 @@ fn the_return_comes_and_goes_without_a_click() {
     println!("from 2 m up: {levels:.2?}");
     assert!(levels.windows(2).all(|w| w[1] <= w[0] && w[1] > w[0] - 0.1) && *levels.last().unwrap() == 0.0);
 }
+
+/// A crash stops the state at the speeds the aircraft struck the ground
+/// with: its engines, and the wind over it, are not heard from there on.
+#[test]
+fn a_crashed_aircraft_is_silent() {
+    for name in ["T38A", "PC21", "C172"] {
+        let (ac, sound) = of(name);
+        flightlab::Day::STANDARD.earth(|earth| {
+            let site = flightlab::site();
+            let set = sim::Controls { throttle: 1.0, brake: 1.0, ..Default::default() };
+            let s = sim::State::at_rest(&ac, earth, site.lat, site.lon, 0.0, &set);
+            let flown = sim::State { vel: s.att * glam::DVec3::new(100.0, 0.0, 0.0), ..s };
+            for inside in [false, true] {
+                let level = |s: &sim::State| rms(&render(&sound, &session::sound::inputs(&ac, earth, s, s.pos + s.att * glam::DVec3::new(-20.0, 20.0, 0.0), inside)));
+                let (before, after) = (level(&flown), level(&sim::State { crashed: true, ..flown }));
+                assert!(before > 0.01 && after < 1e-4 * before, "{name}, inside {inside}: {before:.3} Pa before, {after:.5} Pa after");
+            }
+        });
+    }
+}
+
+/// A change of view, as the page and the native program play it: the
+/// recording's level steps down as the pressure steps up, or up as it
+/// steps down. No ten milliseconds of it are much louder than the louder
+/// of the two views.
+#[test]
+fn a_change_of_view_does_not_thump() {
+    let (ac, sound) = of("T38A");
+    let text = std::fs::read_to_string(std::env::var("T38A").unwrap()).unwrap();
+    let gains = session::sound::table(&text).unwrap().unwrap().gains();
+    flightlab::Day::STANDARD.earth(|earth| {
+        let site = flightlab::site();
+        let set = sim::Controls { throttle: 1.0, brake: 1.0, ..Default::default() };
+        let s = sim::State::at_rest(&ac, earth, site.lat, site.lon, 0.0, &set);
+        // The voices and the volume, quiet enough for the limiter to leave alone.
+        let view = |at: glam::DVec3, inside: bool, gain: f64| (mixed(&sound, &session::sound::inputs(&ac, earth, &s, s.pos + s.att * at, inside)), 0.02 * gain * gains[inside as usize]);
+        let cockpit = view(glam::DVec3::new(3.0, 0.0, -1.0), true, 1.0);
+        let chase = view(glam::DVec3::new(-15.0, 0.0, -5.0), false, 1.0);
+        let observer = view(glam::DVec3::new(-250.0, 280.0, 0.0), false, 12.0);
+        for (name, from, to) in [("cockpit to chase", &cockpit, &chase), ("chase to cockpit", &chase, &cockpit), ("observer to chase", &observer, &chase)] {
+            let (mut synth, mut volume) = (Synth::new(RATE), Volume::new(RATE));
+            let mut play = |(voices, level): &(sound::Voices, f64), seconds: f64| {
+                let mut out = vec![0.0f32; (seconds * RATE) as usize / 128 * 128];
+                for block in out.chunks_mut(128) {
+                    synth.render(voices, block);
+                    volume.apply(block, *level);
+                }
+                out
+            };
+            let loudest = |x: &[f32]| x.chunks_exact(480).map(rms).fold(0.0, f64::max);
+            let before = loudest(&play(from, 1.0)[24_000..]);
+            let change = play(to, 1.0);
+            let over = db(loudest(&change[..9_600]) / before.max(loudest(&change[24_000..])));
+            println!("{name}: {over:+.1} dB");
+            assert!(over < 1.5, "{name}: {over:+.1} dB over the louder view");
+        }
+    });
+}

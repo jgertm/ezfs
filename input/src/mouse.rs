@@ -210,6 +210,12 @@ pub fn lost(mouse: &Mouse, time: f64) -> Mouse {
     }
 }
 
+/// Another pad flies now: the stick centres, so that it does not hold the
+/// aircraft where it was left once that pad is at rest.
+pub fn relieved(mouse: &Mouse) -> Mouse {
+    Mouse { stick: (0.0, 0.0), ..*mouse }
+}
+
 /// The pointer moved by `(dx, dy)` CSS pixels (`movementX`, `movementY`,
 /// down positive). `look`: Shift is held.
 pub fn moved(mouse: &Mouse, tuning: &Tuning, dx: f64, dy: f64, look: bool, time: f64) -> Mouse {

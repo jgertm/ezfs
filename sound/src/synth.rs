@@ -563,22 +563,51 @@ pub const LOWEST: f64 = 20.0;
 /// Sound pressure to output: high-passed at `LOWEST`, scaled by the
 /// volume over `FULL_SCALE`, the volume followed over `SMOOTHING` so that
 /// muting does not click, and limited.
+///
+/// At a change of view the volume steps one way and the pressure the
+/// other, and the voices follow the pressure over `SMOOTHING` too: the
+/// louder of the two gains would meet the louder pressure, a thump. So a
+/// volume that steps down is followed over `CUT`, and one that steps up
+/// waits `WAIT` for the voices.
 pub struct Volume {
     now: f64,
+    /// The volume last headed for, and how many samples it still waits.
+    heads: f64,
+    waits: usize,
+    rate: f64,
     follow: f64,
+    cut: f64,
     gain: f64,
     state: f64,
 }
 
+/// How a change of view is followed, s: the volume's time constant down,
+/// a tenth of the voices', and its wait up, three of theirs. A volume
+/// that changes by `STEP` or less, as a factor, is no change of view.
+const CUT: f64 = SMOOTHING / 10.0;
+const WAIT: f64 = 3.0 * SMOOTHING;
+const STEP: f64 = 1.12;
+
 impl Volume {
     pub fn new(rate: f64) -> Volume {
-        Volume { now: 0.0, follow: 1.0 - (-1.0 / (SMOOTHING * rate)).exp(), gain: gain(LOWEST, rate), state: 0.0 }
+        let follow = |over: f64| 1.0 - (-1.0 / (over * rate)).exp();
+        Volume { now: 0.0, heads: 0.0, waits: 0, rate, follow: follow(SMOOTHING), cut: follow(CUT), gain: gain(LOWEST, rate), state: 0.0 }
     }
 
     /// Makes output of `out` (Pa), heading for `volume`.
     pub fn apply(&mut self, out: &mut [f32], volume: f64) {
+        // From silence or to it, the view is the same.
+        if self.heads > 0.0 && volume > STEP * self.heads {
+            self.waits = (WAIT * self.rate) as usize;
+        }
+        self.heads = volume;
+        let down = volume > 0.0 && self.now > STEP * volume;
         for o in out.iter_mut() {
-            self.now += self.follow * (volume - self.now);
+            if volume > self.now && self.waits > 0 {
+                self.waits -= 1;
+            } else {
+                self.now += if down { self.cut } else { self.follow } * (volume - self.now);
+            }
             let x = *o as f64;
             let heard = x - lowpass(x, &mut self.state, self.gain);
             *o = limit(heard * self.now / FULL_SCALE) as f32;

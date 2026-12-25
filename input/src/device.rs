@@ -209,6 +209,8 @@ pub struct Own {
     pub lever_of: u32,
     /// The throttles added to the pad, by their numbers.
     pub parts: Vec<u32>,
+    /// On the touch controls: a thumb is on one of them, moved or not.
+    pub touched: bool,
 }
 
 /// The first control with a function, of these.
@@ -276,7 +278,7 @@ pub fn read(device: &'static Device, raw: &Pad) -> Pad {
     Pad {
         axes: [Function::Roll, Function::Pitch, Function::LookX, Function::LookY, Function::Yaw].map(axis).to_vec(),
         buttons: device.buttons().map(value).collect(),
-        own: Own { kind: Kind::Joystick, buttons: device.buttons().collect(), axes: device.axes().collect(), lever, lever_of: raw.index, parts: Vec::new() },
+        own: Own { kind: Kind::Joystick, buttons: device.buttons().collect(), axes: device.axes().collect(), lever, lever_of: raw.index, ..Own::default() },
         ..raw.clone()
     }
 }

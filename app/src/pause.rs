@@ -717,6 +717,11 @@ fn edit_rows(app: &App, id: &str, text: &str) -> Vec<Row> {
     rows
 }
 fn screen_rows(app: &App) -> Vec<Row> {
+    // The gamepad setup takes the keys and the pads on whatever screen is
+    // open: its questions are what it shows.
+    if let Some(setup) = &app.setup {
+        return input::setup::panel(setup, app.saved.contains_key(&setup.id)).lines().map(|s| row(s, Action::None)).collect();
+    }
     let p = app.pause.as_ref().unwrap();
     let d = &p.draft;
     let (now, _) = fields_now(app);
@@ -966,22 +971,11 @@ fn screen_rows(app: &App) -> Vec<Row> {
             }
         }
         Screen::Help => {
-            if let Some(setup) = &app.setup {
-                input::setup::panel(setup, app.saved.contains_key(&setup.id))
-                    .lines()
-                    .map(|s| row(s, Action::None))
-                    .collect()
-            } else {
-                // The pad that flies, live, and its tuning; the keys.
-                let mut r = vec![
-                    row("Gamepad", Action::Screen(Screen::Pad)).with(gamepad_name(app), ""),
-                    row("Keys", Action::Screen(Screen::Keys)),
-                ];
-                if !app.setup_note.is_empty() {
-                    r.push(row(app.setup_note, Action::None));
-                }
-                r
-            }
+            // The pad that flies, live, and its tuning; the keys.
+            vec![
+                row("Gamepad", Action::Screen(Screen::Pad)).with(gamepad_name(app), ""),
+                row("Keys", Action::Screen(Screen::Keys)),
+            ]
         }
         // The pad that flies: the readout is beside the rows (`draw`).
         Screen::Pad => {
@@ -994,6 +988,9 @@ fn screen_rows(app: &App) -> Vec<Row> {
                 })
                 .collect();
             r.push(row("Set up gamepad", Action::Setup));
+            if !app.setup_note.is_empty() {
+                r.push(row(app.setup_note, Action::None));
+            }
             r
         }
         // What each binding does, then its keys and, with a pad that
@@ -1405,7 +1402,10 @@ fn resume(app: &mut App) {
             let before = app.start.settings.clone();
             let settings = staged(app, &d, utc);
             let loads = settings.loads(d.base.description.loading.as_ref()).map_err(platform::error)?;
-            let w = settings.weather();
+            // In a tutorial the weather is its own unless set here, and
+            // another aircraft, airport or mode ends it.
+            let leaves = app.tutorial.is_some() && (changed || d.airport.is_some() || settings.mode != before.mode);
+            let w = if leaves || settings.weather() != before.weather() { settings.weather() } else { app.flight.weather };
             let armed = d.base.description.fitted != app.base.description.fitted;
             if let Some((text, model)) = replacement {
                 let base = d.base.clone();
@@ -1416,6 +1416,9 @@ fn resume(app: &mut App) {
                 app.entry = d.entry;
             }
             app.start.settings = settings;
+            if leaves {
+                crate::tutorial::leave(app, d.airport.is_some());
+            }
             // Air Combat chosen begins a round; left, the flight goes on.
             let round = crate::air_combat::plays(app);
             if !round {
@@ -1456,7 +1459,7 @@ fn resume(app: &mut App) {
                 .set_stars(&crate::render_stars(&app.stars, utc));
             // The address says the session (`settings`); a new airport's
             // start is its runway's, not the place the address had.
-            let dropped: &[&str] = if d.airport.is_some() { &["lat", "lon", "agl", "heading", "pitch"] } else { &[] };
+            let dropped: &[&str] = if d.airport.is_some() || leaves { &crate::tutorial::PLACE } else { &[] };
             crate::remember(app, dropped);
             app.flight.reset_menu_input();
             app.pause = None;
@@ -1716,10 +1719,12 @@ pub(crate) fn pads(app: &mut App) -> bool {
         let r = rows(app);
         let p = app.pause.as_ref().unwrap();
         let on_reset = p.screen == Screen::Pad && matches!(r.get(focus(p)).map(|r| &r.action), Some(Action::Tune(crate::tune::Knob::ResetAll)));
-        let held = on_reset
+        let held = (on_reset
             && (app.pads.pad.as_ref().is_some_and(|pad| input::gamepad::held(pad, Function::Select))
                 || app.keys.contains("Enter")
-                || app.keys.contains("NumpadEnter"));
+                || app.keys.contains("NumpadEnter")))
+            // A finger, wherever the focus is.
+            || p.press.filter(|press| !press.dragged).and_then(|press| row_at(app, press.at)).is_some_and(|i| matches!(r[i].action, Action::Tune(crate::tune::Knob::ResetAll)));
         crate::tune::hold(app, held);
     }
     for button in edges {
@@ -1984,6 +1989,26 @@ fn row_bounds(app: &App, i: usize, start: usize, top: f32, height: f32) -> (f32,
         (left, top + (i - start) as f32 * height, width)
     }
 }
+/// The row of the open menu that does something at a place, renderer
+/// pixels.
+fn row_at(app: &App, (x, y): (f32, f32)) -> Option<usize> {
+    let p = app.pause.as_ref()?;
+    let (scale, top, height, capacity, start) = geometry(app);
+    rows(app).iter().enumerate().skip(start).take(capacity).find_map(|(i, row)| {
+        let (left, at, width) = row_bounds(app, i, start, top, height);
+        let width = if typing(p) { width } else { row_width(app, p) };
+        let inside = x >= left && x < left + width && y >= at - 9.0 * scale && y < at + height - 9.0 * scale;
+        (inside && !matches!(row.action, Action::None)).then_some(i)
+    })
+}
+
+/// Whether a finger at a place is the menu's though the touch controls
+/// can be tried beside it: on a row.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn takes_finger(app: &App, at: (f32, f32)) -> bool {
+    tries_controls(app) && row_at(app, at).is_some()
+}
+
 pub(crate) fn pointer(app: &mut App, x: f32, y: f32) -> bool {
     if app.pause.is_none() {
         if x < 210.0 && y < 55.0 {
@@ -2000,29 +2025,27 @@ pub(crate) fn pointer(app: &mut App, x: f32, y: f32) -> bool {
     if app.pause.as_ref().is_some_and(|p| p.edit.is_some() && !typing(p)) {
         activate(app, Action::Done);
     }
-    let (scale, top, height, capacity, start) = geometry(app);
+    let (scale, top, height, _, start) = geometry(app);
     let pn = panel(app);
     if if pn.touch { y < 55.0 * scale } else { y < pn.bar } {
         back(app);
         return true;
     }
     let r = rows(app);
-    for (i, row) in r.iter().enumerate().skip(start).take(capacity) {
-        let (left, at, width) = row_bounds(app, i, start, top, height);
+    if let Some(i) = row_at(app, (x, y)) {
+        let row = &r[i];
+        let (left, _, width) = row_bounds(app, i, start, top, height);
         let width = if typing(app.pause.as_ref().unwrap()) { width } else { row_width(app, app.pause.as_ref().unwrap()) };
-        if !matches!(row.action, Action::None) && x >= left && x < left + width && y >= at - 9.0 * scale && y < at + height - 9.0 * scale {
-            set_focus(app.pause.as_mut().unwrap(), i);
-            // A row that steps: its left quarter is its ◄, its right
-            // quarter its ►, with the touch controls.
-            let stepping = ends(app, app.pause.as_ref().unwrap(), row) > 0.0;
-            if stepping && x < left + width / 4.0 {
-                adjust(app, -1.0);
-            } else if stepping && x >= left + 3.0 * width / 4.0 {
-                adjust(app, 1.0);
-            } else {
-                activate(app, row.action.clone());
-            }
-            break;
+        set_focus(app.pause.as_mut().unwrap(), i);
+        // A row that steps: its left quarter is its ◄, its right
+        // quarter its ►, with the touch controls.
+        let stepping = ends(app, app.pause.as_ref().unwrap(), row) > 0.0;
+        if stepping && x < left + width / 4.0 {
+            adjust(app, -1.0);
+        } else if stepping && x >= left + 3.0 * width / 4.0 {
+            adjust(app, 1.0);
+        } else {
+            activate(app, row.action.clone());
         }
     }
     app.rested = None;
@@ -3137,57 +3160,72 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 x += kw + lw + 16.0 * u;
             }
         }
-    } else if app.flight.camera != crate::flight::Camera::Cockpit {
-        // Keep the established strip order, labels, units and optional entries.
-        let visible = shown(app);
-        // With the touch controls the Aircraft Actions list has the
-        // column, the strip's place too, while it is open: it shows the
-        // trims and flaps it sets.
-        if pn.touch {
-            if !app.flight.actions.open {
-                let t = touch_strip(app, visible.len());
-                let [left, top, width, height] = t.backing;
-                // Over the picture: faint at the top, over the sky; at the
-                // foot, over the aircraft and the ground, dark enough that a
-                // white wing behind it does not take its labels.
-                let alpha = if OVERLAY.touch_at_bottom { 0.55 } else { 0.3 };
-                frame.rect(left, top, width, height, [0.02, 0.04, 0.07, alpha]);
-                for ((id, label), (x, y)) in visible.iter().zip(&t.cells) {
+    } else {
+        // In the cockpit the panel has what the strip has.
+        if app.flight.camera != crate::flight::Camera::Cockpit {
+            // Keep the established strip order, labels, units and optional entries.
+            let visible = shown(app);
+            // With the touch controls the Aircraft Actions list has the
+            // column, the strip's place too, while it is open: it shows the
+            // trims and flaps it sets.
+            if pn.touch {
+                if !app.flight.actions.open {
+                    let t = touch_strip(app, visible.len());
+                    let [left, top, width, height] = t.backing;
+                    // Over the picture: faint at the top, over the sky; at the
+                    // foot, over the aircraft and the ground, dark enough that a
+                    // white wing behind it does not take its labels.
+                    let alpha = if OVERLAY.touch_at_bottom { 0.55 } else { 0.3 };
+                    frame.rect(left, top, width, height, [0.02, 0.04, 0.07, alpha]);
+                    for ((id, label), (x, y)) in visible.iter().zip(&t.cells) {
+                        let text = app.hud.text(id);
+                        frame.text(x - text.chars().count() as f32 * t.value * 7.0 / 16.0, *y, t.value, text, INK);
+                        frame.text(x - label.len() as f32 * t.label * 7.0 / 16.0, y + t.value + 3.0 * t.label / 7.5, t.label, label, DIM);
+                    }
+                }
+            } else {
+                let cell = (74.0 * s).min((w - 40.0) / visible.len().max(1) as f32);
+                let left = (w - cell * visible.len() as f32) / 2.0;
+                frame.rect(
+                    left - 12.0 * s,
+                    h - 86.0 * s,
+                    cell * visible.len() as f32 + 24.0 * s,
+                    62.0 * s,
+                    [0.02, 0.04, 0.07, 0.62],
+                );
+                for (i, (id, label)) in visible.iter().enumerate() {
                     let text = app.hud.text(id);
-                    frame.text(x - text.chars().count() as f32 * t.value * 7.0 / 16.0, *y, t.value, text, INK);
-                    frame.text(x - label.len() as f32 * t.label * 7.0 / 16.0, y + t.value + 3.0 * t.label / 7.5, t.label, label, DIM);
+                    let x = left + cell * (i as f32 + 0.5);
+                    let value_size = readout_size(app);
+                    let label_size = ts;
+                    frame.text(
+                        x - text.chars().count() as f32 * value_size * 7.0 / 16.0,
+                        h - 73.0 * s,
+                        value_size,
+                        text,
+                        INK,
+                    );
+                    frame.text(
+                        x - label.len() as f32 * label_size * 7.0 / 16.0,
+                        h - 44.0 * s,
+                        label_size,
+                        label,
+                        DIM,
+                    );
                 }
             }
-        } else {
-            let cell = (74.0 * s).min((w - 40.0) / visible.len().max(1) as f32);
-            let left = (w - cell * visible.len() as f32) / 2.0;
-            frame.rect(
-                left - 12.0 * s,
-                h - 86.0 * s,
-                cell * visible.len() as f32 + 24.0 * s,
-                62.0 * s,
-                [0.02, 0.04, 0.07, 0.62],
+            frame.text(
+                lx(24.0 * s),
+                if !pn.touch {
+                    h - 117.0 * s
+                } else {
+                    let b = touch_strip(app, visible.len()).backing;
+                    if OVERLAY.touch_at_bottom { b[1] - ts - 8.0 * pn.k } else { b[1] + b[3] + 22.0 * pn.k }
+                },
+                ts,
+                app.hud.text("brake"),
+                GOLD,
             );
-            for (i, (id, label)) in visible.iter().enumerate() {
-                let text = app.hud.text(id);
-                let x = left + cell * (i as f32 + 0.5);
-                let value_size = readout_size(app);
-                let label_size = ts;
-                frame.text(
-                    x - text.chars().count() as f32 * value_size * 7.0 / 16.0,
-                    h - 73.0 * s,
-                    value_size,
-                    text,
-                    INK,
-                );
-                frame.text(
-                    x - label.len() as f32 * label_size * 7.0 / 16.0,
-                    h - 44.0 * s,
-                    label_size,
-                    label,
-                    DIM,
-                );
-            }
         }
         let warning = app.hud.text("warning");
         if !warning.is_empty() {
@@ -3199,18 +3237,6 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 GOLD,
             );
         }
-        frame.text(
-            lx(24.0 * s),
-            if !pn.touch {
-                h - 117.0 * s
-            } else {
-                let b = touch_strip(app, visible.len()).backing;
-                if OVERLAY.touch_at_bottom { b[1] - ts - 8.0 * pn.k } else { b[1] + b[3] + 22.0 * pn.k }
-            },
-            ts,
-            app.hud.text("brake"),
-            GOLD,
-        );
         // Build-supplied mandatory attribution remains visible on both platforms.
         for (i, id) in ["status", "setup", "pad-raw"].iter().enumerate() {
             for (j, line) in app.hud.text(id).lines().take(8).enumerate() {

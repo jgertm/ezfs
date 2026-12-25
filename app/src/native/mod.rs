@@ -33,6 +33,12 @@ pub fn keep_level_in(path: std::path::PathBuf) {
     let _ = crate::fidelity::KEPT_IN.set(path);
 }
 
+/// Keeps the gamepads' layouts and tunings and the mouse's in this file,
+/// and starts the next flight with them (`gamepad`).
+pub fn keep_pads_in(path: std::path::PathBuf) {
+    let _ = crate::gamepad::KEPT_IN.set(path);
+}
+
 /// The first wait after a frame whose surface gave no texture (`Sim::wait`).
 pub const REFUSED_WAIT: Duration = Duration::from_millis(4);
 
@@ -138,6 +144,7 @@ impl Sim {
         let window: Window = Rc::new(Page::default());
         window.size.set(options.size);
         *window.address.borrow_mut() = query.to_string();
+        crate::gamepad::load(&window);
         let unseen = matches!(options.target, render::NativeTarget::Null);
         *window.target.borrow_mut() = Some(options.target);
         window.present.set(Some(options.present));
@@ -499,12 +506,18 @@ impl Sim {
     }
 
     /// A layout the pilot set up for the pad `id` in a run before, as it
-    /// is kept: `input::Layout` as JSON.
+    /// is kept: `input::Layout` as JSON; or a tuning, as `gamepad` names
+    /// them.
     pub fn set_layout(&mut self, id: &str, layout: &str) {
         if let Some(tape) = self.tape() {
             tape.encoder().layout(id, layout);
         }
         self.window.layouts.borrow_mut().insert(id.to_string(), layout.to_string());
+        if id == "mouse"
+            && let Some(tuning) = crate::gamepad::saved_mouse(&self.window)
+        {
+            self.app.borrow_mut().mouse.tuning = tuning;
+        }
     }
 
     /// The layout kept for the pad `id`, as `set_layout` takes it.

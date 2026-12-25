@@ -322,6 +322,10 @@ fn pointer(shared: &Shared, kind: Kind, event: &Event) {
             let context = Context { mode: app.touch.mode, throttle: app.flight.controls.throttle, duty: crate::air_combat::duty(app) };
             let status = status(app);
             let shown = move |c: Control| status.shows(c);
+            // A row of the Gamepad screen, on which the controls can be tried.
+            if app.touch.layout.control_at(at, &shown).is_none() && crate::pause::takes_finger(app, ((at.0 * k) as f32, (at.1 * k) as f32)) {
+                return;
+            }
             let page = &mut app.touch;
             page.state = touch::down(&page.state, &page.layout, id, at, context, &shown);
             page.stamp = now;

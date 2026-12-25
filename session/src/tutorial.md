@@ -100,7 +100,7 @@ mouse: KEEP THE NOSE JUST ABOVE THE HORIZON (ALT RISES, VS SHOWS CLIMB RATE).
 pad: KEEP THE NOSE JUST ABOVE THE HORIZON (ALT RISES, VS SHOWS CLIMB RATE).
 stick: KEEP THE NOSE JUST ABOVE THE HORIZON (ALT RISES, VS SHOWS CLIMB RATE).
 touch: KEEP THE NOSE JUST ABOVE THE HORIZON (ALT RISES, VS SHOWS CLIMB RATE).
-done (not shown): climb to 300 ft above the runway. ALT is altitude, VS is vertical speed.
+done (not shown): climb to 500 ft above the runway. ALT is altitude, VS is vertical speed.
 
 ## 09 turn
 keys: TAP [A] TO TILT LEFT. HDG CHANGES. TAP [D] TO LEVEL THE WINGS.
@@ -116,7 +116,7 @@ mouse: MOVE THE MOUSE AWAY TO PUT THE NOSE ON THE HORIZON. THE CLIMB STOPS (VS N
 pad: PUSH [L STICK] TO PUT THE NOSE ON THE HORIZON. THE CLIMB STOPS (VS NEAR 0).
 stick: PUSH [STICK] TO PUT THE NOSE ON THE HORIZON. THE CLIMB STOPS (VS NEAR 0).
 touch: SLIDE [PITCH · ROLL] UP TO PUT THE NOSE ON THE HORIZON. THE CLIMB STOPS.
-done (not shown): at 500 ft above the runway or higher, the vertical speed within 300 ft/min of zero for 1 s. The step starts at 850 ft. The altitude and heading are free.
+done (not shown): at 500 ft above the runway or higher, the vertical speed within 300 ft/min of zero for 1 s. TRY AGAIN starts the step at 850 ft. The altitude and heading are free.
 
 ## 11 hold
 keys: PRESS [\] FOR AUTOPILOT (AP). IT HOLDS ALT AND LEVELS WINGS. PITCH OR ROLL TO STOP IT.

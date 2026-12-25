@@ -64,6 +64,11 @@ TIMEOUT = 30.0
 ARTWORK = {"capsule.png": "{}p.png", "wide.png": "{}.png", "hero.png": "{}_hero.png", "logo.png": "{}_logo.png"}
 
 
+# What an install is made of (above), but for `install.json` and
+# `current`, by which it is known for one of this script's.
+MADE = [NAME, "ezfs-deck.py", "icon.png", "versions", "downloads", "ezfs-deck.py.new", f"{NAME}.new", "current.new"]
+
+
 class Failed(Exception):
     pass
 
@@ -435,6 +440,20 @@ Exec={script} uninstall --dir "{root}" --gui
 """
 
 
+def installed_in(root):
+    """Whether an install of this script's is in `root`."""
+    return (root / "install.json").is_file() and (root / "current").is_symlink()
+
+
+def usable(root):
+    """Whether nothing in `root` is anybody else's: what an install made
+    of it, or began to make, may be there."""
+    if not root.exists() or installed_in(root):
+        return True
+    names = {"install.json", "current", *MADE}
+    return root.is_dir() and not (root / NAME).is_dir() and all(p.name in names for p in root.iterdir())
+
+
 def free_bytes(path):
     path.mkdir(parents=True, exist_ok=True)
     return shutil.disk_usage(path).free
@@ -448,9 +467,11 @@ def take(root, site, data, m, ui):
     have = {p["sha256"]: p for p in current["parts"]} if current else {}
     missing = [p for p in m["parts"] if p["sha256"] not in have]
     needed = sum(p["size"] for p in missing)
-    unpacked = sum(p.get("unpacked", 0) for p in missing) or m["unpacked"]
-    if free_bytes(root) < needed + unpacked + (1 << 30):
-        raise Failed(f"{(needed + unpacked) / 1e9:.1f} GB of free space are needed in {root}; there are {free_bytes(root) / 1e9:.1f}")
+    # An older manifest does not say it of each part.
+    unpacked = sum(p["unpacked"] for p in missing) if all("unpacked" in p for p in missing) else m["unpacked"]
+    wanted = needed + unpacked + (1 << 30)
+    if free_bytes(root) < wanted:
+        raise Failed(f"{wanted / 1e9:.1f} GB of free space are needed in {root}; there are {free_bytes(root) / 1e9:.1f}")
     log(f"{NAME} {version}: {len(missing)} of {len(m['parts'])} parts to download, {needed / 1e6:.0f} MB")
 
     versions = root / "versions"
@@ -573,6 +594,8 @@ def data_origin(site, m, given):
 
 def install(args, ui):
     root = Path(args.dir).expanduser().absolute()
+    if not usable(root):
+        raise Failed(f"{root} has other files in it: give {NAME} a directory of its own, as --dir {root / NAME}")
     site, _, given = settings(root, args)
     m = manifest(site)
     data = data_origin(site, m, given)
@@ -625,14 +648,22 @@ def update(args, ui):
 
 def uninstall(args, ui):
     root = Path(args.dir).expanduser().absolute()
-    if not (root / "current").exists() and not (root / NAME).exists():
+    if not installed_in(root):
         raise Failed(f"{NAME} is not installed in {root}")
     if not args.yes and not ui.ask(f"Remove {NAME} from {root} and from Steam?"):
         return
     if not remove_from_steam(root, ui, args.steam_restart):
         raise Failed("Steam is running: its shortcut can be removed only with Steam closed")
     (APPLICATIONS / f"{NAME}.desktop").unlink(missing_ok=True)
-    shutil.rmtree(root)
+    for name in [*MADE, "current", "install.json"]:
+        path = root / name
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink(missing_ok=True)
+    # Whatever else is in it is not this script's.
+    if not any(root.iterdir()):
+        root.rmdir()
     ui.info(f"{NAME} is removed. What it keeps (benchmarks, logs) is in {HOME / '.local' / 'share' / NAME}.")
 
 

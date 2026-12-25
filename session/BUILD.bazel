@@ -162,6 +162,31 @@ rust_test(
     ],
 )
 
+# The start on final, in each aircraft: over rising ground, at its
+# speed against the stall as flown, and in a wind.
+rust_test(
+    name = "on_final_test",
+    size = "small",
+    srcs = ["tests/on_final.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/t38a:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"EZFS_THREADS": "4"},
+    tags = ["cpu:4"],
+    deps = [
+        ":session",
+        "//flightlab",
+        "//laps",
+        "//sim",
+    ],
+)
+
 # The autopilot, the wing leveller, end to end in each aircraft: from
 # level flight, a climb, a descent, a turn, an upset, an updraft and
 # turbulence, to wings level and back at the altitude it was engaged

@@ -75,13 +75,15 @@ pub fn points_to_autopilot(app: &App) -> bool {
 /// the address, so that a reload starts it; an end takes `tutorial` out
 /// of the address and leaves the rest.
 pub fn follow(app: &mut App, run: Option<Run>) {
-    app.tutorial_chosen = false;
+    // START is kept while the flight waits to be put at the step's place.
+    app.tutorial_chosen &= app.waited || app.tutorial.is_some_and(|r| r.place);
     let before = app.tutorial.map(|r| r.progress.step);
     app.tutorial = run.filter(|r| !r.ended);
     if run.is_some_and(|r| r.ended) && before.is_some() {
         // Ended: the flight goes on from where the tutorial left it, the
         // autopilot flying it.
         app.tutorial_before = None;
+        stay(app);
         app.tutorial_end = Some(crate::platform::utc_ms() / 1000.0 + END);
     }
     // The first visit's control: until the first flight input or its
@@ -95,7 +97,7 @@ pub fn follow(app: &mut App, run: Option<Run>) {
     let now = app.tutorial.map(|r| r.progress.step);
     if before != now {
         app.start.settings.tutorial = now.map(|n| STEPS[n].name.to_string());
-        crate::remember(app, &[]);
+        crate::remember(app, if now.is_none() { &PLACE } else { &[] });
     }
     let shown = if app.tutorial.is_none() && app.tutorial_offer.is_some() {
         serde_json::json!({ "offer": true }).to_string()
@@ -106,6 +108,33 @@ pub fn follow(app: &mut App, run: Option<Run>) {
         crate::set_body(&app.window, "data-tutorial", (!shown.is_empty()).then_some(shown.as_str()));
         app.tutorial_shown = shown;
     }
+}
+
+/// What an address says of the place of a start.
+pub(crate) const PLACE: [&str; 5] = ["lat", "lon", "agl", "heading", "pitch"];
+
+/// The flight goes on from the tutorial's: the address is for its
+/// airport, not for the one before, so that a reload resumes it. No
+/// `airport` is Palo Alto, which the tutorial flies from.
+fn stay(app: &mut App) {
+    app.start.settings.airport = None;
+    app.start.settings.runway = Some(app.runway.clone());
+    app.start.place = None;
+    app.start.agl = 0.0;
+    app.start.heading = None;
+}
+
+/// Another aircraft, airport or mode was chosen in the tutorial: it is
+/// over, and the flight before it too. `airport`: the new settings name
+/// one.
+pub(crate) fn leave(app: &mut App, airport: bool) {
+    if !airport {
+        stay(app);
+    }
+    app.tutorial = None;
+    app.tutorial_chosen = false;
+    app.tutorial_before = None;
+    app.start.settings.tutorial = None;
 }
 
 /// What `data-tutorial` says: see the module.
@@ -512,6 +541,7 @@ pub struct Before {
     code: String,
     airport: session::airport::Airport,
     runway: String,
+    placing: Option<crate::Placing>,
 }
 
 /// Whether a tutorial can start in this flight: always in the page,
@@ -556,8 +586,10 @@ pub fn step_by(app: &mut App, up: bool) {
     }
 }
 
-/// The tutorial at `step`, from its place.
+/// The tutorial at `step`, from its place, once the ground there has
+/// come.
 fn go(app: &mut App, step: usize) {
+    crate::place_for_now(app, crate::Placing::Runway(crate::flight::Runway::LinedUp));
     app.tutorial = Some(tutorial::begin(step, family(app)));
     app.tutorial_focus = 0;
 }
@@ -582,7 +614,7 @@ pub fn start(app: &mut App, step: usize) {
     asked.settings.tutorial = Some(name);
     let flown = crate::start::flown(&asked);
     let Ok(chosen) = crate::start::chosen(&flown, &app.home, None) else { return };
-    let before = Before { flight: app.flight, mode: app.start.settings.mode, combat: app.combat.take(), site: app.site.clone(), code: app.code.clone(), airport: app.airport.clone(), runway: app.runway.clone() };
+    let before = Before { flight: app.flight, mode: app.start.settings.mode, combat: app.combat.take(), site: app.site.clone(), code: app.code.clone(), airport: app.airport.clone(), runway: app.runway.clone(), placing: app.placing };
     app.tutorial_before.get_or_insert(before);
     app.start.settings.mode = Mode::Free;
     let utc = crate::start::utc(&flown, crate::platform::utc_ms() / 1000.0);
@@ -616,9 +648,14 @@ pub fn end(app: &mut App) {
         app.code = b.code;
         app.airport = b.airport;
         app.runway = b.runway;
+        (app.placing, app.beginning) = (b.placing, None);
+        app.start.settings.tutorial = None;
+        crate::remember(app, &[]);
+    } else {
+        stay(app);
+        app.start.settings.tutorial = None;
+        crate::remember(app, &PLACE);
     }
-    app.start.settings.tutorial = None;
-    crate::remember(app, &[]);
 }
 
 fn on_intro(app: &App) -> bool {

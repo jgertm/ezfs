@@ -218,10 +218,10 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry) {
     let feet = (t.altitude * 3.28084) as f32;
     scale(f, 189., 76., feet.rem_euclid(1000.), 1000., "FT");
     f.rect(168., 69., 42., 16., FACE);
-    Face::Display.centered(f, 189., 71., 10., &format!("{feet:.0}"), WHITE);
+    Face::Display.centered(f, 189., 71., 10., &format!("{:.0}", feet.round() + 0.), WHITE);
     let climb = (t.vertical_speed * 196.8504) as f32;
     Face::Display.centered(f, 184., 139., 8., "VS FPM", CYAN);
-    Face::Display.centered(f, 184., 152., 10., &format!("{climb:+.0}"), WHITE);
+    Face::Display.centered(f, 184., 152., 10., &format!("{:+.0}", climb.round() + 0.), WHITE);
     f.line(
         [213., 80.],
         [213., 80. - (climb * 0.026).clamp(-55., 55.)],

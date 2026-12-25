@@ -175,3 +175,15 @@ fn the_address_is_the_session() {
     let said = headless::try_start(&format!("?{OTHERS}&{PLAIN}&date=2026-04-20&time=17:30&load=170,170"), headless::SMALL).err().unwrap_or_default();
     assert!(said.contains("load=170,170: 5 loads"), "{said}");
 }
+
+/// An address as a site shares it, its commas encoded and the site's own
+/// keys added, is the address shared.
+#[test]
+fn an_address_shared_by_a_site_is_the_same_start() {
+    let start = |more: &str| {
+        let sim = &mut headless::start(&format!("?{PLAIN}&date=2026-04-20&time=17:30&{more}"), headless::SMALL);
+        headless::frames(sim, 1);
+        (json(sim, "data-weather"), flight(sim)["airport"].clone())
+    };
+    assert_eq!(start("wind=270%2C15&airport=KSQL&fbclid=IwAR2x&utm_source=x"), start("wind=270,15&airport=KSQL"));
+}

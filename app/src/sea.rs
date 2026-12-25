@@ -7,7 +7,7 @@
 //! (`there`): nothing stands in for sea level.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -62,9 +62,12 @@ pub async fn load(tiles: Vec<GeoidTile>) -> Result<(Geoid, String), platform::Er
 pub struct Sea {
     /// The tiles' labels (`load`).
     pub digest: String,
-    asked: BTreeSet<GeoidTile>,
+    asked: Rc<RefCell<BTreeSet<GeoidTile>>>,
     come: Rc<RefCell<Vec<(GeoidTile, Result<Vec<u8>, String>)>>>,
-    /// Whether the rest of the model has been asked for (`rest`).
+    /// The tiles that did not come, or could not be read, and why: only
+    /// a frame that needs one stops for it (`there`).
+    failed: BTreeMap<GeoidTile, String>,
+    /// Whether the rest of the model is being asked for (`rest`).
     rest: bool,
 }
 
@@ -76,25 +79,32 @@ impl Sea {
 
     /// Takes the tiles that have come into `geoid`: all of them, or one
     /// for a frame of a flight flown, each a millisecond or two to read.
-    pub fn take(&mut self, geoid: &mut Arc<Geoid>, one: bool) -> Result<(), String> {
+    pub fn take(&mut self, geoid: &mut Arc<Geoid>, one: bool) {
         loop {
-            let Some((tile, file)) = self.come.borrow_mut().pop() else { return Ok(()) };
-            Arc::make_mut(geoid).insert(&file?).map_err(|e| format!("{}: {e}", path(tile, &self.digest)))?;
+            let Some((tile, file)) = self.come.borrow_mut().pop() else { return };
+            let read = file.and_then(|file| Arc::make_mut(geoid).insert(&file).map_err(|e| format!("{}: {e}", path(tile, &self.digest))));
+            if let Err(why) = read {
+                self.failed.insert(tile, why);
+            }
             if one {
-                return Ok(());
+                return;
             }
         }
     }
 
     /// Whether `geoid` has every one of `tiles`; those it has not are
-    /// asked for, and taken as soon as they have come.
+    /// asked for, and taken as soon as they have come. One that failed is
+    /// the error.
     pub fn there(&mut self, geoid: &mut Arc<Geoid>, tiles: &[GeoidTile]) -> Result<bool, String> {
         if tiles.iter().all(|&tile| geoid.has(tile)) {
             return Ok(true);
         }
-        self.take(geoid, false)?;
+        self.take(geoid, false);
+        if let Some(why) = tiles.iter().find_map(|tile| self.failed.get(tile)) {
+            return Err(why.clone());
+        }
         for &tile in tiles.iter().filter(|&&tile| !geoid.has(tile)) {
-            if self.asked.insert(tile) {
+            if self.asked.borrow_mut().insert(tile) {
                 let (come, at) = (self.come.clone(), path(tile, &self.digest));
                 platform::spawn(async move {
                     let file = assets::load_bytes(&at).await.map_err(|e| crate::said(&e));
@@ -107,7 +117,9 @@ impl Sea {
 
     /// Asks for every tile `geoid` has not and none has asked for, the
     /// nearest to a latitude and longitude, degrees, first, one after
-    /// another: once, when the picture is first complete.
+    /// another: once, when the picture is first complete. A tile counts
+    /// as asked for only in its turn: a frame that needs one asks for it
+    /// before that (`there`).
     pub fn rest(&mut self, geoid: &Geoid, lat: f64, lon: f64) {
         if std::mem::replace(&mut self.rest, true) {
             return;
@@ -117,12 +129,14 @@ impl Sea {
             let columns = (tile.column as i32 - here.column as i32).rem_euclid(terrain_columns());
             (tile.row as i32 - here.row as i32).abs().max(columns.min(terrain_columns() - columns))
         };
-        let mut tiles: Vec<GeoidTile> = GeoidTile::all().filter(|&tile| !geoid.has(tile) && !self.asked.contains(&tile)).collect();
+        let mut tiles: Vec<GeoidTile> = GeoidTile::all().filter(|&tile| !geoid.has(tile)).collect();
         tiles.sort_by_key(apart);
-        self.asked.extend(tiles.iter().copied());
-        let (come, digest) = (self.come.clone(), self.digest.clone());
+        let (asked, come, digest) = (self.asked.clone(), self.come.clone(), self.digest.clone());
         platform::spawn(async move {
             for tile in tiles {
+                if !asked.borrow_mut().insert(tile) {
+                    continue;
+                }
                 let file = assets::load_bytes(&path(tile, &digest)).await.map_err(|e| crate::said(&e));
                 come.borrow_mut().push((tile, file));
             }

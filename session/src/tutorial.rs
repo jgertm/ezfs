@@ -208,7 +208,9 @@ pub const TAPS: u32 = 3;
 /// `SENSIBLE` up.
 pub const LEVEL: f64 = 1000.0;
 
-/// The lowest height above the runway at which step 10 is done, ft.
+/// The lowest height above the runway at which step 10 is done, ft, for
+/// the autopilot to clear the hills (`//assets/terrain:tutorial_test`).
+/// The climb of step 08 goes on to it, as no step after asks for height.
 pub const SENSIBLE: f64 = 500.0;
 
 /// One step: one idea, one sentence, ended by doing it.
@@ -244,8 +246,8 @@ pub const STEPS: &[Step] = &[
     step("05", "power", Hold::Live, Place::Runway, Done::Power(0.95), GROUND),
     step("06", "roll-out", Hold::Live, Place::Rolling { knots: 5.0 }, Done::Ias(50.0), GROUND),
     step("07", "rotate", Hold::Live, Place::Rolling { knots: 45.0 }, Done::Airborne(2.0), GROUND),
-    step("08", "climb", Hold::Live, Place::Climbing { feet: 100.0 }, Done::Height(300.0), AIR),
-    step("09", "turn", Hold::Live, Place::Climbing { feet: 400.0 }, Done::Turned { bank: 10.0, by: 5.0, level: 20.0 }, AIR),
+    step("08", "climb", Hold::Live, Place::Climbing { feet: 100.0 }, Done::Height(SENSIBLE), AIR),
+    step("09", "turn", Hold::Live, Place::Climbing { feet: SENSIBLE }, Done::Turned { bank: 10.0, by: 5.0, level: 20.0 }, AIR),
     step("10", "level", Hold::Live, Place::Climbing { feet: LEVEL - 150.0 }, Done::Level { height: SENSIBLE, vs_fpm: 300.0, for_s: 1.0 }, AIR),
     step("11", "hold", Hold::Live, Place::Level { feet: LEVEL }, Done::Autopilot, AIR),
     step("12", "menu", Hold::Live, Place::Holding { feet: LEVEL }, Done::PausedThenResumed, AIR),
