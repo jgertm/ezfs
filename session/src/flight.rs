@@ -162,6 +162,12 @@ pub const PARKED: Controls = Controls {
     by_position: false,
 };
 
+/// `PARKED`, with the trims set for a take-off.
+fn ready(ac: &Aircraft) -> Controls {
+    let trims = ac.takeoff_trim;
+    Controls { trim: trims.pitch, roll_trim: trims.roll.unwrap_or(0.0), yaw_trim: trims.yaw.unwrap_or(0.0), ..PARKED }
+}
+
 impl Flight {
     /// Lined up at the start of the runway, at rest on its parking
     /// brake.
@@ -173,14 +179,15 @@ impl Flight {
     /// At rest on its parking brake at a place (radians) and a heading.
     /// The earth must have the place's terrain and geoid.
     pub fn parked(ac: &Aircraft, earth: &Earth, lat: f64, lon: f64, heading: f64) -> Flight {
-        Flight { state: State::at_rest(ac, earth, lat, lon, heading, &PARKED), ..Flight::standing(ac, earth, lat, lon, heading) }
+        Flight { state: State::at_rest(ac, earth, lat, lon, heading, &ready(ac)), ..Flight::standing(ac, earth, lat, lon, heading) }
     }
 
-    /// As `parked`, but as on level ground, its rest not solved.
+    /// As `parked`, but as on level ground, its rest not solved. Its trims
+    /// are set for a take-off.
     pub fn standing(ac: &Aircraft, earth: &Earth, lat: f64, lon: f64, heading: f64) -> Flight {
         Flight {
             state: State::parked(ac, earth, lat, lon, heading),
-            controls: Controls::default(),
+            controls: Controls { brake: 0.0, ..ready(ac) },
             camera: Camera::Chase,
             look: Default::default(), actions: Default::default(), captured: 0, trigger: false,
             throttle_gesture: Default::default(),
@@ -340,7 +347,7 @@ pub fn begin(ac: &Aircraft, earth: &Earth, site: &Site, runway: Runway) -> Begin
 pub fn begin_at_rest(ac: &Aircraft, earth: &Earth, lat: f64, lon: f64, heading: f64) -> Beginning {
     Beginning {
         flight: Flight::standing(ac, earth, lat, lon, heading),
-        left: Left::Rest(sim::state::Rest::start(ac, earth, lat, lon, heading, &PARKED)),
+        left: Left::Rest(sim::state::Rest::start(ac, earth, lat, lon, heading, &ready(ac))),
     }
 }
 

@@ -33,3 +33,12 @@ publisher = "Dutch Safety Board"
 retrieved_from = "https://www.faa.gov/sites/faa.gov/files/Turkish%20Airlines%201951%20Amsterdam%20%20final%20accident%20report_0.pdf"
 retrieved_on = "2026-12-25"
 sha256 = "db4c8fbb81fa2859b34ab0664e454828d690b9a6e969dd66692a716fb1ea662c"
+
+[loadsheet]
+title = "Weight and Balance System for DemoAir, Boeing B737-800SF (AEI), Substantiation Report"
+number = "XX-X-B737-800XF"
+revision = "0, October 2024"
+publisher = "Flyware"
+retrieved_from = "https://flyware.net/wp-content/uploads/2024/10/Flyware-Substantiation-Report-B737-8F-DEMO2.pdf"
+retrieved_on = "2026-12-25"
+sha256 = "f5e333a9e4b0a33bc82a0c33063caf1b428b9cc4e8ba905f04dd66518dd90988"

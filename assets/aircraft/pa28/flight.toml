@@ -265,6 +265,14 @@ gearing = 1.0
 rig = 0.0108951                     # rad, positive trailing edge left (nose right); rigged
 travel = [-0.14, 0.14]        # rad, 8 degrees either way with the rigging; estimated
 cockpit = [-0.105, 0.105]     # rad, 6 degrees either way; estimated
+# poh:4-4 has both trims neutral before the flight, and poh:4-17 the pitch trim "slightly aft of
+# neutral" for a short field. Neutral is the tab in line with the stabilator (mm:27-30-00).
+# With the pitch trim neutral, the model needs a pull of 29 lbf, and dives hands off.
+# //session:takeoff_trim_test computes it, 4.5 degrees of tab: the least pilot force from brake
+# release to the climb, flaps up.
+[takeoff_trim]
+pitch = 0.375
+yaw = 0.0
 
 # Points that carry load on the ground: the bottom of each tyre with no
 # weight on the wheels, which is airframe.toml's [gear.unloaded]. Each

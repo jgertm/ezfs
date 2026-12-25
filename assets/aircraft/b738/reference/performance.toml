@@ -72,3 +72,13 @@ approach_pitch_deg = 0
 climb_kias = 185
 climb_n1 = 101
 climb_accel_g = 0.25
+
+[[table]]
+id = "stab_trim"
+title = "Take-off trim setting for flaps 1 and 5, 26,000 lb engines"
+citation = { document = "loadsheet", page = "30", pdf_page = 30 }
+notes = ["The report quotes Boeing's weight and balance manual, 1-06-011. Units of stabiliser trim at three centres of gravity, percent of the mean chord."]
+keys = ["weight_kg"]
+columns = ["weight_kg", "at_16", "at_20", "at_24"]
+checks = [{ column = "at_20", increases_with = "weight_kg" }]
+rows = [[50000, 5.22, 4.66, 4.10], [60000, 5.97, 5.36, 4.75], [70000, 6.66, 6.01, 5.35], [80000, 7.23, 6.55, 5.87]]

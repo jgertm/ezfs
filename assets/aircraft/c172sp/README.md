@@ -68,6 +68,7 @@ These differences remain:
 
 - The glide is 12 % too flat, and its best speed is 6 kt too high.
 - The take-off roll at 8,000 ft is up to 23 % too long. The distance over the obstacle agrees.
+- The angle of the take-off mark on the trim wheel is not published. The start has the trim for the least pilot force.
 - At 10,000 ft on a cold day, full throttle gives up to 100 RPM and 6 % of rated power less than the handbook.
 
 The stall speed changes by less than 1 kt with the entry speed. At 1,900 lb it follows the square root of the weight.

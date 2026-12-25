@@ -233,6 +233,13 @@ gearing = 0.5 # estimated: half of the gearing for a tab on each aileron
 rig = 0
 travel = [-0.2618, 0.2618] # NACA RM A7C05, p. 5: 15 degrees each way
 cockpit = [-0.2618, 0.2618]
+# poh:34, the check list for the take-off: the rudder tab six degrees nose right, the aileron tab
+# six degrees right wing down, the elevator tab one degree nose up. The tabs' travels give the
+# trims (flight_test.rs).
+[takeoff_trim]
+pitch = 0.05
+roll = 0.4
+yaw = 0.3685
 
 # Tailwheel steering has the opposite sign to nosewheel steering.
 [[contacts]]

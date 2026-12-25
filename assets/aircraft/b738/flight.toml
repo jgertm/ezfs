@@ -290,6 +290,12 @@ cockpit = [-0.10, 0.10]
 [lateral_trim.rudder.damper]
 washout = 3.0
 gain = [[0, 1.2], [3000, 1.2], [6000, 0.8], [10000, 0.6], [15000, 0.5], [22000, 0.4]]
+# Boeing's setting for flaps 1 and 5, 26,000 lb engines, 65 t and 20 % of the chord: 5.65 units
+# (reference/performance.toml, flight_test.rs). A start has the flaps up, for which there is none.
+[takeoff_trim]
+pitch = 0.112
+roll = 0.0
+yaw = 0.0
 
 # The stiffness of the main legs is that of the ground clearances of the empty and the full
 # aircraft (acaps 2.3.3). The rest is estimated.

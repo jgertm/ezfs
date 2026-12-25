@@ -293,6 +293,10 @@ wing_incidence = -0.0012174          # rad, the right wing's less the left's; ri
 gearing = 0.855               # rudder per tab, Ch_tab / Ch_delta: the elevator's -0.5 / -0.585 above, for a tab of like proportions; estimated
 rig = 0.0093513                     # rad, positive trailing edge left (nose right); rigged
 travel = [-0.26, 0.26]        # rad, 15 degrees either way, as far as such a tab is bent; estimated
+# poh:4-8 and 4-15 say "SET for takeoff", a mark on the trim wheel. Its angle is not published.
+# //session:takeoff_trim_test computes it: the least pilot force from brake release to the climb, flaps up.
+[takeoff_trim]
+pitch = -0.13
 
 # Points that carry load on the ground: the bottom of each tyre with no
 # weight on the wheels, which is airframe.toml's [gear.unloaded]. Each
