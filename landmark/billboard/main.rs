@@ -9,7 +9,7 @@ use landmark_format::{
     plan::Plan,
 };
 use landmark_ground::Ground;
-use landmark_levels::{Extent, alone, entry, save, write};
+use landmark_levels::{Extent, alone, entry, save, write_solid};
 use std::path::PathBuf;
 
 const PANEL_DEPTH: f64 = 0.7;
@@ -223,7 +223,7 @@ fn main() -> Result<(), String> {
     for (i, model) in [fine, body].into_iter().take(level_count).enumerate() {
         let tolerance = model.tolerance as f64;
         let path = args.path[i].clone();
-        let (level, own) = write(&alone(model.rounded()), &plan, tolerance, &args.out[i], path)?;
+        let (level, own) = write_solid(alone(model.rounded()), &plan, tolerance, &args.out[i], path)?;
         extent = extent.and(own);
         levels.push(level);
     }

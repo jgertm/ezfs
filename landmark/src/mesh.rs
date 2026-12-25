@@ -59,7 +59,9 @@
 //! A ring's `right`, `up`, `half` and its sweep's `reach` say how thick
 //! the part is there. When that comes to less than a pixel, the page
 //! draws the part a pixel thick and as much fainter (`landmark.wgsl`).
-//! `reach` is half the part's length along its axis, m.
+//! `reach` is half the part's length along its axis, m. A face of a solid
+//! is not a thin thing: `landmark/levels/faces.rs` gives it the size of
+//! the solid, so that no strip of a wall fades.
 //!
 //! # The file
 //!
@@ -371,6 +373,15 @@ impl Sweep {
         self.rings.first().is_some_and(|ring| !ring.shape.is_empty())
     }
 
+    /// Half the distance between the first ring and any other along the
+    /// sweep's axis, m: `reach` is no less, or the page takes a wall for a
+    /// strip with no height and fades it when it is seen from the side.
+    fn half_length(&self) -> f32 {
+        let Some(first) = self.rings.first() else { return 0.0 };
+        let axis = first.up.cross(first.right);
+        self.rings.iter().map(|r| (r.anchor - first.anchor).dot(axis).abs() / 2.0).fold(0.0, f32::max)
+    }
+
     /// Whether how much of the sky each vertex sees was baked.
     pub fn seen(&self) -> bool {
         self.rings.first().is_some_and(|ring| !ring.sky.is_empty())
@@ -538,6 +549,14 @@ impl Faces {
 }
 
 impl PlacedLevel {
+    /// The level with no part's `reach` less than half its own length.
+    pub fn measured(mut self) -> PlacedLevel {
+        for sweep in &mut self.model.sweeps {
+            sweep.reach = sweep.reach.max(sweep.half_length());
+        }
+        self
+    }
+
     pub fn encode(&self) -> Result<Vec<u8>, String> {
         if self.placements.is_empty() {
             if !self.faces.indices.is_empty() {

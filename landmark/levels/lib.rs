@@ -19,6 +19,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod faces;
 mod panels;
 pub use panels::{cuboid, panel, turned};
 
@@ -147,6 +148,20 @@ pub fn with(entry: &impl Serialize, key: &str, value: impl Into<Value>) -> Resul
     Ok(entry)
 }
 
+/// Write one level of a built thing: `write`, with each part as long as it
+/// is and each face as thick as its body, so that no wall fades.
+pub fn write_solid(
+    level: PlacedLevel,
+    plan: &Plan,
+    tolerance: f64,
+    out: &Path,
+    path: String,
+) -> Result<(Level, Extent), String> {
+    let mut level = level.measured();
+    faces::thicken(&mut level.model, plan);
+    write(&level, plan, tolerance, out, path)
+}
+
 /// Write one level to a file. Gives how the site serves it, and the box of
 /// its vertices at each of its placements.
 pub fn write(
@@ -217,8 +232,8 @@ impl Outputs {
             );
         }
         let results = laps::parallel::map(&self.tolerances, |i, &tolerance| -> Result<_, String> {
-            write(
-                &make(i, tolerance)?,
+            write_solid(
+                make(i, tolerance)?,
                 plan,
                 tolerance,
                 &self.out[i],

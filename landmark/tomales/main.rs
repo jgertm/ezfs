@@ -6,7 +6,7 @@ use landmark_format::{
     plan::Plan,
 };
 use landmark_ground::Ground;
-use landmark_levels::{alone, entry, load, save, write};
+use landmark_levels::{alone, entry, load, save, write_solid};
 use std::path::PathBuf;
 use terrain::{GRID, TileId};
 
@@ -117,7 +117,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if model.sweeps.is_empty() {
         return Err("no exposed Tomales Point terrain".into());
     }
-    let (level, extent) = write(&alone(model), &plan, 0.25, &a.out, a.path)?;
+    let (level, extent) = write_solid(alone(model), &plan, 0.25, &a.out, a.path)?;
     let sources: serde_json::Value = load(&a.sources)?;
     save(
         &a.entry,

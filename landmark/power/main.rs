@@ -509,7 +509,7 @@ fn group(args: &Args, line: &Description, attribution: &str, towers: &[Tower], f
         outward(&maker.model)?;
         let file = format!("{n}.{k}.lmk");
         let path = format!("{}/{file}", args.path);
-        let (level, own) = levels::write(&alone(maker.model), &plan, tolerance, &args.out.join(file), path)?;
+        let (level, own) = levels::write_solid(alone(maker.model), &plan, tolerance, &args.out.join(file), path)?;
         extent = extent.and(own);
         written.push(level);
     }

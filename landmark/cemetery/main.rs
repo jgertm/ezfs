@@ -9,7 +9,7 @@ use landmark_format::{
     plan::{Plan, inside},
 };
 use landmark_ground::Ground;
-use landmark_levels::{Extent, alone, entry, save, write};
+use landmark_levels::{Extent, alone, entry, save, write_solid};
 use landmark_records::osm::Extract;
 use std::{fs, path::PathBuf};
 
@@ -539,8 +539,8 @@ fn main() -> Result<(), String> {
                 }
             }
         }
-        let (written, extent) = write(
-            &alone(skin.model),
+        let (written, extent) = write_solid(
+            alone(skin.model),
             &plan,
             tolerance,
             &args.out[level],
