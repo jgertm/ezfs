@@ -320,7 +320,7 @@ impl Buildings {
             }
         }
         for id in selection.draws.iter().chain(&selection.casters) {
-            if !self.on_gpu.contains_key(id)
+            if !renderer.has_bridges(key(*id))
                 && let Some((mesh, _)) = self.meshes.get(id)
             {
                 renderer.upload_bridges(key(*id), mesh);
@@ -328,7 +328,7 @@ impl Buildings {
             self.on_gpu.insert(*id, frame);
         }
         for id in &selection.far {
-            if !self.far_on_gpu.contains_key(id)
+            if !renderer.has_bridges(far_key(*id))
                 && let Some(mesh) = self.far.get(id)
             {
                 renderer.upload_bridges(far_key(*id), mesh);

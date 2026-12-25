@@ -113,6 +113,45 @@ fn the_buildings_of_the_view_before_are_not_drawn() {
     assert_eq!(triangles(&mut sim), alone);
 }
 
+/// Whether each tile of buildings that the picture draws is held, by the
+/// trace of the last frame.
+fn whole(sim: &app::native::Sim) -> bool {
+    let trace: Value = serde_json::from_str(&sim.body("data-buildings-trace").expect("trace-buildings publishes its trace")).expect("the trace is JSON");
+    let held: std::collections::HashSet<String> = trace["nodes"].as_array().expect("nodes").iter().filter(|n| n["gpu"] == true).map(|n| n["id"].to_string()).collect();
+    let draws = trace["draws"].as_array().expect("draws");
+    !draws.is_empty() && draws.iter().all(|id| held.contains(&id.to_string()))
+}
+
+/// With room for the buildings of one view and not of two, the second view
+/// refuses tiles, and has them all once the first's have gone.
+#[test]
+fn a_tile_with_no_room_comes_when_there_is() {
+    let santa_rosa = BYRON.replace("lat=37.8284&lon=-121.6258", "lat=38.4400&lon=-122.7100");
+    let mut sim = headless::settled(&format!("{BYRON}&buildings=room:40"), DECK);
+    assert!(whole(&sim), "no room for one view");
+    sim.set_scene(&format!("?{santa_rosa}")).expect("the scene");
+    let refused = std::cell::Cell::new(false);
+    headless::until(&mut sim, 900, "a complete picture", |sim| {
+        refused.set(refused.get() || sim.renderer().refuses_bridges());
+        sim.body("data-settled").as_deref() == Some("true")
+    });
+    assert!(refused.get(), "room for both views: nothing was tested");
+    headless::frames(&mut sim, 3);
+    assert!(!sim.renderer().refuses_bridges());
+    assert!(whole(&sim), "a tile is still a hole");
+}
+
+/// A window as wide as three 4K screens in a row, wider than WebGPU's
+/// default limits allow a texture to be.
+#[test]
+fn a_window_may_be_wider_than_a_page() {
+    let mut sim = headless::start(&format!("{}&detail=0.01", headless::PLAIN), headless::SMALL);
+    sim.draw_every_frame();
+    sim.resize(11520, 2160);
+    headless::frames(&mut sim, 3);
+    assert_eq!(sim.renderer().size(), (11520, 2160));
+}
+
 /// The tables for views near Byron and over Palo Alto, without the
 /// reach and at each of its steps: a measure, not a test.
 /// `bazelisk test //app:headless_draw_distance_test --test_arg=--ignored --test_arg=--nocapture --test_output=all`.

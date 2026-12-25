@@ -124,13 +124,12 @@ pub fn pixel_ratio(window: &Window) -> f64 {
     window.device_pixel_ratio().min(RATIO_CAP.with(|c| c.get()))
 }
 
-/// The canvas's size in its pixels (`pixel_ratio`).
+/// The canvas's size in its pixels (`pixel_ratio`), no larger than the
+/// textures that the page asks WebGPU for.
 pub fn pixel_size(window: &Window, canvas: &Canvas) -> (u32, u32) {
     let ratio = pixel_ratio(window);
-    (
-        ((canvas.client_width() as f64 * ratio) as u32).max(1),
-        ((canvas.client_height() as f64 * ratio) as u32).max(1),
-    )
+    let size = ((canvas.client_width() as f64 * ratio) as u32, (canvas.client_height() as f64 * ratio) as u32);
+    render::fitted(size, wgpu::Limits::defaults().max_texture_dimension_2d)
 }
 
 /// Gives the canvas the size the picture is drawn at.

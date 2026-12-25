@@ -614,6 +614,10 @@ pub struct Tuning {
     /// 0 for `LARGE_PIXELS` (`buildings=onesample:N`): a timing switch,
     /// the picture not the same.
     pub large_pixels: u32,
+    /// The most that each arena of the bridges and buildings may hold, MiB,
+    /// 0 for what the device allows: read at the start, for a test of a
+    /// city that has no room (`buildings=room:N`).
+    pub city_room: u32,
     /// In the hybrid scene, the far buildings drawn in its thin pass with
     /// four samples, as the scene with four samples draws them, not in its
     /// solid pass with one (`FAR_PIXEL`, `buildings=farthin`): to test
@@ -812,6 +816,7 @@ impl Default for Tuning {
             depth_first: false,
             depth_timed: false,
             large_pixels: 0,
+            city_room: 0,
             far_thin: false,
             no_sky_view: false,
             no_aerial_table: false,
@@ -6588,9 +6593,12 @@ const LANDMARK_ROOM: [u64; 5] = [40, 4, 1, 1, 1];
 /// the tiles that come: a choice.
 const ROOM_TO_KEEP: f64 = 0.25;
 
-/// The bridges' arenas, empty, with `room` for what is to come.
-fn bridges(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, room: [u64; 5]) -> crate::bridges::Bridges {
-    let room = |n: usize| if cfg!(target_arch = "wasm32") { 0 } else { ((room[n] << 20) / crate::bridges::SLOT_BYTES[n]).min(u64::from(arena_slots(device, n))) as u32 };
+/// The bridges' arenas, empty, with `room` for what is to come, and each no
+/// larger than `most` MiB, if that is not 0.
+fn bridges(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, room: [u64; 5], most: u32) -> crate::bridges::Bridges {
+    let slots = |n: usize, mib: u64| ((mib << 20) / crate::bridges::SLOT_BYTES[n]).min(u64::from(arena_slots(device, n))) as u32;
+    let limit = |n: usize| if most == 0 { arena_slots(device, n) } else { slots(n, most.into()) };
+    let room = |n: usize| if cfg!(target_arch = "wasm32") { 0 } else { slots(n, room[n]).min(limit(n)) };
     let buffers: Vec<wgpu::Buffer> = (0..5).map(|n| bridge_buffer(device, n, room(n))).collect();
     let [vertices, indices, parts, lines, tiles]: [wgpu::Buffer; 5] = buffers.try_into().ok().expect("five arenas");
     let bind_group = bridges_bind_group(device, layout, &parts, &lines, &tiles);
@@ -6605,7 +6613,7 @@ fn bridges(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, room: [u64; 5]
         lines,
         tiles,
         bind_group,
-        ranges: std::array::from_fn(|n| crate::bridges::Ranges::limited(arena_slots(device, n)).with(room(n))),
+        ranges: std::array::from_fn(|n| crate::bridges::Ranges::limited(limit(n)).with(room(n))),
         held: HashMap::new(),
         refused: Default::default(),
     }
@@ -7005,6 +7013,15 @@ pub fn scaled((width, height): (u32, u32), scale: f32) -> (u32, u32) {
     (of(width), of(height))
 }
 
+/// A size in pixels with no side over `most`, the most of the device's
+/// textures, nor under 1: both sides made smaller by one factor. The
+/// browser or the desktop scales the picture up again.
+pub fn fitted((width, height): (u32, u32), most: u32) -> (u32, u32) {
+    let longest = u64::from(width.max(height).max(most));
+    let of = |side: u32| ((u64::from(side) * u64::from(most) / longest) as u32).max(1);
+    (of(width), of(height))
+}
+
 /// Why the renderer stopped drawing: its device lost, or an error
 /// nobody asked for (`Renderer::failure`).
 #[derive(Clone, Debug, PartialEq)]
@@ -7161,11 +7178,17 @@ impl Renderer {
         // WebGPU, and a pipeline that would need more fails here as it
         // would there. `tests::every_pipeline_is_within_webgpu_s_default_limits`
         // holds the pipelines to them.
-        let required_limits = wgpu::Limits::defaults();
+        // But a native window may be wider than their textures: three 4K
+        // screens in a row are. A page's canvas is not (`fitted`).
+        let mut required_limits = wgpu::Limits::defaults();
+        if present.is_some() {
+            required_limits.max_texture_dimension_2d = adapter.limits().max_texture_dimension_2d;
+        }
+        let (width, height) = fitted((width, height), required_limits.max_texture_dimension_2d);
         // Pass times are measured where they can be, and done without
         // elsewhere: see `Timing`.
         let required_features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
-        said("device", true, &format!("WebGPU's default limits; features: {required_features:?}"));
+        said("device", true, &format!("WebGPU's default limits, textures to {} pixels; features: {required_features:?}", required_limits.max_texture_dimension_2d));
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 required_features,
@@ -7559,8 +7582,8 @@ impl Renderer {
         let picture = scaled((config.width, config.height), scale);
         let targets = targets(&device, &layouts, picture, &tone_buffer, &tables, false);
         let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
-        let landmark_arena = bridges(&device, &layouts.bridges_group, LANDMARK_ROOM);
-        let bridges = bridges(&device, &layouts.bridges_group, CITY_ROOM);
+        let landmark_arena = bridges(&device, &layouts.bridges_group, LANDMARK_ROOM, 0);
+        let bridges = bridges(&device, &layouts.bridges_group, CITY_ROOM, tuning.city_room);
         loop {
             let Some((n, result)) = crate::aside::first(&mut making, &mut timer).await else {
                 if making.iter().all(Option::is_none) {
@@ -7794,9 +7817,13 @@ impl Renderer {
         (self.config.width, self.config.height)
     }
 
+    /// The size it draws at for a window or a canvas of `size` (`fitted`).
+    pub fn fitted(&self, size: (u32, u32)) -> (u32, u32) {
+        fitted(size, self.device.limits().max_texture_dimension_2d)
+    }
+
     pub fn resize(&mut self, width: u32, height: u32) {
-        self.config.width = width.max(1);
-        self.config.height = height.max(1);
+        (self.config.width, self.config.height) = self.fitted((width, height));
         self.reconfigure();
         self.size_picture();
     }
@@ -8820,8 +8847,12 @@ impl Renderer {
 
     /// Puts a tile of bridges on the GPU under `key`: into the arenas,
     /// each deck given a slot (`bridges`).
+    /// With no room it is refused (`refuses_bridges`), and may be asked
+    /// for again in each frame.
     pub fn upload_bridges(&mut self, key: u64, tile: &crate::bridges::Prepared) {
-        self.note(format!("bridges {key:x}"));
+        if !self.bridges.refused.contains(&key) {
+            self.note(format!("bridges {key:x}"));
+        }
         self.drop_bridges(key);
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.bridges, key, tile);
     }
@@ -8833,20 +8864,12 @@ impl Renderer {
         let line_count: u32 = parts.iter().map(|p| p.lines.len().min(crate::landmark::MAX_LINES) as u32).sum();
         let counts = [vertices.len() as u32, indices.len() as u32, parts.len() as u32, line_count, 1];
         let before: Vec<u32> = b.ranges.iter().map(|r| r.capacity).collect();
-        let taken: Vec<Option<u32>> = (0..5).map(|n| b.ranges[n].take(counts[n])).collect();
-        if taken.iter().any(Option::is_none) {
+        let Some(starts) = crate::bridges::take_all(&mut b.ranges, counts) else {
             // The arenas are as large as the device allows: the tile is
-            // not drawn rather than the page failing. What was taken for
-            // it goes back.
-            for (n, start) in taken.iter().enumerate() {
-                if let Some(start) = start {
-                    b.ranges[n].give(*start, counts[n]);
-                }
-            }
+            // not drawn rather than the page failing.
             b.refused.insert(key);
             return;
-        }
-        let starts: Vec<u32> = taken.into_iter().map(|start| start.expect("all taken")).collect();
+        };
         if (0..5).any(|n| b.ranges[n].capacity != before[n]) {
             Self::grow_arena(device, queue, layout, b, &before);
         }
@@ -8906,6 +8929,11 @@ impl Renderer {
     pub fn keeps_bridges(&self) -> bool {
         use crate::bridges::{INDICES, PARTS, VERTICES};
         !cfg!(target_arch = "wasm32") && [VERTICES, INDICES, PARTS].iter().all(|&n| self.bridges.ranges[n].spare() > ROOM_TO_KEEP)
+    }
+
+    /// Whether a tile of bridges or buildings that is wanted found no room.
+    pub fn refuses_bridges(&self) -> bool {
+        !self.bridges.refused.is_empty()
     }
 
     pub fn drop_bridges(&mut self, key: u64) {
@@ -11451,6 +11479,16 @@ impl Renderer {
 mod tests {
     use super::*;
 
+    /// A canvas wider or higher than a texture may be keeps its shape.
+    #[test]
+    fn a_canvas_fits_the_device() {
+        assert_eq!(fitted((1280, 800), 8192), (1280, 800));
+        assert_eq!(fitted((8192, 1), 8192), (8192, 1));
+        assert_eq!(fitted((11520, 2160), 8192), (8192, 1536));
+        assert_eq!(fitted((2160, 11520), 8192), (1536, 8192));
+        assert_eq!(fitted((0, 0), 8192), (1, 1));
+    }
+
     /// The statistics of a pipeline are between the lines with its name,
     /// though all the cores make the pipelines.
     #[test]
@@ -11954,6 +11992,7 @@ mod tests {
             ("depth_first", Tuning { depth_first: !base.depth_first, ..base }),
             ("depth_timed", Tuning { depth_timed: !base.depth_timed, ..base }),
             ("large_pixels", Tuning { large_pixels: 8, ..base }),
+            ("city_room", Tuning { city_room: 8, ..base }),
             ("far_thin", Tuning { far_thin: !base.far_thin, ..base }),
             ("no_sky_view", Tuning { no_sky_view: !base.no_sky_view, ..base }),
             ("no_aerial_table", Tuning { no_aerial_table: !base.no_aerial_table, ..base }),

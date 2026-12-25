@@ -462,6 +462,10 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 t if t > 0.0 && t <= 1.0 => start.shutter = Some(t),
                 _ => return Err(format!("shutter={value}: an exposure, s, over 0 and at most 1")),
             },
+            "buildings" if value.starts_with("room:") => {
+                let mib = value.strip_prefix("room:").and_then(|n| n.parse::<u32>().ok()).filter(|n| (1..=1024).contains(n));
+                start.tuning.city_room = mib.ok_or_else(|| format!("buildings={value}: room:N, the most each buffer of the buildings may hold, MiB, 1 to 1024"))?;
+            }
             "vegetation" if value == "none" => start.vegetation = false,
             "buildings" if value == "none" => start.buildings = false,
             "buildings" if value == "hidden" => start.tuning.no_buildings = true,
@@ -660,7 +664,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 }
             }
             "survey" => return Err(format!("survey={value}: quick, quick:k/n or nothing")),
-            "buildings" => return Err(format!("buildings={value}: none, hidden, solid (in the hybrid scene's solid pass), full (every house with all its detail), depthfirst (the ground under what the thin pass covers whole not shaded), groundfirst (the ground shaded before the buildings), timed (the one or the other of those, by the GPU's times), farthin (far buildings with four samples) or onesample:N (buildings N pixels across or more with one sample)")),
+            "buildings" => return Err(format!("buildings={value}: none, hidden, solid (in the hybrid scene's solid pass), full (every house with all its detail), depthfirst (the ground under what the thin pass covers whole not shaded), groundfirst (the ground shaded before the buildings), timed (the one or the other of those, by the GPU's times), farthin (far buildings with four samples), onesample:N (buildings N pixels across or more with one sample) or room:N (no buffer of the buildings over N MiB)")),
             "pixels" => {
                 let size = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
                 let fits = |(w, h): &(u32, u32)| (1..=MAX_PIXELS).contains(w) && (1..=MAX_PIXELS).contains(h);
