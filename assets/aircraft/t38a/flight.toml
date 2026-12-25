@@ -239,8 +239,15 @@ cockpit = [-0.0873, 0.0873]
 [lateral_trim.rudder]
 gearing = 1
 rig = 0
-travel = [-0.0349, 0.0349]
+travel = [-0.0349, 0.0349] # estimated
 cockpit = [-0.0349, 0.0349]
+
+# The yaw stability augmenter. It works through the actuator of the trim
+# (NASA CR-2501, p. 88). The gains against the impact pressure are those of
+# NASA CR-96008, fig. V-2, at 0 to 1000 lb/ft^2.
+[lateral_trim.rudder.damper]
+washout = 1.0
+gain = [[0, 1.78], [9576, 1.22], [19152, 0.88], [28728, 0.68], [38304, 0.55], [47880, 0.48]]
 
 [[contacts]]
 name = "nose"

@@ -39,10 +39,9 @@
 //! below 100 knots at sea level differ from equivalent ones by much less
 //! than the tolerance.
 //!
-//! Not checked: the range (720 nm), since fuel burnt does not lighten the
-//! aircraft and the cruise profile is not published; the limit load
-//! factors (+8 g, -4 g) and speeds (Vmo, Mmo), which are structural
-//! limits the simulation has no structure for.
+//! Not checked: the range (720 nm), since the cruise profile is not
+//! published; the limit load factors (+8 g, -4 g) and speeds (Vmo, Mmo),
+//! which are the structure's (`[structure]`).
 
 use flightlab::fitting::Check;
 use flightlab::measure;

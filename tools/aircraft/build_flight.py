@@ -318,9 +318,18 @@ def loading(airframe):
             out["max"] = af.number(airframe, s["max"]) * unit_kg
         if "unit" in s:
             out["unit"] = [s["unit"], unit_kg]
-        stations.append(out)
-        per_unit.append(unit_kg)
-    names = [s["name"] for s in spec["station"]]
+        if "tank" in s:
+            out["tank"] = {k: v * unit_kg if k == "low" else v for k, v in s["tank"].items()}
+        # A tank in each wing: a station each, of half the capacity.
+        if "sides" in s:
+            half = {**out, "max": out["max"] / 2}
+            sides = zip(s["sides"], out["at"], (False, True))
+            both = [{**half, "name": name, "at": [at], "halved": right} for name, at, right in sides]
+        else:
+            both = [out]
+        stations += both
+        per_unit += [unit_kg] * len(both)
+    names = [s["name"] for s in stations]
     empty = spec["empty"]
     cg = airframe["cg"]
     line = lambda points: [[w * kg, fs * metre] for w, fs in points]

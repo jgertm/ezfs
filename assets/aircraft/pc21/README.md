@@ -81,15 +81,18 @@ The fit takes the flap and aileron effectiveness to their upper limits and the b
 For entries from 1.2 to 1.45 times the stall speed, the stall speed changes by 0.5 knots clean and by 1.6 knots with landing flap.
 At 2,450 kg, the stall speeds agree with the square root of the weight ratio to 2 knots.
 The neutral point with fixed controls is near 55 percent of the mean aerodynamic chord. The aft limit is 28 percent.
-At full power and sea level, the rudder needs 40 N at the pedals. The elevator trim holds all speeds from 1.4 times the stall speed.
+On the take-off roll at full power, the rudder needs approximately 100 N at the pedals. The elevator trim holds all speeds from 1.4 times the stall speed.
 
 ## Flight model limits
 
+- The pitch trim moves slower above 220 knots, as the dynamic pressure increases. The speed limit is an estimate.
+- The fin meets half of the slipstream rotation. This agrees with one pilot's report of the take-off, not with a measurement.
+- On the ground the rudder tab stays at its cruise setting. The real aircraft has a take-off setting.
 - The propeller tips can exceed their critical Mach number. Without wave drag, a constant blade drag replaces it.
 - The sections omit high-speed drag rise and shock effects. Published aircraft Mach limits exceed the validated subsonic range.
 - The engine uses estimated ground idle and fine pitch. The model omits pilot-controlled beta, reverse, and automatic feather.
 - The published airspeed schedule limits power. The lever does not have a climb rating. The model omits torque, temperature, and gas-generator limits.
-- Fuel use does not change the load or centre of gravity. Wheel load selects ground idle.
+- Wheel load selects ground idle.
 - The gear and doors use approximate drag during travel. The flap has a fixed chord and an estimated effectiveness.
 - The model uses an estimated roll booster and tab gearing. The stick force is 5.1 to 7.3 lbf per g. A test pilot estimated 10 lbf per g.
 - The yaw compensation uses torque and airspeed. That of the aircraft also uses angle of attack and load factor.

@@ -103,7 +103,13 @@ pub(crate) fn points(ac: &Aircraft) -> Vec<Point> {
     hull.chain(body).chain(ends).collect()
 }
 
+/// The most points that touch something in a step, and the most solids
+/// near an aircraft: a step does not allocate.
+const TOUCHES: usize = 96;
+const SOLIDS: usize = 16;
+
 /// A point that is in something, or `NEAR` it.
+#[derive(Clone, Copy)]
 struct Touch {
     /// From `State::pos`, ECEF, m.
     arm: DVec3,
@@ -114,6 +120,28 @@ struct Touch {
     part: Part,
     /// How fast it sinks in, m/s, where it is water.
     sinks: Option<f64>,
+}
+
+/// The touches of a step, the first `count` of `all`.
+struct Touches {
+    all: [Touch; TOUCHES],
+    count: usize,
+}
+
+impl Touches {
+    fn push(&mut self, touch: Touch) {
+        if let Some(free) = self.all.get_mut(self.count) {
+            *free = touch;
+            self.count += 1;
+        }
+    }
+}
+
+impl std::ops::Deref for Touches {
+    type Target = [Touch];
+    fn deref(&self) -> &[Touch] {
+        &self.all[..self.count]
+    }
 }
 
 impl Touch {
@@ -136,13 +164,14 @@ pub(crate) fn lies(s: &State) -> bool {
 }
 
 /// The points in the ground or in a solid. `from`: the state a step before.
-fn touches(ac: &Aircraft, earth: &Earth, from: &State, s: &State) -> Vec<Touch> {
+fn touches(ac: &Aircraft, earth: &Earth, from: &State, s: &State) -> Touches {
     let local = geodesy::local(s.pos);
     let to_ned = local.frame.conjugate();
-    let near: Vec<&Solid> = earth.solids.iter().map(|s| &**s).filter(|solid| solid.crush == HARD && solid.near(s.pos, ac.skeleton.reach)).collect();
+    let mut close = earth.solids.iter().map(|s| &**s).filter(|solid| solid.crush == HARD && solid.near(s.pos, ac.skeleton.reach));
+    let near: [Option<&Solid>; SOLIDS] = std::array::from_fn(|_| close.next());
     let there = |p: &&Point| p.part == Part::Fuselage || !s.damage.gone(p.part);
     let sinks = SINKS * (1.0 - s.vel.length() / PLANES).max(0.0);
-    let mut found = Vec::new();
+    let mut found = Touches { all: [Touch { arm: DVec3::ZERO, out: DVec3::ZERO, depth: 0.0, part: Part::Fuselage, sinks: None }; TOUCHES], count: 0 };
     for p in ac.points.iter().filter(there) {
         let arm = s.att * p.at;
         let at = local.offset(to_ned * arm);
@@ -152,7 +181,7 @@ fn touches(ac: &Aircraft, earth: &Earth, from: &State, s: &State) -> Vec<Touch> 
             found.push(Touch { arm: arm - out * p.radius, out, depth, part: p.part, sinks: (earth.water)(at.lat, at.lon).then_some(sinks) });
         }
         let before = from.pos + from.att * p.at;
-        for solid in &near {
+        for solid in near.iter().flatten() {
             if let Some((out, depth)) = solid.stops(before, s.pos + arm, p.radius + NEAR, s.pos) {
                 found.push(Touch { arm: arm - out * p.radius, out, depth: depth - NEAR, part: p.part, sinks: None });
             }
@@ -184,7 +213,7 @@ pub(crate) fn after_touches(ac: &Aircraft, earth: &Earth, from: &State, to: Stat
     }
     let crashed = to.crashed || !earth.loads_break || touches.iter().any(|t| t.part == Part::Fuselage && t.depth > 0.0);
     if crashed && earth.loads_break && touches.iter().any(|t| t.part == Part::Fuselage && speed(t) > BURNS) {
-        damage = burning(ac, damage);
+        damage = burning(ac, &to, damage);
     }
     let at = geodesy::from_ecef(to.pos);
     let under = (earth.ground)(at.lat, at.lon) - at.height;
@@ -224,8 +253,9 @@ fn struck(ac: &Aircraft, damage: Damage, part: Part, speed: f64) -> Damage {
 }
 
 /// The fuel left on board, and the engine, on fire.
-pub(crate) fn burning(ac: &Aircraft, damage: Damage) -> Damage {
-    let tanks = (0..ac.tanks.len()).map(Part::tank).filter(|&t| !damage.gone(t));
+pub(crate) fn burning(ac: &Aircraft, s: &State, damage: Damage) -> Damage {
+    let left = crate::fuel::left(ac, s);
+    let tanks = (0..ac.tanks.len()).filter(|&i| left[i] > 0.0).map(Part::tank).filter(|&t| !damage.gone(t));
     let engine = if ac.jets.is_empty() { 1 } else { ac.jets.len() };
     tanks.chain((0..engine).map(Part::engine)).fold(damage, |d, part| d.lit(part, 1.0))
 }
@@ -250,7 +280,7 @@ fn stopped(ac: &Aircraft, touches: &[Touch], friction: f64, from: &State, s: Sta
     let mut vel = s.vel + spin.cross(centre);
     // How little an impulse along a way at an arm changes the speed there.
     let gives = |arm: DVec3, way: DVec3| 1.0 / body.mass + way.dot((inverse * arm.cross(way)).cross(arm));
-    let mut given = vec![(0.0f64, DVec3::ZERO); touches.len()];
+    let mut given = [(0.0f64, DVec3::ZERO); TOUCHES];
     for _ in 0..ROUNDS {
         for (t, (hard, along)) in touches.iter().zip(&mut given) {
             let arm = t.arm - centre;

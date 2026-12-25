@@ -19,7 +19,7 @@ The crate `combat` holds the rules, the targets, the enemy pilots, and the round
 ## Rules
 
 A round has eight balloons, two zeppelins, and five waves of enemies. It ends when all of them are down.
-The next wave comes 6 s after the last enemy of a wave goes down. The damage of the player's aircraft then becomes zero.
+The next wave comes 6 s after the last enemy of a wave goes down. The player's aircraft then has no damage and full tanks.
 
 | Wave | Enemies | Skill | Enemies that attack at the same time |
 |---|---|---|---|

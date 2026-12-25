@@ -425,7 +425,15 @@ fn fields_now(app: &App) -> (HashMap<String, String>, Vec<String>) {
     .into_iter()
     .map(|(k, v)| (k.into(), v))
     .collect();
-    let shown = load_fields(&app.base, s.load.as_deref(), &mut fields);
+    let mut shown = load_fields(&app.base, s.load.as_deref(), &mut fields);
+    // The tanks as they are, not as they were filled.
+    if let Some(l) = &app.base.description.loading {
+        let loads = crate::current_loads(app);
+        for (tank, _) in app.aircraft.tanks.iter().zip(app.flight.state.used).filter(|&(_, used)| used > 0.0) {
+            shown[tank.station] = tenths(l, tank.station, loads[tank.station]);
+            fields.insert(format!("load-{}", tank.station), shown[tank.station].clone());
+        }
+    }
     (fields, shown)
 }
 fn draft(app: &App) -> Draft {
@@ -455,7 +463,7 @@ fn load_fields(
     fields: &mut HashMap<String, String>,
 ) -> Vec<String> {
     let shown = match (&base.description.loading, load) {
-        (Some(_), Some(load)) => load.iter().map(f64::to_string).collect(),
+        (Some(l), Some(load)) => sim::loading::split(l, load).unwrap_or_default().iter().map(f64::to_string).collect(),
         (Some(l), None) => reference(l),
         (None, _) => Vec::new(),
     };
@@ -470,8 +478,17 @@ fn reference(l: &sim::loading::Loading) -> Vec<String> {
     l.reference
         .iter()
         .enumerate()
-        .map(|(i, kg)| ((kg / crate::settings::per(l, i) * 10.0).round() / 10.0).to_string())
+        .map(|(i, &kg)| tenths(l, i, kg))
         .collect()
+}
+/// A load at station `i`, kg, in tenths of the station's unit.
+fn tenths(l: &sim::loading::Loading, i: usize, kg: f64) -> String {
+    ((kg / crate::settings::per(l, i) * 10.0).round() / 10.0).to_string()
+}
+/// Whether a load field was changed.
+fn reloaded(d: &Draft) -> bool {
+    let stations = d.base.description.loading.as_ref().map_or(0, |l| l.stations.len());
+    (0..stations).any(|i| Some(&field(d, &format!("load-{i}"))) != d.shown.get(i))
 }
 pub(crate) fn open(app: &mut App, screen: Screen) {
     if app.pause.is_none() {
@@ -1468,8 +1485,12 @@ fn resume(app: &mut App) {
                 crate::tutorial::leave(app, d.airport.is_some());
             }
             app.base = d.base.clone();
-            if changed || armed || app.start.settings.load != before.load {
+            if changed || armed || reloaded(&d) || app.start.settings.load != before.load {
+                let used = app.flight.state.used;
                 crate::set_loads(app, loads);
+                if !changed && !reloaded(&d) {
+                    app.flight.state.used = used;
+                }
             }
             // Air Combat chosen begins a round; left, the flight goes on.
             let round = crate::air_combat::plays(app);

@@ -17,14 +17,17 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 - The stall and the drag of a `subsonic` section use one range of Reynolds numbers. Circulation and separation have first-order delays.
 - Ground effect uses a flat plane beneath the centre of gravity. It groups three strips for each reflection.
 - The propeller slipstream has a constant radius. The fuselage changes lateral flow at the wing but omits vertical displacement and sidewash at the fin.
-- The Cessna and the T-38A have the side force of its fuselage and wing (`side_interference`). Their fuselages take no side push from the slipstream swirl.
-  The PC-21 and the F4U-1D omit the side force and keep the push, because their yaw trim depends on it.
+- The slipstream turns with all of the shaft's torque. A wing or a tailplane meets half of the rotation (`WING_SWIRL`).
+- The fin meets the part `fin_swirl`. It is 0.5 for the Cessna, from a wind tunnel, and 1 for the F4U-1D, from flight tests.
+  It is 0.5 for the PC-21, from a pilot's report.
+- The slipstream rotation does not push the fuselage to one side.
 
 ## Engine and propeller
 
 - The model has a maximum of one engine with a propeller, and four turbojets. Induced velocity is uniform across the disc. The propeller inflow has no swirl.
-- The tip model omits wave drag. This makes the PC-21 propeller too efficient near its critical tip Mach number.
-- The piston engine uses the best-power mixture and a cruise fuel-flow estimate.
+- The shocks at the blade tips add drag if the propeller has a `thickness`. They do not change the lift. The 172S and the PC-21 have none.
+- The piston engine uses the best-power mixture. Its fuel flow is that of a lean mixture. An `enrichment` adds the fuel of a rich mixture at high power.
+- A `supercharger` gives the power at full throttle at six heights. It has no lever, no lag, and no limit on the manifold pressure.
 - The turboprop has one lagged power state. Weight on the wheels selects ground idle and the ground fine pitch stop.
 - The pilot cannot select beta or reverse. The model omits engine starts, independent gas-generator speed, and separate torque and temperature limits.
 - The low-speed power limit varies linearly between two fitted airspeeds.
@@ -44,7 +47,9 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 ## Controls and landing gear
 
 - A control moves to force equilibrium at the speed of the pilot's hand or foot. A full throw takes 0.25 s, from F4U-4 flight tests. The model uses this time for all aircraft and for hands-off flight.
-- A powered control follows a spring, a bobweight, and the trim. The model omits stability augmentation, such as a yaw damper.
+- A powered control follows a spring, a bobweight, and the trim.
+- A yaw damper works through the actuator of the rudder trim and shares its travel. It ignores a yaw rate that lasts.
+- The model has no pitch damper and no aileron-to-rudder interconnect.
 - The model omits control inertia, friction, breakout force, actuator rate limits, elevator weight, and downsprings.
 - Linear hinge moments omit changes at stall. The compressibility correction stops at critical Mach number.
 - Differential linkages use the gearing at the centre. Trim tabs omit separate lift. Roll spoilers and tabs omit independent hinge moments.
@@ -62,7 +67,7 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 - The mass of a part that is gone, the drag of holes, and the times of fires are estimates.
 - A wing breaks at its root or at 60 % of its half span. It leaves no stump and does not strike the aircraft.
 - A damaged control surface loses part of its effect. The stick force does not change, and the surface does not jam.
-- A leak in a tank does not change the fuel.
+- The rate of a leak is an estimate. The tanks of the F4U-1D do not seal themselves.
 - The times and the depth of the power losses of a worn engine are estimates.
 
 ## Structure
@@ -91,11 +96,19 @@ In a flight with `Earth::loads_break` off, each contact without a wheel is a cra
 - The depth of the water is not known. A wreck stops when all of it is under the surface.
 - A wreck slower than 10 m/s loses no more parts on an object.
 
+## Fuel
+
+The engines burn the fuel of the tanks. The mass, the centre of gravity, and the inertia change with it.
+See [fuel.rs](src/fuel.rs) for the tanks and [mass.rs](src/mass.rs) for the mass.
+
+- An engine draws equally from all its tanks. The model omits the fuel selector and the crossfeed switch.
+- An engine with empty tanks draws from the tanks of the other engine. In the T-38A the pilot must open the crossfeed valve for this.
+- The fuel does not move in a tank. The model omits the unusable fuel, and an engine runs at all load factors.
+- The places of the tanks are estimates, except the arm of the tanks of the 172S.
+
 ## Loads and instruments
 
-Loads act as point masses. Paired seats and tanks divide the load equally.
-The model omits the lateral moment from a single occupant or unequal fuel loads.
-Fuel use does not change tank contents, inertia, or aircraft mass.
+Loads act as point masses. Paired seats divide the load equally, thus the model omits the lateral moment from a single occupant.
 Station heights and spans use estimates. The empty mass and arm come from the handbook example.
 
 The IAS display uses calibrated airspeed. The pitot-static model omits position error.

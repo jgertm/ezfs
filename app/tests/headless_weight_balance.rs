@@ -56,7 +56,7 @@ fn a_new_loading_is_judged_and_flown() {
     assert_eq!(menu(sim), "Weight & balance");
     assert_eq!(
         pause(sim)["loading"]["stations"],
-        json!(["Pilot and front passenger", "Rear passengers", "Baggage area 1", "Baggage area 2", "Fuel"])
+        json!(["Pilot and front passenger", "Rear passengers", "Baggage area 1", "Baggage area 2", "Left fuel", "Right fuel"])
     );
     // The flight is held while it is open, whatever steps are asked.
     let utc = flight(sim)["utc"].clone();
@@ -77,7 +77,7 @@ fn a_new_loading_is_judged_and_flown() {
     // 15.26 = 124.76 thousand lb in, FS 45.53: over the weight, within
     // the arms.
     press(sim, "KeyB", "b");
-    for (field, value) in [("load-0", "340"), ("load-1", "340"), ("load-2", "100"), ("load-3", "0"), ("load-4", "53")] {
+    for (field, value) in [("load-0", "340"), ("load-1", "340"), ("load-2", "100"), ("load-3", "0"), ("load-4", "26.5"), ("load-5", "26.5")] {
         fill(sim, field, value);
     }
     let (total, arm) = loading(sim);
@@ -92,7 +92,7 @@ fn a_new_loading_is_judged_and_flown() {
     // A pilot alone with 20 gal: 1642 + 170 + 120 = 1932 lb, and 62.6 +
     // 6.29 + 5.76 = 74.65 thousand lb in, FS 38.64: within both
     // categories.
-    for (field, value) in [("load-0", "170"), ("load-1", "0"), ("load-2", "0"), ("load-4", "20")] {
+    for (field, value) in [("load-0", "170"), ("load-1", "0"), ("load-2", "0"), ("load-4", "10"), ("load-5", "10")] {
         fill(sim, field, value);
     }
     let (total, arm) = loading(sim);

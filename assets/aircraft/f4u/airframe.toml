@@ -132,7 +132,8 @@ max = 130
 name = "Main fuel"
 fs = 2.75
 wl = 0.0
-max = 646 # 237 US gal at an estimated 0.72 kg/l
+tank = { low = 136 } # poh:9, the standpipe reserve of 50 US gal
+max = 646 # poh:9, 237 US gal at an estimated 0.72 kg/l
 
 [speeds.rotation]
 basis = "derived"

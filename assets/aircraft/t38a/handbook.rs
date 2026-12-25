@@ -202,6 +202,20 @@ pub fn checks(r: &Reference) -> Vec<Check> {
         })
     }));
 
+    // Both engines windmill, and the tanks are empty.
+    let (kias, far) = (r.value("glide", "kias"), r.value("glide", "nmi_per_1000_ft") * 6076.12 / 1000.0);
+    checks.push(Check::new("glide ratio at the manual's speed", "", far, 0.13 * far, false, move |ac, _| {
+        let h = 10000.0 * FOOT;
+        let mut used = [0.0; sim::fuel::MAX_TANKS];
+        ac.tanks.iter().zip(&mut used).for_each(|(tank, used)| *used = tank.holds);
+        aloft().earth(|earth| {
+            let p = Problem::at_throttle(h, from_calibrated(kias * KNOT, h, earth), 0.0);
+            let start = Steady { gamma: -0.1, ..p.start };
+            let t = trim(ac, earth, &Problem { cutoff: true, used, start, ..p });
+            t.converged.then(|| -1.0 / t.steady.gamma.tan())
+        })
+    }));
+
     // At the service ceiling an aircraft still climbs at 100 ft/min.
     for row in r.table("single_engine_ceiling").rows() {
         let [burning, weight, ceiling, kcas] = ["afterburner", "weight_lb", "altitude_ft", "kcas"].map(|c| row.get(c));

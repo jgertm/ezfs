@@ -325,6 +325,21 @@ pub fn friction(mach: f64, reynolds: f64) -> f64 {
     (REYNOLDS.log10() / reynolds.max(1e5).log10()).powf(2.58) * (1.0 + 0.144 * mach * mach).powf(-0.65)
 }
 
+/// The drag coefficient that shocks add to a section `thickness` over its
+/// chord thick, at a lift coefficient and a Mach number. Lock's rule,
+/// 20 (M - Mc)^4, above the critical Mach number Mc that Korn's relation
+/// gives a NACA 6-series section (Mason, AIAA 90-3262, as above), up to the
+/// drag at Mach 1, which goes with the thickness to the power of 5/3 by
+/// transonic similarity. Its factor is an estimate.
+pub fn shock_drag(thickness: f64, lift: f64, mach: f64) -> f64 {
+    // The drag diverges where its slope is 0.1: at Mc + (0.1 / 80)^(1/3).
+    let critical = 0.87 - thickness - 0.1 * lift.abs() - 0.108;
+    if thickness <= 0.0 || mach <= critical {
+        return 0.0;
+    }
+    (20.0 * (mach - critical).powi(4)).min(4.5 * thickness.powf(5.0 / 3.0))
+}
+
 /// By this Mach number a flap no longer moves the flow ahead of it.
 const FLAP_ALONE: f64 = 1.1;
 

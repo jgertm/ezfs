@@ -204,9 +204,10 @@ pub fn suffered(c: &Combat, ac: &Aircraft, s: &State) -> State {
     State { damage, crashed: s.crashed || c.struck, ..s }
 }
 
-/// The aircraft as a new wave finds it: made ready again in the air.
+/// The aircraft as a new wave finds it: made ready again in the air, whole
+/// and with its tanks full.
 fn serviced(s: &State) -> State {
-    State { damage: Damage::default(), ..*s }
+    State { damage: Damage::default(), ..sim::fuel::refilled(*s) }
 }
 
 /// A gun, by the round's clock.

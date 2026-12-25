@@ -37,7 +37,7 @@ pub fn take(window: &web_sys::Window, aircraft: &str, ac: &sim::Aircraft, airpor
     let storage = storage()?;
     let json = storage.get_item(snapshot::KEY).ok()??;
     let settings = settings(window);
-    let page = Page { settings: &settings, aircraft, strips: ac.strips.len(), contacts: ac.contacts.len(), airport };
+    let page = Page { settings: &settings, aircraft, strips: ac.strips.len(), contacts: ac.contacts.len(), airport, loading: ac.description.loading.as_ref() };
     match snapshot::restore(&json, &page) {
         Ok(flown) => Some(flown),
         Err(_) => {
@@ -71,6 +71,7 @@ pub fn save(app: &App) {
         strips: app.base.strips.len(),
         contacts: app.base.contacts.len(),
         airport: &app.airport,
+        loading: app.base.description.loading.as_ref(),
     };
     if let (Some(storage), Some(json)) = (storage(), snapshot::save(&app.flight, app.combat.as_ref(), &page)) {
         let _ = storage.set_item(snapshot::KEY, &json);

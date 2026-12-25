@@ -71,6 +71,7 @@ pub enum Action {
     Heading,
     RollTrim,
     YawTrim,
+    YawDamper,
 }
 #[derive(Clone, Debug)]
 pub struct Row {
@@ -84,7 +85,7 @@ pub struct Row {
 }
 
 /// The list's order.
-const ORDER: [Action; 12] = [
+const ORDER: [Action; 13] = [
     Action::Gear,
     Action::Airbrake,
     Action::ExteriorLights,
@@ -97,6 +98,7 @@ const ORDER: [Action; 12] = [
     Action::Heading,
     Action::RollTrim,
     Action::YawTrim,
+    Action::YawDamper,
 ];
 
 /// Whether the aircraft has what `action` works: a control it lacks
@@ -108,6 +110,7 @@ pub(crate) fn has(ac: &Aircraft, action: Action) -> bool {
         Action::Flaps => ac.description.flaps.contains_key(&sim::aircraft::Input::Flap),
         Action::RollTrim => ac.lateral_trim.aileron.is_some_and(|t| t.cockpit.is_some()),
         Action::YawTrim => ac.lateral_trim.rudder.is_some_and(|t| t.cockpit.is_some()),
+        Action::YawDamper => ac.lateral_trim.rudder.is_some_and(|t| t.damper.is_some()),
         Action::ExteriorLights | Action::LandingLights | Action::Fuel | Action::PitchTrim | Action::LevelTrim | Action::Autopilot | Action::Heading => true,
     }
 }
@@ -177,6 +180,7 @@ fn row(flight: &Flight, action: Action) -> Row {
         Action::Heading => ("AP heading", 2, flight.autopilot.heading.map_or("off".to_string(), crate::autopilot::shown)),
         Action::RollTrim => ("Aileron trim", 2, trim(c.roll_trim)),
         Action::YawTrim => ("Rudder trim", 2, trim(c.yaw_trim)),
+        Action::YawDamper => ("Yaw damper", 2, on(!c.damper_off)),
     };
     Row { action, label, value, group }
 }
@@ -206,7 +210,7 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
                 .clamp(0.0, 3.0)
                 / 3.0
         }
-        Action::PitchTrim => c.trim = (c.trim + step).clamp(-1.0, 1.0),
+        Action::PitchTrim => c.trim = (c.trim + step * flight.trim_rate).clamp(-1.0, 1.0),
         Action::LevelTrim => flight.actions.asked |= direction == 0,
         Action::Autopilot => flight.actions.autopilot |= toggle(flight.autopilot.engaged) != flight.autopilot.engaged,
         // A: HDG at the present heading, the autopilot engaged for it if
@@ -224,6 +228,7 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
         }
         Action::RollTrim => c.roll_trim = (c.roll_trim + step).clamp(-1.0, 1.0),
         Action::YawTrim => c.yaw_trim = (c.yaw_trim + step).clamp(-1.0, 1.0),
+        Action::YawDamper => c.damper_off = !toggle(!c.damper_off),
     }
 }
 
@@ -311,12 +316,12 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
                     let (hold, moved) = input::trim::advance(flight.actions.held, way, dt);
                     flight.actions.held = hold;
                     let c = &mut flight.controls;
-                    let trim = match action {
-                        Action::PitchTrim => &mut c.trim,
-                        Action::RollTrim => &mut c.roll_trim,
-                        _ => &mut c.yaw_trim,
+                    let (trim, rate) = match action {
+                        Action::PitchTrim => (&mut c.trim, flight.trim_rate),
+                        Action::RollTrim => (&mut c.roll_trim, 1.0),
+                        _ => (&mut c.yaw_trim, 1.0),
                     };
-                    *trim = (*trim + moved).clamp(-1.0, 1.0);
+                    *trim = (*trim + moved * rate).clamp(-1.0, 1.0);
                 } else {
                     flight.actions.held = Default::default();
                     if pressed(Function::Left) {

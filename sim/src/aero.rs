@@ -126,6 +126,16 @@ pub fn equivalent_airspeed(a: &AirData) -> f64 {
     a.tas * (a.density / SEA_LEVEL_DENSITY).sqrt()
 }
 
+/// The pitot pressure over the static one, at a Mach number.
+fn pitot(m: f64) -> f64 {
+    (1.0 + 0.2 * m * m).powf(3.5) * crate::jet::shock_recovery(m)
+}
+
+/// What a pitot tube reads above the static pressure, Pa.
+pub fn impact_pressure(a: &AirData) -> f64 {
+    a.air.pressure * (pitot(a.mach) - 1.0)
+}
+
 /// Calibrated airspeed, m/s: what an airspeed indicator without errors
 /// shows. It turns the pressure in the pitot tube, less the static
 /// pressure, into the speed that gives it at sea level on a standard day,
@@ -133,9 +143,7 @@ pub fn equivalent_airspeed(a: &AirData) -> f64 {
 /// formula; NACA Report 1135, equations 44 and 100). The same as
 /// `equivalent_airspeed` at low speed or low altitude.
 pub fn calibrated_airspeed(a: &AirData) -> f64 {
-    // The pitot pressure over the static one, at a Mach number.
-    let pitot = |m: f64| (1.0 + 0.2 * m * m).powf(3.5) * crate::jet::shock_recovery(m);
-    let impact = a.air.pressure * (pitot(a.mach) - 1.0) / SEA_LEVEL_PRESSURE + 1.0;
+    let impact = impact_pressure(a) / SEA_LEVEL_PRESSURE + 1.0;
     let sea = crate::atmosphere::air(0.0, 0.0).speed_of_sound;
     let subsonic = (5.0 * (impact.powf(2.0 / 7.0) - 1.0)).max(0.0).sqrt();
     if subsonic <= 1.0 {
@@ -197,6 +205,8 @@ pub struct Evaluation {
     /// (part of `loads`).
     pub jets: [JetRun; MAX_JETS],
     pub jet_loads: Loads,
+    /// What each engine burns, kg/s: the propeller's, or the jets.
+    pub fuel_flow: [f64; MAX_JETS],
     /// Where the surfaces are.
     pub inputs: Inputs,
     /// Deflection of the pitch surface, rad, positive trailing edge down.
@@ -235,10 +245,11 @@ pub struct JetRun {
 pub fn jets(ac: &Aircraft, a: &AirData, s: &State, c: &Controls) -> ([JetRun; MAX_JETS], Loads) {
     let mut runs = [JetRun::default(); MAX_JETS];
     let mut loads = Loads::default();
+    let supplied = crate::fuel::supplied(ac, s);
     for (i, j) in ac.jets.iter().enumerate() {
         // A jet that is stopped for good turns in the wind without fuel.
         let left = s.damage.left(Part::engine(i));
-        let firing = !c.cutoff && !c.shut[i] && left > 0.0;
+        let firing = supplied && !c.cutoff && !c.shut[i] && left > 0.0;
         let output = j.engine.output(&a.air, a.mach, &s.jets[i], firing);
         let output = if left == 1.0 || left <= 0.0 { output } else { Output { gross: output.gross * left, airflow: output.airflow * left, ..output } };
         let (target, rate) = j.engine.target(&a.air, a.mach, &s.jets[i], c.throttle, firing);
@@ -341,7 +352,7 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     let ram = ac.rotor.ram(air, hub_flow, s.induced);
     // Weight on the wheels: a contact at or below the ground plane.
     let on_ground = ground.is_some_and(|g| ac.contacts.iter().any(|k| -k.pos.dot(g.up) >= g.height && !s.damage.gone(k.part())));
-    let drive = crate::propulsion::Drive { on_ground, ..drive(a, s, c, ram) };
+    let drive = crate::propulsion::Drive { on_ground, ..drive(ac, a, s, c, ram) };
     let shaft = s.damage.shaft(s.time);
     let engine_torque = if ac.engine.is_some() && shaft <= 0.0 {
         // What brings the shaft to rest and holds it there.
@@ -352,6 +363,11 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     let (core_target, core_rate) = ac.engine.map_or((0.0, 1.0), |e| e.core_target(&drive));
     let jet = ac.rotor.axis * (ac.engine.map_or(0.0, |e| e.jet_thrust(&drive)) * shaft);
     let (jets, jet_loads) = jets(ac, a, s, c);
+
+    let mut fuel_flow = jets.map(|j| j.output.fuel_flow);
+    if let Some(e) = ac.engine.filter(|_| shaft > 0.0) {
+        fuel_flow[0] += e.fuel_flow(&drive);
+    }
 
     // The flow at each strip, outside and inside the slipstream.
     let mut flows = [DVec3::ZERO; MAX_STRIPS];
@@ -374,7 +390,9 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
         }
         flows[i] = flow;
         if strip.in_slipstream > 0.0 {
-            washed[i] = flow + slipstream.velocity(&ac.rotor, strip.behind_disc, strip.off_shaft);
+            let share = if strip.behind_wing_upright { ac.rotor.fin_swirl } else { crate::propulsion::WING_SWIRL };
+            let stream = Slipstream { swirl: slipstream.swirl * share, ..slipstream };
+            washed[i] = flow + stream.velocity(&ac.rotor, strip.behind_disc, strip.off_shaft);
         }
     }
 
@@ -416,7 +434,7 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     let mut inputs: Inputs = [0.0; INPUTS];
     inputs[Input::Flap as usize] = s.flap.clamp(0.0, 1.0);
     inputs[Input::ElevatorTrim as usize] = c.trim.clamp(-1.0, 1.0);
-    let trims = lateral_trims(ac, c, engine_torque, a.qbar, on_ground);
+    let trims = lateral_trims(ac, a, s, c, engine_torque, on_ground);
     let mut stick = DVec3::ZERO;
     let mut floats = [0.0; 3];
     let (up_stop, down_stop) = ac.pitch_travel;
@@ -461,6 +479,7 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
         core_rate,
         jets,
         jet_loads,
+        fuel_flow,
         inputs,
         elevator,
         stick,
@@ -513,12 +532,10 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     for ((body, &(wash, behind, off)), legs) in ac.bodies.iter().zip(&ac.body_wash).zip(&ac.body_legs) {
         let mut flow = flow_at(body.at);
         if wash > 0.0 {
-            // The shaft runs through a fuselage: the slipstream turns one
+            // The shaft runs through the fuselage: the slipstream turns one
             // way above it and the other way below, and does not push the
-            // body as a whole to one side. An aircraft without
-            // `side_force` is rigged with the push (sim/README.md).
-            let turning = if body.side_force.is_some() { 0.0 } else { slipstream.swirl };
-            let stream = crate::propulsion::Slipstream { swirl: turning, ..slipstream };
+            // body as a whole to one side.
+            let stream = crate::propulsion::Slipstream { swirl: 0.0, ..slipstream };
             flow += stream.velocity(&ac.rotor, behind, off);
         }
         // Along the body the drag goes with the whole speed; across it,
@@ -555,13 +572,13 @@ fn standing(damage: &Damage, legs: &[Part]) -> f64 {
 }
 
 /// What the engine meets: the controls, the shaft and the air.
-pub fn drive<'a>(a: &'a AirData, s: &State, c: &Controls, ram: f64) -> crate::propulsion::Drive<'a> {
+pub fn drive<'a>(ac: &Aircraft, a: &'a AirData, s: &State, c: &Controls, ram: f64) -> crate::propulsion::Drive<'a> {
     crate::propulsion::Drive {
         throttle: c.throttle,
         speed: s.engine_speed,
         air: &a.air,
         ram,
-        firing: !c.cutoff,
+        firing: !c.cutoff && crate::fuel::supplied(ac, s),
         mach: a.mach,
         equivalent_airspeed: equivalent_airspeed(a),
         core: s.core,
@@ -592,10 +609,18 @@ fn input_sense(axis: Axis) -> f64 {
 /// trailing edge down, aileron roll right, rudder trailing edge left, -1
 /// to 1 of their travel). An elevator's tab is its own term: its trim has
 /// a neutral here only in a powered control.
-pub fn lateral_trims(ac: &Aircraft, c: &Controls, engine_torque: f64, qbar: f64, on_ground: bool) -> [f64; 3] {
+pub fn lateral_trims(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, engine_torque: f64, on_ground: bool) -> [f64; 3] {
     let t = &ac.lateral_trim;
     let free = |trimmer: Option<crate::aircraft::Trimmer>, trim: f64, travel: f64| {
-        trimmer.map_or(0.0, |k| k.surface(trim, engine_torque, qbar, on_ground) / travel).clamp(-1.0, 1.0)
+        trimmer.map_or(0.0, |k| {
+            let (trim, damping) = match k.damper {
+                Some(_) if c.damper_off => (0.0, 0.0),
+                Some(d) => (trim, -d.gain(impact_pressure(a)) * (s.omega.z - s.yaw_lasting)),
+                None => (trim, 0.0),
+            };
+            k.surface(trim, engine_torque, a.qbar, on_ground, damping) / travel
+        })
+        .clamp(-1.0, 1.0)
     };
     let pitch = match ac.controls.pitch.drive {
         crate::controls::Drive::Powered(d) => {

@@ -4,7 +4,7 @@ rust_library(
     name = "flightlab",
     srcs = glob(
         ["src/**/*.rs"],
-        exclude = ["src/bench.rs", "src/roll_sensitivity.rs", "src/turn_survey.rs", "src/climb_sweep.rs", "src/controls_survey.rs", "src/derivatives.rs", "src/trim_sensitivity.rs"],
+        exclude = ["src/bench.rs", "src/roll_sensitivity.rs", "src/turn_survey.rs", "src/climb_sweep.rs", "src/controls_survey.rs", "src/derivatives.rs", "src/lateral_survey.rs", "src/trim_sensitivity.rs"],
     ),
     visibility = ["//visibility:public"],
     deps = [
@@ -137,5 +137,26 @@ rust_binary(
         ":flightlab",
         "//sim",
         "@crates//:clap",
+    ],
+)
+
+# Rudder, sideslip and aileron of trimmed flights by speed, and the moments behind them:
+# bazelisk run //flightlab:lateral_survey -- --flight assets/aircraft/f4u/flight.json --throttle 1
+rust_binary(
+    name = "lateral_survey",
+    srcs = ["src/lateral_survey.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/t38a:flight",
+    ],
+    edition = "2024",
+    tags = ["manual"],
+    deps = [
+        ":flightlab",
+        "//sim",
+        "@crates//:clap",
+        "@crates//:serde_json",
     ],
 )

@@ -496,7 +496,7 @@ pub(crate) fn after_strikes(ac: &Aircraft, solids: &[Arc<Solid>], from: &State, 
     let damage = Part::ALL.into_iter().filter(|&p| taken[p as usize] > 0.0).fold(to.damage, |d: Damage, p| d.struck(ac, p, taken[p as usize]));
     let crashed = to.crashed || taken[Part::Fuselage as usize] > 0.0 && damage.gone(Part::Fuselage);
     let burns = crashed && !from.crashed && to.vel.length() > crate::wreck::BURNS;
-    State { damage: if burns { crate::wreck::burning(ac, damage) } else { damage }, crashed, ..to }
+    State { damage: if burns { crate::wreck::burning(ac, &to, damage) } else { damage }, crashed, ..to }
 }
 
 /// The speed under which a wreck tears nothing more off on a solid, m/s: an

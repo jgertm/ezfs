@@ -334,6 +334,10 @@ pub fn derivatives(ac: &Aircraft, earth: &Earth, p: &Problem, t: &Trimmed) -> De
     for channel in [&mut fixed.controls.pitch, &mut fixed.controls.roll, &mut fixed.controls.yaw] {
         channel.hinge.alpha = 0.0;
     }
+    // The airframe's own: without what a stability augmenter adds.
+    if let Some(trimmer) = &mut fixed.lateral_trim.rudder {
+        trimmer.damper = None;
+    }
     let ac = &fixed;
     let free = rates(ac, earth, &t.state, &Controls { pitch: 0.0, ..t.controls }).evaluation.elevator;
     let (up, down) = ac.pitch_travel;

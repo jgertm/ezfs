@@ -164,7 +164,7 @@ categories = ["normal", "utility"]
 # empty airplane, 2550 lb at FS 44.0 and WL 0.0, [cg.reference]. Full
 # usable fuel, nothing in the baggage areas, and the front and rear seats
 # solved for the weight and the arm.
-reference = [242.611, 347.389, 0.0, 0.0, 53.0]
+reference = [242.611, 347.389, 0.0, 0.0, 26.5, 26.5]
 
 [loading.empty]
 source = "poh:6-12"
@@ -208,6 +208,8 @@ max = 50.0
 
 [[loading.station]]
 name = "Fuel"
+sides = ["Left fuel", "Right fuel"]
+tank = { low = 5.0 } # poh:7, the LOW FUEL annunciators
 basis = "estimated"
 note = "FS is the published arm. A tank in each wing, between the root and about WS 100: the butt line is the middle of that, the waterline the middle of the wing's depth there."
 fs = "arms.fuel"

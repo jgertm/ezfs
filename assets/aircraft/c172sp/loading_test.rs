@@ -19,7 +19,7 @@ fn loading(ac: &Aircraft) -> &Loading {
 
 /// Front seats, rear seats, baggage areas 1 and 2 (lb), fuel (gal).
 fn stations(front: f64, rear: f64, baggage_1: f64, baggage_2: f64, fuel_gal: f64) -> sim::loading::Loads {
-    loads(&[front * POUND, rear * POUND, baggage_1 * POUND, baggage_2 * POUND, fuel_gal * GALLON])
+    loads(&[front * POUND, rear * POUND, baggage_1 * POUND, baggage_2 * POUND, 0.5 * fuel_gal * GALLON, 0.5 * fuel_gal * GALLON])
 }
 
 #[test]
@@ -31,7 +31,7 @@ fn the_handbook_sample_loading_problem() {
     let ac = aircraft();
     let l = loading(&ac);
     let names: Vec<&str> = l.stations.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, ["Pilot and front passenger", "Rear passengers", "Baggage area 1", "Baggage area 2", "Fuel"]);
+    assert_eq!(names, ["Pilot and front passenger", "Rear passengers", "Baggage area 1", "Baggage area 2", "Left fuel", "Right fuel"]);
     let datum = ac.description.datum;
     let moment = |b: sim::loading::Balance| b.mass / POUND * b.arm / INCH / 1000.0;
     let b = balance(l, datum, &stations(340.0, 340.0, 0.0, 0.0, 30.0));

@@ -188,6 +188,7 @@ profile_scale = 1.15          # estimated: a flush-riveted metal wing in service
 [bodies.fuselage]
 drag = [0.09, 1.0, 1.0]
 munk_factor = 0.85            # (k2 - k1) of an ellipsoid of this fineness ratio, 7; Munk, NACA Report 184
+side_interference = 1.4       # Wolowicz and Yancey, NASA TN D-6946 (1972), figure 4.1.2-1, a wing 0.8 of a half depth below the centre
 
 [bodies.main_gear]
 drag = [0.8, 1.0, 1.0]
@@ -215,7 +216,10 @@ section = "propeller"
 pitch_offset = 0.0873           # rad, 5 degrees: from the flat face, where pitch is quoted, to the zero-lift line of a cambered section; estimated. The governor sets the pitch, so this counts only on the low pitch stop
 chord_scale = 1.0               # as drawn
 inertia = 25.0                  # kg m^2 with the power turbine and gearbox, estimated: five 10 kg blades of 1.19 m
-swirl = 0.5                     # estimated
+# On the take-off roll at full power, the pilot of Flight International's test needs "only a
+# small squeeze" of right rudder. This gives 100 N at the pedals; 1, the F4U-1D's, 270 N
+# (lateral_test.rs).
+fin_swirl = 0.5
 
 [propeller.governor]
 rpm = 1995.0
@@ -262,6 +266,11 @@ jet_thrust = 1014.0
 [controls.pitch]
 controller = "stick"
 travel = [0.10, 0.13]          # m at the grip, forward and back; estimated
+# The trim moves slower at high speed, so that a step stays within 50 ft/min to
+# 335 KTAS (controls_test.rs). Pilot training notes say that the rudder's trim has
+# two speeds, 3.83 degrees a second below 250 kt and 1.15 above; nothing was
+# found on the elevator's. m/s, 220 KEAS; estimated
+trim_slows_above = 113.2
 
 # Estimated for a sealed elevator with a horn balance and geared
 # (Flettner) tabs, which lighten it: Ch_delta -0.4 and Ch_alpha -0.1 per
@@ -344,17 +353,17 @@ delta = -0.4
 # `rig` is the ailerons' neutral as rigged, written by the same tool.
 [lateral_trim.rudder]
 gearing = 1.0                 # rudder per tab, Ch_tab / Ch_delta as the elevator's above; estimated
-rig = -0.0590457                     # rad, positive trailing edge left (nose right); rigged
+rig = -0.0637606                     # rad, positive trailing edge left (nose right); rigged
 travel = [-0.0785, 0.3316]    # rad: 4.5 degrees right, 19 left; tcds:p6
 cockpit = [-0.0785, 0.3316]   # rad from the rigging, at the trim's ends: the whole travel; estimated
 
 [lateral_trim.rudder.aid]
-per_torque = 0.0131913              # rad of tab per m^3 of torque over dynamic pressure; rigged
+per_torque = 0.0115695              # rad of tab per m^3 of torque over dynamic pressure; rigged
 least_pressure = 1600.0       # Pa, 100 KEAS: slower, it holds what it had there; estimated
 
 [lateral_trim.aileron]
 gearing = 1.0                 # it moves the ailerons' neutral itself
-rig = 0.0186638                     # rad of the right aileron, up; rigged
+rig = 0.0157142                     # rad of the right aileron, up; rigged
 travel = [-0.07, 0.07]        # rad, 4 degrees either way with the rigging; estimated
 cockpit = [-0.052, 0.052]     # rad, 3 degrees either way; estimated
 

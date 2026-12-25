@@ -79,7 +79,7 @@ Add a `PanelKind` and its draw code for a new set of instruments.
 |---|---|
 | `[loading]` | Source, basis, named balance envelopes, and one reference load per station |
 | `[loading.empty]` | Empty weight, longitudinal moment, and waterline with unusable fuel and oil |
-| `[[loading.station]]` | Name, FS, WL, load limit, and optional unit conversion. Use BL for paired stations. |
+| `[[loading.station]]` | Name, FS, WL, load limit, and optional unit conversion. Use BL for paired stations. Use `tank` for a fuel tank: its `engine` and its `low` warning. Use `sides` to name a tank in each wing. |
 | `[[loading.limit]]` | Combined weight limit for named stations |
 | `[parts.<node>]` | One record per moving node. Set the kind, control, sign, positive motion, travel, and source. |
 | `[checks.ground]` | Waterline, ground-contact nodes, and optional station and pitch for the ground plane |
@@ -165,6 +165,8 @@ See the [reference validator](../../tools/aircraft/check_reference.py) for the a
 8. Define the flight model in `flight.toml` with SI units and body axes.
 9. List each control in the cockpit from the flight manual. Include the trim of each axis.
 10. Give each aileron or rudder trim in the cockpit a `cockpit` range in `[lateral_trim]`. Without it, the pilot cannot move the trim.
+    For a yaw damper, add `[lateral_trim.rudder.damper]`. Give the washout time, s, and six gains against the impact pressure, Pa.
+    For a supercharged engine, add `[engine.supercharger]` and `[engine.enrichment]` from its flight chart. Give the propeller a `thickness` if its tips pass Mach 0.8.
 11. Enter the independent reference data with its conditions and citations.
 12. Implement the comparisons in `handbook.rs`.
 13. Declare the aircraft targets with the [build macros](aircraft.bzl).

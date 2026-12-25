@@ -19,6 +19,8 @@
 use glam::{DMat3, DVec3};
 use serde::{Deserialize, Serialize};
 
+use crate::fuel::Feed;
+
 /// The most stations an aircraft may have: a loading is a fixed size.
 pub const MAX_STATIONS: usize = 8;
 
@@ -72,6 +74,13 @@ pub struct Station {
     /// kg: fuel in gallons or litres.
     #[serde(default)]
     pub unit: Option<(String, f64)>,
+    /// A fuel tank, and what it feeds.
+    #[serde(default)]
+    pub tank: Option<Feed>,
+    /// The second of two tanks that were one station, the one before it, in
+    /// the loadings of older flights and addresses: `split`.
+    #[serde(default)]
+    pub halved: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -112,6 +121,26 @@ pub fn loads(values: &[f64]) -> Loads {
         *load = *value;
     }
     loads
+}
+
+/// A list of loads with one for each station: `values` itself, or those of
+/// an older loading that had one station for a pair of tanks, halved
+/// between the two. None if it is neither.
+pub fn split(l: &Loading, values: &[f64]) -> Option<Vec<f64>> {
+    let pairs = l.stations.iter().filter(|s| s.halved).count();
+    if values.len() == l.stations.len() {
+        return Some(values.to_vec());
+    }
+    if values.len() + pairs != l.stations.len() {
+        return None;
+    }
+    let mut old = values.iter();
+    let halved = |i: usize| l.stations.get(i).is_some_and(|s| s.halved);
+    let mut out: Vec<f64> = Vec::new();
+    for i in 0..l.stations.len() {
+        out.push(if halved(i) { out[i - 1] } else { *old.next()? * if halved(i + 1) { 0.5 } else { 1.0 } });
+    }
+    Some(out)
 }
 
 /// The point masses of a loading: the empty aircraft and each load.
@@ -213,6 +242,9 @@ pub fn validate(l: &Loading, mass: f64) -> Result<(), String> {
     if l.limits.iter().flat_map(|limit| &limit.stations).any(|&i| i >= l.stations.len()) {
         return Err("a loading limit names a station that is not there".into());
     }
+    if l.stations.iter().filter(|s| s.tank.is_some()).count() > crate::fuel::MAX_TANKS || l.stations.iter().any(|s| s.tank.is_some() && s.at.len() != 1) {
+        return Err(format!("a tank is at one point, and there are at most {}", crate::fuel::MAX_TANKS));
+    }
     let b = balance(l, DVec3::ZERO, &loads(&l.reference));
     // A tenth of a pound, and a millimetre.
     if (b.mass - mass).abs() > 0.05 || b.centre.length() > 1e-3 {
@@ -234,8 +266,8 @@ mod tests {
             units: Units { mass: "kg".into(), mass_kg: 1.0, arm: "m".into(), arm_m: 1.0 },
             empty: PointMass { mass: 600.0, at: DVec3::new(1.0 / 6.0, 0.0, 0.0) },
             stations: vec![
-                Station { name: "seats".into(), at: vec![DVec3::new(0.0, -0.5, 0.0), DVec3::new(0.0, 0.5, 0.0)], max: None, unit: None },
-                Station { name: "hold".into(), at: vec![DVec3::new(-2.0, 0.0, 0.0)], max: Some(50.0), unit: None },
+                Station { name: "seats".into(), at: vec![DVec3::new(0.0, -0.5, 0.0), DVec3::new(0.0, 0.5, 0.0)], max: None, unit: None, tank: None, halved: false },
+                Station { name: "hold".into(), at: vec![DVec3::new(-2.0, 0.0, 0.0)], max: Some(50.0), unit: None, tank: None, halved: false },
             ],
             reference: vec![200.0, 50.0],
             limits: vec![Limit { name: "everything".into(), stations: vec![0, 1], max: 255.0 }],
@@ -272,6 +304,15 @@ mod tests {
         // Roll is about the x axis, which the hold is on.
         assert!((got.x_axis.x - 1000.0).abs() < 1e-9);
         assert!(got.x_axis.y.abs() < 1e-12 && got.x_axis.z.abs() < 1e-12);
+    }
+
+    #[test]
+    fn an_older_loading_is_halved_between_a_pair_of_tanks() {
+        let mut l = loading();
+        l.stations.push(Station { halved: true, ..l.stations[1].clone() });
+        assert_eq!(split(&l, &[200.0, 50.0]), Some(vec![200.0, 25.0, 25.0]));
+        assert_eq!(split(&l, &[200.0, 50.0, 10.0]), Some(vec![200.0, 50.0, 10.0]));
+        assert_eq!(split(&l, &[200.0]), None);
     }
 
     #[test]

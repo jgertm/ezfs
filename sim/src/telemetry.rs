@@ -57,6 +57,14 @@ pub struct Telemetry {
     pub attached: f64,
     pub stalled: bool,
     pub on_ground: bool,
+    /// What is left in each tank, kg, and whether one is low, or all are
+    /// empty: see `fuel`.
+    #[serde(default)]
+    pub fuel: [f64; crate::fuel::MAX_TANKS],
+    #[serde(default)]
+    pub fuel_low: bool,
+    #[serde(default)]
+    pub fuel_out: bool,
     /// How hard the airframe is loaded: see `structure`.
     #[serde(default)]
     pub strain: crate::structure::Strain,
@@ -115,6 +123,9 @@ pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
         attached,
         stalled: air.tas > 5.0 && attached < STALLED,
         on_ground,
+        fuel: crate::fuel::left(ac, s),
+        fuel_low: crate::fuel::low(ac, s),
+        fuel_out: !crate::fuel::supplied(ac, s),
         // The g meter shows the ground's push too.
         strain: crate::structure::strain(ac, s, if on_ground { 0.0 } else { s.load_factor }, air.qbar, air.mach),
         aileron_trim: ac.lateral_trim.aileron.is_some_and(|k| k.cockpit.is_some()),
@@ -142,7 +153,7 @@ pub fn powerplant(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Powe
     let air = air_at(earth, s, &local(s.pos));
     let flow = -(air.v_body + s.omega.cross(ac.rotor.hub));
     let ram = ac.rotor.ram(&air.air, flow, s.induced);
-    let drive = crate::aero::drive(&air, s, c, ram);
+    let drive = crate::aero::drive(ac, &air, s, c, ram);
     let power = ac.engine.map_or(0.0, |e| e.torque(&drive)) * s.damage.shaft(s.time) * s.engine_speed;
     let (runs, loads) = crate::aero::jets(ac, &air, s, c);
     let jets = runs.map(|j| j.output);

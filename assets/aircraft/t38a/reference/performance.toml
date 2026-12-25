@@ -112,6 +112,12 @@ obstacle_kias = 145
 ground_run_ft = 3450
 obstacle_ft = 5050
 
+[values.glide]
+citation = { document = "manual", page = "3-4", pdf_page = 52 }
+note = "Clean, both engines windmilling, no wind, from flight test. The speed is for no fuel, with 1 knot more for each 100 lb."
+kias = 230
+nmi_per_1000_ft = 1.6
+
 [values.dive]
 citation = { document = "manual", page = "6-5", pdf_page = 87 }
 note = "Level flight at 45,000 ft, then maximum thrust at 60 degrees. The greatest indicated Mach number."

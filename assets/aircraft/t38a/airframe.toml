@@ -110,7 +110,7 @@ reference = [91, 91, 406, 406]
 
 [loading.empty]
 weight = 3542
-moment = 29999.732
+moment = 30405.732
 wl = 0.237451
 
 [[loading.station]]
@@ -126,16 +126,18 @@ wl = 0.70
 max = 120
 
 [[loading.station]]
-name = "Forward fuel"
-fs = 7.20
+name = "Left fuel system"
+fs = 7.30 # estimated: the forward and the dorsal cells (manual, figure 1-14)
 wl = 0.55
-max = 860 # Manual, section I: 3790 lb in two systems of almost equal size
+max = 843.2 # manual, section I, fuel quantity data: 1859 lb usable
+tank = { engine = 0, low = 113.4 } # manual, p. 1-14: the caution light at 250 lb
 
 [[loading.station]]
-name = "Aft fuel"
-fs = 9.70
+name = "Right fuel system"
+fs = 8.60 # estimated: the center and the aft cells
 wl = 0.45
-max = 860
+max = 875.9 # manual, section I, fuel quantity data: 1931 lb usable
+tank = { engine = 1, low = 113.4 }
 
 [speeds.rotation]
 basis = "published"

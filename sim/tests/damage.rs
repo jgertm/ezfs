@@ -13,9 +13,12 @@ fn aircraft(id: &str) -> Aircraft {
     flightlab::load(&format!("assets/aircraft/{id}/flight.json"))
 }
 
-/// In steady level flight at 1500 m, and the controls that keep it there.
+/// In steady flight at 1500 m, and the controls that keep it there: level,
+/// or in a dive at full power if that is not enough.
 fn cruise(ac: &Aircraft, speed: f64) -> (State, Controls) {
-    let t = trim(ac, &EARTH, &Problem::level(1500.0, speed));
+    let level = trim(ac, &EARTH, &Problem::level(1500.0, speed));
+    let t = if level.converged { level } else { trim(ac, &EARTH, &Problem::at_throttle(1500.0, speed, 1.0)) };
+    assert!(t.converged);
     (t.state, t.controls)
 }
 
@@ -174,7 +177,7 @@ fn a_line_through_the_airframe_meets_the_part_that_is_there() {
 fn a_hit_beside_a_tank_finds_that_tank() {
     for (id, _) in FLEET {
         let ac = aircraft(id);
-        for (i, &at) in ac.tanks.iter().enumerate() {
+        for (i, at) in ac.tanks.iter().map(|t| t.at).enumerate() {
             assert_eq!(ac.tank_near(at + DVec3::X * 0.1, 0.5), Some(Part::tank(i)), "{id}");
         }
         assert_eq!(ac.tank_near(DVec3::X * 50.0, 0.5), None);

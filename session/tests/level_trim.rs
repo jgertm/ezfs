@@ -31,14 +31,15 @@ fn hands_off(ac: &Aircraft, state: &State, controls: Controls) -> Controls {
 }
 
 /// Flies `seconds`, recording vertical speed, m/s, and altitude, m,
-/// each tenth of a second.
+/// each tenth of a second. The tanks stay full: an aircraft that burns
+/// them climbs slowly from a trim that was right.
 fn fly(ac: &Aircraft, state: State, controls: Controls, seconds: f64) -> (State, Vec<(f64, f64)>) {
     let steps = (seconds / DT).round() as usize;
     let every = (0.1 / DT).round() as usize;
     let mut trace = Vec::new();
     let mut s = state;
     for n in 0..steps {
-        s = sim::step(ac, &Earth::SMOOTH, &s, &hands_off(ac, &s, controls), DT);
+        s = State { used: state.used, ..sim::step(ac, &Earth::SMOOTH, &s, &hands_off(ac, &s, controls), DT) };
         if n % every == 0 {
             let t = sim::telemetry(ac, &Earth::SMOOTH, &s);
             trace.push((t.vertical_speed, t.altitude));
@@ -95,7 +96,7 @@ fn cases() -> Vec<Case> {
         c172("172 descending", Controls { throttle: 0.65, trim: -0.1, ..base() }, 20.0),
         c172("172 slow, flaps 10", Controls { throttle: 0.75, flaps: 1.0 / 3.0, trim: -0.05, ..base() }, 20.0),
         pc21("PC-21 start in the air, higher", base(), 0.0),
-        pc21("PC-21 fast", Controls { throttle: 0.7, gear: 1.0, trim: -0.3, ..base() }, 30.0),
+        pc21("PC-21 fast", Controls { throttle: 0.7, gear: 1.0, trim: -0.42, ..base() }, 30.0),
         pc21("PC-21 gear down, climbing", Controls { throttle: 0.6, trim: 0.1, ..base() }, 20.0),
     ]
 }

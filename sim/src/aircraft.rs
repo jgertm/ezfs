@@ -16,6 +16,7 @@ use crate::armament::{Armament, Guns};
 use crate::controls::ControlSystem;
 use crate::damage::{PARTS, Part};
 use crate::jet::{MAX_JETS, Mounted};
+use crate::fuel::Tank;
 use crate::loading::{self, Loading, Loads, PointMass};
 use crate::propulsion::{Engine, Propeller, Rotor};
 use crate::section::{Flap, Planform, Section};
@@ -91,7 +92,7 @@ pub struct Description {
     pub fitted: Option<usize>,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Inertia {
     pub xx: f64,
     pub yy: f64,
@@ -99,20 +100,24 @@ pub struct Inertia {
     /// Product of inertia: positive when the nose-down, tail-up principal
     /// axis convention of the textbooks applies (I_xz = sum of m x z).
     pub xz: f64,
+    /// The other two, sums of m x y and m y z: zero for an aircraft that
+    /// is loaded alike on both sides.
+    #[serde(default)]
+    pub xy: f64,
+    #[serde(default)]
+    pub yz: f64,
 }
 
 impl Inertia {
-    /// The products of inertia other than xz are left out: they are zero
-    /// for an aircraft symmetric about its centreline.
     pub fn from_matrix(m: DMat3) -> Inertia {
-        Inertia { xx: m.x_axis.x, yy: m.y_axis.y, zz: m.z_axis.z, xz: -m.x_axis.z }
+        Inertia { xx: m.x_axis.x, yy: m.y_axis.y, zz: m.z_axis.z, xz: -m.x_axis.z, xy: -m.x_axis.y, yz: -m.y_axis.z }
     }
 
     pub fn matrix(&self) -> DMat3 {
         DMat3::from_cols(
-            DVec3::new(self.xx, 0.0, -self.xz),
-            DVec3::new(0.0, self.yy, 0.0),
-            DVec3::new(-self.xz, 0.0, self.zz),
+            DVec3::new(self.xx, -self.xy, -self.xz),
+            DVec3::new(-self.xy, self.yy, -self.yz),
+            DVec3::new(-self.xz, -self.yz, self.zz),
         )
     }
 }
@@ -349,6 +354,32 @@ pub struct Trimmer {
     /// A device that trims by itself, with power and speed.
     #[serde(default)]
     pub aid: Option<TrimAid>,
+    /// A damper that works through the trimmer's actuator: with its switch
+    /// off the cockpit's trim is dead too.
+    #[serde(default)]
+    pub damper: Option<Damper>,
+}
+
+/// Turns the surface against a rate of rotation, less the part of it that
+/// lasts: a steady turn is left alone.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Damper {
+    /// The time constant with which it forgets a lasting rate, s.
+    pub washout: f64,
+    /// Rad for each rad/s, by impact pressure, Pa: straight lines between,
+    /// and held at the ends.
+    pub gain: [[f64; 2]; 6],
+}
+
+impl Damper {
+    pub fn gain(&self, impact: f64) -> f64 {
+        let after = self.gain.iter().position(|g| g[0] > impact).unwrap_or(self.gain.len());
+        if after == 0 || after == self.gain.len() {
+            return self.gain[after.saturating_sub(1)][1];
+        }
+        let ([p0, g0], [p1, g1]) = (self.gain[after - 1], self.gain[after]);
+        g0 + (g1 - g0) * (impact - p0) / (p1 - p0)
+    }
 }
 
 /// An automatic trim that moves the trimmer by `per_torque` rad for
@@ -364,15 +395,16 @@ pub struct TrimAid {
 
 impl Trimmer {
     /// Where the surface sits hands off, rad in the control's sense, for
-    /// a cockpit trim of `trim` (-1 to 1) and the aid's inputs.
-    pub fn surface(&self, trim: f64, torque: f64, qbar: f64, on_ground: bool) -> f64 {
+    /// a cockpit trim of `trim` (-1 to 1), the aid's inputs and what the
+    /// damper asks for, rad.
+    pub fn surface(&self, trim: f64, torque: f64, qbar: f64, on_ground: bool, damping: f64) -> f64 {
         let t = trim.clamp(-1.0, 1.0);
         let cockpit = self.cockpit.map_or(0.0, |[low, high]| if t > 0.0 { t * high } else { -t * low });
         let aid = match self.aid {
             Some(aid) if !on_ground => aid.per_torque * torque / qbar.max(aid.least_pressure),
             _ => 0.0,
         };
-        self.gearing * (self.rig + cockpit + aid).clamp(self.travel[0], self.travel[1])
+        self.gearing * (self.rig + cockpit + aid + damping).clamp(self.travel[0], self.travel[1])
     }
 }
 
@@ -544,9 +576,8 @@ pub struct Aircraft {
     pub bears: Vec<f64>,
     /// The points of the airframe that can lie on something.
     pub points: Vec<crate::wreck::Point>,
-    /// Where the fuel tanks are: the points of the loading stations with
-    /// "fuel" in their names, in their order. At most four.
-    pub tanks: Vec<DVec3>,
+    /// The fuel tanks, in the order of the loading stations: see `fuel`.
+    pub tanks: Vec<Tank>,
     /// The aircraft as it strikes things.
     pub skeleton: Skeleton,
 }
@@ -946,10 +977,8 @@ impl Aircraft {
         let tanks = d
             .loading
             .iter()
-            .flat_map(|l| &l.stations)
-            .filter(|s| s.name.to_lowercase().contains("fuel"))
-            .flat_map(|s| s.at.iter().copied())
-            .take(4)
+            .flat_map(|l| l.stations.iter().zip(&l.reference).enumerate())
+            .filter_map(|(station, (s, &holds))| s.tank.map(|feed| Tank { station, at: s.at[0], holds, feed }))
             .collect();
         let ac = Aircraft {
             name: d.name.clone(),
@@ -1009,7 +1038,7 @@ impl Aircraft {
     pub fn loaded(&self, mass: f64, forward: f64) -> Aircraft {
         let d = &self.description;
         let k = mass / d.mass;
-        let inertia = Inertia { xx: d.inertia.xx * k, yy: d.inertia.yy * k, zz: d.inertia.zz * k, xz: d.inertia.xz * k };
+        let inertia = Inertia::from_matrix(d.inertia.matrix() * k);
         self.moved(mass, inertia, DVec3::new(forward, 0.0, 0.0))
     }
 
@@ -1046,7 +1075,9 @@ impl Aircraft {
         let l = self.description.loading.as_ref().filter(|l| loading::validate(l, self.mass).is_ok())?;
         let balance = loading::balance(l, self.description.datum, loads);
         let inertia = loading::inertia(l, self.inertia, loads);
-        Some(self.moved(balance.mass, Inertia::from_matrix(inertia), balance.centre))
+        let moved = self.moved(balance.mass, Inertia::from_matrix(inertia), balance.centre);
+        let tanks = moved.tanks.iter().map(|t| Tank { holds: loads[t.station], ..*t }).collect();
+        Some(Aircraft { tanks, ..moved })
     }
 
     /// The same aircraft with another mass and inertia, and its centre of
@@ -1096,6 +1127,7 @@ impl Aircraft {
         }
         let cg = self.cg + by;
         let ac = Aircraft::new(d).expect("a loaded aircraft is as valid as the one it came from");
-        Aircraft { cg, ..ac }
+        let tanks = ac.tanks.iter().zip(&self.tanks).map(|(t, was)| Tank { holds: was.holds, ..*t }).collect();
+        Aircraft { cg, tanks, ..ac }
     }
 }

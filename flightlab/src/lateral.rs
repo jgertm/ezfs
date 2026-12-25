@@ -83,7 +83,7 @@ pub fn breakdown(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Momen
     let about_shaft = axis * e.rotor.moment.dot(axis);
     let reaction = about_shaft;
     let p_factor = e.rotor.moment - about_shaft;
-    let jet = ac.rotor.axis * ac.engine.map_or(0.0, |e| e.jet_thrust(&sim::aero::drive(&sim::aero::air_at(earth, s, &sim::geodesy::local(s.pos)), s, c, 0.0)));
+    let jet = ac.rotor.axis * ac.engine.map_or(0.0, |e| e.jet_thrust(&sim::aero::drive(ac, &sim::aero::air_at(earth, s, &sim::geodesy::local(s.pos)), s, c, 0.0)));
     let thrust_line = ac.rotor.hub.cross(e.rotor.force + jet) + e.jet_loads.moment;
     let earth_rate = s.att.conjugate() * sim::geodesy::gravity::ROTATION;
     let gyroscopic = -(s.omega + earth_rate).cross(sim::dynamics::spin(ac, s));

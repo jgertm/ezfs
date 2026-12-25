@@ -207,4 +207,9 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
     lamp(f, 186., "SPEED BRAKE", t.airbrake.is_some_and(|out| out > 0.01).then_some(GOLD));
     f.rect(338., 208., 84., 16., [0.003, 0.004, 0.004, 1.]);
     Face::Dial.centered(f, 380., 212., 8., &format!("FLAPS {:.0} PCT", t.flap * 100.), WHITE);
+    // Each fuel system's quantity, to 50 lb as the gauges read.
+    let [left, right] = [t.fuel[0], t.fuel[1]].map(|kg| (kg / 0.453_592_37 / 50.).round() * 50.);
+    f.rect(338., 230., 84., 30., [0.003, 0.004, 0.004, 1.]);
+    Face::Dial.centered(f, 380., 234., 8., "FUEL LB", WHITE);
+    Face::Dial.centered(f, 380., 248., 8., &format!("{left:.0} {right:.0}"), if t.fuel_low { GOLD } else { WHITE });
 }

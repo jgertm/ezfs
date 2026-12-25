@@ -29,19 +29,21 @@
 //!
 //! Left out: the swirl the propeller induces in its own inflow (a few
 //! percent of efficiency), radial variation of the induced velocity, and
-//! compressibility at the tips beyond the section model's
-//! Prandtl-Glauert factor, which at the 0.8 Mach of a 172's tips at full
-//! speed is past what that factor is good for.
+//! the loss of lift at the tips near Mach 1. The drag that the shocks
+//! make there is in for a propeller whose blades have a `thickness`
+//! (`section::shock_drag`).
 //!
 //! **Slipstream.** Behind the disc the induced velocity grows from v at
 //! the disc towards 2v, as v (1 + s / sqrt(s^2 + R^2)) at a distance s
 //! (McCormick, "Aerodynamics of V/STOL Flight", 1967, the velocity on
 //! the axis of a vortex tube). The stream also turns with the propeller:
-//! the torque is the angular momentum given to the air each second.
-//! `Slipstream` carries both to the surfaces behind.
+//! the torque is the angular momentum given to the air each second. As
+//! the stream gains speed it contracts, and turns faster to keep that
+//! momentum. A wing straightens it and meets
+//! `WING_SWIRL` of the rotation. `Slipstream` carries both to the surfaces behind.
 //!
-//! **Engine.** A naturally aspirated piston engine, as a mean-value
-//! model. The power the gas does on the pistons is proportional to the
+//! **Engine.** A piston engine, as a mean-value model, first without a
+//! supercharger. The power the gas does on the pistons is proportional to the
 //! air the engine breathes: to manifold pressure, to engine speed, and
 //! to a power of the air temperature. Friction and pumping take a torque
 //! that grows with speed. So
@@ -77,10 +79,17 @@
 //! gear-driven superchargers", SAE Transactions 29, 1934), which a test
 //! checks. The mixture is not a control: power is at best-power mixture
 //! everywhere, and fuel flow is that of a leaned engine in cruise, a
-//! fixed amount of fuel per unit of work done on the pistons. The engine
+//! fixed amount of fuel per unit of work done on the pistons, up to the
+//! load above which the carburettor enriches the mixture for cooling
+//! (`Enrichment`). The engine
 //! can be starved (`Controls::cutoff`), after which the propeller turns
-//! it; it cannot be stopped or started otherwise, and fuel burnt does
-//! not lighten the aircraft.
+//! it; it cannot be stopped or started otherwise.
+//!
+//! A supercharged engine (`Supercharger`) has the power at full throttle
+//! that its rating gives at each height, by the pressure at its intake:
+//! the flight speed raises its critical heights. Above the last of them
+//! the charge falls with that pressure, as in an engine without one. The
+//! supercharger is always in the gear that gives the most power.
 //!
 //! **Turboprop.** A free-turbine engine as a mean-value model with one
 //! state, the power its gas generator delivers to the power turbine,
@@ -129,7 +138,7 @@
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
-use crate::atmosphere::{Air, SEA_LEVEL_PRESSURE, SEA_LEVEL_TEMPERATURE};
+use crate::atmosphere::{Air, SEA_LEVEL_PRESSURE, SEA_LEVEL_TEMPERATURE, pressure_altitude};
 use crate::section::{FlapEffect, Section};
 
 /// What an engine needs to know at an instant.
@@ -238,6 +247,29 @@ pub struct Piston {
     /// pressure ahead of the throttle. 0 for a flush or sheltered
     /// intake, towards 1 for a forward-facing scoop.
     pub ram_recovery: f64,
+    #[serde(default)]
+    pub supercharger: Option<Supercharger>,
+    #[serde(default)]
+    pub enrichment: Option<Enrichment>,
+}
+
+/// What a supercharger leaves of the power at each height.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Supercharger {
+    /// Standard height, m, and the brake power at full throttle and rated
+    /// speed over `Piston::rated_power`, without the pressure of the
+    /// flight speed: straight lines between.
+    pub power: [[f64; 2]; 6],
+}
+
+/// The mixture of an engine at high power.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Enrichment {
+    /// The power done on the pistons, over that at the rating, above
+    /// which the mixture is richer than `Piston::indicated_fuel`.
+    pub above: f64,
+    /// Fuel per unit of work done on the pistons at the rating, kg/J.
+    pub fuel: f64,
 }
 
 /// Shaft speed, rad/s, for rev/min.
@@ -255,8 +287,31 @@ impl Piston {
     /// throttle at sea level. `ram` is the dynamic pressure at the
     /// intake, Pa.
     fn breathing(&self, throttle: f64, speed: f64, air: &Air, ram: f64) -> f64 {
-        self.manifold(throttle, speed) * (air.pressure + self.ram_recovery * ram) / SEA_LEVEL_PRESSURE
-            * (SEA_LEVEL_TEMPERATURE / air.temperature).powf(self.temperature_exponent)
+        let pressure = air.pressure + self.ram_recovery * ram;
+        let (charge, temperature) = match self.supercharger {
+            Some(s) => self.supercharged(&s, pressure),
+            None => (pressure / SEA_LEVEL_PRESSURE, SEA_LEVEL_TEMPERATURE),
+        };
+        self.manifold(throttle, speed) * charge * (temperature / air.temperature).powf(self.temperature_exponent)
+    }
+
+    /// The breathing at full throttle with an intake at `pressure`, Pa,
+    /// and the air temperature it is for, K.
+    fn supercharged(&self, s: &Supercharger, pressure: f64) -> (f64, f64) {
+        let height = pressure_altitude(pressure);
+        let last = s.power[s.power.len() - 1];
+        let after = s.power.iter().position(|p| p[0] > height).unwrap_or(s.power.len());
+        let power = if after == 0 {
+            s.power[0][1]
+        } else if after == s.power.len() {
+            last[1]
+        } else {
+            let ([h0, p0], [h1, p1]) = (s.power[after - 1], s.power[after]);
+            p0 + (p1 - p0) * (height - h0) / (h1 - h0)
+        };
+        let standard = crate::atmosphere::air(height.clamp(0.0, last[0]), 0.0);
+        let charge = (self.friction + (1.0 - self.friction) * power) * (pressure / standard.pressure).min(1.0);
+        (charge, standard.temperature)
     }
 
     /// Torque at the shaft, N m, at a shaft speed in rad/s. An engine
@@ -283,7 +338,13 @@ impl Piston {
 
     /// Fuel burnt by a firing engine, kg/s.
     pub fn fuel_flow(&self, throttle: f64, speed: f64, air: &Air, ram: f64) -> f64 {
-        self.indicated_fuel * self.indicated_torque() * self.breathing(throttle, speed, air, ram) * speed.max(0.0)
+        let breathing = self.breathing(throttle, speed, air, ram);
+        let load = breathing * speed.max(0.0) / rad_per_s(self.rated_rpm);
+        let fuel = match self.enrichment {
+            Some(e) => self.indicated_fuel + (e.fuel - self.indicated_fuel) * ((load - e.above) / (1.0 - e.above)).clamp(0.0, 1.0),
+            None => self.indicated_fuel,
+        };
+        fuel * self.indicated_torque() * breathing * speed.max(0.0)
     }
 }
 
@@ -436,12 +497,28 @@ pub struct Propeller {
     pub chord_scale: f64,
     /// Moment of inertia of everything that turns with the shaft, kg m^2.
     pub inertia: f64,
-    /// Fraction of the slipstream's rotation that reaches the surfaces
-    /// behind; the rest is taken out by the fuselage and wing roots. 0 to 1.
-    pub swirl: f64,
+    /// The part of the slipstream's rotation that the fin meets: 1 for a
+    /// fin that stands clear in the stream, less behind a cabin and a
+    /// high wing.
+    pub fin_swirl: f64,
     /// For a constant-speed propeller; none for a fixed-pitch one.
     #[serde(default)]
     pub governor: Option<Governor>,
+    /// Thickness of the blade over its chord, by radius over the tip's:
+    /// straight lines between. None: no drag of shocks.
+    #[serde(default)]
+    pub thickness: Option<[[f64; 2]; 4]>,
+}
+
+impl Propeller {
+    /// The blade's thickness over its chord at a radius, 0 if not given.
+    fn thickness(&self, radius: f64) -> f64 {
+        let Some(t) = self.thickness else { return 0.0 };
+        let x = radius / self.radius;
+        let i = t.windows(2).position(|w| x < w[1][0]).unwrap_or(t.len() - 2);
+        let k = ((x - t[i][0]) / (t[i + 1][0] - t[i][0])).clamp(0.0, 1.0);
+        t[i][1] + k * (t[i + 1][1] - t[i][1])
+    }
 }
 
 /// Blade elements per blade and positions round the disc.
@@ -455,6 +532,8 @@ struct Element {
     chord: f64,
     pitch: f64,
     width: f64,
+    /// Thickness over chord; 0 if not given.
+    thickness: f64,
 }
 
 /// A propeller with its blade cut into elements.
@@ -466,7 +545,11 @@ pub struct Rotor {
     pub blades: f64,
     pub direction: f64,
     pub inertia: f64,
+    /// The part of the slipstream's rotation to count: 1, or 0 to see an
+    /// aircraft without it.
     pub swirl: f64,
+    /// The fin's part of it (`Propeller::fin_swirl`).
+    pub fin_swirl: f64,
     pub governor: Option<Governor>,
     section: Section,
     elements: [Element; ELEMENTS],
@@ -508,6 +591,7 @@ impl Rotor {
             direction: 0.0,
             inertia: 1.0,
             swirl: 0.0,
+            fin_swirl: 0.0,
             governor: None,
             section: Section::Subsonic(Default::default()),
             elements: [Element::default(); ELEMENTS],
@@ -536,7 +620,7 @@ impl Rotor {
         for (i, e) in elements.iter_mut().enumerate() {
             let radius = root + (i as f64 + 0.5) * width;
             let (chord, pitch) = at(radius);
-            *e = Element { radius, chord: chord * p.chord_scale, pitch: pitch + p.pitch_offset, width };
+            *e = Element { radius, chord: chord * p.chord_scale, pitch: pitch + p.pitch_offset, width, thickness: p.thickness(radius) };
         }
         let axis = p.axis.normalize();
         let first = axis.any_orthonormal_vector();
@@ -547,7 +631,8 @@ impl Rotor {
             blades: p.blades as f64,
             direction: p.direction.signum(),
             inertia: p.inertia,
-            swirl: p.swirl,
+            swirl: 1.0,
+            fin_swirl: p.fin_swirl,
             governor: p.governor,
             section,
             elements,
@@ -614,9 +699,10 @@ impl Rotor {
                 let attached = self.section.steady_attachment(alpha, w / air.speed_of_sound, &none);
                 let reynolds = air.density * w * e.chord / air.viscosity;
                 let c = self.section.coefficients(alpha, w / air.speed_of_sound, reynolds, attached, &none);
+                let drag = c.drag + crate::section::shock_drag(e.thickness, c.lift, w / air.speed_of_sound);
                 let lift_dir = (self.axis * headwind - tangent * axial) / w;
                 let drag_dir = -(self.axis * axial + tangent * headwind) / w;
-                let f = (lift_dir * (c.lift * tip_loss) + drag_dir * c.drag)
+                let f = (lift_dir * (c.lift * tip_loss) + drag_dir * drag)
                     * (0.5 * air.density * w2 * e.chord * e.width);
                 force += f;
                 moment += (radial * e.radius).cross(f);
@@ -656,6 +742,16 @@ impl RotorLoads {
     }
 }
 
+/// The part of the slipstream's rotation that a wing or a tailplane
+/// meets: the mean of all of it ahead of the surface and none behind, as
+/// a stator that straightens the stream does. Their rolling moment is
+/// then about the shaft's torque, which is all there is to recover, and
+/// power hardly rolls the aircraft: so it is in Greer, Shivers, Fink and
+/// Carter, NASA TN D-7149 (1973), figure 59(a), a light aircraft in the
+/// full-scale tunnel. A fin stands in one half of the stream and
+/// does not straighten it: `Propeller::fin_swirl`.
+pub const WING_SWIRL: f64 = 0.5;
+
 /// The propeller's wake as the surfaces behind it meet it.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Slipstream {
@@ -664,6 +760,8 @@ pub struct Slipstream {
     /// Speed at which the stream turns about the shaft, m/s, the same at
     /// every radius, in the propeller's direction of rotation.
     pub swirl: f64,
+    /// Speed of the air through the disc, m/s.
+    pub through: f64,
 }
 
 impl Slipstream {
@@ -678,15 +776,17 @@ impl Slipstream {
         Slipstream {
             induced,
             swirl: rotor.swirl * loads.torque / (mass_flow * rotor.radius * 2.0 / 3.0),
+            through,
         }
     }
 
     /// Velocity added to the air at a point a distance `behind` the disc
     /// and `off` the shaft (a vector square to it), body axes.
     pub fn velocity(&self, rotor: &Rotor, behind: f64, off: DVec3) -> DVec3 {
-        let growth = 1.0 + behind / behind.hypot(rotor.radius);
+        let faster = self.induced * behind / behind.hypot(rotor.radius);
+        let contraction = (1.0 + (faster / self.through).max(0.0)).sqrt();
         let round = rotor.direction * rotor.axis.cross(off).normalize_or_zero();
-        -rotor.axis * (self.induced * growth) + round * self.swirl
+        -rotor.axis * (self.induced + faster) + round * (self.swirl * contraction)
     }
 }
 
@@ -706,6 +806,8 @@ mod tests {
             indicated_fuel: 7.0e-8,
             pumping: 0.08,
             ram_recovery: 0.0,
+            supercharger: None,
+            enrichment: None,
         }
     }
 
@@ -842,8 +944,9 @@ mod tests {
             pitch_offset: 0.0,
             chord_scale: 1.0,
             inertia: 2.0,
-            swirl: 1.0,
+            fin_swirl: 1.0,
             governor: None,
+            thickness: None,
         };
         Rotor::new(&p, blade).unwrap()
     }

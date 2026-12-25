@@ -263,6 +263,28 @@ fn the_trim_moves_alike_from_every_device_at_any_frame_rate() {
     }
 }
 
+/// Fast, the PC-21's pitch trim moves slower (`Channel::trim_rate`): alike
+/// from the pad, the mouse wheel's command and the list.
+#[test]
+fn a_fast_aircraft_s_pitch_trim_moves_slower_from_every_device() {
+    let ac = aircraft("pc21");
+    let mut fast = Flight::in_air(&ac, &Earth::SMOOTH, &site());
+    fast.state.vel *= 160.0 / fast.state.vel.length();
+    let mut tracking = Tracking::default();
+    fast = frame(&ac, fast, &mut tracking, pad(&[], &[]));
+    let rate = fast.trim_rate;
+    assert!((0.3..0.7).contains(&rate), "{rate}");
+    let step = |f: Flight| (f.controls.trim - fast.controls.trim) / input::trim::STEP;
+    let from_pad = step(frame(&ac, fast, &mut tracking, pad(&[13], &[])));
+    let wheel = step(flight::apply(&ac, &Earth::SMOOTH, &site(), &fast, input::Command::MoveTrim(input::trim::STEP)));
+    let mut listed = fast;
+    actions::change(&ac, &mut listed, actions::Action::PitchTrim, 1);
+    for moved in [from_pad, wheel, step(listed)] {
+        // The speed changes a little from frame to frame.
+        assert!((moved - rate).abs() < 0.01, "{moved} of a step, not {rate}");
+    }
+}
+
 /// Trim for level flight from the Aircraft Actions list: OK on its row
 /// asks for it as the command does; found, the trim is set and the row
 /// says "set"; with the engine at idle no level flight is to be had,

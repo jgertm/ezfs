@@ -170,11 +170,11 @@ fn the_force_a_g_holds_at_the_limits_of_the_centre_of_gravity() {
     });
 }
 
-/// One step of the cockpit's pitch trim (`input::trim::STEP`) moves the
-/// steady vertical speed at cruise, the throttle held, by less than the
-/// 50 fpm a pilot holds level to: at the cruise Pilatus gives, 335 KTAS
-/// (performance.toml, web), at 10,000 ft, where the aircraft is fastest
-/// in level flight (337 KTAS, factsheet).
+/// One step of the cockpit's pitch trim (`input::trim::STEP`, at the
+/// rate the trim has at that speed) moves the steady vertical speed, the
+/// throttle held, by less than the 50 fpm a pilot holds level to: at the
+/// cruise Pilatus gives, 335 KTAS (performance.toml, web), at 10,000 ft,
+/// where the aircraft is fastest in level flight (337 KTAS, factsheet).
 #[test]
 fn one_step_of_pitch_trim_moves_a_cruise_by_less_than_50_fpm() {
     let ac = aircraft();
@@ -183,7 +183,8 @@ fn one_step_of_pitch_trim_moves_a_cruise_by_less_than_50_fpm() {
         let p = Problem::level(altitude, 335.0 * KNOT);
         let t = trim(&ac, earth, &p);
         assert!(t.converged);
-        let (climb, speed) = measure::per_trim_step(&ac, earth, &p, &t, input::trim::STEP);
+        let rate = ac.controls.pitch.trim_rate(sim::aero::air_at(earth, &t.state, &sim::geodesy::local(t.state.pos)).qbar);
+        let (climb, speed) = measure::per_trim_step(&ac, earth, &p, &t, input::trim::STEP * rate);
         let fpm = climb / flightlab::FEET_PER_MINUTE;
         println!("one step: {fpm:+.1} fpm, {:+.2} kt", speed / KNOT);
         assert!(fpm.abs() < 50.0, "{fpm} fpm");

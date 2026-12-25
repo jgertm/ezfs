@@ -601,7 +601,8 @@ fn an_unloaded_aircraft_settles_where_its_springs_put_it() {
     let (before, place) = (datum(&base, &flight), flight.state.pos);
     let mut loads = [0.0; sim::loading::MAX_STATIONS];
     loads[0] = 170.0 * 0.45359237;
-    loads[4] = 120.0 * 0.45359237;
+    loads[4] = 60.0 * 0.45359237;
+    loads[5] = loads[4];
     let light = base.load(&loads).unwrap();
     assert!((light.mass / 0.45359237 - 1932.0).abs() < 0.1);
     // As the page does it: the centre of gravity moves in the airframe.

@@ -106,6 +106,7 @@ const BRAKES: Controls = Controls {
     airbrake: 0.0,
     roll_trim: 0.0,
     yaw_trim: 0.0,
+    damper_off: false,
     by_position: false,
 };
 

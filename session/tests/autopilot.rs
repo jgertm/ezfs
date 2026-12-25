@@ -226,7 +226,7 @@ fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64, 
     // The solver's usual guess first, then one from where it flies,
     // then with the stick held at its trim: the PC-21's slow trims need
     // the later ones.
-    let level = flightlab::trim::Problem::level(t.altitude, t.tas);
+    let level = flightlab::trim::Problem { used: f.state.used, ..flightlab::trim::Problem::level(t.altitude, t.tas) };
     let near = flightlab::trim::Problem { start: flightlab::trim::Steady { alpha: t.alpha, throttle: f.controls.throttle, engine_speed: f.state.engine_speed, ..level.start }, ..level };
     let held = flightlab::trim::Problem { stick_free: false, tab: f.controls.trim, ..near };
     let own = [level, near, held].iter().map(|p| flightlab::trim::trim(ac, &Earth::SMOOTH, p)).find(|t| t.converged);

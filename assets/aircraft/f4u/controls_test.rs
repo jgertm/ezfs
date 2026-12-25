@@ -3,6 +3,7 @@
 //! lbf in pitch (`sim::controls`) and 45 lbf in roll (flight.toml), so
 //! these forces set how much the aircraft does with the stick at its stop.
 
+use flightlab::lateral::{breakdown, untrimmed};
 use flightlab::measure::{self, true_airspeed};
 use flightlab::reference::Reference;
 use flightlab::trim::{Problem, trim};
@@ -58,6 +59,59 @@ fn the_stick_force_a_g_in_turns_against_flight() {
     let squares: f64 = points.iter().zip(&flown).map(|(p, force)| (force - p[3]).powi(2)).sum();
     let rms = (squares / points.len() as f64).sqrt();
     assert!(rms < 4.0, "{rms:.1} lbf/g rms from flight");
+}
+
+/// What a degree of the elevator's trim tab is worth at the stick, in one
+/// and the same steady flight.
+#[test]
+fn the_elevator_tab_against_flight() {
+    let (book, ac) = (reference(), aircraft());
+    Day::STANDARD.earth(|earth| {
+        for row in book.table("elevator_tab").rows() {
+            let v = row.get("mph") * MPH;
+            let level = Problem::level(0.0, v);
+            let t = trim(&ac, earth, &level);
+            let force = |tab: f64| {
+                let p = Problem { stick_free: false, tab, start: sim_start(&t), ..level };
+                let held = trim(&ac, earth, &p);
+                assert!(held.converged);
+                held.state.stick.x / POUND_FORCE
+            };
+            // The tab goes down 20 degrees with the trim at its nose-up end.
+            let degrees = 0.06 * 20.0;
+            // Inches of mercury at 32 F.
+            let pressure = 0.5 * sim::atmosphere::SEA_LEVEL_DENSITY * v * v / 3386.39;
+            let effect = (force(0.02) - force(0.08)) / degrees / pressure;
+            println!("{} mph: {effect:.2} lb/in Hg/deg, flight {}", row.get("mph"), row.get("effect"));
+            assert!((effect / row.get("effect") - 1.0).abs() < 0.15, "{effect}");
+        }
+    });
+}
+
+/// A trim to start another from, with the stick at rest.
+fn sim_start(t: &flightlab::trim::Trimmed) -> flightlab::trim::Steady {
+    flightlab::trim::Steady { pitch: 0.0, ..t.steady }
+}
+
+/// A tenth of a percent of the pitch trim, a step of the cockpit's
+/// (`input::trim::STEP`), at the rate the trim has at that speed: less
+/// than the 50 ft/min a pilot holds level to, up to near the top speed.
+#[test]
+fn a_step_of_pitch_trim_moves_a_fast_cruise_by_less_than_50_fpm() {
+    let ac = aircraft();
+    Day::STANDARD.earth(|earth| {
+        for (feet, knots) in [(0.0, 280.0), (10_000.0, 300.0)] {
+            let p = Problem::level(feet * FOOT, knots * flightlab::KNOT);
+            let t = trim(&ac, earth, &p);
+            assert!(t.converged);
+            let rate = ac.controls.pitch.trim_rate(sim::aero::air_at(earth, &t.state, &sim::geodesy::local(t.state.pos)).qbar);
+            // Ten steps at once: the trim does not solve for the least of moves.
+            let (climb, _) = measure::per_trim_step(&ac, earth, &p, &t, 0.01);
+            let fpm = 0.1 * rate * climb / flightlab::FEET_PER_MINUTE;
+            println!("{feet} ft, {knots} kt: one step {fpm:+.0} fpm, {:+.0} at the full rate", fpm / rate);
+            assert!(fpm.abs() < 50.0, "{fpm} fpm");
+        }
+    });
 }
 
 /// A lateral force of 30 lbf: full aileron while it holds it, less above.
@@ -116,4 +170,42 @@ fn the_stick_goes_over_as_fast_as_in_flight() {
         println!("full aileron in {over:.2} s");
         assert!((over - book.value("throw", "seconds")).abs() < 0.08, "{over} s");
     });
+}
+
+/// The rudder that full power needs, and the ailerons' part: the
+/// slipstream turns about as much out of the wing and tailplane as the
+/// torque puts in (`sim::propulsion::WING_SWIRL`).
+#[test]
+fn the_rudder_for_full_power_against_flight() {
+    let (book, ac) = (reference(), aircraft());
+    let table = book.table("rudder");
+    let ac = ac.loaded(table.condition("weight_lb") * POUND, 0.0);
+    // Without a supercharger the model has the power of the test, 1750 hp
+    // at 8000 ft, at 4500 ft (README.md, limits).
+    let height = 4500.0 * FOOT;
+    let points: Vec<[f64; 2]> = table.rows().map(|r| [r.get("mph"), r.get("rudder_deg")]).collect();
+    let flown = laps::parallel::map_singly(&points, |_, &[mph, _]| {
+        Day::STANDARD.earth(|earth| {
+            let p = Problem::at_throttle(height, true_airspeed(mph * MPH, height, earth), 1.0);
+            let t = trim(&ac, earth, &p);
+            assert!(t.converged, "{mph} mph");
+            let (s, c) = untrimmed(&ac, earth, &p, &t);
+            let m = breakdown(&ac, earth, &s, &c);
+            let inputs = sim::rates(&ac, earth, &t.state, &t.controls).evaluation.inputs;
+            let rudder = -inputs[sim::aircraft::Input::Rudder as usize] * ac.rudder_travel.to_degrees();
+            (rudder, -m.swirl.x / m.torque.x)
+        })
+    });
+    for ([mph, book], (rudder, recovered)) in points.iter().zip(&flown) {
+        println!("{mph} mph: rudder {rudder:+.1} degrees, flight {book:+.1}; {recovered:.2} of the torque recovered");
+    }
+    for ([mph, book], (rudder, recovered)) in points.iter().zip(&flown) {
+        // Slow, a degree of rudder is a small part of what is there.
+        let tolerance = if *mph < 120.0 { 4.0 } else { 2.0 };
+        assert!((rudder - book).abs() < tolerance, "{rudder:.1} degrees at {mph} mph, {book:.1} in flight");
+        assert!((0.7..1.1).contains(recovered), "{recovered:.2} of the torque recovered at {mph} mph");
+    }
+    let squares: f64 = points.iter().zip(&flown).map(|(p, (rudder, _))| (rudder - p[1]).powi(2)).sum();
+    let rms = (squares / points.len() as f64).sqrt();
+    assert!(rms < 2.0, "{rms:.1} degrees rms from flight");
 }

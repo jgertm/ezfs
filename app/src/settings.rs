@@ -447,10 +447,10 @@ impl Settings {
         let Some(load) = &self.load else { return Ok(None) };
         let text = load.iter().map(f64::to_string).collect::<Vec<_>>().join(",");
         let l = loading.ok_or_else(|| format!("load={text}: this aircraft has no loading"))?;
-        if load.len() != l.stations.len() {
+        let Some(load) = sim::loading::split(l, load) else {
             let names = l.stations.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ");
             return Err(format!("load={text}: {} loads, one for each of {names}", l.stations.len()));
-        }
+        };
         Ok(Some(sim::loading::loads(&load.iter().enumerate().map(|(i, v)| v * per(l, i)).collect::<Vec<_>>())))
     }
 }

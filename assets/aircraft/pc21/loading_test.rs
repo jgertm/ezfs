@@ -15,7 +15,7 @@ fn loading(ac: &Aircraft) -> &Loading {
 
 /// Front pilot, rear pilot (kg), fuel (litres), baggage (kg).
 fn stations(front: f64, rear: f64, fuel_l: f64, baggage: f64) -> sim::loading::Loads {
-    loads(&[front, rear, fuel_l * 0.806, baggage])
+    loads(&[front, rear, 0.5 * fuel_l * 0.806, 0.5 * fuel_l * 0.806, baggage])
 }
 
 /// Percent of the mean aerodynamic chord, from its derived leading edge
@@ -29,7 +29,7 @@ fn the_reference_loading_is_the_aircraft_as_built() {
     let ac = aircraft();
     let l = loading(&ac);
     let names: Vec<&str> = l.stations.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, ["Front pilot", "Rear pilot", "Fuel", "Baggage"]);
+    assert_eq!(names, ["Front pilot", "Rear pilot", "Left fuel", "Right fuel", "Baggage"]);
     let loaded = ac.load(&loads(&l.reference)).unwrap();
     assert!((loaded.mass - 3100.0).abs() < 0.05);
     assert!(loaded.cg.length() < 1e-3, "{}", loaded.cg);
