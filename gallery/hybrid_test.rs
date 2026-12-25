@@ -11,7 +11,7 @@
 //!    four-sample scene, pixel by pixel and as a whole. A whole that has
 //!    moved is an exposure that has: the meter reads what the lights add.
 //! 2. The far buildings with one sample may change only the far
-//!    buildings' edges: the same buildings' triangles drawn, a small
+//!    buildings and what is beside them: the same buildings' triangles drawn, a small
 //!    share of pixels, and the whole not moved, so not the exposure.
 
 use std::{env, fs};
@@ -41,15 +41,16 @@ const SHIFT: f64 = 0.5;
 const SHIFTS: [(&str, f64); 1] = [("kpao-runway-night", 1.0)];
 
 /// The share of pixels that the far buildings with one sample may change:
-/// their edges against the sky and against each other, without the four
-/// samples' smoothing. Downtown and the Golden Gate change 0.0036 and
-/// 0.0049.
+/// by day their specks are averaged with the pixels beside them (hybrid.wgsl,
+/// `averaged`), and so softer than four samples draw them. Downtown changes
+/// 0.0053.
 const FAR_SHARE: f64 = 0.006;
 
-/// Scenes where the far buildings may change more pixels, and why. At
-/// sutro-tower the share is 0.0130: the view holds the city's houses to
-/// the horizon, most of them far. The limit has a small margin over that.
-const FAR_SHARES: [(&str, f64); 1] = [("sutro-tower", 0.015)];
+/// Scenes where the far buildings may change more pixels, and why: they
+/// hold more far buildings. The Golden Gate's has the city along the
+/// horizon, 0.0082, and Sutro Tower's the houses to the horizon, 0.0173.
+/// The limits have a small margin over those.
+const FAR_SHARES: [(&str, f64); 2] = [("golden-gate", 0.0095), ("sutro-tower", 0.019)];
 
 /// How far the far buildings with one sample may move the mean of a
 /// channel, of 255: the gallery's limit for the same picture

@@ -16,6 +16,16 @@
 @group(1) @binding(4) var solid_distance: texture_2d<f32>;
 // Clamped to the edge, for gathers.
 @group(1) @binding(5) var gather: sampler;
+#if JUMPS
+#else
+// What a frame's tone buffer holds (composite.wgsl); here only the far
+// buildings' (`calmed`, `render::gpu::far_calm`).
+struct Tone {
+    others: array<vec4f, 4>,
+    far: vec4f,
+}
+@group(1) @binding(8) var<uniform> tone: Tone;
+#endif
 #if EDGE_MASK
 // Where the edges are, worked out once (`render::Tuning::edge_mask`,
 // `JUMPS` below): bit 0 between a pixel and the one to its right, bit 1
@@ -222,15 +232,91 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) u32 {
     return select(0u, 1u, jump(p, vec2i(1, 0))) | select(0u, 2u, jump(p, vec2i(0, 1)));
 }
 #else
-@fragment
-fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
-    let p = vec2i(at.xy);
+// The far buildings, smaller than a pixel in part and drawn with one
+// sample, sparkle as they pass from pixel to pixel: the edges' pass has
+// no straight edge to find among them. `render::gpu::MARKS_FAR` writes
+// how much of a pixel is theirs, as a small negative water share. A pixel
+// with more water than that has no mark. By day each
+// such pixel, and each beside one, is averaged with its neighbours by a
+// tent two pixels wide each way, as much as it is a speck among them
+// (`averaged`).
+// The nearest are left as drawn, and the average grows with the distance
+// (`far`), so that no building turns soft or sharp from one frame to the
+// next as it passes from four samples to one.
+
+// How much nearer than the far buildings beside it a pixel may be to be
+// averaged with them, in log2 of the distance: half as far. A hill or a
+// large building nearer than that keeps its edge.
+const FAR_BESIDE = 1.0;
+// The mark of a pixel that is theirs whole (`render::gpu::FAR_MARK`).
+const FAR_MARK = 1.0 / 1024.0;
+// Up to where two pixels are alike whole (`averaged`); and how many of the
+// eight a speck has at the most, and what is no speck at the least. Chosen
+// by the shimmer of a flight and the sharpness of a picture.
+const ALIKE = 0.3;
+const FEW = 2.0;
+const ENOUGH = 5.0;
+
+// How much of pixel p is averaged if it is a speck: the most that it and the four beside it
+// ask for.
+fn calmed(p: vec2i) -> f32 {
+    // From which distance, log2 of m, to which it grows, and to how much.
+    let far = tone.far;
+    if far.z <= 0.0 {
+        return 0.0;
+    }
+    let size = vec2f(textureDimensions(solid));
+    // The four about the corner before p, and about the one after it.
+    let before = textureGather(3, solid, gather, vec2f(p) / size);
+    let after = textureGather(3, solid, gather, vec2f(p + 1) / size);
+    let beside = vec4f(before.x, before.z, after.x, after.z);
+    if min(before.y, min(min(beside.x, beside.y), min(beside.z, beside.w))) >= 0.0 {
+        return 0.0;
+    }
+    let here = distance_at(p);
+    let distances = vec4f(distance_at(p - vec2i(1, 0)), distance_at(p - vec2i(0, 1)), distance_at(p + vec2i(0, 1)), distance_at(p + vec2i(1, 0)));
+    let own = clamp(-before.y / FAR_MARK, 0.0, 1.0) * smoothstep(far.x, far.y, here);
+    let grown = clamp(-beside / FAR_MARK, vec4f(0.0), vec4f(1.0)) * smoothstep(vec4f(far.x), vec4f(far.y), distances);
+    let theirs = select(grown, vec4f(0.0), distances > vec4f(here + FAR_BESIDE));
+    return far.z * max(own, max(max(theirs.x, theirs.y), max(theirs.z, theirs.w)));
+}
+
+// The average about pixel p, and in alpha how much of a speck p is: 1 where
+// few of the eight pixels about it are like it, 0 where enough are. Two
+// are alike by how far apart their colours are over half the range of the
+// nine. The side of a building some pixels wide has many alike along its
+// edge and keeps it; a house of a pixel or two has not.
+fn averaged(p: vec2i) -> vec4f {
+    let last = vec2i(textureDimensions(solid)) - 1;
+    let here = textureLoad(solid, p, 0).rgb;
+    var apart: array<f32, 9>;
+    var sum = vec3f(0.0);
+    var least = here;
+    var most = here;
+    for (var i = 0; i < 9; i++) {
+        let step = vec2i(i % 3, i / 3) - 1;
+        let colour = textureLoad(solid, clamp(p + step, vec2i(0), last), 0).rgb;
+        sum += f32((2 - abs(step.x)) * (2 - abs(step.y))) / 16.0 * colour;
+        least = min(least, colour);
+        most = max(most, colour);
+        let d = abs(colour - here);
+        apart[i] = max(d.r, max(d.g, d.b));
+    }
+    let range = most - least;
+    let half = max(0.5 * max(range.r, max(range.g, range.b)), 1e-4);
+    // Less itself.
+    var alike = -1.0;
+    for (var i = 0; i < 9; i++) {
+        alike += 1.0 - smoothstep(ALIKE, 1.0, apart[i] / half);
+    }
+    return vec4f(sum, 1.0 - smoothstep(FEW, ENOUGH, alike));
+}
+
+// Pixel p with its edges smoothed.
+fn smoothed(p: vec2i) -> vec4f {
     // The colour's alpha is the solid pass's water share; the scene's
     // is 1.
     let here = vec4f(textureLoad(solid, p, 0).rgb, 1.0);
-#if EDGES_OFF
-    return here;
-#else
     if !any(jumps(p)) {
         return here;
     }
@@ -249,6 +335,21 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     }
     let total = max(share, 1.0);
     return (sum + here * (total - share)) / total;
+}
+
+@fragment
+fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+    let p = vec2i(at.xy);
+#if EDGES_OFF
+    return vec4f(textureLoad(solid, p, 0).rgb, 1.0);
+#else
+    let calm = calmed(p);
+    let sharp = smoothed(p);
+    if calm <= 0.0 {
+        return sharp;
+    }
+    let average = averaged(p);
+    return vec4f(mix(sharp.rgb, average.rgb, calm * average.a), 1.0);
 #endif
 }
 #endif

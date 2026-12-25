@@ -540,6 +540,23 @@ fn sun_elevation(view: &View) -> f64 {
     (view.sun.direction.normalize().dot(view.ground.up) as f64).clamp(-1.0, 1.0).asin()
 }
 
+/// The sun's depression at which civil twilight ends, rad (U.S. Naval
+/// Observatory, "Rise, Set, and Twilight Definitions").
+const CIVIL: f64 = 6.0 * std::f64::consts::PI / 180.0;
+
+/// How far beyond where the buildings have one sample (`FAR_PIXEL`) they
+/// are averaged whole, over that: chosen.
+const CALM_WHOLE: f32 = 1.5;
+
+/// How much the far buildings are averaged with their neighbours
+/// (hybrid.wgsl, `calmed`), with the sun at `elevation`, rad: whole by day, and none
+/// from the end of civil twilight, when they show as lights, which are
+/// points.
+fn far_calm(elevation: f64) -> f64 {
+    let t = (1.0 + elevation / CIVIL).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// Above every surface the sun could light, m: Mount Everest is 8,849 m.
 const HIGHEST_GROUND: f64 = 9000.0;
 
@@ -665,6 +682,10 @@ pub struct Tuning {
     /// solid pass with one (`FAR_PIXEL`, `buildings=farthin`): to test
     /// the rest of the hybrid scene against four samples.
     pub far_thin: bool,
+    /// The specks among the far buildings of the solid pass not averaged
+    /// with their neighbours by day (`far_calm`, `buildings=crawl`): to see and time
+    /// what that does.
+    pub far_crawl: bool,
     /// One of the tables made every frame left out, to time it: the sky
     /// view, the aerial perspective, the hills' shadows.
     pub no_sky_view: bool,
@@ -863,6 +884,7 @@ impl Default for Tuning {
             large_pixels: 0,
             city_room: 0,
             far_thin: false,
+            far_crawl: false,
             no_sky_view: false,
             no_aerial_table: false,
             no_sun_shadow: false,
@@ -3731,6 +3753,7 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
             // Where the edges are (`Tuning::edge_mask`).
             if group == Group::Edges {
                 entries.push(unfiltered_entry(7, wgpu::TextureSampleType::Uint));
+                entries.push(uniform_entry(8, fragment));
             }
             entries
         }
@@ -3953,6 +3976,20 @@ const COVERS_WATER: wgpu::BlendComponent = wgpu::BlendComponent {
     dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
     operation: wgpu::BlendOperation::Add,
 };
+
+/// The far buildings (`Draw::BuildingsSolid`) do too, and leave their
+/// share of the pixel, times `FAR_MARK`, as less than no water: what the
+/// edges' pass averages (hybrid.wgsl, `calmed`).
+const MARKS_FAR: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::Constant,
+    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+    operation: wgpu::BlendOperation::ReverseSubtract,
+};
+
+/// The mark of a pixel that the far buildings cover whole, as the solid
+/// pass's blend constant: hybrid.wgsl's `FAR_MARK`. So small that the
+/// water's share is as without it, and the shore's edge with it.
+const FAR_MARK: wgpu::Color = wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 / 1024.0 };
 
 /// What covers its pixels whole, and is no water.
 const DRY: wgpu::BlendComponent = wgpu::BlendComponent {
@@ -4234,7 +4271,7 @@ fn pipelines(
         } else if draw == Draw::Lights {
             Some(wgpu::BlendState { color: SCREEN, alpha: SCREEN })
         } else if draw == Draw::BuildingsSolid {
-            Some(wgpu::BlendState { color: OVER, alpha: COVERS_WATER })
+            Some(wgpu::BlendState { color: OVER, alpha: MARKS_FAR })
         } else if in_dark {
             let color = match draw {
                 // Their colour is not multiplied by their cover
@@ -4745,6 +4782,7 @@ fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone:
                     resource: wgpu::BindingResource::Sampler(&device.create_sampler(&wgpu::SamplerDescriptor { label: Some("edges"), ..Default::default() })),
                 },
                 texture(7, Target::EdgeJumps),
+                wgpu::BindGroupEntry { binding: 8, resource: tone.as_entire_binding() },
             ],
         }),
         jumps_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -7730,7 +7768,7 @@ impl Renderer {
         let empty_group = group(Group::Empty);
         let tone_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tone"),
-            size: 64,
+            size: 80,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -10307,11 +10345,17 @@ impl Renderer {
         // And the picture's size over the canvas's, which it scales up
         // to where they differ.
         let scaled = self.picture != (self.config.width, self.config.height);
+        // And from where to where the far buildings are averaged with their
+        // neighbours, log2 of m, and how much (hybrid.wgsl, `calmed`).
+        let from = FAR_PIXEL * self.buildings_detail / pixel;
+        let calm = if self.tuning.far_crawl { 0.0 } else { far_calm(sun_elevation(view)) };
+        let far = [from.log2(), (CALM_WHOLE * from).log2(), calm as f32, 0.0];
         let tone = [
             [uniform.exposure[0], if clouded { 1.0 } else { 0.0 }, if glare_drawn { 1.0 } else { 0.0 }, if disc_drawn { 1.0 } else { 0.0 }],
             [self.picture.0 as f32 / self.config.width as f32, self.picture.1 as f32 / self.config.height as f32, if scaled { 1.0 } else { 0.0 }, if self.tuning.linear_picture { LINEAR_PICTURE } else { 0.0 }],
             uniform.disc_rect,
             [view.pale, 0.0, 0.0, 0.0],
+            far,
         ];
         self.queue.write_buffer(&self.tone_buffer, 0, bytemuck::bytes_of(&tone));
         let wind = crate::water::wind(view.wind.x, view.wind.y);
@@ -10565,6 +10609,9 @@ impl Renderer {
                 }
             });
             let mut pass = self.begin_pass(&mut encoder, Some(scene_surface.as_ref().unwrap_or(&surface)), desc, wgpu::Color::BLACK, timestamps);
+            if desc.draws.contains(&Draw::BuildingsSolid) {
+                pass.set_blend_constant(FAR_MARK);
+            }
             // The rotors' shadow is softened by a texel of the aircraft's
             // shadow map, and drawn at its texels, in a corner of its layer
             // (`rotor_through`, common.wgsl).
@@ -12709,6 +12756,19 @@ mod tests {
     }
 
     #[test]
+    fn the_far_city_is_calmed_by_day_alone() {
+        let calm = |degrees: f64| far_calm(degrees.to_radians());
+        assert_eq!([calm(90.0), calm(0.0), calm(-6.0), calm(-40.0)], [1.0, 1.0, 0.0, 0.0]);
+        // The pass writes the mark that the shader reads.
+        assert_eq!(FAR_MARK.a, 1.0 / 1024.0);
+        assert!(include_str!("../shaders/hybrid.wgsl").contains("const FAR_MARK = 1.0 / 1024.0;"));
+        // Through twilight there is no step that shows: a tenth of a degree
+        // of the sun is 24 seconds or more to an eye that stands still.
+        let steps: Vec<f64> = (0..=60).map(|n| calm(-f64::from(n) / 10.0)).collect();
+        assert!(steps.windows(2).all(|w| w[0] >= w[1] && w[0] - w[1] < 0.03), "{steps:?}");
+    }
+
+    #[test]
     fn every_setting_that_changes_a_shader_changes_the_pipeline_key() {
         let base = Tuning::default();
         let shaders = shaders();
@@ -12732,6 +12792,7 @@ mod tests {
             ("large_pixels", Tuning { large_pixels: 8, ..base }),
             ("city_room", Tuning { city_room: 8, ..base }),
             ("far_thin", Tuning { far_thin: !base.far_thin, ..base }),
+            ("far_crawl", Tuning { far_crawl: !base.far_crawl, ..base }),
             ("no_sky_view", Tuning { no_sky_view: !base.no_sky_view, ..base }),
             ("no_aerial_table", Tuning { no_aerial_table: !base.no_aerial_table, ..base }),
             ("no_sun_shadow", Tuning { no_sun_shadow: !base.no_sun_shadow, ..base }),

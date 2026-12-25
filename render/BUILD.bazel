@@ -252,6 +252,18 @@ browser_test(
     ],
 )
 
+# The far buildings averaged by day (hybrid.wgsl), over a small picture.
+browser_test(
+    name = "far_city_wgsl_test",
+    srcs = ["tests/far_city_wgsl.rs"],
+    compile_data = [":wgsl"],
+    data = ["//server:shaders"],
+    rustc_env = {"SHADERS": "$${pwd}/$(BINDIR)/render/wgsl"},
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:shaders)"},
+    deps = [":compute"],
+)
+
 # render/shaders/waves.wgsl against render/src/waves.rs, from two origins:
 # a compute pass in the pinned headless Chrome.
 browser_test(
