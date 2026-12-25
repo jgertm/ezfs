@@ -200,3 +200,59 @@ fn the_737_flies_the_speed_or_says_why_not() {
 fn the_crj_flies_the_speed_or_says_why_not() {
     flies(&FLEET[7..]);
 }
+
+/// How far the airspeed may be from the one selected as FLC starts, kt.
+const AT_START: f64 = 5.0;
+
+/// FLC started with the autothrottle on, up and down: the airspeed stays, and
+/// the climb is there as soon as the wing can take it up without a jolt.
+fn starts(fleet: &[(&'static str, [(f64, f64); 2])]) {
+    let cases: Vec<_> = fleet.iter().flat_map(|(id, places)| [false, true].into_iter().flat_map(move |flaps| [true, false].map(|up| (*id, places[flaps as usize], flaps, up)))).collect();
+    let out = laps::parallel::map_singly(&cases, |_, &(id, (feet, knots), flaps, up): &(&str, (f64, f64), bool, bool)| {
+        let ac = aircraft(id);
+        let mut f = level(&ac, feet, knots, flaps);
+        f = second(&ac, &f);
+        actions::change(&ac, &mut f, Action::Autothrottle, 0);
+        f = (0..25).fold(f, |f, _| second(&ac, &f));
+        (0..8).for_each(|_| actions::change(&ac, &mut f, Action::Altitude, if up { 1 } else { -1 }));
+        actions::change(&ac, &mut f, Action::Altitude, 0);
+        let (mut off, mut climbs, mut loads) = (vec![], vec![], (9.0f64, 0.0f64));
+        while let Some(session::autopilot::Climb::Flc(to)) = f.autopilot.changing.filter(|_| f.autopilot.capture.is_none() && off.len() < 60) {
+            f = second(&ac, &f);
+            let t = sim::telemetry(&ac, &Earth::SMOOTH, &f.state);
+            let local = sim::geodesy::local(f.state.pos);
+            off.push((t.ias - to.ias(&sim::aero::air_at(&ac, &Earth::SMOOTH, &f.state, &local))) / KNOT);
+            climbs.push(t.vertical_speed / FOOT * 60.0);
+            loads = (loads.0.min(f.state.load_factor), loads.1.max(f.state.load_factor));
+        }
+        let most = off.iter().fold(0.0f64, |m, v| if v.abs() > m.abs() { *v } else { m });
+        let best = climbs.iter().fold(0.0f64, |m, v| if v.abs() > m.abs() { *v } else { m });
+        let half = climbs.iter().position(|v| v / best > 0.5).unwrap_or(99);
+        let there = climbs.iter().position(|v| v / best > 0.8).unwrap_or(99);
+        let ok = most.abs() < AT_START && best.abs() > 300.0 && half <= 11 && there <= 19;
+        (ok, format!("{}{id:<7}{} {} {feet:.0} ft {knots:.0} kt: at most {most:+.1} kt off; {best:+.0} ft/min, half of it after {half} s, 80 % after {there} s; {:.2}..{:.2} g; {} s", if ok { "ok   " } else { "FAIL " }, if flaps { " flaps" } else { "" }, if up { "up  " } else { "down" }, loads.0, loads.1, off.len()))
+    });
+    out.iter().for_each(|(_, line)| println!("{line}"));
+    let failed: Vec<_> = out.iter().filter(|(ok, _)| !ok).map(|(_, line)| line.as_str()).collect();
+    assert!(failed.is_empty(), "{} of {}:\n{}", failed.len(), out.len(), failed.join("\n"));
+}
+
+#[test]
+fn light_aircraft_keep_the_speed_as_it_starts() {
+    starts(&FLEET[..3]);
+}
+
+#[test]
+fn fast_aircraft_keep_the_speed_as_it_starts() {
+    starts(&FLEET[3..6]);
+}
+
+#[test]
+fn the_737_keeps_the_speed_as_it_starts() {
+    starts(&FLEET[6..7]);
+}
+
+#[test]
+fn the_crj_keeps_the_speed_as_it_starts() {
+    starts(&FLEET[7..]);
+}

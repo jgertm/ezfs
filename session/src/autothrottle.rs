@@ -43,6 +43,8 @@ use sim::{Aircraft, Controls, Earth, State};
 
 use crate::stall;
 
+const G: f64 = sim::atmosphere::G0;
+
 /// How fast a speed error is taken out, 1/s: a time constant of 7 s, slow
 /// against every engine's spool.
 const K_SPEED: f64 = 0.15;
@@ -60,6 +62,9 @@ const DRAG_SMOOTH: f64 = 3.0;
 /// The most it moves the throttle, of its travel a second: a servo's, and
 /// slow enough that a gust is not heard in the engine.
 const RATE: f64 = 0.25;
+/// How far ahead of the climb the thrust is while FLC takes the climb up, s:
+/// what it flies against is known `DRAG_SMOOTH` late, and an engine follows.
+const LEAD: f64 = 2.0;
 
 /// What a propeller's blades lose to their drag: an efficiency of 0.85 in
 /// a uniform flow (McCormick, "Aerodynamics, Aeronautics, and Flight
@@ -152,6 +157,15 @@ pub enum Stop {
     Idle,
 }
 
+/// What FLC has it do in place of holding a speed
+/// (`autopilot::level_change`).
+#[derive(Clone, Copy, Debug)]
+pub struct Change {
+    pub end: Stop,
+    /// How fast the climb still changes, m/s^2; None once it is there.
+    pub building: Option<f64>,
+}
+
 /// Its state: plain data, carried in `Flight`.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -168,6 +182,10 @@ pub struct Autothrottle {
     pub airspeed: Option<f64>,
     pub against: Option<f64>,
     pub stop: Option<Stop>,
+    /// In FLC: the end of its power it goes to, and whether it is let go
+    /// there; and the climb that the rest of the way gives, m/s.
+    pub end: Option<(Stop, bool)>,
+    pub coming: f64,
     /// The least and the most indicated airspeed it holds, m/s, and what a
     /// Mach number is there for each m/s.
     pub range: (f64, f64),
@@ -257,9 +275,9 @@ pub fn hands(at: &Autothrottle, time: f64, before: f64, now: f64) -> Autothrottl
 }
 
 /// The throttle for the next step of `dt`, and the autothrottle after it.
-/// `c` are the controls flown, and `thrust` the end of its power that it is
-/// to give, in place of a speed (`autopilot::level_change`).
-pub fn fly(ac: &Aircraft, earth: &Earth, at: &Autothrottle, s: &State, c: &Controls, thrust: Option<Stop>, dt: f64) -> (Autothrottle, f64) {
+/// `c` are the controls flown. In a `change` it goes to an end of its power,
+/// but no faster than the climb takes that power up: the airspeed stays.
+pub fn fly(ac: &Aircraft, earth: &Earth, at: &Autothrottle, s: &State, c: &Controls, change: Option<Change>, dt: f64) -> (Autothrottle, f64) {
     let Some(speed) = at.speed else { return (*at, c.throttle) };
     let moved = |at: Autothrottle| {
         let throttle = at.throttle + (at.aim - at.throttle).clamp(-RATE * dt, RATE * dt);
@@ -291,8 +309,8 @@ pub fn fly(ac: &Aircraft, earth: &Earth, at: &Autothrottle, s: &State, c: &Contr
     let mass = sim::mass::properties(ac, s).mass;
     let against = smooth(at.against, engines.thrust - mass * gain, DRAG_SMOOTH);
 
-    let (least, most) = range(ac, s, c, &air, &at.stall, s.load_factor.clamp(1.0, 2.5));
-    let wanted = speed.ias(&air).clamp(least, most);
+    let (least, fastest) = range(ac, s, c, &air, &at.stall, s.load_factor.clamp(1.0, 2.5));
+    let wanted = speed.ias(&air).clamp(least, fastest);
     // As true airspeeds: near enough in proportion, and exact at the speed.
     let lacks = airspeed * (wanted / indicated(&air, airspeed) - 1.0);
     let asked = (K_SPEED * lacks).clamp(-ACCELERATION, ACCELERATION) + at.ahead;
@@ -301,13 +319,20 @@ pub fn fly(ac: &Aircraft, earth: &Earth, at: &Autothrottle, s: &State, c: &Contr
         Speed::Ias(_) => wanted > calibrated_airspeed(&AirData { mach: 1.0, ..air }),
     };
     let top = engines.top(supersonic);
-    let aim = match thrust {
-        Some(Stop::Most) => engines.throttle(f64::INFINITY, top),
-        Some(Stop::Idle) => 0.0,
+    let most = if change.is_some_and(|change| change.end == Stop::Most) { engines.throttle(f64::INFINITY, top) } else { top };
+    let end = change.map(|change| (change.end, change.building.is_none() && at.end.is_some_and(|(end, _)| end == change.end) || at.end == Some((change.end, true))));
+    let building = change.and_then(|change| change.building).unwrap_or(0.0) * LEAD * G / tas;
+    let aim = match end {
+        Some((Stop::Most, true)) => most,
+        Some((Stop::Idle, true)) => 0.0,
+        // What the climb does for the speed, the thrust leaves to it.
+        Some((Stop::Most, false)) => engines.throttle(against + mass * (asked.max(0.0) + building), top),
+        Some((Stop::Idle, false)) => engines.throttle(against + mass * (asked.min(0.0) + building), top),
         None => engines.throttle(against + mass * asked, top),
     };
+    let coming = end.map_or(0.0, |(end, _)| (engines.gives(if end == Stop::Most { most } else { 0.0 }) - engines.thrust) * tas / (mass * G));
     let stop = if aim >= top { Some(Stop::Most) } else if aim <= 0.0 { Some(Stop::Idle) } else { None };
-    let at = Autothrottle { aim, airspeed: Some(airspeed), against: Some(against), stop, range: (least, most), mach: air.mach / calibrated_airspeed(&air).max(1.0), worked: Some(s.time), ..*at };
+    let at = Autothrottle { aim, airspeed: Some(airspeed), against: Some(against), stop, end, coming, range: (least, fastest), mach: air.mach / calibrated_airspeed(&air).max(1.0), worked: Some(s.time), ..*at };
     moved(at)
 }
 
@@ -325,12 +350,16 @@ struct Engines<'a> {
     /// thrust takes.
     power: f64,
     each: f64,
+    /// What the air that the engine takes in is rammed by.
+    ram: f64,
 }
 
 impl<'a> Engines<'a> {
     fn at(ac: &'a Aircraft, s: &'a State, air: &'a AirData, c: &'a Controls, e: &sim::aero::Evaluation, ahead: DVec3) -> Engines<'a> {
         let exhaust = ac.engine.map_or(0.0, |engine| engine.jet_thrust(&sim::aero::drive(ac, air, s, c, 0.0)) * s.damage.shaft(s.time));
+        let flow = -(air.v_body + s.omega.cross(ac.rotor.hub));
         Engines {
+            ram: ac.rotor.ram(&air.air, flow, s.induced),
             ac,
             s,
             air,
@@ -354,27 +383,27 @@ impl<'a> Engines<'a> {
         self.ac.jets.iter().map(|j| j.engine.continuous_lever(&self.air.air, self.air.mach)).fold(1.0, f64::min)
     }
 
-    /// The throttle between idle and `top` whose thrust is `thrust`.
-    fn throttle(&self, thrust: f64, top: f64) -> f64 {
+    /// The thrust along the way it flies, at a throttle, N, once the engine
+    /// has followed it.
+    fn gives(&self, throttle: f64) -> f64 {
+        let c = Controls { throttle, ..*self.c };
         if !self.ac.jets.is_empty() {
-            return opened(top, thrust, |throttle| {
-                let c = Controls { throttle, ..*self.c };
-                let jets = std::array::from_fn(|i| self.ac.jets.get(i).map_or(Default::default(), |j| j.engine.steady(&self.air.air, self.air.mach, throttle, true)));
-                sim::aero::jets(self.ac, self.air, &State { jets, ..*self.s }, &c).1.force.dot(self.ahead)
-            });
+            let jets = std::array::from_fn(|i| self.ac.jets.get(i).map_or(Default::default(), |j| j.engine.steady(&self.air.air, self.air.mach, throttle, true)));
+            return sim::aero::jets(self.ac, self.air, &State { jets, ..*self.s }, &c).1.force.dot(self.ahead);
         }
         let Some(engine) = &self.ac.engine else { return 0.0 };
-        let power = self.power + (thrust - self.thrust) * self.each;
-        let flow = -(self.air.v_body + self.s.omega.cross(self.ac.rotor.hub));
-        let ram = self.ac.rotor.ram(&self.air.air, flow, self.s.induced);
-        let gives = |throttle: f64| {
-            let drive = sim::aero::drive(self.ac, self.air, self.s, &Controls { throttle, ..*self.c }, ram);
-            match engine {
-                sim::propulsion::Engine::Piston(_) => engine.torque(&drive) * self.s.engine_speed,
-                sim::propulsion::Engine::Turboprop(_) => engine.core_target(&drive).0,
-            }
+        let drive = sim::aero::drive(self.ac, self.air, self.s, &c, self.ram);
+        let power = match engine {
+            sim::propulsion::Engine::Piston(_) => engine.torque(&drive) * self.s.engine_speed,
+            sim::propulsion::Engine::Turboprop(_) => engine.core_target(&drive).0,
         };
-        opened(top, power.min(engine.continuous_power()), gives)
+        self.thrust + (power - self.power) / self.each
+    }
+
+    /// The throttle between idle and `top` whose thrust is `thrust`.
+    fn throttle(&self, thrust: f64, top: f64) -> f64 {
+        let most = self.ac.engine.as_ref().map_or(f64::INFINITY, |engine| self.thrust + (engine.continuous_power() - self.power) / self.each);
+        opened(top, thrust.min(most), |throttle| self.gives(throttle))
     }
 }
 
