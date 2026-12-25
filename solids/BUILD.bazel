@@ -24,6 +24,9 @@ tars_index(
     tars = "//web:standing_tars",
 )
 
+# The airports with jet bridges.
+GATES = ["ksfo", "koak", "ksjc"]
+
 # Scripted flights under the large bridges, into them, and low over San
 # Francisco, among the solids of the site's own files.
 rust_test(
@@ -38,7 +41,7 @@ rust_test(
         "//assets/airports",
         ":tars_index",
         "//web:standing",
-    ],
+    ] + ["//assets/airports:%s_airport" % name for name in GATES] + ["//assets/landmarks:%s_airliners" % name for name in GATES],
     aliases = {"//landmark/format": "landmark"},
     edition = "2024",
     # Its pools have the threads its tag gives it (laps::parallel).
@@ -55,5 +58,6 @@ rust_test(
         "//sim",
         "//site",
         "@crates//:glam",
+        "@crates//:serde_json",
     ],
 )

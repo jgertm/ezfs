@@ -19,6 +19,7 @@
 //! origin near them, as a landmark's do. `landmark_batch.wgsl` reads
 //! the tables.
 
+use crate::shadow::Bounds;
 use std::collections::HashMap;
 
 use bytemuck::{Pod, Zeroable};
@@ -98,7 +99,6 @@ impl Prepared {
             let (low, high_corner) = points.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(l, h), p| (l.min(*p), h.max(*p)));
             let (middle, radius) = if points.is_empty() { (Vec3::ZERO, 0.0) } else { ((low + high_corner) / 2.0, (high_corner - low).length() / 2.0) };
             let up = (origin + middle.as_dvec3()).normalize();
-            let high = points.iter().map(|p| p.as_dvec3().dot(up)).fold(f64::NEG_INFINITY, f64::max) as f32;
             let offset = sorted.len() as u32;
             let bands = if buildings {
                 let (s, b) = bands(&thinnest, &vertices, slice, &parts, 0, 0);
@@ -109,15 +109,44 @@ impl Prepared {
                 Vec::new()
             };
             let thickest = if !buildings { f32::INFINITY } else { slice.iter().map(|&i| parts.get(((vertices[(i) as usize].material >> 8)) as usize).map_or(f32::INFINITY, |p| p.fade[0] / 8.0)).fold(0.0, f32::max) };
-            held_cells.push(Cell { offset, count: slice.len() as u32, centre: middle, radius, up: up.as_vec3(), high, bands, thickest });
+            let lumps = lumps(&points, up.as_vec3());
+            held_cells.push(Cell { offset, count: slice.len() as u32, centre: middle, radius, up: up.as_vec3(), lumps, bands, thickest });
         }
         sorted.extend_from_slice(&indices[at..]);
         if held_cells.is_empty() {
-            held_cells.push(Cell { offset: 0, count: indices.len() as u32, centre, radius, up: origin.normalize().as_vec3(), high: f32::INFINITY, bands: Vec::new(), thickest: f32::INFINITY });
+            held_cells.push(Cell { offset: 0, count: indices.len() as u32, centre, radius, up: origin.normalize().as_vec3(), lumps: vec![Bounds { centre, radius, low: f32::NEG_INFINITY, high: f32::INFINITY }], bands: Vec::new(), thickest: f32::INFINITY });
         }
         let around = held_cells.iter().map(|c| (c.centre - centre).length() + c.radius).fold(radius, f32::max);
         Prepared { origin, vertices, indices: sorted, parts, tallest, buildings, centre, radius, around, cells: held_cells }
     }
+}
+
+impl Cell {
+    /// Bounds of all of it, as `lumps` are.
+    pub fn whole(&self) -> Bounds {
+        Bounds { centre: self.centre, radius: self.radius, low: self.lumps.iter().map(|l| l.low).fold(f32::INFINITY, f32::min), high: self.high() }
+    }
+
+    /// Its highest point along `up`, m from the origin.
+    pub fn high(&self) -> f32 {
+        self.lumps.iter().map(|l| l.high).fold(f32::NEG_INFINITY, f32::max)
+    }
+}
+
+/// The side of a lump, m: a coarse tile's run of decks may go from one end
+/// of it to the other, over hills and flat land, and a cell of buildings
+/// from an airport's apron to the towers beyond the road.
+const LUMP: f32 = 100.0;
+
+/// The bounds of the triangles whose corners are `points`, by where they
+/// are, from the tile's origin along `up`.
+fn lumps(points: &[glam::Vec3], up: glam::Vec3) -> Vec<Bounds> {
+    let mut held: std::collections::BTreeMap<[i32; 3], Vec<glam::Vec3>> = Default::default();
+    for triangle in points.chunks_exact(3) {
+        let at = ((triangle[0] + triangle[1] + triangle[2]) / (3.0 * LUMP)).floor().as_ivec3().to_array();
+        held.entry(at).or_default().extend(triangle);
+    }
+    held.into_values().map(|points| Bounds::about(points.into_iter(), up)).collect()
 }
 
 /// The cascades of the shadow maps a cell's houses cast into, its
@@ -381,18 +410,18 @@ pub(crate) struct Held {
 
 /// A cell of a tile of buildings as held: where its indices begin in the
 /// tile's, from their start, and how many; a sphere about it, its middle
-/// from the tile's origin, and its highest point along up there, m from
-/// the origin; and its triangles, the thickest buildings' first, in
-/// bands (`bands`). No bands for decks.
+/// from the tile's origin; how high it reaches, lump by lump; and its
+/// triangles, the thickest buildings' first, in bands (`bands`). No bands
+/// for decks.
 #[derive(Clone, Debug)]
 pub struct Cell {
     pub offset: u32,
     pub count: u32,
     pub centre: glam::Vec3,
     pub radius: f32,
-    /// The vertical at its middle, along which `high` is measured.
+    /// The vertical at its middle, along which `lumps` are measured.
     pub up: glam::Vec3,
-    pub high: f32,
+    pub lumps: Vec<Bounds>,
     pub bands: Vec<Band>,
     /// The thickest building in it, as its tile measures one (its fade's
     /// start over eight, `building::lod::fade`).

@@ -336,7 +336,10 @@ fn every_triangle_of_pavement_covers_its_middle() {
                     continue;
                 }
                 let e: [f32; 4] = std::array::from_fn(|k| (v[0].edges[k] + v[1].edges[k] + v[2].edges[k]) / 3.0);
-                let (first, second) = (e[0] >= 0.0 && e[2] >= 0.0, e[1] >= 0.0 && e[3] >= 0.0);
+                // To a millimetre: a sliver at a corner of the lattice, on the
+                // outline, is as near its line as its corners are rounded.
+                let inside = |e: f32| e >= -1e-3;
+                let (first, second) = (inside(e[0]) && inside(e[2]), inside(e[1]) && inside(e[3]));
                 let covered = if v[0].union { first || second } else { first && second };
                 total += 1;
                 if !covered {
@@ -383,6 +386,15 @@ fn fringes_are_blurred_and_the_pavement_has_no_seams() {
                 }
                 for k in 0..3 {
                     *sides.entry(key(at(t[k]), at(t[(k + 1) % 3]))).or_default() += 1;
+                }
+            }
+            // Each triangle is in one square of its chunk: the page draws
+            // squares beside each other at different levels.
+            for t in chunk.indices.chunks_exact(3) {
+                for axis in 0..2 {
+                    let along = [0, 1, 2].map(|k| chunk.vertices[t[k] as usize].grid[axis] / landmark_paving::SQUARE as f32);
+                    let (low, high) = along.iter().fold((f32::MAX, f32::MIN), |(low, high), &x| (low.min(x), high.max(x)));
+                    assert!(high <= (low + 1e-3).floor() + 1.0 + 1e-3, "level {n}: a triangle from {low} to {high} squares");
                 }
             }
             // Every side of the pavement's own triangles is another's, to

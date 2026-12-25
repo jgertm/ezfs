@@ -9,6 +9,7 @@ rust_library(
     visibility = ["//visibility:public"],
     deps = [
         "//landmark/geometry",
+        "@crates//:glam",
         "@crates//:serde",
         "@crates//:serde_json",
     ],

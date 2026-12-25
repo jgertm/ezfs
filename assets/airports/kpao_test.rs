@@ -193,10 +193,10 @@ fn the_pavement_holds_the_runway_and_the_taxiways() {
     // The parallel taxiway, Z, is 10 m wide in the lidar.
     let z = airport.taxiways.iter().find(|t| t.name.as_deref() == Some("Z")).unwrap();
     assert!((z.width.unwrap() - 10.0).abs() < 1.5 && z.offset.unwrap().abs() < 1.5, "{:?} {:?}", z.width, z.offset);
-    // In all about 17 hectares of pavement in one piece, with the
-    // grass between the taxiways as holes in it.
+    // In all about 23 hectares of pavement in one piece, the aprons to
+    // their painted edge, with the grass between the taxiways as holes in it.
     let area: f64 = airport.pavement.iter().map(|p| p.area()).sum();
-    assert!((120_000.0..230_000.0).contains(&area), "{area} m² paved");
+    assert!((215_000.0..240_000.0).contains(&area), "{area} m² paved");
     assert!(airport.pavement[0].holes.len() > 20);
     // Every holding position is on a taxiway and on pavement.
     assert_eq!(airport.holding_positions.len(), 4);

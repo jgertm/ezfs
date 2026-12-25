@@ -7,8 +7,9 @@
 use geodesy::Geodetic;
 use glam::{DVec2, DVec3};
 use landmark_records::{
-    osm::{Extract, Kind as Part, Way},
+    osm::Extract,
     plan::Plan,
+    stands::{self, FACING, LeadIn, segment},
 };
 
 use crate::kinds::{B737, B777, B787, E175, KINDS, Kind};
@@ -23,11 +24,6 @@ const REGIONAL: f64 = 0.2;
 /// How far back of the lead-in line's end the nose wheel may stop, for the
 /// nose to be clear of the building in front, m: a choice.
 const BACK: f64 = 12.0;
-
-/// How far a lead-in line's end is from a building or a jet bridge where
-/// the airliner faces it, m: a choice. Farther off, the line's direction
-/// in the map says which end is the nose's.
-const FACING: f64 = 80.0;
 
 /// From an aircraft stand taxilane's centre line to an object, code
 /// letter C: ICAO Annex 14, volume I, table 3-1, column 13.
@@ -87,24 +83,16 @@ impl Parked {
 
 /// What an airport has about its stands, in the plan's coordinates.
 struct Around {
-    buildings: Vec<Vec<DVec2>>,
+    map: stands::Around,
     taxiways: Vec<Vec<DVec2>>,
-    /// The two ends of each jet bridge.
-    bridges: Vec<[DVec2; 2]>,
 }
 
-fn segment(p: DVec2, a: DVec2, b: DVec2) -> f64 {
-    let d = b - a;
-    let t = if d.length_squared() > 0.0 { ((p - a).dot(d) / d.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
-    p.distance(a + d * t)
-}
-
-fn crosses(a: DVec2, b: DVec2, c: DVec2, d: DVec2) -> bool {
+pub fn crosses(a: DVec2, b: DVec2, c: DVec2, d: DVec2) -> bool {
     let side = |p: DVec2, q: DVec2, r: DVec2| (q - p).perp_dot(r - p);
     side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0
 }
 
-fn inside(p: DVec2, ring: &[DVec2]) -> bool {
+pub fn inside(p: DVec2, ring: &[DVec2]) -> bool {
     let mut inside = false;
     for (n, a) in ring.iter().enumerate() {
         let b = ring[(n + 1) % ring.len()];
@@ -116,7 +104,7 @@ fn inside(p: DVec2, ring: &[DVec2]) -> bool {
 }
 
 /// Whether two lines, each closed or open, are nearer than `gap`.
-fn nearer(a: &[DVec2], b: &[DVec2], gap: f64, closed: [bool; 2]) -> bool {
+pub fn nearer(a: &[DVec2], b: &[DVec2], gap: f64, closed: [bool; 2]) -> bool {
     let bounds = |line: &[DVec2]| line.iter().fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(low, high), &p| (low.min(p), high.max(p)));
     let ((al, ah), (bl, bh)) = (bounds(a), bounds(b));
     if (al - gap).cmpgt(bh).any() || (bl - gap).cmpgt(ah).any() {
@@ -132,33 +120,17 @@ fn nearer(a: &[DVec2], b: &[DVec2], gap: f64, closed: [bool; 2]) -> bool {
 
 impl Around {
     fn of(map: &Extract, plan: &Plan) -> Around {
-        let line = |way: &Way| -> Option<Vec<DVec2>> { Some(map.line(way)?.into_iter().map(|(lat, lon)| flat(plan, lat, lon)).collect()) };
-        let tagged = |way: &Way, key: &str, values: &[&str]| way.tags.get(key).is_some_and(|v| values.contains(&v.as_str()));
-        let is_building = |tags: &landmark_records::osm::Tags| tags.get("building").is_some_and(|b| b != "no") || tags.get("aeroway").is_some_and(|a| a == "terminal" || a == "hangar");
-        let outers = map
-            .relations
-            .iter()
-            .filter(|r| is_building(&r.tags))
-            .flat_map(|r| &r.members)
-            .filter(|m| m.kind == Part::Way && m.role != "inner")
-            .filter_map(|m| map.way(m.id));
+        let flat = |lat, lon| flat(plan, lat, lon);
         Around {
-            buildings: map.ways.iter().filter(|w| is_building(&w.tags) && !tagged(w, "aeroway", &["jet_bridge"])).chain(outers).filter_map(line).filter(|l| l.len() > 2).collect(),
-            taxiways: map.ways.iter().filter(|w| tagged(w, "aeroway", &["taxiway", "taxilane", "runway"])).filter_map(line).filter(|l| l.len() > 1).collect(),
-            bridges: map.ways.iter().filter(|w| tagged(w, "aeroway", &["jet_bridge"])).filter_map(line).map(|l| [l[0], l[l.len() - 1]]).collect(),
+            map: stands::Around::of(map, &flat),
+            taxiways: map.ways.iter().filter(|w| stands::tagged(w, "aeroway", &["taxiway", "taxilane", "runway"])).filter_map(|w| stands::line(map, w, &flat)).filter(|l| l.len() > 1).collect(),
         }
-    }
-
-    /// How far a place is from the nearest building or jet bridge.
-    fn front(&self, p: DVec2) -> f64 {
-        let walls = self.buildings.iter().flat_map(|b| (0..b.len()).map(move |n| segment(p, b[n], b[(n + 1) % b.len()])));
-        walls.chain(self.bridges.iter().map(|b| segment(p, b[0], b[1]))).fold(f64::INFINITY, f64::min)
     }
 
     fn clear(&self, parked: &Parked) -> bool {
         let gap = parked.kind().clearance();
         parked.outline().iter().all(|part| {
-            !self.buildings.iter().any(|b| nearer(part, b, gap, [true, true])) && !self.taxiways.iter().any(|t| nearer(part, t, TAXILANE, [true, false]))
+            !self.map.buildings.iter().any(|b| nearer(part, b, gap, [true, true])) && !self.taxiways.iter().any(|t| nearer(part, t, TAXILANE, [true, false]))
         })
     }
 
@@ -166,11 +138,11 @@ impl Around {
     fn wide(&self, parked: &Parked) -> bool {
         let kind = parked.kind();
         let door = parked.at(kind.width * 2.0, kind.width);
-        self.bridges.iter().filter(|b| b[0].distance(door).min(b[1].distance(door)) < SERVED).count() >= WIDE_BRIDGES
+        self.map.bridges.iter().filter(|(_, b)| b[0].distance(door).min(b[b.len() - 1].distance(door)) < SERVED).count() >= WIDE_BRIDGES
     }
 }
 
-fn flat(plan: &Plan, lat: f64, lon: f64) -> DVec2 {
+pub fn flat(plan: &Plan, lat: f64, lon: f64) -> DVec2 {
     plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.0))).truncate()
 }
 
@@ -184,20 +156,11 @@ fn apart(a: &Parked, b: &Parked) -> bool {
 pub fn choose(map: &Extract, plan: &Plan) -> Vec<Parked> {
     let around = Around::of(map, plan);
     let mut lines = Vec::new();
-    for way in map.ways.iter().filter(|w| w.tags.get("aeroway").is_some_and(|a| a == "parking_position")) {
-        let Some(line) = map.line(way) else { continue };
-        let mut line: Vec<DVec2> = line.into_iter().map(|(lat, lon)| flat(plan, lat, lon)).collect();
-        if line.len() < 2 || line[0] == line[line.len() - 1] {
-            continue;
-        }
-        let (first, last) = (around.front(line[0]), around.front(line[line.len() - 1]));
-        if first < last && first < FACING {
-            line.reverse();
-        }
+    for LeadIn { way, line, .. } in around.map.lead_ins(map, &|lat, lon| flat(plan, lat, lon)) {
         let end = line[line.len() - 1];
         // The line's last straight part gives the heading.
         let from = line.iter().rev().find(|p| p.distance(end) > 8.0).copied().unwrap_or(line[0]);
-        lines.push((way.id, end, (end - from).normalize()));
+        lines.push((way, end, (end - from).normalize()));
     }
     // A type on a stand, its nose wheel as near the line's end as it may be.
     let fits = |&(way, end, ahead): &(i64, DVec2, DVec2), kind: usize| {
@@ -207,7 +170,7 @@ pub fn choose(map: &Extract, plan: &Plan) -> Vec<Parked> {
     let widest = |line: &(i64, DVec2, DVec2)| if toss(line, 0) < 0.5 { [B777, B787] } else { [B787, B777] };
     // The gates go first, in the order of their noise, then the stands far
     // from any building.
-    let mut order: Vec<_> = lines.iter().map(|line| (around.front(line.1).min(FACING), toss(line, 1), line)).collect();
+    let mut order: Vec<_> = lines.iter().map(|line| (around.map.front(line.1).min(FACING), toss(line, 1), line)).collect();
     order.sort_by(|a, b| (a.0 >= FACING, a.1).partial_cmp(&(b.0 >= FACING, b.1)).expect("finite"));
     let order: Vec<_> = order.into_iter().map(|(_, _, line)| line).collect();
     let mut parked: Vec<Parked> = Vec::new();

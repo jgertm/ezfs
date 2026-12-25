@@ -1170,6 +1170,9 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         lights::request(&app.lights, view.camera_pos);
         laps.lap("flight: lights request");
+        for apron in std::mem::take(&mut app.lights.borrow_mut().aprons) {
+            app.renderer.add_apron(apron);
+        }
         // Each landmark's roadway lamps once its page of the list has
         // come and its number is known.
         if !app.lights.borrow().decks.is_empty() {
@@ -1400,7 +1403,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let pavement: Vec<render::pavement::Draw> = paving
         .draws
         .iter()
-        .map(|&(level, chunk, tile, depth, far)| render::pavement::Draw { key: landmarks::key(level), chunk, roads: roads::for_tile(&selection.draws, tile), depth, far })
+        .map(|run| render::pavement::Draw { key: landmarks::key(run.level), chunk: run.chunk, squares: run.squares, roads: roads::for_tile(&selection.draws, run.tile), depth: run.depth, far: run.far, field: run.field.map(landmarks::key) })
         .collect();
     laps.lap("landmarks");
     // The bridges in sight, each tile as fine as its distance asks.

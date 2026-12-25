@@ -251,7 +251,7 @@ enum Command {
         #[arg(long)]
         carve_out: Option<PathBuf>,
         /// The terrain set's finest level: the carve is on its lattice or
-        /// a finer one, as its runways need (`airport::carve_level`).
+        /// a finer one, as its runways need (`airport::fitting_carve`).
         #[arg(long, default_value_t = 13)]
         carve_level: u8,
         /// The survey's files, each as `airport-tile` made the airport's
@@ -836,8 +836,7 @@ fn run(command: Command) -> Result<(), String> {
             let measured = airport::measure(given, plan, reference, &grid, returns.crs, count)?;
             laps::lap("measuring");
             if let Some(path) = carve_out {
-                let level = airport::carve_level(&measured, carve_level);
-                let carve = airport::carve(&measured, &grid, level, &measured.attribution.join("; "));
+                let carve = airport::fitting_carve(&measured, &grid, carve_level, &measured.attribution.join("; "));
                 fs::write(&path, carve.to_json()).map_err(|e| format!("{}: {e}", path.display()))?;
                 laps::lap("the carve");
             }

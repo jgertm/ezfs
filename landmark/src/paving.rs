@@ -84,7 +84,7 @@ use std::sync::Arc;
 use glam::{DVec2, DVec3};
 use terrain::{Tile, TileId};
 
-pub use landmark::paving::{BLOCK, BLOCKS, Chunk, FAR, MAGIC, Paving, Vertex, f16_bits, f16_value};
+pub use landmark::paving::{BLOCK, BLOCKS, Chunk, FAR, MAGIC, Paving, SQUARE, Vertex, f16_bits, f16_value};
 
 #[path = "paving_far.rs"]
 pub mod far_field;
@@ -190,7 +190,7 @@ const LONG_RUN: f64 = 10.0;
 const NORMAL_ERROR: f64 = 0.04;
 
 /// The coarsest lattice a level is cut along, in cells of the finest.
-const COARSEST_STRIDE: i64 = 32;
+const COARSEST_STRIDE: i64 = SQUARE as i64;
 
 /// The lattice of the finest terrain's samples, counted in cells from
 /// the antimeridian and the south pole: what the ground is drawn on.
@@ -760,42 +760,100 @@ impl Drawn {
     }
 }
 
+/// The pairs of rings with sides that cross, the rings' numbers in order.
+fn crossing(rings: &[Vec<[f64; 2]>]) -> std::collections::BTreeSet<(usize, usize)> {
+    // Sides sorted into squares, so that each is held against those near it.
+    const SQUARE: f64 = 16.0;
+    let mut squares: HashMap<(i64, i64), Vec<(usize, usize)>> = HashMap::new();
+    let ends = |(r, k): (usize, usize)| (DVec2::from_array(rings[r][k]), DVec2::from_array(rings[r][(k + 1) % rings[r].len()]));
+    for (r, ring) in rings.iter().enumerate() {
+        for k in 0..ring.len() {
+            let (a, b) = ends((r, k));
+            let (lo, hi) = ((a.min(b) / SQUARE).floor().as_i64vec2(), (a.max(b) / SQUARE).floor().as_i64vec2());
+            for y in lo.y..=hi.y {
+                for x in lo.x..=hi.x {
+                    squares.entry((x, y)).or_default().push((r, k));
+                }
+            }
+        }
+    }
+    let apart = |a: DVec2, b: DVec2, p: DVec2, q: DVec2| (b - a).perp_dot(p - a) * (b - a).perp_dot(q - a) < 0.0;
+    let mut out = std::collections::BTreeSet::new();
+    for sides in squares.values() {
+        for (n, &one) in sides.iter().enumerate() {
+            for &other in &sides[n + 1..] {
+                let ((a, b), (p, q)) = (ends(one), ends(other));
+                if apart(a, b, p, q) && apart(p, q, a, b) {
+                    out.insert((one.0.min(other.0), one.0.max(other.0)));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// How often the bound of a ring's fit is halved before the ring stays as
+/// traced: to a sixteenth, under a lidar cell's width at every level.
+const HALVINGS: i32 = 4;
+
+/// Rings fitted by `fit` within `bound`, none crossing another or itself.
+/// Each is fitted by itself, so two nearer than the bound can cross: of
+/// two that do, one is fitted again within half its bound, the one with
+/// the wider bound, or of fewer sides as traced; at last it stays as
+/// traced. Rings as traced do not cross.
+fn uncrossed(traced: &[&Vec<[f64; 2]>], bound: f64, fit: impl Fn(&[[f64; 2]], f64) -> Vec<[f64; 2]>) -> Vec<Vec<[f64; 2]>> {
+    let mut halved = vec![0; traced.len()];
+    let mut fitted: Vec<Vec<[f64; 2]>> = traced.iter().map(|ring| fit(ring, bound)).collect();
+    loop {
+        let mut again: Vec<usize> = crossing(&fitted)
+            .into_iter()
+            .filter_map(|(a, b)| [a, b].into_iter().filter(|&r| halved[r] <= HALVINGS).min_by_key(|&r| (halved[r], traced[r].len(), r)))
+            .collect();
+        again.sort_unstable();
+        again.dedup();
+        if again.is_empty() {
+            let kept = halved.iter().filter(|h| **h > 0).count();
+            if kept > 0 {
+                eprintln!("{kept} of {} outlines fitted closer: they crossed others", fitted.len());
+            }
+            return fitted;
+        }
+        for r in again {
+            halved[r] += 1;
+            fitted[r] = if halved[r] > HALVINGS { traced[r].clone() } else { fit(traced[r], bound / 2f64.powi(halved[r])) };
+        }
+    }
+}
+
 /// What a level of tolerance `tolerance` draws of `pavement`.
 pub fn drawn(pavement: &Pavement, tolerance: f64, finest: bool) -> Drawn {
     let marks: Vec<Mark> = pavement.marks.iter().filter(|m| finest || m.longer() >= tolerance).copied().collect();
     // Each level's outlines fitted within what the survey knows of them,
     // and a coarser level's within half its tolerance where that is more.
     let bound = if finest { TRACED } else { TRACED.max(tolerance / 2.0) };
-    let fit = |ring: &[[f64; 2]]| -> Vec<[f64; 2]> {
+    let fit = |ring: &[[f64; 2]], bound: f64| -> Vec<[f64; 2]> {
         let points: Vec<DVec2> = ring.iter().map(|p| DVec2::from_array(*p)).collect();
         fitted(&points, bound).iter().map(|p| p.to_array()).collect()
     };
-    if finest {
-        let areas = pavement
-            .areas
-            .iter()
-            .filter_map(|area| {
-                let outline = fit(&area.outline);
-                (outline.len() >= 3).then(|| Area { kind: area.kind, outline, holes: area.holes.iter().map(|h| fit(h)).filter(|h| h.len() >= 3).collect() })
-            })
-            .collect();
-        return Drawn { areas, marks };
-    }
-    let straightened = |ring: &[[f64; 2]]| -> Option<Vec<[f64; 2]>> {
-        let kept = fit(ring);
-        (kept.len() >= 3 && twice_area(&kept).abs() / 2.0 >= tolerance * tolerance && twice_area(&kept).signum() == twice_area(ring).signum()).then_some(kept)
+    // Whether a level draws a ring: a coarser one, if it is no smaller
+    // than a square of the tolerance.
+    let drawn = |ring: &[[f64; 2]]| {
+        let kept = fit(ring, bound);
+        kept.len() >= 3 && (finest || (twice_area(&kept).abs() / 2.0 >= tolerance * tolerance && twice_area(&kept).signum() == twice_area(ring).signum()))
     };
-    let areas: Vec<Area> = if tolerance < OPENED_FROM {
-        pavement
-            .areas
-            .iter()
-            .filter_map(|area| {
-                let outline = straightened(&area.outline)?;
-                Some(Area { kind: area.kind, outline, holes: area.holes.iter().filter_map(|h| straightened(h)).collect() })
-            })
-            .collect()
+    let shaped = |area: &Area| {
+        let rings: Vec<&Vec<[f64; 2]>> = std::iter::once(&area.outline).chain(area.holes.iter().filter(|h| drawn(h))).collect();
+        let mut rings = uncrossed(&rings, bound, fit).into_iter();
+        Area { kind: area.kind, outline: rings.next().expect("the outline"), holes: rings.collect() }
+    };
+    let areas: Vec<Area> = if finest || tolerance < OPENED_FROM {
+        pavement.areas.iter().filter(|area| drawn(&area.outline)).map(shaped).collect()
     } else {
-        opened(pavement, tolerance).into_iter().map(|area| Area { holes: area.holes.iter().filter_map(|h| straightened(h)).collect(), outline: straightened(&area.outline).unwrap_or(area.outline), ..area }).collect()
+        // An outline too small to be fitted stays as the raster has it.
+        opened(pavement, tolerance)
+            .into_iter()
+            .map(|area| if drawn(&area.outline) { shaped(&area) } else { Area { holes: Vec::new(), ..area } })
+            .collect()
     };
     Drawn { areas, marks }
 }
@@ -2178,6 +2236,24 @@ mod tests {
             .enumerate()
             .map(|(i, p)| Point { uv: DVec2::from_array(*p), on: On::Corner(0, i as u32), next: On::Side(0, i as u32), seg: None })
             .collect()
+    }
+
+    #[test]
+    fn rings_fitted_side_by_side_do_not_cross() {
+        // Two islands of grass half a metre apart, the edge between them a
+        // staircase in one and bulging into the other's fit.
+        let traced = vec![
+            vec![[0.0, 0.0], [20.0, 0.0], [20.0, 9.5], [10.0, 9.0], [0.0, 9.5]],
+            vec![[0.0, 10.0], [10.0, 9.5], [20.0, 10.0], [20.0, 20.0], [0.0, 20.0]],
+        ];
+        let rings: Vec<&Vec<[f64; 2]>> = traced.iter().collect();
+        // A fit within one metre that puts the first's edge 0.2 m out.
+        let fit = |ring: &[[f64; 2]], bound: f64| {
+            if ring == traced[0].as_slice() && bound > 0.2 { vec![[0.0, 0.0], [20.0, 0.0], [20.0, 9.5 + bound / 5.0], [0.0, 9.5 + bound / 5.0]] } else { ring.to_vec() }
+        };
+        let wide: Vec<_> = rings.iter().map(|ring| fit(ring, 1.0)).collect();
+        assert_eq!(crossing(&wide).into_iter().collect::<Vec<_>>(), [(0, 1)]);
+        assert!(crossing(&uncrossed(&rings, 1.0, fit)).is_empty());
     }
 
     #[test]

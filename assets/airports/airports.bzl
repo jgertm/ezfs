@@ -28,6 +28,20 @@ AIRPORTS = {
         "survey": "sf_bay_2025",
         "terrain_blocks": ["81,181"],
     },
+    "koak": {
+        "ident": "OAK",
+        # Taxiway design group 5, which the DC-10 and MD-11 of the cargo
+        # ramps are in: 75 ft. FAA AC 150/5300-13B, "Airport Design", table
+        # 4-2. Used only where the lidar does not bound a taxiway.
+        "taxiway_width_ft": "75",
+        # FAA diagram 00294AD has the beacon star at the west end of the row
+        # of hangars on the North Field. The roof of the hangar there has
+        # this verified tower in the Digital Obstacle File.
+        "beacon_obstacle": "06-026295",
+        "lidar": "@noaa_lidar//:sf_bay_2025_oak",
+        "survey": "sf_bay_2025",
+        "terrain_blocks": ["82,181"],
+    },
     "kpao": {
         "ident": "PAO",
         "lidar": "@noaa_lidar//:sf_bay_2025_palo_alto",
@@ -46,6 +60,15 @@ AIRPORTS = {
         "survey": "sf_bay_2025",
         "terrain_blocks": ["82,181"],
     },
+    "ksjc": {
+        "ident": "SJC",
+        # Existing taxiways Y and Z, Airport Layout Plan (June 2020), taxiway data:
+        # https://www.flysanjose.com/sites/default/files/jwilson/ALP_FINAL_2020.pdf
+        "taxiway_width_ft": "75",
+        "lidar": "@noaa_lidar//:sclara_2020_sjc",
+        "survey": "sclara_2020",
+        "terrain_blocks": ["82,181"],
+    },
     "kapc": {"ident": "APC", "terrain_blocks": ["82,182"]},
     "kccr": {"ident": "CCR", "terrain_blocks": ["82,181", "82,182"]},
     "kcvh": {"ident": "CVH", "terrain_blocks": ["83,180"]},
@@ -60,13 +83,11 @@ AIRPORTS = {
     "kmod": {"ident": "MOD", "terrain_blocks": ["83,181", "84,181"]},
     "kmry": {"ident": "MRY", "terrain_blocks": ["82,179", "82,180"]},
     "knuq": {"ident": "NUQ", "terrain_blocks": ["82,181"]},
-    "koak": {"ident": "OAK", "terrain_blocks": ["82,181"]},
     "koar": {"ident": "OAR", "terrain_blocks": ["82,180"]},
     "krhv": {"ident": "RHV", "terrain_blocks": ["82,181"]},
     "kriu": {"ident": "RIU", "terrain_blocks": ["83,182"]},
     "ksac": {"ident": "SAC", "terrain_blocks": ["83,182"]},
     "ksck": {"ident": "SCK", "terrain_blocks": ["83,181"]},
-    "ksjc": {"ident": "SJC", "terrain_blocks": ["82,181"]},
     "ksns": {"ident": "SNS", "terrain_blocks": ["82,180", "83,180"]},
     "ksts": {"ident": "STS", "terrain_blocks": ["81,182"]},
     "ksuu": {"ident": "SUU", "terrain_blocks": ["82,182"]},

@@ -197,8 +197,10 @@ fn the_mouse_flies_the_simulator() {
         step(sim);
     }
     let f = flight(sim);
-    // From 15 m, ten seconds at 500 fpm less what it takes to reach that rate.
-    assert!(f["datum_height"].as_f64().unwrap() > 30.0, "not climbing: {f}");
+    // From 15 m, ten seconds at 500 fpm less what it takes to reach that
+    // rate: more than a few metres, for nothing steers the take-off roll
+    // and how steeply it is banked by then depends on the ground it ran over.
+    assert!(f["datum_height"].as_f64().unwrap() > 25.0, "not climbing: {f}");
     let heading = f["heading"].as_f64().unwrap();
     let turned = |sim: &Sim| (flight(sim)["heading"].as_f64().unwrap() - heading + 180.0).rem_euclid(360.0) - 180.0;
     let mut held = Vec::new();

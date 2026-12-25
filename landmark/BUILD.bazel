@@ -85,7 +85,7 @@ filegroup(
 
 filegroup(
     name = "records_sources",
-    srcs = ["src/faa.rs", "src/nbi.rs", "src/osm.rs"],
+    srcs = ["src/faa.rs", "src/nbi.rs", "src/osm.rs", "src/stands.rs"],
     visibility = ["//landmark/records:__pkg__"],
 )
 

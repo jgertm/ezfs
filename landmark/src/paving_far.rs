@@ -1,6 +1,5 @@
 //! The pavement's far field: how much of each texel of a grid over an
-//! airport's plan is paved, how much of that is light (concrete), and
-//! how much is painted white and yellow, worked out from the finest
+//! airport's plan is paved, how light that is (`Tone`), and how much is painted white and yellow, worked out from the finest
 //! level's outlines and marks, with its levels of detail the means of the
 //! level before. Read by the page where a pixel's footprint along the
 //! view is long against the outline's sides, which the mesh's blurred
@@ -11,7 +10,7 @@
 use glam::DVec2;
 
 use crate::{Drawn, Paving};
-use landmark::pavement::{Area, Pavement, kind};
+use landmark::pavement::{Area, Pavement, Tone, albedo, kind};
 use landmark::plan::Plan;
 use landmark_ground::Ground;
 
@@ -30,7 +29,7 @@ const SAMPLES: usize = 8;
 /// paints, `texel` metres a texel: `SAMPLES` by `SAMPLES` points a texel,
 /// each paved by the area that holds it and painted by the last mark that
 /// does, counted; on `plan`, the pavement's.
-pub fn far_field(drawn: &Drawn, plan: Plan, texel: f64) -> FarField {
+pub fn far_field(drawn: &Drawn, plan: Plan, tone: Option<&Tone>, texel: f64) -> FarField {
     let rings: Vec<(u8, &Vec<[f64; 2]>)> = drawn.areas.iter().flat_map(|a| a.rings().into_iter().map(move |r| (a.kind, r))).collect();
     let (mut lo, mut hi) = (DVec2::splat(f64::MAX), DVec2::splat(f64::MIN));
     for (_, ring) in &rings {
@@ -150,7 +149,18 @@ pub fn far_field(drawn: &Drawn, plan: Plan, texel: f64) -> FarField {
             }
         }
         let whole = (SAMPLES * SAMPLES) as f64;
-        counts.iter().map(|t| t.map(|n| (n as f64 / whole * 255.0).round() as u8)).collect()
+        let y = south + (r as f64 + 0.5) * texel;
+        counts
+            .iter()
+            .enumerate()
+            .map(|(c, &[paved, concrete, white, yellow])| {
+                // By its kinds where the survey does not say.
+                let kinds = concrete as f64 * albedo(kind::CONCRETE) + (paved - concrete) as f64 * albedo(kind::ASPHALT);
+                let surveyed = tone.and_then(|tone| tone.at(DVec2::new(west + (c as f64 + 0.5) * texel, y)));
+                let light = surveyed.map_or(kinds, |tone| tone * paved as f64) / Tone::MOST;
+                [paved as f64, light, white as f64, yellow as f64].map(|n| (n / whole * 255.0).round() as u8)
+            })
+            .collect()
     });
     let finest: Vec<[f32; 4]> = rows.iter().flatten().map(|t| t.map(|v| v as f32 / 255.0)).collect();
     // The coarser levels, each texel the mean of the four under it, in
@@ -223,7 +233,7 @@ pub fn far_ground(far: &FarField, pavement: &Pavement) -> Pavement {
             owner.holes.push(hole);
         }
     }
-    Pavement { plan: pavement.plan, height: pavement.height, areas, footprints: Vec::new(), marks: Vec::new() }
+    Pavement { plan: pavement.plan, height: pavement.height, areas, footprints: Vec::new(), marks: Vec::new(), tone: None }
 }
 
 /// Texels the far mesh's outer edge lies past the pavement's: room for
@@ -303,10 +313,11 @@ mod tests {
             areas: vec![Area { kind: kind::ASPHALT, outline: square(0.0, 0.0, 100.0), holes: vec![hole] }],
             marks: vec![Mark { kind: kind::WHITE, corners: [[10.0, 10.0], [20.0, 10.0], [20.0, 11.0], [10.0, 11.0]] }],
         };
-        let far = far_field(&drawn, Plan::at(geodesy::Geodetic::from_degrees(37.46, -122.11, 0.0)), TEXEL);
+        let far = far_field(&drawn, Plan::at(geodesy::Geodetic::from_degrees(37.46, -122.11, 0.0)), None, TEXEL);
         let [paved, light, white, yellow] = far.areas();
         assert!((paved - 9900.0).abs() < 10.0, "{paved}");
-        assert!(light == 0.0 && yellow == 0.0);
+        assert!((light / paved * Tone::MOST - albedo(kind::ASPHALT)).abs() < 0.002, "{light}");
+        assert!(yellow == 0.0);
         assert!((white - 10.0).abs() < 0.5, "{white}");
         // Every level means the same, to its texels' rounding.
         for (k, level) in far.levels.iter().enumerate() {

@@ -16,6 +16,7 @@ pub mod ui;
 pub mod clouds;
 pub mod rain;
 pub mod combat;
+pub mod floodlight;
 pub mod glare;
 pub mod bridges;
 mod aside;

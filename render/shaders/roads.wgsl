@@ -545,6 +545,20 @@ fn road_glow_cell(at: u32) -> vec4f {
     return bytes * bytes * vec4f(GLOW_MOST, GLOW_MOST.y, GLOW_MOST.y);
 }
 
+// Whether the land has any light but the street lights' about `q`: by one
+// cell of the level two above the one that `road_land_light` reads, 4 by 4
+// of its cells.
+fn road_land_lit(q: vec2f, longest: f32, spacing: f32) -> bool {
+    if road_table[ROAD_GLOW_WORD] == 0u {
+        return false;
+    }
+    let level = min(u32(clamp(log2(longest / (4.0 * spacing)), 0.0, 6.0)) + 2u, 6u);
+    let side = ROAD_GLOW >> level;
+    let before = (ROAD_GLOW * ROAD_GLOW * 4u - side * side * 4u) / 3u;
+    let cell = vec2u(clamp(q / ROAD_SIDE * f32(side), vec2f(0.0), vec2f(f32(side) - 1.0)));
+    return (road_table[road_table[ROAD_GLOW_WORD] + before + cell.y * side + cell.x] & 0xffffff00u) != 0u;
+}
+
 // The light seen as points at a fragment, lm/m² (`Ground::land`): the
 // street lights' light `street` (lx) that is seen as points, and the
 // land's light, which is the street lights of the classes too fine for
@@ -937,80 +951,6 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
     }
 
     return out;
-}
-
-// The light at a fragment at night of what is laid over the roads (an
-// airport's pavement, pavement.wgsl): `roads`' `street` and `land`, the
-// street lights' pools and the light seen as points, without the
-// roads themselves; less the buildings' share where the page draws
-// buildings near, which their windows send out instead. `q`, `dqdx`,
-// `dqdy`, `metres` and `distance` as for `roads`, `windows` as for
-// `road_land_light`.
-fn road_light(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, distance: f32, windows: f32) -> vec4f {
-    let spacing = metres.y;
-    let dx = dqdx * metres;
-    let dy = dqdy * metres;
-    let pixel = sqrt(abs(dx.x * dy.y - dx.y * dy.x)) + 1e-6;
-    let longest = max(length(dx), length(dy));
-    if road_table[0] == 0u {
-        return vec4f(0.0, road_land_light(q, longest, spacing, 0.0, distance, true, windows));
-    }
-    let reach = 0.5 * max(abs(dqdx.x) + abs(dqdy.x), abs(dqdx.y) + abs(dqdy.y));
-    let far = road_far_share(longest, spacing);
-    let held = clamp(q, vec2f(0.0), vec2f(ROAD_SIDE - 1e-3));
-    var near_street = vec2f(0.0);
-    // The pools left out for a survey (`Tuning::no_pools`): no segment
-    // is looked at.
-#if ROADS_SKIP
-    if far < 1.0 && !tuned(TUNED_NO_POOLS) && road_paved_near(held) {
-#else
-    if far < 1.0 && !tuned(TUNED_NO_POOLS) {
-#endif
-        let cell = road_cell(held, min(reach, ROAD_REACH));
-        let words = road_table[1] + cell.index * ROAD_CELL;
-        let first = road_table[2] + road_table[words];
-        let count = road_table[words + 1u] & 1023u;
-        let segments = road_table[3];
-        for (var n = 0u; n < count; n++) {
-            let s = segments + road_table[first + n] * ROAD_SEGMENT;
-            let segment = road_segment(s);
-            if (segment.chain >> 31u) != 1u {
-                continue;
-            }
-            let a = segment.a;
-            let b = segment.b;
-            let d = (q - a) * metres;
-            let e = (b - a) * metres;
-            let half_width = segment.half_width;
-            let attributes = segment.attributes;
-            let fade = road_fade(f32((attributes >> 12u) & 15u), pixel, spacing);
-            let length_e = length(e);
-            let tangent = e / length_e;
-            let across = tangent.y * d.x - tangent.x * d.y;
-            let begins = segment.begins;
-            let beyond = max(abs(across) - half_width, 0.0);
-            let reach_m = ROAD_REACH * spacing;
-            let falls = 1.0 - smoothstep(0.6 * reach_m, reach_m, beyond);
-            let pixel_on_road = vec2f(
-                abs(dot(dx, tangent)) + abs(dot(dy, tangent)),
-                abs(dx.x * tangent.y - dx.y * tangent.x) + abs(dy.x * tangent.y - dy.y * tangent.x),
-            );
-            near_street += falls * fade
-                * street_lux((attributes >> 16u) & 15u, half_width, across, begins + dot(d, tangent), begins, begins + length_e, pixel_on_road);
-        }
-    }
-    var far_street = 0.0;
-    if far > 0.0 {
-        let level = clamp(log2(longest / (4.0 * spacing)), 0.0, 6.0);
-        let fades = vec4f(
-            road_fade(0.0, pixel, spacing),
-            road_fade(1.0, pixel, spacing),
-            road_fade(2.0, pixel, spacing),
-            road_fade(3.0, pixel, spacing),
-        );
-        far_street = 0.5 * dot(road_far_street(q, level), fades);
-    }
-    return vec4f(near_street.x * (1.0 - far), road_land_light(q, longest, spacing, mix(near_street.y, far_street, far), distance, true, windows));
 }
 
 // Vehicles: the slot rule of `road::traffic` (traffic.wgsl) on the

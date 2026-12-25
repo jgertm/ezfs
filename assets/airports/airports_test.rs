@@ -143,7 +143,7 @@ fn san_francisco_oakland_and_san_jose_are_where_openstreetmap_has_them() {
 #[test]
 fn the_airports_modelled_are_where_their_own_records_have_them() {
     let index = index();
-    for name in ["kpao", "ksql", "ksfo"] {
+    for name in ["kpao", "ksql", "ksfo", "koak", "ksjc"] {
         let own = airfield::airport::Airport::from_json(&read(&format!("assets/airports/{name}.runways.json"))).unwrap();
         let code = name.to_uppercase();
         let indexed = index.airport(&code).unwrap_or_else(|| panic!("{code} is not in the index"));

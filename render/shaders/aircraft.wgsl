@@ -287,6 +287,10 @@ fn studio(surface: Surface, outdoors: Lighting, position: vec3f, normal: vec3f, 
     return sum;
 }
 
+// The illuminance on a surface facing the northern sky below which
+// photocells have lamps on, lx: `lights::fixture::ROADWAY_SWITCH`.
+const ROADWAY_SWITCH = 16.1459;
+
 fn shade(in: VsOut) -> FsOut {
     let surface = Surface(in.color, in.surface.x, in.surface.y, 0.04);
     let up = frame.up.xyz;
@@ -314,6 +318,10 @@ fn shade(in: VsOut) -> FsOut {
         luminance = studio(surface, light, in.position, normal, up);
     } else {
         luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit);
+        // The floodlights of the apron it stands on.
+        if 0.5 * dot(light.sky, vec3f(0.2126, 0.7152, 0.0722)) < ROADWAY_SWITCH {
+            luminance += surface.color * (1.0 - surface.metallic) / PI * flood_light(in.position, normal);
+        }
     }
     let haze = haze(normalize(in.position), length(in.position));
     return fs_out(luminance * haze.transmittance + haze.added, in.distance);

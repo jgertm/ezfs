@@ -166,13 +166,8 @@ pub struct Selection {
 /// The pavement to draw this frame.
 #[derive(Default)]
 pub struct Pavement {
-    /// Each chunk: its level, which of the level's chunks, the tile it
-    /// is cut from, whether it is large enough in the picture to be
-    /// drawn for its depth before the terrain (`DEPTH_SPAN`), and whether
-    /// its airport's far mesh is drawn too, which it hands over to
-    /// (pavement.wgsl, `far_share`). A far mesh's chunks come after
-    /// its airport's others.
-    pub draws: Vec<(Level, usize, terrain::TileId, bool, bool)>,
+    /// A far mesh's come after its airport's others.
+    pub draws: Vec<Run>,
     /// The levels it is drawn from, which are kept while they are.
     pub used: Vec<Level>,
     /// Levels a chunk in sight asks for that have not arrived.
@@ -181,16 +176,44 @@ pub struct Pavement {
     pub complete: bool,
 }
 
-/// A chunk of an airport's pavement: the finest terrain tile it is cut
-/// from and which block of it (`landmark::paving::BLOCK`), and a sphere
-/// about it.
+/// Squares of a chunk that follow each other and are drawn at one level.
 #[derive(Clone, Copy, Debug)]
+pub struct Run {
+    pub level: Level,
+    /// Which of the level's chunks.
+    pub chunk: usize,
+    /// The first square and the one after the last.
+    pub squares: [usize; 2],
+    /// The tile the chunk is cut from.
+    pub tile: terrain::TileId,
+    /// Whether the chunk is large enough in the picture to be drawn for
+    /// its depth before the terrain (`DEPTH_SPAN`).
+    pub depth: bool,
+    /// Whether its airport's far mesh is drawn too, which it hands over to
+    /// (pavement.wgsl, `far_share`).
+    pub far: bool,
+    /// Its airport's far mesh, if it has arrived.
+    pub field: Option<Level>,
+}
+
+/// A chunk of an airport's pavement: the finest terrain tile it is cut
+/// from and which block of it (`landmark::paving::BLOCK`), a sphere about
+/// it, and its squares.
+#[derive(Clone, Debug)]
 pub struct Chunk {
     pub tile: terrain::TileId,
     pub block: u32,
     pub centre: glam::DVec3,
     pub radius: f64,
-    /// Its triangles: for the counts (`Landmarks::pavement_tally`).
+    pub squares: Vec<Square>,
+}
+
+/// A square of a chunk (`landmark::paving::SQUARE`): a sphere about it.
+/// One with no pavement has no triangles.
+#[derive(Clone, Copy, Debug)]
+pub struct Square {
+    pub centre: glam::DVec3,
+    pub radius: f64,
     pub triangles: u32,
 }
 
@@ -396,33 +419,35 @@ impl Landmarks {
     }
 
     /// The pavement drawn, for the counts (`perf::Counts::pavement`): for
-    /// each airport and level, `<airport> <level> chunks` and
+    /// each airport and level, `<airport> <level> draws` and
     /// `<airport> <level> triangles`.
     pub fn pavement_tally(&self, paving: &Pavement) -> std::collections::BTreeMap<String, u64> {
         let mut out = std::collections::BTreeMap::new();
-        for &((n, level), chunk, _, _, _) in &paving.draws {
+        for &Run { level: (n, level), chunk, squares: [first, end], .. } in &paving.draws {
             let entry = &self.index.landmarks[n];
             let name = &entry.name;
-            let triangles = self.paved.get(&(n, level)).and_then(|c| c.get(chunk)).map_or(0, |c| c.triangles as u64);
+            let triangles = self.paved.get(&(n, level)).and_then(|c| c.get(chunk)).map_or(0, |c| c.squares[first..end].iter().map(|s| s.triangles as u64).sum());
             let level = if level == entry.levels.len() { "far".to_string() } else { level.to_string() };
-            *out.entry(format!("{name} {level} chunks")).or_insert(0) += 1;
+            *out.entry(format!("{name} {level} draws")).or_insert(0) += 1;
             *out.entry(format!("{name} {level} triangles")).or_insert(0) += triangles;
         }
         out
     }
 
-    /// The chunks of pavement of the airports drawn that are in sight and
+    /// The squares of pavement of the airports drawn that are in sight and
     /// at least a pixel across, each at its own level: the level its tolerance would be at the
-    /// chunk's nearest point were the chunk a landmark of its own
+    /// square's nearest point were the square a landmark of its own
     /// (`Entry::level`), so that the far end of an airport seen from a
     /// runway's final is drawn as coarsely as the near end is finely.
-    /// Every level is cut into chunks along the same blocks of the finest
-    /// tiles of the terrain, so a chunk of one level stands in for the
-    /// same block's of another; where they meet, the two outlines differ by less than
-    /// the coarser tolerance, under a pixel. What the coarser level
+    /// Every level is cut into squares along the same cells of the finest
+    /// tiles of the terrain, so a square of one level stands in for the
+    /// same one of another. Squares that follow each other at one level are
+    /// one draw (`Run`). Where they meet, the two outlines differ by less than
+    /// the coarser tolerance, under a pixel, and a skirt down each side
+    /// closes the difference in height. What the coarser level
     /// leaves out has faded out in the finer by then (`pavement.wgsl`),
     /// the pixel's footprint on the ground being no less than at the
-    /// chunk's nearest point. A chunk whose level has not arrived is
+    /// square's nearest point. A square whose level has not arrived is
     /// drawn at the nearest that has, a coarser one first, and the level
     /// is fetched.
     ///
@@ -454,6 +479,7 @@ impl Landmarks {
             // A level forced, or the far field left out, draws the levels alone.
             let far = far_level(&self.index, n).filter(|_| far && forced.is_none());
             let far_chunks = far.and_then(|level| self.paved.get(&level));
+            let field = far.filter(|_| far_chunks.is_some());
             let mut in_sight = false;
             let loaded: Vec<(usize, &Vec<Chunk>)> = (0..entry.levels.len()).filter_map(|l| self.paved.get(&(n, l)).map(|c| (l, c))).collect();
             // Each block's chunk at each loaded level, and a sphere about
@@ -484,8 +510,11 @@ impl Landmarks {
             for ((tile, _), (centre, radius, at)) in tiles {
                 // In sight and at least a pixel across, as a landmark must
                 // be (`landmark::index::SPECK`).
-                let sphere = scene::Volume::sphere(centre, radius + PUSHED);
-                if !view.sees(&sphere) || 2.0 * radius * view.pixels_per_metre(&sphere) < index::SPECK {
+                let seen = |centre: glam::DVec3, radius: f64| {
+                    let sphere = scene::Volume::sphere(centre, radius + PUSHED);
+                    view.sees(&sphere) && 2.0 * radius * view.pixels_per_metre(&sphere) >= index::SPECK
+                };
+                if !seen(centre, radius) {
                     continue;
                 }
                 in_sight = true;
@@ -496,30 +525,49 @@ impl Landmarks {
                         continue;
                     }
                 }
-                let want = forced.map_or_else(|| entry.level(view.pixels_per_metre(&scene::Volume::sphere(centre, radius))), |l| l.min(entry.levels.len() - 1));
-                // A level that has arrived without this block leaves it
-                // out: what pavement there is there is too thin to draw.
-                if self.paved.contains_key(&(n, want)) && !at.iter().any(|&(l, _)| l == want) {
-                    continue;
-                }
-                let drawn = at
-                    .iter()
-                    .copied()
-                    .min_by_key(|&(l, _)| if l >= want { (0, l - want) } else { (1, want - l) })
-                    .expect("a tile of a loaded level");
-                // Until the level wanted arrives, or for good if it
-                // cannot be had, the nearest that has.
-                if drawn.0 != want && entry.levels[want].pavement.is_some() && !self.failed.contains(&(n, want)) {
-                    out.complete = false;
-                    if !out.fetch.contains(&(n, want)) {
-                        out.fetch.push((n, want));
+                let depth = 2.0 * radius / (centre.distance(view.eye) - radius).max(1.0) >= DEPTH_SPAN;
+                let mut run: Option<Run> = None;
+                for square in 0..SQUARES * SQUARES {
+                    // The levels that have pavement in the square, and a
+                    // sphere about all of it.
+                    let of = |l: usize, k: usize| self.paved[&(n, l)][k].squares[square];
+                    let has = || at.iter().copied().filter(|&(l, k)| of(l, k).triangles > 0);
+                    let Some((l, k)) = has().next() else { continue };
+                    let centre = of(l, k).centre;
+                    let radius = has().map(|(l, k)| of(l, k)).fold(0.0, |radius: f64, s| radius.max(s.radius + s.centre.distance(centre)));
+                    let all_far = far_chunks.is_some() && {
+                        let ((along, across), _) = reach(centre, radius);
+                        far_share(along / FOOTPRINT_SLACK, across / FOOTPRINT_SLACK) >= 1.0
+                    };
+                    if all_far || !seen(centre, radius) {
+                        out.draws.extend(run.take());
+                        continue;
+                    }
+                    let want = forced.map_or_else(|| entry.level(view.pixels_per_metre(&scene::Volume::sphere(centre, radius))), |l| l.min(entry.levels.len() - 1));
+                    // A level that has arrived with nothing in this square
+                    // leaves it out: what pavement there is there is too
+                    // thin to draw.
+                    if self.paved.contains_key(&(n, want)) && !has().any(|(l, _)| l == want) {
+                        continue;
+                    }
+                    let (level, chunk) = has().min_by_key(|&(l, _)| if l >= want { (0, l - want) } else { (1, want - l) }).expect("a level has the square");
+                    // Until the level wanted arrives, or for good if it
+                    // cannot be had, the nearest that has.
+                    if level != want && entry.levels[want].pavement.is_some() && !self.failed.contains(&(n, want)) {
+                        out.complete = false;
+                        if !out.fetch.contains(&(n, want)) {
+                            out.fetch.push((n, want));
+                        }
+                    }
+                    match &mut run {
+                        Some(run) if run.level == (n, level) => run.squares[1] = square + 1,
+                        _ => out.draws.extend(run.replace(Run { level: (n, level), chunk, squares: [square, square + 1], tile, depth, far: far_chunks.is_some(), field })),
+                    }
+                    if !out.used.contains(&(n, level)) {
+                        out.used.push((n, level));
                     }
                 }
-                let span = 2.0 * radius / (centre.distance(view.eye) - radius).max(1.0);
-                out.draws.push(((n, drawn.0), drawn.1, tile, span >= DEPTH_SPAN, far_chunks.is_some()));
-                if !out.used.contains(&(n, drawn.0)) {
-                    out.used.push((n, drawn.0));
-                }
+                out.draws.extend(run);
             }
             let Some(far) = far.filter(|_| in_sight) else { continue };
             match far_chunks {
@@ -532,7 +580,7 @@ impl Landmarks {
                         }
                         let (_, (along, across)) = reach(c.centre, c.radius);
                         if far_share(along * FOOTPRINT_SLACK, across * FOOTPRINT_SLACK) > 0.0 {
-                            out.draws.push((far, k, c.tile, false, false));
+                            out.draws.push(Run { level: far, chunk: k, squares: [0, c.squares.len()], tile: c.tile, depth: false, far: false, field: Some(far) });
                         }
                     }
                 }
@@ -671,21 +719,131 @@ pub(crate) fn mesh(level: &PlacedLevel, airport: bool) -> Result<render::landmar
     })
 }
 
+/// The squares along a side of a chunk's tile.
+const SQUARES: usize = 256 / landmark::paving::SQUARE as usize;
+
+/// Which square of its chunk a place in the tile's grid is in: along a
+/// Z-order curve, so that squares near each other follow each other.
+fn square_at(east: f32, north: f32) -> usize {
+    let along = |x: f32| ((x / landmark::paving::SQUARE as f32) as usize).min(SQUARES - 1);
+    let (x, y) = (along(east), along(north));
+    (0..SQUARES.ilog2()).map(|bit| (x >> bit & 1) << (2 * bit) | (y >> bit & 1) << (2 * bit + 1)).sum()
+}
+
+/// The parts along a side of a square (`render::pavement::Part`): about
+/// 80 m each. Chosen.
+const PARTS: usize = 4;
+
+/// Which part of its square a place in the tile's grid is in.
+fn part_at(east: f32, north: f32) -> usize {
+    let along = |x: f32| (x / (landmark::paving::SQUARE as f32 / PARTS as f32)) as usize % PARTS;
+    along(north) * PARTS + along(east)
+}
+
+/// The `cap` of a vertex at the foot of a skirt (pavement.wgsl, `vs`).
+const SKIRT: f32 = -1.0;
+
+/// The sides of a triangle that lie on a side of its square, as pairs of
+/// its corners.
+fn sides(corners: &[landmark::paving::Vertex; 3], middle: [f32; 2]) -> impl Iterator<Item = [usize; 2]> {
+    let square = landmark::paving::SQUARE as f32;
+    let on = move |v: &landmark::paving::Vertex, axis: usize, side: f32| (v.grid[axis] - ((middle[axis] / square).floor() + side) * square).abs() < 1e-3;
+    let corners = *corners;
+    [[0, 1], [1, 2], [2, 0]].into_iter().filter(move |pair| [(0, 0.0), (0, 1.0), (1, 0.0), (1, 1.0)].iter().any(|&(axis, side)| pair.iter().all(|&k| on(&corners[k], axis, side))))
+}
+
 /// A level of an airport's pavement as the renderer takes it, and
-/// where its chunks are.
-fn paving(paving: &landmark::paving::Paving) -> (render::pavement::Mesh, Vec<Chunk>) {
+/// where its chunks and their squares are. A far mesh's chunks are
+/// `whole`: of one square.
+fn paving(paving: &landmark::paving::Paving, whole: bool) -> (render::pavement::Mesh, Vec<Chunk>) {
     const _: () = assert!(landmark::paving::Vertex::BYTES == render::pavement::VERTEX_BYTES);
-    let chunks = paving.chunks.iter().map(|c| Chunk { tile: c.tile, block: c.block, centre: c.origin, radius: c.radius, triangles: (c.indices.len() / 3) as u32 }).collect();
-    let mesh = render::pavement::Mesh {
-        below: 0.0,
-        field: None,
-        chunks: paving
-            .chunks
-            .iter()
-            .map(|c| render::pavement::Chunk { origin: c.origin, vertices: c.vertex_bytes(), indices: c.indices.clone(), paint: c.paint, grid_per_metre: grid_per_metre(&c.vertices) })
-            .collect(),
-    };
-    (mesh, chunks)
+    let count = if whole { 1 } else { SQUARES * SQUARES };
+    let (meshes, chunks) = paving
+        .chunks
+        .iter()
+        .map(|c| {
+            // Each square's triangles in the file's order, the paint last;
+            // those of them that are the pavement's own, no fringe's; and
+            // its skirt.
+            let mut squares: Vec<[Vec<u32>; 3]> = vec![Default::default(); count];
+            // How many of each square's triangles are pavement, not paint.
+            let mut paved = vec![0; count];
+            let mut vertices = c.vertices.clone();
+            // Each corner again, which the shader lowers (pavement.wgsl,
+            // `SKIRT_PIXELS`).
+            let mut lowered: HashMap<u32, u32> = HashMap::new();
+            for (n, triangle) in c.indices.chunks_exact(3).enumerate() {
+                let corners = [0, 1, 2].map(|k| c.vertices[triangle[k] as usize]);
+                let middle = [0, 1].map(|axis| corners.iter().map(|v| v.grid[axis]).sum::<f32>() / 3.0);
+                let square = if whole { 0 } else { square_at(middle[0], middle[1]) };
+                let [all, body, skirt] = &mut squares[square];
+                all.extend(triangle);
+                paved[square] += (3 * n < c.paint as usize) as usize;
+                if 3 * n >= c.paint as usize || corners.iter().any(|v| v.push != [0.0; 3]) {
+                    continue;
+                }
+                body.extend(triangle);
+                for side in sides(&corners, middle).filter(|_| !whole) {
+                    let [a, b] = side.map(|k| triangle[k]);
+                    let [below_a, below_b] = [a, b].map(|top| {
+                        *lowered.entry(top).or_insert_with(|| {
+                            let v = c.vertices[top as usize];
+                            vertices.push(landmark::paving::Vertex { cap: SKIRT, ..v });
+                            vertices.len() as u32 - 1
+                        })
+                    });
+                    skirt.extend([a, below_a, b, b, below_a, below_b]);
+                }
+            }
+            // The triangles near each other follow each other: the pavement's,
+            // then the paint's over it, as they were but for their order. Not
+            // a far mesh's, each as long as the airport.
+            let place = |triangle: &[u32]| {
+                let middle = [0, 1].map(|axis| triangle.iter().map(|&i| vertices[i as usize].grid[axis]).sum::<f32>() / 3.0);
+                part_at(middle[0], middle[1])
+            };
+            let mut parts: Vec<Vec<(usize, usize)>> = vec![Vec::new(); count];
+            for (([all, ..], paved), parts) in squares.iter_mut().zip(&paved).zip(&mut parts).filter(|_| !whole) {
+                let mut triangles: Vec<(usize, [u32; 3])> = all.chunks_exact(3).enumerate().map(|(n, t)| (place(t) + if n < *paved { 0 } else { PARTS * PARTS }, [t[0], t[1], t[2]])).collect();
+                triangles.sort_by_key(|(part, _)| *part);
+                *all = triangles.iter().flat_map(|t| t.1).collect();
+                *parts = triangles.chunk_by(|a, b| a.0 == b.0).scan(0, |at, part| { let from = *at; *at += 3 * part.len(); Some((from, *at)) }).collect();
+            }
+            let spheres: Vec<Square> = squares
+                .iter()
+                .map(|[all, ..]| {
+                    let corners = || all.iter().map(|&i| glam::Vec3::from_array(vertices[i as usize].position));
+                    let (low, high) = corners().fold((glam::Vec3::INFINITY, glam::Vec3::NEG_INFINITY), |(low, high), p| (low.min(p), high.max(p)));
+                    let centre = if all.is_empty() { glam::Vec3::ZERO } else { (low + high) / 2.0 };
+                    let radius = corners().map(|p| p.distance(centre)).fold(0.0, f32::max);
+                    Square { centre: c.origin + centre.as_dvec3(), radius: radius as f64, triangles: (all.len() / 3) as u32 }
+                })
+                .collect();
+            let mut indices: Vec<u32> = Vec::with_capacity(2 * c.indices.len());
+            let [all, body, skirts] = [0, 1, 2].map(|list| {
+                let mut at = vec![indices.len() as u32];
+                for square in &squares {
+                    indices.extend(&square[list]);
+                    at.push(indices.len() as u32);
+                }
+                at
+            });
+            let vertical = c.origin.normalize().as_vec3();
+            let sphere = |of: &[u32]| {
+                let held = render::shadow::Bounds::about(of.iter().map(|&i| glam::Vec3::from_array(vertices[i as usize].position)), vertical);
+                // Pushed level where it is, a thousandth off the chunk's level
+                // six kilometres from its origin.
+                let rise = PUSHED as f32 * 1e-3;
+                render::shadow::Bounds { radius: held.radius + PUSHED as f32, low: held.low - rise, high: held.high + rise, ..held }
+            };
+            let about = squares.iter().map(|[all, ..]| sphere(all)).collect();
+            let parts = squares.iter().zip(&parts).zip(&all).map(|(([list, ..], parts), start)| parts.iter().map(|&(from, to)| render::pavement::Part { end: start + to as u32, about: sphere(&list[from..to]) }).collect()).collect();
+            let grid_per_metre = grid_per_metre(&c.vertices);
+            let chunk = render::pavement::Chunk { origin: c.origin, vertices: landmark::paving::vertex_bytes(&vertices), indices, all, body, skirts, squares: about, parts, grid_per_metre };
+            (chunk, Chunk { tile: c.tile, block: c.block, centre: c.origin, radius: c.radius, squares: spheres })
+        })
+        .unzip();
+    (render::pavement::Mesh { below: 0.0, field: None, chunks: meshes }, chunks)
 }
 
 /// How a chunk's grid changes with a metre of ECEF: the affine map from
@@ -742,15 +900,15 @@ async fn fetch_far(landmarks: &Shared, level: Level) -> Result<(), Error> {
     };
     let (field_at, mesh_at) = (format!("{}?v={}", far.field, far.field_digest), format!("{}?v={}", far.mesh, far.mesh_digest));
     let field = assets::load_decoded(&field_at, |bytes| field(&landmark::paving::far::FarField::decode(&bytes).map_err(|e| e.to_string())?)).await?;
-    let (mut mesh, chunks) = load_paving(&mesh_at).await?;
+    let (mut mesh, chunks) = load_paving(&mesh_at, true).await?;
     mesh.field = Some(field);
     landmarks.borrow_mut().arrived_far.push((level, mesh, chunks));
     Ok(())
 }
 
 /// Fetches the pavement at `at` as the renderer takes it (`paving`).
-async fn load_paving(at: &str) -> Result<(render::pavement::Mesh, Vec<Chunk>), Error> {
-    assets::load_decoded(at, |bytes| Ok(paving(&landmark::paving::Paving::decode(&bytes).map_err(|e| e.to_string())?))).await
+async fn load_paving(at: &str, whole: bool) -> Result<(render::pavement::Mesh, Vec<Chunk>), Error> {
+    assets::load_decoded(at, move |bytes| Ok(paving(&landmark::paving::Paving::decode(&bytes).map_err(|e| e.to_string())?, whole))).await
 }
 
 /// Fetches the pavement of a level held without it (`Landmarks::unpaved`).
@@ -759,7 +917,7 @@ async fn fetch_paving(landmarks: &Shared, level: Level) -> Result<(), Error> {
         let l = &landmarks.borrow().index.landmarks[level.0].levels[level.1];
         l.pavement.as_ref().map(|p| format!("{}?v={}", p.path, p.digest)).ok_or_else(|| Error::from("no pavement"))?
     };
-    let (mesh, chunks) = load_paving(&at).await?;
+    let (mesh, chunks) = load_paving(&at, false).await?;
     landmarks.borrow_mut().arrived_far.push((level, mesh, chunks));
     Ok(())
 }
@@ -776,7 +934,7 @@ async fn fetch(landmarks: &Shared, level: Level, paved: bool) -> Result<(), Erro
     let mesh = assets::load_decoded(&address, move |bytes| Ok(render::PreparedLandmark::new(mesh(&PlacedLevel::decode(&bytes)?, airport)?, tolerance))).await?;
     // An airport's pavement comes with its level, and is drawn with it.
     let pavement = match paved {
-        Some(at) => Some(load_paving(&at).await?),
+        Some(at) => Some(load_paving(&at, false).await?),
         None => None,
     };
     landmarks.borrow_mut().arrived.push((level, mesh, pavement));

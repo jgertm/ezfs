@@ -483,6 +483,137 @@ fn no_runway_has_anything_on_it() {
     assert!(runways > 30 && among > runways, "{runways} runways, {among} solids");
 }
 
+fn json(path: &str) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"))).unwrap()
+}
+
+fn numbers<const N: usize>(value: &serde_json::Value) -> [f64; N] {
+    std::array::from_fn(|n| value[n].as_f64().unwrap())
+}
+
+/// At the gates of the airports with jet bridges: each terminal and each
+/// jet bridge is among the solids that the game holds there, a flight into a
+/// jet bridge strikes it, and a start on the wheels at the stop of any stand,
+/// in line with it either way, does not break the aircraft.
+#[test]
+fn jet_bridges_and_terminals_are_solid_and_a_start_at_a_stand_is_whole() {
+    let _alone = alone();
+    let mut site = Site::open();
+    let fleet = AIRCRAFT.map(|name| flightlab::load(&format!("assets/aircraft/{name}/flight.json")));
+    let speed = 55.0;
+    let t = trim(&fleet[0], &Earth::SMOOTH, &Problem::level(50.0, speed));
+    for name in ["ksfo", "koak", "ksjc"] {
+        let airport = json(&format!("assets/airports/{name}_airport.airport.json"));
+        let [origin, east, north] = ["origin", "east", "north"].map(|axis| DVec3::from_array(numbers(&airport["plan"][axis])));
+        // A place on the plan, m above the ellipsoid.
+        let place = |[x, y]: [f64; 2], height: f64| {
+            let g = sim::geodesy::from_ecef(origin + east * x + north * y);
+            to_ecef(Geodetic { height, ..g })
+        };
+        let still = |place: DVec3| Course::of(&State { pos: place, vel: DVec3::ZERO, ..t.state });
+
+        let mut terminals = 0;
+        for building in airport["buildings"].as_array().unwrap().iter().filter(|b| b["kind"] == "terminal") {
+            let ground = building["ground"].as_f64().unwrap();
+            let ([x, y], [ax, ay], [long, wide]) = (numbers(&building["centre"]), numbers(&building["axis"]), numbers(&building["half"]));
+            let outline: Vec<[f64; 2]> = building["outline"].as_array().unwrap().iter().map(numbers).collect();
+            let inside = |[x, y]: [f64; 2]| {
+                let sides = outline.iter().zip(outline.iter().cycle().skip(1));
+                sides.filter(|(a, b)| (a[1] > y) != (b[1] > y) && x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])).count() % 2 == 1
+            };
+            let places = (-8..=8).flat_map(|k| (-4..=4).map(move |n| (f64::from(k) / 9.0 * long, f64::from(n) / 5.0 * wide)));
+            let feet: Vec<[f64; 2]> = places.map(|(along, across)| [x + ax * along - ay * across, y + ay * along + ax * across]).filter(|&p| inside(p)).collect();
+            let roofs = feet
+                .iter()
+                .filter(|&&foot| {
+                    let solids = site.near(&still(place(foot, ground)));
+                    let mut roof = false;
+                    for solid in solids.iter().filter(|s| s.crush == HARD) {
+                        solid.crossings(place(foot, ground + 2.5), place(foot, ground + 60.0), &mut |_| roof = true);
+                    }
+                    roof
+                })
+                .count();
+            println!("{name}: {} has a roof at {roofs} of {} places in its outline", building["name"], feet.len());
+            assert!(feet.len() >= 15 && 10 * roofs >= 9 * feet.len(), "{name}: {}", building["name"]);
+            terminals += 1;
+        }
+
+        let bridges = json(&format!("assets/landmarks/{name}_airliners.bridges.json"));
+        let entries = json(&format!("assets/landmarks/{name}_airliners.entries.json"));
+        let alone: Vec<Arc<Solid>> = entries
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["name"].as_str().unwrap().ends_with("jet bridges"))
+            .flat_map(|e| solids::landmark(&site.files.read(e["levels"][0]["path"].as_str().unwrap()).unwrap()).unwrap())
+            .collect();
+        let bridges = bridges.as_array().unwrap();
+        for bridge in bridges {
+            let [a, b] = ["rotunda", "end"].map(|end| {
+                let [lat, lon, height] = numbers(&bridge[end]);
+                to_ecef(Geodetic::from_degrees(lat, lon, height))
+            });
+            // The middle of the tunnel, over its floor.
+            let g = sim::geodesy::from_ecef(0.5 * (a + b));
+            let middle = to_ecef(Geodetic { height: g.height + 1.2, ..g });
+            let held = site.near(&still(middle));
+            assert!(held.iter().any(|s| s.meets(&[middle], 2.0)), "{name}: nothing to strike at the jet bridge of way {}", bridge["way"]);
+            // Across it, with nothing else there.
+            let local = ned_frame(g.lat, g.lon).conjugate() * (b - a);
+            let heading = local.y.atan2(local.x) + std::f64::consts::FRAC_PI_2;
+            let start = placed(&t, middle, heading);
+            let start = State { pos: middle - start.vel * 0.5, ..start };
+            let end = fly(&fleet[0], &earth(&alone), &t, start, heading, 1.0);
+            assert!(!end.damage.is_whole(), "{name}: flew through the jet bridge of way {}", bridge["way"]);
+        }
+
+        // The ground at a stand: that of the airliner nearest to it.
+        let parked = json(&format!("assets/landmarks/{name}_airliners.survey.json"));
+        let grounds: Vec<(DVec3, f64)> = parked
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| {
+                let [lat, lon, ground] = ["lat", "lon", "ground"].map(|key| a[key].as_f64().unwrap());
+                (to_ecef(Geodetic::from_degrees(lat, lon, ground)), ground)
+            })
+            .collect();
+        let stands = airport["stands"].as_array().unwrap();
+        let mut within = 0;
+        for stand in stands {
+            let line = stand["line"].as_array().unwrap();
+            let [[x0, y0], stop] = [&line[line.len() - 2], &line[line.len() - 1]].map(numbers::<2>);
+            let heading = (stop[0] - x0).atan2(stop[1] - y0);
+            let there = place(stop, 0.0);
+            let ground = grounds.iter().min_by(|a, b| a.0.distance(there).total_cmp(&b.0.distance(there))).unwrap().1;
+            let level = |_: f64, _: f64| ground;
+            let g = sim::geodesy::from_ecef(there);
+            for (ac, turn) in fleet.iter().flat_map(|ac| [(ac, 0.0), (ac, std::f64::consts::PI)]) {
+                let at = State::parked(ac, &Earth { ground: &level, sea_level: &level, ..Earth::SMOOTH }, g.lat, g.lon, heading + turn);
+                if !alone.iter().any(|s| sim::solid::is_within(ac, s, &at)) {
+                    continue;
+                }
+                // Beside or under the bridge of an airliner on this stand,
+                // or on one that shares its gate. The aircraft stands there
+                // whole on its parking brake, the solids listed as the game lists them.
+                within += 1;
+                site.near(&still(at.pos));
+                site.world.start();
+                let mut s = at;
+                for _ in 0..(1.0 / DT) as usize {
+                    site.world.enter(|solid| sim::solid::is_within(ac, solid, &s));
+                    let solids = site.world.solids();
+                    s = step(ac, &Earth { ground: &level, sea_level: &level, solids: &solids, ..Earth::SMOOTH }, &s, &Controls { brake: 1.0, ..Controls::default() }, DT);
+                }
+                assert!(s.damage.is_whole() && !s.crashed, "{name}: the {} breaks at stand {} (way {}), {:?}", ac.name, stand["name"], stand["way"], s.damage);
+            }
+        }
+        println!("{name}: {terminals} terminals, {} jet bridges, {} stands, {within} starts within a jet bridge", bridges.len(), stands.len());
+        assert!(terminals > 0 && bridges.len() >= 25 && stands.len() >= 25, "{name}");
+    }
+}
+
 #[test]
 fn the_solids_cost_little() {
     let _alone = alone();

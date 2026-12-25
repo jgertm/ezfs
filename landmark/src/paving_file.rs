@@ -40,14 +40,16 @@ pub mod far;
 pub const MAGIC: [u8; 4] = *b"PAV2";
 
 /// The side of a chunk, in cells of its tile: a tile of 256 is cut into
-/// `BLOCKS` by `BLOCKS` chunks, each chosen its level by its own distance
-/// and culled by its own sphere. A whole tile: at San Francisco, whose
-/// finest tiles are 1.2 km across, blocks of 64 cells drew 499,510
-/// triangles from the 28R final where tiles draw 584,236, but each
-/// block is a draw, and they took 49 draws more, scenes far from any
-/// airport over the gallery's budget of draws.
+/// `BLOCKS` by `BLOCKS` chunks, each with buffers of its own. A whole
+/// tile: the page chooses the level by `SQUARE`, not by chunk.
 pub const BLOCK: u32 = 256;
 pub const BLOCKS: u32 = 256 / BLOCK;
+
+/// The side of the squares of a chunk that the page chooses a level for
+/// and culls each by itself, in cells of its tile. No triangle of any
+/// level crosses the side of one: the coarsest lattice a level is cut
+/// along has this stride.
+pub const SQUARE: u32 = 32;
 
 /// A distance written where there is no line near: as far as matters.
 pub const FAR: f32 = 4096.0;
@@ -165,15 +167,13 @@ pub struct Chunk {
     pub paint: u32,
 }
 
-impl Chunk {
-    /// The vertices as the page's vertex buffer holds them.
-    pub fn vertex_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(self.vertices.len() * Vertex::BYTES);
-        for v in &self.vertices {
-            v.write(&mut out);
-        }
-        out
+/// Vertices as the page's vertex buffer holds them.
+pub fn vertex_bytes(vertices: &[Vertex]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(vertices.len() * Vertex::BYTES);
+    for v in vertices {
+        v.write(&mut out);
     }
+    out
 }
 
 /// One level of an airport's pavement.
@@ -206,7 +206,7 @@ impl Paving {
             for v in [chunk.vertices.len() as u32, chunk.indices.len() as u32, chunk.paint] {
                 out.extend(v.to_le_bytes());
             }
-            out.extend(chunk.vertex_bytes());
+            out.extend(vertex_bytes(&chunk.vertices));
             for i in &chunk.indices {
                 out.extend(i.to_le_bytes());
             }

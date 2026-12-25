@@ -30,7 +30,7 @@ licence_statement = "NOAA lists the survey's access constraints as \"None\" and 
 licence_source = "https://www.fisheries.noaa.gov/inport/item/64802"
 licence_checked = "2026-11-28"
 url = "https://www.fisheries.noaa.gov/inport/item/64802"
-use = "The building and park dimensions at Apple Park in Cupertino."
+use = "The building and park dimensions at Apple Park in Cupertino, and the pavement, buildings and ground of San José Mineta International Airport."
 
 [[source]]
 name = "2010 ARRA Lidar: Golden Gate (CA)"

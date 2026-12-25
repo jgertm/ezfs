@@ -16,7 +16,8 @@ def main():
     if args.kind == "airport":
         # The model plan contains only buildings accepted by the roof survey,
         # and the mapped parts that they cover.
-        owned = survey["buildings"] + survey.get("covered", [])
+        # A building with a negative number is not in the map.
+        owned = [b for b in survey["buildings"] + survey.get("covered", []) if b["way"] > 0]
         ways = [building["way"] for building in owned if not building.get("relation")]
         relations = [building["way"] for building in owned if building.get("relation")]
     elif args.kind == "bridge":

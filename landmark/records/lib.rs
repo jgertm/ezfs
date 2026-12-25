@@ -3,6 +3,7 @@
 //! - `osm`: a piece of OpenStreetMap, everything mapped in a box.
 //! - `nbi`: one bridge's record in the US National Bridge Inventory.
 //! - `faa`: one airport's record in the FAA's NASR.
+//! - `stands`: an airport's stands and jet bridges in such a map.
 //!
 //! The modules are `landmark/src/`'s; `//landmark` re-exports them
 //! with the rest. The formats are re-exported here as they are in
@@ -16,3 +17,5 @@ pub mod faa;
 pub mod nbi;
 #[path = "../src/osm.rs"]
 pub mod osm;
+#[path = "../src/stands.rs"]
+pub mod stands;

@@ -33,4 +33,4 @@
 pub use landmark_airports::{aerodrome, airport, pavement};
 pub use landmark_bridges::{bridge, embankment, girder, grade, profile, span, viaduct};
 pub use landmark_format::{basis, bridges, budget, index, mesh, occlusion, paving, plan};
-pub use landmark_records::{faa, nbi, osm};
+pub use landmark_records::{faa, nbi, osm, stands};
