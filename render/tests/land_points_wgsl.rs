@@ -33,6 +33,7 @@ const MAIN: &str = "
 // The lamps' colours, of luminance 1 as the page's are, so that the
 // lights' luminance does not follow from which lamp each is.
 struct RoadStyles { light_colours: array<vec4f, 6> }
+const BUILDING_WARM = vec3f(1.7667, 0.8454, 0.2726);
 var<private> road_styles: RoadStyles = RoadStyles(array(
     vec4f(1.0, 1.0, 1.0, 0.0),
     vec4f(3.0, 0.5067, 0.0, 0.1), vec4f(1.7667, 0.8454, 0.2726, 0.4), vec4f(1.0, 1.0, 1.0, 0.7), vec4f(0.8, 1.0, 1.589, 1.0),
@@ -43,7 +44,7 @@ var<private> road_styles: RoadStyles = RoadStyles(array(
 @group(0) @binding(1) var<storage, read_write> land_out: array<f32>;
 
 // What `land_points` works out from a pixel's footprint: the octave
-// that `land_wanted` gives, and the next, in proportion.
+// that `land_wanted` gives, and the next, blended.
 fn footprint(at: NoiseAt3, up: vec3f, dpdx: vec3f, dpdy: vec3f) -> f32 {
     let x = dpdx - up * dot(dpdx, up);
     let y = dpdy - up * dot(dpdy, up);
@@ -54,10 +55,10 @@ fn footprint(at: NoiseAt3, up: vec3f, dpdx: vec3f, dpdy: vec3f) -> f32 {
     let to_pixels = mat2x2f(vec2f(foot[1][1], -foot[0][1]), vec2f(-foot[1][0], foot[0][0])) * (1.0 / det);
     let wanted = land_wanted(max(length(x), length(y)));
     let coarse = u32(floor(wanted));
-    let f = wanted - floor(wanted);
-    var sum = (1.0 - f) * land_octave(at, coarse, up, e1, e2, to_pixels, abs(det), 0.8);
-    if f > 0.0 && coarse < LAND_FINEST {
-        sum += f * land_octave(at, coarse + 1u, up, e1, e2, to_pixels, abs(det), 0.8);
+    let f = select(0.0, clamp(3.0 * fract(wanted) - 1.0, 0.0, 1.0), coarse < LAND_FINEST);
+    var sum = (1.0 - f) * land_octave(at, coarse, up, e1, e2, to_pixels, abs(det), vec2f(0.8, 0.4));
+    if f > 0.0 {
+        sum += f * land_octave(at, coarse + 1u, up, e1, e2, to_pixels, abs(det), vec2f(0.8, 0.4));
     }
     return dot(sum, vec3f(0.2126, 0.7152, 0.0722));
 }

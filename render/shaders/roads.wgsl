@@ -95,10 +95,10 @@ struct Ground {
     // lights' pools shed here, lx, where the pixel is small beside them;
     // and the light that is seen as points, lm/m² (`land_points`): the
     // land's own, and the street lights' where the pixel is not small
-    // beside their pools, at STREET_REFLECTANCE: all of it, and what is
-    // not the street lights'.
+    // beside their pools, at STREET_REFLECTANCE: all of it, what is not
+    // the street lights', and of that the homes'.
     street: f32,
-    land: vec2f,
+    land: vec3f,
     // The vehicles (`road_traffic`): the light of their lamps, as `fs`'s
     // colours are; and how much of the pixel their shadows cover.
     traffic: vec3f,
@@ -281,13 +281,18 @@ fn land_wanted(longest: f32) -> f32 {
 }
 
 // The colour of the light in a cell of an octave, linear sRGB of
-// luminance 1: the street lights' white, or, for the share `other` of the
-// lights, that of a kind of lamp drawn by its share for the light alone
-// or for its district (stream LIGHT_COLOUR).
-fn land_lamp(cell: vec3i, octave: u32, other: f32) -> vec3f {
+// luminance 1. The share `other.y` of the lights has a home's windows'.
+// The rest of the share `other.x` has that of a kind of lamp, drawn by its
+// share for the light alone or for its district (stream LIGHT_COLOUR). The
+// others have the street lights' white.
+fn land_lamp(cell: vec3i, octave: u32, other: vec2f) -> vec3f {
     let own = noise_hash3(noise_octave(NOISE_LIGHT_COLOUR, octave), bitcast<vec3u>(cell));
-    if (f32(own & 255u) + 0.5) / 256.0 >= other {
+    let share = (f32(own & 255u) + 0.5) / 256.0;
+    if share >= other.x {
         return road_styles.light_colours[0].rgb;
+    }
+    if share < other.y {
+        return BUILDING_WARM;
     }
     var draw = own >> 16u;
     if (f32((own >> 8u) & 255u) + 0.5) / 256.0 < LAND_ALIKE {
@@ -317,9 +322,9 @@ fn land_near(along: f32, x: vec3f, row: vec3f, reach: vec2f) -> u32 {
 // The lights of one octave of the lattice, as exitance at the pixel per
 // unit of the land's exitance. `to_pixels` takes an offset on the
 // level ground, along `e1` and `e2`, into pixels; `area` is the
-// pixel's area on the ground, m²; `other` the share of the lights that
-// are not street lights.
-fn land_octave(at: NoiseAt3, octave: u32, up: vec3f, e1: vec3f, e2: vec3f, to_pixels: mat2x2f, area: f32, other: f32) -> vec3f {
+// pixel's area on the ground, m²; `other` the shares of the lights that
+// are not street lights, and that are homes'.
+fn land_octave(at: NoiseAt3, octave: u32, up: vec3f, e1: vec3f, e2: vec3f, to_pixels: mat2x2f, area: f32, other: vec2f) -> vec3f {
     let size = 4096.0 / f32(1u << octave);
     let scaled = at.frac * f32(1u << octave);
     let cell = bitcast<vec3i>((bitcast<vec3u>(at.cell) << vec3u(octave)) + bitcast<vec3u>(vec3i(floor(scaled))));
@@ -384,14 +389,15 @@ fn land_octave(at: NoiseAt3, octave: u32, up: vec3f, e1: vec3f, e2: vec3f, to_pi
 
 // The land's light at a fragment on average, lm/m² in linear sRGB, of the
 // exitance `Ground::land` gives.
-fn land_mean(exitance: vec2f) -> vec3f {
-    return (exitance.x - exitance.y) * road_styles.light_colours[0].rgb + exitance.y * road_styles.light_colours[5].rgb;
+fn land_mean(exitance: vec3f) -> vec3f {
+    return (exitance.x - exitance.y) * road_styles.light_colours[0].rgb + (exitance.y - exitance.z) * road_styles.light_colours[5].rgb
+        + exitance.z * BUILDING_WARM;
 }
 
 // The land's light at a fragment, lm/m² in linear sRGB: `exitance`
 // (`Ground::land`) gathered into its points. `dpdx` and `dpdy` are how the fragment's place changes from
 // pixel to pixel.
-fn land_points(at: NoiseAt3, up: vec3f, dpdx: vec3f, dpdy: vec3f, exitance: vec2f) -> vec3f {
+fn land_points(at: NoiseAt3, up: vec3f, dpdx: vec3f, dpdy: vec3f, exitance: vec3f) -> vec3f {
     if exitance.x <= 0.0 {
         return vec3f(0.0);
     }
@@ -416,11 +422,16 @@ fn land_points(at: NoiseAt3, up: vec3f, dpdx: vec3f, dpdy: vec3f, exitance: vec2
     if wanted < 0.0 {
         return land_mean(exitance);
     }
-    let other = exitance.y / exitance.x;
+    let other = exitance.yz / exitance.x;
+    // One octave alone for two thirds of the pixel sizes, and two mixed between:
+    // an octave costs as much as the rest of the ground at night.
     let coarse = u32(floor(wanted));
-    let f = wanted - floor(wanted);
-    var sum = (1.0 - f) * land_octave(at, coarse, up, e1, e2, to_pixels, area, other);
-    if f > 0.0 && coarse < LAND_FINEST {
+    let f = select(0.0, clamp(3.0 * fract(wanted) - 1.0, 0.0, 1.0), coarse < LAND_FINEST);
+    var sum = vec3f(0.0);
+    if f < 1.0 {
+        sum = (1.0 - f) * land_octave(at, coarse, up, e1, e2, to_pixels, area, other);
+    }
+    if f > 0.0 {
         sum += f * land_octave(at, coarse + 1u, up, e1, e2, to_pixels, area, other);
     }
     return exitance.x * sum;
@@ -543,11 +554,21 @@ fn road_glow_cell(at: u32) -> vec4f {
 // their windows instead (`buildings_near`, landmark.wgsl), and is left
 // out here: `distance` is the fragment's from the camera, m. `windows` of
 // the buildings' light is on (`windows_on`), and the rest of it where it
-// is `night` to the photocells. All of it in x, and what is not the
-// street lights' in y.
-fn road_land_light(q: vec2f, longest: f32, spacing: f32, street: f32, distance: f32, night: bool, windows: f32) -> vec2f {
+// is `night` to the photocells. All of it in x, what is not the
+// street lights' in y, and of that the homes' in z.
+//
+// The homes' light that this gives in place of drawn windows is as the
+// walls send it: a wall is seen by the cosine of the sight's elevation
+// and the ground by its sine, so the light grows with the cotangent.
+// HOMES_WALLS is its factor and the most it may be, where the houses are
+// drawn, which hide some of the ground, and where they have faded: fitted
+// to pictures of four times the pixels each way of four towns at 1 to
+// 12 km, from 300 to 1,200 m above them.
+const HOMES_WALLS = vec3f(0.8, 3.0, 2.0);
+fn road_land_light(q: vec2f, longest: f32, spacing: f32, street: f32, distance: f32, night: bool, windows: f32) -> vec3f {
     var points = street;
     var land = 0.0;
+    var homes = 0.0;
     if road_table[ROAD_GLOW_WORD] != 0u {
         let level = clamp(log2(longest / (4.0 * spacing)), 0.0, 6.0);
         var glow = road_glow_level(q, u32(floor(level)));
@@ -559,11 +580,18 @@ fn road_land_light(q: vec2f, longest: f32, spacing: f32, street: f32, distance: 
         // These are the street lights of road classes too fine for this
         // tile. Match the attenuation of the explicitly drawn roads.
         points += select(0.0, 0.5 * glow.x, night);
-        let drawn = select(0.0, buildings_near(distance), road_table[ROAD_BUILDINGS_WORD] != 0u);
+        let built = road_table[ROAD_BUILDINGS_WORD] != 0u;
+        let drawn = select(0.0, buildings_near(distance), built);
+        // One over the sine of the sight's elevation.
+        let pixel = distance * sqrt(frame.viewport.z);
+        let slant = max(longest / max(pixel, 1e-6), 1.0);
+        let most = mix(HOMES_WALLS.y, HOMES_WALLS.z, low_gone(pixel));
+        let walls = mix(1.0, min(HOMES_WALLS.x * sqrt(slant * slant - 1.0), most), drawn);
+        homes = windows * (1.0 - select(0.0, homes_near(distance), built)) * walls * glow.w * residential_occupancy() / OVERNIGHT;
         land = select(0.0, max(glow.y - glow.z, 0.0), night)
-            + windows * (1.0 - drawn) * (max(glow.z - glow.w, 0.0) + glow.w * residential_occupancy() / OVERNIGHT);
+            + windows * (1.0 - drawn) * max(glow.z - glow.w, 0.0) + homes;
     }
-    return vec2f(land + STREET_REFLECTANCE * points, land);
+    return vec3f(land + STREET_REFLECTANCE * points, land, homes);
 }
 
 // The paint at a point of a road: its reflectance in rgb and how much
@@ -708,7 +736,7 @@ fn road_far_share(longest: f32, spacing: f32) -> f32 {
 // (`road_walk`); `vehicles` are the vehicles there (`road_vehicles`).
 fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night: bool, switch_light: f32, position: vec3f, walk: u32, vehicles: Traffic) -> Ground {
     let nothing = Road(0.0, Surface(vec3f(0.0), 0.0, 0.85, 0.04));
-    var out = Ground(nothing, 0.0, vec2f(0.0), vec3f(0.0), 0.0);
+    var out = Ground(nothing, 0.0, vec3f(0.0), vec3f(0.0), 0.0);
     // No roads at all (`Tuning::roads_off`).
     if tuned(TUNED_ROADS_OFF) {
         return out;
@@ -918,14 +946,14 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
 // buildings near, which their windows send out instead. `q`, `dqdx`,
 // `dqdy`, `metres` and `distance` as for `roads`, `windows` as for
 // `road_land_light`.
-fn road_light(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, distance: f32, windows: f32) -> vec3f {
+fn road_light(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, distance: f32, windows: f32) -> vec4f {
     let spacing = metres.y;
     let dx = dqdx * metres;
     let dy = dqdy * metres;
     let pixel = sqrt(abs(dx.x * dy.y - dx.y * dy.x)) + 1e-6;
     let longest = max(length(dx), length(dy));
     if road_table[0] == 0u {
-        return vec3f(0.0, road_land_light(q, longest, spacing, 0.0, distance, true, windows));
+        return vec4f(0.0, road_land_light(q, longest, spacing, 0.0, distance, true, windows));
     }
     let reach = 0.5 * max(abs(dqdx.x) + abs(dqdy.x), abs(dqdx.y) + abs(dqdy.y));
     let far = road_far_share(longest, spacing);
@@ -982,7 +1010,7 @@ fn road_light(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, distance: f32, 
         );
         far_street = 0.5 * dot(road_far_street(q, level), fades);
     }
-    return vec3f(near_street.x * (1.0 - far), road_land_light(q, longest, spacing, mix(near_street.y, far_street, far), distance, true, windows));
+    return vec4f(near_street.x * (1.0 - far), road_land_light(q, longest, spacing, mix(near_street.y, far_street, far), distance, true, windows));
 }
 
 // Vehicles: the slot rule of `road::traffic` (traffic.wgsl) on the

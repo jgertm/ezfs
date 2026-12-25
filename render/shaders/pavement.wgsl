@@ -436,9 +436,9 @@ fn fs(in: VsOut) -> PavementOut {
         let road_slide = vec2f(dot(slide, chunk.grid_east.xyz), dot(slide, chunk.grid_north.xyz)) * chunk.road_place.xy;
         let shed = road_light(road_at, road_dx - road_slide * off.x, road_dy - road_slide * off.y, road_metres, length(in.position), windows_on(dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))));
         let land_at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
-        let points = land_points(land_at, up, position_dx - slide * off.x, position_dy - slide * off.y, shed.yz);
+        let points = land_points(land_at, up, position_dx - slide * off.x, position_dy - slide * off.y, shed.yzw);
         colour += surface.color / PI * shed.x * road_styles.light_colours[0].rgb + points / PI;
-        unmeant = (points - land_mean(shed.yz)) / PI;
+        unmeant = (points - land_mean(shed.yzw)) / PI;
     }
     var out = fs_out_own(colour * in.through + in.added, own * in.through, unmeant * in.through, in.distance);
 #if COUNT
