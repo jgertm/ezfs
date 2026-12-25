@@ -70,9 +70,15 @@ pub struct Cli {
     trace: Option<PathBuf>,
 
     /// Fly the recorded flight that a link to an ADS-B map shows, as
-    /// ADS-B Exchange's: the recording comes from adsb.lol
+    /// ADS-B Exchange's. Needs --fetch-recordings
     #[arg(long, value_name = "LINK", conflicts_with_all = ["scene", "trace"])]
     adsb: Option<String>,
+
+    /// Fetch recorded flights from adsb.lol and its archives on GitHub,
+    /// and their weather from the Iowa Environmental Mesonet. Without it
+    /// the program asks nobody for them
+    #[arg(long)]
+    fetch_recordings: bool,
 
     /// Draw at this size, pixels, as WIDTHxHEIGHT; the window's or the
     /// screen's by default, 1280x720 with no window
@@ -366,6 +372,14 @@ fn recordings() -> app::native::Source {
     })
 }
 
+/// Who fetches recordings: nobody, unless the program is told to.
+fn fetches(cli: &Cli) -> Result<Option<app::native::Source>, String> {
+    match (cli.fetch_recordings, &cli.adsb) {
+        (false, Some(_)) => Err("--adsb needs --fetch-recordings: the recording comes from adsb.lol".into()),
+        (on, _) => Ok(on.then(recordings)),
+    }
+}
+
 fn run(cli: Cli) -> Result<(), String> {
     if cli.adapters {
         return adapters();
@@ -374,7 +388,9 @@ fn run(cli: Cli) -> Result<(), String> {
         return heaps::watch(seconds);
     }
     let root = site_root(&cli);
-    app::native::set_recordings(recordings());
+    if let Some(source) = fetches(&cli)? {
+        app::native::set_recordings(source);
+    }
     // A replay of a flight with a recording needs it too.
     let trace = match &cli.trace {
         None => None,
@@ -472,6 +488,15 @@ mod tests {
         assert!(parse_size("3024").is_err());
         assert!(parse_size("0x10").is_err());
         assert!(parse_size("axb").is_err());
+    }
+
+    #[test]
+    fn by_default_no_recording_is_fetched() {
+        let fetches = |args: &[&str]| fetches(&Cli::parse_from([&["ezfs"], args].concat())).map(|source| source.is_some());
+        assert_eq!(fetches(&[]), Ok(false));
+        assert_eq!(fetches(&["--trace", "flight.json"]), Ok(false));
+        assert!(fetches(&["--adsb", "?icao=71be20"]).unwrap_err().contains("--fetch-recordings"));
+        assert_eq!(fetches(&["--adsb", "?icao=71be20", "--fetch-recordings"]), Ok(true));
     }
 
     #[test]

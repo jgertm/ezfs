@@ -20,7 +20,8 @@
 //! `/adsb/trace/<address>/<day>` answers the trace of an aircraft on a
 //! UTC day, as `/adsb/trace/71be20/2024-07-04`, or the `latest`, from
 //! adsb.lol (adsb/README.md). `/adsb?url=<link>` is the page that flies
-//! the recording a link shows. No address in a request is ever asked.
+//! the recording a link shows. Both are only there with
+//! `--fetch-recordings`. No address in a request is ever asked.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -91,9 +92,15 @@ struct Cli {
     #[arg(long, default_value_t = 20)]
     records_cap_gib: u64,
 
+    /// Fetch recorded flights from adsb.lol and its archives on GitHub,
+    /// and their weather from the Iowa Environmental Mesonet, for the
+    /// links that players open. Without it the server asks nobody
+    #[arg(long)]
+    fetch_recordings: bool,
+
     /// Directory to keep the traces of recorded flights in: by default
     /// ~/.local/state/ezfs/traces
-    #[arg(long)]
+    #[arg(long, requires = "fetch_recordings")]
     traces_dir: Option<PathBuf>,
 
     /// The most the traces may take, MiB: the oldest go first
@@ -103,7 +110,7 @@ struct Cli {
     /// Ask this host for recorded flights and their weather, as
     /// http://127.0.0.1:1, in place of adsb.lol, GitHub and the Iowa
     /// Environmental Mesonet: for a test, which asks no other machine
-    #[arg(long, value_name = "ORIGIN")]
+    #[arg(long, value_name = "ORIGIN", requires = "fetch_recordings")]
     traces_from: Option<String>,
 }
 
@@ -180,7 +187,7 @@ async fn receive_record(State(site): State<Site>, axum::extract::Path((session, 
 
 /// The trace of an aircraft on a day, gzipped JSON, or why there is none
 /// in the words the page shows.
-async fn recorded_trace(State(site): State<Site>, axum::extract::Path((icao, day)): axum::extract::Path<(String, String)>, request: axum::extract::Request) -> Response {
+async fn recorded_trace(State(traces): State<Arc<adsb::Keeper>>, axum::extract::Path((icao, day)): axum::extract::Path<(String, String)>, request: axum::extract::Request) -> Response {
     use recording::fetch::Failure;
     let latest = day == "latest";
     let (Some(icao), true, at) = (recording::link::icao(&icao), icao.len() <= 7, recording::link::day(&day)) else {
@@ -190,7 +197,7 @@ async fn recorded_trace(State(site): State<Site>, axum::extract::Path((icao, day
         return (StatusCode::BAD_REQUEST, "not a day").into_response();
     }
     let never = (CACHE_CONTROL, "no-store");
-    match site.traces.trace(&icao, at, visitor(&request)).await {
+    match traces.trace(&icao, at, visitor(&request)).await {
         // The licence goes with the data: Open Database License 1.0, 4.2.
         Ok(trace) => (
             [(CONTENT_TYPE, "application/json"), (CONTENT_ENCODING, "gzip"), (CACHE_CONTROL, "private, max-age=600"), (LINK, TRACE_LICENCE)],
@@ -207,13 +214,13 @@ async fn recorded_trace(State(site): State<Site>, axum::extract::Path((icao, day
 
 /// The weather reports of some airports about an hour, as the archive has
 /// them: `/adsb/weather/KSFO-KOAK/<POSIX seconds>`.
-async fn past_weather(State(site): State<Site>, axum::extract::Path((stations, utc)): axum::extract::Path<(String, i64)>, request: axum::extract::Request) -> Response {
+async fn past_weather(State(traces): State<Arc<adsb::Keeper>>, axum::extract::Path((stations, utc)): axum::extract::Path<(String, i64)>, request: axum::extract::Request) -> Response {
     use recording::weather;
     let stations: Option<Vec<String>> = stations.split('-').map(weather::station).collect();
     let Some(stations) = stations.filter(|s| s.len() <= weather::STATIONS && (0..=1 << 36).contains(&utc)) else {
         return (StatusCode::BAD_REQUEST, "not airports and a time").into_response();
     };
-    match site.traces.reports(&stations, weather::hour(utc as f64), visitor(&request)).await {
+    match traces.reports(&stations, weather::hour(utc as f64), visitor(&request)).await {
         Ok(reports) => ([(CONTENT_TYPE, "text/plain; charset=utf-8"), (CACHE_CONTROL, "private, max-age=600")], reports).into_response(),
         Err(failure) => (StatusCode::BAD_GATEWAY, [(CACHE_CONTROL, "no-store")], failure.to_string()).into_response(),
     }
@@ -310,8 +317,9 @@ struct Site {
     latency: std::time::Duration,
     telemetry: Arc<Telemetry>,
     records: Arc<Records>,
-    /// The traces of recorded flights.
-    traces: Arc<adsb::Keeper>,
+    /// Who fetches recorded flights, if the server does
+    /// (`--fetch-recordings`).
+    traces: Option<Arc<adsb::Keeper>>,
 }
 
 fn hash(bytes: &[u8]) -> u64 {
@@ -371,7 +379,7 @@ async fn answer(site: &Site, uri: &Uri, headers: &HeaderMap) -> (Response, usize
         return missing();
     };
     if path.ends_with(site::INDEX) {
-        if let Some(page) = committed(site, &body).await {
+        if let Some(page) = filled(site, &body).await {
             body = page;
         }
     }
@@ -400,10 +408,14 @@ async fn answer(site: &Site, uri: &Uri, headers: &HeaderMap) -> (Response, usize
     ((caching, size, content, body).into_response(), sent)
 }
 
-/// The page with the site's commit filled in, if the site has one.
-async fn committed(site: &Site, page: &[u8]) -> Option<Vec<u8>> {
-    let commit = tokio::fs::read_to_string(site.root.join(site::COMMIT)).await.ok()?;
-    site::with_commit(std::str::from_utf8(page).ok()?, &commit).map(String::into_bytes)
+/// The page with the site's commit filled in, if the site has one, and
+/// whether the server fetches recordings; None for the page as it is.
+async fn filled(site: &Site, page: &[u8]) -> Option<Vec<u8>> {
+    let page = std::str::from_utf8(page).ok()?;
+    let commit = tokio::fs::read_to_string(site.root.join(site::COMMIT)).await.ok();
+    let named = commit.and_then(|commit| site::with_commit(page, &commit));
+    let fetches = site.traces.as_ref().and_then(|_| site::with_recordings(named.as_deref().unwrap_or(page)));
+    fetches.or(named).map(String::into_bytes)
 }
 
 /// Whether a request names a version of the file it asks for.
@@ -603,11 +615,11 @@ async fn serve() -> io::Result<()> {
             keys: cli.record_keys.unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config/ezfs/record_keys")),
             cap: cli.records_cap_gib << 30,
         }),
-        traces: Arc::new(adsb::Keeper::new(
+        traces: cli.fetch_recordings.then(|| Arc::new(adsb::Keeper::new(
             cli.traces_from.map_or_else(recording::fetch::Hosts::default, |host| recording::fetch::Hosts { api: host.clone(), archive: host.clone(), weather: host }),
             cli.traces_dir.unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state/ezfs/traces")),
             cli.traces_cap_mib << 20,
-        )),
+        ))),
     };
     let (address, port) = (cli.address, cli.port);
     let listener = tokio::net::TcpListener::bind((address, port))
@@ -626,6 +638,10 @@ async fn serve() -> io::Result<()> {
         println!("ezfs at http://localhost:{port}/ (listening on {address} only)");
     }
 
+    if site.traces.is_some() {
+        println!("recorded flights are fetched from adsb.lol (Open Database License 1.0)");
+    }
+
     axum::serve(listener, router(site).into_make_service_with_connect_info::<SocketAddr>()).await
 }
 
@@ -637,16 +653,24 @@ fn records_router(site: Site) -> Router {
         .with_state(site)
 }
 
-/// What the server answers: telemetry posted, and the site's files.
-fn router(site: Site) -> Router {
+/// What a server that fetches recorded flights answers besides.
+fn recordings_router<S: Clone + Send + Sync + 'static>(traces: Arc<adsb::Keeper>) -> Router<S> {
     Router::new()
-        // A larger body is refused before it is read.
-        .route("/telemetry", axum::routing::post(receive_telemetry).layer(DefaultBodyLimit::max(telemetry::MAX_BYTES)))
-        .route("/records/{session}/{chunk}", axum::routing::post(receive_record).layer(DefaultBodyLimit::max(RECORD_MAX)))
         .route("/adsb", axum::routing::get(recorded))
         .route("/adsb/", axum::routing::get(recorded))
         .route("/adsb/trace/{icao}/{day}", axum::routing::get(recorded_trace))
         .route("/adsb/weather/{stations}/{utc}", axum::routing::get(past_weather))
+        .with_state(traces)
+}
+
+/// What the server answers: telemetry posted, and the site's files.
+fn router(site: Site) -> Router {
+    let recordings = site.traces.clone().map_or_else(Router::new, recordings_router);
+    Router::new()
+        // A larger body is refused before it is read.
+        .route("/telemetry", axum::routing::post(receive_telemetry).layer(DefaultBodyLimit::max(telemetry::MAX_BYTES)))
+        .route("/records/{session}/{chunk}", axum::routing::post(receive_record).layer(DefaultBodyLimit::max(RECORD_MAX)))
+        .merge(recordings)
         .fallback(file)
         // Compresses text and wasm, at the fastest level, which already
         // shrinks the wasm severalfold. Data that is compressed in the file
@@ -720,7 +744,7 @@ mod tests {
             latency: std::time::Duration::ZERO,
             telemetry: Arc::new(Telemetry { dir: root.join("telemetry"), written: Mutex::default() }),
             records: Arc::new(Records { dir: root.join("records"), keys: root.join("record_keys"), cap: 1 << 30 }),
-            traces: traces(root),
+            traces: None,
         };
         let listener = runtime.block_on(tokio::net::TcpListener::bind(("127.0.0.1", 0))).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -804,6 +828,10 @@ mod tests {
     /// a link goes into the page's address whole.
     #[test]
     fn a_recorded_flight_is_named_by_address_and_day() {
+        let status = |root: &PathBuf, target: &str| {
+            let fetches = |site: Site| router(Site { traces: Some(traces(&site.root)), ..site });
+            ask(root, &format!("GET {target} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"), fetches)
+        };
         let root = PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("run by bazel")).join("recorded");
         fs::create_dir_all(&root).unwrap();
         for target in ["/adsb/trace/71be2/2024-07-04", "/adsb/trace/71be20/2024-02-30", "/adsb/trace/71be20/https:%2F%2Fexample.org", "/adsb/trace/71be20,71be21/latest"] {
@@ -826,7 +854,21 @@ mod tests {
         assert_eq!(to("/adsb?url=//example.org"), "/?adsb=%2F%2Fexample.org");
     }
 
-    /// The page names the commit of a site that has one.
+    /// A server that was not told to fetch recorded flights has nothing
+    /// that could, no route for them, and a page that asks for none.
+    #[test]
+    fn by_default_no_recording_is_fetched() {
+        assert!(!Cli::parse_from(["server"]).fetch_recordings);
+        assert!(Cli::try_parse_from(["server", "--traces-from", "http://127.0.0.1:1"]).is_err());
+        let root = PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("run by bazel")).join("off");
+        fs::create_dir_all(&root).unwrap();
+        for target in ["/adsb", "/adsb/", "/adsb?url=https://globe.example.org/?icao=71be20", "/adsb/trace/71be20/latest", "/adsb/trace/71be20/2024-07-04", "/adsb/weather/KSFO/1720000000"] {
+            assert_eq!(status(&root, target), 404, "{target}");
+        }
+    }
+
+    /// The page names the commit of a site that has one, and
+    /// says whether the server fetches recordings.
     #[test]
     fn the_page_names_the_commit() {
         let root = PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("run by bazel")).join("commit");
@@ -838,18 +880,22 @@ mod tests {
             latency: std::time::Duration::ZERO,
             telemetry: Arc::new(Telemetry { dir: root.join("telemetry"), written: Mutex::default() }),
             records: Arc::new(Records { dir: root.join("records"), keys: root.join("record_keys"), cap: 0 }),
-            traces: traces(&root),
+            traces: None,
         };
         fs::write(root.join(site::INDEX), r#"<meta name="ezfs-commit" content="">"#).unwrap();
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let page = || {
-            let (response, _) = runtime.block_on(answer(&site, &Uri::from_static("/"), &HeaderMap::new()));
+        let page = |site: &Site| {
+            let (response, _) = runtime.block_on(answer(site, &Uri::from_static("/"), &HeaderMap::new()));
             let body = runtime.block_on(axum::body::to_bytes(response.into_body(), 1 << 20)).unwrap();
             String::from_utf8(body.to_vec()).unwrap()
         };
-        assert_eq!(page(), r#"<meta name="ezfs-commit" content="">"#);
+        assert_eq!(page(&site), r#"<meta name="ezfs-commit" content="">"#);
         fs::write(root.join(site::COMMIT), "0123abcde\n").unwrap();
-        assert_eq!(page(), r#"<meta name="ezfs-commit" content="0123abcde">"#);
+        assert_eq!(page(&site), r#"<meta name="ezfs-commit" content="0123abcde">"#);
+        fs::write(root.join(site::INDEX), r#"<meta name="ezfs-recordings" content="">"#).unwrap();
+        assert_eq!(page(&site), r#"<meta name="ezfs-recordings" content="">"#);
+        let fetches = Site { traces: Some(traces(&root)), ..site.clone() };
+        assert_eq!(page(&fetches), r#"<meta name="ezfs-recordings" content="fetched">"#);
     }
 
     /// The server serves its site and nothing beside it: whichever way

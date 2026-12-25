@@ -210,6 +210,21 @@ fn a_link_opens_the_recording_and_its_weather() {
     assert!(why.contains("names no aircraft"), "{why}");
 }
 
+/// Where nobody fetches recordings, a file flies without the weather of
+/// its hour, and the address of a flight that was fetched says so.
+#[test]
+fn nothing_is_fetched_by_default() {
+    let name = app::native::hold_recording(trace("C172")).unwrap();
+    let start = |query: String| headless::try_start(&query, headless::SMALL);
+    let sim = &mut start(format!("?stepped&{}&trace={name}", headless::PLAIN)).unwrap();
+    step(sim);
+    assert_eq!((flight(sim)["autopilot"].as_bool(), text(sim, "setup").as_str()), (Some(true), "Not in the weather of that hour"));
+    for key in ["trace=71be20-1720081992", "adsb=https%3A%2F%2Fglobe.example.org%2F%3Ficao%3D71be20"] {
+        let why = start(format!("?{}&{key}&date=2024-07-04&time=08:33:12&wind=280,14", headless::PLAIN)).err().expect("no flight");
+        assert!(why.contains("The recording is not on this device"), "{why}");
+    }
+}
+
 #[test]
 fn what_cannot_be_flown_is_said() {
     let why = |file: Vec<u8>, more: &str| open(file, more).err().expect("no flight");

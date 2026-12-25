@@ -254,8 +254,6 @@ filegroup(
         ":icons",
         # The About page (//about), which the pause menu opens.
         "//about",
-        # What the public site says to a link to a recorded flight.
-        "//adsb:page",
         "//assets/aircraft:menu",
         ":shipped_assets_airports_airports",
         ":shipped_assets_airports_kpao_runways",

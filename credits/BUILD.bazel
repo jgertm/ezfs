@@ -9,7 +9,6 @@ py_binary(
 )
 
 SOURCES = [
-    "@adsb_lol//:credits.toml",
     "@buildbuddy_executor//:credits.toml",
     "@chrome//:credits.toml",
     "@faa_dof//:credits.toml",

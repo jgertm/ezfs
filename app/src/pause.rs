@@ -845,7 +845,9 @@ fn screen_rows(app: &App) -> Vec<Row> {
                 rows.push(row(label, Action::Tutorial(r)));
             }
             if crate::recorded::picks() {
-                rows.push(row("Fly an ADS-B link", Action::RecordingLink));
+                if crate::recorded::fetched() {
+                    rows.push(row("Fly an ADS-B link", Action::RecordingLink));
+                }
                 rows.push(row("Open recorded flight", Action::Recording));
             }
             gap(&mut rows);

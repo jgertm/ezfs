@@ -1,4 +1,0 @@
-"""The archives that the simulator asks for recorded flights and their
-weather (//adsb). The build downloads nothing of them."""
-
-module(name = "adsb_lol")

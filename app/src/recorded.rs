@@ -38,7 +38,8 @@ const TOLD: f64 = 12.0;
 /// engines of the 737 since the Next Generation, and of the CRJ.
 const RELATIVES: [(&[&str], &str); 2] = [(&["B736", "B737", "B739", "B37M", "B38M", "B39M", "B3XM"], "B738"), (&["CRJ1", "CRJ2", "CRJ9", "CRJX"], "CRJ7")];
 
-/// Something asked of who has recordings (`//adsb`).
+/// Something asked of who fetches recordings (`//adsb`), if there is one:
+/// a server or a program is told to (`--fetch-recordings`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Asked {
     /// The trace of an aircraft on a day, the start of it in POSIX seconds,
@@ -76,6 +77,20 @@ pub fn hold(file: Vec<u8>) -> Result<String, String> {
     Ok(name)
 }
 
+/// Why there is no recording where none is fetched.
+const ABSENT: &str = "The recording is not on this device";
+
+/// Whether recordings and their weather are fetched here.
+pub fn fetched() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let said = || web_sys::window()?.document()?.query_selector(r#"meta[name="ezfs-recordings"]"#).ok()??.get_attribute("content");
+        said().is_some_and(|content| !content.is_empty())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    SOURCE.with_borrow(Option::is_some)
+}
+
 /// Who a native program asks for recordings: it waits for the answer on
 /// another thread.
 #[cfg(not(target_arch = "wasm32"))]
@@ -101,7 +116,7 @@ fn held() -> Option<Vec<u8>> {
 
 #[cfg(not(target_arch = "wasm32"))]
 async fn ask(asked: Asked) -> Result<Vec<u8>, String> {
-    let source = SOURCE.with_borrow(Clone::clone).ok_or("The recording is not on this device")?;
+    let source = SOURCE.with_borrow(Clone::clone).ok_or(ABSENT)?;
     crate::platform::worker::run(move || source(asked)).await
 }
 
@@ -110,6 +125,9 @@ async fn ask(asked: Asked) -> Result<Vec<u8>, String> {
 async fn ask(asked: Asked) -> Result<Vec<u8>, String> {
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
+    if !fetched() {
+        return Err(ABSENT.into());
+    }
     let path = match asked {
         Asked::Trace { icao, day: None } => format!("/adsb/trace/{icao}/latest"),
         Asked::Trace { icao, day: Some(day) } => {
@@ -125,9 +143,9 @@ async fn ask(asked: Asked) -> Result<Vec<u8>, String> {
     if response.ok() {
         return Ok(bytes);
     }
-    // A site without this route says nothing, or shows a page.
+    // Another's page is no reason.
     let ours = response.headers().get("content-type").ok().flatten().is_some_and(|t| t.starts_with("text/plain"));
-    Err(String::from_utf8(bytes).ok().filter(|why| ours && !why.is_empty()).unwrap_or_else(|| "Links to recorded flights do not work on this site yet".into()))
+    Err(String::from_utf8(bytes).ok().filter(|why| ours && !why.is_empty()).unwrap_or_else(|| "The recording cannot be had now".into()))
 }
 
 /// The recording that a start names, and which part of it: the file held,
@@ -258,7 +276,7 @@ pub async fn opened(window: &Window, start: Start, terrain: Option<SharedTiles>)
     };
     // What is not as it was is said.
     let relative = flown.filter(|(_, near)| *near).map(|(n, _)| format!("Recorded: {}. Flown by a near relative, {}", trace.icao_type.as_deref().unwrap_or(""), entries[n].name));
-    let note: Vec<String> = relative.into_iter().chain(unsaid.then(|| "No weather report of that hour".to_string())).collect();
+    let note: Vec<String> = relative.into_iter().chain(unsaid.then(|| if fetched() { "No weather report of that hour" } else { "Not in the weather of that hour" }.to_string())).collect();
     let settings = Settings {
         aircraft: flown.map(|(n, _)| entries[n].id.clone()).or(settings.aircraft.clone()),
         airport,
