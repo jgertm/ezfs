@@ -2210,7 +2210,7 @@ fn cloud_noise(app: &mut App) -> bool {
             app.noise = Noise::Asked(coming.clone());
             set_body(&app.window, "data-cloud-noise", Some("asked"));
             platform::spawn(async move {
-                let got = assets::load_packed(&assets::labelled(assets::CLOUD_NOISE)).await.map_err(|e| said(&e));
+                let got = assets::cloud_noise(&assets::labelled(assets::CLOUD_NOISE)).await.map_err(|e| said(&e));
                 *coming.borrow_mut() = Some(got);
             });
         }
@@ -2223,7 +2223,7 @@ fn cloud_noise(app: &mut App) -> bool {
         Noise::Failed(_) => {}
         Noise::Asked(coming) => {
             let Some(got) = coming.borrow_mut().take() else { return false };
-            match got.and_then(|bytes| install_cloud_noise(&mut app.renderer, &bytes)) {
+            match got.and_then(|bytes| app.renderer.set_cloud_noise(&bytes)) {
                 Ok(()) => {
                     app.noise = Noise::There;
                     set_body(&app.window, "data-cloud-noise", Some("there"));
@@ -2236,13 +2236,6 @@ fn cloud_noise(app: &mut App) -> bool {
         }
     }
     false
-}
-
-/// Gives the clouds' noise to the field the instruments read and to
-/// the renderer.
-fn install_cloud_noise(renderer: &mut render::Renderer, bytes: &[u8]) -> Result<(), String> {
-    clouds::tables::install(bytes).map_err(|e| format!("{}: {e}", assets::CLOUD_NOISE))?;
-    renderer.set_cloud_noise(bytes)
 }
 
 /// Works out where the marine layer reaches again when the heightfield
@@ -3344,7 +3337,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     }
     let cloud_noise = async move {
         match cloudy {
-            true => assets::load_packed(assets::CLOUD_NOISE).await.map(Some),
+            true => assets::cloud_noise(assets::CLOUD_NOISE).await.map(Some),
             false => Ok(None),
         }
     };
@@ -3437,7 +3430,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         renderer.show_paint_cover(start.paint_cover).map_err(error)?;
     }
     let noise = match &cloud_noise {
-        Some(bytes) => install_cloud_noise(&mut renderer, bytes).map(|()| Noise::There).map_err(error)?,
+        Some(bytes) => renderer.set_cloud_noise(bytes).map(|()| Noise::There).map_err(error)?,
         None => Noise::Absent,
     };
     if cloud_noise.is_some() {
