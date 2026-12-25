@@ -38,6 +38,8 @@ report's climb speed.
 
 `panel` is the airframe file's `[panel]`, the cockpit panel that the
 overlay draws (assets/aircraft/README.md, "Cockpit panel"), or null.
+`home` is the airport it starts at, the airframe file's `home_airport`, or null
+for the simulator's own.
 `armaments` is what it can be armed with, its usual armament first: the
 `id` and `name` of each `[[armament]]`, and whether it has guns. Air
 Combat is played with an aircraft that has some with guns.
@@ -172,6 +174,14 @@ def panel(table, where):
     }
 
 
+def home(airframe, where):
+    """The airport the aircraft starts at, or None; raises ValueError if it is no location indicator."""
+    code = airframe.get("home_airport")
+    if code is not None and not (isinstance(code, str) and len(code) == 4 and code.isascii() and code.isalpha() and code.isupper()):
+        raise ValueError("{}: home_airport {!r} is not four capital letters".format(where, code))
+    return code
+
+
 def entry(id, airframe_path, model, flight, picture, model_speeds):
     with open(airframe_path, "rb") as f:
         airframe = tomllib.load(f)
@@ -186,6 +196,7 @@ def entry(id, airframe_path, model, flight, picture, model_speeds):
         "model": model,
         "flight": flight,
         "preview": picture or None,
+        "home": home(airframe, airframe_path),
         "speeds": speeds(airframe, modelled, airframe_path),
         "panel": panel(airframe["panel"], airframe_path + ": panel") if "panel" in airframe else None,
         "armaments": [{"id": a["id"], "name": a["name"], "guns": "muzzles" in a} for a in airframe.get("armament", [])],

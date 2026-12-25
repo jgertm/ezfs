@@ -376,6 +376,7 @@ asked(
             "//input",
             "@crates//:serde_json",
         ],
+        "home_airport": [],
         "joystick": [
             ":app_native",
             "//input",

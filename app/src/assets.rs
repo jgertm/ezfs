@@ -470,6 +470,10 @@ pub struct Entry {
     pub model: String,
     pub flight: String,
     pub preview: Option<String>,
+    /// The airport it starts at where none is chosen, by its location
+    /// indicator; None for `start::HOME`.
+    #[serde(default)]
+    pub home: Option<String>,
     /// What the pilot is told of its speeds, as its airframe file gives
     /// them (tools/aircraft/manifest.py).
     #[serde(default)]

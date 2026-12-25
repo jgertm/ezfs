@@ -118,7 +118,8 @@ pub(crate) const PLACE: [&str; 5] = ["lat", "lon", "agl", "heading", "pitch"];
 /// `airport` is Palo Alto, which the tutorial flies from.
 fn stay(app: &mut App) {
     app.start.settings.airport = None;
-    app.start.settings.runway = Some(app.runway.clone());
+    // The usual runway is no choice: another aircraft goes to its own airport.
+    app.start.settings.runway = (app.runway != crate::start::RUNWAY).then(|| app.runway.clone());
     app.start.place = None;
     app.start.agl = 0.0;
     app.start.heading = None;
@@ -613,7 +614,7 @@ pub fn start(app: &mut App, step: usize) {
     let mut asked = app.start.clone();
     asked.settings.tutorial = Some(name);
     let flown = crate::start::flown(&asked);
-    let Ok(chosen) = crate::start::chosen(&flown, &app.home, None) else { return };
+    let Ok(chosen) = crate::start::chosen(&flown, &app.home, None, None) else { return };
     let before = Before { flight: app.flight, mode: app.start.settings.mode, combat: app.combat.take(), site: app.site.clone(), code: app.code.clone(), airport: app.airport.clone(), runway: app.runway.clone(), placing: app.placing };
     app.tutorial_before.get_or_insert(before);
     app.start.settings.mode = Mode::Free;

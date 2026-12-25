@@ -4,7 +4,8 @@
 //! The aircraft stands on the centreline of Palo Alto's runway 31, 30 m
 //! from its end, pointing down it, its parking brake set and shown: when
 //! the scene has loaded, five seconds later, after a restart on final
-//! and back on the runway, and after each other aircraft is chosen. Its
+//! and back on the runway, and after each other aircraft is chosen that
+//! has no airport of its own; one that has stands there. Its
 //! place is held to the runway's ends in the build's record, worked out
 //! here on the ellipsoid, not by `session::airport::Site`.
 
@@ -78,13 +79,14 @@ fn restart(sim: &mut headless::Sim, row: &str) {
     until(sim, 600, "the menu closed", |sim| menu(sim).is_empty());
 }
 
-/// The id and name of each aircraft the build offers, in its order.
-fn listed() -> Vec<(String, String)> {
+/// The id, the name and the own airport of each aircraft the build
+/// offers, in its order.
+fn listed() -> Vec<(String, String, Option<String>)> {
     let path = "assets/aircraft/aircraft.json";
     let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
     let list: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{path}: {e}"));
     let field = |entry: &serde_json::Value, key: &str| entry[key].as_str().unwrap_or_else(|| panic!("{path}: {key}")).to_string();
-    list.as_array().expect("a list").iter().map(|entry| (field(entry, "id"), field(entry, "name"))).collect()
+    list.as_array().expect("a list").iter().map(|entry| (field(entry, "id"), field(entry, "name"), entry["home"].as_str().map(String::from))).collect()
 }
 
 /// Chooses an aircraft from its menu and flies it.
@@ -114,12 +116,18 @@ fn the_flight_starts_on_the_centreline_of_runway_31() {
     run_for(sim, 3.0);
     assert_at_the_start(sim, "after a restart on the runway");
 
-    // Each other aircraft starts where the first did.
+    // Each other aircraft starts where the first did, or at its own airport.
     // The build's list, last to first: the first is flown already.
-    for (id, name) in listed().iter().rev() {
+    for (id, name, home) in listed().iter().rev() {
         choose_aircraft(sim, id, name);
         run_for(sim, 3.0);
-        assert_at_the_start(sim, &format!("switched to {id}"));
+        let Some(home) = home else {
+            assert_at_the_start(sim, &format!("switched to {id}"));
+            continue;
+        };
+        let shown = flight(sim);
+        assert_eq!(shown["airport"], home.as_str(), "switched to {id}");
+        assert!(shown["ground_speed"].as_f64().is_some_and(|v| v < 0.1) && shown["parking_brake"] == true, "switched to {id}: {shown}");
     }
 }
 

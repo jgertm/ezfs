@@ -77,7 +77,6 @@ The noise of the flaps and the gear is thus in the level of the fan.
 - The slats go to their full travel at flaps 1. The aircraft has a position between, and extends the slats from it near the stall.
 - After the stall, the lift with flaps 40 falls less than Boeing's curve does. At 25 degrees it is 85% of the greatest lift, and the curve has 65%.
 - The aircraft has no stick shaker, stick pusher, speed trim, Mach trim, or elevator feel that changes with the speed.
-- The game starts at Palo Alto, whose runway is too short for this aircraft. Select a larger airport, such as San Francisco.
 - The brakes do not become hot. The tyres have no speed limit.
 - The published runway lengths are for the wing without winglets.
 - The [flight model](../../../sim/README.md) has the limits of the turbofan, the spoilers, and the autobrake.

@@ -318,7 +318,8 @@ impl Default for Start {
 /// one in use in the prevailing wind.
 pub const RUNWAY: &str = "31";
 
-/// The airport flights start at with no `airport` in the address, whose
+/// The airport flights start at with no `airport` in the address and none
+/// of the aircraft's own (`assets::Entry::home`), whose
 /// runways the page has in a file of their own (`assets::AIRPORT`).
 pub const HOME: &str = "KPAO";
 
@@ -343,20 +344,28 @@ pub struct Chosen {
     pub site: Site,
 }
 
+/// The airport `start` needs the index for: the one it names, or `based`,
+/// the aircraft's own, if it names no runway. A start at a place has the
+/// airport for its next start on a runway, as after a crash.
+pub fn indexed<'a>(start: &'a Start, based: Option<&'a str>) -> Option<&'a str> {
+    start.settings.airport.as_deref().or(based.filter(|_| start.settings.runway.is_none()))
+}
+
 /// The airport and runway `start` asks for: Palo Alto from `home`, its
-/// own file, unless it names an airport, which is then looked up in
+/// own file, or the one `indexed` gives, which is then looked up in
 /// `index`, which the caller has fetched; the runway it names, or by
 /// default 31 at Palo Alto and elsewhere the end most into the start's
 /// wind.
-pub fn chosen(start: &Start, home: &Airport, index: Option<&session::index::Index>) -> Result<Chosen, String> {
-    let (code, airport) = match &start.settings.airport {
+pub fn chosen(start: &Start, home: &Airport, based: Option<&str>, index: Option<&session::index::Index>) -> Result<Chosen, String> {
+    let asked = indexed(start, based);
+    let (code, airport) = match asked {
         None => (HOME.to_string(), home.clone()),
         Some(code) => {
             let index = index.ok_or("the index of airports is not loaded")?;
-            (code.clone(), index.airport(code).ok_or(format!("airport={code}: not an airport the simulator has"))?)
+            (code.to_string(), index.airport(code).ok_or(format!("airport={code}: not an airport the simulator has"))?)
         }
     };
-    let runway = match (&start.settings.runway, &start.settings.airport) {
+    let runway = match (&start.settings.runway, asked) {
         (Some(runway), _) => runway.clone(),
         (None, None) => RUNWAY.to_string(),
         (None, Some(_)) => airport.into_wind(start.settings.weather().wind).ok_or(format!("{code}: no runway"))?.id.clone(),

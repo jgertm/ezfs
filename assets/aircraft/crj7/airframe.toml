@@ -1,5 +1,6 @@
 name = "Bombardier CRJ-700"
 icao_type = "CRJ7"
+home_airport = "KSFO"
 
 [units]
 length = "m"

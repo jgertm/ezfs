@@ -75,7 +75,6 @@ The level of the fan is fitted to the certified noise below the approach, and ha
 - The slats go to their full travel at flaps 1.
 - An engine adds its reserve thrust at full throttle when the other one stops, at any height and speed. The aircraft does this only near the ground.
 - The aircraft has no stick shaker, stick pusher, Mach trim, or elevator feel that changes with the speed.
-- The game starts at Palo Alto, whose runway is too short for this aircraft. Select a larger airport, such as San Francisco.
 - The brakes do not become hot. The tyres have no speed limit.
 - The [flight model](../../../sim/README.md) has the limits of the turbofan and the spoilers.
 
