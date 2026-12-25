@@ -151,6 +151,15 @@ def numbers(value, count, where):
     return value
 
 
+def airspeed_marks(table, where):
+    """The marks of an airspeed dial, whole knots as `instruments::AirspeedMarks` reads them; raises ValueError if they are out of order."""
+    white, green, red = (table.get(k) for k in ("white", "green", "red"))
+    speeds = numbers(white, 2, where + ".white") + numbers(green, 2, where + ".green") + [red]
+    if not all(isinstance(v, int) for v in speeds) or not white[0] < green[0] < white[1] < green[1] < red <= 200:
+        raise ValueError("{}: a white and a green arc and a red line in whole knots, in order on a 200 kt dial, not {!r}".format(where, table))
+    return {"white": white, "green": green, "red": red}
+
+
 def panel(table, where):
     """An airframe file's `[panel]` as `instruments::Panel` reads it (app/src/instruments.rs); raises ValueError if it is not well formed."""
     missing = [k for k in ("kind", "size", "centre", "scale", "attitude") if k not in table]
@@ -172,6 +181,9 @@ def panel(table, where):
         fields = ("airspeed", "mach", "fan", "fan_limit")
         numbers([marks.get(k) for k in fields], len(fields), where + ".transport")
         marks = {**{k: marks[k] for k in fields}, "tanks": numbers(marks.get("tanks"), 3, where + ".transport.tanks")}
+    arcs = table.get("airspeed")
+    if (arcs is not None) != (kind == "six_pack"):
+        raise ValueError("{}.airspeed: a six_pack needs it, and no other kind".format(where))
     return {
         "kind": kind,
         "size": size,
@@ -183,6 +195,7 @@ def panel(table, where):
             "radius": face["radius"],
         },
         "transport": marks,
+        "airspeed": airspeed_marks(arcs, where + ".airspeed") if arcs else None,
     }
 
 

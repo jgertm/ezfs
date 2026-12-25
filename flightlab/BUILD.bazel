@@ -152,6 +152,7 @@ rust_binary(
     data = [
         "//assets/aircraft/c172sp:flight",
         "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/pa28:flight",
         "//assets/aircraft/pc21:flight",
         "//assets/aircraft/t38a:flight",
     ],

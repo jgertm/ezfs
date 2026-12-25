@@ -5765,6 +5765,9 @@ struct Aircraft {
     /// The indices of what is not a rotor's blade, which come first; the
     /// blades' follow.
     body_count: u32,
+    /// The first of those, without the nodes that the cockpit view leaves
+    /// out (`model::Node::outside_only`).
+    inside_count: u32,
     /// Its rotors (`model::rotors`), at most `MAX_ROTORS`.
     rotors: Vec<model::Rotor>,
     /// The size of the vertex and of the index buffer, bytes.
@@ -5813,7 +5816,7 @@ fn aircraft(
     let rotors: Vec<model::Rotor> = model::rotors(model).into_iter().take(MAX_ROTORS).collect();
     // The blades' triangles after the rest, each corner tagged with its
     // rotor (`ModelVertex::material`).
-    let (mut vertices, mut body, mut blades) = (Vec::new(), Vec::<u32>::new(), Vec::<u32>::new());
+    let (mut vertices, mut body, mut outside, mut blades) = (Vec::new(), Vec::<u32>::new(), Vec::<u32>::new(), Vec::<u32>::new());
     for (node, mesh) in model.nodes.iter().enumerate().filter_map(|(i, n)| Some((i, n.mesh?))) {
         let rotor = rotors.iter().position(|r| r.node == node);
         for primitive in &model.meshes[mesh].primitives {
@@ -5828,7 +5831,8 @@ fn aircraft(
                 material: primitive.material as u16,
             }));
             let Some(r) = rotor else {
-                body.extend(primitive.indices.iter().map(|i| first + i));
+                let part = if model.nodes[node].outside_only { &mut outside } else { &mut body };
+                part.extend(primitive.indices.iter().map(|i| first + i));
                 continue;
             };
             vertices.extend(primitive.positions.iter().zip(&primitive.normals).map(|(p, n)| ModelVertex {
@@ -5846,8 +5850,9 @@ fn aircraft(
             }
         }
     }
-    let body_count = body.len() as u32;
-    let indices: Vec<u32> = body.into_iter().chain(blades).collect();
+    let inside_count = body.len() as u32;
+    let body_count = inside_count + outside.len() as u32;
+    let indices: Vec<u32> = body.into_iter().chain(outside).chain(blades).collect();
     let mut uniform = AircraftUniform::zeroed();
     for (slot, material) in uniform.materials.iter_mut().zip(&model.materials) {
         *slot = [material.base_color, [material.metallic, material.roughness, 0.0, 0.0]];
@@ -5879,6 +5884,7 @@ fn aircraft(
         indices: buffer("aircraft indices", bytemuck::cast_slice(&indices), wgpu::BufferUsages::INDEX),
         index_count: indices.len() as u32,
         body_count,
+        inside_count,
         rotors,
         vertex_bytes: size_of_val(vertices.as_slice()) as u64,
         index_bytes: size_of_val(indices.as_slice()) as u64,
@@ -11066,7 +11072,8 @@ impl Renderer {
             // the rotors' discs stand in for (`Draw::RotorShadow`).
             Draw::AircraftShadow => self.draw_aircraft(pass, 0..self.aircraft.body_count),
             Draw::Aircraft => {
-                let own = view.is_none_or(|view| view.aircraft_drawn).then(|| self.draw_aircraft(pass, 0..self.aircraft.body_count)).unwrap_or_default();
+                let count = if view.is_some_and(|view| view.from_cockpit) { self.aircraft.inside_count } else { self.aircraft.body_count };
+                let own = view.is_none_or(|view| view.aircraft_drawn).then(|| self.draw_aircraft(pass, 0..count)).unwrap_or_default();
                 let flyers = self.draw_flyers(pass);
                 Drawn { draw_calls: own.draw_calls + flyers.draw_calls, triangles: own.triangles + flyers.triangles }
             }

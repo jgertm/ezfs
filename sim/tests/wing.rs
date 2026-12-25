@@ -87,6 +87,7 @@ fn wing_of(section: Section, span: f64, chord: impl Fn(f64) -> f64, n: usize) ->
                 strength: None,
                 gear_up_stop: None,
                 trim_slows_above: None,
+                one_gearing: false,
             };
             ControlSystem {
                 pitch: channel(Controller::Stick),

@@ -89,6 +89,9 @@ pub struct Node {
     /// The armament it is part of (`sim::armament`): not there with
     /// another (`pose`).
     pub armament: Option<String>,
+    /// Whether the cockpit view leaves it out: the posts, the roof and
+    /// their lining. It is drawn from outside, and it always casts a shadow.
+    pub outside_only: bool,
     /// Index into `Model::meshes`.
     pub mesh: Option<usize>,
 }
@@ -183,6 +186,8 @@ struct Extras {
     aircraft: Option<Record>,
     articulation: Option<Articulation>,
     armament: Option<String>,
+    #[serde(default)]
+    outside_only: bool,
 }
 
 fn extras(node: &gltf::Node) -> Result<Extras, String> {
@@ -211,6 +216,7 @@ fn visit(node: &gltf::Node, parent: Option<usize>, nodes: &mut Vec<Node>) -> Res
         translation: Vec3::from(translation),
         articulation: extras.articulation,
         armament: extras.armament,
+        outside_only: extras.outside_only,
         mesh: node.mesh().map(|mesh| mesh.index()),
     });
     node.children().try_fold(Vec::from_iter(extras.aircraft), |mut records, child| {

@@ -1,0 +1,21 @@
+# Piper PA-28-181 Archer III: engine and ceilings, transcribed from the handbook.
+#
+# Units are those of the handbook and are part of each column name. See
+# ../../README.md for the file format and documents.toml for the
+# documents cited.
+
+[values.engine]
+citation = { document = "poh", page = "2-3", pdf_page = 27 }
+model = "Lycoming O-360-A4M"
+rated_power_bhp = 180
+rated_rpm = 2700
+static_rpm_min = 2240
+static_rpm_max = 2340
+propeller_diameter_in = 76
+
+[values.performance]
+citation = { document = "poh", figure = "5-15, 5-21", page = "5-18, 5-24", pdf_page = 124 }
+note = "The ceilings are printed on the climb chart; the speed at full throttle was read off the cruise chart, to about 1 kt."
+service_ceiling_ft = 14085
+absolute_ceiling_ft = 16400
+max_speed_sea_level_kt = 133

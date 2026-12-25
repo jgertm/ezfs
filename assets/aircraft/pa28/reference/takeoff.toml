@@ -1,0 +1,71 @@
+# Piper PA-28-181 Archer III: take-off distances, transcribed from the handbook.
+#
+# Units are those of the handbook and are part of each column name. See
+# ../../README.md for the file format and documents.toml for the
+# documents cited.
+
+[[table]]
+id = "takeoff_flaps_up"
+title = "Flaps Up Takeoff"
+citation = { document = "poh", figure = "5-7, 5-11", page = "5-14, 5-16", pdf_page = 120 }
+conditions = { weight_lb = 2550, flaps_deg = 0, power = "full throttle before brake release", runway = "paved, level, dry", wind_kt = 0, lift_off_kias = 60, speed_at_50ft_kias = 65 }
+notes = [
+  "A chart: the lines were read off a picture of the page, to about 25 ft. Points are at the ends of each line and, where it bends, on a standard day.",
+]
+keys = ["pressure_altitude_ft", "temperature_c"]
+columns = ["pressure_altitude_ft", "temperature_c", "ground_roll_ft", "total_over_50ft_ft"]
+checks = [
+  { column = "ground_roll_ft", increases_with = "temperature_c" },
+  { column = "total_over_50ft_ft", increases_with = "temperature_c" },
+  { column = "ground_roll_ft", less_than = "total_over_50ft_ft" },
+]
+rows = [
+  [0, 0, 915, 1724],
+  [0, 15, 1071, 2009],
+  [0, 50, 1487, 2778],
+  [2000, -4, 1049, 1959],
+  [2000, 11, 1209, 2263],
+  [2000, 46, 1701, 3171],
+  [4000, -8, 1201, 2213],
+  [4000, 7, 1400, 2606],
+  [4000, 42, 1964, 3609],
+  [6000, -12, 1377, 2524],
+  [6000, 3, 1610, 2968],
+  [6000, 38, 2266, 4149],
+  [8000, -16, 1564, 2886],
+  [8000, -1, 1854, 3394],
+  [8000, 34, 2621, 4771],
+]
+
+[[table]]
+id = "takeoff_flaps_25"
+title = "25 Degrees Flaps Takeoff"
+citation = { document = "poh", figure = "5-9, 5-13", page = "5-15, 5-17", pdf_page = 121 }
+conditions = { weight_lb = 2550, flaps_deg = 25, power = "full throttle before brake release", runway = "paved, level, dry", wind_kt = 0, lift_off_kias = 55, speed_at_50ft_kias = 60 }
+notes = [
+  "A chart: the lines were read off a picture of the page, to about 25 ft. Points are at the ends of each line and, where it bends, on a standard day.",
+]
+keys = ["pressure_altitude_ft", "temperature_c"]
+columns = ["pressure_altitude_ft", "temperature_c", "ground_roll_ft", "total_over_50ft_ft"]
+checks = [
+  { column = "ground_roll_ft", increases_with = "temperature_c" },
+  { column = "total_over_50ft_ft", increases_with = "temperature_c" },
+  { column = "ground_roll_ft", less_than = "total_over_50ft_ft" },
+]
+rows = [
+  [0, 0, 966, 1370],
+  [0, 15, 1126, 1601],
+  [0, 50, 1579, 2215],
+  [2000, -4, 1091, 1562],
+  [2000, 11, 1290, 1818],
+  [2000, 46, 1804, 2548],
+  [4000, -8, 1259, 1780],
+  [4000, 7, 1491, 2094],
+  [4000, 42, 2082, 2913],
+  [6000, -12, 1453, 2030],
+  [6000, 3, 1716, 2388],
+  [6000, 38, 2402, 3354],
+  [8000, -16, 1663, 2324],
+  [8000, -1, 1964, 2746],
+  [8000, 34, 2783, 3873],
+]

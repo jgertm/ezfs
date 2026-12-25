@@ -1,0 +1,44 @@
+# The documents the reference data in this directory was transcribed from.
+#
+# None of them is in the repository. `retrieved_from` and `sha256` identify
+# the copy the numbers were read from. `pdf_page` in a citation counts pages
+# of that file from 1; `page` is the page number printed in the document.
+
+[poh]
+title = "Piper PA-28-181 Archer III Pilot's Operating Handbook and FAA Approved Airplane Flight Manual"
+number = "VB-2266"
+revision = "issued April 16, 2013, revised April 22, 2013"
+publisher = "Piper Aircraft, Inc."
+note = "For airplanes with the Garmin G1000. The airframe, the engine and the performance are those of the Archer III with round instruments."
+retrieved_from = "https://www.andrews.edu/cp/aviation/resources/archeriii-poh.pdf"
+retrieved_on = "2026-12-24"
+sha256 = "5adec05651a0ac982b8d2db04651d8ee0b4300c870f9bee5426a623a7d192f92"
+
+[poh2]
+title = "Piper PA-28-181 Cherokee Archer II Pilot's Operating Handbook"
+number = "VB-790"
+revision = "issued June 18, 1976, revised July 12, 1977"
+publisher = "Piper Aircraft Corporation"
+note = "Only the three-view is used."
+retrieved_from = "https://longislandaviators.com/wp-content/uploads/2019/02/PA-28-181-POH-N727AC.pdf"
+retrieved_on = "2026-12-24"
+sha256 = "a0ee3a1989c20b0270cc07667955de495039241f1f7637a70836c738b07d95ac"
+
+[mm]
+title = "PA-28-181 Airplane Maintenance Manual"
+number = "761-679"
+revision = "reissued July 30, 1994"
+publisher = "Piper Aircraft Corporation"
+note = "Dimensions, station references and control travels."
+retrieved_from = "http://www.aeroelectric.com/Reference_Docs/Piper/pa-28-181_mmv1994.pdf"
+retrieved_on = "2026-12-24"
+sha256 = "a511032bd99770f07726e5c6d23cd18b2e60c39ea926198268c3a82803ad83fa"
+
+[tcds]
+title = "Type Certificate Data Sheet 2A13, section XV"
+number = "2A13"
+revision = "Revision 48"
+publisher = "Federal Aviation Administration"
+retrieved_from = "https://touringmachine.com/Cherokee/PDFs/Cherokee%20Type%20Certificate%20Data%20Sheet%202A13.pdf"
+retrieved_on = "2026-12-24"
+sha256 = "51d4cab21a56268fe1026a2566ae10bf5db91519799d3e8b1546778c29eff801"

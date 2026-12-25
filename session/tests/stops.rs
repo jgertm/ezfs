@@ -6,7 +6,7 @@ use input::{Inputs, Keys, Pad, Saved, Tracking};
 use session::flight::{self, Flight};
 use sim::{Aircraft, Earth};
 
-const FLEET: [&str; 6] = ["b738", "crj7", "c172sp", "pc21", "f4u", "t38a"];
+const FLEET: [&str; 7] = ["b738", "crj7", "c172sp", "pa28", "pc21", "f4u", "t38a"];
 
 fn aircraft(id: &str) -> Aircraft {
     Aircraft::from_json(&std::fs::read_to_string(format!("assets/aircraft/{id}/flight.json")).unwrap()).unwrap()

@@ -1,0 +1,26 @@
+# Recordings of the aircraft for its sound comparison: sound/README.md.
+
+[[recording]]
+power = "idle"
+place = "chase"
+video = "4GeWLXcSkFo" # Simply Seth: an Archer after its start, seen from the ramp
+from = 48.0
+to = 57.0
+speed = 1183
+
+[[recording]]
+power = "full"
+place = "chase"
+video = "uDMPCp7OkSc" # Geraldo Marcicano: an Archer III flies past after take-off
+from = 35.5
+to = 38.5
+speed = 2277 # as heard, the aircraft flying away
+distance = 200 # estimated from the picture
+
+[[recording]]
+power = "full"
+place = "cockpit"
+video = "M14ysCCGo1U" # Marc Ulm: an Archer III in the climb, 2400 rev/min
+from = 126.0
+to = 134.0
+speed = 2398

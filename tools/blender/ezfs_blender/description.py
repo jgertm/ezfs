@@ -17,6 +17,8 @@ A description is plain data:
                                       # hinge or slide direction, station frame
                 "armament": None      # optional: the id of the [[armament]] it is
                                       # part of, and drawn with
+                "outside_only": False # optional: true for what the cockpit view
+                                      # leaves out (assets/aircraft/README.md)
                }, ...]}
 
 A part's name becomes its node's name. `metadata` must hold the root

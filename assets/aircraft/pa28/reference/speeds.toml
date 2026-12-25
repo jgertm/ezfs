@@ -1,0 +1,163 @@
+# Piper PA-28-181 Archer III: airspeed limitations, stall speeds and airspeed calibration, transcribed from the handbook.
+#
+# Units are those of the handbook and are part of each column name. See
+# ../../README.md for the file format and documents.toml for the
+# documents cited.
+
+[[table]]
+id = "airspeed_limitations"
+title = "Airspeed Limitations"
+citation = { document = "poh", page = "2-1, 2-2", pdf_page = 25 }
+conditions = {}
+notes = [
+  "weight_lb is 0 where the limit does not depend on weight.",
+]
+keys = ["symbol", "weight_lb"]
+columns = ["symbol", "weight_lb", "kcas", "kias", "meaning"]
+rows = [
+  ["vne", 0, 148, 154, "never exceed"],
+  ["vno", 0, 121, 125, "maximum structural cruising"],
+  ["vo", 2550, 111, 113, "maximum operating maneuvering"],
+  ["vo", 1917, 96, 98, "maximum operating maneuvering"],
+  ["vfe", 0, 100, 102, "maximum flaps extended"],
+]
+
+[[table]]
+id = "airspeed_indicator_markings"
+title = "Airspeed Indicator Markings"
+citation = { document = "poh", page = "2-2", pdf_page = 26 }
+conditions = {}
+notes = [
+  "The red line is a single value: low and high are equal.",
+]
+keys = ["marking"]
+columns = ["marking", "low_kias", "high_kias"]
+checks = [
+  { column = "low_kias", not_greater_than = "high_kias" },
+]
+rows = [
+  ["white_arc", 45, 102],
+  ["green_arc", 50, 125],
+  ["yellow_arc", 125, 154],
+  ["red_line", 154, 154],
+]
+
+[values.operating_speeds]
+citation = { document = "poh", page = "4-2", pdf_page = 80 }
+note = "At 2550 pounds."
+best_rate_of_climb_kias = 76
+best_angle_of_climb_kias = 64
+final_approach_flaps_40_kias = 66
+initial_approach_kias = 75
+best_glide_kias = 76
+
+[[table]]
+id = "stall_speeds"
+title = "Stall Speeds"
+citation = { document = "poh", figure = "5-5", page = "5-13", pdf_page = 119 }
+conditions = { power = "off", bank_deg = 0 }
+notes = [
+  "A chart: the lines were read off a picture of the page, to about half a knot. Points are at the ends of each line and, where it bends, on a standard day.",
+  "The chart has no centre of gravity.",
+]
+keys = ["weight_lb", "flaps_deg"]
+columns = ["weight_lb", "flaps_deg", "kias"]
+checks = [
+  { column = "kias", increases_with = "weight_lb" },
+  { column = "kias", decreases_with = "flaps_deg" },
+]
+rows = [
+  [2550, 0, 50.0],
+  [2550, 25, 49.0],
+  [2550, 40, 45.0],
+  [2000, 0, 45.7],
+  [2000, 25, 44.2],
+  [2000, 40, 41.3],
+]
+
+[[table]]
+id = "airspeed_calibration"
+title = "Airspeed System Calibration"
+citation = { document = "poh", figure = "5-3", page = "5-12", pdf_page = 118 }
+conditions = { weight_lb = 2550 }
+notes = [
+  "A chart: the lines were read off a picture of the page, to about half a knot. Points are at the ends of each line and, where it bends, on a standard day.",
+  "The chart has two lines, for flaps up and for 40 degrees.",
+]
+keys = ["static_source", "flaps_deg", "kias"]
+columns = ["static_source", "flaps_deg", "kias", "kcas"]
+checks = [
+  { column = "kcas", increases_with = "kias" },
+]
+rows = [
+  ["normal", 0, 50, 56.0],
+  ["normal", 0, 60, 62.5],
+  ["normal", 0, 64, 66.5],
+  ["normal", 0, 70, 72.1],
+  ["normal", 0, 76, 77.8],
+  ["normal", 0, 80, 81.5],
+  ["normal", 0, 90, 90.0],
+  ["normal", 0, 102, 100.0],
+  ["normal", 0, 113, 111.0],
+  ["normal", 0, 125, 120.5],
+  ["normal", 0, 154, 148.0],
+  ["normal", 40, 45, 51.0],
+  ["normal", 40, 50, 54.0],
+  ["normal", 40, 60, 62.3],
+  ["normal", 40, 66, 68.0],
+  ["normal", 40, 75, 76.0],
+  ["normal", 40, 90, 89.0],
+  ["normal", 40, 102, 100.0],
+]
+
+[[cross_check]]
+what = "Vne 154 KIAS is 148 KCAS on the calibration chart"
+table = "airspeed_calibration"
+where = { flaps_deg = 0 }
+interpolate = { kias = 154 }
+column = "kcas"
+expect = 148
+tolerance = 0.6
+
+[[cross_check]]
+what = "Vno 125 KIAS is 121 KCAS on the calibration chart"
+table = "airspeed_calibration"
+where = { flaps_deg = 0 }
+interpolate = { kias = 125 }
+column = "kcas"
+expect = 121
+tolerance = 0.6
+
+[[cross_check]]
+what = "Vo at 2550 lb, 113 KIAS is 111 KCAS on the calibration chart"
+table = "airspeed_calibration"
+where = { flaps_deg = 0 }
+interpolate = { kias = 113 }
+column = "kcas"
+expect = 111
+tolerance = 0.6
+
+[[cross_check]]
+what = "Vfe 102 KIAS is 100 KCAS on the calibration chart"
+table = "airspeed_calibration"
+where = { flaps_deg = 40 }
+interpolate = { kias = 102 }
+column = "kcas"
+expect = 100
+tolerance = 0.6
+
+[[cross_check]]
+what = "the white arc starts at the stall speed with full flaps"
+table = "stall_speeds"
+where = { weight_lb = 2550, flaps_deg = 40 }
+column = "kias"
+expect = 45
+tolerance = 0.5
+
+[[cross_check]]
+what = "the green arc starts at the stall speed with the flaps up"
+table = "stall_speeds"
+where = { weight_lb = 2550, flaps_deg = 0 }
+column = "kias"
+expect = 50
+tolerance = 0.5
