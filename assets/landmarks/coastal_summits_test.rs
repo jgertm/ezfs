@@ -1,6 +1,6 @@
 //! Independent features of the delivered piers and summit buildings.
 use glam::{DVec2, DVec3};
-use landmark::{index::Index, mesh::PlacedLevel, plan::Plan};
+use landmark::plan::Plan;
 use serde_json::Value;
 use std::fs;
 fn read(path: &str) -> Value {
@@ -113,21 +113,12 @@ fn summit_beacon_above_its_observation_tower() {
 }
 #[test]
 fn delivered_landmarks_have_drawable_levels() {
-    let index =
-        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
     for id in ["candlestick", "diablo", "lick", "umunhum"] {
         let s = survey(id);
-        let e = index
-            .landmarks
-            .iter()
-            .find(|e| e.name == s["name"].as_str().unwrap())
-            .unwrap();
+        let e = delivered::landmark(s["name"].as_str().unwrap());
         assert!(e.thickness > 0. && e.levels.len() >= 2);
         for level in &e.levels {
-            let mesh = PlacedLevel::decode(&fs::read(&level.path).unwrap())
-                .unwrap()
-                .model
-                .mesh();
+            let mesh = delivered::mesh(level);
             assert!(!mesh.indices.is_empty());
             assert_eq!(mesh.indices.len() as u64 / 3, level.triangles);
         }

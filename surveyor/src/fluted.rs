@@ -35,35 +35,23 @@ struct Args {
     terrain: Vec<PathBuf>,
 }
 fn q(samples: impl Iterator<Item = f64>, f: f64) -> Result<f64, String> {
-    let mut v: Vec<_> = samples.collect();
-    if v.is_empty() {
-        return Err("empty tower section".into());
-    }
-    let i = ((v.len() - 1) as f64 * f).round() as usize;
-    Ok(*v.select_nth_unstable_by(i, f64::total_cmp).1)
+    let mut samples: Vec<_> = samples.collect();
+    lidar::quantile(&mut samples, f).ok_or("empty tower section".into())
 }
 fn angle(p: DVec3) -> f64 {
     p.y.atan2(p.x)
 }
 fn main() -> Result<(), String> {
     let a = Args::parse();
-    let map = Extract::from_json(&fs::read_to_string(a.map).map_err(|e| e.to_string())?)?;
-    let way = |id| {
-        map.way(id)
-            .and_then(|w| map.line(w))
-            .ok_or_else(|| format!("missing tower way {id}"))
-    };
-    let shaft = way(a.shaft)?;
+    let map = Extract::read(&a.map)?;
+    let shaft = map.outline(a.shaft)?;
     let plan = Plan::at(Geodetic::from_degrees(shaft[0].0, shaft[0].1, 0.));
     let ring = |id| -> Result<Vec<[f64; 2]>, String> {
-        let mut pts = way(id)?;
-        if pts.pop() != pts.first().copied() {
-            return Err("open tower footprint".into());
-        }
-        Ok(pts
+        Ok(map
+            .outline(id)?
             .into_iter()
             .map(|(lat, lon)| {
-                plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.)))
+                plan.flat(lat, lon)
                     .truncate()
                     .to_array()
             })
@@ -103,11 +91,7 @@ fn main() -> Result<(), String> {
         return Err("expected NAD83(2011) tower lidar".into());
     }
     let xyz = |r: &lidar::Return| {
-        plan.of(geodesy::to_ecef(Geodetic {
-            lat: r.lat,
-            lon: r.lon,
-            height: r.height,
-        }))
+        plan.of_geodetic(r.geodetic())
     };
     let ground: Vec<_> = cloud
         .returns
@@ -195,7 +179,7 @@ fn main() -> Result<(), String> {
             let height = terrain
                 .height(g.lat.to_degrees(), g.lon.to_degrees())
                 .ok_or("tower outside terrain")?;
-            bottom = bottom.min(plan.of(geodesy::to_ecef(Geodetic { height, ..g })).z);
+            bottom = bottom.min(plan.of_geodetic(Geodetic { height, ..g }).z);
         }
         courses.push(json!({"outline":poly,"top":roof,"bottom":bottom,"material":17}));
     }

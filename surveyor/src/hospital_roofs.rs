@@ -1,4 +1,5 @@
 //! Fit hospital building envelopes to the mapped polygons and roof returns.
+mod campuses;
 mod datum;
 #[allow(dead_code)]
 mod dof;
@@ -6,12 +7,12 @@ mod lidar;
 mod nadcon;
 
 use building::shape;
+use campuses::{Campus, Outline, Tlof};
 use clap::Parser;
-use geodesy::{Geodetic, to_ecef};
+use geodesy::Geodetic;
 use glam::{DVec2, DVec3};
 use landmark::plan::Plan;
 use landmark_ground::Ground;
-use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -48,60 +49,7 @@ struct Args {
     positions: PathBuf,
 }
 
-#[derive(Deserialize)]
-struct Campus {
-    name: String,
-    bounds: [f64; 4],
-    buildings: Vec<Outline>,
-    #[serde(default)]
-    heliports: Vec<Heliport>,
-}
-#[derive(Deserialize)]
-struct Outline {
-    source: i64,
-    part: bool,
-    kind: u8,
-    parking: bool,
-    mapped_height: Option<f32>,
-    mapped_levels: Option<f32>,
-    microsoft_height: Option<f32>,
-    wall_family: Option<usize>,
-    wall_colour: Option<[u8; 3]>,
-    roof_family: Option<usize>,
-    roof_colour: Option<[u8; 3]>,
-    rings: Vec<Vec<[f64; 2]>>,
-}
-
 const FOOT: f64 = 0.3048;
-
-#[derive(Deserialize)]
-struct Heliport {
-    faa: String,
-    plate: String,
-    revised: String,
-    pads: Vec<Pad>,
-}
-#[derive(Deserialize)]
-struct Pad {
-    name: String,
-    record: [f64; 2],
-    outline: Option<Vec<[f64; 2]>>,
-    point: Option<[f64; 2]>,
-    tlof: Tlof,
-    d: f64,
-    msl_ft: f64,
-    agl_ft: f64,
-    rooftop: bool,
-    perimeter_lights: bool,
-    course: Option<f64>,
-    surface: Option<String>,
-}
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Tlof {
-    Rectangle([f64; 2]),
-    Circle(f64),
-}
 
 /// A pad's frame in the plan: its centre, the approach axis and the axis to its right.
 struct Frame {
@@ -293,12 +241,7 @@ fn pitched(ring: &[[f64; 2]], samples: &[(DVec2, f64)]) -> Option<Pitch> {
     let mut best = None;
     let mut best_error = f64::INFINITY;
     for axis in [along, along.perp()] {
-        let (lo, hi) = samples
-            .iter()
-            .map(|(p, _)| p.dot(axis))
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| {
-                (a.min(v), b.max(v))
-            });
+        let (lo, hi) = lidar::range(samples.iter().map(|(p, _)| p.dot(axis)));
         if hi - lo < 10. {
             continue;
         }
@@ -739,7 +682,7 @@ fn measure(
         let mut xy = vec![];
         for &[lat, lon] in ring {
             let h = ground.height(lat, lon).ok_or("footprint outside terrain")?;
-            let p = plan.of(to_ecef(Geodetic::from_degrees(lat, lon, h)));
+            let p = plan.of_geodetic(Geodetic::from_degrees(lat, lon, h));
             base = base.min(p.z);
             highest = highest.max(p.z);
             ground_points.push(p);
@@ -780,7 +723,7 @@ fn measure(
                 .map(|r| {
                     r.iter()
                         .map(|v| {
-                            plan.of(to_ecef(Geodetic::from_degrees(v[0], v[1], 0.)))
+                            plan.flat(v[0], v[1])
                                 .truncate()
                                 .to_array()
                         })
@@ -911,12 +854,7 @@ fn narrow(ring: &[[f64; 2]]) -> bool {
         let Some(axis) = (DVec2::from(*b) - DVec2::from(*a)).perp().try_normalize() else {
             return false;
         };
-        let (lo, hi) = ring
-            .iter()
-            .map(|p| DVec2::from(*p).dot(axis))
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
-                (lo.min(v), hi.max(v))
-            });
+        let (lo, hi) = lidar::range(ring.iter().map(|p| DVec2::from(*p).dot(axis)));
         hi - lo < 6.
     })
 }
@@ -984,15 +922,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if r.class != 6 && !r.single {
                 continue;
             }
-            let mut g = Geodetic {
-                lat: r.lat,
-                lon: r.lon,
-                height: r.height,
-            };
+            let mut g = r.geodetic();
             if adjustment == datum::Nad83::Nsrs2007 {
                 g = nadcon.correct_lidar(g, &geoid)?;
             }
-            let p = plan.of(to_ecef(g));
+            let p = plan.of_geodetic(g);
             let key = (cell(p.x), cell(p.y));
             let entry = cells.entry(key).or_default();
             if adjustment == datum::Nad83::Nsrs2007 {
@@ -1145,11 +1079,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
             .reduce(f64::max)
     };
-    let to_plan = |[lat, lon]: [f64; 2]| plan.of(to_ecef(Geodetic::from_degrees(lat, lon, 0.))).truncate();
+    let to_plan = |[lat, lon]: [f64; 2]| plan.flat(lat, lon).truncate();
     let ground_at = |p: DVec2| -> Result<f64, String> {
         let g = geodesy::from_ecef(plan.position(p.extend(0.)));
         let h = ground.height(g.lat.to_degrees(), g.lon.to_degrees()).ok_or("pad outside terrain")?;
-        Ok(plan.of(to_ecef(Geodetic { height: h, ..g })).z)
+        Ok(plan.of_geodetic(Geodetic { height: h, ..g }).z)
     };
     let navd88 = |p: DVec3| -> Result<f64, String> {
         let g = geodesy::wgs84_to_nad83(geodesy::from_ecef(plan.position(p)));

@@ -3,7 +3,6 @@ load("//tools/rust:defs.bzl", "rust_binary")
 rust_binary(
     name = "turbines",
     srcs = ["main.rs"],
-    edition = "2024",
     visibility = ["//assets/landmarks:__pkg__"],
     deps = [
         "//geodesy", "//landmark/format", "//landmark:ground", "//laps", "//lights/records", "//surveyor:nadcon", "//landmark/turbines/rotors",

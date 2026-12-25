@@ -25,6 +25,7 @@
 pub mod bmng;
 pub mod colour;
 
+use civil::days_from_civil;
 use terrain::TileId;
 
 /// Points along a side of a tile of the land.
@@ -128,19 +129,6 @@ pub fn decode_snorm(byte: i8) -> f32 {
 }
 
 impl LandTile {
-}
-
-/// Days since 1970-01-01 of a date in the proleptic Gregorian calendar:
-/// Howard Hinnant's `days_from_civil`
-/// (https://howardhinnant.github.io/date_algorithms.html), as
-/// `sky::time` has it.
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year - era * 400;
-    let day_of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) as i64 + 2) / 5 + day as i64 - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
 }
 
 /// Days of each month of a common year.

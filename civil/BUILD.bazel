@@ -1,0 +1,13 @@
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
+
+rust_library(
+    name = "civil",
+    srcs = ["lib.rs"],
+    visibility = ["//visibility:public"],
+)
+
+rust_test(
+    name = "civil_test",
+    size = "small",
+    crate = ":civil",
+)

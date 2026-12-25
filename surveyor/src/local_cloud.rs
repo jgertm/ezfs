@@ -1,7 +1,6 @@
 //! Survey returns in a landmark's local tangent plane, with horizontal
 //! NADCON5 adjustment for the 2010 Golden Gate survey.
 use crate::{datum, lidar, nadcon};
-use geodesy::Geodetic;
 use glam::DVec3;
 use landmark::plan::Plan;
 use std::path::{Path, PathBuf};
@@ -43,15 +42,11 @@ pub fn samples<T>(
         .returns
         .iter()
         .map(|r| {
-            let mut g = Geodetic {
-                lat: r.lat,
-                lon: r.lon,
-                height: r.height,
-            };
+            let mut g = r.geodetic();
             if survey.adjustment == datum::Nad83::Nsrs2007 {
                 g = adjustment.correct_lidar(g, &geoid)?;
             }
-            Ok(sample(r.class, plan.of(geodesy::to_ecef(g)), r.intensity))
+            Ok(sample(r.class, plan.of_geodetic(g), r.intensity))
         })
         .collect()
 }

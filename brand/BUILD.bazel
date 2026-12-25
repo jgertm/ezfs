@@ -12,7 +12,6 @@ exports_files(
 rust_binary(
     name = "brand",
     srcs = ["src/main.rs"],
-    edition = "2024",
     deps = [
         "@crates//:clap",
         "@crates//:resvg",
@@ -24,7 +23,6 @@ rust_test(
     size = "small",
     compile_data = ["logo.svg"],
     crate = ":brand",
-    edition = "2024",
 )
 
 # Square PNGs: `square` without the rounded corners, for platforms that

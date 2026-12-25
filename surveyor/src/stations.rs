@@ -42,12 +42,7 @@ pub(super) fn station(
                 .line(w)
                 .ok_or("incomplete platform line")?
                 .into_iter()
-                .map(|(lat, lon)| {
-                    s.plan
-                        .of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.)))
-                        .truncate()
-                        .to_array()
-                })
+                .map(|(lat, lon)| s.plan.flat(lat, lon).truncate().to_array())
                 .collect()
         };
         s.ways.insert(w.id);
@@ -195,10 +190,7 @@ pub(super) fn station(
             .iter()
             .filter(|n| n.tags.get("highway").is_some_and(|v| v == "street_lamp"))
         {
-            let xy = s
-                .plan
-                .of(geodesy::to_ecef(Geodetic::from_degrees(n.lat, n.lon, 0.)))
-                .truncate();
+            let xy = s.plan.flat(n.lat, n.lon).truncate();
             if !building::shape::contains(parts, xy.to_array()) {
                 continue;
             }
@@ -221,12 +213,7 @@ pub(super) fn station(
             .iter()
             .filter(|n| n.tags.get("amenity").is_some_and(|v| v == "shelter"))
         {
-            let at = s
-                .plan
-                .of(geodesy::to_ecef(Geodetic::from_degrees(
-                    node.lat, node.lon, 0.,
-                )))
-                .truncate();
+            let at = s.plan.flat(node.lat, node.lon).truncate();
             if !building::shape::contains(parts, at.to_array())
                 || canopies
                     .iter()
@@ -300,12 +287,7 @@ pub(super) fn station(
             Some(material::CANOPY_METAL),
         );
         let direction = axis(ring);
-        let (lo, hi) = ring
-            .iter()
-            .map(|p| DVec2::from_array(*p).dot(direction))
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| {
-                (lo.min(x), hi.max(x))
-            });
+        let (lo, hi) = lidar::range(ring.iter().map(|p| DVec2::from_array(*p).dot(direction)));
         shell["max_tolerance"] = json!(building::shape::area(r) / (hi - lo));
         s.shells.push(shell);
     }

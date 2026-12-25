@@ -3,9 +3,8 @@ rust_binary(
     name = "suspension",
     srcs = ["main.rs", "braced.rs", "self_anchored.rs", "frame.rs"],
     crate_root = "main.rs",
-    edition = "2024",
     aliases = {"//landmark/airports": "landmark"},
-    deps = ["//geodesy", "//landmark/airports", "//lights/records", "//laps", "@crates//:glam", "@crates//:serde", "@crates//:serde_json", "@crates//:clap"],
+    deps = ["//geodesy", "//landmark/airports", "//landmark/levels", "//lights/records", "//laps", "@crates//:glam", "@crates//:serde", "@crates//:serde_json", "@crates//:clap"],
     visibility = ["//visibility:public"],
 )
 
@@ -13,7 +12,6 @@ rust_binary(
     name = "published_profile",
     srcs = ["profile.rs", "frame.rs"],
     crate_root = "profile.rs",
-    edition = "2024",
     aliases = {"//landmark/airports": "landmark"},
     deps = ["//geodesy", "//landmark/airports", "//terrain", "@crates//:glam", "@crates//:serde", "@crates//:serde_json", "@crates//:clap"],
     visibility = ["//visibility:public"],

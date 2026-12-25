@@ -5,11 +5,11 @@ rust_binary(
     name = "refinery",
     srcs = ["main.rs", "//surveyor:dof_source"],
     crate_root = "main.rs",
-    edition = "2024",
     visibility = ["//assets/landmarks:__pkg__"],
     deps = [
         "//geodesy",
         "//landmark/format",
+        "//landmark/levels",
         "//landmark/records",
         "//landmark:ground",
         "//laps",
@@ -27,5 +27,4 @@ rust_test(
     name = "refinery_test",
     size = "small",
     crate = ":refinery",
-    edition = "2024",
 )

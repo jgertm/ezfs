@@ -258,7 +258,5 @@ fn main() -> std::process::ExitCode {
 /// Now, UTC, as ISO 8601 to the second.
 pub fn now() -> String {
     let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64;
-    let (y, m, d) = region::civil(s.div_euclid(86_400));
-    let t = s.rem_euclid(86_400);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", t / 3600, t / 60 % 60, t % 60)
+    civil::iso8601(s)
 }

@@ -1,8 +1,7 @@
 //! Flat banks of stadium lamps which stand clear of the grandstand roof.
-use super::quantile;
+use super::lidar::{clusters, quantile};
 use glam::{DVec2, DVec3};
 use serde::Serialize;
-use std::collections::BTreeMap;
 
 #[derive(Serialize)]
 pub struct Bank {
@@ -21,27 +20,9 @@ pub fn measure(points: &[DVec3], count: usize) -> Result<Vec<Bank>, String> {
     // The top four metres include the rectangular lamp heads. Three-metre
     // cells connect their separate fixtures. Reject isolated noise and insist
     // that the number of coherent arrays agrees with the operator's inventory.
-    let mut cells = BTreeMap::new();
-    for &p in points.iter().filter(|p| p.z >= crest - 4.0) {
-        let k = ((p.x / 3.).floor() as i32, (p.y / 3.).floor() as i32);
-        cells.entry(k).or_insert_with(Vec::new).push(p);
-    }
+    let lamps = points.iter().copied().filter(|p| p.z >= crest - 4.0);
     let mut banks = Vec::new();
-    while let Some((&seed, _)) = cells.first_key_value() {
-        let mut stack = vec![seed];
-        let mut group = Vec::new();
-        while let Some((x, y)) = stack.pop() {
-            if let Some(v) = cells.remove(&(x, y)) {
-                group.extend(v);
-                for u in x - 1..=x + 1 {
-                    for v in y - 1..=y + 1 {
-                        if cells.contains_key(&(u, v)) {
-                            stack.push((u, v));
-                        }
-                    }
-                }
-            }
-        }
+    for group in clusters(lamps, 3., |p| p.truncate()) {
         if group.len() < 20 {
             continue;
         }

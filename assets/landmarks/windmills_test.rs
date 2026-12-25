@@ -1,15 +1,11 @@
 //! Delivered meshes, placement and footprint ownership against source references.
 use glam::DVec3;
-use landmark::{index::Index, mesh::Model, plan::Plan};
+use landmark::plan::Plan;
 use std::fs;
 
 #[test]
 fn golden_gate_park_windmills_are_distinct_and_grounded() {
-    let index =
-        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    let map: serde_json::Value =
-        serde_json::from_slice(&fs::read("assets/landmarks/windmills_map.osm.json").unwrap())
-            .unwrap();
+    let map: serde_json::Value = delivered::json("windmills_map.osm.json");
     let terrain =
         landmark_ground::Ground::new(&["assets/terrain/bay_area_ground_8_81_181".into()], 13)
             .unwrap();
@@ -50,7 +46,7 @@ fn golden_gate_park_windmills_are_distinct_and_grounded() {
             "delivered dry ground"
         );
         assert!(terrain.water(lat, lon).unwrap() < 0.5);
-        let entry = index.landmarks.iter().find(|e| e.name == name).unwrap();
+        let entry = delivered::landmark(name);
         assert_eq!(entry.levels.len(), 2);
         assert!(
             entry
@@ -74,9 +70,7 @@ fn golden_gate_park_windmills_are_distinct_and_grounded() {
         // are deliberately absent from ownership and from the generated mesh.
         assert_eq!(ownership["osm_relations"], serde_json::json!([]));
         for level in &entry.levels {
-            let mesh = Model::decode(&fs::read(&level.path).unwrap())
-                .unwrap()
-                .mesh();
+            let mesh = delivered::mesh(level);
             assert!(
                 mesh.indices.len() / 3 < 3000,
                 "small landmark triangle budget"

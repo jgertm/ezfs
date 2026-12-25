@@ -9,7 +9,6 @@ rust_library(
         ["src/**/*.rs"],
         exclude = ["src/ratio.rs"],
     ),
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "@crates//:serde",
@@ -21,7 +20,6 @@ rust_test(
     name = "perf_test",
     size = "small",
     crate = ":perf",
-    edition = "2024",
 )
 
 # Benchmark results, one file per graphics adapter, as /bench offers
@@ -42,7 +40,6 @@ filegroup(
 rust_binary(
     name = "ratio",
     srcs = ["src/ratio.rs"],
-    edition = "2024",
     deps = [
         ":perf",
         "@crates//:clap",

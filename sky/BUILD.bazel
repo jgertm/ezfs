@@ -6,12 +6,12 @@ rust_library(
         ["src/**/*.rs"],
         exclude = ["src/bin/**"],
     ),
-    edition = "2024",
     # scattering.rs integrates the sky at hundreds of wavelengths for
     # the tests; unoptimised it takes minutes.
     rustc_flags = ["-Copt-level=3"],
     visibility = ["//visibility:public"],
     deps = [
+        "//civil",
         "//geodesy",
         "//laps",
         "//sim",
@@ -24,14 +24,12 @@ rust_test(
     name = "sky_test",
     size = "small",
     crate = ":sky",
-    edition = "2024",
 )
 
 # Build tools: run by //assets/sky, not by hand.
 rust_binary(
     name = "stars",
     srcs = ["src/bin/stars.rs"],
-    edition = "2024",
     visibility = ["//assets/sky:__pkg__"],
     deps = [
         ":sky",
@@ -44,7 +42,6 @@ rust_binary(
 rust_binary(
     name = "atmosphere",
     srcs = ["src/bin/atmosphere.rs"],
-    edition = "2024",
     visibility = ["//assets/sky:__pkg__"],
     deps = [
         ":sky",
@@ -62,7 +59,6 @@ rust_test(
         "//assets/sky:atmosphere",
         "//assets/sky:stars",
     ],
-    edition = "2024",
     env = {
         "ATMOSPHERE": "$(rootpath //assets/sky:atmosphere)",
         "STARS": "$(rootpath //assets/sky:stars)",
@@ -86,7 +82,6 @@ rust_test(
         "@sky_data//:ozone",
         "@sky_data//:tsis1_hsrs",
     ],
-    edition = "2024",
     env = {
         "EZFS_THREADS": "16",
         "CIE": "$(rootpath @sky_data//:cie_1931)",

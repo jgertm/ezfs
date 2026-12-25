@@ -9,7 +9,6 @@ rust_library(
     crate_name = "landmark_bridges",
     crate_root = "lib.rs",
     aliases = {"//road/design": "road", "//terrain:format": "terrain"},
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//geodesy",
@@ -29,5 +28,4 @@ rust_test(
     name = "bridges_test",
     size = "small",
     crate = ":bridges",
-    edition = "2024",
 )

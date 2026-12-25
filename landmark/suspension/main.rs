@@ -8,11 +8,12 @@ use clap::Parser;
 use geodesy::Geodetic;
 use glam::{DVec2, DVec3};
 use landmark::{
-    index::{self, Entry, Level, Lights},
+    index::{Entry, Lights},
     mesh::{Model, Ring, Sweep, Template, TemplateVertex, material},
     osm::Extract,
     plan::Plan,
 };
+use landmark_levels::Outputs;
 use serde::Deserialize;
 use std::{
     fs,
@@ -33,8 +34,6 @@ struct Args {
     #[arg(long)]
     data: PathBuf,
     #[arg(long)]
-    entry: PathBuf,
-    #[arg(long)]
     lights: PathBuf,
     #[arg(long)]
     lights_path: String,
@@ -44,12 +43,8 @@ struct Args {
     ownership: PathBuf,
     #[arg(long)]
     summary: Option<PathBuf>,
-    #[arg(long, value_delimiter = ',')]
-    out: Vec<PathBuf>,
-    #[arg(long, value_delimiter = ',')]
-    path: Vec<String>,
-    #[arg(long, value_delimiter = ',')]
-    tolerances: Vec<f64>,
+    #[command(flatten)]
+    outputs: Outputs,
 }
 #[derive(Deserialize)]
 struct Dimensions {
@@ -535,59 +530,9 @@ fn finish(
         std::str::from_utf8(&bytes).map_err(|e| e.to_string())?,
         args.lights_path,
     ));
-    if args.path.len() != args.tolerances.len() || args.out.len() != args.path.len() {
-        return Err("inconsistent outputs".into());
-    }
-    let results = laps::parallel::map(&args.tolerances, |i, &t| -> Result<_, String> {
-        let model = landmark::occlusion::bake(&make(t));
-        let bytes = model.encode();
-        write(&args.out[i], &bytes)?;
-        let tris = model.mesh();
-        let level = Level {
-            path: args.path[i].clone(),
-            tolerance: t,
-            bytes: bytes.len() as u64,
-            inflated: model.inflated_size() as u64,
-            digest: index::digest(&bytes),
-            triangles: tris.indices.len() as u64 / 3,
-            pavement: None,
-        };
-        Ok((level, tris))
-    })
-    .into_iter()
-    .collect::<Result<Vec<_>, _>>()?;
-    laps::lap("bake suspension bridge levels");
-    let mut low = DVec3::splat(f64::INFINITY);
-    let mut high = -low;
-    for (_, mesh) in &results {
-        for v in &mesh.vertices {
-            let p = plan.of(mesh.origin + v.position.as_dvec3());
-            low = low.min(p);
-            high = high.max(p);
-        }
-    }
-    let extent = (high - low) / 2.;
-    let centre = plan.position((high + low) / 2.);
-    let radius = extent.length();
-    let tile = index::owner(centre, radius);
-    let entry = Entry {
-        name: set.name,
-        attribution: set.attribution,
-        centre: centre.to_array(),
-        half: [
-            plan.east() * extent.x,
-            plan.north() * extent.y,
-            plan.up() * extent.z,
-        ]
-        .map(|v| v.to_array()),
-        radius,
-        thickness: 2. * extent.z,
-        tile: [tile.level as u32, tile.x, tile.y],
-        levels: results.into_iter().map(|p| p.0).collect(),
+    let written = args.outputs.bake(&plan, |tolerance| Ok(make(tolerance)))?;
+    args.outputs.finish(&Entry {
         lights,
-    };
-    write(
-        &args.entry,
-        serde_json::to_vec_pretty(&entry).map_err(|e| e.to_string())?,
-    )
+        ..written.entry(set.name, set.attribution, &plan)
+    })
 }

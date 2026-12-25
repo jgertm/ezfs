@@ -2,7 +2,7 @@
 use glam::DVec2;
 use landmark::{
     index::Index,
-    mesh::{PlacedLevel, material},
+    mesh::material,
     plan::{Plan, inside},
 };
 use serde_json::Value;
@@ -25,10 +25,7 @@ fn survey(id: &str, materials: &[u8]) -> Value {
         .unwrap();
     assert!(e.levels.len() > 1 && e.levels.last().unwrap().bytes < e.levels[0].bytes);
     for (i, l) in e.levels.iter().enumerate() {
-        let mesh = PlacedLevel::decode(&fs::read(&l.path).unwrap())
-            .unwrap()
-            .model
-            .mesh();
+        let mesh = delivered::mesh(l);
         assert_eq!(mesh.indices.len() as u64 / 3, l.triangles);
         if i == 0 {
             for &m in materials {

@@ -215,8 +215,24 @@ rust_binary(
     ],
 )
 
-# render/shaders/waves.wgsl against render/src/waves.rs, from two origins:
-# a compute pass in the pinned headless Chrome.
+# Runs a compute shader in Chrome, for the tests that hold a shader to
+# the crate it draws for.
+rust_library(
+    name = "compute",
+    testonly = True,
+    srcs = ["tests/compute.rs"],
+    compile_data = ["tests/compute.js"],
+    visibility = [
+        "//noise:__pkg__",
+        "//road:__pkg__",
+    ],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
 # The land's lights seen as points (roads.wgsl's `land_octave`) as a
 # compute pass draws them there: their
 # mean and spread at places all over the earth, from two origins.
@@ -229,15 +245,15 @@ browser_test(
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:shaders)"},
     deps = [
-        "//browser",
-        "//gallery",
+        ":compute",
         "//geodesy",
         "//noise",
         "@crates//:glam",
-        "@crates//:serde_json",
     ],
 )
 
+# render/shaders/waves.wgsl against render/src/waves.rs, from two origins:
+# a compute pass in the pinned headless Chrome.
 browser_test(
     name = "waves_wgsl_test",
     srcs = ["tests/waves_wgsl.rs"],
@@ -253,9 +269,8 @@ browser_test(
         "WAVE_TILES": "$(rootpath //assets/waves:tiles)",
     },
     deps = [
+        ":compute",
         ":render",
-        "//browser",
-        "//gallery",
         "//geodesy",
         "//noise",
         "@crates//:bytemuck",

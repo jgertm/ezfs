@@ -4,7 +4,6 @@ load("//tools/rust:packages.bzl", "RUST_PACKAGES")
 rust_library(
     name = "dead_code",
     srcs = glob(["src/*.rs"]),
-    edition = "2024",
 )
 
 # What the check finds, and what it leaves alone, in made-up sources.
@@ -12,7 +11,6 @@ rust_test(
     name = "examples_test",
     size = "small",
     srcs = ["tests/examples.rs"],
-    edition = "2024",
     deps = [":dead_code"],
 )
 
@@ -22,6 +20,5 @@ rust_test(
     size = "small",
     srcs = ["tests/repository.rs"],
     data = ["//{}:rust_sources".format(package) for package in RUST_PACKAGES],
-    edition = "2024",
     deps = [":dead_code"],
 )

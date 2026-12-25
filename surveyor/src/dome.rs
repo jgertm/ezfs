@@ -30,15 +30,8 @@ struct Args {
 
 fn main() -> Result<(), String> {
     let a = Args::parse();
-    let map = Extract::from_json(&fs::read_to_string(a.map).map_err(|e| e.to_string())?)?;
-    let mut outline = map
-        .way(a.way)
-        .and_then(|way| map.line(way))
-        .ok_or("missing dome outline")?;
-    if outline.len() < 4 || outline.first() != outline.last() {
-        return Err("expected closed dome outline".into());
-    }
-    outline.pop();
+    let map = Extract::read(&a.map)?;
+    let outline = map.outline(a.way)?;
     let mean = outline
         .iter()
         .map(|&(lat, lon)| DVec2::new(lat, lon))
@@ -47,10 +40,7 @@ fn main() -> Result<(), String> {
     let plan = Plan::at(Geodetic::from_degrees(mean.x, mean.y, 0.));
     let points: Vec<_> = outline
         .iter()
-        .map(|&(lat, lon)| {
-            plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.)))
-                .truncate()
-        })
+        .map(|&(lat, lon)| plan.flat(lat, lon).truncate())
         .collect();
     let min = points
         .iter()
@@ -68,7 +58,7 @@ fn main() -> Result<(), String> {
     let height = terrain
         .height(g.lat.to_degrees(), g.lon.to_degrees())
         .ok_or("dome outside terrain")?;
-    let ground = plan.of(geodesy::to_ecef(Geodetic { height, ..g }));
+    let ground = plan.of_geodetic(Geodetic { height, ..g });
     let shell = diameter * a.type_shell_height / a.type_diameter;
     let pedestal = diameter * a.pedestal_fraction;
     let data = serde_json::json!({"name":a.name,"plan":plan,"ground":ground,"osm_ways":[a.way],"osm_relations":[],

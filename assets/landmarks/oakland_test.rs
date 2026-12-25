@@ -8,10 +8,8 @@ use std::fs;
 
 #[test]
 fn shipside_gantries_and_working_wharves() {
-    let index =
-        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
     let survey: serde_json::Value =
-        serde_json::from_slice(&fs::read("assets/landmarks/oakland.survey.json").unwrap()).unwrap();
+        delivered::json("oakland.survey.json");
     let plan: Plan = serde_json::from_value(survey["plan"].clone()).unwrap();
     let cranes = survey["cranes"].as_array().unwrap();
     // Maritime Operations FY 2026 budget summary, page 16, 33 gantry cranes.
@@ -69,11 +67,10 @@ fn shipside_gantries_and_working_wharves() {
         (surveyed_area / 1e6 - 3.21).abs() < 0.01,
         "mapped terminal acreage"
     );
-    let entry = |name: &str| index.landmarks.iter().find(|e| e.name == name).unwrap();
-    let frames = entry("Port of Oakland crane portals");
-    let booms = entry("Port of Oakland crane booms");
-    let wharves = entry("Port of Oakland working wharves");
-    for group in [frames, booms, wharves] {
+    let frames = delivered::landmark("Port of Oakland crane portals");
+    let booms = delivered::landmark("Port of Oakland crane booms");
+    let wharves = delivered::landmark("Port of Oakland working wharves");
+    for group in [&frames, &booms, &wharves] {
         for l in &group.levels {
             let bytes = fs::read(&l.path).unwrap();
             let set = PlacedLevel::decode(&bytes).unwrap();

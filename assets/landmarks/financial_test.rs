@@ -53,9 +53,7 @@ fn check(way: i64, height: f64) {
             index.shadow_levels.get(&entry.levels[0].path),
             Some(&(entry.levels.len() - 1))
         );
-        let survey: Survey =
-            serde_json::from_slice(&fs::read("assets/landmarks/financial.survey.json").unwrap())
-                .unwrap();
+        let survey: Survey = delivered::json("financial.survey.json");
         let meshes = entry
             .levels
             .iter()

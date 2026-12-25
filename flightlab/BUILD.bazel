@@ -6,7 +6,6 @@ rust_library(
         ["src/**/*.rs"],
         exclude = ["src/bench.rs", "src/roll_sensitivity.rs", "src/turn_survey.rs", "src/climb_sweep.rs", "src/controls_survey.rs", "src/derivatives.rs", "src/trim_sensitivity.rs"],
     ),
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//laps",
@@ -24,7 +23,6 @@ rust_binary(
     name = "bench",
     srcs = ["src/bench.rs"],
     data = ["//assets/aircraft/c172sp:flight"],
-    edition = "2024",
     deps = [
         ":flightlab",
         "//sim",
@@ -42,7 +40,6 @@ rust_binary(
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pc21:flight",
     ],
-    edition = "2024",
     tags = ["manual"],
     deps = [
         ":flightlab",
@@ -62,7 +59,6 @@ rust_binary(
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pc21:flight",
     ],
-    edition = "2024",
     tags = ["manual"],
     deps = [
         ":flightlab",
@@ -81,7 +77,6 @@ rust_binary(
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pc21:flight",
     ],
-    edition = "2024",
     tags = ["manual"],
     deps = [
         ":flightlab",
@@ -101,7 +96,6 @@ rust_binary(
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pc21:flight",
     ],
-    edition = "2024",
     tags = ["manual"],
     deps = [
         ":flightlab",
@@ -120,7 +114,6 @@ rust_binary(
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pc21:flight",
     ],
-    edition = "2024",
     tags = ["manual"],
     deps = [
         ":flightlab",
@@ -139,7 +132,6 @@ rust_binary(
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pc21:flight",
     ],
-    edition = "2024",
     tags = ["manual"],
     deps = [
         ":flightlab",

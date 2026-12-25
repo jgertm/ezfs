@@ -2,12 +2,12 @@
 use clap::Parser;
 use glam::DVec3;
 use landmark_format::{
-    index::{self, Entry, Level},
     mesh::{Model, Ring, Sweep, Template, TemplateVertex, material},
     plan::Plan,
 };
 use landmark_ground::Ground;
-use std::{fs, path::PathBuf};
+use landmark_levels::{alone, entry, load, save, write};
+use std::path::PathBuf;
 use terrain::{GRID, TileId};
 
 #[derive(Parser)]
@@ -117,45 +117,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if model.sweeps.is_empty() {
         return Err("no exposed Tomales Point terrain".into());
     }
-    let mesh = model.mesh();
-    let mut low = DVec3::splat(f64::INFINITY);
-    let mut high = DVec3::splat(f64::NEG_INFINITY);
-    for v in &mesh.vertices {
-        let p = plan.of(mesh.origin + v.position.as_dvec3());
-        low = low.min(p);
-        high = high.max(p);
-    }
-    let half = (high - low) * 0.5 + DVec3::splat(0.01);
-    let centre = plan.position((low + high) * 0.5);
-    let radius = half.length();
-    let tile = index::owner(centre, radius);
-    let bytes = model.encode();
-    let sources: serde_json::Value = serde_json::from_slice(&fs::read(a.sources)?)?;
-    let entry = Entry {
-        name: "Tomales Point and Bird Rock".into(),
-        attribution: serde_json::from_value(sources["attribution"].clone())?,
-        centre: centre.to_array(),
-        half: [
-            plan.east() * half.x,
-            plan.north() * half.y,
-            plan.up() * half.z,
-        ]
-        .map(|v| v.to_array()),
-        radius,
-        thickness: half.z * 2.,
-        tile: [tile.level as u32, tile.x, tile.y],
-        levels: vec![Level {
-            tolerance: 0.25,
-            path: a.path,
-            bytes: bytes.len() as u64,
-            inflated: model.inflated_size() as u64,
-            digest: index::digest(&bytes),
-            triangles: mesh.indices.len() as u64 / 3,
-            pavement: None,
-        }],
-        lights: None,
-    };
-    fs::write(a.out, bytes)?;
-    fs::write(a.entry, serde_json::to_vec_pretty(&entry)?)?;
+    let (level, extent) = write(&alone(model), &plan, 0.25, &a.out, a.path)?;
+    let sources: serde_json::Value = load(&a.sources)?;
+    save(
+        &a.entry,
+        &entry(
+            "Tomales Point and Bird Rock".into(),
+            serde_json::from_value(sources["attribution"].clone())?,
+            &plan,
+            extent.middle(),
+            extent.half() + DVec3::splat(0.01),
+            vec![level],
+        ),
+    )?;
     Ok(())
 }

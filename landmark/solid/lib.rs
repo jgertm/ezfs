@@ -3,31 +3,13 @@
 //! A builder works in metres in the local frame of a site: `x` and `y` are
 //! level, `y` points along the axis of the building, and `z` is the height
 //! above the measured ground. `//surveyor:surveyor_sited` places the frame.
-use clap::Parser;
 use glam::{DVec2, DVec3};
 use landmark_format::{
-    index::{self, Entry, Level},
     mesh::{Model, Ring, Sweep, Template, TemplateVertex},
-    occlusion,
     plan::Plan,
 };
+pub use landmark_levels::Args;
 use serde::Deserialize;
-use std::{fs, path::PathBuf};
-
-#[derive(Parser)]
-#[command(about = "Bake the levels of a landmark from its placed frame")]
-pub struct Args {
-    #[arg(long)]
-    survey: PathBuf,
-    #[arg(long)]
-    entry: PathBuf,
-    #[arg(long, value_delimiter = ',', required = true)]
-    tolerances: Vec<f64>,
-    #[arg(long, value_delimiter = ',', required = true)]
-    out: Vec<PathBuf>,
-    #[arg(long, value_delimiter = ',', required = true)]
-    path: Vec<String>,
-}
 
 /// The output of `//surveyor:surveyor_sited`.
 #[derive(Deserialize)]
@@ -208,17 +190,10 @@ impl Solid {
 
 /// Build each level, bake its ambient occlusion, and write the entry.
 pub fn bake(args: Args, build: impl Fn(&mut Solid) + Sync) -> Result<(), String> {
-    let site: Site = serde_json::from_slice(&fs::read(&args.survey).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    if args.out.len() != args.tolerances.len()
-        || args.path.len() != args.out.len()
-        || args.tolerances.first().is_none_or(|t| *t <= 0.)
-        || !args.tolerances.windows(2).all(|w| w[0] < w[1])
-    {
-        return Err("levels need matching paths and increasing tolerances".into());
-    }
+    let site: Site = landmark_levels::load(&args.survey)?;
     let (east, north, up) = (site.plan.east(), site.plan.north(), site.plan.up());
     let n = site.north.normalize();
-    let results = laps::parallel::map(&args.tolerances, |i, &tolerance| -> Result<_, String> {
+    let written = args.outputs.bake(&site.plan, |tolerance| {
         let mut solid = Solid {
             model: Model {
                 origin: site.plan.position(site.origin),
@@ -231,42 +206,8 @@ pub fn bake(args: Args, build: impl Fn(&mut Solid) + Sync) -> Result<(), String>
             tolerance,
         };
         build(&mut solid);
-        let model = occlusion::bake(&solid.model);
-        let bytes = model.encode();
-        fs::write(&args.out[i], &bytes).map_err(|e| e.to_string())?;
-        let mesh = model.mesh();
-        let points = mesh.vertices.iter().map(|v| site.plan.of(mesh.origin + v.position.as_dvec3()));
-        let (low, high) = points.fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(l, h), p| (l.min(p), h.max(p)));
-        let level = Level {
-            tolerance,
-            path: args.path[i].clone(),
-            bytes: bytes.len() as u64,
-            inflated: model.inflated_size() as u64,
-            digest: index::digest(&bytes),
-            triangles: mesh.indices.len() as u64 / 3,
-            pavement: None,
-        };
-        Ok((level, low, high))
-    })
-    .into_iter()
-    .collect::<Result<Vec<_>, _>>()?;
-    laps::lap("build and bake levels");
-    let low = results.iter().map(|r| r.1).reduce(DVec3::min).unwrap();
-    let high = results.iter().map(|r| r.2).reduce(DVec3::max).unwrap();
-    let centre = site.plan.position((low + high) / 2.);
-    let extent = (high - low) / 2.;
-    let radius = extent.length();
-    let tile = index::owner(centre, radius);
-    let entry = Entry {
-        name: site.name,
-        attribution: site.attribution,
-        centre: centre.to_array(),
-        half: [east * extent.x, north * extent.y, up * extent.z].map(|v| v.to_array()),
-        radius,
-        thickness: extent.z * 2.,
-        tile: [tile.level as u32, tile.x, tile.y],
-        levels: results.into_iter().map(|r| r.0).collect(),
-        lights: None,
-    };
-    fs::write(&args.entry, serde_json::to_vec_pretty(&entry).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+        Ok(solid.model)
+    })?;
+    args.outputs
+        .finish(&written.entry(site.name, site.attribution, &site.plan))
 }

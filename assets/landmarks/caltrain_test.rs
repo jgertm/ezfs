@@ -140,10 +140,7 @@ fn all_stations_reach_the_page_with_their_inventory() {
             }
         }
         if slug == "sj_diridon" {
-            let mesh = PlacedLevel::decode(&fs::read(&e.levels[0].path).unwrap())
-                .unwrap()
-                .model
-                .mesh();
+            let mesh = delivered::mesh(&e.levels[0]);
             for finish in [landmark::mesh::material::CLAY_TILE, landmark::mesh::material::HALL_WINDOWS,
                 landmark::mesh::material::WING_WINDOWS, landmark::mesh::material::TAPESTRY_BRICK] {
                 assert!(mesh.vertices.iter().any(|v| v.material == finish), "missing Diridon finish {finish}");

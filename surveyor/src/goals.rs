@@ -1,33 +1,15 @@
 //! Locate the two goals without identifying them by station. IFAB Law 1
 //! gives a crossbar 2.44 m above the pitch and two posts 7.32 m apart.
-use super::quantile;
+use super::lidar::{clusters, quantile};
 use glam::{DVec2, DVec3};
-use std::collections::BTreeMap;
 
 pub fn centres(turf: &[DVec3], floor: f64) -> Result<[DVec2; 2], String> {
-    let mut cells = BTreeMap::new();
-    for p in turf.iter().filter(|p| (p.z - floor - 2.44).abs() < 0.16) {
-        cells
-            .entry((p.x.floor() as i32, p.y.floor() as i32))
-            .or_insert_with(Vec::new)
-            .push(p.truncate());
-    }
+    let bar = turf
+        .iter()
+        .filter(|p| (p.z - floor - 2.44).abs() < 0.16)
+        .map(|p| p.truncate());
     let mut candidates = Vec::new();
-    while let Some((&seed, _)) = cells.first_key_value() {
-        let mut group = Vec::new();
-        let mut stack = vec![seed];
-        while let Some((x, y)) = stack.pop() {
-            if let Some(points) = cells.remove(&(x, y)) {
-                group.extend(points);
-                for u in x - 1..=x + 1 {
-                    for v in y - 1..=y + 1 {
-                        if cells.contains_key(&(u, v)) {
-                            stack.push((u, v))
-                        }
-                    }
-                }
-            }
-        }
+    for group in clusters(bar, 1., |p| *p) {
         if group.len() < 12 {
             continue;
         }

@@ -79,11 +79,9 @@ fn delivered_meshes_put_each_hub_on_its_survey_and_disappear_at_the_bay() {
     use glam::{DVec3, Vec3};
     use landmark_format::{index::Entry, mesh::PlacedLevel};
     let entries: Vec<Entry> =
-        serde_json::from_slice(&fs::read("assets/landmarks/wind_turbines.entries.json").unwrap())
-            .unwrap();
+        delivered::json("wind_turbines.entries.json");
     let survey: Vec<serde_json::Value> =
-        serde_json::from_slice(&fs::read("assets/landmarks/wind_turbines.survey.json").unwrap())
-            .unwrap();
+        delivered::json("wind_turbines.survey.json");
     let kpao = geodesy::to_ecef(geodesy::Geodetic::from_degrees(37.46, -122.115, 120.));
     let mut count = 0;
     for entry in entries {

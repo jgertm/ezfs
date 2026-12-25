@@ -4,12 +4,12 @@ use gantry::container::Frame;
 use glam::{DMat3, DQuat, DVec3};
 mod containers;
 use landmark_format::{
-    index::{self, Entry, Level},
     mesh::{Model, PlacedLevel, Placement, material},
     plan::Plan,
 };
+use landmark_levels::{Outputs, load, with};
 use serde::Deserialize;
-use std::{fs, path::PathBuf};
+use std::path::PathBuf;
 
 #[derive(Parser)]
 struct Args {
@@ -19,14 +19,8 @@ struct Args {
     survey: PathBuf,
     #[arg(long, default_value_t = 0)]
     storage_yard: i64,
-    #[arg(long)]
-    entry: PathBuf,
-    #[arg(long, value_delimiter = ',', required = true)]
-    tolerances: Vec<f64>,
-    #[arg(long, value_delimiter = ',', required = true)]
-    out: Vec<PathBuf>,
-    #[arg(long, value_delimiter = ',', required = true)]
-    path: Vec<String>,
+    #[command(flatten)]
+    outputs: Outputs,
 }
 #[derive(Deserialize)]
 struct Crane {
@@ -186,99 +180,30 @@ fn make(s: &Survey, f: &Frame, kind: Kind, tolerance: f64) -> Result<PlacedLevel
 }
 fn main() -> Result<(), String> {
     let a = Args::parse();
-    let mut s: Survey = serde_json::from_slice(&fs::read(a.survey).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
+    let mut s: Survey = load(&a.survey)?;
     if a.storage_yard != 0 {
         s.storage.retain(|y| y.id == a.storage_yard);
         s.name = format!("{} yard {}", s.name, a.storage_yard);
     }
-    if a.tolerances.len() != a.out.len()
-        || a.out.len() != a.path.len()
-        || a.tolerances.iter().any(|v| !v.is_finite() || *v <= 0.)
-        || !a.tolerances.windows(2).all(|w| w[0] < w[1])
-    {
-        return Err("invalid output level list".into());
-    }
     let f = typical(&s)?;
-    let results = laps::parallel::map(&a.tolerances, |i, &tolerance| -> Result<_, String> {
-        let group = make(&s, &f, a.kind, tolerance)?;
-        let bytes = group.encode()?;
-        let mesh = group.model.mesh();
-        let mut lo = DVec3::splat(f64::INFINITY);
-        let mut hi = -lo;
-        for v in &mesh.vertices {
-            let mut include = |xyz| {
-                let p = s.plan.of(mesh.origin + xyz);
-                lo = lo.min(p);
-                hi = hi.max(p);
-            };
-            if group.placements.is_empty() {
-                include(v.position.as_dvec3());
-            } else {
-                for q in &group.placements {
-                    include(q.point(v.position).as_dvec3());
-                }
-            }
-        }
-        let copies = group.placements.len().max(1) as u64;
-        let level = Level {
-            path: a.path[i].clone(),
-            bytes: bytes.len() as u64,
-            inflated: u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as u64 + 8,
-            digest: index::digest(&bytes),
-            tolerance,
-            triangles: copies * mesh.indices.len() as u64 / 3,
-            pavement: None,
-        };
-        fs::write(&a.out[i], bytes).map_err(|e| e.to_string())?;
-        Ok((level, lo, hi))
-    })
-    .into_iter()
-    .collect::<Result<Vec<_>, _>>()?;
-    laps::lap("place and bake quay geometry");
-    let lo = results
-        .iter()
-        .map(|r| r.1)
-        .reduce(DVec3::min)
-        .ok_or("empty levels")?;
-    let hi = results.iter().map(|r| r.2).reduce(DVec3::max).unwrap();
-    let half = (hi - lo) / 2.;
-    let centre = s.plan.position((hi + lo) / 2.);
-    let radius = half.length();
-    let t = index::owner(centre, radius);
+    let written = a
+        .outputs
+        .write(&s.plan, |_, tolerance| make(&s, &f, a.kind, tolerance))?;
     let part = match a.kind {
         Kind::Frames => "crane portals",
         Kind::Booms => "crane booms",
         Kind::Wharves => "working wharves",
         Kind::Containers => "container storage yards",
     };
-    let entry = Entry {
-        name: format!("{} {part}", s.name),
-        attribution: vec![s.source, s.map_credit],
-        centre: centre.to_array(),
-        half: [
-            s.plan.east() * half.x,
-            s.plan.north() * half.y,
-            s.plan.up() * half.z,
-        ]
-        .map(|v| v.to_array()),
-        radius,
-        thickness: hi.z - lo.z,
-        tile: [t.level as u32, t.x, t.y],
-        levels: results.into_iter().map(|r| r.0).collect(),
-        lights: None,
-    };
-    let mut entry = serde_json::to_value(&entry).map_err(|e| e.to_string())?;
-    if matches!(a.kind, Kind::Containers) {
-        entry["shadow_level"] = serde_json::json!(1);
-        // The stacks stand 2.9 m apart in blocks 17 m wide, so a map whose
-        // texel is up to three containers' 2.438 m width still holds a
-        // block: to 5.4 km. A coarser map leaves them out.
-        entry["shadow_max_texel"] = serde_json::json!(3. * 2.438);
+    let name = format!("{} {part}", s.name);
+    let entry = written.entry(name, vec![s.source, s.map_credit], &s.plan);
+    if !matches!(a.kind, Kind::Containers) {
+        return a.outputs.finish(&entry);
     }
-    fs::write(
-        a.entry,
-        serde_json::to_vec_pretty(&entry).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())
+    // The stacks stand 2.9 m apart in blocks 17 m wide, so a map whose
+    // texel is up to three containers' 2.438 m width still holds a
+    // block: to 5.4 km. A coarser map leaves them out.
+    let entry = with(&entry, "shadow_level", 1)?;
+    a.outputs
+        .finish(&with(&entry, "shadow_max_texel", 3. * 2.438)?)
 }

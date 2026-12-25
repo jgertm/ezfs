@@ -5,7 +5,6 @@ rust_library(
     name = "radome",
     crate_name = "radome",
     srcs = ["lib.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = ["//landmark/format", "@crates//:glam", "@crates//:serde"],
 )
@@ -16,16 +15,14 @@ rust_test(
     data = [":example_levels", ":example_entry"],
     deps = ["@crates//:serde_json"],
     size = "small",
-    edition = "2024",
 )
 
 rust_binary(
     name = "modeller_radomes",
     srcs = ["main.rs"],
     crate_root = "main.rs",
-    edition = "2024",
     visibility = ["//visibility:public"],
-    deps = [":radome", "//landmark/format", "//laps", "@crates//:clap", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
+    deps = [":radome", "//landmark/format", "//landmark/levels", "@crates//:clap", "@crates//:glam", "@crates//:serde"],
 )
 
 # A shell of published dimensions on a synthetic pedestal, in a test frame.

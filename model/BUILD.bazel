@@ -3,7 +3,6 @@ load("//tools/rust:defs.bzl", "rust_library", "rust_test")
 rust_library(
     name = "model",
     srcs = glob(["src/**/*.rs"]),
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//lights/records",
@@ -20,7 +19,6 @@ rust_test(
     size = "small",
     srcs = ["tests/c172sp.rs"],
     data = ["//assets/aircraft/c172sp"],
-    edition = "2024",
     deps = [
         ":model",
         "@crates//:glam",
@@ -36,6 +34,5 @@ rust_test(
         "//assets/aircraft/c172sp",
         "//assets/aircraft/pc21",
     ],
-    edition = "2024",
     deps = [":model"],
 )

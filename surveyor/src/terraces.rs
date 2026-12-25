@@ -9,6 +9,7 @@ use clap::Parser;
 use geodesy::Geodetic;
 use glam::DVec2;
 use landmark::{osm::Extract, plan::Plan};
+use lidar::quantile;
 use serde_json::json;
 use std::{collections::BTreeSet, fs, path::PathBuf};
 
@@ -53,10 +54,6 @@ struct Args {
     #[arg(required = true)]
     lidar: Vec<PathBuf>,
 }
-fn quantile(v: &mut [f64], q: f64) -> Option<f64> {
-    let k = (v.len().checked_sub(1)? as f64 * q).round() as usize;
-    Some(*v.select_nth_unstable_by(k, f64::total_cmp).1)
-}
 fn clip(poly: &[DVec2], normal: DVec2, cut: f64) -> Vec<DVec2> {
     let mut result = Vec::new();
     for (&a, &b) in poly.iter().zip(poly.iter().cycle().skip(1)) {
@@ -72,27 +69,15 @@ fn clip(poly: &[DVec2], normal: DVec2, cut: f64) -> Vec<DVec2> {
 }
 fn main() -> Result<(), String> {
     let a = Args::parse();
-    let map = Extract::from_json(&fs::read_to_string(&a.map).map_err(|e| e.to_string())?)?;
-    let line = |id| -> Result<Vec<_>, String> {
-        let mut r = map
-            .way(id)
-            .and_then(|w| map.line(w))
-            .ok_or(format!("missing way {id}"))?;
-        if r.len() < 4 || r.pop() != r.first().copied() {
-            return Err(format!("open way {id}"));
-        }
-        Ok(r)
-    };
+    let map = Extract::read(&a.map)?;
+    let line = |id| map.outline(id);
     let f = line(a.field)?;
     let c = f.iter().map(|&(y, x)| DVec2::new(y, x)).sum::<DVec2>() / f.len() as f64;
     let plan = Plan::at(Geodetic::from_degrees(c.x, c.y, 0.));
     let polygon = |id| -> Result<Vec<_>, String> {
         Ok(line(id)?
             .into_iter()
-            .map(|(y, x)| {
-                plan.of(geodesy::to_ecef(Geodetic::from_degrees(y, x, 0.)))
-                    .truncate()
-            })
+            .map(|(y, x)| plan.flat(y, x).truncate())
             .collect())
     };
     let pitch = polygon(a.field)?;
@@ -275,10 +260,7 @@ fn main() -> Result<(), String> {
             .ok_or("missing screen line")?;
         let endpoints = way
             .iter()
-            .map(|&(lat, lon)| {
-                plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.)))
-                    .truncate()
-            })
+            .map(|&(lat, lon)| plan.flat(lat, lon).truncate())
             .collect::<Vec<_>>();
         let [p, q] = endpoints.as_slice() else {
             return Err("screen face requires two mapped endpoints".into());

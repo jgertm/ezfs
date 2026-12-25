@@ -1,9 +1,11 @@
 //! Lidar returns near a line on the earth, read from LAS or LAZ files
 //! into WGS 84.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use geodesy::Geodetic;
+use glam::DVec2;
 use source::{Bounds, Source};
 
 use crate::datum::{self, Nad83, SurveyCrs};
@@ -34,6 +36,54 @@ pub struct Return {
     pub intensity: u16,
     /// The pulse had just one return.
     pub single: bool,
+}
+
+impl Return {
+    pub fn geodetic(&self) -> Geodetic {
+        Geodetic { lat: self.lat, lon: self.lon, height: self.height }
+    }
+}
+
+/// The value that a fraction of the measures are below: the measure
+/// nearest to that rank. Puts the measures in another order.
+pub fn quantile(measures: &mut [f64], fraction: f64) -> Option<f64> {
+    let rank = (measures.len().checked_sub(1)? as f64 * fraction).round() as usize;
+    Some(*measures.select_nth_unstable_by(rank, f64::total_cmp).1)
+}
+
+/// The least and the greatest of the measures.
+pub fn range(measures: impl IntoIterator<Item = f64>) -> (f64, f64) {
+    measures.into_iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| (lo.min(x), hi.max(x)))
+}
+
+/// The least and the greatest corner of the box around the points.
+pub fn extent(points: impl IntoIterator<Item = DVec2>) -> (DVec2, DVec2) {
+    points
+        .into_iter()
+        .fold((DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)), |(lo, hi), p| (lo.min(p), hi.max(p)))
+}
+
+/// The points in groups that stand apart: those of square cells, `cell` m
+/// wide, that touch along a side or at a corner. `at` gives a point's place
+/// in plan.
+pub fn clusters<T>(points: impl IntoIterator<Item = T>, cell: f64, at: impl Fn(&T) -> DVec2) -> Vec<Vec<T>> {
+    let mut cells = BTreeMap::<(i32, i32), Vec<T>>::new();
+    for p in points {
+        let c = (at(&p) / cell).floor();
+        cells.entry((c.x as i32, c.y as i32)).or_default().push(p);
+    }
+    let mut groups = Vec::new();
+    while let Some((&seed, _)) = cells.first_key_value() {
+        let mut group = Vec::new();
+        let mut stack = vec![seed];
+        while let Some((x, y)) = stack.pop() {
+            let Some(points) = cells.remove(&(x, y)) else { continue };
+            group.extend(points);
+            stack.extend((x - 1..=x + 1).flat_map(|u| (y - 1..=y + 1).map(move |v| (u, v))));
+        }
+        groups.push(group);
+    }
+    groups
 }
 
 pub struct Survey<T = Return> {
@@ -281,7 +331,7 @@ fn about<T: Send>(paths: &[PathBuf], line: &[Geodetic], reach: f64, strip: bool,
 pub fn within(paths: &[PathBuf], plan: &landmark::plan::Plan, [west, south, east, north]: [f64; 4], geoid18: &Path) -> Result<Survey, String> {
     let mut survey = covering(paths, plan, [west, south, east, north], geoid18, &Some)?;
     survey.returns.retain(|r| {
-        let p = plan.of(geodesy::to_ecef(Geodetic { lat: r.lat, lon: r.lon, height: r.height }));
+        let p = plan.of_geodetic(r.geodetic());
         (west..=east).contains(&p.x) && (south..=north).contains(&p.y)
     });
     Ok(survey)

@@ -6,9 +6,8 @@
 //! which are f32 sums and quotients: to `TOLERANCE`.
 
 use std::io;
-use std::path::Path;
 
-use browser::Chrome;
+use compute::Pass;
 use road::traffic;
 
 const TOLERANCE: f32 = 1e-4;
@@ -43,42 +42,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 ";
 
-/// Runs `CODE` over the words `INPUT` on the page's WebGPU device and
-/// gives the words it wrote: as `//noise:wgsl_test` does.
-const RUN: &str = "
-(async () => {
-    const adapter = await navigator.gpu.requestAdapter();
-    const device = await adapter.requestDevice();
-    device.pushErrorScope('validation');
-    const module = device.createShaderModule({code: CODE});
-    const messages = (await module.getCompilationInfo()).messages.filter(m => m.type === 'error');
-    if (messages.length) throw new Error(messages.map(m => `${m.lineNum}: ${m.message}`).join('; '));
-    const pipeline = await device.createComputePipelineAsync({layout: 'auto', compute: {module, entryPoint: 'main'}});
-    const input = new Uint32Array(INPUT);
-    const size = input.length / IN_WORDS * OUT_WORDS * 4;
-    const inBuffer = device.createBuffer({size: input.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST});
-    device.queue.writeBuffer(inBuffer, 0, input);
-    const outBuffer = device.createBuffer({size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC});
-    const read = device.createBuffer({size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
-    const group = device.createBindGroup({layout: pipeline.getBindGroupLayout(0), entries: [
-        {binding: 0, resource: {buffer: inBuffer}},
-        {binding: 1, resource: {buffer: outBuffer}},
-    ]});
-    const encoder = device.createCommandEncoder();
-    const pass = encoder.beginComputePass();
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(0, group);
-    pass.dispatchWorkgroups(Math.ceil(input.length / IN_WORDS / 64));
-    pass.end();
-    encoder.copyBufferToBuffer(outBuffer, 0, read, 0, size);
-    device.queue.submit([encoder.finish()]);
-    await read.mapAsync(GPUMapMode.READ);
-    const error = await device.popErrorScope();
-    if (error) throw new Error(error.message);
-    return Array.from(new Uint32Array(read.getMappedRange()));
-})()
-";
-
 /// A case's words: a route, a lane's word, a super-slot, a chance, outer
 /// or not; a place, an odometer and a travel. From the hash of the
 /// case's number: no generator.
@@ -100,11 +63,7 @@ fn case(n: u32) -> [u32; IN] {
 
 #[test]
 fn the_shader_is_the_crate() -> io::Result<()> {
-    let server = std::env::var("SERVER").expect("SERVER is set by the build");
-    let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(320, 240)?;
-    chrome.open(&format!("http://localhost:{}/render/wgsl/traffic.wgsl", server.port))?;
-    chrome.wait_for("document.readyState === 'complete' && !!navigator.gpu", std::time::Duration::from_secs(300))?;
+    let (_server, mut chrome) = compute::page("traffic.wgsl")?;
     let noise = include_str!(concat!(env!("SHADERS"), "/noise.wgsl"));
     let traffic_wgsl = include_str!(concat!(env!("SHADERS"), "/traffic.wgsl"));
     // The shader as the page would be served it.
@@ -112,13 +71,15 @@ fn the_shader_is_the_crate() -> io::Result<()> {
     assert_eq!(served.as_str(), Some(traffic_wgsl));
 
     let cases: Vec<[u32; IN]> = (0..CASES as u32).map(case).collect();
-    let script = RUN
-        .replace("IN_WORDS", &IN.to_string())
-        .replace("OUT_WORDS", &OUT.to_string())
-        .replace("INPUT", &serde_json::to_string(&cases.concat()).unwrap())
-        .replace("CODE", &serde_json::to_string(&format!("{noise}{traffic_wgsl}{MAIN}")).unwrap());
-    let output = chrome.evaluate(&script)?;
-    let output: Vec<u32> = output.as_array().expect("an array of words").iter().map(|w| w.as_u64().expect("a word") as u32).collect();
+    let pass = Pass {
+        code: &format!("{noise}{traffic_wgsl}{MAIN}"),
+        input: &cases.concat(),
+        output: CASES * OUT,
+        workgroups: CASES.div_ceil(64),
+        bindings: compute::NO_BINDINGS,
+        gather: compute::WORDS,
+    };
+    let output: Vec<u32> = compute::run(&mut chrome, &pass)?.into_iter().map(|w| w as u32).collect();
     assert_eq!(output.len(), CASES * OUT);
 
     let mut occupied = 0;

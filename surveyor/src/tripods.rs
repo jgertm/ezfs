@@ -46,12 +46,8 @@ struct Site {
     outrigger_lights_ft: f64,
 }
 fn q(v: impl Iterator<Item = f64>, f: f64) -> Result<f64, String> {
-    let mut a: Vec<_> = v.collect();
-    if a.is_empty() {
-        return Err("no returns in tower measurement".into());
-    }
-    let i = ((a.len() - 1) as f64 * f).round() as usize;
-    Ok(*a.select_nth_unstable_by(i, f64::total_cmp).1)
+    let mut v: Vec<_> = v.collect();
+    lidar::quantile(&mut v, f).ok_or("no returns in tower measurement".into())
 }
 fn centre(p: &[DVec3]) -> Result<DVec2, String> {
     Ok(DVec2::new(
@@ -199,7 +195,7 @@ fn main() -> Result<(), String> {
     let a = Args::parse();
     let s: Site = serde_json::from_slice(&fs::read(a.site).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
-    let map = Extract::from_json(&fs::read_to_string(a.map).map_err(|e| e.to_string())?)?;
+    let map = Extract::read(&a.map)?;
     // An OSM building relation links the outline and the exterior parts.
     // Only these members belong to the landmark. Nearby buildings stay regional.
     let building = map
@@ -256,12 +252,7 @@ fn main() -> Result<(), String> {
             Kind::Node => {}
         }
     }
-    let mut xy = map
-        .line(outline.ok_or("missing tower outline")?)
-        .ok_or("incomplete tower outline")?;
-    if xy.len() < 4 || xy.pop() != xy.first().copied() {
-        return Err("expected a closed tower outline".into());
-    }
+    let xy = map.outline(outline.ok_or("missing tower outline")?.id)?;
     let ll = xy
         .iter()
         .map(|&(lat, lon)| DVec2::new(lat, lon))
@@ -271,7 +262,7 @@ fn main() -> Result<(), String> {
     let reach = xy
         .iter()
         .map(|&(a, b)| {
-            plan.of(geodesy::to_ecef(Geodetic::from_degrees(a, b, 0.)))
+            plan.flat(a, b)
                 .truncate()
                 .length()
         })

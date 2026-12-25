@@ -30,9 +30,7 @@ pub(super) fn lamps(
         }
         let Some(line) = map.line(way) else { continue };
         for (lat, lon) in line {
-            let p = plan
-                .of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.)))
-                .truncate();
+            let p = plan.flat(lat, lon).truncate();
             if buildings.iter().any(|(ring, _)| inside(ring, p)) {
                 continue;
             }
@@ -88,12 +86,9 @@ pub(super) fn lamps(
 // The pedestrian plaza and sand court occupy the two open spaces between
 // 40 and 43 and between 41 and 42. Only keep paths across the courtyard.
 pub(super) fn courtyard(map: &Extract, plan: Plan) -> Result<Value, String> {
-    let local = |(lat, lon)| {
-        plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.)))
-            .truncate()
-    };
+    let local = |(lat, lon)| plan.flat(lat, lon).truncate();
     let polygon = |way| -> Result<Vec<DVec2>, String> {
-        Ok(ring(map, way)?.into_iter().map(local).collect())
+        Ok(map.outline(way)?.into_iter().map(local).collect())
     };
     let plaza = polygon(24443262)?;
     let sand = polygon(189864547)?;

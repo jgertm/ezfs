@@ -6,7 +6,6 @@ rust_library(
     srcs = ["ramp.rs"],
     aliases = {"//terrain:format": "terrain"},
     crate_name = "ground_ramp",
-    edition = "2024",
     deps = ["//terrain:format"],
 )
 
@@ -16,7 +15,6 @@ rust_test(
     # The colours the terrain's shader has.
     compile_data = ["//render:shaders"],
     crate = ":ramp",
-    edition = "2024",
 )
 
 # Paints the covers on a block's tiles. Run by defs.bzl.
@@ -30,7 +28,6 @@ rust_binary(
     ],
     aliases = {"//terrain:format": "terrain"},
     crate_root = "main.rs",
-    edition = "2024",
     rustc_flags = ["-Copt-level=3"],
     visibility = ["//visibility:public"],
     deps = [
@@ -55,6 +52,5 @@ rust_test(
     size = "small",
     compile_data = ["//assets/ground:styles.json"],
     crate = ":paint",
-    edition = "2024",
     rustc_flags = ["-Copt-level=3"],
 )

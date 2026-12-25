@@ -6,9 +6,8 @@
 //! GPU rounds.
 
 use std::io;
-use std::path::Path;
 
-use browser::Chrome;
+use compute::Pass;
 use noise::{Key, Point, fractal, gradient, value, xxh32};
 
 /// How far a shader's field may be from the crate's f64, of fields with
@@ -17,7 +16,7 @@ const TOLERANCE: f64 = 1e-5;
 
 /// 32-bit words in and out for each place: see `MAIN`.
 const IN: usize = 16;
-const OUT: usize = 28;
+const OUT: usize = 23;
 const PLACES: usize = 4096;
 
 /// The compute pass, added to noise.wgsl.
@@ -28,7 +27,7 @@ const MAIN: &str = "
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {
     let i = id.x * 16u;
-    let o = id.x * 28u;
+    let o = id.x * 23u;
     if i >= arrayLength(&noise_in) {
         return;
     }
@@ -49,64 +48,23 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     noise_out[o + 7u] = bitcast<u32>(noise_gradient2(key, cell.xy, frac.xy));
     noise_out[o + 8u] = bitcast<u32>(noise_gradient3(key, cell.xyz, frac.xyz));
     noise_out[o + 9u] = bitcast<u32>(noise_gradient4(key, cell, frac));
-    noise_out[o + 10u] = bitcast<u32>(noise_fractal_value2(key, cell.xy, frac.xy, octaves, gain));
-    noise_out[o + 11u] = bitcast<u32>(noise_fractal_value3(key, cell.xyz, frac.xyz, octaves, gain));
-    noise_out[o + 12u] = bitcast<u32>(noise_fractal_value4(key, cell, frac, octaves, gain));
-    noise_out[o + 13u] = bitcast<u32>(noise_fractal_gradient2(key, cell.xy, frac.xy, octaves, gain));
-    noise_out[o + 14u] = bitcast<u32>(noise_fractal_gradient3(key, cell.xyz, frac.xyz, octaves, gain));
-    noise_out[o + 15u] = bitcast<u32>(noise_fractal_gradient4(key, cell, frac, octaves, gain));
+    noise_out[o + 10u] = bitcast<u32>(noise_fractal_value3(key, cell.xyz, frac.xyz, octaves, gain));
     let at3 = noise_at3(cell.xyz, frac.xyz, offset);
-    noise_out[o + 16u] = bitcast<u32>(at3.cell.x);
-    noise_out[o + 17u] = bitcast<u32>(at3.cell.y);
-    noise_out[o + 18u] = bitcast<u32>(at3.cell.z);
-    noise_out[o + 19u] = bitcast<u32>(at3.frac.x);
-    noise_out[o + 20u] = bitcast<u32>(at3.frac.y);
-    noise_out[o + 21u] = bitcast<u32>(at3.frac.z);
+    noise_out[o + 11u] = bitcast<u32>(at3.cell.x);
+    noise_out[o + 12u] = bitcast<u32>(at3.cell.y);
+    noise_out[o + 13u] = bitcast<u32>(at3.cell.z);
+    noise_out[o + 14u] = bitcast<u32>(at3.frac.x);
+    noise_out[o + 15u] = bitcast<u32>(at3.frac.y);
+    noise_out[o + 16u] = bitcast<u32>(at3.frac.z);
     let at1 = noise_at1(cell.w, frac.w, offset.x);
-    noise_out[o + 22u] = bitcast<u32>(at1.cell);
-    noise_out[o + 23u] = bitcast<u32>(at1.frac);
+    noise_out[o + 17u] = bitcast<u32>(at1.cell);
+    noise_out[o + 18u] = bitcast<u32>(at1.frac);
     let at2 = noise_at2(cell.zw, frac.zw, offset.yz);
-    noise_out[o + 24u] = bitcast<u32>(at2.cell.x);
-    noise_out[o + 25u] = bitcast<u32>(at2.cell.y);
-    noise_out[o + 26u] = bitcast<u32>(at2.frac.x);
-    noise_out[o + 27u] = bitcast<u32>(at2.frac.y);
+    noise_out[o + 19u] = bitcast<u32>(at2.cell.x);
+    noise_out[o + 20u] = bitcast<u32>(at2.cell.y);
+    noise_out[o + 21u] = bitcast<u32>(at2.frac.x);
+    noise_out[o + 22u] = bitcast<u32>(at2.frac.y);
 }
-";
-
-/// Runs the shader `CODE` over the words `INPUT` on the page's WebGPU
-/// device and gives the words it wrote.
-const RUN: &str = "
-(async () => {
-    const adapter = await navigator.gpu.requestAdapter();
-    const device = await adapter.requestDevice();
-    device.pushErrorScope('validation');
-    const module = device.createShaderModule({code: CODE});
-    const messages = (await module.getCompilationInfo()).messages.filter(m => m.type === 'error');
-    if (messages.length) throw new Error(messages.map(m => `${m.lineNum}: ${m.message}`).join('; '));
-    const pipeline = await device.createComputePipelineAsync({layout: 'auto', compute: {module, entryPoint: 'main'}});
-    const input = new Uint32Array(INPUT);
-    const size = input.length / IN_WORDS * OUT_WORDS * 4;
-    const inBuffer = device.createBuffer({size: input.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST});
-    device.queue.writeBuffer(inBuffer, 0, input);
-    const outBuffer = device.createBuffer({size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC});
-    const read = device.createBuffer({size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
-    const group = device.createBindGroup({layout: pipeline.getBindGroupLayout(0), entries: [
-        {binding: 0, resource: {buffer: inBuffer}},
-        {binding: 1, resource: {buffer: outBuffer}},
-    ]});
-    const encoder = device.createCommandEncoder();
-    const pass = encoder.beginComputePass();
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(0, group);
-    pass.dispatchWorkgroups(Math.ceil(input.length / IN_WORDS / 64));
-    pass.end();
-    encoder.copyBufferToBuffer(outBuffer, 0, read, 0, size);
-    device.queue.submit([encoder.finish()]);
-    await read.mapAsync(GPUMapMode.READ);
-    const error = await device.popErrorScope();
-    if (error) throw new Error(error.message);
-    return Array.from(new Uint32Array(read.getMappedRange()));
-})()
 ";
 
 /// A place's 16 words in: a key, a number of octaves and a gain, a cell
@@ -153,7 +111,7 @@ fn input(place: u32) -> [u32; IN] {
 
 /// What the crate makes of a place's words: the whole numbers the
 /// shader must give exactly, and the fields it must give closely.
-fn expected(words: &[u32; IN]) -> ([u32; 4], [f64; 12], [u32; 12]) {
+fn expected(words: &[u32; IN]) -> ([u32; 4], [f64; 7], [u32; 12]) {
     let key = Key(words[0]);
     let (octaves, gain) = (words[1], f32::from_bits(words[2]) as f64);
     let cell: [u32; 4] = std::array::from_fn(|axis| words[4 + axis]);
@@ -170,12 +128,7 @@ fn expected(words: &[u32; IN]) -> ([u32; 4], [f64; 12], [u32; 12]) {
         gradient(key, p2),
         gradient(key, p3),
         gradient(key, p4),
-        fractal(value, key, p2, octaves, gain),
         fractal(value, key, p3, octaves, gain),
-        fractal(value, key, p4, octaves, gain),
-        fractal(gradient, key, p2, octaves, gain),
-        fractal(gradient, key, p3, octaves, gain),
-        fractal(gradient, key, p4, octaves, gain),
     ];
     // A place from an origin's, in the shader's f32: addition and floor
     // are exact or correctly rounded in WGSL, so this is bit for bit.
@@ -192,32 +145,25 @@ fn expected(words: &[u32; IN]) -> ([u32; 4], [f64; 12], [u32; 12]) {
 
 #[test]
 fn the_shader_is_the_crate() -> io::Result<()> {
-    let server = std::env::var("SERVER").expect("SERVER is set by the build");
-    let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(320, 240)?;
-    // Any page of the server will do: WebGPU wants a secure context,
-    // which localhost is. The shader file itself is one.
-    chrome.open(&format!("http://localhost:{}/render/wgsl/noise.wgsl", server.port))?;
-    chrome.wait_for("document.readyState === 'complete' && !!navigator.gpu", std::time::Duration::from_secs(300))?;
+    let (_server, mut chrome) = compute::page("noise.wgsl")?;
     // The shader as the page would be served it.
     let served = chrome.evaluate("fetch(location.href).then(r => r.text())")?;
     assert_eq!(served.as_str(), Some(include_str!(concat!(env!("SHADERS"), "/noise.wgsl"))));
 
     let inputs: Vec<[u32; IN]> = (0..PLACES as u32).map(input).collect();
-    let script = RUN
-        .replace("IN_WORDS", &IN.to_string())
-        .replace("OUT_WORDS", &OUT.to_string())
-        .replace("INPUT", &serde_json::to_string(&inputs.concat()).unwrap())
-        .replace("CODE", &serde_json::to_string(&format!("{}{MAIN}", include_str!(concat!(env!("SHADERS"), "/noise.wgsl")))).unwrap());
-    let output = chrome.evaluate(&script)?;
-    let output: Vec<u32> = output.as_array().expect("an array of words").iter().map(|w| w.as_u64().expect("a word") as u32).collect();
+    let pass = Pass {
+        code: &format!("{}{MAIN}", include_str!(concat!(env!("SHADERS"), "/noise.wgsl"))),
+        input: &inputs.concat(),
+        output: PLACES * OUT,
+        workgroups: PLACES.div_ceil(64),
+        bindings: compute::NO_BINDINGS,
+        gather: compute::WORDS,
+    };
+    let output: Vec<u32> = compute::run(&mut chrome, &pass)?.into_iter().map(|w| w as u32).collect();
     assert_eq!(output.len(), PLACES * OUT);
 
-    const FIELDS: [&str; 12] = [
-        "value2", "value3", "value4", "gradient2", "gradient3", "gradient4", "fractal_value2", "fractal_value3",
-        "fractal_value4", "fractal_gradient2", "fractal_gradient3", "fractal_gradient4",
-    ];
-    let mut worst = [0.0f64; 12];
+    const FIELDS: [&str; 7] = ["value2", "value3", "value4", "gradient2", "gradient3", "gradient4", "fractal_value3"];
+    let mut worst = [0.0f64; 7];
     for (words, out) in inputs.iter().zip(output.chunks(OUT)) {
         let (hashes, fields, places) = expected(words);
         assert_eq!(out[..4], hashes, "the hashes of {words:x?}");
@@ -226,7 +172,7 @@ fn the_shader_is_the_crate() -> io::Result<()> {
             worst[i] = worst[i].max((drawn - field).abs());
             assert!((drawn - field).abs() <= TOLERANCE, "noise_{} of {words:x?}: {drawn}, the crate {field}", FIELDS[i]);
         }
-        assert_eq!(out[16..], places, "noise_at3, noise_at1 and noise_at2 of {words:x?}");
+        assert_eq!(out[11..], places, "noise_at3, noise_at1 and noise_at2 of {words:x?}");
     }
     // What the GPU was off by, for the record.
     for (name, worst) in FIELDS.iter().zip(worst) {

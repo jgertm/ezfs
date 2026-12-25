@@ -12,7 +12,6 @@ rust_binary(
         # The bridges alone: the roads meet their decks.
         "//landmark/bridges": "landmark",
     },
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "@crates//:postcard",
@@ -35,5 +34,4 @@ rust_test(
     name = "paver_test",
     size = "small",
     crate = ":paver",
-    edition = "2024",
 )

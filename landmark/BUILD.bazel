@@ -19,7 +19,6 @@ load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 rust_library(
     name = "landmark",
     srcs = ["src/lib.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//landmark/airports",
@@ -37,7 +36,6 @@ rust_library(
     srcs = ["src/ground.rs"],
     crate_name = "landmark_ground",
     crate_root = "src/ground.rs",
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = ["//terrain"],
 )
@@ -50,7 +48,6 @@ rust_library(
     srcs = ["src/paving.rs", "src/paving_far.rs"],
     crate_name = "landmark_paving",
     crate_root = "src/paving.rs",
-    edition = "2024",
     visibility = ["//visibility:public"],
     # The airports alone, under the name the module uses.
     aliases = {"//landmark/airports": "landmark"},
@@ -69,7 +66,6 @@ rust_test(
     name = "paving_test",
     size = "small",
     crate = ":paving",
-    edition = "2024",
 )
 
 exports_files(["defs.bzl"])
@@ -111,7 +107,6 @@ filegroup(
 rust_binary(
     name = "traversal_bench",
     srcs = ["traversal_bench.rs"],
-    edition = "2024",
     tags = ["manual"],
     aliases = {"//landmark/format": "landmark"},
     deps = [

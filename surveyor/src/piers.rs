@@ -31,12 +31,12 @@ fn quantile(values: impl Iterator<Item = f64>, fraction: f64) -> Result<f64, Str
     if values.len() < 8 {
         return Err("fewer than eight samples across pier section".into());
     }
-    let k = (fraction * (values.len() - 1) as f64).round() as usize;
-    Ok(*values.select_nth_unstable_by(k, f64::total_cmp).1)
+    lidar::quantile(&mut values, fraction)
+        .ok_or("fewer than eight samples across pier section".into())
 }
 fn main() -> Result<(), String> {
     let a = Args::parse();
-    let map = Extract::from_json(&fs::read_to_string(a.map).map_err(|e| e.to_string())?)?;
+    let map = Extract::read(&a.map)?;
     let mut lines = Vec::new();
     let mut owned = Vec::new();
     for chain in a.pier {
@@ -65,10 +65,7 @@ fn main() -> Result<(), String> {
     let mut measurements = Vec::new();
     let mut thickness = 0f64;
     for line in lines {
-        let xy = |(lat, lon)| {
-            plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.)))
-                .truncate()
-        };
+        let xy = |(lat, lon)| plan.flat(lat, lon).truncate();
         let origin = xy(line[0]);
         let end = xy(*line.last().unwrap());
         let length = end.distance(origin);
@@ -82,11 +79,7 @@ fn main() -> Result<(), String> {
             .iter()
             .filter(|r| !matches!(r.class, 2..=5 | 7 | 9 | 18 | 20))
             .map(|r| {
-                let p = plan.of(geodesy::to_ecef(Geodetic {
-                    lat: r.lat,
-                    lon: r.lon,
-                    height: r.height,
-                }));
+                let p = plan.of_geodetic(r.geodetic());
                 let offset = p.truncate() - origin;
                 DVec3::new(offset.dot(axis), offset.dot(left), p.z)
             })
@@ -149,14 +142,11 @@ fn main() -> Result<(), String> {
             0.75,
         )?;
         let water = quantile(
-            cloud.returns.iter().filter(|r| r.class == 9).map(|r| {
-                plan.of(geodesy::to_ecef(Geodetic {
-                    lat: r.lat,
-                    lon: r.lon,
-                    height: r.height,
-                }))
-                .z
-            }),
+            cloud
+                .returns
+                .iter()
+                .filter(|r| r.class == 9)
+                .map(|r| plan.of_geodetic(r.geodetic()).z),
             0.5,
         )?;
         let soffit = quantile(

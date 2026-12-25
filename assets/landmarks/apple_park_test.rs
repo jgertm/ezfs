@@ -1,7 +1,6 @@
 //! The meshes served to the pilot against an independent map and dimensions.
 use geodesy::Geodetic;
 use landmark::{
-    index::Index,
     mesh::{Model, material},
     osm::Extract,
     plan::Plan,
@@ -11,8 +10,7 @@ use std::fs;
 #[test]
 fn both_roofs_are_at_the_mapped_sites_and_have_the_published_dimensions() {
     let map = Extract::from_json(&fs::read_to_string("assets/landmarks/apple_park_map.osm.json").unwrap()).unwrap();
-    let index = Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    let e = index.landmarks.iter().find(|e| e.name == "Apple Park").unwrap();
+    let e = delivered::landmark("Apple Park");
     assert!(e.levels.windows(2).all(|p| p[0].triangles > p[1].triangles && p[0].bytes > p[1].bytes));
     // OSM outer way of Apple Park relation 5281838, and the theater's glass wall.
     for (way, diameter, reach) in [(518136497, 1560. * 0.3048, 260.), (491340789, 47., 30.)] {

@@ -137,7 +137,6 @@ rust_library(
     testonly = True,
     srcs = ["built.rs"],
     data = [":terrain"],
-    edition = "2024",
     # The landmarks are held to the terrain they stand in.
     visibility = [
         "//app:__pkg__",
@@ -154,7 +153,6 @@ rust_test(
     name = "index_test",
     size = "small",
     srcs = ["index_test.rs"],
-    edition = "2024",
     deps = [
         ":built",
         "//terrain",
@@ -171,7 +169,6 @@ rust_test(
         ":terrain",
         "//assets/geoid:egm2008",
     ],
-    edition = "2024",
     deps = [
         ":built",
         "//terrain",
@@ -192,7 +189,6 @@ rust_test(
         ":terrain",
         "//assets/geoid:egm2008",
     ],
-    edition = "2024",
     # A map of 38 million samples is flooded: loops the development
     # builds' light optimisation leaves slow.
     rustc_flags = ["-Copt-level=3"],
@@ -212,7 +208,6 @@ rust_test(
         ":bay_area",
         ":bay_area_drawn",
     ],
-    edition = "2024",
     deps = ["//terrain"],
 )
 
@@ -224,7 +219,6 @@ rust_test(
         ":terrain",
         "//assets/geoid:egm2008",
     ],
-    edition = "2024",
     deps = [
         ":built",
         "//terrain",
@@ -240,7 +234,6 @@ rust_test(
         "//assets/aircraft/c172sp:flight",
         "//assets/geoid:egm2008",
     ],
-    edition = "2024",
     deps = [
         ":built",
         "//flightlab",
@@ -270,7 +263,6 @@ rust_test(
         "//assets/bridges:carve",
         "//assets/landmarks:oakland_coliseum_carve",
     ],
-    edition = "2024",
     deps = [
         "//geodesy",
         "//landmark",
@@ -291,7 +283,6 @@ rust_test(
         "//assets/bridges:summaries",
         "//assets/roads",
     ],
-    edition = "2024",
     tags = ["cpu:8"],
     deps = [
         "//assets/roads:built",
@@ -309,7 +300,6 @@ rust_test(
     size = "large",
     srcs = ["grade_table.rs"],
     data = [":bay_area_ground", ":world"],
-    edition = "2024",
     env = {"EZFS_THREADS": "8"},
     tags = ["cpu:8", "manual"],
     deps = ["//laps", "//terrain"],
@@ -340,7 +330,6 @@ rust_test(
         "//assets/airports:kpao_runways",
         "//assets/geoid:egm2008",
     ],
-    edition = "2024",
     deps = [
         ":built",
         "//input",

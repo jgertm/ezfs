@@ -1,7 +1,7 @@
 //! Ground mapped warehouse outlines without changing terrain or road pavement.
 //! Heights without a mapped tag and the facade sign are explicitly illustrative.
 use clap::Parser;
-use geodesy::{Geodetic, to_ecef};
+use geodesy::Geodetic;
 use glam::DVec2;
 use landmark_format::plan::Plan;
 use landmark_ground::Ground;
@@ -63,10 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The complete mapped outline is retained, including loading/tire annexes.
     let mut ring: Vec<DVec2> = points[..points.len() - 1]
         .iter()
-        .map(|p| {
-            plan.of(to_ecef(Geodetic::from_degrees(p[1], p[0], 0.)))
-                .truncate()
-        })
+        .map(|p| plan.flat(p[1], p[0]).truncate())
         .collect();
     let area: f64 = ring
         .iter()
@@ -85,9 +82,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let roof = if a.id == "144" { 0 } else { 43 };
     let mut shells = vec![shell(&ring, bottom - 4., top, 49, Some(roof), None)];
     let front: [f64; 2] = serde_json::from_value(w["front"].clone())?;
-    let front = plan
-        .of(to_ecef(Geodetic::from_degrees(front[1], front[0], 0.)))
-        .truncate();
+    let front = plan.flat(front[1], front[0]).truncate();
     // Pick a substantial facade near the entrance/parking. A short loading
     // notch must not accidentally receive the entire wordmark.
     let (p, q) = ring

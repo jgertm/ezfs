@@ -49,11 +49,7 @@ struct Face {
 }
 
 fn quantile(mut v: Vec<f64>, q: f64) -> Result<f64, String> {
-    if v.is_empty() {
-        return Err("no lidar returns in measurement".into());
-    }
-    v.sort_unstable_by(f64::total_cmp);
-    Ok(v[((v.len() - 1) as f64 * q).round() as usize])
+    lidar::quantile(&mut v, q).ok_or("no lidar returns in measurement".into())
 }
 
 // Bin steel in 1.5 m cubes so a face seen on two flight lines has no more
@@ -364,7 +360,7 @@ fn yards(
 
 fn main() -> Result<(), String> {
     let a = Args::parse();
-    let map = Extract::from_json(&fs::read_to_string(a.map).map_err(|e| e.to_string())?)?;
+    let map = Extract::read(&a.map)?;
     let site: Terminal = serde_json::from_slice(&fs::read(a.berths).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
     let b = map.bounds;
@@ -375,10 +371,7 @@ fn main() -> Result<(), String> {
     ));
     let node = |id| {
         map.node(id)
-            .map(|n| {
-                plan.of(geodesy::to_ecef(Geodetic::from_degrees(n.lat, n.lon, 0.)))
-                    .truncate()
-            })
+            .map(|n| plan.flat(n.lat, n.lon).truncate())
             .ok_or_else(|| format!("missing quay node {id}"))
     };
     let mut faces = Vec::new();
@@ -412,16 +405,7 @@ fn main() -> Result<(), String> {
     let cloud: Vec<_> = survey
         .returns
         .iter()
-        .map(|r| {
-            (
-                plan.of(geodesy::to_ecef(Geodetic {
-                    lat: r.lat,
-                    lon: r.lon,
-                    height: r.height,
-                })),
-                r.class,
-            )
-        })
+        .map(|r| (plan.of_geodetic(r.geodetic()), r.class))
         .collect();
     let rows = laps::parallel::map(&faces, |_, face| {
         measure(face, &cloud, site.rail_gauge).map_err(|e| format!("{}: {e}", face.name))

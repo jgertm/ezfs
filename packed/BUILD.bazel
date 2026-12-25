@@ -4,7 +4,6 @@ load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 rust_library(
     name = "packed",
     srcs = ["src/lib.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = ["@crates//:miniz_oxide"],
 )
@@ -13,7 +12,6 @@ rust_test(
     name = "packed_test",
     size = "small",
     crate = ":packed",
-    edition = "2024",
 )
 
 # Packs a file in the build: //assets/clouds:noise_packed,
@@ -21,7 +19,6 @@ rust_test(
 rust_binary(
     name = "packer",
     srcs = ["bin/packer.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         ":packed",

@@ -21,170 +21,92 @@ http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_
 
 _BASE = "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/"
 
-http_file(
-    name = "a1_01",
-    downloaded_file_path = "world.200401.3x21600x21600.A1.jpg",
-    integrity = "sha256-iVPK1eSRADtdgvsjDJM4u4i/Aq+RokwfqAq3L9C7Vf8=",
-    url = _BASE + "january/world.200401.3x21600x21600.A1.jpg",
-)
+_MONTHS = [
+    # The number and name of the month, the A1 tile's checksum, the 8 km picture's checksum.
+    (
+        "01",
+        "january",
+        "sha256-iVPK1eSRADtdgvsjDJM4u4i/Aq+RokwfqAq3L9C7Vf8=",
+        "sha256-mfX6rXTv6YX78XFMi+cpbKmZl1mhIVtl+Zt/HfJ43eU=",
+    ),
+    (
+        "02",
+        "february",
+        "sha256-AKH8BJxQ2j5p5rpUDi4ughRFUHPJo/i/t/m/iV98iW8=",
+        "sha256-JSREsiTH3BAolhb7XjzYXDc4/KndvcJnd1zSKnSLv74=",
+    ),
+    (
+        "03",
+        "march",
+        "sha256-KNVNsUKEUuclDPKnXRq4KqJvrIgxKQwvqKmuCOoHnBA=",
+        "sha256-DZlnvgSLXiumIZXdYQBCyeCSa0650emuU9vyDqrdkig=",
+    ),
+    (
+        "04",
+        "april",
+        "sha256-mT0UjNuueQyaSQjB0pK4H/O4Whsr/a+CptVrNdlr8DU=",
+        "sha256-jbjV5UWzHN4OTl36RssRa/SFJDoCAMLW5LBLTmk39mk=",
+    ),
+    (
+        "05",
+        "may",
+        "sha256-1ZAxv5AKFucatpZVH8DJxNduSgztA0ZHpwD8qA3rEeg=",
+        "sha256-2ajfwKPlR3XDpK61R8cp9xC7WI2C1GAiUtfNe/Q6OO8=",
+    ),
+    (
+        "06",
+        "june",
+        "sha256-31l9sOogKk7WiifpAjB3vLihxw+HBQOqPY1llUM7Jto=",
+        "sha256-3AWVKbjtHPzdWXR6fD8lnJPBMiv4jKHsi6sd1x/MV/U=",
+    ),
+    (
+        "07",
+        "july",
+        "sha256-BFvbpCT7SrWjhbYoL+NtHuQ86zNmMLydEZfbjQgDhFY=",
+        "sha256-9VIm1G0n4FUR8hGNxqok9dv5trLN3IfMbg590GfACxE=",
+    ),
+    (
+        "08",
+        "august",
+        "sha256-gDUf2c5+t/L72Cf9xfI1JkKbrv5urwkYdgQvyUyAATw=",
+        "sha256-IEgCPMxiJQxnfA9LA9Q2L5l7Ew6wFUpsrQCqGyfDkLk=",
+    ),
+    (
+        "09",
+        "september",
+        "sha256-qKca+lVPtYEHVtQrca1uGMb7/bFhdq3JFlR5OwIR3v8=",
+        "sha256-7XLodnSGH3LipuXfUvDMa/PfHt2bhiZkzxisQj4ung4=",
+    ),
+    (
+        "10",
+        "october",
+        "sha256-BXiYTXs3l5WH1Y6ydN4dEHphvt1FPWdiql3x66eKiow=",
+        "sha256-zP2bel5e5gHhRmVWcWu6UOpBjzqOBoqwGUrgQlgVsbA=",
+    ),
+    (
+        "11",
+        "november",
+        "sha256-BDHNsQx3/zCYN7EbIo0rylpWutzRCeoaW8J1HaX1Stk=",
+        "sha256-1j3gu0J0p9nfCNL2nu/8hJ0PesoVfEQB+b0uQa9jsXg=",
+    ),
+    (
+        "12",
+        "december",
+        "sha256-QBUJkFYlNc5wvZ74JxsUk87ZDTURAcEVpjx54odkxHQ=",
+        "sha256-PTio7KzrHNtRztf4MemsGNJhlQBJYW/v9oku/K4NzCY=",
+    ),
+]
 
-http_file(
-    name = "world_8km_01",
-    downloaded_file_path = "world.200401.3x5400x2700.jpg",
-    integrity = "sha256-mfX6rXTv6YX78XFMi+cpbKmZl1mhIVtl+Zt/HfJ43eU=",
-    url = _BASE + "january/world.200401.3x5400x2700.jpg",
-)
-
-http_file(
-    name = "a1_02",
-    downloaded_file_path = "world.200402.3x21600x21600.A1.jpg",
-    integrity = "sha256-AKH8BJxQ2j5p5rpUDi4ughRFUHPJo/i/t/m/iV98iW8=",
-    url = _BASE + "february/world.200402.3x21600x21600.A1.jpg",
-)
-
-http_file(
-    name = "world_8km_02",
-    downloaded_file_path = "world.200402.3x5400x2700.jpg",
-    integrity = "sha256-JSREsiTH3BAolhb7XjzYXDc4/KndvcJnd1zSKnSLv74=",
-    url = _BASE + "february/world.200402.3x5400x2700.jpg",
-)
-
-http_file(
-    name = "a1_03",
-    downloaded_file_path = "world.200403.3x21600x21600.A1.jpg",
-    integrity = "sha256-KNVNsUKEUuclDPKnXRq4KqJvrIgxKQwvqKmuCOoHnBA=",
-    url = _BASE + "march/world.200403.3x21600x21600.A1.jpg",
-)
-
-http_file(
-    name = "world_8km_03",
-    downloaded_file_path = "world.200403.3x5400x2700.jpg",
-    integrity = "sha256-DZlnvgSLXiumIZXdYQBCyeCSa0650emuU9vyDqrdkig=",
-    url = _BASE + "march/world.200403.3x5400x2700.jpg",
-)
-
-http_file(
-    name = "a1_04",
-    downloaded_file_path = "world.200404.3x21600x21600.A1.jpg",
-    integrity = "sha256-mT0UjNuueQyaSQjB0pK4H/O4Whsr/a+CptVrNdlr8DU=",
-    url = _BASE + "april/world.200404.3x21600x21600.A1.jpg",
-)
-
-http_file(
-    name = "world_8km_04",
-    downloaded_file_path = "world.200404.3x5400x2700.jpg",
-    integrity = "sha256-jbjV5UWzHN4OTl36RssRa/SFJDoCAMLW5LBLTmk39mk=",
-    url = _BASE + "april/world.200404.3x5400x2700.jpg",
-)
-
-http_file(
-    name = "a1_05",
-    downloaded_file_path = "world.200405.3x21600x21600.A1.jpg",
-    integrity = "sha256-1ZAxv5AKFucatpZVH8DJxNduSgztA0ZHpwD8qA3rEeg=",
-    url = _BASE + "may/world.200405.3x21600x21600.A1.jpg",
-)
-
-http_file(
-    name = "world_8km_05",
-    downloaded_file_path = "world.200405.3x5400x2700.jpg",
-    integrity = "sha256-2ajfwKPlR3XDpK61R8cp9xC7WI2C1GAiUtfNe/Q6OO8=",
-    url = _BASE + "may/world.200405.3x5400x2700.jpg",
-)
-
-http_file(
-    name = "a1_06",
-    downloaded_file_path = "world.200406.3x21600x21600.A1.jpg",
-    integrity = "sha256-31l9sOogKk7WiifpAjB3vLihxw+HBQOqPY1llUM7Jto=",
-    url = _BASE + "june/world.200406.3x21600x21600.A1.jpg",
-)
-
-http_file(
-    name = "world_8km_06",
-    downloaded_file_path = "world.200406.3x5400x2700.jpg",
-    integrity = "sha256-3AWVKbjtHPzdWXR6fD8lnJPBMiv4jKHsi6sd1x/MV/U=",
-    url = _BASE + "june/world.200406.3x5400x2700.jpg",
-)
-
-http_file(
-    name = "a1_07",
-    downloaded_file_path = "world.200407.3x21600x21600.A1.jpg",
-    integrity = "sha256-BFvbpCT7SrWjhbYoL+NtHuQ86zNmMLydEZfbjQgDhFY=",
-    url = _BASE + "july/world.200407.3x21600x21600.A1.jpg",
-)
-
-http_file(
-    name = "world_8km_07",
-    downloaded_file_path = "world.200407.3x5400x2700.jpg",
-    integrity = "sha256-9VIm1G0n4FUR8hGNxqok9dv5trLN3IfMbg590GfACxE=",
-    url = _BASE + "july/world.200407.3x5400x2700.jpg",
-)
-
-http_file(
-    name = "a1_08",
-    downloaded_file_path = "world.200408.3x21600x21600.A1.jpg",
-    integrity = "sha256-gDUf2c5+t/L72Cf9xfI1JkKbrv5urwkYdgQvyUyAATw=",
-    url = _BASE + "august/world.200408.3x21600x21600.A1.jpg",
-)
-
-http_file(
-    name = "world_8km_08",
-    downloaded_file_path = "world.200408.3x5400x2700.jpg",
-    integrity = "sha256-IEgCPMxiJQxnfA9LA9Q2L5l7Ew6wFUpsrQCqGyfDkLk=",
-    url = _BASE + "august/world.200408.3x5400x2700.jpg",
-)
-
-http_file(
-    name = "a1_09",
-    downloaded_file_path = "world.200409.3x21600x21600.A1.jpg",
-    integrity = "sha256-qKca+lVPtYEHVtQrca1uGMb7/bFhdq3JFlR5OwIR3v8=",
-    url = _BASE + "september/world.200409.3x21600x21600.A1.jpg",
-)
-
-http_file(
-    name = "world_8km_09",
-    downloaded_file_path = "world.200409.3x5400x2700.jpg",
-    integrity = "sha256-7XLodnSGH3LipuXfUvDMa/PfHt2bhiZkzxisQj4ung4=",
-    url = _BASE + "september/world.200409.3x5400x2700.jpg",
-)
-
-http_file(
-    name = "a1_10",
-    downloaded_file_path = "world.200410.3x21600x21600.A1.jpg",
-    integrity = "sha256-BXiYTXs3l5WH1Y6ydN4dEHphvt1FPWdiql3x66eKiow=",
-    url = _BASE + "october/world.200410.3x21600x21600.A1.jpg",
-)
-
-http_file(
-    name = "world_8km_10",
-    downloaded_file_path = "world.200410.3x5400x2700.jpg",
-    integrity = "sha256-zP2bel5e5gHhRmVWcWu6UOpBjzqOBoqwGUrgQlgVsbA=",
-    url = _BASE + "october/world.200410.3x5400x2700.jpg",
-)
-
-http_file(
-    name = "a1_11",
-    downloaded_file_path = "world.200411.3x21600x21600.A1.jpg",
-    integrity = "sha256-BDHNsQx3/zCYN7EbIo0rylpWutzRCeoaW8J1HaX1Stk=",
-    url = _BASE + "november/world.200411.3x21600x21600.A1.jpg",
-)
-
-http_file(
-    name = "world_8km_11",
-    downloaded_file_path = "world.200411.3x5400x2700.jpg",
-    integrity = "sha256-1j3gu0J0p9nfCNL2nu/8hJ0PesoVfEQB+b0uQa9jsXg=",
-    url = _BASE + "november/world.200411.3x5400x2700.jpg",
-)
-
-http_file(
-    name = "a1_12",
-    downloaded_file_path = "world.200412.3x21600x21600.A1.jpg",
-    integrity = "sha256-QBUJkFYlNc5wvZ74JxsUk87ZDTURAcEVpjx54odkxHQ=",
-    url = _BASE + "december/world.200412.3x21600x21600.A1.jpg",
-)
-
-http_file(
-    name = "world_8km_12",
-    downloaded_file_path = "world.200412.3x5400x2700.jpg",
-    integrity = "sha256-PTio7KzrHNtRztf4MemsGNJhlQBJYW/v9oku/K4NzCY=",
-    url = _BASE + "december/world.200412.3x5400x2700.jpg",
-)
+[
+    http_file(
+        name = name + "_" + number,
+        downloaded_file_path = "world.2004{}.{}.jpg".format(number, size),
+        integrity = integrity,
+        url = "{}{}/world.2004{}.{}.jpg".format(_BASE, month, number, size),
+    )
+    for number, month, a1, world in _MONTHS
+    for name, size, integrity in [
+        ("a1", "3x21600x21600.A1", a1),
+        ("world_8km", "3x5400x2700", world),
+    ]
+]

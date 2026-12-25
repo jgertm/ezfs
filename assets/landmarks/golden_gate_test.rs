@@ -97,10 +97,7 @@ fn suspended_structure_and_aviation_lights_agree_with_the_surveys() {
         for level in &bridge.levels {
             let model = Model::decode(&fs::read(&level.path).unwrap()).unwrap();
             let mesh = model.mesh();
-            let height = mesh
-                .vertices
-                .iter()
-                .map(|v| plan.of(mesh.origin + v.position.as_dvec3()))
+            let height = delivered::points(&mesh, &plan)
                 .filter(|p| p.truncate().distance(top.truncate()) < 30.)
                 .map(|p| p.z)
                 .fold(f64::NEG_INFINITY, f64::max);

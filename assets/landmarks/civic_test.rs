@@ -26,10 +26,7 @@ fn delivered(id: &str, level_finishes: &[&[u8]]) -> Value {
     assert!(entry.thickness > 0.);
     assert!(entry.levels.len() >= level_finishes.len());
     for (i, level) in entry.levels.iter().enumerate() {
-        let mesh = PlacedLevel::decode(&fs::read(&level.path).unwrap())
-            .unwrap()
-            .model
-            .mesh();
+        let mesh = delivered::mesh(level);
         assert_eq!(mesh.indices.len() as u64 / 3, level.triangles);
         if let Some(finishes) = level_finishes.get(i) {
             for &finish in *finishes {
@@ -205,10 +202,7 @@ fn oracle_redwood_shores() {
     let fine = level.model.mesh();
     let foot: Vec<[f64; 2]> = serde_json::from_value(s["courses"][2]["outline"].clone()).unwrap();
     let base = s["courses"][2]["bottom"].as_f64().unwrap();
-    let high = fine
-        .vertices
-        .iter()
-        .map(|v| plan.of(fine.origin + v.position.as_dvec3()))
+    let high = delivered::points(&fine, &plan)
         .filter(|p| landmark::plan::inside(&foot, p.truncate()))
         .map(|p| p.z - base)
         .fold(f64::NEG_INFINITY, f64::max);

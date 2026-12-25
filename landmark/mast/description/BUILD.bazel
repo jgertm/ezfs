@@ -4,7 +4,6 @@ rust_library(
     name = "description",
     crate_name = "mast_description",
     srcs = ["lib.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//landmark/geometry",

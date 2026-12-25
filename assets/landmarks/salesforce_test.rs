@@ -2,18 +2,11 @@
 //! and Pelli Clarke & Partners' published 1,070 ft architectural height.
 //! https://pcparch.com/work/salesforce-tower
 use geodesy::Geodetic;
-use landmark::{index::Index, mesh::Model, plan::Plan};
-use std::fs;
+use landmark::plan::Plan;
 
 #[test]
 fn the_tapered_tower_reaches_the_faa_obstacle_height() {
-    let index =
-        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    let tower = index
-        .landmarks
-        .iter()
-        .find(|l| l.name == "Salesforce Tower")
-        .unwrap();
+    let tower = delivered::landmark("Salesforce Tower");
     let site = Plan::at(Geodetic::from_degrees(
         37. + 47. / 60. + 23.22 / 3600.,
         -(122. + 23. / 60. + 50.61 / 3600.),
@@ -29,13 +22,8 @@ fn the_tapered_tower_reaches_the_faa_obstacle_height() {
             .all(|w| w[0].triangles > w[1].triangles && w[0].bytes > w[1].bytes)
     );
     for level in &tower.levels {
-        let mesh = Model::decode(&fs::read(&level.path).unwrap())
-            .unwrap()
-            .mesh();
-        let positions: Vec<_> = mesh
-            .vertices
-            .iter()
-            .map(|v| site.of(mesh.origin + v.position.as_dvec3()))
+        let mesh = delivered::mesh(level);
+        let positions: Vec<_> = delivered::points(&mesh, &site)
             .collect();
         let lo = positions.iter().map(|p| p.z).fold(f64::INFINITY, f64::min);
         let hi = positions

@@ -36,7 +36,6 @@ rust_test(
         ":noise",
         ":noise_packed",
     ],
-    edition = "2024",
     env = {
         "CLOUD_NOISE": "$(rootpath :noise)",
         "CLOUD_NOISE_PACKED": "$(rootpath :noise_packed)",

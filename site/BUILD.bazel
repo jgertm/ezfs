@@ -6,7 +6,6 @@ load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 rust_library(
     name = "site",
     srcs = ["src/lib.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = ["@crates//:tar"],
 )
@@ -15,14 +14,12 @@ rust_test(
     name = "site_test",
     size = "small",
     crate = ":site",
-    edition = "2024",
 )
 
 # Writes the index of a site's tars: defs.bzl, `tars_index`.
 rust_binary(
     name = "index",
     srcs = ["index.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         ":site",

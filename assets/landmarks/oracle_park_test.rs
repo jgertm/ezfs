@@ -2,12 +2,7 @@
 //! https://statsapi.mlb.com/api/v1/venues/2395?hydrate=location,fieldInfo
 //! https://www.mlb.com/giants/ballpark/information/guide
 use glam::DVec2;
-use landmark::{
-    index::Index,
-    mesh::{Model, material},
-    plan::Plan,
-};
-use std::fs;
+use landmark::{mesh::material, plan::Plan};
 
 fn crossing(from: DVec2, bearing: f64, chain: &[DVec2]) -> f64 {
     let a = bearing.to_radians();
@@ -26,16 +21,8 @@ fn crossing(from: DVec2, bearing: f64, chain: &[DVec2]) -> f64 {
 
 #[test]
 fn waterfront_ballpark_matches_the_giants_inventory() {
-    let index =
-        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    let entry = index
-        .landmarks
-        .iter()
-        .find(|e| e.name == "Oracle Park")
-        .unwrap();
-    let s: serde_json::Value =
-        serde_json::from_slice(&fs::read("assets/landmarks/oracle_park.survey.json").unwrap())
-            .unwrap();
+    let entry = delivered::landmark("Oracle Park");
+    let s: serde_json::Value = delivered::json("oracle_park.survey.json");
     let plan: Plan = serde_json::from_value(s["plan"].clone()).unwrap();
     let team = geodesy::Geodetic::from_degrees(37.778383, -122.389448, 0.);
     assert!(plan.of(geodesy::to_ecef(team)).truncate().length() < 25.);
@@ -64,9 +51,7 @@ fn waterfront_ballpark_matches_the_giants_inventory() {
         );
     }
     assert_eq!(s["banks"].as_array().unwrap().len(), 5);
-    let mesh = Model::decode(&fs::read(&entry.levels[0].path).unwrap())
-        .unwrap()
-        .mesh();
+    let mesh = delivered::mesh(&entry.levels[0]);
     // The three infield decks share their rear rail along both foul lines
     // and around home plate. Test the actual mesh; isolated peaks do not
     // give a green rim in each of these three quadrants.

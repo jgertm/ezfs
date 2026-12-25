@@ -1,9 +1,12 @@
 //! Select hospital campuses from the regional map and its building footprints.
 //! Attach the heliports that the FAA airport file records on each campus.
+mod campuses;
+
 use building::record::decode_footprints;
 use building::shape::{Plane, area, centroid};
+use campuses::{Campus, Heliport, Outline, Pad, Tlof};
 use clap::Parser;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::{collections::HashMap, fs, path::PathBuf};
 
 #[derive(Parser)]
@@ -58,72 +61,6 @@ struct PlatePad {
     perimeter_lights: bool,
     /// The primary approach course, degrees magnetic.
     primary_course: Option<f64>,
-}
-
-/// The touchdown and lift-off area: length along the approach and width, or a diameter, m.
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum Tlof {
-    Rectangle([f64; 2]),
-    Circle(f64),
-}
-
-#[derive(Clone, Serialize)]
-struct Pad {
-    name: String,
-    /// The position of the record that selects the outline, degrees.
-    record: [f64; 2],
-    /// The mapped `aeroway=helipad` outline, or the mapped point.
-    outline: Option<Vec<[f64; 2]>>,
-    point: Option<[f64; 2]>,
-    tlof: Tlof,
-    /// The controlling dimension of the design helicopter, m.
-    d: f64,
-    msl_ft: f64,
-    agl_ft: f64,
-    rooftop: bool,
-    perimeter_lights: bool,
-    /// The primary approach course, degrees true.
-    course: Option<f64>,
-    /// The FAA surface code of the helipad, `SURFACE_TYPE_CODE`: `CONC`, `ASPH`, `MATS`.
-    surface: Option<String>,
-}
-
-#[derive(Clone, Serialize)]
-struct Heliport {
-    faa: String,
-    name: String,
-    /// The FAA reference point, NAD 83 degrees.
-    reference: [f64; 2],
-    elevation_ft: f64,
-    plate: String,
-    revised: String,
-    pads: Vec<Pad>,
-}
-
-#[derive(Clone, Serialize)]
-struct Outline {
-    source: i64,
-    part: bool,
-    mapped_height: Option<f32>,
-    mapped_levels: Option<f32>,
-    parking: bool,
-    microsoft_height: Option<f32>,
-    kind: u8,
-    wall_family: Option<usize>,
-    wall_colour: Option<[u8; 3]>,
-    roof_family: Option<usize>,
-    roof_colour: Option<[u8; 3]>,
-    rings: Vec<Vec<[f64; 2]>>,
-}
-
-#[derive(Clone, Serialize)]
-struct Campus {
-    name: String,
-    bounds: [f64; 4],
-    area_m2: f64,
-    buildings: Vec<Outline>,
-    heliports: Vec<Heliport>,
 }
 
 /// The rows of a NASR table, comma-separated in Latin-1 with a header line.

@@ -5,11 +5,11 @@ mod tombs;
 use clap::Parser;
 use glam::{DVec2, DVec3};
 use landmark_format::{
-    index::{self, Entry, Level},
     mesh::{Model, Ring, Sweep, Template, TemplateVertex, material},
     plan::{Plan, inside},
 };
 use landmark_ground::Ground;
+use landmark_levels::{Extent, alone, entry, save, write};
 use landmark_records::osm::Extract;
 use std::{fs, path::PathBuf};
 
@@ -539,62 +539,29 @@ fn main() -> Result<(), String> {
                 }
             }
         }
-        let bytes = skin.model.encode();
-        fs::write(&args.out[level], &bytes).map_err(|e| e.to_string())?;
-        let mesh = skin.model.mesh();
-        let (mut lo, mut hi) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
-        for v in &mesh.vertices {
-            let p = plan.of(origin + v.position.as_dvec3());
-            lo = lo.min(p);
-            hi = hi.max(p);
-        }
-        Ok((
-            Level {
-                tolerance,
-                path: args.path[level].clone(),
-                bytes: bytes.len() as u64,
-                inflated: skin.model.inflated_size() as u64,
-                digest: index::digest(&bytes),
-                triangles: mesh.indices.len() as u64 / 3,
-                pavement: None,
-            },
-            lo,
-            hi,
-            rows,
-            trees,
-            monuments,
-        ))
+        let (written, extent) = write(
+            &alone(skin.model),
+            &plan,
+            tolerance,
+            &args.out[level],
+            args.path[level].clone(),
+        )?;
+        Ok((written, extent, rows, trees, monuments))
     })
     .into_iter()
     .collect::<Result<Vec<_>, _>>()?;
-    let lo = results
-        .iter()
-        .map(|v| v.1)
-        .fold(DVec3::splat(f64::INFINITY), DVec3::min);
-    let hi = results
-        .iter()
-        .map(|v| v.2)
-        .fold(DVec3::splat(f64::NEG_INFINITY), DVec3::max);
-    let half = (hi - lo) * 0.5;
-    let centre = plan.position((lo + hi) * 0.5);
-    let tile = index::owner(centre, half.length());
-    let entry = Entry {
-        name: args.name,
-        attribution: vec![map.attribution.clone()],
-        centre: centre.to_array(),
-        half: [
-            plan.east() * half.x,
-            plan.north() * half.y,
-            plan.up() * half.z,
-        ]
-        .map(|v| v.to_array()),
-        radius: half.length(),
-        thickness: half.z * 2.,
-        tile: [tile.level as u32, tile.x, tile.y],
-        levels: results.iter().map(|v| v.0.clone()).collect(),
-        lights: None,
-    };
-    fs::write(args.entry, serde_json::to_vec_pretty(&entry).unwrap()).map_err(|e| e.to_string())?;
+    let extent = results.iter().fold(Extent::EMPTY, |all, r| all.and(r.1));
+    save(
+        &args.entry,
+        &entry(
+            args.name,
+            vec![map.attribution.clone()],
+            &plan,
+            extent.middle(),
+            extent.half(),
+            results.iter().map(|r| r.0.clone()).collect(),
+        ),
+    )?;
     let ownership = serde_json::json!({
         "osm_ways": sites.iter().map(|s| s.tomb.way).collect::<Vec<_>>(),
         "osm_relations": [],
@@ -607,8 +574,8 @@ fn main() -> Result<(), String> {
             "osm_id": a.id, "name": a.name,
         })).collect::<Vec<_>>(),
         "levels": results.iter().map(|r| serde_json::json!({
-            "triangles": r.0.triangles, "bytes": r.0.bytes, "plot_rows": r.3,
-            "mapped_wood_trees": r.4, "monuments": r.5,
+            "triangles": r.0.triangles, "bytes": r.0.bytes, "plot_rows": r.2,
+            "mapped_wood_trees": r.3, "monuments": r.4,
         })).collect::<Vec<_>>(),
     });
     fs::write(args.report, serde_json::to_vec_pretty(&report).unwrap()).map_err(|e| e.to_string())

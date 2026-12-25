@@ -47,7 +47,6 @@ def sf_civic_center():
         size = "small",
         srcs = ["sf_civic_test.rs"],
         data = [":landmarks", ":ownership", ":sf_civic_map", "sf_city_hall.pavement.json", "sf_city_hall.lights.json"] + [name + ".survey.json" for name in _SF_CIVIC],
-        edition = "2024",
-        deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
+        deps = [":delivered", "//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
         aliases = {"//landmark/format": "landmark"},
     )

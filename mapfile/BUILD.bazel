@@ -4,9 +4,9 @@ load("//tools/rust:defs.bzl", "rust_library", "rust_test")
 rust_library(
     name = "mapfile",
     srcs = ["src/lib.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
+        "//civil",
         "//laps",
         "@crates//:osmpbf",
     ],
@@ -16,14 +16,12 @@ rust_test(
     name = "mapfile_test",
     size = "small",
     crate = ":mapfile",
-    edition = "2024",
 )
 
 rust_library(
     name = "areas",
     crate_name = "map_areas",
     srcs = ["src/areas.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [":mapfile", "//laps", "@crates//:osmpbf"],
 )

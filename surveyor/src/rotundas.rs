@@ -30,11 +30,7 @@ struct Cli {
 }
 
 fn quantile(mut v: Vec<f64>, q: f64) -> Result<f64, String> {
-    if v.is_empty() {
-        return Err("no returns for a measured dimension".into());
-    }
-    v.sort_unstable_by(f64::total_cmp);
-    Ok(v[((v.len() - 1) as f64 * q).round() as usize])
+    lidar::quantile(&mut v, q).ok_or("no returns for a measured dimension".into())
 }
 
 fn main() -> Result<(), String> {
@@ -52,10 +48,9 @@ fn main() -> Result<(), String> {
         })
         .collect::<Result<Vec<_>, String>>()?;
     let plan = Plan::at(sites[0]);
-    let seeds = sites.iter().map(|s| plan.of(geodesy::to_ecef(*s)).truncate()).collect::<Vec<_>>();
-    let lo = seeds.iter().copied().fold(DVec2::splat(f64::INFINITY), DVec2::min) - DVec2::splat(510.);
-    let hi = seeds.iter().copied().fold(DVec2::splat(f64::NEG_INFINITY), DVec2::max) + DVec2::splat(510.);
-    let bounds = [lo.x, lo.y, hi.x, hi.y];
+    let seeds = sites.iter().map(|s| plan.of_geodetic(*s).truncate()).collect::<Vec<_>>();
+    let (lo, hi) = lidar::extent(seeds.iter().copied());
+    let bounds = [lo.x - 510., lo.y - 510., hi.x + 510., hi.y + 510.];
     let survey = lidar::within(&a.lidar, &plan, bounds, &a.geoid18)?;
     let grid = grid::Grid::new(plan, bounds, 2., &survey.returns);
     laps::lap("grid classified returns");
@@ -212,7 +207,7 @@ fn main() -> Result<(), String> {
         }
     }
     laps::lap("measure circular buildings and crowns");
-    let map = landmark::osm::Extract::from_json(&fs::read_to_string(a.map).map_err(|e| e.to_string())?)?;
+    let map = landmark::osm::Extract::read(&a.map)?;
     // Select whole buildings by the seed on the roof. A multipolygon
     // includes its outer and inner ways. Select mapped roof parts only
     // when their vertices fall on the measured roof (outside its court).
@@ -224,7 +219,7 @@ fn main() -> Result<(), String> {
             continue;
         }
         let points = map.line(way).ok_or("incomplete building outline")?.into_iter()
-            .map(|(lat, lon)| plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.))).truncate().to_array())
+            .map(|(lat, lon)| plan.flat(lat, lon).truncate().to_array())
             .collect::<Vec<_>>();
         if way.tags.contains_key("building") && seeds.iter().any(|p| landmark::plan::inside(&points, *p)) {
             ways.insert(way.id);
@@ -247,7 +242,7 @@ fn main() -> Result<(), String> {
     let shore = map.line(map.way(a.pond).ok_or("missing mapped pond")?).ok_or("incomplete shore")?;
     let pond: Vec<_> = shore
         .iter()
-        .map(|&(lat, lon)| plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.))).truncate())
+        .map(|&(lat, lon)| plan.flat(lat, lon).truncate())
         .collect();
     let data = json!({"name":a.name,"osm_ways":ways,"osm_relations":relations,"plan":plan,"attribution":"2020 Santa Clara County lidar, USGS and NOAA Digital Coast","roofs":roofs,"trees":trees,"pond":pond,"map_credit":map.attribution});
     fs::write(a.out, serde_json::to_vec(&data).map_err(|e| e.to_string())?).map_err(|e| e.to_string())

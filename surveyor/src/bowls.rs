@@ -12,6 +12,7 @@ use clap::Parser;
 use geodesy::Geodetic;
 use glam::DVec2;
 use landmark::{osm::Extract, plan::Plan};
+use lidar::quantile;
 use serde_json::json;
 use std::{collections::BTreeSet, f64::consts::TAU, fs, path::PathBuf};
 
@@ -92,14 +93,6 @@ struct Args {
     lidar: Vec<PathBuf>,
 }
 
-fn quantile(v: &mut [f64], q: f64) -> Option<f64> {
-    if v.is_empty() {
-        return None;
-    }
-    let i = ((v.len() - 1) as f64 * q).round() as usize;
-    Some(*v.select_nth_unstable_by(i, f64::total_cmp).1)
-}
-
 // First intersection along a ray from the centre of the field.
 fn boundary(ring: &[DVec2], direction: DVec2) -> Option<f64> {
     ring.iter()
@@ -116,7 +109,7 @@ fn boundary(ring: &[DVec2], direction: DVec2) -> Option<f64> {
 
 fn main() -> Result<(), String> {
     let a = Args::parse();
-    let map = Extract::from_json(&fs::read_to_string(&a.map).map_err(|e| e.to_string())?)?;
+    let map = Extract::read(&a.map)?;
     let relation = map
         .relations
         .iter()
@@ -128,31 +121,15 @@ fn main() -> Result<(), String> {
         .find(|m| m.role == "outer")
         .ok_or("missing outer wall")?
         .id;
-    let line = |id| {
-        let mut p = map
-            .way(id)
-            .and_then(|w| map.line(w))
-            .ok_or_else(|| format!("missing footprint {id}"))?;
-        if p.first() != p.last() || p.len() < 4 {
-            return Err(format!("open footprint {id}"));
-        }
-        p.pop();
-        Ok(p)
-    };
+    let line = |id| map.outline(id);
     let field = line(a.field)?;
-    let limits = field.iter().map(|&(y, x)| DVec2::new(y, x)).fold(
-        (DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)),
-        |(lo, hi), p| (lo.min(p), hi.max(p)),
-    );
+    let limits = lidar::extent(field.iter().map(|&(y, x)| DVec2::new(y, x)));
     let c = (limits.0 + limits.1) * 0.5;
     let plan = Plan::at(Geodetic::from_degrees(c.x, c.y, 0.));
     let polygon = |id| -> Result<Vec<DVec2>, String> {
         Ok(line(id)?
             .into_iter()
-            .map(|(y, x)| {
-                plan.of(geodesy::to_ecef(Geodetic::from_degrees(y, x, 0.)))
-                    .truncate()
-            })
+            .map(|(y, x)| plan.flat(y, x).truncate())
             .collect())
     };
     let wall = polygon(outer)?;
@@ -607,10 +584,7 @@ fn main() -> Result<(), String> {
             .and_then(|w| map.line(w))
             .ok_or("missing outfield fence")?
             .into_iter()
-            .map(|(lat, lon)| {
-                plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.)))
-                    .truncate()
-            })
+            .map(|(lat, lon)| plan.flat(lat, lon).truncate())
             .collect::<Vec<_>>()
     } else {
         Vec::new()

@@ -54,10 +54,7 @@ pub(super) fn hall(s: &mut Survey, building: i64, glass: bool) -> Result<(), Str
         let mut ends = [DVec2::ZERO; 2];
         for (end, id) in ends.iter_mut().zip(ids) {
             let n = s.map.node(id).ok_or("missing loggia end")?;
-            *end = s
-                .plan
-                .of(geodesy::to_ecef(Geodetic::from_degrees(n.lat, n.lon, 0.)))
-                .truncate();
+            *end = s.plan.flat(n.lat, n.lon).truncate();
         }
         let [start, end] = ends;
         let axis = (end - start).normalize();

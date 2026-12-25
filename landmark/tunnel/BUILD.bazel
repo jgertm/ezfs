@@ -4,7 +4,6 @@ rust_library(
     name = "tunnel",
     srcs = ["lib.rs"],
     crate_name = "tunnel",
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//landmark/format",
@@ -17,13 +16,11 @@ rust_test(
     name = "tunnel_test",
     size = "small",
     crate = ":tunnel",
-    edition = "2024",
 )
 
 rust_binary(
     name = "modeller_tunnel",
     srcs = ["main.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         ":tunnel",

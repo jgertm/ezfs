@@ -4,7 +4,6 @@ rust_library(
     name = "hall",
     crate_name = "hall",
     srcs = ["lib.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = ["//landmark/format", "@crates//:glam"],
 )
@@ -13,5 +12,4 @@ rust_test(
     name = "hall_test",
     crate = ":hall",
     size = "small",
-    edition = "2024",
 )

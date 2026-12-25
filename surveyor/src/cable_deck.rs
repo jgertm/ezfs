@@ -156,7 +156,7 @@ fn approach_heads(
 
 fn main() -> Result<(), String> {
     let args = Args::parse();
-    let map = Extract::from_json(&fs::read_to_string(args.map).map_err(|e| e.to_string())?)?;
+    let map = Extract::read(&args.map)?;
     let axis = road_axis(&map, &args.axis)?;
     let parallel = if args.parallel_axis.is_empty() {
         None
@@ -206,11 +206,7 @@ fn main() -> Result<(), String> {
     )?;
     laps::lap("read roadway and structure returns");
     let mut corrected = |r: &lidar::Return| -> Result<[f64; 3], String> {
-        let mut g = Geodetic {
-            lat: r.lat,
-            lon: r.lon,
-            height: r.height,
-        };
+        let mut g = r.geodetic();
         if cloud.adjustment == datum::Nad83::Nsrs2007 {
             let raw = geodesy::wgs84_to_nad83(g);
             let (lat, lon) = (raw.lat.to_degrees(), raw.lon.to_degrees());

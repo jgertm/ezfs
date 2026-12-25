@@ -99,11 +99,7 @@ fn delivered_civic_center() {
                     );
                 }
             }
-            let points: Vec<_> = mesh
-                .vertices
-                .iter()
-                .map(|v| plan.of(mesh.origin + v.position.as_dvec3()))
-                .collect();
+            let points: Vec<_> = delivered::points(&mesh, &plan).collect();
             if matches!(id, "sf_main_library" | "sf_asian_art" | "sf_earl_warren") {
                 let mut area = 0.;
                 let mut steep = 0.;

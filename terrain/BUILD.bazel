@@ -17,7 +17,6 @@ rust_library(
     ],
     crate_name = "terrain_format",
     crate_root = "src/format.rs",
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         ":address",
@@ -37,7 +36,6 @@ rust_library(
     srcs = ["src/address.rs"],
     crate_name = "terrain_address",
     crate_root = "src/address.rs",
-    edition = "2024",
     visibility = ["//visibility:public"],
 )
 
@@ -45,7 +43,6 @@ rust_test(
     name = "address_test",
     size = "small",
     crate = ":address",
-    edition = "2024",
 )
 
 # The geoid model: sea level above the ellipsoid, and its file. A crate
@@ -56,7 +53,6 @@ rust_library(
     srcs = ["src/geoid.rs"],
     crate_name = "terrain_geoid",
     crate_root = "src/geoid.rs",
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [":format"],
 )
@@ -65,7 +61,6 @@ rust_test(
     name = "geoid_test",
     size = "small",
     crate = ":geoid",
-    edition = "2024",
 )
 
 # The format, and the ground read from it: what the page, the simulator
@@ -77,7 +72,6 @@ rust_library(
         "src/store.rs",
         "src/surface.rs",
     ],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         ":format",
@@ -89,14 +83,12 @@ rust_test(
     name = "format_test",
     size = "small",
     crate = ":format",
-    edition = "2024",
 )
 
 rust_test(
     name = "terrain_test",
     size = "small",
     crate = ":terrain",
-    edition = "2024",
 )
 
 exports_files(["tiles.bzl"])

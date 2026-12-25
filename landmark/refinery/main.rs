@@ -24,6 +24,7 @@ use landmark_format::{
     plan::{self, Plan},
 };
 use landmark_ground::Ground;
+use landmark_levels::{Extent, alone, entry};
 use landmark_records::osm::{Extract, Way};
 use serde::Serialize;
 use std::{collections::BTreeMap, fs, path::PathBuf};
@@ -386,7 +387,7 @@ fn main() -> Result<(), String> {
             }
         }
         outward(&model);
-        levels.push((tolerance, PlacedLevel { model, placements: vec![] }));
+        levels.push((tolerance, alone(model)));
     }
     let largest = tanks.iter().map(|t| t.diameter).fold(0.0, f64::max);
     entries.push(level_entry(&args, &format!("{} tanks", args.name), "tanks", &attribution, &levels, largest)?);
@@ -434,7 +435,7 @@ fn main() -> Result<(), String> {
     outward(&deck);
     let perimeter: f64 = (0..pier_ring.len()).map(|k| pier_ring[k].distance(pier_ring[(k + 1) % pier_ring.len()])).sum();
     let pier_name = pier_way.tags.get("name").cloned().unwrap_or(format!("{} wharf", args.name));
-    entries.push(level_entry(&args, &pier_name, "pier", &attribution, &[(0.0, PlacedLevel { model: deck, placements: vec![] })], 2.0 * pier.area / perimeter)?);
+    entries.push(level_entry(&args, &pier_name, "pier", &attribution, &[(0.0, alone(deck))], 2.0 * pier.area / perimeter)?);
     laps::lap("meshes");
 
     // The lights.
@@ -720,46 +721,17 @@ fn placed(args: &Args, name: &str, file: &str, attribution: &[String], copies: &
 fn level_entry(args: &Args, name: &str, file: &str, attribution: &[String], levels: &[(f64, PlacedLevel)], thickness: f64) -> Result<Entry, String> {
     let first = &levels[0].1;
     let plan = Plan::at(geodesy::from_ecef(first.model.origin));
-    let (mut lo, mut hi) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
+    let mut extent = Extent::EMPTY;
     let mut written = Vec::new();
     for (n, (tolerance, level)) in levels.iter().enumerate() {
-        let bytes = level.encode()?;
         let name = format!("{file}.{n}.lmk");
-        fs::write(args.out.join(&name), &bytes).map_err(|e| e.to_string())?;
-        let mesh = level.model.mesh();
-        let copies = level.placements.len().max(1);
-        for p in level.placements.iter().map(Some).chain(level.placements.is_empty().then_some(None)) {
-            for v in &mesh.vertices {
-                let at = p.map_or(v.position, |p| p.point(v.position));
-                let local = plan.of(level.model.origin + at.as_dvec3());
-                lo = lo.min(local);
-                hi = hi.max(local);
-            }
-        }
-        written.push(Level {
-            tolerance: *tolerance,
-            path: format!("{}/{name}", args.path),
-            bytes: bytes.len() as u64,
-            inflated: u64::from(u32::from_le_bytes(bytes[4..8].try_into().map_err(|_| "short mesh")?)),
-            digest: index::digest(&bytes),
-            triangles: (mesh.indices.len() / 3 * copies) as u64,
-            pavement: None,
-        });
+        let path = format!("{}/{name}", args.path);
+        let (level, own) = landmark_levels::write(level, &plan, *tolerance, &args.out.join(&name), path)?;
+        extent = extent.and(own);
+        // This list has always had the size without the file's header.
+        written.push(Level { inflated: level.inflated - 8, ..level });
     }
-    let half = (hi - lo) * 0.5;
-    let centre = plan.position((lo + hi) * 0.5);
-    let tile = index::owner(centre, half.length());
-    Ok(Entry {
-        name: name.into(),
-        attribution: attribution.to_vec(),
-        centre: centre.to_array(),
-        half: [plan.east() * half.x, plan.north() * half.y, plan.up() * half.z].map(|v| v.to_array()),
-        radius: half.length(),
-        thickness,
-        tile: [u32::from(tile.level), tile.x, tile.y],
-        levels: written,
-        lights: None,
-    })
+    Ok(Entry { thickness, ..entry(name.into(), attribution.to_vec(), &plan, extent.middle(), extent.half(), written) })
 }
 
 #[cfg(test)]

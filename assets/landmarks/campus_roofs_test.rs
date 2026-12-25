@@ -2,7 +2,6 @@
 //! triangulated surfaces and ownership that the two streaming pipelines use.
 use glam::DVec2;
 use landmark::{
-    index::Index,
     mesh::{Model, material},
     plan::{Plan, inside},
 };
@@ -181,21 +180,13 @@ fn shoreline_twin_peaks_and_span() {
 }
 fn delivered(id: &str, materials: &[u8]) {
     let s = survey(id);
-    let index =
-        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    let entry = index
-        .landmarks
-        .iter()
-        .find(|e| e.name == s["name"].as_str().unwrap())
-        .unwrap();
+    let entry = delivered::landmark(s["name"].as_str().unwrap());
     let owned = data(&format!("{id}.ownership.json"));
     for way in s["osm_ways"].as_array().unwrap() {
         assert!(owned["osm_ways"].as_array().unwrap().contains(way));
     }
     for (i, level) in entry.levels.iter().enumerate() {
-        let mesh = Model::decode(&fs::read(&level.path).unwrap())
-            .unwrap()
-            .mesh();
+        let mesh = delivered::mesh(level);
         assert!(!mesh.indices.is_empty());
         assert_eq!(mesh.indices.len() as u64 / 3, level.triangles);
         if i == 0 {

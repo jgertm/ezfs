@@ -6,11 +6,7 @@ use landmark::{mesh::material, plan::Plan};
 use serde_json::{Value, json};
 
 fn quantile(mut values: Vec<f64>, p: f64) -> Result<f64, String> {
-    if values.is_empty() {
-        return Err("empty pyramid section".into());
-    }
-    let i = ((values.len() - 1) as f64 * p).round() as usize;
-    Ok(*values.select_nth_unstable_by(i, f64::total_cmp).1)
+    super::lidar::quantile(&mut values, p).ok_or("empty pyramid section".into())
 }
 
 pub fn survey(
@@ -45,14 +41,7 @@ pub fn survey(
         DVec2::new(d.dot(axis), d.dot(across))
     };
     let mapped: Vec<_> = wing.iter().map(|&p| uv(p)).collect();
-    let lo = mapped
-        .iter()
-        .copied()
-        .fold(DVec2::splat(f64::INFINITY), DVec2::min);
-    let hi = mapped
-        .iter()
-        .copied()
-        .fold(DVec2::splat(f64::NEG_INFINITY), DVec2::max);
+    let (lo, hi) = super::lidar::extent(mapped.iter().copied());
     let middle = (hi + lo) * 0.5;
     let half = (hi - lo) * 0.5;
     if !(half.x > half.y && half.y > 0. && (0.0..top - base).contains(&spire)) {

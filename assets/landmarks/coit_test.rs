@@ -1,11 +1,10 @@
 //! Check the delivered tower against the independent 2010 Golden Gate survey.
-use landmark::{index::Index, mesh::PlacedLevel, plan::Plan};
+use landmark::{index::Index, plan::Plan};
 use std::fs;
 
 #[test]
 fn tower_above_telegraph_hill() {
-    let survey: serde_json::Value =
-        serde_json::from_slice(&fs::read("assets/landmarks/coit.survey.json").unwrap()).unwrap();
+    let survey: serde_json::Value = delivered::json("coit.survey.json");
     let plan: Plan = serde_json::from_value(survey["plan"].clone()).unwrap();
     let high = survey["ground"].as_f64().unwrap();
 
@@ -35,10 +34,7 @@ fn tower_above_telegraph_hill() {
         "2010 to 2025 crown position"
     );
     for level in &entry.levels {
-        let mesh = PlacedLevel::decode(&fs::read(&level.path).unwrap())
-            .unwrap()
-            .model
-            .mesh();
+        let mesh = delivered::mesh(level);
         let cap = mesh
             .vertices
             .iter()

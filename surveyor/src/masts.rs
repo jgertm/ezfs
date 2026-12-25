@@ -50,11 +50,11 @@ pub fn measure(name: String, osm: &Extract, nodes: &[i64], obstacles: &[String],
         .returns
         .iter()
         .filter(|r| r.class == 15 || r.class == super::lidar::class::GROUND)
-        .map(|r| (r.class, plan.of(geodesy::to_ecef(Geodetic { lat: r.lat, lon: r.lon, height: r.height }))))
+        .map(|r| (r.class, plan.of_geodetic(r.geodetic())))
         .partition(|(class, _)| *class == 15);
     let masts = laps::parallel::map(&sites, |i, site| {
         let id = &obstacles[i];
-        let centre = plan.of(geodesy::to_ecef(*site)).truncate();
+        let centre = plan.of_geodetic(*site).truncate();
         // LAS 1.4, table 17: class 15 is a transmission tower.
         let points: Vec<_> = tower_returns.iter().map(|(_, p)| *p).filter(|p| p.truncate().distance(centre) < 20.0).collect();
         if points.is_empty() {
