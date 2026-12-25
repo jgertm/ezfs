@@ -85,15 +85,19 @@ pub async fn open() -> Result<SharedTiles, Error> {
 
 /// Fetches a tile or a page of the index and takes it in. Each is asked
 /// for under a digest, so the browser can keep it for good: see
-/// `terrain/src/index.rs`.
-async fn fetch(cache: &SharedTiles, fetch: &Fetch) -> Result<(), Error> {
+/// `terrain/src/index.rs`. A tile takes a page about 15 ms of the Steam
+/// Deck to decode: one that comes under a flight waits for a frame's turn
+/// (`turn::heavy`). A start waits for its own, and may draw no frame
+/// meanwhile that gives one.
+async fn fetch(cache: &SharedTiles, fetch: &Fetch, in_flight: bool) -> Result<(), Error> {
     let address = fetch.address();
     let error = |e: &dyn std::fmt::Display| Error::from(&format!("{address}: {e}"));
     // What arrives must be what was asked for, or it would be asked for
     // again and again.
     match fetch.item {
         Item::Tile(id) => {
-            let tile = assets::load_light(&address, |bytes| terrain::decode(&bytes).map_err(|e| e.to_string())).await?;
+            let decode = |bytes: Vec<u8>| terrain::decode(&bytes).map_err(|e| e.to_string());
+            let tile = if in_flight { assets::load_decoded(&address, decode).await? } else { assets::load_light(&address, decode).await? };
             if tile.id != id {
                 return Err(error(&"holds another tile"));
             }
@@ -136,7 +140,7 @@ pub async fn load_at(cache: &SharedTiles, lat: f64, lon: f64) -> Result<(), Erro
         if fetches.is_empty() {
             return Ok(());
         }
-        let results = futures_util::future::join_all(fetches.iter().map(|f| fetch(cache, f))).await;
+        let results = futures_util::future::join_all(fetches.iter().map(|f| fetch(cache, f, false))).await;
         // A page asked for ahead of the one above it may not exist; the
         // one above will say. Anything known to exist has to arrive. The
         // topmost page asked for is always known to, so each turn either
@@ -168,7 +172,7 @@ pub fn request(cache: &SharedTiles, wanted: impl IntoIterator<Item = TileId>) {
         cache.borrow_mut().in_flight.insert(wanted.item);
         let cache = cache.clone();
         crate::platform::spawn(async move {
-            let result = fetch(&cache, &wanted).await;
+            let result = fetch(&cache, &wanted, true).await;
             let mut c = cache.borrow_mut();
             c.in_flight.remove(&wanted.item);
             // What could not be fetched is not asked for again.

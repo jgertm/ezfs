@@ -150,36 +150,70 @@ pub enum TriangleWater {
     Shore,
 }
 
-/// What is under each of `triangles` (indices, three a triangle) by the
-/// water at the tile's samples, `shares` (`TerrainVertex::normal_water[3]`
-/// of each vertex), about them. The terrain's fragment reads the water from
-/// the tile's samples, mipmapped (terrain.wgsl, `tile_surface`), not from
-/// the triangle's vertices: a triangle is all water where every sample
-/// within its own width of it, around it, has all of it, and has none
-/// where none of those has any. A triangle is drawn about a pixel wide,
-/// so the level a fragment reads is no coarser than that.
-pub fn triangle_waters(triangles: &[u32], shares: &[i8]) -> Vec<TriangleWater> {
-    let water = |triangle: &[u32]| {
-        let at = [0, 1, 2].map(|n| grid_of(triangle[n] as usize));
-        let span = |of: [usize; 3]| (of[0].min(of[1]).min(of[2]), of[0].max(of[1]).max(of[2]));
-        let ((i0, i1), (j0, j1)) = (span(at.map(|a| a.0)), span(at.map(|a| a.1)));
-        let width = (i1 - i0).max(j1 - j0).max(1);
-        // The least and the most water of the samples about it.
-        let (mut least, mut most) = (i8::MAX, i8::MIN);
-        for j in j0.saturating_sub(width)..=(j1 + width).min(GRID - 1) {
-            for &share in &shares[grid_vertex(i0.saturating_sub(width), j)..=grid_vertex((i1 + width).min(GRID - 1), j)] {
-                (least, most) = (least.min(share), most.max(share));
+/// What is under each of `triangles` (some of `indices`, whole cells and
+/// three indices a triangle) by the water at the tile's samples, `shares`
+/// (`TerrainVertex::normal_water[3]` of each vertex), about them. The
+/// terrain's fragment reads the water from the tile's samples, mipmapped
+/// (terrain.wgsl, `tile_surface`), not from the triangle's vertices: a
+/// triangle is all water where every sample within its own width of it,
+/// around it, has all of it, and has none where none of those has any. A
+/// triangle is drawn about a pixel wide, so the level a fragment reads is
+/// no coarser than that.
+pub fn triangle_waters(triangles: &[u32], wet: &WetSamples) -> Vec<TriangleWater> {
+    // The two triangles of a cell are on the same columns and rows, those
+    // between the first's first and last vertices: one answer for both.
+    triangles
+        .chunks_exact(6)
+        .flat_map(|cell| {
+            let ((i0, j0), (i1, j1)) = (grid_of(cell[0] as usize), grid_of(cell[2] as usize));
+            let width = (i1 - i0).max(j1 - j0).max(1);
+            let (from, to) = ((i0.saturating_sub(width), j0.saturating_sub(width)), ((i1 + width).min(GRID - 1), (j1 + width).min(GRID - 1)));
+            let water = match wet.within(from, to) {
+                (0, _) => TriangleWater::Open,
+                (_, 0) => TriangleWater::Land,
+                _ => TriangleWater::Shore,
+            };
+            [water; 2]
+        })
+        .collect()
+}
+
+/// How many of a tile's samples up to each column and row are not all
+/// water, and how many have some: the samples of any rectangle are
+/// counted from its four corners, whatever its size.
+pub struct WetSamples {
+    /// The samples south and west of each corner between them, the first
+    /// count in the low half of a number and the second in the high one.
+    /// A tile has more samples than a half holds, but a sum that wraps
+    /// still gives the differences, and no triangle's rectangle has so many.
+    sums: Vec<u32>,
+}
+
+impl WetSamples {
+    const SIDE: usize = GRID + 1;
+
+    pub fn new(shares: &[i8]) -> WetSamples {
+        let mut sums = vec![0u32; Self::SIDE * Self::SIDE];
+        for (j, row) in shares[..GRID * GRID].chunks_exact(GRID).enumerate() {
+            let (south, north) = sums[j * Self::SIDE..][..2 * Self::SIDE].split_at_mut(Self::SIDE);
+            let mut along = 0u32;
+            for ((share, south), north) in row.iter().zip(&south[1..]).zip(&mut north[1..]) {
+                let share = f32::from(*share);
+                along += u32::from(share < WET_ALL) | u32::from(share > WET_FROM) << 16;
+                *north = south.wrapping_add(along);
             }
         }
-        if f32::from(least) >= WET_ALL {
-            TriangleWater::Open
-        } else if f32::from(most) <= WET_FROM {
-            TriangleWater::Land
-        } else {
-            TriangleWater::Shore
-        }
-    };
-    triangles.chunks_exact(3).map(water).collect()
+        WetSamples { sums }
+    }
+
+    /// The samples from column and row `from` to `to`, both among them,
+    /// that are not all water, and those with some.
+    fn within(&self, from: (usize, usize), to: (usize, usize)) -> (u32, u32) {
+        let at = |i: usize, j: usize| self.sums[j * Self::SIDE + i];
+        let (i, j) = (to.0 + 1, to.1 + 1);
+        let both = at(i, j).wrapping_sub(at(from.0, j)).wrapping_sub(at(i, from.1)).wrapping_add(at(from.0, from.1));
+        (both & 0xffff, both >> 16)
+    }
 }
 
 /// Sorts the triangles of `lists`, each with its `triangle_waters`.
@@ -293,6 +327,55 @@ mod tests {
         }
     }
 
+    /// What is under each triangle, sample by sample.
+    fn plain_waters(triangles: &[u32], shares: &[i8]) -> Vec<TriangleWater> {
+        let water = |triangle: &[u32]| {
+            let at = [0, 1, 2].map(|n| grid_of(triangle[n] as usize));
+            let span = |of: [usize; 3]| (of[0].min(of[1]).min(of[2]), of[0].max(of[1]).max(of[2]));
+            let ((i0, i1), (j0, j1)) = (span(at.map(|a| a.0)), span(at.map(|a| a.1)));
+            let width = (i1 - i0).max(j1 - j0).max(1);
+            // The least and the most water of the samples about it.
+            let (mut least, mut most) = (i8::MAX, i8::MIN);
+            for j in j0.saturating_sub(width)..=(j1 + width).min(GRID - 1) {
+                for &share in &shares[grid_vertex(i0.saturating_sub(width), j)..=grid_vertex((i1 + width).min(GRID - 1), j)] {
+                    (least, most) = (least.min(share), most.max(share));
+                }
+            }
+            if f32::from(least) >= WET_ALL {
+                TriangleWater::Open
+            } else if f32::from(most) <= WET_FROM {
+                TriangleWater::Land
+            } else {
+                TriangleWater::Shore
+            }
+        };
+        triangles.chunks_exact(3).map(water).collect()
+    }
+
+    /// The running sums give each triangle what its samples do, one by
+    /// one: on tiles all of one kind, whose sums are the largest, on
+    /// shores, and on samples with no order to them.
+    #[test]
+    fn a_triangles_water_is_that_of_every_sample_about_it() {
+        let mixed = |i: usize, j: usize| ((i * 7919 + j * 104_729) ^ (i * j)) % 128;
+        let kinds: [&dyn Fn(usize, usize) -> i8; 6] = [
+            &|_, _| 0,
+            &|_, _| 127,
+            // Between some and all of it.
+            &|_, _| 64,
+            &|i, j| if (i as i32 - 90).pow(2) + (j as i32 - 140).pow(2) < 3000 { 127 } else { -40 },
+            &|i, j| if mixed(i, j) == 0 { 60 } else { 127 },
+            &|i, j| mixed(i / 16, j / 16) as i8,
+        ];
+        for (kind, share) in kinds.into_iter().enumerate() {
+            let shares: Vec<i8> = (0..VERTICES).map(grid_of).map(|(i, j)| share(i, j)).collect();
+            let wet = WetSamples::new(&shares);
+            for (stride, triangles) in STRIDES.iter().zip(index_lists()) {
+                assert!(triangle_waters(triangles, &wet) == plain_waters(triangles, &shares), "kind {kind}, stride {stride}");
+            }
+        }
+    }
+
     /// A quadrant's triangles sorted by their water: each where its
     /// vertices put it, and every one of them once.
     #[test]
@@ -308,7 +391,7 @@ mod tests {
             let all = indices(stride);
             let per = all.len() / 4;
             let quadrant = &all[..per];
-            let split = split_triangles(&[(quadrant, &triangle_waters(quadrant, &shares))]);
+            let split = split_triangles(&[(quadrant, &triangle_waters(quadrant, &WetSamples::new(&shares)))]);
             let (open, land) = (split.open as usize, split.land as usize);
             // All water from column 101 on, none to column 99: a triangle
             // is held to the samples a triangle's width about it.
