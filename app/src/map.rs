@@ -243,7 +243,7 @@ fn heading(app: &App) -> f64 {
 pub(crate) fn view(app: &App, size: [f32; 2], text: f32) -> chart::View {
     let g = sim::geodesy::from_ecef(app.flight.state.pos);
     let (at, width_nm) = crate::pause::roamed(app);
-    chart::View { lat: g.lat.to_degrees(), lon: g.lon.to_degrees(), heading: heading(app), at, width_nm, size, text }
+    chart::View { lat: g.lat.to_degrees(), lon: g.lon.to_degrees(), heading: heading(app), at, width_nm, size, text, placing: chart::Style::MENU.placing }
 }
 
 /// The map that the menu shows, if the player has moved or zoomed it.
@@ -383,7 +383,7 @@ impl Made {
             let sea = self.geoid.height_if_there(lat, lon)?;
             Some(chart::Ground { height: (tile.height(lat, lon) - sea) as f32, water: tile.water(lat, lon) as f32, built: chart::tile::built_at(&self.near, lat, lon) })
         };
-        chart::draw(&self.view, &self.data(), &ground, &chart::Palette::CHART)
+        chart::draw(&self.view, &self.data(), &ground, &chart::Style::MENU)
     }
 }
 
