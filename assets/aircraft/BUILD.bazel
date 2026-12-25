@@ -6,7 +6,13 @@ load("//tools/rust:defs.bzl", "rust_sources")
 rust_sources()
 
 # The skin of the F4U's windscreen bow is between the panes at stations 4.09 and 4.16.
-COCKPIT_VIEW_ARGS = {"f4u": ["--bow 4.09 4.16 0.66"]}
+# The angles of the view down, ahead and to the side: Boeing D6-58325-7, section 4.4, and
+# Bombardier CSP B-020, section 00-04-02.
+COCKPIT_VIEW_ARGS = {
+    "b738": ["--sight 15 33"],
+    "crj7": ["--sight 15.5 20"],
+    "f4u": ["--bow 4.09 4.16 0.66"],
+}
 
 # The aircraft the build offers: to add one, see fleet.bzl.
 aircraft_fleet(
@@ -53,7 +59,9 @@ py_test(
     size = "small",
     srcs = ["cabin_skin_test.py"],
     data = [
+        "//assets/aircraft/b738",
         "//assets/aircraft/c172sp",
+        "//assets/aircraft/crj7",
         "//assets/aircraft/pa28",
         "//assets/aircraft/pc21",
         "//assets/aircraft/t38a",

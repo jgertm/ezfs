@@ -226,9 +226,10 @@ The fleet target supplies the aircraft to the page, the sites, and the fleet tes
 2. Compare the pilot's eye point with the drawing in each axis: along, across, and up.
 3. Confirm that nothing above the glare shield covers the view, straight ahead and with the head turned.
 4. Look to each side, up, and aft, by day and at night. Confirm that no hole, back face, or cut edge shows where the parts were.
-5. Run `bazelisk test //assets/aircraft:<id>_cockpit_view_test --test_output=all`.
-6. Read the share of the forward view that the airframe covers. Compare it with the other aircraft.
-7. Tell the user the share, the differences, and the source of the drawing.
+5. If the drawing gives the angles of the view down, add them to `COCKPIT_VIEW_ARGS` in [BUILD.bazel](BUILD.bazel).
+6. Run `bazelisk test //assets/aircraft:<id>_cockpit_view_test --test_output=all`.
+7. Read the share of the picture that the airframe covers. Compare it with the other aircraft.
+8. Tell the user the share, the differences, and the source of the drawing.
 
 ### Smooth skin
 

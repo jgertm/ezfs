@@ -52,20 +52,22 @@ def columns(names, rows):
 
 def body_curves(airframe, widest, upper=2.0, lower=2.0):
     """The fuselage as functions of the station. `widest` is the height of the
-    greatest width; `upper` and `lower` are the exponents of the section above and below it."""
+    greatest width; `upper` and `lower` are the exponents of the section above
+    and below it. An exponent is a number, or points by the station."""
     rows = [(x, top, bottom, width, widest(x)) for x, top, bottom, width in airframe["fuselage"]["sections"]]
-    return {**columns(("top", "bottom", "width", "middle"), rows), "upper": upper, "lower": lower}
+    exponent = lambda e: g.smooth_curve(e if isinstance(e, list) else [(0, e), (1, e)])
+    return {**columns(("top", "bottom", "width", "middle"), rows), "upper": exponent(upper), "lower": exponent(lower)}
 
 
 def outline(body, x, angle):
     """Point (BL, WL) of a cross-section, -90 degrees at the keel to 90 at the crown."""
-    return g.superellipse_point(body["width"](x), body["middle"](x), body["top"](x), body["bottom"](x), body["upper" if angle >= 0 else "lower"], angle)
+    return g.superellipse_point(body["width"](x), body["middle"](x), body["top"](x), body["bottom"](x), body["upper" if angle >= 0 else "lower"](x), angle)
 
 
 def lobe(body, x, z):
     """The height and the exponent of the part of a cross-section that `z` is in."""
     middle = body["middle"](x)
-    return (body["top"](x) - middle, body["upper"]) if z >= middle else (middle - body["bottom"](x), body["lower"])
+    return (body["top"](x) - middle, body["upper"](x)) if z >= middle else (middle - body["bottom"](x), body["lower"](x))
 
 
 def half_width(body, x, z):
@@ -96,7 +98,7 @@ def fuselage_skin(body, stations, belly):
 
     def angles(x):
         top, middle, bottom = (body[k](x) for k in ("top", "middle", "bottom"))
-        edge = g.theta_at_height(middle, top, bottom, body["lower"], min(max(belly, bottom + .08 * (middle - bottom)), middle - .1 * (middle - bottom)))
+        edge = g.theta_at_height(middle, top, bottom, body["lower"](x), min(max(belly, bottom + .08 * (middle - bottom)), middle - .1 * (middle - bottom)))
         return ([-90 + (edge + 90) * i / lower for i in range(lower)] + [edge * (1 - i / side) for i in range(side)]
                 + [90 * i / upper for i in range(upper + 1)])
 
@@ -155,8 +157,15 @@ def belly_fairing(rows, middle, stations):
 
 # --- flight deck -------------------------------------------------------------
 
-# How far the lining goes over the edge of a window, so that no gap shows between them.
-OVERLAP = .06
+# How far the lining and the glass go over the edge of a window: metres up and
+# down, and `u` along, which is about a metre. No gap thus shows between them.
+LAP = .016
+# The depth of the inner side of the lining below the skin, metres. A thin lining keeps a
+# post as narrow from the pilot's eye as it is outside.
+INNER = -.045
+# The depths of its outer side: at the edge of a window, below the glass, and elsewhere,
+# where the flat faces of the skin lie below the round shape.
+RIM, OUTER = -.005, -.030
 
 
 class Glazing:
@@ -165,15 +174,17 @@ class Glazing:
 
     An edge is the FS and the WL of its lower and upper ends. They go from
     the middle of the nose to the rear bulkhead; the first one's stations
-    come from the outline. `panes` has the ends of each pane by `u`.
-    The ceiling hangs `brow` below the upper edge, and its edge is as thin as
-    that. The lining of the post in the middle goes `post` past it, by `u`.
+    come from the outline. `panes` has the ends of each pane by `u`. A post
+    fills the space between two panes.
     """
 
-    def __init__(self, body, edges, panes, brow=OVERLAP, post=.060):
-        self.body, self.edges, self.panes, self.brow, self.post = body, edges, panes, brow, post
+    def __init__(self, body, edges, panes):
+        self.body, self.edges, self.panes = body, edges, panes
         # Where the crown reaches the height of the front window's ends.
         self.nose = [self.crown(edges[0][k]) for k in (2, 3)]
+        # Where the last window ends, and the places of the lining's points, by `u`.
+        self.rear = panes[-1][1] + LAP
+        self.across = g.subdivide(sorted({0, .3, *range(1, len(edges)), self.rear, self.rear + .02}), .12)
 
     def crown(self, z):
         low, high = .5, 8.0
@@ -208,66 +219,91 @@ class Glazing:
 def glass(glazing):
     for a, b in glazing.panes:
         for sign in (1, -1):
-            yield from turned([patch("glass", lambda u, v: glazing.point(g.lerp(a, b, u), g.lerp(.03, .97, v), .010), fractions(8), fractions(5))], sign)
+            yield from turned([patch("glass", lambda u, v: glazing.point(g.lerp(a - LAP, b + LAP, u), g.lerp(-.03, 1.03, v), .010), fractions(8), fractions(5))], sign)
 
 
-def lining(glazing, floor, rear):
-    """The inside of the flight deck, with holes at the windows, from the nose
-    to the bulkhead at the station `rear`. Each piece is closed."""
-    body, last = glazing.body, len(glazing.edges) - 1
+def slab(color, point, across, along, rim):
+    """A closed sheet of the lining below the skin. It meets the glass where `rim` of `u` and `v` holds."""
+    rows = [[point(u, v, RIM if rim(u, v) else OUTER) for v in along] + [point(u, v, INNER) for v in reversed(along)] for u in across]
+    return paint(color, g.loft(rows))
 
-    def slab(color, point, across, along, depths=(-.030, -.055)):
-        """A sheet between two depths below the skin."""
-        n = len(along)
-        rows = [[point(u, v, depths[0]) for v in along] + [point(u, v, depths[1]) for v in reversed(along)] for u in across]
-        assert len(rows[0]) == 2 * n
-        return paint(color, g.loft(rows))
+
+def cross_wall(body, x, z0, z1, color, gap):
+    """A wall across the fuselage between two heights."""
+    right = [(x, max(.01, half_width(body, x, z) - gap), z) for z in (g.lerp(z0, z1, i / 12) for i in range(13))]
+    ring = right + [(x, -y, z) for x, y, z in reversed(right)]
+    return paint(color, g.loft([ring, [(x + .02, y, z) for x, y, z in ring]]))
+
+
+def lining(glazing, floor, rear, deck_end):
+    """The inside of the flight deck below the sill, from the nose to the
+    bulkhead at the station `rear`. Each piece is closed.
+
+    Behind it, a deck inside the skin goes from the sill up to the crown at
+    the station `deck_end`: the cockpit view shows the cabin without its roof.
+    """
+    body = glazing.body
 
     def below(u, v, off):
         x, _, z = glazing.point(u, 0)
-        x = max(x, glazing.nose[0] + .07)
-        return skin(body, x, min(g.lerp(floor - .02, z + 1.5 * OVERLAP, v), body["top"](x) - .015), off)
+        x = max(x, glazing.nose[0] + .02)
+        return skin(body, x, min(g.lerp(floor - .02, z + LAP, v), body["top"](x) - .002), off)
+    for sign in (1, -1):
+        yield from turned([slab("interior", below, glazing.across, [*fractions(6)[:-1], .97, 1], lambda u, v: v == 1 and u <= glazing.rear)], sign)
+    sill = glazing.edges[-1][2] + LAP
+    yield cross_wall(body, rear, floor, sill, "interior", .035)
+    # The floor, and the bulkhead ahead of the panel.
+    front = glazing.nose[0] + .01
+    wide = lambda x: half_width(body, x, floor) - .02
+    yield paint("dark", g.loft([[(x, -wide(x), floor - .02), (x, wide(x), floor - .02), (x, wide(x), floor), (x, -wide(x), floor)]
+                                for x in g.subdivide([front, rear + .02], .3)]))
+    yield cross_wall(body, front, floor, body["top"](front) - .008, "interior", .008)
+
+    # So far inside the skin, no sunlight gets to its edges past the shadow of the skin.
+    inset = .40
+
+    def lid(x):
+        z = g.lerp(sill - .15, body["top"](deck_end) - inset, (x - rear) / (deck_end - rear))
+        y = max(.02, half_width(body, x, z) - inset)
+        return [(x, -y, z - .02), (x, y, z - .02), (x, y, z), (x, -y, z)]
+    yield paint("interior", g.loft([lid(x) for x in g.subdivide([rear + .01, deck_end], .3)]))
+
+
+def cabin_top(glazing, rear, panel):
+    """What is above the sill, from the nose to the bulkhead: the ceiling, the
+    posts, the upper part of the bulkhead, and the panel overhead."""
+    body, last = glazing.body, len(glazing.edges) - 1
 
     def above(u, v, off):
         x, _, z = glazing.point(u, 1)
         # At the middle, the edge is ahead of the lining and not below it.
-        x = max(x, glazing.nose[1] + .02) - .06 * max(1 - u, 0)
-        angle = g.theta_at_height(body["middle"](x), body["top"](x), body["bottom"](x), body["upper"], min(z - glazing.brow, body["top"](x) - .012))
+        x = max(x, glazing.nose[1] + .02) - .03 * max(1 - u, 0)
+        angle = g.theta_at_height(body["middle"](x), body["top"](x), body["bottom"](x), body["upper"](x), min(z - LAP, body["top"](x) - .012))
         angle = g.lerp(angle, 90, v)
-        off *= min(1, glazing.brow / OVERLAP + v / .1)
+        # The ceiling is thin at the edge, below the glass.
+        off = max(off, g.lerp(.3 * INNER, INNER, min(1, v / .07)))
         y, z = outline(body, x, angle)
         return (x, max(y, 0) * (1 + off / body["width"](x)), z + off * math.sin(math.radians(angle)))
-    across = g.subdivide([0, .3, *range(1, last + 1)], .12)
-    ends = [g.lerp(-.04, 1.07, v) for v in fractions(7)]
+    ends = [-.04, *fractions(6), 1.07]
 
     def post(u, v, off):
-        """The upper end of a post goes behind the ceiling."""
-        return glazing.point(u, v, off + .012 * min(max((v - .8) / .1, 0), 1))
+        """A post goes behind the ceiling, which is thin there."""
+        return glazing.point(u, v, max(1.1 * off, INNER * g.polyline([(0, 1.1), (.1, 1), (.85, 1), (.97, .3), (1.07, .6)], v)))
     # The post in the middle is one piece.
-    half = glazing.panes[0][0] + glazing.post
+    half = glazing.panes[0][0] + LAP
     yield slab("interior", lambda u, v, off: turned([dict(vertices=[post(abs(u), v, off)], faces=[])], 1 if u >= 0 else -1)[0]["vertices"][0],
-               g.subdivide([-half, 0, half], .05), ends, (-.020, -.040))
+               [-half, -half + 2 * LAP, 0, half - 2 * LAP, half], ends, lambda u, v: abs(u) == half and 0 <= v <= 1)
     starts = [a for a, _ in glazing.panes[1:]] + [last]
     for sign in (1, -1):
-        yield from turned([slab("interior", below, across, fractions(6)), slab("ceiling", above, across, [0, .05, *fractions(7)[1:]])], sign)
+        yield from turned([slab("ceiling", above, glazing.across, [0, .05, *fractions(7)[1:]], lambda u, v: v == 0 and u <= glazing.rear)], sign)
         for (_, a), b in zip(glazing.panes, starts):
             # The ends of a post are in the pieces above and below it.
-            a, b = max(a - (.15 if b == last else .095), 0), min(b + .045, last)
-            yield from turned([slab("interior", post, g.subdivide([a, b], .15), ends, (-.032, -.052))], sign)
-
-    # The floor, the bulkhead behind the seats, and the one ahead of the panel.
-    front = glazing.nose[0] + .06
-
-    def cross(x, z0, z1, color, gap=.02):
-        heights = [g.lerp(z0, z1, i / 12) for i in range(13)]
-        right = [(x, max(.01, half_width(body, x, z) - gap), z) for z in heights]
-        ring = right + [(x, -y, z) for x, y, z in reversed(right)]
-        return paint(color, g.loft([ring, [(x + .02, y, z) for x, y, z in ring]]))
-    yield cross(rear, floor, body["top"](rear) - .03, "interior")
-    wide = lambda x: half_width(body, x, floor) - .02
-    yield paint("dark", g.loft([[(x, -wide(x), floor - .02), (x, wide(x), floor - .02), (x, wide(x), floor), (x, -wide(x), floor)]
-                                for x in g.subdivide([front, rear + .02], .3)]))
-    yield cross(front, floor, body["top"](front) - .008, "dark", .008)
+            sides = [a - LAP] if b == last else [a - LAP, b + LAP]
+            yield from turned([slab("interior", post, [a - LAP, a + LAP, b - LAP, min(b + LAP, last)], ends, lambda u, v: u in sides and 0 <= v <= 1)], sign)
+    yield cross_wall(body, rear, glazing.edges[-1][2] + LAP, body["top"](rear) - .04, "interior", .04)
+    ceiling = lambda x: body["top"](x) - .16
+    yield paint("dark", g.loft([[(x, y, z) for y, z in ((-.40, ceiling(x) - d), (.40, ceiling(x) - d), (.40, ceiling(x) + .01), (-.40, ceiling(x) + .01))]
+                                for x, d in ((panel + .745, .015), (panel + .875, .07), (panel + 1.575, .07))]))
 
 
 def flight_deck(glazing, floor, panel, seat):
@@ -279,7 +315,7 @@ def flight_deck(glazing, floor, panel, seat):
         """A row across the flight deck, with its ends at the lining."""
         y0, y1 = (max(.02, half_width(body, x, floor + z) - .06) for z in (z0, z1))
         return [(x, -y0, floor + z0), (x, y0, floor + z0), (x, y1, floor + z1), (x, -y1, floor + z1)]
-    yield paint("dark", g.loft([shield(panel - .11, .74, .85), shield(panel - .07, .83, 1.01), shield(panel + .07, .96, 1.03), shield(panel + .09, .98, 1.015)]))
+    yield paint("dark", g.loft([shield(panel - .11, .74, .83), shield(panel - .07, .83, .97), shield(panel + .07, .94, .99), shield(panel + .09, .95, .98)]))
     # The panel leans forward at its lower end.
     wide = half_width(body, panel - .06, floor + .98) - .06
     yield paint("dark", g.loft([[(panel + x, y, floor + z) for x, z in ((0, .98), (-.03, .22), (-.09, .22), (-.06, .98))] for y in (-wide, wide)]))
@@ -293,14 +329,10 @@ def flight_deck(glazing, floor, panel, seat):
     # The speed brake lever and the flap lever.
     yield rod("steel", lever(.29, -.17, .50), lever(.21, -.17, .62), .010, 8)
     yield rod("steel", lever(.35, .17, .50), lever(.29, .17, .62), .010, 8)
-    # The panel overhead.
-    ceiling = lambda x: body["top"](x) - .16
-    yield paint("dark", g.loft([[(x, y, z) for y, z in ((-.40, ceiling(x) - d), (.40, ceiling(x) - d), (.40, ceiling(x) + .01), (-.40, ceiling(x) + .01))]
-                                for x, d in ((panel + .745, .015), (panel + .875, .07), (panel + 1.575, .07))]))
     for y in (-seat, seat):
         yield box("seat", lever(.68, y - .24, .32), lever(1.13, y + .24, .46))
         yield paint("seat", g.loft([[lever(x + dx, y + dy, z) for dx, dy in ((0, -w), (0, w), (.10, w), (.10, -w))]
-                                    for x, z, w in ((1.09, .40, .24), (1.19, .98, .23), (1.21, 1.04, .13), (1.23, 1.32, .12))]))
+                                    for x, z, w in ((1.09, .40, .24), (1.19, .98, .23), (1.21, 1.04, .13), (1.23, 1.17, .12))]))
         yield box("dark", lever(.73, y - .12, 0), lever(1.05, y + .12, .33))
 
 
@@ -626,9 +658,9 @@ def assembled(name, airframe, lamps, fill, ground_pitch=0.0):
         raise ValueError(f"The wing's plan of {area:.2f} m² differs from the published area by over 2%")
     parts = []
 
-    def add(name, meshes, pivot=ORIGIN, axis=None, parent=None):
+    def add(name, meshes, pivot=ORIGIN, axis=None, parent=None, outside_only=False):
         joint = {**airframe["parts"][name], "axis": axis} if axis else None
-        parts.append(dict(name=name, meshes=list(meshes), pivot=pivot, articulation=joint, parent=parent))
+        parts.append(dict(name=name, meshes=list(meshes), pivot=pivot, articulation=joint, parent=parent, outside_only=outside_only))
     fill(add)
     cg, ground = airframe["cg"]["reference"], airframe["checks"]["ground"]
     lights = [dict(fixture=dict(kind=kind, **more), position=[at[1], at[2], at[0]], axis=axis, switch=switch, source=source)

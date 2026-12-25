@@ -14,6 +14,9 @@ from ezfs_blender.transport import AFT, lathe, paint, turned
 
 # The height of the greatest width: the upper lobe is a circle about it.
 WIDEST = g.smooth_curve([(0, 2.97), (.5, 2.98), (1.5, 3.02), (3, 3.20), (5, 3.42), (8, 3.60), (26, 3.60), (30, 3.72), (34, 4.12), (38.02, 4.40)])
+# The exponent of the section above the greatest width. The nose has broad shoulders about the
+# windows: the view from the front (acaps 4.4) has the post beside the windshield 0.7 to 0.8 m from the middle.
+SHOULDER = [(0, 2.0), (1.0, 2.1), (1.9, 2.5), (2.2, 2.7), (3.0, 2.55), (5.0, 2.0)]
 # Where the paint of the belly ends.
 BELLY = 2.42
 
@@ -40,9 +43,11 @@ FAIRING = [
     (21.0, 2.14, 1.43, 3.04), (22.5, 1.78, 1.44, 2.95), (24.0, 1.25, 1.51, 2.7), (25.2, .65, 1.62, 2.4)]
 
 # The edges of the windows of the flight deck, and the panes between them: ezfs_blender.transport.Glazing.
-# From the drawing of the view from the flight deck (acaps 4.4), about the published place of the pilot's eye.
-EDGES = [(0.0, 0.0, 4.12, 4.61), (1.98, 2.24, 4.07, 4.52), (2.52, 2.66, 3.93, 4.45), (3.36, 3.14, 4.28, 4.50), (4.25, 4.25, 4.28, 4.50)]
-PANES = [(.03, .97), (1.03, 1.96), (2.04, 2.95)]
+# The drawing of the view from the flight deck (acaps 4.4) gives the stations, and the post beside the
+# windshield 29 degrees from the eye. It is not to scale: the heights come from its angles, which
+# cockpit_view_test.py checks.
+EDGES = [(0.0, 0.0, 4.06, 4.43), (1.89, 2.16, 3.96, 4.435), (2.49, 2.64, 3.77, 4.445), (3.36, 3.14, 4.24, 4.48), (4.25, 4.25, 4.24, 4.48)]
+PANES = [(.04, .97), (1.03, 1.96), (2.04, 2.95)]
 FLOOR, PANEL = 3.05, 1.755
 
 # --- lifting surfaces --------------------------------------------------------
@@ -152,7 +157,7 @@ def lamps(airframe, body):
 
 
 def build(airframe):
-    body, gear = t.body_curves(airframe, WIDEST, lower=2.15), airframe["gear"]
+    body, gear = t.body_curves(airframe, WIDEST, SHOULDER, 2.15), airframe["gear"]
     glazing = t.Glazing(body, EDGES, PANES)
     wing, tail, fin = (t.planform(t.surface_named(airframe, name), THICKNESS[name]) for name in ("wing", "stabilizer", "fin"))
     # The pivot of the stabiliser is estimated.
@@ -161,8 +166,10 @@ def build(airframe):
     def fill(add):
         marks = [0, .05, .12, .2, .35, .5, .75, 1.0, 1.25, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.65, 2.8, 3, 3.25, 3.5, 4, 5, 6, 7, 8, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 36.6, 37, 37.5, 37.8, 38.02]
         add("fuselage", [t.fuselage_skin(body, g.subdivide(marks, 2.0), BELLY), t.belly_fairing(FAIRING, 2.15, [12.2, 12.5, 12.9, 13.9, 15.0, 18.0, 21.0, 22.5, 24.0, 24.8, 25.2]),
-                         t.nose_well(body, gear), *t.wheel_wells(gear, FAIRING, 2.15), *t.glass(glazing), *t.lining(glazing, FLOOR, 4.20), *t.flight_deck(glazing, FLOOR, PANEL, .51), *doors(body)]
+                         t.nose_well(body, gear), *t.wheel_wells(gear, FAIRING, 2.15), *t.glass(glazing), *t.lining(glazing, FLOOR, 4.20, 8.5), *t.flight_deck(glazing, FLOOR, PANEL, .51)]
             + [m for pane in windows(body) for sign in (1, -1) for m in turned([pane], sign)])
+        # The seam of a door is outside the skin, and the cockpit view shows no skin there.
+        add("cabin_top", [*t.cabin_top(glazing, 4.20, PANEL), *doors(body)], parent="fuselage", outside_only=True)
         for sign, side in ((1, "_right"), (-1, "_left")):
             t.wing(add, airframe, sign, wing, spoilers={"ground_spoiler": ("flap_inner", 1), "flight_spoiler": ("flap_outer", 4)},
                    tracks={"flap_inner": (3.55,), "flap_outer": (6.75, 8.75)}, track_size=(.115, .19, .42),
