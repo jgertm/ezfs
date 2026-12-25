@@ -69,6 +69,14 @@ pub fn field_plane(
     Ok(highest)
 }
 
+/// The ground that the page draws at a point of the plan, or `floor` outside
+/// the terrain.
+pub fn height(ground: &Ground, plan: &Plan, at: DVec2, floor: f64) -> f64 {
+    let g = geodesy::from_ecef(plan.position(at.extend(floor)));
+    let height = ground.height(g.lat.to_degrees(), g.lon.to_degrees());
+    height.map_or(floor, |height| plan.of_geodetic(Geodetic { height, ..g }).z)
+}
+
 /// Compare the regional terrain triangles with the lidar, one vote for each
 /// occupied square metre of playing surface. The median in a square rejects
 /// sparse returns from people or equipment. Both heights use the survey plane.

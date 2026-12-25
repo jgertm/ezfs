@@ -11,6 +11,15 @@ pub struct Bank {
     supports: Vec<(DVec2, f64)>,
 }
 
+impl Bank {
+    /// Takes the posts down to the ground, through a deck that they pass.
+    pub fn found(&mut self, ground: impl Fn(DVec2) -> f64) {
+        for (at, foot) in &mut self.supports {
+            *foot = foot.min(ground(*at));
+        }
+    }
+}
+
 pub fn measure(points: &[DVec3], count: usize) -> Result<Vec<Bank>, String> {
     if count == 0 {
         return Ok(vec![]);
@@ -51,7 +60,7 @@ pub fn measure(points: &[DVec3], count: usize) -> Result<Vec<Bank>, String> {
         let bottom = quantile(&mut z, 0.02).unwrap();
         let top = quantile(&mut z, 0.98).unwrap();
         // Under each third of a bank the upper occupied surface beneath the
-        // array gives its support level. Represent the steelwork by two posts.
+        // array gives its deck (`Bank::found`). Represent the steelwork by two posts.
         let supports = [1. / 3., 2. / 3.]
             .into_iter()
             .filter_map(|f| {

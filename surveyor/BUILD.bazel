@@ -128,7 +128,7 @@ PROGRAMS = {
         LIDAR + ["//landmark/records", "@crates//:tiff"],
     ),
     "bowls": (
-        ["bowls.rs", "goals.rs", "tiers.rs", "field_grade.rs", "light_banks.rs", "datum.rs", "nadcon.rs", "lidar.rs", "local_cloud.rs"],
+        ["bowls.rs", "displays.rs", "goals.rs", "tiers.rs", "field_grade.rs", "light_banks.rs", "datum.rs", "nadcon.rs", "lidar.rs", "local_cloud.rs"],
         LIDAR + ["//terrain:format", "@crates//:serde", "//landmark/records", "//landmark:ground", "@crates//:tiff"],
     ),
     "cable_deck": (
@@ -213,7 +213,7 @@ PROGRAMS = {
         LIDAR + ["//landmark/records"],
     ),
     "terraces": (
-        ["terraces.rs", "field_grade.rs", "datum.rs", "nadcon.rs", "lidar.rs", "local_cloud.rs"],
+        ["terraces.rs", "displays.rs", "field_grade.rs", "datum.rs", "nadcon.rs", "lidar.rs", "local_cloud.rs"],
         LIDAR + ["//terrain:format", "//landmark/records", "//landmark:ground", "@crates//:tiff"],
     ),
     "through_truss": (

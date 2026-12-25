@@ -1245,6 +1245,27 @@ rust_test(
     deps = [":delivered", "//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
 
+# Every venue with a screen, a scoreboard or a bank of lamps.
+rust_test(
+    name = "screens_test",
+    size = "small",
+    srcs = ["screens_test.rs"],
+    data = [
+        ":landmarks",
+        "//assets/terrain:bay_area",
+    ] + [":%s_survey" % venue for venue in [
+        "california_memorial_stadium",
+        "cefcu_stadium",
+        "kezar_stadium",
+        "levis_stadium",
+        "oakland_coliseum",
+        "oracle_park",
+        "paypal_park",
+        "stanford_stadium",
+    ]],
+    deps = [":delivered", "//geodesy", "//landmark", "//landmark:ground", "@crates//:glam", "@crates//:serde_json"],
+)
+
 osm_extract(name = "candlestick_map")
 osm_extract(name = "diablo_map")
 osm_extract(name = "lick_map")

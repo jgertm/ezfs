@@ -1,5 +1,6 @@
 //! A stadium in radial sections between its mapped field opening and outside wall.
 mod datum;
+mod displays;
 mod field_grade;
 mod goals;
 mod lidar;
@@ -314,35 +315,38 @@ fn main() -> Result<(), String> {
             .map(|(_, p, _)| *p)
             .collect()
     };
-    let banks = light_banks::measure(&highs, a.banks)?;
+    let mut banks = light_banks::measure(&highs, a.banks)?;
     let bank_floor = banks
         .iter()
         .map(|p| p.bottom)
         .min_by(f64::total_cmp)
         .unwrap_or(f64::INFINITY);
-    let mut screens = Vec::new();
+    // The upper decile of the returns over an outline is the top of the
+    // housing, below the fixtures on it.
+    let display_top = |outline: &[DVec2]| {
+        let ring = arrays(outline);
+        let mut z = cloud
+            .iter()
+            .filter(|(class, p, _)| !matches!(class, 2 | 7 | 9 | 18) && p.z < bank_floor && inside(&ring, p.truncate()))
+            .map(|(_, p, _)| p.z)
+            .collect::<Vec<_>>();
+        quantile(&mut z, 0.9)
+    };
+    let raise = |parts: &mut [displays::Part], id: i64| -> Result<(), String> {
+        let lift = displays::lift(parts, display_top).ok_or(format!("no returns on display {id}"))?;
+        eprintln!("display {id}: the map's heights are above a level at {lift:.2} m in the plan");
+        for (_, bottom, top) in parts {
+            *bottom += lift;
+            *top += lift;
+        }
+        Ok(())
+    };
+    let mut screens: Vec<displays::Part> = Vec::new();
     let mut screen_ways = BTreeSet::new();
     for assembly in a.screen_assemblies {
         let envelope = polygon(assembly)?;
         let ring = arrays(&envelope);
         let before = screens.len();
-        // Use the ground around the assembly for every part, including the
-        // narrow columns which may themselves contain no ground returns.
-        let centre = envelope.iter().sum::<DVec2>() / envelope.len() as f64;
-        let radius = envelope
-            .iter()
-            .map(|p| p.distance(centre))
-            .fold(0., f64::max);
-        let mut ground: Vec<_> = cloud
-            .iter()
-            .filter(|(class, p, _)| {
-                *class == 2
-                    && p.truncate().distance(centre) <= 2. * radius
-                    && !inside(&wall_xy, p.truncate())
-            })
-            .map(|v| v.1.z)
-            .collect();
-        let base = quantile(&mut ground, 0.5).ok_or("no ground beside display")?;
         for w in &map.ways {
             if !w.tags.contains_key("building:part") {
                 continue;
@@ -360,7 +364,7 @@ fn main() -> Result<(), String> {
                     .transpose()
                     .map_err(|e| e.to_string())?
                     .unwrap_or(0.);
-                screens.push((part, base + low, base + h));
+                screens.push((part, low, h));
                 screen_ways.insert(w.id);
             }
         }
@@ -368,10 +372,10 @@ fn main() -> Result<(), String> {
             return Err(format!("display {assembly} has no mapped parts"));
         }
         screen_ways.insert(assembly);
+        raise(&mut screens[before..], assembly)?;
     }
     for id in a.screens {
         let outline = polygon(id)?;
-        let centre = outline.iter().sum::<DVec2>() / outline.len() as f64;
         let way = map.way(id).ok_or("missing display housing")?;
         let height = |key| -> Result<f64, String> {
             way.tags
@@ -379,40 +383,17 @@ fn main() -> Result<(), String> {
                 .and_then(|s| s.parse().ok())
                 .ok_or_else(|| format!("missing {key} on screen {id}"))
         };
-        // A building part's heights are above local grade. Use the exterior
-        // ground within one screen length, beyond the enclosing stadium wall.
-        let length = outline
-            .iter()
-            .flat_map(|a| outline.iter().map(move |b| a.distance(*b)))
-            .fold(0.0, f64::max);
-        let mut grade = cloud
-            .iter()
-            .filter(|(class, p, _)| {
-                *class == 2
-                    && p.truncate().distance(centre) <= length
-                    && !inside(&wall_xy, p.truncate())
-            })
-            .map(|(_, p, _)| p.z)
-            .collect::<Vec<_>>();
-        let ground = quantile(&mut grade, 0.5).ok_or("no ground outside screen")?;
-        let bottom = ground + height("min_height")?;
-        let top = ground + height("height")?;
+        let (bottom, top) = (height("min_height")?, height("height")?);
         if bottom >= top {
             return Err(format!("inverted screen {id}"));
         }
-        screens.push((outline, bottom, top));
+        let mut housing = [(outline, bottom, top)];
+        raise(&mut housing, id)?;
+        screens.extend(housing);
     }
     if let (Some(id), Some(height)) = (a.display, a.display_height) {
         let outline = polygon(id)?;
-        let ring = arrays(&outline);
-        let mut z = cloud
-            .iter()
-            .filter(|(class, p, _)| {
-                !matches!(class, 7 | 9 | 18) && p.z < bank_floor && inside(&ring, p.truncate())
-            })
-            .map(|(_, p, _)| p.z)
-            .collect::<Vec<_>>();
-        let top = quantile(&mut z, 0.9).ok_or("no returns on the display housing")?;
+        let top = display_top(&outline).ok_or("no returns on the display housing")?;
         screens.push((outline, top - height, top));
     }
     let screen_areas: Vec<_> = screens.iter().map(|(p, z, _)| (arrays(p), *z)).collect();
@@ -464,6 +445,9 @@ fn main() -> Result<(), String> {
         .ok_or("no playing surface returns")?;
     let terrain = landmark_ground::Ground::new(&landmark_ground::blocks(&a.terrain), a.leaf_level)?;
     let field_plane = field_grade::field_plane(&terrain, &plan, &opening, floor)?;
+    let foot = |p| field_grade::height(&terrain, &plan, p, floor);
+    let columns = displays::columns(&screens, foot);
+    banks.iter_mut().for_each(|bank| bank.found(foot));
     let depths: Vec<Vec<_>> = metre_bins
         .iter_mut()
         .map(|row| row.iter_mut().map(|v| quantile(v, 0.75)).collect())
@@ -625,6 +609,7 @@ fn main() -> Result<(), String> {
         "suite_top": quantile(&mut suite_heights, 0.9),
         "banks": banks,
         "screens": screens,
+        "screen_columns": columns,
     });
     if a.college_field {
         data["college_field"] = json!(true);

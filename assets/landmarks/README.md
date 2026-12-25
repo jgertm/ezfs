@@ -147,6 +147,9 @@ The table gives the difference between the drawn field and the surveyed turf in 
 | Oracle Park | 0.92 |
 | Levi’s Stadium | 0.91 |
 
+The lidar gives the top of each display, because a map does not say from which level it measures.
+Two columns of estimated width carry a display if the map shows none.
+
 Unresolved rows use representative seat depths. CEFCU uses an estimated facade height and plaza level.
 Oakland Arena omits entrances, stairs, and the court. Chase Center divides the entrance glass equally between its entrances.
 The Oakland parking lots use the regional ground material. Oracle Park omits chalk and bases.
