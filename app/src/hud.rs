@@ -53,7 +53,7 @@ fn broken(damage: &sim::Damage) -> Option<&'static str> {
 /// `again`: what starts a new flight after a crash; None where another
 /// display says that the aircraft is lost.
 pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: Option<&str>, again: Option<&str>) -> Vec<(&'static str, String)> {
-    let crashed = again.map_or(String::new(), |again| format!("CRASHED · {again} TO FLY AGAIN"));
+    let crashed = again.map_or(String::new(), |again| format!("{again} TO FLY AGAIN"));
     let warning = if flight.state.crashed {
         crashed.as_str()
     } else if flight.paused {

@@ -80,6 +80,12 @@ impl Sim {
         number
     }
 
+    /// The sound of the last frame, for `seconds`: one channel of
+    /// `FILM_RATE` samples a second, 1 at full scale.
+    pub fn film_sound(&mut self, seconds: f64) -> Vec<f32> {
+        self.app.borrow_mut().audio.listen((seconds * f64::from(crate::audio::FILM_RATE)).round() as usize)
+    }
+
     /// Draws a frame, as `film_frame`, but the flight stays where it is.
     pub fn film_still(&mut self) -> u64 {
         let number = self.renderer().frame();

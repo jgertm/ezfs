@@ -503,6 +503,7 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         celestial: heavens.celestial,
         // Set by the page, from the light meter: exposure.rs.
         ev100: 0.0,
+        pale: flight.wreck.map_or(0.0, |wreck| wreck.pale() as f32),
         ground: Ground {
             up: up.as_vec3(),
             height: g.height - (earth.ground)(g.lat, g.lon),

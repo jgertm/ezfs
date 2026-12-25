@@ -452,6 +452,12 @@ pub fn is_within(ac: &Aircraft, solid: &Arc<Solid>, s: &State) -> bool {
     solid.near(s.pos, ac.skeleton.reach) && (struck(ac, std::slice::from_ref(solid), s, s).is_some() || solid.holds(s.pos))
 }
 
+/// Whether the aircraft strikes one of `solids` on its way from one state to
+/// the next.
+pub fn strikes(ac: &Aircraft, solids: &[Arc<Solid>], from: &State, to: &State) -> bool {
+    struck(ac, solids, from, to).is_some()
+}
+
 /// What the aircraft strikes on its way from one state to the next: for
 /// each part, the most of its strength that one of `solids` takes.
 fn struck(ac: &Aircraft, solids: &[Arc<Solid>], from: &State, to: &State) -> Option<[f64; PARTS]> {

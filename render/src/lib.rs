@@ -428,6 +428,9 @@ pub struct View {
     /// The camera's exposure setting as an exposure value at ISO 100: see
     /// `exposure`.
     pub ev100: f32,
+    /// How much of the picture's colour is gone, 0 to 1 (tonemap.wgsl,
+    /// `paled`).
+    pub pale: f32,
     pub ground: Ground,
     /// The terrain tiles to draw.
     pub terrain: Vec<TileDraw>,

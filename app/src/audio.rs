@@ -89,8 +89,9 @@ impl Audio {
             call(&sound, "other", &Float64Array::from(&near.words(level)[..]).into());
         }
         self.near = other.copied();
-        let volume = if self.muted || paused { 0.0 } else { self.volume * gain * self.gains[inputs.inside as usize] };
-        call(&sound, "inputs", &Float64Array::from(&inputs.words(volume)[..]).into());
+        let gain = gain * self.gains[inputs.inside as usize];
+        let volume = if self.muted || paused { 0.0 } else { self.volume * gain };
+        call(&sound, "inputs", &Float64Array::from(&inputs.at_gain(gain).words(volume)[..]).into());
     }
 }
 

@@ -26,7 +26,12 @@ pub struct Audio {
     /// Sound asked for (`sound=off` not), and muted (J, the menu).
     enabled: bool,
     muted: bool,
+    /// What a film takes the sound from, with no device (`listen`).
+    film: Option<sound::Ears>,
 }
+
+/// Samples a second of a film's sound.
+pub const FILM_RATE: u32 = 48_000;
 
 impl Audio {
     pub fn new(_: &Window, enabled: bool, volume: f64) -> Audio {
@@ -39,7 +44,7 @@ impl Audio {
             eprintln!("Sound unavailable: {e}");
             None
         });
-        Audio { _stream: stream, target, aircraft: sound::Aircraft::from_words(&[0.0; sound::AIRCRAFT_WORDS]), other: sound::Other::default(), gains: [1.0; 2], volume, enabled, muted: false }
+        Audio { _stream: stream, target, aircraft: sound::Aircraft::from_words(&[0.0; sound::AIRCRAFT_WORDS]), other: sound::Other::default(), gains: [1.0; 2], volume, enabled, muted: false, film: None }
     }
 
     pub fn set_aircraft(&mut self, ac: &sim::Aircraft, flight_json: &str) {
@@ -65,9 +70,19 @@ impl Audio {
     }
 
     pub fn frame(&mut self, inputs: &sound::Inputs, other: Option<&(sound::Inputs, f64)>, gain: f64, paused: bool) {
-        if self._stream.is_none() { return; }
+        if self._stream.is_none() && self.film.is_none() { return; }
         let target = Target { other: self.passing(other), ..self.instant(inputs, gain, paused) };
         if let Ok(mut shared) = self.target.lock() { *shared = target; }
+    }
+
+    /// The next `samples` of a film's sound, 1 at full scale, as the voices
+    /// of the last frame have it.
+    pub fn listen(&mut self, samples: usize) -> Vec<f32> {
+        let target = self.target.lock().map(|target| *target).unwrap_or_default();
+        let ears = self.film.get_or_insert_with(|| sound::Ears::new(f64::from(FILM_RATE)));
+        let mut out = vec![0.0; samples];
+        ears.render(&target.voices, &target.other, target.volume, &mut out);
+        out
     }
 
     /// Another aircraft near this one. What has passed is faded out with
@@ -81,10 +96,11 @@ impl Audio {
     }
 
     fn instant(&self, inputs: &sound::Inputs, gain: f64, paused: bool) -> Target {
+        let gain = gain * self.gains[inputs.inside as usize];
         Target {
-            voices: sound::mixed(&self.aircraft, inputs),
+            voices: sound::mixed(&self.aircraft, &inputs.at_gain(gain)),
             other: self.other,
-            volume: if self.muted || paused { 0.0 } else { self.volume * gain * self.gains[inputs.inside as usize] },
+            volume: if self.muted || paused { 0.0 } else { self.volume * gain },
         }
     }
 }
@@ -203,6 +219,15 @@ mod tests {
         assert_eq!(audio.aircraft, sound::Aircraft::from_words(&[0.0; sound::AIRCRAFT_WORDS]));
         audio.frame(&sound::Inputs::default(), None, 1.0, false);
         assert_eq!(audio.target.lock().unwrap().volume, 0.0);
+    }
+
+    #[test]
+    fn a_film_hears_what_is_heard_without_a_device() {
+        let mut audio = Audio::new(&Window, false, 0.5);
+        assert_eq!(audio.listen(FILM_RATE as usize / 10), vec![0.0; FILM_RATE as usize / 10]);
+        let blasts = sound::Blasts { bursts: 1.0, burst: sound::Blast { peak: 100.0, time: 0.01 }, ..Default::default() };
+        audio.frame(&sound::Inputs { blasts, ..Default::default() }, None, 1.0, false);
+        assert!(audio.listen(FILM_RATE as usize / 10).iter().any(|x| x.abs() > 0.05));
     }
 
     #[test]

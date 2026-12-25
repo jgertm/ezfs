@@ -172,6 +172,7 @@ impl Sim {
         let mut frame = render::ui::Frame::new(app.renderer.size(), app.pause.is_some());
         frame.text_size = crate::pause::text_size(&app);
         crate::pause::draw(&app, &mut frame);
+        crate::ending::draw(&app, &mut frame);
         frame
     }
 
