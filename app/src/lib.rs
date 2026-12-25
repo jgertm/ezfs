@@ -429,9 +429,11 @@ struct App {
     /// The parts that the last frame's picture still waited for, each by
     /// its name; empty for a part that is there (`native::Sim::unfinished`).
     lacks: [&'static str; 16],
-    /// Whether the flight has been ready to begin: marked `ezfs:ready`,
-    /// when the loading screen goes (`READY_REACH`).
+    /// Whether the flight has been ready to begin (`READY_REACH`).
     ready: bool,
+    /// Whether its picture has been shown since: marked `ezfs:ready`, when
+    /// the loading screen goes.
+    shown: bool,
     /// Whether the terrain has been complete since the page or the
     /// scene started: marked `ezfs:terrain` the first time.
     terrain_completed: bool,
@@ -495,6 +497,10 @@ struct App {
     /// is now: the meter's readings of earlier frames are of another
     /// picture, and are not used (`Metered::frame`).
     picture_from: u64,
+    /// The first frame of this scene: since a cut (`repicture`) or a
+    /// scene set in the page. A flight's exposure follows every reading
+    /// from here on, of a picture that is still filling in as well.
+    scene_from: u64,
     /// Draw nothing until the picture is complete.
     still: bool,
     /// The flight moves only when asked, by this many seconds a step:
@@ -1595,9 +1601,14 @@ fn frame(app: &mut App, now: f64) -> bool {
         set_body(&app.window, "data-unready", Some(&format!("{{\"tiles\":{},\"meshing\":{},\"landmarks\":{},\"pavement\":{},\"pages\":{}}}", unready[0], unready[1], unready[2], unready[3], unready[4])));
         if complete || !near {
             app.ready = true;
-            mark(&app.window, "ready");
-            loading::ready(&app.window);
         }
+    }
+    // The first picture shown is exposed for its light: the meter has
+    // read one of the frames drawn unseen, unless it is off or fails.
+    if app.ready && !app.shown && (app.exposure.metered || same_each_time(app) || app.renderer.unmetered() || app.renderer.meter_failures() > 0) {
+        app.shown = true;
+        mark(&app.window, "ready");
+        loading::ready(&app.window);
     }
     // The first frame of a scene set in the page lets go of what the
     // scene before loaded that this one neither draws nor needs, by the
@@ -2215,9 +2226,10 @@ fn frame(app: &mut App, now: f64) -> bool {
         if let Some(sender) = app.telemetry.as_mut() {
             sender.exposure(app.exposure, app.exposure_held, stats.metered, app.renderer.meter_failures());
         }
-        if let Some(reading) = stats.metered.filter(|reading| reading.frame >= app.picture_from && !app.exposure_held && !app.flight.wreck.is_some_and(|wreck| wreck.dazzles())) {
+        if let Some(reading) = stats.metered.filter(|reading| reading.frame >= meters_from(app) && !app.exposure_held && !app.flight.wreck.is_some_and(|wreck| wreck.dazzles())) {
             let before = app.exposure.ev100;
             app.exposure = render::metering::update(app.exposure, reading, dt, app.still);
+            app.exposure.settled &= reading.frame >= app.picture_from;
             // A still whose exposure goes round for good is a fault: said
             // at once, with where it stands, not waited on.
             if app.still && app.exposure.steps > render::metering::STILL_STEPS {
@@ -2485,6 +2497,22 @@ fn redrawn(app: &mut App) {
     }
 }
 
+/// The first frame whose reading may move the exposure. A picture that is
+/// to be the same each time (`same_each_time`) takes only those of the whole picture. A flight
+/// takes each one of its scene: what it sees may take a minute to load, or
+/// never end while it flies on, and the light where the camera is, which a
+/// reading holds as well, is right from the first frame
+/// (`render::metering::adapting_luminance`).
+fn meters_from(app: &App) -> u64 {
+    if same_each_time(app) { app.picture_from } else { app.scene_from }
+}
+
+/// Whether the picture is to be the same each time it is drawn, however
+/// its files came.
+fn same_each_time(app: &App) -> bool {
+    app.still || app.driven || app.hold_exposure || app.film == Film::Exact
+}
+
 /// Starts the picture afresh after a change that is a cut, not something
 /// the eye watches happen: another time of day, other weather, another
 /// aircraft, a new start. The meter's readings of frames drawn before it
@@ -2494,6 +2522,7 @@ fn redrawn(app: &mut App) {
 /// takes the frames in between, at the old exposure, for the new picture.
 fn repicture(app: &mut App) {
     app.picture_from = app.renderer.frame();
+    app.scene_from = app.picture_from;
     // Nor are the clouds kept from frames before it.
     app.renderer.drop_kept_clouds();
     app.exposure_held = false;
@@ -3722,6 +3751,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         completed: false,
         lacks: [""; 16],
         ready: false,
+        shown: false,
         terrain_completed: false,
         rescened: false,
         rested: None,
@@ -3756,6 +3786,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         modes: Vec::new(),
         exposure: render::metering::Exposure::default(),
         picture_from: 0,
+        scene_from: 0,
         field: None,
         heightfield: None,
         marine: None,
@@ -3999,6 +4030,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.pad_readout = start.pad;
     app.completed = false;
     app.ready = false;
+    app.shown = false;
     app.terrain_completed = false;
     app.rescened = true;
     app.land.borrow_mut().date_again();
@@ -4013,6 +4045,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.exposure = render::metering::Exposure::default();
     app.exposure_held = false;
     app.picture_from = app.renderer.frame();
+    app.scene_from = app.picture_from;
     app.renderer.drop_kept_clouds();
     app.renderer.drop_drawing_order();
     app.measuring = Measuring {

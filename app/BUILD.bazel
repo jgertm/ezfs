@@ -474,6 +474,7 @@ asked(
             "@crates//:serde_json",
         ],
         "connection": [":app_native"],
+        "exposure": [":app_native"],
         "tutorial": [
             "//input",
             "//session",
