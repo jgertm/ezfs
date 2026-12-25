@@ -121,6 +121,13 @@ pub struct Flight {
     /// The cue to raise the flaps (`flaps_up`).
     #[serde(default)]
     pub flaps_up: crate::flaps_up::Cue,
+    /// Which of `actions::MAP_RANGES` the cockpit's map has.
+    #[serde(default = "map_range")]
+    pub map_range: u8,
+}
+
+fn map_range() -> u8 {
+    crate::actions::MAP_RANGE
 }
 
 /// The switches of an aircraft's own lights. A 172S has one each for
@@ -219,6 +226,7 @@ impl Flight {
             wreck: None,
             idle_released: false,
             fms: Default::default(),
+            map_range: map_range(),
         }
     }
 

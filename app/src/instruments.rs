@@ -637,7 +637,44 @@ pub struct Panel {
     pub airspeed: Option<AirspeedMarks>,
 }
 
+/// What a display with a map says beside it (`draw`'s `map`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Page {
+    /// The compass rose's range, nautical miles, and whether there is a
+    /// longer and a shorter one.
+    pub range: f64,
+    pub longer: bool,
+    pub shorter: bool,
+    /// The track over the ground, true, rad; None at a standstill.
+    pub track: Option<f64>,
+    /// How far the end of the route's active leg is, m, and how long, s.
+    pub next: Option<(f64, f64)>,
+}
+
+/// How wide a display's map is, panel pixels.
+pub const MAP_WIDTH: f32 = pc21::MAP[2];
+
+/// Where the display has something over its map: rectangles from the map's
+/// corner, panel pixels, the last two only with a route.
+pub const MAP_BOXES: [[f32; 4]; 7] = pc21::BOXES;
+
+impl Panel {
+    /// The rectangle of the panel (x, y, width, height, panel pixels) that a
+    /// map has.
+    pub fn map(&self) -> Option<[f32; 4]> {
+        match self.kind {
+            PanelKind::Glass => Some(pc21::MAP),
+            PanelKind::SixPack | PanelKind::FighterSixPack | PanelKind::Jet | PanelKind::Transport | PanelKind::LightGlass => None,
+        }
+    }
+}
+
+/// Draws the map on a rectangle (x, y, width, height, panel pixels) of a
+/// panel's display, and says what goes beside it; None where there is none.
+pub type Map<'a> = dyn FnMut(&mut Frame, [f32; 4]) -> Option<Page> + 'a;
+
 /// Draws an aircraft's cockpit panel.
+#[allow(clippy::too_many_arguments)]
 pub fn draw(
     frame: &mut Frame,
     placed: &Panel,
@@ -646,6 +683,7 @@ pub fn draw(
     eye: glam::Vec3,
     rotation: glam::Quat,
     fov: f32,
+    map: &mut Map,
 ) {
     let Panel { kind, size, scale, .. } = *placed;
     let origin = glam::Vec3::from_array(placed.centre);
@@ -678,7 +716,9 @@ pub fn draw(
                 );
             }
             panel.rect(cx - half, 24., 2. * half, 490., [0.11, 0.12, 0.13, 1.]);
-            pc21::draw(&mut panel, t);
+            // No map is made for a display that the picture does not show.
+            let shows = frame.shows_panel(size, pc21::MAP, origin - eye, rotation, scale, fov);
+            pc21::draw(&mut panel, t, &mut |f, rect| if shows { map(f, rect) } else { None });
         }
         PanelKind::Jet => jet::draw(&mut panel, t, omega),
         PanelKind::Transport => transport::draw(&mut panel, t, placed.transport.as_ref().expect("a transport's marks")),
@@ -769,7 +809,7 @@ mod tests {
         /// picture of `size` pixels, at `pitch` and `roll`, degrees.
         fn panel(&self, size: (u32, u32), pitch: f64, roll: f64) -> Frame {
             let mut frame = Frame::new(size, false);
-            draw(&mut frame, &self.panel, &cruise(pitch, roll), glam::DVec3::ZERO, self.eye(), glam::Quat::IDENTITY, COCKPIT_FOV);
+            draw(&mut frame, &self.panel, &cruise(pitch, roll), glam::DVec3::ZERO, self.eye(), glam::Quat::IDENTITY, COCKPIT_FOV, &mut |_, _| None);
             frame
         }
 

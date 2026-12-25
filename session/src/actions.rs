@@ -53,6 +53,9 @@ pub struct State {
     pub autothrottle: bool,
     #[serde(skip)]
     pub fms: bool,
+    /// The aircraft's panel has a map (the app says so).
+    #[serde(skip)]
+    pub map: bool,
     /// The list is worked by taps, the touch controls shown: its rows
     /// and their ◄ ► are tapped (`tap`); the pad's d-pad and right stick
     /// stay the flight's, as with the list shut; and what has a key of
@@ -72,6 +75,7 @@ pub enum Action {
     ExteriorLights,
     LandingLights,
     Fuel,
+    MapRange,
     Flaps,
     PitchTrim,
     LevelTrim,
@@ -97,7 +101,7 @@ pub struct Row {
 }
 
 /// The list's order.
-const ORDER: [Action; 19] = [
+const ORDER: [Action; 20] = [
     Action::Gear,
     Action::Airbrake,
     Action::Reverse,
@@ -105,6 +109,7 @@ const ORDER: [Action; 19] = [
     Action::ExteriorLights,
     Action::LandingLights,
     Action::Fuel,
+    Action::MapRange,
     Action::Flaps,
     Action::PitchTrim,
     Action::LevelTrim,
@@ -132,7 +137,7 @@ pub(crate) fn has(ac: &Aircraft, action: Action) -> bool {
         Action::YawTrim => ac.lateral_trim.rudder.is_some_and(|t| t.cockpit.is_some()),
         Action::YawDamper => ac.lateral_trim.rudder.is_some_and(|t| t.damper.is_some()),
         Action::ExteriorLights | Action::LandingLights | Action::Fuel | Action::PitchTrim | Action::LevelTrim | Action::Autopilot | Action::Heading => true,
-        Action::Altitude | Action::Climb | Action::Autothrottle | Action::Fms => true,
+        Action::Altitude | Action::Climb | Action::Autothrottle | Action::Fms | Action::MapRange => true,
     }
 }
 
@@ -151,6 +156,7 @@ pub fn shown(ac: &Aircraft, flight: &Flight) -> Vec<Action> {
     let there = |a: &Action| match a {
         Action::Altitude | Action::Climb => flight.autopilot.engaged,
         Action::Fms => flight.fms.available,
+        Action::MapRange => flight.actions.map,
         _ => true,
     };
     listed(ac).into_iter().filter(|a| !keyed(a) && there(a)).collect()
@@ -197,6 +203,7 @@ fn row(ac: &Aircraft, flight: &Flight, action: Action) -> Row {
         Action::ExteriorLights => ("Nav & strobe", 1, on(flight.lights.exterior)),
         Action::LandingLights => ("Landing & taxi", 1, on(flight.lights.landing)),
         Action::Fuel => ("Fuel", 1, on(!c.cutoff)),
+        Action::MapRange => ("Map range", 1, format!("{:.0} nm", map_range(flight))),
         Action::Flaps => ("Flaps", 2, ac.flap_positions().swap_remove(flap_detent(ac, c.flaps)).0),
         Action::PitchTrim => ("Pitch trim", 2, trim(c.trim)),
         // Solving, found, or none to be had: "unable", the word a
@@ -252,6 +259,17 @@ pub(crate) fn flap_lever(ac: &Aircraft, lever: f64, notches: i32) -> f64 {
 /// the next multiple.
 pub const HEADING_STEP: f64 = 10.0;
 
+/// The ranges of a cockpit's map, nautical miles: a choice, each twice the
+/// one before; 40 within 80 is seen on the PC-21's (app/src/instruments.md).
+pub const MAP_RANGES: [f64; 5] = [5.0, 10.0, 20.0, 40.0, 80.0];
+/// The one a flight starts with: 20.
+pub(crate) const MAP_RANGE: u8 = 2;
+
+/// The range of the flight's map, nautical miles.
+pub fn map_range(flight: &Flight) -> f64 {
+    MAP_RANGES[usize::from(flight.map_range).min(MAP_RANGES.len() - 1)]
+}
+
 /// The steps of its altitude, ft, and of its vertical speed, ft/min.
 const ALTITUDE_STEP: f64 = 500.0;
 const CLIMB_STEP: f64 = 100.0;
@@ -291,6 +309,11 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
         Action::ExteriorLights => flight.lights.exterior = toggle(flight.lights.exterior),
         Action::LandingLights => flight.lights.landing = toggle(flight.lights.landing),
         Action::Fuel => c.cutoff = !toggle(!c.cutoff),
+        // A goes round them.
+        Action::MapRange => {
+            let (now, all) = (i32::from(flight.map_range), MAP_RANGES.len() as i32);
+            flight.map_range = if direction == 0 { (now + 1) % all } else { (now + direction.signum()).clamp(0, all - 1) } as u8;
+        }
         Action::Flaps => c.flaps = flap_lever(ac, c.flaps, if direction < 0 { -1 } else { 1 }),
         Action::PitchTrim => c.trim = (c.trim + step * flight.trim_rate).clamp(-1.0, 1.0),
         Action::LevelTrim => flight.actions.asked |= direction == 0,
