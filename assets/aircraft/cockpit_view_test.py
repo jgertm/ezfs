@@ -10,6 +10,8 @@ The cockpit view leaves out the nodes that are `outside_only`: the posts, the ro
 and their lining. A ray can go out where one of these stood. For an aircraft with
 such a node, the fuselage must not cover any of the view above the eye, except behind the pilot,
 and the wing must not come through the floor.
+
+With --sight, the view down is held to the angles that the manufacturer publishes.
 """
 
 import argparse
@@ -30,8 +32,13 @@ NEAR = 1e-3
 AFT = 1.0
 # The floor: this far to each side of straight down, and forward and aft, the tangent.
 DOWN = .5
-# The forward view: the tangents of 30 degrees to each side, and of 17 up and down.
-FORWARD = math.tan(math.radians(30)), math.tan(math.radians(17))
+# The first picture of the cockpit in the game, 16:10: the tangents to each side and up.
+# Its field of view is 70 degrees from top to bottom (app/src/scene.rs, `camera`).
+PICTURE = 1.6 * math.tan(math.radians(35)), math.tan(math.radians(35))
+# The six sides of the cube, and the picture: an axis, a sign, and how far the side goes from its middle.
+VIEWS = [(axis, sign, (1, 1)) for axis in range(3) for sign in (-1, 1)] + [(2, -1, PICTURE)]
+# How much less and how much more the pilot can see than the published angles, degrees.
+SIGHT = 1, 3
 
 
 def sub(a, b):
@@ -62,8 +69,8 @@ def triangles(gltf):
                 yield node["name"] + "/" + material["name"], glass, left_out, [points[i] for i in face]
 
 
-def covered(corners, axis, sign):
-    """The cells of a side of the cube that a triangle can cover."""
+def covered(corners, axis, sign, reach):
+    """The cells of one of the views that a triangle can cover."""
     u, v = (axis + 1) % 3, (axis + 2) % 3
     ahead = []
     for a, b in zip(corners, corners[1:] + corners[:1]):
@@ -75,14 +82,14 @@ def covered(corners, axis, sign):
     if not ahead:
         return
     spans = []
-    for k in (u, v):
-        at = [(p[k] / abs(p[axis]) + 1) / 2 * GRID - .5 for p in ahead]
+    for k, far in zip((u, v), reach):
+        at = [(p[k] / abs(p[axis]) / far + 1) / 2 * GRID - .5 for p in ahead]
         spans.append(range(max(0, math.ceil(min(at))), min(GRID - 1, math.floor(max(at))) + 1))
     for i in spans[0]:
         for j in spans[1]:
             ray = [0, 0, 0]
-            ray[axis], ray[u], ray[v] = sign, (i + .5) / GRID * 2 - 1, (j + .5) / GRID * 2 - 1
-            yield (axis, sign, i, j), tuple(ray)
+            ray[axis], ray[u], ray[v] = sign, ((i + .5) / GRID * 2 - 1) * reach[0], ((j + .5) / GRID * 2 - 1) * reach[1]
+            yield (axis, sign, reach, i, j), tuple(ray)
 
 
 def see_through(faces, eye):
@@ -96,19 +103,18 @@ def see_through(faces, eye):
     for name, glass, left_out, corners in faces:
         a, b, c = corners = [sub(p, eye) for p in corners]
         normal = cross(sub(b, a), sub(c, a))
-        for axis in range(3):
-            for sign in (-1, 1):
-                for cell, ray in covered(corners, axis, sign):
-                    toward = dot(normal, ray)
-                    if abs(toward) < 1e-12:
-                        continue
-                    sides = [dot(cross(p, q), ray) for p, q in ((a, b), (b, c), (c, a))]
-                    if min(sides) < 0 < max(sides):
-                        continue
-                    distance = dot(normal, a) / toward
-                    nearest = panes if glass else omitted if left_out else fronts if toward < 0 else backs
-                    if distance > 0 and (cell not in nearest or distance < nearest[cell][0]):
-                        nearest[cell] = distance, name, ray
+        for view in VIEWS:
+            for cell, ray in covered(corners, *view):
+                toward = dot(normal, ray)
+                if abs(toward) < 1e-12:
+                    continue
+                sides = [dot(cross(p, q), ray) for p, q in ((a, b), (b, c), (c, a))]
+                if min(sides) < 0 < max(sides):
+                    continue
+                distance = dot(normal, a) / toward
+                nearest = panes if glass else omitted if left_out else fronts if toward < 0 else backs
+                if distance > 0 and (cell not in nearest or distance < nearest[cell][0]):
+                    nearest[cell] = distance, name, ray
     apart = lambda hit, other: (other[0] - hit[0]) * math.hypot(*hit[2]) if other else math.inf
     holes = {cell: hit for cell, hit in backs.items()
              if not (cell in omitted and omitted[cell][0] <= hit[0]) and apart(hit, fronts.get(cell)) > LINING and abs(apart(hit, panes.get(cell))) > LINING}
@@ -118,17 +124,31 @@ def see_through(faces, eye):
 
 
 def ahead(seen):
-    """The share of the forward view that the airframe covers: x is right, y is up, and z is aft."""
-    at = lambda i: abs((i + .5) / GRID * 2 - 1)
-    view = [(2, -1, i, j) for i in range(GRID) for j in range(GRID) if at(i) <= FORWARD[0] and at(j) <= FORWARD[1]]
-    return sum(cell in seen for cell in view) / len(view)
+    """The share of the picture that the airframe covers."""
+    return sum(cell[2] == PICTURE for cell in seen) / GRID ** 2
+
+
+def sight(faces, eye, ahead):
+    """How far down the pilot can see in the upright plane along `ahead`, a level axis of the model and its sign, degrees."""
+    axis, sign = ahead
+    across, down = 2 - axis, 90
+    for name, glass, left_out, corners in faces:
+        a, b, c = [sub(p, eye) for p in corners]
+        if glass or left_out or name.startswith("propeller") or dot(cross(sub(b, a), sub(c, a)), a) >= 0:
+            continue
+        cut = [g for p, q in ((a, b), (b, c), (c, a)) if (p[across] < 0) != (q[across] < 0)
+               for g in [[x + (y - x) * p[across] / (p[across] - q[across]) for x, y in zip(p, q)]]]
+        angles = [math.degrees(math.atan2(p[1], sign * p[axis])) for p in cut if sign * p[axis] > 0]
+        if angles and min(angles) < 0:
+            down = min(down, max(0, -max(angles)))
+    return down
 
 
 def above(seen):
     """The names of what is drawn of the fuselage above the eye, but for behind the pilot."""
-    def ray(axis, sign, i, j):
+    def ray(axis, sign, reach, i, j):
         out = [0, 0, 0]
-        out[axis], out[(axis + 1) % 3], out[(axis + 2) % 3] = sign, (i + .5) / GRID * 2 - 1, (j + .5) / GRID * 2 - 1
+        out[axis], out[(axis + 1) % 3], out[(axis + 2) % 3] = sign, ((i + .5) / GRID * 2 - 1) * reach[0], ((j + .5) / GRID * 2 - 1) * reach[1]
         return out
     rays = ((name, ray(*cell)) for cell, name in seen.items() if name.startswith("fuselage/"))
     return sorted({name for name, (x, y, z) in rays if y > 0 and not (z > 0 and abs(x) <= AFT * z)})
@@ -137,7 +157,7 @@ def above(seen):
 def through_floor(seen):
     """The names of the parts of the wing that the pilot sees straight down."""
     at = lambda i: abs((i + .5) / GRID * 2 - 1)
-    return sorted({name for (axis, sign, i, j), name in seen.items()
+    return sorted({name for (axis, sign, _, i, j), name in seen.items()
                    if (axis, sign) == (1, -1) and at(i) <= DOWN and at(j) <= DOWN and name.startswith("wing")})
 
 
@@ -147,12 +167,19 @@ def main():
     parser.add_argument("--bow", type=float, nargs=3, metavar=("FIRST", "LAST", "SILL"), default=(0, 0, 0),
                         help="a windscreen bow thinner than its skin, to keep the view ahead: the band of skin "
                              "between two stations and above a height, in metres, that can be see-through")
+    parser.add_argument("--sight", type=float, nargs=2, metavar=("AHEAD", "ABEAM"),
+                        help="the published angles of the view down, in degrees: ahead of the eye, and abeam on the captain's side")
     args = parser.parse_args()
     gltf, (first, last, sill) = glb.load(args.model), args.bow
     eye = next(node["extras"]["aircraft"]["pilot_eye"] for node in gltf["json"]["nodes"]
                if "aircraft" in node.get("extras", {}))
-    met, holes, nearest, seen, open_top = see_through(triangles(gltf), eye)
-    print("the airframe covers {:.0%} of the forward view, 60 by 34 degrees".format(ahead(seen)))
+    faces = list(triangles(gltf))
+    met, holes, nearest, seen, open_top = see_through(faces, eye)
+    print("the airframe covers {:.0%} of the picture".format(ahead(seen)))
+    angles = [sight(faces, eye, way) for way in ((2, -1), (0, -1))]
+    print("the pilot sees {:.1f} degrees down ahead, and {:.1f} abeam".format(*angles))
+    for angle, published in zip(angles, args.sight or ()):
+        assert -SIGHT[0] <= angle - published <= SIGHT[1], "{:.1f} degrees and not {}".format(angle, published)
     at = lambda hole: [e + hole[0] * r for e, r in zip(eye, hole[2])]
     holes = [hole for hole in holes.values() if not (first <= at(hole)[2] <= last and at(hole)[1] >= sill)]
     assert not open_top or not above(seen), "above the eye the view has {}".format(above(seen))

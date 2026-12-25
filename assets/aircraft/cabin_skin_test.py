@@ -1,5 +1,6 @@
 """Check fitted cockpit pieces against the actual exported, faceted fuselage."""
 import bisect
+import math
 from collections import defaultdict
 from pathlib import Path
 
@@ -98,6 +99,30 @@ def inside(aircraft, first, last, inner, outer):
         assert points and not outside, "{} of {} points come out through the skin: {}".format(len(outside), len(points), outside[:5])
 
 
+def airliner(aircraft):
+    """No part of the lining is outside the skin and the glass, on parallel rays from the side, above and ahead."""
+    step, cabin = .01, 4.6
+    lining = {"interior", "ceiling"}
+    faces = [(material in lining, t) for material in ("white", "glass", *lining) for t in triangles(aircraft, ("fuselage", "cabin_top"), {material}) if min(p[2] for p in t) < cabin]
+    dot = lambda a, b: sum(x*y for x, y in zip(a, b))
+    # The direction of each view, and two axes across it.
+    for toward, right, up in (((1, 0, 0), (0, 0, 1), (0, 1, 0)), ((.5, .866, 0), (0, 0, 1), (.866, -.5, 0)), ((0, .6, -.8), (1, 0, 0), (0, .8, .6))):
+        first = {}
+        for inside, t in faces:
+            (x0, y0, d0), (x1, y1, d1), (x2, y2, d2) = [(dot(p, right)/step, dot(p, up)/step, dot(p, toward)) for p in t]
+            area = (x1-x0)*(y2-y0) - (x2-x0)*(y1-y0)
+            if abs(area) < 1e-9:
+                continue
+            for i in range(math.ceil(min(x0, x1, x2)), math.floor(max(x0, x1, x2)) + 1):
+                for j in range(math.ceil(min(y0, y1, y2)), math.floor(max(y0, y1, y2)) + 1):
+                    u = ((i-x0)*(y2-y0) - (x2-x0)*(j-y0)) / area
+                    v = ((x1-x0)*(j-y0) - (i-x0)*(y1-y0)) / area
+                    if min(u, v, 1-u-v) >= 0:
+                        first[i, j] = max(first.get((i, j), (-math.inf, False)), (d0 + u*(d1-d0) + v*(d2-d0), inside))
+        outside = [ray for ray, (_, inside) in first.items() if inside]
+        assert first and not outside, "{}: the lining shows on {} of {} rays along {}".format(aircraft, len(outside), len(first), toward)
+
+
 if __name__ == "__main__":
     light("c172sp")
     # At the instrument panel and at the baggage wall, where the skin draws in.
@@ -106,3 +131,5 @@ if __name__ == "__main__":
     pilatus()
     # Beside the windshield, where the fuselage narrows fast. The black skin ends ahead of it.
     inside("t38a", 2.95, 3.4, {"interior", "black"}, {"white", "glass"})
+    airliner("b738")
+    airliner("crj7")
