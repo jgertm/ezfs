@@ -3,7 +3,7 @@ load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
 # The airliners on an airport's stands (README.md).
 rust_binary(
     name = "airliners",
-    srcs = ["main.rs", "kinds.rs", "shape.rs", "stands.rs"],
+    srcs = ["main.rs", "bridges.rs", "kinds.rs", "shape.rs", "stands.rs"],
     crate_root = "main.rs",
     visibility = ["//assets/landmarks:__pkg__"],
     deps = [

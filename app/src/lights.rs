@@ -88,6 +88,9 @@ pub struct Lights {
     /// in the renderer, by the landmark's number in the list: they light
     /// its deck.
     pub decks: Vec<(String, render::landmark::Lamps)>,
+    /// The floodlit aprons that have arrived and are not yet in the
+    /// renderer.
+    pub aprons: Vec<render::floodlight::Apron>,
 }
 
 /// What a steady light sent towards the eye when the eye was at `eye`.
@@ -399,6 +402,9 @@ pub fn request(shared: &Shared, eye: DVec3) {
             // A set that cannot be had is not drawn, and does not hold
             // the picture back.
             if let Ok(set) = set {
+                if let Some(lights::apron::Apron { corner, across, along, up, size, height, colour, cells }) = lights::apron::Apron::of(&set) {
+                    lights.aprons.push(render::floodlight::Apron { corner, across, along, up, size, height, colour, cells });
+                }
                 if let Some(n) = landmark {
                     let mut lamps = render::landmark::Lamps::default();
                     for light in &set.lights {

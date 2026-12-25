@@ -129,7 +129,24 @@ struct Frame {
     // One rotor angle for each kind of turbine, then the upwind unit
     // vector in east and north in the last two places (`turbine_angles`).
     turbine: array<vec4f, 5>,
+    // The floodlit aprons in the heightfield's table (`flood_light`).
+    aprons: array<Apron, APRONS>,
 }
+
+// An airport's apron and its masts of floodlights
+// (`render::floodlight::Uniform`). corner: xyz a corner of the
+// field on the ground, from the camera, w how much of its light is
+// drawn, 0 for none. across, along, up: xyz a metre that way as a share of
+// the field's size, and of the lamps' height; w the red, green and blue
+// of the lamps' white.
+struct Apron {
+    corner: vec4f,
+    across: vec4f,
+    along: vec4f,
+    up: vec4f,
+}
+
+const APRONS = 2u;
 
 // The aircraft's rotors, its propellers: `Rotor`, `rotor_cover`. A
 // uniform of their own, read by index by the aircraft's shaders alone.
@@ -244,15 +261,17 @@ struct Cascade {
     // to 1 across it, depth from 0 towards the sun to 1 away from it.
     light: mat4x4f,
     // x: the size of a texel, m; y: a texel's share of the map, one over
-    // its size.
+    // its size; z: the cascade searched for how soft the shadows in this
+    // one are (`render::shadow::Lit::searched`).
     texel: vec4f,
 }
 
-// The squares along each side of a cascade's map that say how high its
-// casters reach, and the texels about a point they allow for:
-// `render::shadow::TOPS` and `TOPS_REACH`.
-const TOPS = 16u;
-const TOPS_REACH = 8.0;
+// The squares along each side of a cascade's map that say how high the
+// casters about them reach: `render::shadow::TOPS`.
+const TOPS = 32u;
+// How far off a point's own texel its slope is taken, texels along each
+// axis: 3.5 (`cascade_texels`), a texel out along its normal, and to spare.
+const SLOPE_REACH = 8.0;
 
 struct Cascades {
     cascades: array<Cascade, CASCADES>,
@@ -261,8 +280,8 @@ struct Cascades {
     // The height is worked out where it is used and not kept: a value more
     // through `penumbra_lit` is a register more in every draw with shadows.
     up: vec4f,
-    // How high the casters over each square of each cascade's map reach,
-    // m above the camera (`render::shadow::Tops`), four to a vector.
+    // How high the casters about each square of each cascade's map reach,
+    // m above the camera (`render::shadow::Lit::tops`), four to a vector.
     tops: array<vec4f, CASCADES * TOPS * TOPS / 4u>,
 }
 
@@ -320,10 +339,13 @@ const CASCADES = 5u;
 // The heightfield's levels: HEIGHTFIELD_SIZE heights square, this many
 // metres apart. Mirrored in render/src/lib.rs.
 const HEIGHTFIELD_SIZE = 256.0;
-// The rows of the heightfield's table: its two levels and the glow
-// field's 2 GLOW_FIELD_SIZE - 1 below them (`render::gpu`,
+// The rows of the heightfield's table: its two levels, the glow field's
+// 2 GLOW_FIELD_SIZE - 1 below them, and from APRON_ROW the four parts of
+// each floodlit apron, each APRON_ALONG rows (`render::gpu`,
 // `HEIGHTFIELD_TABLE_TEXELS`).
-const HEIGHTFIELD_ROWS = 2.0 * HEIGHTFIELD_SIZE + 2.0 * f32(GLOW_FIELD_SIZE) - 1.0;
+const APRON_ROW = 2.0 * HEIGHTFIELD_SIZE + 2.0 * f32(GLOW_FIELD_SIZE) - 1.0;
+const APRON_ALONG = 512.0;
+const HEIGHTFIELD_ROWS = APRON_ROW + 4.0 * f32(APRONS) * APRON_ALONG;
 const HEIGHTFIELD_SPACING = array<f32, 2>(60.0, 480.0);
 
 // Where a camera-relative point is in a level of the sun-shadow table,
@@ -593,17 +615,16 @@ fn rotor_cover(n: u32, r: f32, theta: f32, across: f32, blur: f32) -> f32 {
     return clamp(second / (h * h), 0.0, 1.0);
 }
 
-// How far in front of a point at `at` in cascade `n` anything the cascade
-// holds can be, m, at most. `along` is the point's place along the first
-// cascade's axes and `plane` the receiver's slope, from which `texels_ahead`
-// measures (`landmark_shadow`).
-fn cascade_front(n: u32, at: vec2f, along: vec3f, plane: vec2f) -> f32 {
+// How far in front of a point at `at` in cascade `n` anything can be, m, at
+// most, that cascade `s` is searched for. `along` is the point's place along
+// the first cascade's axes and `plane` the receiver's slope, from which
+// `texels_ahead` measures (`landmark_shadow`).
+fn cascade_front(n: u32, s: u32, at: vec2f, along: vec3f, plane: vec2f) -> f32 {
     let square = vec2u(clamp((at * 0.5 + 0.5) * f32(TOPS), vec2f(0.0), vec2f(f32(TOPS) - 1.0)));
     let i = (n * TOPS + square.y) * TOPS + square.x;
-    let reach = TOPS_REACH * cascades.cascades[n].texel.x;
-    let above = cascades.tops[i / 4u][i % 4u] - dot(along, cascades.up.xyz) + reach;
+    let above = cascades.tops[i / 4u][i % 4u] - dot(along, cascades.up.xyz);
     let sin_e = dot(frame.sun_dir.xyz, frame.up.xyz);
-    return select(above / sin_e + reach * (abs(plane.x) + abs(plane.y)), 1e9, sin_e < 1e-3);
+    return select(above / sin_e + SLOPE_REACH * cascades.cascades[s].texel.x * (abs(plane.x) + abs(plane.y)), 1e9, sin_e < 1e-3);
 }
 
 // How much of the sun the landmarks leave a point `p`, relative to the
@@ -700,11 +721,6 @@ fn cascade_place(n: u32, along: vec3f, out: vec3f) -> vec3f {
     return (along + out * texel) * (cascades.cascades[0].texel.x / texel) + cascades.cascades[n].light[3].xyz;
 }
 
-// The tallest thing that stands on the ground anywhere, m: the Burj
-// Khalifa, 828 m (Council on Tall Buildings and Urban Habitat, 2010),
-// rounded up. What casts the widest penumbra the sun can give.
-const TALLEST = 830.0;
-
 // How much of the sun's disc a point sees past the landmarks, from
 // cascade `k`, the finest that holds it. Seen from a point, a thing a
 // distance d towards the sun hides the part of the disc that a disc of
@@ -712,7 +728,7 @@ const TALLEST = 830.0;
 // angular radius, covers of the thing's shadow (Fernando, "Percentage-
 // Closer Soft Shadows", 2005). The things in front of the point are
 // looked for in the map whose six texels square about it hold the
-// widest penumbra the sun's height allows (`TALLEST`): their mean
+// widest penumbra that what is there can throw (`Cascade::texel`): their mean
 // distance gives the disc, which is averaged over the finest map in
 // which it is no more than 2.5 texels across its radius. Without
 // anything far enough in front for a penumbra wider than a texel, the
@@ -721,19 +737,14 @@ const TALLEST = 830.0;
 fn penumbra_lit(k: u32, along: vec3f, out: vec3f, own: f32, plane: vec2f) -> f32 {
     let at = cascade_place(k, along, out);
     let tan_r = tan(frame.sun_dir.w);
-    let sin_e = dot(frame.sun_dir.xyz, frame.up.xyz);
-    let widest = TALLEST * tan_r * sqrt(max(1.0 - sin_e * sin_e, 0.0)) / max(sin_e, 1e-3);
-    var s = k;
-    while s + 1u < CASCADES && 2.5 * cascades.cascades[s].texel.x < widest {
-        s += 1u;
-    }
+    let s = u32(cascades.cascades[k].texel.z);
     // Only what is far enough in front to blur the edge by more than
     // half a texel of the map the point is in.
     let near = vec4f(0.5 * cascades.cascades[k].texel.x / tan_r);
     // And only where a caster is high enough to be that far in front: where
     // none is, the search would find nothing. Back at once, and not with an
     // empty result: that was a register more in every draw with shadows.
-    if cascade_front(s, cascade_place(s, along, out).xy, along, plane) < near.x {
+    if cascade_front(k, s, at.xy, along, plane) < near.x {
         return cascade_lit(k, at, own);
     }
     let searched = cascade_search(s, cascade_place(s, along, out), plane, near);
@@ -1117,6 +1128,79 @@ fn spot(n: u32, position: vec3f, normal: vec3f) -> Spot {
     let half = max(frame.spot_axis[n].w, 0.1);
     let i = frame.spot_peak[n].rgb * exp(-0.693147 * (off / half) * (off / half));
     return Spot(dir, i / d2);
+}
+
+// One part of a floodlit apron's field at a place in it, 0 to 1 across
+// and along, lx.
+fn apron_part(n: u32, part: u32, at: vec2f) -> f32 {
+    let c = clamp(at * vec2f(HEIGHTFIELD_SIZE, APRON_ALONG), vec2f(0.5), vec2f(HEIGHTFIELD_SIZE, APRON_ALONG) - 0.5);
+    let row = APRON_ROW + f32(4u * n + part) * APRON_ALONG;
+    return textureSampleLevel(heightfield, lut_sampler, vec2f(c.x / HEIGHTFIELD_SIZE, (row + c.y) / HEIGHTFIELD_ROWS), 0.0).r;
+}
+
+// The light an apron's floodlights give the ground at a point from the
+// camera, lx, in their colour: nothing outside its field, where the
+// field itself has faded to nothing. For where a photocell has the lamps
+// on (`ROADWAY_SWITCH`).
+fn flood_ground(position: vec3f) -> vec3f {
+    return flood_ground_over(position, vec3f(0.0), vec3f(0.0));
+}
+
+// The same over a pixel, whose sides on the ground are `dx` and `dy`:
+// where the longer is long against the pools below the masts, as on an
+// apron far ahead, the mean of FLOOD_TAPS along it, so that the pools do
+// not flicker as the pixel moves over them.
+const FLOOD_FINE = 12.0;
+const FLOOD_TAPS = 4u;
+fn flood_ground_over(position: vec3f, dx: vec3f, dy: vec3f) -> vec3f {
+    let long = select(dy, dx, dot(dx, dx) > dot(dy, dy));
+    let taps = select(1u, FLOOD_TAPS, dot(long, long) > FLOOD_FINE * FLOOD_FINE);
+    var sum = vec3f(0.0);
+    for (var n = 0u; n < APRONS; n++) {
+        let apron = frame.aprons[n];
+        let rel = position - apron.corner.xyz;
+        let at = vec2f(dot(rel, apron.across.xyz), dot(rel, apron.along.xyz));
+        if apron.corner.w > 0.0 && all(at > vec2f(0.0)) && all(at < vec2f(1.0)) {
+            let slide = vec2f(dot(long, apron.across.xyz), dot(long, apron.along.xyz));
+            var level = 0.0;
+            for (var k = 0u; k < taps; k++) {
+                level += apron_part(n, 0u, at + slide * ((f32(k) + 0.5) / f32(taps) - 0.5));
+            }
+            sum += level / f32(taps) * apron.corner.w * vec3f(apron.across.w, apron.along.w, apron.up.w);
+        }
+    }
+    return sum;
+}
+
+// How much of the ground's light an apron sends back up, from which the
+// underside of what stands on it is lit: concrete's.
+const APRON_ALBEDO = 0.3;
+
+// The same for a surface of any slope that stands on an apron. The light
+// is the ground's below it, so nothing hides it, and it goes out towards
+// the height of the lamps, which send none above them.
+fn flood_light(position: vec3f, normal: vec3f) -> vec3f {
+    var sum = vec3f(0.0);
+    for (var n = 0u; n < APRONS; n++) {
+        let apron = frame.aprons[n];
+        let rel = position - apron.corner.xyz;
+        let at = vec2f(dot(rel, apron.across.xyz), dot(rel, apron.along.xyz));
+        let height = dot(rel, apron.up.xyz);
+        if apron.corner.w > 0.0 && all(at > vec2f(0.0)) && all(at < vec2f(1.0)) && height < 1.0 {
+            let level = dot(normal, normalize(apron.up.xyz));
+            let across = dot(normal, normalize(apron.across.xyz));
+            let along = dot(normal, normalize(apron.along.xyz));
+            let ground = apron_part(n, 0u, at);
+            // From every side alike a wall gets a π-th of what comes level.
+            let side = across * apron_part(n, 1u, at) + along * apron_part(n, 2u, at)
+                + sqrt(max(1.0 - level * level, 0.0)) / PI * apron_part(n, 3u, at);
+            // The heads are aimed at the apron: a wing is lit, a roof little.
+            let down = ground * level * (1.0 - select(0.0, smoothstep(0.2, 0.5, height), level > 0.0));
+            let light = max(down + side, 0.0) + ground * APRON_ALBEDO * 0.5 * (1.0 - level);
+            sum += light * (1.0 - smoothstep(0.4, 1.0, height)) * apron.corner.w * vec3f(apron.across.w, apron.along.w, apron.up.w);
+        }
+    }
+    return sum;
 }
 
 // What a surface sends to the eye from the aircraft's landing and taxi

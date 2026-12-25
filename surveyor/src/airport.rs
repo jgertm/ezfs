@@ -10,10 +10,11 @@ use geodesy::Geodetic;
 use glam::{DVec2, DVec3};
 use landmark::airport::{
     self, Airport, Building, FORMAT, Fence, HoldingPosition, LidarSource, Light, Line, MappedRunway, Object, OsmSource, Pavement, Roof, RoofHeights, RoofKind, Runway,
-    RunwayEnd, RunwaySection, RunwaySurvey, Sources, Taxiway, TaxiwayKind, Terrace,
+    RunwayEnd, RunwaySection, RunwaySurvey, Sources, Stand, Taxiway, TaxiwayKind, Terrace,
 };
 use landmark::faa::Facility;
 use landmark::osm::{Extract, Kind, Tags, Way};
+use landmark::pavement::{Tone, albedo, kind};
 use landmark::plan::Plan;
 use source::Source;
 
@@ -239,6 +240,34 @@ impl Mask {
         Mask { cells: out, ..*self }
     }
 
+    /// The groups of set cells joined by their sides.
+    fn patches(&self) -> Vec<Vec<usize>> {
+        let mut left = self.clone();
+        let mut out = Vec::new();
+        for start in 0..left.cells.len() {
+            if !left.cells[start] {
+                continue;
+            }
+            left.cells[start] = false;
+            let mut group = vec![start];
+            let mut next = 0;
+            while next < group.len() {
+                let n = group[next];
+                next += 1;
+                let (column, row) = (n % self.columns, n / self.columns);
+                let beside = [(column > 0, n.wrapping_sub(1)), (column + 1 < self.columns, n + 1), (row > 0, n.wrapping_sub(self.columns)), (row + 1 < self.rows, n + self.columns)];
+                for (_, m) in beside.into_iter().filter(|(inside, _)| *inside) {
+                    if left.cells[m] {
+                        left.cells[m] = false;
+                        group.push(m);
+                    }
+                }
+            }
+            out.push(group);
+        }
+        out
+    }
+
     /// The groups of unset cells joined by their sides that do not
     /// reach the mask's edge: holes.
     fn holes(&self) -> Vec<Vec<usize>> {
@@ -304,6 +333,116 @@ fn smoothed(grid: &Grid) -> Vec<Option<f64>> {
     })
 }
 
+/// The side of the blocks the local limits are worked out for, m, and how
+/// far about each its pavement and its ground are looked at.
+const LIMIT_BLOCK: f64 = 4.0;
+const LIMIT_REACH: f64 = 60.0;
+
+/// How much the airport's own mean counts among the blocks within reach,
+/// as a share of them: what a limit rests on where one of the two is not
+/// within reach.
+const LIMIT_PRIOR: f64 = 0.05;
+
+/// How far from a runway's centreline a limit may be under the airport's own,
+/// m: as far as the centreline of the taxiway beside it, 400 ft for a large
+/// aircraft (FAA AC 150/5300-13B, appendix G). What is lighter than the
+/// strips is ground there. On an apron it may be concrete beside asphalt: at
+/// San Francisco the limits took concrete at the gates for grass.
+const LIMIT_BESIDE: f64 = 122.0;
+
+/// The intensity that divides pavement from the ground at each block:
+/// `SHARE` of the way from what the pavement about it sends back to what the
+/// ground about it does. One limit for an airport divides neither: how much
+/// comes back changes with the pass the lidar was on, and with how dry and how
+/// thick the grass is. At San José one island of dry grass sends back
+/// two thirds of what the next does, and one limit cut it into shreds.
+///
+/// Which blocks are pavement and which are ground is what the limits say,
+/// so they are found in turns, from the airport's own (`own`: a runway's
+/// pavement and the ground beside it) until few blocks change sides. Paint,
+/// far above the ground, counts for neither. Where a limit is above
+/// the airport's own, `paved` looks at what is about the cell too.
+struct Limits {
+    columns: usize,
+    rows: usize,
+    size: usize,
+    limits: Vec<f64>,
+}
+
+impl Limits {
+    const SHARE: f64 = 0.55;
+
+    fn of(grid: &Grid, intensity: &[Option<f64>], own: [f64; 2], runways: &[Runway]) -> Limits {
+        let size = (LIMIT_BLOCK / grid.cell) as usize;
+        let (columns, rows) = (grid.columns.div_ceil(size), grid.rows.div_ceil(size));
+        let paint = 1.5 * own[1];
+        let means: Vec<Option<f64>> = raster(columns, rows, |column, row| {
+            let cells = (row * size..((row + 1) * size).min(grid.rows)).flat_map(|r| (column * size..((column + 1) * size).min(grid.columns)).map(move |c| r * grid.columns + c));
+            let seen: Vec<f64> = cells.filter_map(|n| intensity[n]).filter(|i| *i < paint).collect();
+            (2 * seen.len() >= size * size).then(|| seen.iter().sum::<f64>() / seen.len() as f64)
+        });
+        let between = |[paved, ground]: [f64; 2]| paved + Self::SHARE * (ground - paved);
+        let mut limits = vec![between(own); columns * rows];
+        let lines: Vec<Line> = runways.iter().map(|runway| runway.line()).collect();
+        let least = raster(columns, rows, |column, row| {
+            let (x, y) = grid.middle((column * size + size / 2).min(grid.columns - 1), (row * size + size / 2).min(grid.rows - 1));
+            let beside = lines.iter().any(|line| {
+                let (station, offset) = line.of(DVec2::new(x, y));
+                (0.0..line.length).contains(&station) && offset.abs() < LIMIT_BESIDE
+            });
+            if beside { 0.0 } else { between(own) }
+        });
+        let reach = (LIMIT_REACH / LIMIT_BLOCK) as usize;
+        let prior = LIMIT_PRIOR * ((2 * reach + 1) * (2 * reach + 1)) as f64;
+        for _ in 0..20 {
+            // The sums of either side's blocks from the first corner to each.
+            let sides = [0, 1].map(|side| {
+                let mut sums = vec![[0.0; 2]; (columns + 1) * (rows + 1)];
+                for row in 0..rows {
+                    let mut line = [0.0; 2];
+                    for column in 0..columns {
+                        let n = row * columns + column;
+                        if let Some(mean) = means[n].filter(|mean| (*mean >= limits[n]) == (side == 1)) {
+                            line = [line[0] + mean, line[1] + 1.0];
+                        }
+                        let below = sums[row * (columns + 1) + column + 1];
+                        sums[(row + 1) * (columns + 1) + column + 1] = [line[0] + below[0], line[1] + below[1]];
+                    }
+                }
+                sums
+            });
+            let next = raster(columns, rows, |column, row| {
+                let (west, east) = (column.saturating_sub(reach), (column + reach + 1).min(columns));
+                let (south, north) = (row.saturating_sub(reach), (row + reach + 1).min(rows));
+                let limit = between([0, 1].map(|side| {
+                    let at = |c: usize, r: usize| sides[side][r * (columns + 1) + c];
+                    let within = |k: usize| at(east, north)[k] - at(west, north)[k] - at(east, south)[k] + at(west, south)[k];
+                    (within(0) + prior * own[side]) / (within(1) + prior)
+                }));
+                limit.max(least[row * columns + column])
+            });
+            let changed = (0..next.len()).filter(|&n| means[n].is_some_and(|mean| (mean >= next[n]) != (mean >= limits[n]))).count();
+            limits = next;
+            if changed * 10_000 < means.len() {
+                break;
+            }
+        }
+        Limits { columns, rows, size, limits }
+    }
+
+    /// The limit at a cell, between those of the blocks about it.
+    fn at(&self, column: usize, row: usize) -> f64 {
+        let along = |cell: usize, end: usize| {
+            let x = ((cell as f64 + 0.5) / self.size as f64 - 0.5).clamp(0.0, (end - 1) as f64);
+            (x as usize, (x as usize + 1).min(end - 1), x.fract())
+        };
+        let ((west, east, x), (south, north, y)) = (along(column, self.columns), along(row, self.rows));
+        let limit = |c: usize, r: usize| self.limits[r * self.columns + c];
+        let line = |r: usize| limit(west, r) * (1.0 - x) + limit(east, r) * x;
+        line(south) * (1.0 - y) + line(north) * y
+    }
+}
+
 /// What the lidar says is paved.
 pub struct Paved {
     pub mask: Mask,
@@ -311,13 +450,71 @@ pub struct Paved {
     /// alone: a stripe one cell wide shows only in the second.
     pub bright: Mask,
     pub bright_alone: Mask,
+    /// How strongly each cell's ground sends the pulse back, with its
+    /// neighbours, and the ground beside the runways.
+    intensity: Vec<Option<f64>>,
+    beside: f64,
+}
+
+/// A patch of pavement in the grass, or of grass in the pavement, too
+/// small to be one, m².
+const CRUMB: f64 = 30.0;
+
+/// The sea: what lies on the right of the mapped coastline
+/// (OpenStreetMap, `natural=coastline`: "land on the left side and water on
+/// the right"). Along a row, each crossing of the coastline says what is west
+/// and what is east of it. A cell between two is sea if both say so, so that
+/// a coastline that ends in the extract floods nothing.
+///
+/// Wet rock and mud send back as little of the pulse as asphalt does, and
+/// at low tide the lidar classes them as ground.
+fn sea(grid: &Grid, coast: &[Vec<DVec2>]) -> Mask {
+    let mut cells = vec![false; grid.cells.len()];
+    for (row, line) in cells.chunks_exact_mut(grid.columns).enumerate() {
+        let (_, y) = grid.middle(0, row);
+        // Where the coastline crosses, and whether the sea is east of it.
+        let mut crossings: Vec<(f64, bool)> = coast
+            .iter()
+            .flat_map(|way| way.windows(2))
+            .filter(|s| (s[0].y > y) != (s[1].y > y))
+            .map(|s| (s[0].x + (y - s[0].y) / (s[1].y - s[0].y) * (s[1].x - s[0].x), s[1].y > s[0].y))
+            .collect();
+        if crossings.is_empty() {
+            continue;
+        }
+        crossings.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        for (column, cell) in line.iter_mut().enumerate() {
+            let (x, _) = grid.middle(column, row);
+            let next = crossings.partition_point(|c| c.0 <= x);
+            *cell = (next == 0 || crossings[next - 1].1) && crossings.get(next).is_none_or(|c| !c.1);
+        }
+    }
+    Mask { columns: grid.columns, rows: grid.rows, cells }
+}
+
+/// The mask without holes and patches under `CRUMB`; a hole with a mapped
+/// building in it stays.
+fn without_crumbs(mask: &Mask, housed: &Mask, cell: f64) -> Mask {
+    let least = (CRUMB / (cell * cell)) as usize;
+    let mut kept = mask.clone();
+    for hole in mask.holes().into_iter().filter(|h| h.len() < least && !h.iter().any(|&n| housed.cells[n])) {
+        for n in hole {
+            kept.cells[n] = true;
+        }
+    }
+    for patch in kept.patches().into_iter().filter(|p| p.len() < least) {
+        for n in patch {
+            kept.cells[n] = false;
+        }
+    }
+    kept
 }
 
 /// The pavement joined to the runways.
 ///
 /// Asphalt and concrete send back less of a near-infrared pulse than
 /// grass does, and the runway says how much less here: the intensity
-/// that divides them is set between the runway's own, beside its
+/// that divides them (`Limits`) is set first between the runway's own, beside its
 /// centreline, and that of the ground 15 to 30 m outside its edges,
 /// nearer the runway's: bare soil is darker than grass too.
 /// Paint, which sends back more, and whatever stands on the pavement
@@ -327,8 +524,8 @@ pub struct Paved {
 /// returns are few, is settled by what most of each cell's
 /// neighbours are. What is left and joined to a runway is the
 /// airport's pavement; where the map has the airport's outline, nothing
-/// more than 30 m outside it.
-fn paved(grid: &Grid, runways: &[Runway], boundary: Option<&[[f64; 2]]>, housed: &Mask) -> Result<Paved, String> {
+/// more than 30 m outside its grounds.
+fn paved(grid: &Grid, runways: &[Runway], grounds: Option<&Grounds>, housed: &Mask) -> Result<Paved, String> {
     let intensity = smoothed(grid);
     laps::lap("paving: the intensity smoothed");
     let at = |p: DVec2| grid.index(p.x, p.y).and_then(|n| intensity[n]);
@@ -349,11 +546,13 @@ fn paved(grid: &Grid, runways: &[Runway], boundary: Option<&[[f64; 2]]>, housed:
     if beside < 1.3 * asphalt {
         return Err(format!("the runway sends back {asphalt:.0} and the ground beside it {beside:.0}: too alike to tell pavement by"));
     }
-    let threshold = asphalt + 0.55 * (beside - asphalt);
+    let threshold = asphalt + Limits::SHARE * (beside - asphalt);
+    let limits = Limits::of(grid, &intensity, [asphalt, beside], runways);
+    laps::lap("paving: the limits");
 
     // The inward test moves at most 30 m. Only edges that can cross
     // that strip of rows can contribute to either even-odd test.
-    let boundary = boundary.map(|outline| {
+    let boundary = grounds.map(|grounds| grounds.rings().map(|outline| {
         let middle = outline.iter().fold(DVec2::ZERO, |sum, p| sum + DVec2::from_array(*p)) / outline.len() as f64;
         let edges: Vec<_> = outline.iter().copied().zip(outline.iter().copied().cycle().skip(1)).collect();
         let rows: Vec<Vec<_>> = (0..grid.rows).map(|r| {
@@ -361,53 +560,242 @@ fn paved(grid: &Grid, runways: &[Runway], boundary: Option<&[[f64; 2]]>, housed:
             edges.iter().copied().filter(|(a,b)| a[1].min(b[1]) <= y + 30.0 && a[1].max(b[1]) >= y - 30.0).collect()
         }).collect();
         (middle, rows)
-    });
+    }).collect::<Vec<_>>());
     let allowed = |column: usize, row: usize| {
-        boundary.as_ref().is_none_or(|(middle, rows)| {
+        boundary.as_ref().is_none_or(|rings| rings.iter().any(|(middle, rows)| {
+            if rows[row].is_empty() {
+                return false;
+            }
             let (x, y) = grid.middle(column, row);
             let p = DVec2::new(x, y);
             let inside = |q: DVec2| rows[row].iter().filter(|(a,b)| {
                 (a[1] > q.y) != (b[1] > q.y) && q.x < a[0] + (q.y-a[1]) / (b[1]-a[1]) * (b[0]-a[0])
             }).count() % 2 == 1;
             inside(p) || inside(p + (*middle - p).normalize_or_zero() * 30.0)
-        })
+        }))
     };
-    let dark = Mask::new(grid, |c, r| intensity[r * grid.columns + c].is_some_and(|i| i < threshold) && grid.cells[r * grid.columns + c].building == 0 && allowed(c, r));
     let bright = Mask::new(grid, |c, r| intensity[r * grid.columns + c].is_some_and(|i| i >= threshold));
     laps::lap("paving: dark and bright");
-    let mut mask = dark.closed((2.0 / grid.cell) as usize);
-    laps::lap("paving: closed");
-    // Closing must not pave a building.
-    for (n, cell) in grid.cells.iter().enumerate() {
-        mask.cells[n] &= cell.building == 0;
+    let standing = stood_on(grid, housed).dilated((2.0 / grid.cell) as usize);
+    let seeds: Vec<usize> = runways
+        .iter()
+        .flat_map(|runway| {
+            let line = runway.line();
+            (0..=(line.length / grid.cell) as usize).filter_map(move |n| {
+                let p = line.at(n as f64 * grid.cell, 0.0);
+                grid.index(p.x, p.y)
+            })
+        })
+        .collect();
+    let bright_alone = Mask::new(grid, |c, r| grid.cells[r * grid.columns + c].intensity().is_some_and(|i| i >= threshold));
+    let neck = (1.5 / grid.cell) as usize;
+    let shaped = |limit: &(dyn Fn(usize, usize) -> f64 + Sync)| {
+        let dark = Mask::new(grid, |c, r| intensity[r * grid.columns + c].is_some_and(|i| i < limit(c, r)) && grid.cells[r * grid.columns + c].building == 0 && allowed(c, r));
+        let mut mask = dark.closed((2.0 / grid.cell) as usize);
+        // Closing must not pave a building.
+        for (n, cell) in grid.cells.iter().enumerate() {
+            mask.cells[n] &= cell.building == 0;
+        }
+        // A hole is pavement when it is small, or when something stood on
+        // it that is not a mapped building. An aircraft parked on an apron
+        // when the lidar flew hides the pavement under it in its own shape:
+        // the survey classes it a building (the ASPRS LAS 1.4 classes have
+        // none for a vehicle), or, where no pulse came back, the ground is seen
+        // in fewer than four cells in ten. The largest, an A380, is 79.8 m
+        // across its wings and 72.7 m long, 845 m² of wing (Airbus, "A380
+        // Aircraft Characteristics: Airport and Maintenance Planning",
+        // section 2), about 1,600 m² with its fuselage and tail seen from
+        // above; 2,500 m² with the edge the closing adds. An island of grass
+        // is seen from the air, ground in nearly every cell and nothing
+        // standing on it, and stays. A mapped building, whose cells
+        // `housed` holds, is never filled, and bounds a hole as the
+        // pavement does: an aircraft at a pier is its own hole.
+        //
+        // An aircraft whose hole runs on into pavement the threshold calls
+        // bright (a stand's concrete, its paint) is less than half the hole
+        // and has ground beside it in most of it: at San Francisco's
+        // international gates, a hole of 986 m², 42 % building. Whatever the
+        // hole, then, what stood in it, returns classed building that no
+        // mapped building holds, with the edge the closing adds, is paved:
+        // on an island of grass, the footprint of a shed the map does not
+        // have, which is not drawn either.
+        let bounded = Mask { cells: mask.cells.iter().zip(&housed.cells).map(|(a, b)| *a || *b).collect(), ..*housed };
+        for hole in bounded.holes() {
+            let area = hole.len() as f64 * grid.cell * grid.cell;
+            let share = |f: &dyn Fn(&crate::grid::Cell) -> bool| hole.iter().filter(|&&n| f(&grid.cells[n])).count() as f64 / hole.len() as f64;
+            let stood = share(&|c| c.building > 0) >= 0.5 || share(&|c| c.ground > 0) < 0.4;
+            if area < 30.0 || (area < STOOD_ON && stood) {
+                for n in hole {
+                    mask.cells[n] = true;
+                }
+            } else {
+                for n in hole.into_iter().filter(|&n| standing.cells[n]) {
+                    mask.cells[n] = true;
+                }
+            }
+        }
+        // What hangs on the pavement by a neck narrower than 3 m is not
+        // part of it: a patch of dark soil beside a taxiway's edge. The
+        // mask is worn back by a metre and a half, what is still joined to
+        // a runway is grown again by as much, and only that is kept.
+        let joined = mask.joined(seeds.iter().copied());
+        let core = joined.inverted().dilated(neck).inverted().joined(seeds.iter().copied()).dilated(neck);
+        let kept = Mask { cells: joined.cells.iter().zip(&core.cells).map(|(a, b)| *a && *b).collect(), ..joined };
+        kept.settled().settled()
+    };
+    let (mut mask, raised) = std::thread::scope(|scope| {
+        let raised = scope.spawn(|| shaped(&|c, r| limits.at(c, r)));
+        (shaped(&|c, r| limits.at(c, r).min(threshold)), raised.join().expect("the raised limits"))
+    });
+    laps::lap("paving: shaped");
+    // A limit above the airport's own is that of pale concrete or of grass
+    // about bare dry soil. Concrete is a part of an apron, with pavement
+    // on most of its edge; the grass is not.
+    let more = Mask { cells: raised.cells.iter().zip(&mask.cells).map(|(a, b)| *a && !b).collect(), ..mask };
+    let mut kept = Vec::new();
+    for patch in more.patches() {
+        let (mut on, mut off) = (0, 0);
+        for &n in &patch {
+            let (column, row) = ((n % mask.columns) as i64, (n / mask.columns) as i64);
+            for (dc, dr) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                let (c, r) = (column + dc, row + dr);
+                on += mask.get(c, r) as usize;
+                off += (!mask.get(c, r) && !more.get(c, r)) as usize;
+            }
+        }
+        if on > off {
+            kept.push(patch);
+        }
     }
-    // A hole is pavement when it is small, or when something stood on
-    // it that is not a mapped building. An aircraft parked on an apron
-    // when the lidar flew hides the pavement under it in its own shape:
-    // the survey classes it a building (the ASPRS LAS 1.4 classes have
-    // none for a vehicle), or, where no pulse came back, the ground is seen
-    // in fewer than four cells in ten. The largest, an A380, is 79.8 m
-    // across its wings and 72.7 m long, 845 m² of wing (Airbus, "A380
-    // Aircraft Characteristics: Airport and Maintenance Planning",
-    // section 2), about 1,600 m² with its fuselage and tail seen from
-    // above; 2,500 m² with the edge the closing adds. An island of grass
-    // is seen from the air, ground in nearly every cell and nothing
-    // standing on it, and stays. A mapped building, whose cells
-    // `housed` holds, is never filled, and bounds a hole as the
-    // pavement does: an aircraft at a pier is its own hole.
-    //
-    // An aircraft whose hole runs on into pavement the threshold calls
-    // bright (a stand's concrete, its paint) is less than half the hole
-    // and has ground beside it in most of it: at San Francisco's
-    // international gates, a hole of 986 m², 42 % building. Whatever the
-    // hole, then, what stood in it, returns classed building that no
-    // mapped building holds, with the edge the closing adds, is paved:
-    // on an island of grass, the footprint of a shed the map does not
-    // have, which is not drawn either.
-    const STOOD_ON: f64 = 2500.0;
-    // Only a group of such returns as small as an aircraft: a viaduct, a
-    // guideway or a building the map lacks is larger, and the ground
-    // under it is not known to be paved.
+    for n in kept.into_iter().flatten() {
+        mask.cells[n] = true;
+    }
+    laps::lap("paving: the pale concrete");
+    Ok(Paved { mask, bright, bright_alone, intensity, beside })
+}
+
+/// The side of the tone's cells, m: the page's texel
+/// (`landmark_paving::far_field::TEXEL`).
+const TONE_CELL: f64 = 2.0;
+
+/// How light the pavement is: how strongly it sends the pulse back, in
+/// proportion, so that the runways are as light as the record's surface for
+/// them is (`landmark::pavement::albedo`). At San José the pavement's
+/// luminance in the USGS's aerial photograph (NAIP) grows with
+/// the lidar's intensity from the darkest asphalt to the lightest concrete.
+///
+/// A cell has the intensity that two fifths of the returns' cells about it are
+/// under: a line of paint covers less than half of them. One where nothing
+/// is seen, under an aircraft that was parked, has its neighbours'.
+fn tone(grid: &Grid, paved: &Paved, runways: &[Runway]) -> Option<Tone> {
+    let size = (TONE_CELL / grid.cell).round() as usize;
+    let (columns, rows) = (grid.columns.div_ceil(size), grid.rows.div_ceil(size));
+    let cells = |column: usize, row: usize, margin: usize| {
+        let of = move |at: usize, end: usize| (at * size).saturating_sub(margin)..((at + 1) * size + margin).min(end);
+        of(row, grid.rows).flat_map(move |r| of(column, grid.columns).map(move |c| r * grid.columns + c))
+    };
+    let on = raster(columns, rows, |column, row| cells(column, row, 1).any(|n| paved.mask.cells[n]));
+    let mut seen: Vec<Option<f64>> = raster(columns, rows, |column, row| {
+        let mut own: Vec<f64> = cells(column, row, 1).filter(|&n| paved.mask.cells[n]).filter_map(|n| grid.cells[n].intensity()).collect();
+        own.sort_by(f64::total_cmp);
+        own.get(own.len() * 2 / 5).copied().filter(|_| on[row * columns + column])
+    });
+    // Outwards into what is not seen, a cell a turn.
+    loop {
+        let next = raster(columns, rows, |column, row| {
+            let n = row * columns + column;
+            if seen[n].is_some() || !on[n] {
+                return seen[n];
+            }
+            let (near_columns, near_rows) = (column.saturating_sub(1)..(column + 2).min(columns), row.saturating_sub(1)..(row + 2).min(rows));
+            let near: Vec<f64> = near_rows.flat_map(|r| near_columns.clone().map(move |c| r * columns + c)).filter_map(|m| seen[m]).collect();
+            (!near.is_empty()).then(|| near.iter().sum::<f64>() / near.len() as f64)
+        });
+        if next == seen {
+            break;
+        }
+        seen = next;
+    }
+    let scale = median(
+        runways
+            .iter()
+            .filter(|r| paved_surface(&r.surface))
+            .flat_map(|runway| {
+                let line = runway.line();
+                let kind = if runway.surface.starts_with("CONC") { kind::CONCRETE } else { kind::ASPHALT };
+                let stations = (0..800).map(move |n| (0.1 + 0.001 * n as f64) * line.length);
+                let places = stations.flat_map(move |station| [-0.35, -0.25, 0.25, 0.35].map(|share| line.at(station, share * runway.width)));
+                let seen = &seen;
+                places.filter_map(move |p| {
+                    let (column, row) = (((p.x - grid.west) / TONE_CELL) as usize, ((p.y - grid.south) / TONE_CELL) as usize);
+                    seen.get(row * columns + column).copied().flatten().filter(|i| *i > 0.0).map(|i| albedo(kind) / i)
+                })
+            })
+            .collect(),
+    )?;
+    laps::lap("paving: its tone");
+    let rows = seen.chunks(columns).map(|row| row.iter().map(|i| Tone::written(i.map(|i| (i * scale).clamp(TONES[0], TONES[1])))).collect()).collect();
+    Some(Tone { west: grid.west, south: grid.south, cell: TONE_CELL, rows })
+}
+
+/// The darkest and the lightest pavement, new asphalt and new concrete
+/// (American Concrete Pavement Association, "Albedo: A Measure of Pavement
+/// Surface Reflectance", R&T Update 3.05, 2002).
+const TONES: [f64; 2] = [0.05, 0.40];
+
+/// How far from its line a stand's concrete is looked for, m: the widest
+/// span of design group V (FAA AC 150/5300-13B, table 1-2: 214 ft).
+const PAD_REACH: f64 = 65.0;
+
+/// The concrete of the mapped stands whose lines leave the pavement: it
+/// sends back more than asphalt does, near what grass does. A stand's line
+/// is on it, so that the line says how much here: the ground about it, and
+/// joined to it, that sends back less than half way from that to the
+/// ground beside the runways. None where the two are within a twentieth.
+fn pads(grid: &Grid, paved: &Paved, stands: &[Vec<DVec2>], housed: &Mask, standing: &Mask) -> Vec<usize> {
+    let gap = (2.0 / grid.cell) as usize;
+    stands.iter().flat_map(|line| {
+        let along = line.windows(2).flat_map(|w| {
+            let steps = (w[0].distance(w[1]) / grid.cell).ceil().max(1.0);
+            // Beside its paint, which sends back more than what it is on.
+            let beside = 2.0 * (w[1] - w[0]).normalize_or_zero().perp();
+            (0..=steps as usize).flat_map(move |k| [beside, -beside].map(|off| w[0].lerp(w[1], k as f64 / steps) + off))
+        });
+        let bare: Vec<usize> = along.filter_map(|p| grid.index(p.x, p.y)).filter(|&n| !paved.mask.cells[n] && !housed.cells[n]).collect();
+        let Some(own) = median(bare.iter().filter_map(|&n| paved.intensity[n]).collect()).filter(|own| *own < 0.95 * paved.beside) else { return Vec::new() };
+        let limit = (own + paved.beside) / 2.0;
+        // The cells about the line, as a mask of their own.
+        let reach = (PAD_REACH / grid.cell) as usize;
+        let (columns, rows): (Vec<usize>, Vec<usize>) = bare.iter().map(|&n| (n % grid.columns, n / grid.columns)).unzip();
+        let bounds = |at: &[usize], end: usize| {
+            let (low, high) = at.iter().fold((usize::MAX, 0), |(low, high), &x| (low.min(x), high.max(x)));
+            (low.saturating_sub(reach), (high + reach + 1).min(end))
+        };
+        let ((west, east), (south, north)) = (bounds(&columns, grid.columns), bounds(&rows, grid.rows));
+        let width = east - west;
+        let whole = |k: usize| (south + k / width) * grid.columns + west + k % width;
+        let cells = (0..width * (north - south)).map(whole);
+        let near = Mask {
+            columns: width,
+            rows: north - south,
+            cells: cells.map(|n| !housed.cells[n] && (paved.mask.cells[n] || standing.cells[n] || paved.intensity[n].is_some_and(|i| i < limit))).collect(),
+        }.closed(gap);
+        let seeds = bare.iter().map(|&n| (n / grid.columns - south) * width + n % grid.columns - west);
+        // Not over a neck narrower than two gaps, as the pavement is.
+        let core = near.inverted().dilated(gap).inverted().joined(seeds).dilated(gap);
+        (0..core.cells.len()).filter(|&k| core.cells[k] && near.cells[k]).map(whole).filter(|&n| !housed.cells[n] && !paved.mask.cells[n]).collect()
+    }).collect()
+}
+
+/// The largest group of returns classed building that is a parked
+/// aircraft, m² (`paved`).
+const STOOD_ON: f64 = 2500.0;
+
+/// The cells of what stood on the pavement when the lidar flew: groups
+/// of returns classed building that no mapped building holds, as small
+/// as an aircraft. A viaduct, a guideway or a building the map lacks is
+/// larger, and the ground under it is not known to be paved.
+fn stood_on(grid: &Grid, housed: &Mask) -> Mask {
     let unhoused = Mask::new(grid, |c, r| {
         let n = r * grid.columns + c;
         grid.cells[n].building == 0 || housed.cells[n]
@@ -420,47 +808,7 @@ fn paved(grid: &Grid, runways: &[Runway], boundary: Option<&[[f64; 2]]>, housed:
             }
         }
     }
-    let standing = standing.dilated((2.0 / grid.cell) as usize);
-    let bounded = Mask { cells: mask.cells.iter().zip(&housed.cells).map(|(a, b)| *a || *b).collect(), ..*housed };
-    for hole in bounded.holes() {
-        let area = hole.len() as f64 * grid.cell * grid.cell;
-        let share = |f: &dyn Fn(&crate::grid::Cell) -> bool| hole.iter().filter(|&&n| f(&grid.cells[n])).count() as f64 / hole.len() as f64;
-        let stood = share(&|c| c.building > 0) >= 0.5 || share(&|c| c.ground > 0) < 0.4;
-        if area < 30.0 || (area < STOOD_ON && stood) {
-            for n in hole {
-                mask.cells[n] = true;
-            }
-        } else {
-            for n in hole.into_iter().filter(|&n| standing.cells[n]) {
-                mask.cells[n] = true;
-            }
-        }
-    }
-    laps::lap("paving: holes filled");
-    let seeds: Vec<usize> = runways
-        .iter()
-        .flat_map(|runway| {
-            let line = runway.line();
-            (0..=(line.length / grid.cell) as usize).filter_map(move |n| {
-                let p = line.at(n as f64 * grid.cell, 0.0);
-                grid.index(p.x, p.y)
-            })
-        })
-        .collect();
-    let bright_alone = Mask::new(grid, |c, r| grid.cells[r * grid.columns + c].intensity().is_some_and(|i| i >= threshold));
-    // What hangs on the pavement by a neck narrower than 3 m is not
-    // part of it: a patch of dark soil beside a taxiway's edge. The
-    // mask is worn back by a metre and a half, what is still joined to
-    // a runway is grown again by as much, and only that is kept.
-    let neck = (1.5 / grid.cell) as usize;
-    let joined = mask.joined(seeds.iter().copied());
-    laps::lap("paving: joined");
-    let core = joined.inverted().dilated(neck).inverted().joined(seeds).dilated(neck);
-    laps::lap("paving: the core");
-    let kept = Mask { cells: joined.cells.iter().zip(&core.cells).map(|(a, b)| *a && *b).collect(), ..joined };
-    let mask = kept.settled().settled();
-    laps::lap("paving: settled");
-    Ok(Paved { mask, bright, bright_alone })
+    standing
 }
 
 /// The mask's outlines as paved areas: each outer line with the holes
@@ -924,12 +1272,7 @@ fn building(grid: &Grid, footprint: &Footprint, accuracy: Option<[f64; 2]>) -> B
         }
     }
     let tag = |key: &str| footprint.tags.get(key).cloned();
-    let kind = match (tag("aeroway").as_deref(), tag("man_made").as_deref()) {
-        (Some("hangar"), _) => "hangar".to_string(),
-        (Some("terminal"), _) => "terminal".to_string(),
-        (_, Some("tower")) => "tower".to_string(),
-        _ => tag("building").unwrap_or_else(|| "yes".into()),
-    };
+    let kind = aeronautical(footprint.tags).map(str::to_string).or_else(|| tag("building")).unwrap_or_else(|| "yes".into());
     // Where the lidar's building is against the mapped one: the middle
     // of its cells against the middle of the outline's area.
     let displacement = |seen: DVec2| {
@@ -987,8 +1330,48 @@ fn building(grid: &Grid, footprint: &Footprint, accuracy: Option<[f64; 2]>) -> B
         holes: footprint.holes.clone(),
         terraces,
         outline,
+        crown: None,
     }
 }
+
+/// How far from a control tower's middle its cab is looked for, m, how
+/// high a return of it is, of the tower's height, and how many times as
+/// high as wide a tower is that has a cab of its own on a shaft.
+const CROWN_REACH: f64 = 20.0;
+const CROWN_HEIGHT: f64 = 0.6;
+const SLENDER: f64 = 2.0;
+
+/// The cab of a control tower on a shaft: the disc of the highest
+/// returns about it, no narrower than the shaft that the map has.
+fn crown(grid: &Grid, tower: &Building) -> Option<airport::Crown> {
+    if tower.kind != "tower" || tower.part_base.is_some_and(|base| base > 0.0) {
+        return None;
+    }
+    let ground = tower.ground?;
+    let height = tower.roof.as_ref().map(|roof| roof.top - ground).into_iter().chain(tower.mapped_height).fold(0.0, f64::max);
+    if height < SLENDER * 2.0 * tower.half[0] {
+        return None;
+    }
+    let middle = DVec2::from_array(tower.centre);
+    let cells = (CROWN_REACH / grid.cell) as i64;
+    let high: Vec<(DVec2, f64)> = (-cells..=cells)
+        .flat_map(|r| (-cells..=cells).map(move |c| DVec2::new(c as f64, r as f64)))
+        .filter(|offset| offset.length() * grid.cell < CROWN_REACH)
+        .filter_map(|offset| {
+            let p = middle + offset * grid.cell;
+            let cell = grid.at(p.x, p.y).filter(|cell| cell.returns > 0)?;
+            Some((p, f64::from(cell.top))).filter(|(_, top)| *top > ground + CROWN_HEIGHT * height)
+        })
+        .collect();
+    let top = median(high.iter().map(|(_, top)| *top).collect())?;
+    let radius = (high.len() as f64 * grid.cell * grid.cell / std::f64::consts::PI).sqrt();
+    let (centre, radius) = if radius > tower.half[0] { (high.iter().map(|(p, _)| *p).sum::<DVec2>() / high.len() as f64, radius) } else { (middle, tower.half[0]) };
+    Some(airport::Crown { centre: centre.to_array(), radius, top })
+}
+
+/// How far from the pavement a mapped lighting mast may be to be the
+/// apron's, m: a choice.
+const MAST_REACH: f64 = 30.0;
 
 /// The ground at a point and the highest return within 2 m of it.
 fn standing(grid: &Grid, p: DVec2) -> (Option<f64>, Option<f64>) {
@@ -1024,7 +1407,7 @@ fn fill(grid: &Grid, mask: &mut Mask, points: &[DVec2], margin: f64, contains: i
 
 /// Rasterise an apron by the same even-odd crossings as airport::inside,
 /// setting the cells `take` accepts.
-fn fill_apron(grid: &Grid, mask: &mut Mask, outline: &[[f64; 2]], take: impl Fn(&crate::grid::Cell) -> bool) {
+fn fill_apron(grid: &Grid, mask: &mut Mask, outline: &[[f64; 2]], take: impl Fn(usize) -> bool) {
     let south = outline.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
     let north = outline.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
     let start = ((south - grid.south) / grid.cell).floor() as usize;
@@ -1045,7 +1428,7 @@ fn fill_apron(grid: &Grid, mask: &mut Mask, outline: &[[f64; 2]], take: impl Fn(
             for column in start..end {
                 let (x, _) = grid.middle(column, row);
                 let n = row * grid.columns + column;
-                if x >= span[0] && x < span[1] && take(&grid.cells[n]) {
+                if x >= span[0] && x < span[1] && take(n) {
                     mask.cells[n] = true;
                 }
             }
@@ -1057,6 +1440,85 @@ fn fill_apron(grid: &Grid, mask: &mut Mask, outline: &[[f64; 2]], take: impl Fn(
 /// of one with its height.
 fn is_building(tags: &Tags) -> bool {
     tags.get("building").is_some_and(|v| v != "no") || (tags.get("building:part").is_some_and(|v| v != "no") && tags.contains_key("height"))
+}
+
+/// What an airport's building is for by its tags: a terminal, a hangar or
+/// a control tower. None for any other.
+fn aeronautical(tags: &Tags) -> Option<&'static str> {
+    let tag = |key: &str| tags.get(key).map(String::as_str);
+    match (tag("aeroway"), tag("building"), tag("man_made")) {
+        (Some("hangar"), ..) | (_, Some("hangar"), _) => Some("hangar"),
+        (Some("terminal"), ..) | (_, Some("terminal"), _) => Some("terminal"),
+        (Some("tower"), ..) | (_, Some("control_tower"), _) | (.., Some("tower")) => Some("tower"),
+        _ => None,
+    }
+}
+
+/// How far from the mapped outline an apron, or a terminal, hangar or
+/// control tower, is still the airport's, m: an outline follows a fence or
+/// a kerb, which can pass a ramp of tenants by.
+const BESIDE: f64 = 300.0;
+
+/// The airport's grounds: its mapped outline, and the mapped aprons that
+/// reach out of it.
+struct Grounds {
+    outline: Vec<[f64; 2]>,
+    aprons: Vec<Vec<[f64; 2]>>,
+}
+
+impl Grounds {
+    fn of(extract: &Extract, facility: &Facility, plan: &Plan, height: f64) -> Result<Option<Grounds>, String> {
+        let way = aerodrome(extract, facility).map(|way| way_line(extract, plan, way, height)).transpose()?;
+        let Some(outline) = way.and_then(outline) else { return Ok(None) };
+        let beyond = |ring: &Vec<[f64; 2]>| ring.iter().any(|p| !airport::inside(&outline, DVec2::from_array(*p))) && ring.iter().any(|p| beside(&outline, *p));
+        let aprons = aprons(extract, plan, height).into_iter().filter(beyond).collect();
+        Ok(Some(Grounds { outline, aprons }))
+    }
+
+    fn rings(&self) -> impl Iterator<Item = &Vec<[f64; 2]>> {
+        std::iter::once(&self.outline).chain(&self.aprons)
+    }
+
+    fn holds(&self, p: DVec2) -> bool {
+        self.rings().any(|ring| airport::inside(ring, p))
+    }
+
+    /// Whether a building is the airport's: it stands on the grounds, or on
+    /// or against an apron that reaches out of the outline, or its tags say
+    /// that an aerodrome needs it and it is beside the outline.
+    fn has(&self, footprint: &Footprint) -> bool {
+        let points = || footprint.outline.iter().map(|p| DVec2::from_array(*p));
+        points().all(|p| self.holds(p))
+            || points().any(|p| self.aprons.iter().any(|apron| airport::inside(apron, p) || to_ring(apron, p) < 1.0))
+            || (aeronautical(footprint.tags).is_some_and(|kind| kind != "tower" || footprint.tags.contains_key("aeroway") || footprint.tags.contains_key("building"))
+                && footprint.outline.iter().any(|p| beside(&self.outline, *p)))
+    }
+}
+
+/// The distance from a point to the nearest side of a closed outline, m.
+fn to_ring(ring: &[[f64; 2]], p: DVec2) -> f64 {
+    ring.iter()
+        .zip(ring.iter().cycle().skip(1))
+        .map(|(a, b)| {
+            let (a, side) = (DVec2::from_array(*a), DVec2::from_array(*b) - DVec2::from_array(*a));
+            p.distance(a + side * ((p - a).dot(side) / side.length_squared().max(f64::MIN_POSITIVE)).clamp(0.0, 1.0))
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+fn beside(outline: &[[f64; 2]], p: [f64; 2]) -> bool {
+    let p = DVec2::from_array(p);
+    airport::inside(outline, p) || to_ring(outline, p) < BESIDE
+}
+
+/// The mapped aprons, in the plan.
+fn aprons(extract: &Extract, plan: &Plan, height: f64) -> Vec<Vec<[f64; 2]>> {
+    extract
+        .ways
+        .iter()
+        .filter(|way| way.tags.get("aeroway").is_some_and(|v| v == "apron"))
+        .filter_map(|way| outline(way_line(extract, plan, way, height).ok()?))
+        .collect()
 }
 
 /// What the measuring is given.
@@ -1071,13 +1533,14 @@ pub struct Given<'a> {
 }
 
 /// The plan of an airport and the rectangle of it to measure: the
-/// record's runways and the mapped outline, with a margin.
+/// record's runways, the airport's grounds and its buildings, with a margin.
 pub fn frame(facility: &Facility, extract: &Extract, geoid18: &Source) -> Result<(Plan, [f64; 4], Geodetic), String> {
     let reference = published(facility.lat, facility.lon, facility.elevation, geoid18)?;
     let plan = Plan::at(reference);
     let mut points: Vec<DVec2> = runways(facility, &plan, geoid18)?.iter().flat_map(|r| r.ends.clone().map(|e| DVec2::from_array(e.xy))).collect();
-    if let Some(way) = aerodrome(extract, facility) {
-        points.extend(way_line(extract, &plan, way, reference.height)?);
+    if let Some(grounds) = Grounds::of(extract, facility, &plan, reference.height)? {
+        let buildings: Vec<_> = footprints(extract, &plan, reference.height).into_iter().filter(|f| grounds.has(f)).map(|f| f.outline).collect();
+        points.extend(grounds.rings().chain(&buildings).flatten().map(|p| DVec2::from_array(*p)));
     }
     if points.is_empty() {
         return Err(format!("{}: no runway with both ends placed, and no mapped outline", facility.ident));
@@ -1098,7 +1561,7 @@ fn aerodrome<'a>(extract: &'a Extract, facility: &Facility) -> Option<&'a Way> {
 pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: String, returns: u64) -> Result<Airport, String> {
     let Given { facility, extract, geoid18, survey: survey_name, taxiway_width, beacon, roof_accuracy } = given;
     let height = reference.height;
-    let boundary = aerodrome(extract, &facility).map(|way| way_line(extract, &plan, way, height)).transpose()?.and_then(outline);
+    let grounds = Grounds::of(extract, &facility, &plan, height)?;
     let mut runways = runways(&facility, &plan, geoid18)?;
     // The cells inside a mapped building, which no hole in the
     // pavement under them is filled over.
@@ -1107,16 +1570,26 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
     for footprint in &footprints {
         fill_apron(grid, &mut housed, &footprint.outline, |_| true);
     }
-    let paved = paved(grid, &runways, boundary.as_deref(), &housed)?;
+    let paved = paved(grid, &runways, grounds.as_ref(), &housed)?;
     laps::lap("classifying the pavement");
     for runway in &mut runways {
         runway.surveyed = survey(grid, &paved, runway);
         runway.mapped = mapped_runway(extract, &plan, height, runway);
     }
+    let coast: Vec<Vec<DVec2>> = extract
+        .ways
+        .iter()
+        .filter(|way| way.tags.get("natural").is_some_and(|v| v == "coastline"))
+        .map(|way| way_line(extract, &plan, way, height))
+        .collect::<Result<_, _>>()?;
+    let sea = sea(grid, &coast);
     // The record's runways are paved from end to end and edge to edge,
     // whatever the lidar made of worn or patched asphalt: the survey
     // above is the lidar's alone, the description's pavement is both.
     let mut paved = paved;
+    for (cell, sea) in paved.mask.cells.iter_mut().zip(&sea.cells) {
+        *cell &= !sea;
+    }
     for runway in runways.iter().filter(|r| !matches!(r.surface.as_str(), "TURF" | "DIRT" | "GRAVEL" | "GRVL" | "WATER" | "SAND")) {
         let line = runway.line();
         for row in 0..grid.rows {
@@ -1129,21 +1602,17 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
             }
         }
     }
-    let within = |p: DVec2| boundary.as_ref().map_or(grid.index(p.x, p.y).is_some(), |outline| airport::inside(outline, p));
+    let within = |p: DVec2| grounds.as_ref().map_or(grid.index(p.x, p.y).is_some(), |grounds| grounds.holds(p));
 
-    let aprons: Vec<_> = extract
-        .ways
-        .iter()
-        .filter(|way| way.tags.get("aeroway").is_some_and(|v| v == "apron"))
-        .filter_map(|way| outline(way_line(extract, &plan, way, height).ok()?))
-        .collect();
+    let aprons = aprons(extract, &plan, height);
     let mut taxiways = taxiways(extract, &plan, height, grid, &paved.mask)?;
     if let Some(width) = taxiway_width {
         if !width.is_finite() || width <= 0. {
             return Err("expected a positive published taxiway width".into());
         }
+        let standing = stood_on(grid, &housed);
         for apron in &aprons {
-            fill_apron(grid, &mut paved.mask, apron, |cell| cell.building == 0);
+            fill_apron(grid, &mut paved.mask, apron, |n| grid.cells[n].building == 0 || standing.cells[n]);
         }
         for taxi in taxiways.iter_mut().filter(|t| t.kind == TaxiwayKind::Taxiway) {
             let width = *taxi.width.get_or_insert(width);
@@ -1161,6 +1630,17 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
             }
         }
     }
+    let flat = |lat: f64, lon: f64| mapped(&plan, lat, lon, height);
+    let around = landmark::stands::Around::of(extract, &flat);
+    let mut lead_ins = around.lead_ins(extract, &flat);
+    lead_ins.retain(|stand| stand.line.iter().all(|&p| within(p)));
+    let stands: Vec<Vec<DVec2>> = lead_ins.iter().map(|stand| stand.line.clone()).collect();
+    let pads = pads(grid, &paved, &stands, &housed, &stood_on(grid, &housed));
+    eprintln!("the stands' own concrete: {} m²", (pads.len() as f64 * grid.cell * grid.cell).round());
+    for n in pads {
+        paved.mask.cells[n] = true;
+    }
+    paved.mask = without_crumbs(&paved.mask, &housed, grid.cell);
     laps::lap("mapped pavement and taxiways");
     let node_xy = |lat: f64, lon: f64| mapped(&plan, lat, lon, height);
     let tagged = |key: &'static str, value: &'static str| extract.nodes.iter().filter(move |n| n.tags.get(key).is_some_and(|v| v == value));
@@ -1195,13 +1675,21 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
         })
         .collect();
 
-    footprints.retain(|f| f.outline.iter().all(|p| within(DVec2::from_array(*p))));
-    let buildings: Vec<Building> = laps::parallel::map(&footprints, |_, footprint| building(grid, footprint, roof_accuracy));
+    footprints.retain(|f| grounds.as_ref().map_or_else(|| f.outline.iter().all(|p| within(DVec2::from_array(*p))), |grounds| grounds.has(f)));
+    // The map has no number for a hangar that it lacks: theirs are negative.
+    let shed: Tags = [("building".to_string(), "hangar".to_string())].into_iter().collect();
+    let mut lacking = sheds(grid, &housed);
+    lacking.retain(|ring| ring.iter().all(|p| within(DVec2::from_array(*p))));
+    footprints.extend(lacking.into_iter().zip(1..).map(|(outline, n)| Footprint { id: -n, relation: false, tags: &shed, outline, holes: Vec::new() }));
+    let buildings: Vec<Building> = laps::parallel::map(&footprints, |_, footprint| {
+        let built = building(grid, footprint, roof_accuracy);
+        Building { crown: crown(grid, &built), ..built }
+    });
     laps::lap("airport buildings");
 
     // A beacon or a wind cone may stand just outside the mapped outline.
     let near = |p: DVec2| {
-        within(p) || boundary.as_ref().is_some_and(|outline| {
+        within(p) || grounds.as_ref().is_some_and(|Grounds { outline, .. }| {
             let middle = outline.iter().fold(DVec2::ZERO, |sum, q| sum + DVec2::from_array(*q)) / outline.len() as f64;
             airport::inside(outline, p + (middle - p).normalize_or_zero() * 150.0)
         })
@@ -1217,6 +1705,18 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
             objects.push(Object { kind: kind.into(), xy: Some(xy.to_array()), ground, top, source: format!("OpenStreetMap node {}", node.id) });
         }
     }
+    // A mast of floodlights over the apron. One farther from the pavement
+    // is for a car park or a road.
+    for node in tagged("tower:type", "lighting").filter(|n| !n.tags.contains_key("highway")) {
+        let xy = node_xy(node.lat, node.lon);
+        let cells = (MAST_REACH / grid.cell) as i64;
+        let beside = (-cells..=cells).flat_map(|r| (-cells..=cells).map(move |c| DVec2::new(c as f64, r as f64) * grid.cell)).filter(|d| d.length() <= MAST_REACH)
+            .any(|d| grid.index(xy.x + d.x, xy.y + d.y).is_some_and(|n| paved.mask.cells[n]));
+        if near(xy) && beside {
+            let (ground, top) = standing(grid, xy);
+            objects.push(Object { kind: "floodlight".into(), xy: Some(xy.to_array()), ground, top, source: format!("OpenStreetMap node {}", node.id) });
+        }
+    }
     let record = format!("FAA NASR, cycle {}", facility.cycle);
     let unplaced = |kind: &str| Object { kind: kind.into(), xy: None, ground: None, top: None, source: record.clone() };
     if facility.wind_indicator.is_some() && !objects.iter().any(|o| o.kind == "windsock") {
@@ -1225,7 +1725,10 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
     if let Some(obstacle) = beacon {
         let xy = node_xy(obstacle.lat, obstacle.lon);
         let (ground, top) = standing(grid, xy);
-        let ground = ground.ok_or("no ground returns at the published beacon position")?;
+        // A beacon on a roof is above the ground about its building.
+        let ground = ground
+            .or_else(|| buildings.iter().find(|b| airport::inside(&b.outline, xy)).and_then(|b| b.ground))
+            .ok_or("no ground returns at the published beacon position")?;
         // The obstacle's height is above local ground, independent of a
         // vertical datum. A narrow pole can fall between lidar pulses.
         let top = top.filter(|z| (z - ground - obstacle.agl).abs() < 3.).unwrap_or(ground + obstacle.agl);
@@ -1286,12 +1789,20 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
         reference: geodesy::to_ecef(reference).to_array(),
         elevation: height,
         pavement: traced(grid, &paved.mask, TOLERANCE),
+        tone: tone(grid, &paved, &runways),
         pavement_tolerance: TOLERANCE,
         runways,
         taxiways,
         aprons,
         holding_positions,
         parking_positions: tagged("aeroway", "parking_position").map(|n| node_xy(n.lat, n.lon)).filter(|p| within(*p)).map(|p| p.to_array()).collect(),
+        stands: lead_ins.into_iter().map(|stand| Stand {
+            way: stand.way,
+            name: stand.name,
+            ground: [stand.line[0], stand.line[stand.line.len() - 1]].map(|p| standing(grid, p).0),
+            line: arrays(&stand.line),
+        }).collect(),
+        jet_bridges: around.bridges.iter().filter(|(_, line)| line.iter().all(|&p| within(p))).map(|(_, line)| arrays(line)).collect(),
         buildings,
         objects,
         fences: extract
@@ -1303,7 +1814,7 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
             .map(|(way, line)| Fence { way, line: arrays(&line) })
             .collect(),
         lights,
-        boundary,
+        boundary: grounds.map(|grounds| grounds.outline),
         faa: facility,
     })
 }
@@ -1340,6 +1851,59 @@ fn runway_lights(runways: &[Runway], record: &str) -> Vec<Light> {
         }
     }
     lights
+}
+
+/// The small hangars that the map lacks, m² and m: larger than a lorry's box
+/// (14 m by 2.6 m), smaller than `STOOD_ON`, and with nine tenths of the
+/// returns of the roof within `LEVEL_ROOF`, which an aircraft has not.
+/// Trailers side by side and the beam of a people mover are also such groups.
+/// Small hangars differ from them: they are a set of one model. Thus a group
+/// counts if `ALIKE` others within `SET_REACH` have its area and its height.
+const LEAST_SHED: f64 = 50.0;
+const SHED_HEIGHT: [f64; 2] = [2.5, 15.0];
+const LEVEL_ROOF: f64 = 1.5;
+const ALIKE: usize = 4;
+const SET_REACH: f64 = 100.0;
+const SAME_AREA: f64 = 0.15;
+const SAME_HEIGHT: f64 = 0.25;
+
+/// The outlines of the small hangars in the lidar that no mapped building has.
+fn sheds(grid: &Grid, housed: &Mask) -> Vec<Vec<[f64; 2]>> {
+    let unhoused = Mask::new(grid, |c, r| {
+        let n = r * grid.columns + c;
+        grid.cells[n].building == 0 || housed.cells[n]
+    });
+    let area = |cells: usize| cells as f64 * grid.cell * grid.cell;
+    let found: Vec<(Vec<[f64; 2]>, DVec2, f64, f64)> = unhoused.holes().into_iter().filter(|group| (LEAST_SHED..STOOD_ON).contains(&area(group.len()))).filter_map(|group| {
+        let mut roof: Vec<f64> = group.iter().filter_map(|&n| grid.cells[n].roof()).collect();
+        roof.sort_by(f64::total_cmp);
+        let share = |f: f64| roof[((roof.len() - 1) as f64 * f) as usize];
+        if share(0.95) - share(0.05) > LEVEL_ROOF {
+            return None;
+        }
+        // The ground within 3 m.
+        let reach = (3.0 / grid.cell) as usize;
+        let (columns, rows): (Vec<usize>, Vec<usize>) = group.iter().map(|&n| (n % grid.columns, n / grid.columns)).unzip();
+        let bounds = |at: &[usize], end: usize| (at.iter().min().expect("a group has cells").saturating_sub(reach), (at.iter().max().expect("a group has cells") + reach + 1).min(end));
+        let ((west, east), (south, north)) = (bounds(&columns, grid.columns), bounds(&rows, grid.rows));
+        let ground = median((south..north).flat_map(|r| (west..east).map(move |c| r * grid.columns + c)).filter_map(|n| grid.cells[n].ground_height()).collect())?;
+        let height = share(0.5) - ground;
+        if !(SHED_HEIGHT[0]..SHED_HEIGHT[1]).contains(&height) {
+            return None;
+        }
+        let of: std::collections::HashSet<usize> = group.iter().copied().collect();
+        let has = |c: i64, r: i64| of.contains(&((r + south as i64) as usize * grid.columns + (c + west as i64) as usize));
+        let borders = airport::borders(east - west, north - south, has);
+        let corner = |&(c, r): &(i64, i64)| DVec2::new(grid.west + (c + west as i64) as f64 * grid.cell, grid.south + (r + south as i64) as f64 * grid.cell);
+        let outline = borders.into_iter().map(|ring| {
+            let points: Vec<DVec2> = (0..ring.len()).map(|n| (corner(&ring[n]) + corner(&ring[(n + 1) % ring.len()])) / 2.0).collect();
+            arrays(&airport::simplified(&points, 2.0 * grid.cell))
+        }).filter(|ring| ring.len() >= 3).max_by(|a, b| airport::area(a).total_cmp(&airport::area(b)))?;
+        let first = corner(&((columns[0] - west) as i64, (rows[0] - south) as i64));
+        Some((outline, first, area(group.len()), height))
+    }).collect();
+    let alike = |a: &(Vec<[f64; 2]>, DVec2, f64, f64)| found.iter().filter(|b| a.1.distance(b.1) < SET_REACH && (a.2 - b.2).abs() < SAME_AREA * a.2 && (a.3 - b.3).abs() < SAME_HEIGHT).count() > ALIKE;
+    found.iter().filter(|a| alike(a)).map(|a| a.0.clone()).collect()
 }
 
 /// Whether a record's surface code is pavement: asphalt or concrete,
@@ -1391,12 +1955,15 @@ pub fn from_record(facility: Facility, geoid18: &Source) -> Result<Airport, Stri
         elevation: reference.height,
         pavement,
         pavement_tolerance: 0.0,
+        tone: None,
         lights: runway_lights(&runways, &record),
         runways,
         taxiways: Vec::new(),
         aprons: Vec::new(),
         holding_positions: Vec::new(),
         parking_positions: Vec::new(),
+        stands: Vec::new(),
+        jet_bridges: Vec::new(),
         buildings: Vec::new(),
         objects: Vec::new(),
         fences: Vec::new(),
@@ -1494,27 +2061,81 @@ mod tests {
 /// the lidar's ground.
 const CARVE_SHOULDER: f64 = 30.0;
 
-/// How many samples across its narrowest runway a carve needs, to hold
-/// the runway's crown and the bank it may be built up on: the crown is
-/// two slopes meeting at the centreline, and with five samples across,
-/// one is on the centreline or within a tenth of the width of it, and
-/// two are on each slope. Palo Alto's runway, 21.3 m wide on a bank
-/// half a metre high, is under three samples of the Bay Area's finest
-/// level, 7.4 m apart, and the wheels rolled over the bank's aliasing
-/// (`kpao_model_test`).
-const ACROSS_A_RUNWAY: f64 = 5.0;
+/// How far the carved ground on a runway may be from the lidar's, m, and
+/// its rise over 10 m from the lidar's rise: what the wheels are held to
+/// (`carve_test`).
+const PROFILE: f64 = 0.10;
+const STEP: f64 = 0.07;
 
 /// The finest level a carve goes to: samples 1.9 m apart at 37°.
 const FINEST_CARVE: u8 = 15;
 
-/// The level of terrain an airport's carve needs: the coarsest from the
-/// set's `leaf` with `ACROSS_A_RUNWAY` samples across its narrowest
-/// runway, the samples' spacing the shorter way, at most `FINEST_CARVE`.
-pub fn carve_level(airport: &Airport, leaf: u8) -> u8 {
-    let narrowest = airport.runways.iter().map(|r| r.width).fold(f64::MAX, f64::min);
-    let g = geodesy::from_ecef(airport.plan.on_ellipsoid(DVec2::ZERO, 0.0));
-    let (lat, lon) = (g.lat.to_degrees(), g.lon.to_degrees());
-    (leaf..=FINEST_CARVE).find(|&level| narrowest / terrain::TileId::containing(level, lat, lon).spacing() >= ACROSS_A_RUNWAY).unwrap_or(FINEST_CARVE)
+/// The airport's carve at the coarsest level, from the set's `leaf` to
+/// `FINEST_CARVE`, on which each runway has the lidar's profile. A flat
+/// runway needs no finer ground than the country about it. A narrow one on
+/// a bank does: Palo Alto's, 21.3 m wide, is under three samples of the
+/// Bay Area's finest level, and the bank's aliasing is under the wheels.
+/// A finer level is finer for the whole airport, its pavement included.
+pub fn fitting_carve(airport: &Airport, grid: &Grid, leaf: u8, source: &str) -> terrain::Carve {
+    let leaf = leaf.min(FINEST_CARVE);
+    let mut carved = carve(airport, grid, leaf, source);
+    while carved.level < FINEST_CARVE && !follows(airport, grid, &carved) {
+        carved = carve(airport, grid, carved.level + 1, source);
+    }
+    carved
+}
+
+/// Whether the carved ground has the lidar's profile along each runway's
+/// centreline: at the sections of its survey, or, on a runway with none,
+/// at the lidar's cells each 5 m.
+fn follows(airport: &Airport, grid: &Grid, carve: &terrain::Carve) -> bool {
+    airport.runways.iter().fold(true, |all, runway| {
+        let line = runway.line();
+        let lidar: Vec<(f64, f64)> = match &runway.surveyed {
+            Some(survey) => survey.sections.iter().filter(|s| (0.0..=line.length).contains(&s.station)).filter_map(|s| Some((s.station, s.height?))).collect(),
+            None => (0..=(line.length / 5.0) as usize).map(|n| n as f64 * 5.0).filter_map(|s| Some((s, about(grid, line.at(s, 0.0))?))).collect(),
+        };
+        let errors: Vec<f64> = lidar
+            .iter()
+            .filter_map(|&(station, height)| {
+                let at = geodesy::from_ecef(airport.plan.on_ellipsoid(line.at(station, 0.0), 0.0));
+                let carved = carve.areas.iter().find_map(|area| drawn(&area.surface, at.lat.to_degrees(), at.lon.to_degrees()))?;
+                Some(carved - height)
+            })
+            .collect();
+        let worst = errors.iter().fold(0.0f64, |worst, e| worst.max(e.abs()));
+        let step = errors.windows(3).fold(0.0f64, |step, w| step.max((w[2] - w[0]).abs()));
+        eprintln!("{} at level {}: within {worst:.3} m of the lidar, its rise over 10 m within {step:.3} m", runway.id, carve.level);
+        all && worst <= PROFILE && step <= STEP
+    })
+}
+
+/// The height of a carve's grid on the triangles its terrain is drawn
+/// with (`terrain::Surface::height`), if it has the triangle's corners.
+fn drawn(surface: &terrain::CarveSurface, lat: f64, lon: f64) -> Option<f64> {
+    let terrain::CarveSurface::Grid { south, west, step, columns, rows, heights } = surface else { return surface.height(lat, lon) };
+    let (u, v) = ((lon - west) / step[1], (lat - south) / step[0]);
+    let node = |c: usize, r: usize| (c < *columns && r < *rows).then(|| heights[r * columns + c]).flatten().map(|mm| f64::from(mm) / 1000.0);
+    if u < 0.0 || v < 0.0 {
+        return None;
+    }
+    let (c, r) = (u as usize, v as usize);
+    let (fu, fv) = (u.fract(), v.fract());
+    let (sw, ne) = (node(c, r)?, node(c + 1, r + 1)?);
+    if fu >= fv {
+        let se = node(c + 1, r)?;
+        Some(sw + fu * (se - sw) + fv * (ne - se))
+    } else {
+        let nw = node(c, r + 1)?;
+        Some(sw + fv * (nw - sw) + fu * (ne - nw))
+    }
+}
+
+/// The mean ground of the cells about a point.
+fn about(grid: &Grid, p: DVec2) -> Option<f64> {
+    let near = |k: i32| f64::from(k) * grid.cell;
+    let ground: Vec<f64> = (-1..=1).flat_map(|r| (-1..=1).map(move |c| (c, r))).filter_map(|(c, r)| grid.at(p.x + near(c), p.y + near(r))?.ground_height()).collect();
+    (!ground.is_empty()).then(|| ground.iter().sum::<f64>() / ground.len() as f64)
 }
 
 /// The airport's pavement as a carve of the terrain (`terrain::Carve`):

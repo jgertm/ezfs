@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use crate::bridges::Section;
+use crate::floodlight;
 use crate::buildings_order::{Order, Time, Way};
 use crate::shader::{FragmentCost, preprocess};
 #[cfg(feature = "naga")]
@@ -485,8 +486,8 @@ fn variants_beside(draw: Draw, light: Daylight) -> impl Iterator<Item = (Draw, D
 /// (`Renderer::day`). The landmarks' and the bridges' are not among
 /// them: on the user's Mac their day variants drew downtown 1.9 ms
 /// slower, not faster.
-const DAY_DRAWS: [Draw; 8] =
-    [Draw::Terrain, Draw::Shore, Draw::Pavement, Draw::Buildings, Draw::BuildingsOpaque, Draw::BuildingsCheap, Draw::BuildingsLarge, Draw::BuildingsSolid];
+const DAY_DRAWS: [Draw; 10] =
+    [Draw::Terrain, Draw::Shore, Draw::Pavement, Draw::PavementClear, Draw::PavementSharp, Draw::Buildings, Draw::BuildingsOpaque, Draw::BuildingsCheap, Draw::BuildingsLarge, Draw::BuildingsSolid];
 
 /// The draws whose shaders have a night's variant (`NIGHT`,
 /// common.wgsl's `NIGHT_ONLY`): what the sun lights left out.
@@ -1021,7 +1022,7 @@ impl Tuning {
     /// Whether `draw` is left out.
     fn leaves_out(&self, draw: Draw) -> bool {
         match draw {
-            Draw::Pavement | Draw::PavementDepth => self.no_pavement,
+            Draw::Pavement | Draw::PavementClear | Draw::PavementSharp | Draw::PavementDepth => self.no_pavement,
             Draw::Landmark | Draw::Placed | Draw::Plants => self.no_landmarks,
             Draw::LandmarkLarge | Draw::BodiesUnder => self.no_landmarks || !self.hybrid,
             Draw::Bridges => self.no_decks,
@@ -1277,8 +1278,11 @@ const GLOW_FIELD_TEXELS: (u32, u32) = (crate::GLOW_FIELD_SIZE as u32, 2 * crate:
 const _: () = assert!(GLOW_FIELD_TEXELS.0 <= HEIGHTFIELD_TEXELS.0, "the glow field fits the heightfield's width");
 
 /// The heightfield's table: its two levels, and the glow field below
-/// them (common.wgsl's `HEIGHTFIELD_ROWS`).
-const HEIGHTFIELD_TABLE_TEXELS: (u32, u32) = (HEIGHTFIELD_TEXELS.0, HEIGHTFIELD_TEXELS.1 + GLOW_FIELD_TEXELS.1);
+/// them; then the floodlit aprons (`floodlight`), the parts of each one
+/// above the other (common.wgsl's `HEIGHTFIELD_ROWS`).
+const HEIGHTFIELD_TABLE_TEXELS: (u32, u32) = (HEIGHTFIELD_TEXELS.0, APRON_ROW + (floodlight::KEPT * floodlight::PARTS * floodlight::ALONG) as u32);
+const APRON_ROW: u32 = HEIGHTFIELD_TEXELS.1 + GLOW_FIELD_TEXELS.1;
+const _: () = assert!(floodlight::ACROSS as u32 == HEIGHTFIELD_TEXELS.0, "an apron's field is as wide as the heightfield");
 
 /// The aircraft's shadow map, texels square.
 const AIRCRAFT_SHADOW_SIZE: u32 = 512;
@@ -1744,6 +1748,13 @@ enum Draw {
     TerrainDepth,
     /// An airport's pavement and paint, over the terrain: `pavement`.
     Pavement,
+    /// The same without a landmark's shadow, where none can lie
+    /// (`shadow::Shadows::None`). Drawn by `Pavement`, square by square in
+    /// its order: the pass has it for its pipeline.
+    PavementClear,
+    /// The same without the search for how soft a landmark's shadow is, where
+    /// it would find nothing (`shadow::Shadows::Sharp`). Drawn as `PavementClear`.
+    PavementSharp,
     /// The aircraft. Its rotors' blades are among its triangles, drawn by
     /// it at rest, left out once they are drawn as their disc, and drawn
     /// apart in the hand-over between (`Blades`).
@@ -1891,7 +1902,7 @@ fn waits(draw: Draw) -> bool {
     cfg!(target_arch = "wasm32") && (OF_COMBAT.contains(&draw) || OF_RAIN.contains(&draw))
 }
 
-const DRAWS: [Draw; 73] = [
+const DRAWS: [Draw; 75] = [
     Draw::Transmittance,
     Draw::MultipleScatteringSlices,
     Draw::MultipleScattering,
@@ -1917,6 +1928,8 @@ const DRAWS: [Draw; 73] = [
     Draw::Compose,
     Draw::Edges,
     Draw::Pavement,
+    Draw::PavementClear,
+    Draw::PavementSharp,
     Draw::Aircraft,
     Draw::Blades,
     Draw::Targets,
@@ -1999,6 +2012,8 @@ impl Draw {
             Draw::Compose => "compose",
             Draw::Edges => "edges",
             Draw::Pavement => "pavement",
+            Draw::PavementClear => "pavement clear",
+            Draw::PavementSharp => "pavement sharp",
             Draw::PavementDepth => "pavement depth",
             Draw::Aircraft => "aircraft",
             Draw::Blades => "blades",
@@ -2077,7 +2092,7 @@ impl Draw {
             Draw::SeaState => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "traffic", "roads", "terrain", "water_pass"],
             Draw::DepthPrime | Draw::Compose | Draw::Edges | Draw::ThinMask | Draw::EdgeJumps => &["hybrid"],
             Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "traffic", "roads", "terrain"],
-            Draw::Pavement | Draw::PavementDepth | Draw::PavementUnder | Draw::PavementUnflag => &["common", "atmosphere", "noise", "clouds", "materials", "traffic", "roads", "pavement"],
+            Draw::Pavement | Draw::PavementClear | Draw::PavementSharp | Draw::PavementDepth | Draw::PavementUnder | Draw::PavementUnflag => &["common", "atmosphere", "noise", "clouds", "materials", "traffic", "roads", "pavement"],
             Draw::Aircraft | Draw::Blades | Draw::Rotor => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Targets => &["common", "atmosphere", "noise", "clouds", "targets"],
             Draw::Effects => &["common", "atmosphere", "noise", "clouds", "effects"],
@@ -2113,6 +2128,8 @@ impl Draw {
                 | Draw::TerrainDepth
                 | Draw::SeaState
                 | Draw::Pavement
+                | Draw::PavementClear
+                | Draw::PavementSharp
                 | Draw::Aircraft
                 | Draw::Blades
                 | Draw::Targets
@@ -2216,6 +2233,8 @@ impl Draw {
             // the same depth, to the bit.
             Draw::PavementDepth | Draw::PavementUnder => &["DEPTH_ONLY"],
             Draw::PavementUnflag => &["UNDER"],
+            Draw::PavementClear => &["CLEAR"],
+            Draw::PavementSharp => &["SHARP"],
             Draw::LargeUnder => &["BATCH", "BUILDING", "DRY", "UNDER"],
             Draw::BodiesUnder => &["PLACED", "DRY", "UNDER"],
             Draw::SolidUnder => &["BATCH", "BUILDING", "SOLID", "UNDER"],
@@ -2468,7 +2487,7 @@ const PASSES: [Pass; 46] = [
         colors: &[Target::SceneSolid, Target::SceneDistanceResolved],
         resolve: &[],
         depth: Some(Target::SceneSolidDepth),
-        draws: &[Draw::BuildingsLarge, Draw::LandmarkLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Sky, Draw::BuildingsSolid, Draw::Stars],
+        draws: &[Draw::BuildingsLarge, Draw::LandmarkLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::PavementClear, Draw::PavementSharp, Draw::Sky, Draw::BuildingsSolid, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -2490,7 +2509,7 @@ const PASSES: [Pass; 46] = [
         colors: &[Target::SceneSolid, Target::SceneDistanceResolved],
         resolve: &[],
         depth: Some(Target::SceneSolidMasked),
-        draws: &[Draw::ThinMask, Draw::BuildingsLarge, Draw::LandmarkLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Sky, Draw::BuildingsSolid, Draw::Stars],
+        draws: &[Draw::ThinMask, Draw::BuildingsLarge, Draw::LandmarkLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::PavementClear, Draw::PavementSharp, Draw::Sky, Draw::BuildingsSolid, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -2835,6 +2854,7 @@ struct FrameUniform {
     rotor_plane: [f32; 4],
     disc_rect: [f32; 4],
     turbine: [[f32; 4]; TURBINE_SLOTS / 4],
+    aprons: [floodlight::Uniform; floodlight::KEPT],
 }
 
 /// Mirrors `Rotors` in common.wgsl.
@@ -3266,6 +3286,7 @@ fn frame_uniform(view: &View, width: u32, rows: u32, detail: f32, bounds: (Vec3,
         rotor_plane: [0.0, 0.0, 0.0, f32::MAX],
         disc_rect: [0.0; 4],
         turbine: [[0.; 4]; TURBINE_SLOTS / 4],
+        aprons: [[[0.0; 4]; 4]; floodlight::KEPT],
     }
 }
 
@@ -3518,7 +3539,7 @@ impl Group {
 /// The groups of a draw's pipeline layout, in order: `Layouts::of`.
 fn layout_groups(draw: Draw) -> &'static [Group] {
     match draw {
-        Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::Pavement | Draw::PavementDepth => &[Group::Frame, Group::Tile],
+        Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::Pavement | Draw::PavementClear | Draw::PavementSharp | Draw::PavementDepth => &[Group::Frame, Group::Tile],
         Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder | Draw::PavementUnder | Draw::PavementUnflag => &[Group::Frame, Group::Tile],
         Draw::LargeUnder | Draw::SolidUnder => &[Group::Frame, Group::Bridges],
         Draw::ThinMask => &[Group::Empty, Group::Mask],
@@ -3827,10 +3848,8 @@ pub fn variants() -> Vec<Variant> {
         // The roads' far field nearer (`Tuning::roads_far`), drawn in
         // either way and counted.
         .chain([Draw::Terrain, Draw::Shore].into_iter().flat_map(|draw| [(draw, false, Some(vec!["WET_ALPHA", "ROADS_NEARER"])), (draw, false, Some(vec!["ROADS_NEARER"])), (draw, true, Some(vec!["ROADS_NEARER"]))]))
-        .chain([(Draw::Pavement, false, Some(vec!["ROADS_NEARER"])), (Draw::Pavement, true, Some(vec!["ROADS_NEARER"]))])
         // The walk not made where there is no road (`Tuning::roads_skip`).
         .chain([Draw::Terrain, Draw::Shore].into_iter().flat_map(|draw| [(draw, false, Some(vec!["WET_ALPHA", "ROADS_SKIP"])), (draw, false, Some(vec!["WET_ALPHA", "LIVE_PROBE", "ROADS_SKIP"])), (draw, false, Some(vec!["ROADS_SKIP"])), (draw, true, Some(vec!["ROADS_SKIP"]))]))
-        .chain([(Draw::Pavement, false, Some(vec!["ROADS_SKIP"])), (Draw::Pavement, true, Some(vec!["ROADS_SKIP"]))])
         // The aircraft's lights worked out once (`Tuning::spot_once`),
         // drawn in either way and counted.
         .chain([Draw::Terrain, Draw::Shore].into_iter().flat_map(|draw| [(draw, false, Some(vec!["WET_ALPHA", "SPOT_ONCE"])), (draw, false, Some(vec!["WET_ALPHA", "LIVE_PROBE", "SPOT_ONCE"])), (draw, false, Some(vec!["SPOT_ONCE"])), (draw, true, Some(vec!["SPOT_ONCE"]))]))
@@ -4036,12 +4055,12 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
         defines.push("SPOT_ONCE");
     }
     // The roads' far field nearer (`Tuning::roads_far`), counted too.
-    if matches!(draw, Draw::Terrain | Draw::Shore | Draw::Pavement) && tuning.roads_far != 0 {
+    if matches!(draw, Draw::Terrain | Draw::Shore) && tuning.roads_far != 0 {
         defines.push("ROADS_NEARER");
     }
     // The walk not made where the far field holds no road
     // (`Tuning::roads_skip`), counted too.
-    if matches!(draw, Draw::Terrain | Draw::Shore | Draw::Pavement) && tuning.roads_skip {
+    if matches!(draw, Draw::Terrain | Draw::Shore) && tuning.roads_skip {
         defines.push("ROADS_SKIP");
     }
     // The solid surfaces' edges left as drawn (`Tuning::no_edges`).
@@ -4166,7 +4185,7 @@ fn pipelines(
             // Each light in the hybrid scene hidden by what is at its
             // place, its whole quad (lights.wgsl).
             Draw::Lights if hybrid() && !counting => Some(DepthUse::Read),
-            Draw::Lights | Draw::Pavement => Some(DepthUse::Tested),
+            Draw::Lights | Draw::Pavement | Draw::PavementClear | Draw::PavementSharp => Some(DepthUse::Tested),
             _ => None,
         };
         let depth_stencil = pass.depth.zip(depth_use).map(|(target, depth_use)| {
@@ -4224,7 +4243,7 @@ fn pipelines(
             };
             let alpha = if color == wgpu::BlendComponent::REPLACE { DRY } else { COVERS_WATER };
             Some(wgpu::BlendState { color, alpha })
-        } else if matches!(draw, Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Bridges | Draw::Pavement | Draw::Compose | Draw::Rotor | Draw::Blades | Draw::Effects | Draw::Rain) {
+        } else if matches!(draw, Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Bridges | Draw::Pavement | Draw::PavementClear | Draw::PavementSharp | Draw::Compose | Draw::Rotor | Draw::Blades | Draw::Effects | Draw::Rain) {
             Some(wgpu::BlendState { color: OVER, alpha: OVER })
         } else if matches!(draw, Draw::LandmarkFaint | Draw::RotorShadow | Draw::RotorDecal) {
             Some(wgpu::BlendState { color: MULTIPLY, alpha: MULTIPLY })
@@ -4256,7 +4275,7 @@ fn pipelines(
                         Some(wgpu::BlendState { color: ADD, alpha: ADD })
                     } else if draw == Draw::Blades {
                         Some(wgpu::BlendState { color: OVER, alpha: OVER })
-                    } else if matches!(draw, Draw::Pavement | Draw::Compose) {
+                    } else if matches!(draw, Draw::Pavement | Draw::PavementClear | Draw::PavementSharp | Draw::Compose) {
                         // The pavement is where the terrain is, and an
                         // edge's share of a pixel is as near as the
                         // grass beside it: its distance and metered
@@ -4269,7 +4288,7 @@ fn pipelines(
                         // In the hybrid scene the pavement leaves the water
                         // share the solid pass keeps in the colour's alpha
                         // (`WET_ALPHA`) as it is.
-                        Draw::Pavement if hybrid() && !counting && i == 0 => wgpu::ColorWrites::COLOR,
+                        Draw::Pavement | Draw::PavementClear | Draw::PavementSharp if hybrid() && !counting && i == 0 => wgpu::ColorWrites::COLOR,
                         _ if i == 0 || counting => write_mask,
                         Draw::Lights => wgpu::ColorWrites::GREEN | wgpu::ColorWrites::BLUE | wgpu::ColorWrites::ALPHA,
                         // The disc leaves the distance, the metered light
@@ -4349,7 +4368,7 @@ fn pipelines(
             Draw::Targets => vec![Some(target_layout), Some(target_instances)],
             Draw::Effects => vec![Some(sprite_layout)],
             Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => vec![Some(terrain_layout)],
-            Draw::Pavement | Draw::PavementDepth | Draw::PavementUnder | Draw::PavementUnflag => vec![Some(pavement_layout)],
+            Draw::Pavement | Draw::PavementClear | Draw::PavementSharp | Draw::PavementDepth | Draw::PavementUnder | Draw::PavementUnflag => vec![Some(pavement_layout)],
             Draw::Aircraft | Draw::Blades | Draw::AircraftShadow => vec![Some(model_layout)],
             Draw::Landmark | Draw::LandmarkLarge | Draw::BodiesUnder | Draw::Placed | Draw::Plants => vec![Some(landmark_layout), Some(placements)],
             Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements), Some(cascade_layout)],
@@ -4894,8 +4913,8 @@ struct CascadesUniform {
     cascades: [CascadeUniform; shadow::CASCADES],
     /// `shadow::up_along`; the last is padding.
     up: [f32; 4],
-    /// How high the casters reach (`shadow::Tops`), four to a vector.
-    tops: [[f32; shadow::TOPS * shadow::TOPS]; shadow::CASCADES],
+    /// How high the casters reach (`shadow::Lit::tops`), four to a vector.
+    tops: [shadow::Tops; shadow::CASCADES],
 }
 
 /// Mirrors `Cascade` in common.wgsl.
@@ -4903,8 +4922,9 @@ struct CascadesUniform {
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct CascadeUniform {
     light: [[f32; 4]; 4],
-    /// The size of a texel, m, and a texel's share of the map (one over
-    /// its size); the rest is padding.
+    /// The size of a texel, m, a texel's share of the map (one over its
+    /// size), and the cascade searched (`shadow::Lit::searched`); the last
+    /// is padding.
     texel: [f32; 4],
 }
 
@@ -5910,7 +5930,7 @@ pub struct PreparedLandmark {
     batched: bool,
     caster_groups: Vec<CasterGroup>,
     bounds: (Vec3, f32),
-    merged_groups: Vec<CasterGroup>,
+    merged_groups: Vec<Vec<CasterGroup>>,
     /// The bytes of its placements and of its own shape.
     pub bytes: usize,
 }
@@ -5946,7 +5966,9 @@ impl PreparedLandmark {
             cells: Vec::new(),
         });
         let mut prototype = 0;
+        let mut merged = Vec::new();
         let mut caster_groups = if placements.is_empty() {
+            merged.push(merged_groups(&prototype_groups));
             prototype_groups
         } else {
             use std::hash::{Hash, Hasher};
@@ -5962,15 +5984,18 @@ impl PreparedLandmark {
                     group.centre = Vec3::ZERO;
                 }
             }
-            placed_caster_groups(&placements, &prototype_groups, origin.normalize().as_vec3())
+            let vertical = origin.normalize().as_vec3();
+            merged.extend(placements.chunks(PLACED_RUN).map(|run| merged_groups(&placed_groups(run, &prototype_groups, vertical))));
+            placed_caster_groups(&placements, &prototype_groups, vertical)
         };
         // A cascade can draw a coarser level in place of the level in
         // sight. Each level is within its tolerance of the true shape, so
         // bounds grown by it hold the true shape, and a coarser level is
         // culled only where no finer level's shadow can reach the view.
-        for group in &mut caster_groups {
+        for group in caster_groups.iter_mut().chain(merged.iter_mut().flatten()) {
             group.radius += tolerance;
             group.high += tolerance;
+            group.low -= tolerance;
         }
         PreparedLandmark {
             turbine,
@@ -5981,7 +6006,7 @@ impl PreparedLandmark {
             lines,
             prototype,
             across: placements.chunks(PLACED_RUN).map(|run| run.iter().map(|p| p.scale[0]).fold(0.0, f32::max)).collect(),
-            merged_groups: if placements.is_empty() { merged_groups(&caster_groups) } else { Vec::new() },
+            merged_groups: merged,
             tall: placements.chunks(PLACED_RUN).map(|run| run.iter().map(|p| p.scale[2]).sum::<f32>() / run.iter().map(|p| p.scale[0]).sum::<f32>().max(1e-3)).collect(),
             placements,
             batched,
@@ -6040,9 +6065,10 @@ struct Landmark {
     caster_groups: Vec<CasterGroup>,
     /// A sphere about all of them (`about`).
     bounds: (Vec3, f32),
-    /// The same in fewer (`merged_groups`), for how high the whole of it
-    /// reaches (`Renderer::caster_tops`). None where it is placed.
-    merged_groups: Vec<CasterGroup>,
+    /// Bounds by place (`merged_groups`), for how high it reaches where
+    /// (`Renderer::caster_heights`): of all of it, or, where it is placed, of
+    /// each run, whose few copies may stand all over an airport.
+    merged_groups: Vec<Vec<CasterGroup>>,
 }
 
 /// Keys in original draw order. A single mesh uses its existing arena
@@ -6151,6 +6177,8 @@ struct CasterGroup {
     /// How high it reaches from the landmark's origin along the vertical
     /// there, m.
     high: f32,
+    /// How low.
+    low: f32,
     thinnest: f32,
     widest: f32,
 }
@@ -6177,11 +6205,12 @@ fn caster_groups(mesh: &crate::landmark::Mesh) -> Vec<CasterGroup> {
         let points = vertices.map(|v| Vec3::from(v.position));
         let centre = (points[0] + points[1] + points[2]) / 3.0;
         let cell = (centre / shadow::CASCADE_REACH[0] as f32).floor().as_ivec3();
-        let (low, high, thinnest, widest, top) = groups.entry(cell).or_insert((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY), f32::INFINITY, 0.0_f32, f32::NEG_INFINITY));
+        let (low, high, thinnest, widest, top, bottom) = groups.entry(cell).or_insert((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY), f32::INFINITY, 0.0_f32, f32::NEG_INFINITY, f32::INFINITY));
         for (v, p) in vertices.into_iter().zip(points) {
             *low = low.min(p);
             *high = high.max(p);
             *top = top.max(p.dot(vertical));
+            *bottom = bottom.min(p.dot(vertical));
             let right = Vec3::from(v.reach_right);
             let up = Vec3::from(v.reach_up);
             // The thin axis lies in the section's plane. Its projected
@@ -6196,36 +6225,47 @@ fn caster_groups(mesh: &crate::landmark::Mesh) -> Vec<CasterGroup> {
     }
     groups
         .into_values()
-        .map(|(low, high, thinnest, widest, top)| CasterGroup { centre: (low + high) / 2.0, radius: (high - low).length() / 2.0, high: top, thinnest, widest })
+        .map(|(low, high, thinnest, widest, top, bottom)| CasterGroup { centre: (low + high) / 2.0, radius: (high - low).length() / 2.0, high: top, low: bottom, thinnest, widest })
+        .collect()
+}
+
+/// Each placement's own copy of the prototype's groups.
+fn placed_groups(placements: &[crate::landmark::Placement], prototype: &[CasterGroup], vertical: Vec3) -> Vec<CasterGroup> {
+    placements
+        .iter()
+        .flat_map(|p| {
+            let scale = Vec3::from(p.scale);
+            prototype.iter().map(move |g| {
+                let centre = Vec3::from(p.translation) + glam::Quat::from_array(p.rotation) * (scale * g.centre);
+                let radius = g.radius * scale.max_element();
+                CasterGroup { centre, radius, high: centre.dot(vertical) + radius, low: centre.dot(vertical) - radius, thinnest: g.thinnest * scale.min_element(), widest: g.widest * scale.max_element() }
+            })
+        })
         .collect()
 }
 
 /// Conservative bounds of contiguous instance runs, built once at upload.
 fn placed_caster_groups(placements: &[crate::landmark::Placement], prototype: &[CasterGroup], vertical: Vec3) -> Vec<CasterGroup> {
-    placements.chunks(PLACED_RUN).map(|run| {
-        let mut low = Vec3::splat(f32::INFINITY);
-        let mut high = Vec3::splat(f32::NEG_INFINITY);
-        let mut thinnest = f32::INFINITY;
-        let mut widest = 0.0_f32;
-        let mut top = f32::NEG_INFINITY;
-        for p in run {
-            let scale = Vec3::from(p.scale);
-            for g in prototype {
-                let centre = Vec3::from(p.translation) + glam::Quat::from_array(p.rotation) * (scale * g.centre);
-                let radius = g.radius * scale.max_element();
-                low = low.min(centre - Vec3::splat(radius));
-                high = high.max(centre + Vec3::splat(radius));
-                top = top.max(centre.dot(vertical) + radius);
-                thinnest = thinnest.min(g.thinnest * scale.min_element());
-                widest = widest.max(g.widest * scale.max_element());
+    placements
+        .chunks(PLACED_RUN)
+        .map(|run| {
+            let held = placed_groups(run, prototype, vertical);
+            let low = held.iter().map(|g| g.centre - g.radius).fold(Vec3::INFINITY, Vec3::min);
+            let far = held.iter().map(|g| g.centre + g.radius).fold(Vec3::NEG_INFINITY, Vec3::max);
+            CasterGroup {
+                centre: (low + far) / 2.0,
+                radius: (far - low).length() / 2.0,
+                high: held.iter().map(|g| g.high).fold(f32::NEG_INFINITY, f32::max),
+                low: held.iter().map(|g| g.low).fold(f32::INFINITY, f32::min),
+                thinnest: held.iter().map(|g| g.thinnest).fold(f32::INFINITY, f32::min),
+                widest: held.iter().map(|g| g.widest).fold(0.0, f32::max),
             }
-        }
-        CasterGroup { centre: (low + high) / 2.0, radius: (high - low).length() / 2.0, high: top, thinnest, widest }
-    }).collect()
+        })
+        .collect()
 }
 
 /// The side of the bins that `merged_groups` merges a landmark's groups in,
-/// m: about a square of `shadow::Tops` in the third cascade. Chosen.
+/// m: about a square of `shadow::Heights` in the third cascade. Chosen.
 const MERGED: f32 = 100.0;
 
 /// Fewer groups that hold the same: how high a landmark reaches is asked
@@ -6245,6 +6285,7 @@ fn merged_groups(groups: &[CasterGroup]) -> Vec<CasterGroup> {
                 centre,
                 radius: held.iter().map(|g| (g.centre - centre).length() + g.radius).fold(0.0, f32::max),
                 high: held.iter().map(|g| g.high).fold(f32::NEG_INFINITY, f32::max),
+                low: held.iter().map(|g| g.low).fold(f32::INFINITY, f32::min),
                 thinnest: held.iter().map(|g| g.thinnest).fold(f32::INFINITY, f32::min),
                 widest: held.iter().map(|g| g.widest).fold(0.0, f32::max),
             }
@@ -6495,19 +6536,35 @@ fn destroy(buffer: &wgpu::Buffer) {
     buffer.destroy();
 }
 
+/// So few triangles of pavement are not worth a draw of their own
+/// (`Renderer::find_pavement_runs`). Chosen.
+const FEW_PAVED: usize = 100;
+
+/// What to draw of a chunk of pavement's squares: ranges of its indices, and
+/// which of the pavement's draws draws them, by how the landmarks may shade
+/// them.
+type PavementRuns = Vec<(std::ops::Range<u32>, Draw)>;
+
 /// A chunk of an airport's pavement on the GPU: `landmark_paving`.
 struct PavedChunk {
     origin: glam::DVec3,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    /// Indices: the pavement's, then the paint's.
-    count: u32,
+    /// Where each square's indices are (`pavement::Chunk`).
+    all: Vec<u32>,
+    body: Vec<u32>,
+    skirts: Vec<u32>,
+    squares: Vec<shadow::Bounds>,
+    parts: Vec<Vec<crate::pavement::Part>>,
     grid_per_metre: [[f32; 3]; 2],
     /// The slot of its `PavementUniform`, set in every frame it is drawn
     /// (`Renderer::place_tiles`).
     slot: u32,
     bind_group: wgpu::BindGroup,
+    /// The table of roads and the far field bound (`bind_pavement`): the
+    /// field's key, a far mesh's own among them.
     roads: Option<u64>,
+    field: Option<u64>,
 }
 
 /// A level of an airport's pavement on the GPU: how far below the
@@ -7067,6 +7124,8 @@ pub struct Renderer {
     /// buffer that grows as needed, and how many.
     lamps: wgpu::Buffer,
     lamp_count: u32,
+    /// The floodlit aprons, and those in the heightfield's table.
+    aprons: floodlight::Aprons,
     /// Where the heightfield in use is.
     field: FieldFrame,
     /// Where the glow field in use is.
@@ -7075,6 +7134,8 @@ pub struct Renderer {
     shaders: Shaders,
     /// How the paint is drawn (`show_paint_cover`).
     paint_cover: PaintShown,
+    /// Of each of the frame's pavement draws (`find_pavement_runs`).
+    pavement_runs: Vec<PavementRuns>,
     tuning: Tuning,
     /// None where the GPU's clock cannot be read.
     timing: Option<Timing>,
@@ -7987,6 +8048,7 @@ impl Renderer {
             aircraft,
             shaders: shaders.clone(),
             paint_cover: PaintShown::Lit,
+            pavement_runs: Vec::new(),
             tuning,
             rotor_turn: [0.0; MAX_ROTORS],
             spare: other,
@@ -7996,6 +8058,7 @@ impl Renderer {
             fight: None,
             rain: None,
             made_since: 0,
+            aprons: floodlight::Aprons::default(),
             field: FieldFrame::default(),
             glow: GlowPlane::default(),
             timing,
@@ -8630,6 +8693,37 @@ impl Renderer {
         );
     }
 
+    /// Adds an apron that floodlights light.
+    pub fn add_apron(&mut self, apron: floodlight::Apron) {
+        self.note("floodlit apron".into());
+        assert_eq!(apron.cells.len(), floodlight::ACROSS * floodlight::ALONG, "a floodlit apron's cells");
+        self.aprons.all.push(apron);
+    }
+
+    /// The aprons for a frame from `camera`, those that come near written
+    /// into the table.
+    fn place_aprons(&mut self, camera: glam::DVec3) -> [floodlight::Uniform; floodlight::KEPT] {
+        let (uniform, fill) = self.aprons.frame(camera);
+        let (width, rows) = (floodlight::ACROSS as u32, (floodlight::ALONG * floodlight::PARTS) as u32);
+        for (place, n) in fill {
+            let cells = &self.aprons.all[n].cells;
+            let texels: Vec<u16> = (0..floodlight::PARTS).flat_map(|part| cells.iter().map(move |cell| f32_to_half(cell[part]))).collect();
+            let texture = &self.tables.held.iter().find(|h| h.target == Target::Heightfield).expect("the heightfield").texture;
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x: 0, y: APRON_ROW + place as u32 * rows, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                bytemuck::cast_slice(&texels),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(2 * width), rows_per_image: None },
+                wgpu::Extent3d { width, height: rows, depth_or_array_layers: 1 },
+            );
+        }
+        uniform
+    }
+
     /// Replaces the stars.
     pub fn set_stars(&mut self, stars: &[Star]) {
         destroy(&std::mem::replace(&mut self.stars, star_buffer(&self.device, stars)));
@@ -8933,14 +9027,18 @@ impl Renderer {
             tile.bind_group = bind_group;
             tile.roads = None;
         }
-        for PavedLevel { chunks, field, .. } in self.pavement.values_mut() {
-            let surface = field.as_ref().map_or(&self.no_surface_view, |f| &f.view);
-            for chunk in chunks.iter_mut().filter(|chunk| chunk.roads == Some(key)) {
-                chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, self.slots.binding(chunk.slot), (&self.no_roads, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (surface, &self.surface_sampler));
-                chunk.roads = None;
-            }
-        }
+        self.unbind_pavement(|chunk| chunk.roads == Some(key));
         table.destroy();
+    }
+
+    /// Gives chunks of pavement neither roads nor a far field, until
+    /// `bind_pavement` gives them others.
+    fn unbind_pavement(&mut self, from: impl Fn(&PavedChunk) -> bool) {
+        for chunk in self.pavement.values_mut().flat_map(|level| &mut level.chunks).filter(|chunk| from(chunk)) {
+            chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, self.slots.binding(chunk.slot), (&self.no_roads, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (&self.no_surface_view, &self.surface_sampler));
+            chunk.roads = None;
+            chunk.field = None;
+        }
     }
 
     /// What each style of road is painted with, by its number.
@@ -8985,7 +9083,6 @@ impl Renderer {
         self.drop_pavement(key);
         let field = mesh.field.as_ref().map(|field| self.upload_field(field));
         let slots: Vec<u32> = mesh.chunks.iter().map(|_| self.slots.take(&self.device)).collect();
-        let surface = field.as_ref().map_or(&self.no_surface_view, |f| &f.view);
         let chunks = mesh
             .chunks
             .iter()
@@ -8996,11 +9093,16 @@ impl Renderer {
                     origin: chunk.origin,
                     vertices: buffer("pavement", &chunk.vertices, wgpu::BufferUsages::VERTEX),
                     indices: buffer("pavement", bytemuck::cast_slice(&chunk.indices), wgpu::BufferUsages::INDEX),
-                    count: chunk.indices.len() as u32,
+                    all: chunk.all.clone(),
+                    body: chunk.body.clone(),
+                    skirts: chunk.skirts.clone(),
+                    squares: chunk.squares.clone(),
+                    parts: chunk.parts.clone(),
                     grid_per_metre: chunk.grid_per_metre,
-                    bind_group: Self::group_of(&self.device, &self.layouts.tile_group, self.slots.binding(slot), (&self.no_roads, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (surface, &self.surface_sampler)),
+                    bind_group: Self::group_of(&self.device, &self.layouts.tile_group, self.slots.binding(slot), (&self.no_roads, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (&self.no_surface_view, &self.surface_sampler)),
                     slot,
                     roads: None,
+                    field: None,
                 }
             })
             .collect();
@@ -9010,6 +9112,9 @@ impl Renderer {
     fn drop_pavement(&mut self, key: u64) {
         if let Some(level) = self.pavement.remove(&key) {
             level.chunks.iter().for_each(|chunk| self.slots.give(chunk.slot));
+            if level.field.is_some() {
+                self.unbind_pavement(|chunk| chunk.field == Some(key));
+            }
             level.destroy();
         }
     }
@@ -9072,19 +9177,21 @@ impl Renderer {
     }
 
     /// Gives each chunk of pavement about to be drawn the table of roads
-    /// its draw names.
-    fn bind_pavement_roads(&mut self, draws: &[crate::pavement::Draw]) {
+    /// and the far field its draw names.
+    fn bind_pavement(&mut self, draws: &[crate::pavement::Draw]) {
         for draw in draws {
-            let wanted = draw.roads.map(|roads| roads.key).filter(|key| self.roads.contains_key(key));
-            let Some(PavedLevel { chunks, field, .. }) = self.pavement.get_mut(&draw.key) else { continue };
-            let Some(chunk) = chunks.get_mut(draw.chunk) else { continue };
-            if chunk.roads == wanted {
+            let roads = draw.roads.map(|roads| roads.key).filter(|key| self.roads.contains_key(key));
+            let view = draw.field.and_then(|key| Some((key, self.pavement.get(&key)?.field.as_ref()?.view.clone())));
+            let field = view.as_ref().map(|(key, _)| *key);
+            let Some(chunk) = self.pavement.get_mut(&draw.key).and_then(|level| level.chunks.get_mut(draw.chunk)) else { continue };
+            if chunk.roads == roads && chunk.field == field {
                 continue;
             }
-            let table = wanted.map_or(&self.no_roads, |key| &self.roads[&key]);
-            let surface = field.as_ref().map_or(&self.no_surface_view, |f| &f.view);
+            let table = roads.map_or(&self.no_roads, |key| &self.roads[&key]);
+            let surface = view.as_ref().map_or(&self.no_surface_view, |(_, view)| view);
             chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, self.slots.binding(chunk.slot), (table, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (surface, &self.surface_sampler));
-            chunk.roads = wanted;
+            chunk.roads = roads;
+            chunk.field = field;
         }
     }
 
@@ -9531,7 +9638,7 @@ impl Renderer {
                         // be (`landmark_fade`'s floor), where the camera
                         // is no higher than its top.
                         let up = middle.normalize();
-                        let over = ((camera - h.origin).dot(up) - cell.high as f64).max(0.0);
+                        let over = ((camera - h.origin).dot(up) - cell.high() as f64).max(0.0);
                         let level = ((over / far) as f32).max(0.01);
                         let on_ground = across / level.sqrt();
                         // The most of its triangles, the thickest
@@ -10096,7 +10203,7 @@ impl Renderer {
         laps.lap("render: surface");
         self.bind_roads(&view.terrain);
         self.prepare_shores(&view.terrain);
-        self.bind_pavement_roads(&view.pavement);
+        self.bind_pavement(&view.pavement);
         self.place_tiles(view);
         // A pixel's angle, as the shaders have it (`frame_uniform`).
         let pixel = 2.0 * (view.fov_y / 2.0).tan() / self.picture.1 as f32;
@@ -10104,6 +10211,7 @@ impl Renderer {
         laps.lap("render: bridges");
         self.write_lamps(&view.lamps);
         let mut uniform = frame_uniform(view, self.picture.0, self.picture.1, self.buildings_detail, self.aircraft.bounds, &self.field, &self.glow);
+        uniform.aprons = self.place_aprons(view.camera_pos);
         // At night no surface looks its shadows up: they are the sun's.
         let no_shadows = self.tuning.no_shadows || sunless(sun_elevation(view), view.ground.altitude, view.ground.radius);
         uniform.tuning[0] = Tuning { no_shadows, ..self.tuning }.bits();
@@ -10312,19 +10420,22 @@ impl Renderer {
         laps.lap("render: uniforms");
         self.prepare_casters(view, &cascades);
         laps.lap("render: casters");
-        let mut tops = self.caster_tops(view, &cascades);
-        self.prepare_bridge_casters(view, &cascades, &mut tops);
+        let mut heights = shadow::Heights::new(&cascades, view.ground.up, view.ground.height as f32);
+        self.caster_heights(view, &mut heights);
+        self.prepare_bridge_casters(view, &cascades, &mut heights);
         // The GPU copies while the frame's passes are recorded.
         if let Some(copying) = self.copying.take() {
             self.queue.submit([copying.finish()]);
         }
+        let lit = shadow::Lit::new(&heights, view.sun.direction.normalize(), view.sun.radius);
+        self.pavement_runs = self.find_pavement_runs(view, &lit);
         let cascades_uniform = CascadesUniform {
-            cascades: cascades.map(|c| CascadeUniform {
-                light: c.light.to_cols_array_2d(),
-                texel: [c.texel as f32, 1.0 / self.tuning.cascade_size as f32, 0.0, 0.0],
+            cascades: std::array::from_fn(|n| CascadeUniform {
+                light: cascades[n].light.to_cols_array_2d(),
+                texel: [cascades[n].texel as f32, 1.0 / self.tuning.cascade_size as f32, lit.searched[n] as f32, 0.0],
             }),
             up: shadow::up_along(&cascades[0], view.ground.up).extend(0.0).to_array(),
-            tops: tops.map(|t| t.0),
+            tops: lit.tops(),
         };
         self.queue.write_buffer(&self.cascades_buffer, 0, bytemuck::bytes_of(&cascades_uniform));
         self.casting_seen = Some(CastingSeen {
@@ -10861,6 +10972,10 @@ impl Renderer {
         if self.tuning.leaves_out(draw) || (OF_COMBAT.contains(&draw) || OF_RAIN.contains(&draw)) && !pipelines.pipelines.contains_key(&draw) {
             return Drawn::default();
         }
+        // `Pavement` draws it, in its own order (`draw_pavement`).
+        if matches!(draw, Draw::PavementClear | Draw::PavementSharp) {
+            return Drawn::default();
+        }
         pass.set_pipeline(pipelines.of(draw));
         pass.set_bind_group(0, self.tables.group(draw.stage()), &[]);
         if draw == Draw::OpenWater && sea_split() {
@@ -10875,9 +10990,9 @@ impl Renderer {
             Draw::Shore => self.draw_terrain(pass, view.expect("a view"), Quadrants::Shore),
             Draw::TerrainDepth => self.draw_terrain(pass, view.expect("a view"), Quadrants::All),
             Draw::SeaState => self.draw_terrain(pass, view.expect("a view"), Quadrants::Open),
-            Draw::Pavement => self.draw_pavement(pass, view.expect("a view"), false),
-            Draw::PavementDepth | Draw::PavementUnder => self.draw_pavement(pass, view.expect("a view"), true),
-            Draw::PavementUnflag => self.draw_pavement(pass, view.expect("a view"), false),
+            Draw::Pavement => self.draw_pavement(pass, view.expect("a view"), false, self.shades_pavement_apart(pipelines).then_some(pipelines)),
+            Draw::PavementDepth | Draw::PavementUnder => self.draw_pavement(pass, view.expect("a view"), true, None),
+            Draw::PavementUnflag => self.draw_pavement(pass, view.expect("a view"), false, None),
             Draw::LandUnder => self.draw_terrain(pass, view.expect("a view"), Quadrants::Land),
             Draw::OpenUnder => self.draw_terrain(pass, view.expect("a view"), Quadrants::Open),
             Draw::ShoreUnder => self.draw_terrain(pass, view.expect("a view"), Quadrants::Shore),
@@ -11045,6 +11160,7 @@ impl Renderer {
             let Some(level) = self.pavement.get(&draw.key) else { continue };
             let Some(chunk) = level.chunks.get(draw.chunk) else { continue };
             let below = level.below;
+            let field = chunk.field.and_then(|key| self.pavement.get(&key)?.field.as_ref());
             let roads = draw.roads.filter(|roads| chunk.roads == Some(roads.key));
             let [east, north] = chunk.grid_per_metre;
             let uniform = PavementUniform {
@@ -11056,12 +11172,17 @@ impl Renderer {
                 },
                 grid_east: [east[0], east[1], east[2], 0.0],
                 grid_north: [north[0], north[1], north[2], 0.0],
-                // The far mesh's field, or on a chunk of a level whether
-                // it hands over to its airport's far mesh.
-                field_origin: level.field.as_ref().map_or([0.0; 4], |f| (f.origin - view.camera_pos).as_vec3().extend(f.grid[2]).to_array()),
-                field_east: level.field.as_ref().map_or([0.0; 4], |f| [f.east[0], f.east[1], f.east[2], f.grid[0]]),
-                field_north: level.field.as_ref().map_or([0.0; 4], |f| [f.north[0], f.north[1], f.north[2], f.grid[1]]),
-                field_size: level.field.as_ref().map_or([0.0, 0.0, if draw.far { 1.0 } else { 0.0 }, 0.0], |f| [f.grid[3], f.grid[4], 1.0, 0.0]),
+                // The airport's far field, whether what is drawn is its far
+                // mesh or hands over to it, and whether there is one.
+                field_origin: field.map_or([0.0; 4], |f| (f.origin - view.camera_pos).as_vec3().extend(f.grid[2]).to_array()),
+                field_east: field.map_or([0.0; 4], |f| [f.east[0], f.east[1], f.east[2], f.grid[0]]),
+                field_north: field.map_or([0.0; 4], |f| [f.north[0], f.north[1], f.north[2], f.grid[1]]),
+                field_size: [
+                    field.map_or(0.0, |f| f.grid[3]),
+                    field.map_or(0.0, |f| f.grid[4]),
+                    if draw.far || level.field.is_some() { 1.0 } else { 0.0 },
+                    if field.is_some() { 1.0 } else { 0.0 },
+                ],
             };
             self.slots.set(chunk.slot, bytemuck::bytes_of(&uniform));
         }
@@ -11134,37 +11255,104 @@ impl Renderer {
         drawn
     }
 
-    /// Each chunk in one draw, its pavement and then its paint over it:
-    /// a chunk's paint lies on its own pavement, the triangles of the
-    /// lattice it is cut into being the chunk's (`landmark_paving`). A
-    /// paint's blur that reaches over a tile's edge is drawn under the
-    /// next chunk's pavement where that is drawn after it: a pixel at
-    /// most, where paint crosses the edge.
-    /// The pavement's chunks; or, `depth_only`, those it says to draw for
-    /// their depth before the terrain (`Draw::PavementDepth`).
-    fn draw_pavement(&self, pass: &mut wgpu::RenderPass, view: &View, depth_only: bool) -> Drawn {
+    /// Each run of a chunk's squares in one draw, each square's pavement
+    /// and then its paint over it: a square's paint lies on its own
+    /// pavement, the triangles of the lattice it is cut into being the
+    /// square's (`landmark_paving`). A paint's blur that reaches over a
+    /// square's edge is drawn under the next square's pavement where that
+    /// is drawn after it: a pixel at most, where paint crosses the edge.
+    /// Or, `depth_only`, those it says to draw for their depth before the
+    /// terrain (`Draw::PavementDepth`): the pavement alone. A fringe
+    /// covers no pixel whole, and paint none that its pavement does not.
+    fn draw_pavement(&self, pass: &mut wgpu::RenderPass, view: &View, depth_only: bool, apart: Option<&Pipelines>) -> Drawn {
         let mut drawn = Drawn::default();
-        let chunks: Vec<(&crate::pavement::Draw, &PavedLevel, &PavedChunk)> = view
+        let chunks: Vec<(&crate::pavement::Draw, &PavedChunk, &PavementRuns)> = view
             .pavement
             .iter()
-            .filter(|draw| !depth_only || draw.depth)
-            .filter_map(|draw| {
-                let level = self.pavement.get(&draw.key)?;
-                Some((draw, level, level.chunks.get(draw.chunk)?))
-            })
+            .zip(&self.pavement_runs)
+            .filter(|(draw, _)| !depth_only || draw.depth)
+            .filter_map(|(draw, runs)| Some((draw, self.pavement.get(&draw.key)?.chunks.get(draw.chunk)?, runs)))
             .collect();
-        for &(_, _, chunk) in &chunks {
-            if chunk.count == 0 {
-                continue;
+        // The skirts first, so that none covers the paint beside it.
+        let lists: &[fn(&PavedChunk) -> &Vec<u32>] = if depth_only { &[|c| &c.body] } else { &[|c| &c.skirts, |c| &c.all] };
+        // Whose pipeline is set, by `draw` first.
+        let mut set = Draw::Pavement;
+        for ((n, list), &(draw, chunk, runs)) in lists.iter().enumerate().flat_map(|list| chunks.iter().map(move |chunk| (list, chunk))) {
+            let of = list(chunk);
+            let whole = [(of[draw.squares[0]]..of[draw.squares[1]], Draw::Pavement)];
+            // The skirts, which reach lower than their squares, as `Pavement`.
+            let runs = if apart.is_some() && n > 0 { &runs[..] } else { &whole };
+            for (k, (range, by)) in runs.iter().filter(|(range, _)| !range.is_empty()).enumerate() {
+                if let Some(pipelines) = apart.filter(|_| set != *by) {
+                    pass.set_pipeline(pipelines.of(*by));
+                    set = *by;
+                }
+                if k == 0 {
+                    pass.set_bind_group(1, &chunk.bind_group, &[]);
+                    pass.set_vertex_buffer(0, chunk.vertices.slice(..));
+                    pass.set_index_buffer(chunk.indices.slice(..), wgpu::IndexFormat::Uint32);
+                }
+                drawn.triangles += range.len() as u64 / 3;
+                pass.draw_indexed(range.clone(), 0, 0..1);
+                drawn.draw_calls += 1;
             }
-            pass.set_bind_group(1, &chunk.bind_group, &[]);
-            pass.set_vertex_buffer(0, chunk.vertices.slice(..));
-            pass.set_index_buffer(chunk.indices.slice(..), wgpu::IndexFormat::Uint32);
-            drawn.triangles += chunk.count as u64 / 3;
-            pass.draw_indexed(0..chunk.count, 0, 0..1);
-            drawn.draw_calls += 1;
         }
         drawn
+    }
+
+    /// Whether the pavement no shadow may lie on is drawn apart: not
+    /// where it is counted or shows its paint's cover, and not at night,
+    /// which has no shadows and a shader of its own.
+    fn shades_pavement_apart(&self, pipelines: &Pipelines) -> bool {
+        std::ptr::eq(pipelines, &self.pipelines)
+            && self.paint_cover == PaintShown::Lit
+            && !matches!(self.tuning.light, Daylight::Night | Daylight::Dark)
+            && [Draw::PavementClear, Draw::PavementSharp].iter().all(|draw| pipelines.pipelines.contains_key(draw))
+    }
+
+    /// Each pavement draw in runs, by which draw shades them as `Pavement`
+    /// would with the least work (`shadow::Lit`): square by square, and
+    /// those near and not clear whole part by part.
+    fn find_pavement_runs(&self, view: &View, lit: &shadow::Lit) -> Vec<PavementRuns> {
+        view
+            .pavement
+            .iter()
+            .map(|draw| {
+                let mut runs = PavementRuns::default();
+                let Some(chunk) = self.pavement.get(&draw.key).and_then(|level| level.chunks.get(draw.chunk)) else { return runs };
+                let offset = (chunk.origin - view.camera_pos).as_vec3();
+                let vertical = chunk.origin.normalize().as_vec3();
+                let by = |ground: &shadow::Bounds| match lit.shadows(&ground.from_camera(offset, vertical, view.ground.up)) {
+                    shadow::Shadows::None => Draw::PavementClear,
+                    shadow::Shadows::Sharp => Draw::PavementSharp,
+                    shadow::Shadows::Soft => Draw::Pavement,
+                };
+                // A few triangles are drawn with those before them where
+                // those are drawn with no less: another draw costs more.
+                let work = |by: Draw| [Draw::PavementClear, Draw::PavementSharp, Draw::Pavement].iter().position(|draw| *draw == by);
+                let mut add = |range: std::ops::Range<u32>, by: Draw| match runs.last_mut() {
+                    _ if range.is_empty() => {}
+                    Some((last, was)) if last.end == range.start && (*was == by || (range.len() < 3 * FEW_PAVED && work(*was) > work(by))) => last.end = range.end,
+                    _ => runs.push((range, by)),
+                };
+                for n in draw.squares[0]..draw.squares[1] {
+                    if chunk.all[n] == chunk.all[n + 1] {
+                        continue;
+                    }
+                    let whole = by(&chunk.squares[n]);
+                    if whole == Draw::PavementClear || chunk.parts[n].is_empty() || lit.far(offset + chunk.squares[n].centre, chunk.squares[n].radius) {
+                        add(chunk.all[n]..chunk.all[n + 1], whole);
+                        continue;
+                    }
+                    let mut from = chunk.all[n];
+                    for part in &chunk.parts[n] {
+                        add(from..part.end, by(&part.about));
+                        from = part.end;
+                    }
+                }
+                runs
+            })
+            .collect()
     }
 
     /// How many of a landmark's indices, from its first, are of bodies that
@@ -11460,31 +11648,26 @@ impl Renderer {
         }
     }
 
-    /// How high the landmarks drawn into each cascade reach
-    /// (`prepare_casters`, `shadow::Tops`).
-    fn caster_tops(&self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES]) -> [shadow::Tops; shadow::CASCADES] {
-        std::array::from_fn(|layer| {
-            let mut tops = shadow::Tops::EMPTY;
-            // `runs`: the instances drawn, each group a run of `PLACED_RUN`.
-            let mut add = |key: u64, runs: Option<&std::ops::Range<u32>>| {
-                let landmark = &self.landmarks[&key];
-                let offset = (landmark.origin - view.camera_pos).as_vec3();
-                let vertical = landmark.origin.normalize().as_vec3();
-                let groups = match runs {
-                    Some(range) => &landmark.caster_groups[range.start as usize / PLACED_RUN..(range.end as usize).div_ceil(PLACED_RUN)],
-                    None => &landmark.merged_groups[..],
-                };
-                for group in groups {
-                    let top = shadow::top(offset, group.centre, group.radius, group.high, vertical, view.ground.up);
-                    tops.add(&cascades[layer], offset + group.centre, group.radius, top);
-                }
-            };
-            for batch in &self.caster_batches[layer] {
-                batch.keys.iter().for_each(|&key| add(key, None));
-                batch.runs.iter().for_each(|(key, range)| add(*key, Some(range)));
+    /// How high the landmarks drawn into the cascades reach
+    /// (`prepare_casters`).
+    fn caster_heights(&self, view: &View, heights: &mut shadow::Heights) {
+        // Each once, however many cascades draw it: whole, or a stretch of
+        // its instances, each group a run of `PLACED_RUN`.
+        let batches = || self.caster_batches.iter().flatten();
+        let whole = batches().flat_map(|batch| &batch.keys).map(|&key| (key, 0, usize::MAX));
+        let runs = batches().flat_map(|batch| &batch.runs).map(|(key, range)| (*key, range.start as usize / PLACED_RUN, (range.end as usize).div_ceil(PLACED_RUN)));
+        let mut casters: Vec<(u64, usize, usize)> = whole.chain(runs).collect();
+        casters.sort_unstable();
+        casters.dedup();
+        for (key, first, end) in casters {
+            let landmark = &self.landmarks[&key];
+            let offset = (landmark.origin - view.camera_pos).as_vec3();
+            let vertical = landmark.origin.normalize().as_vec3();
+            for group in landmark.merged_groups[first..end.min(landmark.merged_groups.len())].iter().flatten() {
+                let group = shadow::Bounds { centre: group.centre, radius: group.radius, low: group.low, high: group.high };
+                heights.add(&group.from_camera(offset, vertical, view.ground.up));
             }
-            tops
-        })
+        }
     }
 
     /// Whether a cascade's pass draws nothing (`draw_casters`,
@@ -11526,12 +11709,14 @@ impl Renderer {
     /// For each cascade that bridges cast into, the tiles whose shadows
     /// can reach the part of the view in it (`Bridges::casters`). Their
     /// ranges are copied together when they change, so that each cascade
-    /// stays one draw. `tops` is given how high they reach.
-    fn prepare_bridge_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES], tops: &mut [shadow::Tops; shadow::CASCADES]) {
+    /// stays one draw. `heights` is given how high they reach.
+    fn prepare_bridge_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES], heights: &mut shadow::Heights) {
         let b = &mut self.bridges;
         let elevation = view.sun.direction.dot(view.ground.up).asin();
         let tan_y = (view.fov_y * 0.5).tan();
         let aspect = self.picture.0 as f32 / self.picture.1 as f32;
+        // Whether each cell of each tile casts into any.
+        let mut cells: Vec<Vec<bool>> = vec![Vec::new(); b.casting.len()];
         for (layer, casters) in b.casters.iter_mut().enumerate() {
             let cascade = &cascades[layer];
             let mut ranges: Vec<std::ops::Range<u32>> = Vec::new();
@@ -11568,7 +11753,7 @@ impl Renderer {
                         None => ranges.push(range),
                     }
                 };
-                for key in b.casting.iter().filter(|key| cast.contains(key)) {
+                for (i, key) in b.casting.iter().enumerate().filter(|(_, key)| cast.contains(key)) {
                     let held = &b.held[key];
                     let (tile, end) = (held.indices.0, held.indices.0 + held.indices.1);
                     if end == tile {
@@ -11580,23 +11765,21 @@ impl Renderer {
                     if !needs(held.centre, held.around) {
                         continue;
                     }
-                    let mut reaches = |cell: &crate::bridges::Cell| {
-                        let top = shadow::top(offset, cell.centre, cell.radius, cell.high, cell.up, view.ground.up);
-                        tops[layer].add(cascade, offset + cell.centre, cell.radius, top);
-                    };
+                    let casts = &mut cells[i];
+                    casts.resize(held.cells.len(), false);
                     if held.cells.len() < 2 {
-                        held.cells.iter().for_each(&mut reaches);
+                        casts.fill(true);
                         add(held, tile..end);
                         continue;
                     }
-                    for cell in &held.cells {
+                    for (n, cell) in held.cells.iter().enumerate() {
                         // Houses cast only into the finer cascades
                         // (`HOUSE_CASCADES`).
                         if cell.count == 0 || (layer >= crate::bridges::HOUSE_CASCADES && cell.thickest <= crate::HOUSE_THICKNESS) || !needs(cell.centre, cell.radius) {
                             continue;
                         }
                         let count = cell.bands.iter().find(|band| band.thinnest <= half_texel).map_or(cell.count, |band| band.indices);
-                        reaches(cell);
+                        casts[n] = true;
                         add(held, tile + cell.offset..tile + cell.offset + count);
                     }
                 }
@@ -11623,6 +11806,17 @@ impl Renderer {
                 }));
             }
             copy_runs(&self.device, &mut self.copying, &b.indices, &casters.ranges, casters.packed.as_ref().unwrap(), 0);
+        }
+        for (key, casts) in b.casting.iter().zip(&cells) {
+            let held = &b.held[key];
+            let offset = (held.origin - view.camera_pos).as_vec3();
+            for cell in held.cells.iter().zip(casts).filter(|(_, casts)| **casts).map(|(cell, _)| cell) {
+                // Near enough for it to matter where in the cell they are.
+                let whole = [cell.whole()];
+                for lump in if heights.far(offset + cell.centre, cell.radius) { &whole[..] } else { &cell.lumps } {
+                    heights.add(&lump.from_camera(offset, cell.up, view.ground.up));
+                }
+            }
         }
     }
 
@@ -12025,7 +12219,7 @@ mod tests {
     /// nonuniform scale, rotation and runs crossing the final partial run.
     #[test]
     fn placed_runs_keep_every_shadow_that_can_reach_the_view() {
-        let prototype = [CasterGroup { centre: Vec3::new(0., 0., 0.5), radius: 1., high: 1.5, thinnest: 0.1, widest: 2. }];
+        let prototype = [CasterGroup { centre: Vec3::new(0., 0., 0.5), radius: 1., high: 1.5, low: -0.5, thinnest: 0.1, widest: 2. }];
         let placements: Vec<_> = (0..259).map(|i| crate::landmark::Placement {
             translation: [((i % 17) as f32 - 8.) * 100., (i / 17) as f32 * 70., -300.],
             ordinal: i,
@@ -12053,7 +12247,7 @@ mod tests {
     fn merged_groups_hold_every_group() {
         let part = |i: usize, n: usize| ((i * n) % 97) as f32 * 8.0 - 388.0;
         let groups: Vec<_> = (0..500)
-            .map(|i| CasterGroup { centre: Vec3::new(part(i, 5), part(i, 11), part(i, 29)), radius: 1.0 + (i % 40) as f32, high: part(i, 31), thinnest: 0.1, widest: 2.0 })
+            .map(|i| CasterGroup { centre: Vec3::new(part(i, 5), part(i, 11), part(i, 29)), radius: 1.0 + (i % 40) as f32, high: part(i, 31), low: part(i, 31) - 1.0, thinnest: 0.1, widest: 2.0 })
             .collect();
         let merged = merged_groups(&groups);
         assert!(merged.len() < groups.len());

@@ -56,6 +56,7 @@ The solids of a flight above San Francisco use 2 MB to 9 MB.
 - The aircraft flies under seven large bridges, and strikes the deck of each.
 - 240 random passes low above San Francisco agree with the drawn triangles.
 - No runway near San Francisco Bay has an object on it.
+- The terminals and jet bridges of three airports are solid. A start at a stand does not break the aircraft.
 
 ## Limits
 

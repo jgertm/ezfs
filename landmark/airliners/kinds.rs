@@ -12,6 +12,10 @@
 //! - Boeing 777-300ER: D6-58329-2, revision G, 2.2.2 and 2.3.2.
 //!   <https://www.boeing.com/content/dam/boeing/v2/airports/acaps/777-200LR-300ER-F_Rev_G.pdf>
 //!
+//! A door's place and its sill are from the same documents, the sill the
+//! middle of its range: Embraer figure 2.1 and table 2.2; 737, 2.7.1 and
+//! 2.3.3; 787, 2.7.1 and 2.3.2; 777, 2.7.1 and 2.3.2.
+//!
 //! The rest (a wing's edges, the fin, the stabilizer, a nacelle's length)
 //! is measured on the same drawings, to about 0.3 m.
 
@@ -40,6 +44,9 @@ pub struct Kind {
     pub width: f32,
     pub depth: f32,
     pub belly: f32,
+    /// The doors on the left that a jet bridge serves: how far back the
+    /// middle of each is, and the height of its sill.
+    pub doors: &'static [[f32; 2]],
     pub nose_gear: f32,
     pub main_gear: f32,
     /// Between the main legs.
@@ -103,6 +110,7 @@ pub const KINDS: [Kind; 4] = [
         width: 3.01,
         depth: 3.35,
         belly: 1.45,
+        doors: &[[5.16, 2.58]],
         nose_gear: 4.13,
         main_gear: 15.53,
         track: 5.20,
@@ -128,6 +136,7 @@ pub const KINDS: [Kind; 4] = [
         width: 3.76,
         depth: 4.01,
         belly: 1.48,
+        doors: &[[5.03, 2.67]],
         nose_gear: 4.09,
         main_gear: 19.69,
         track: 5.72,
@@ -153,6 +162,7 @@ pub const KINDS: [Kind; 4] = [
         width: 5.77,
         depth: 5.94,
         belly: 1.8,
+        doors: &[[6.30, 4.52], [18.36, 4.61]],
         nose_gear: 5.41,
         main_gear: 31.24,
         track: 9.80,
@@ -178,6 +188,7 @@ pub const KINDS: [Kind; 4] = [
         width: 6.20,
         depth: 6.20,
         belly: 2.42,
+        doors: &[[6.74, 4.97], [17.07, 5.06]],
         nose_gear: 5.89,
         main_gear: 37.11,
         track: 10.97,

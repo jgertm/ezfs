@@ -13,7 +13,7 @@ use terrain::{Carve, GRID, Surface, Tile, TileId, UNIT};
 
 const BLOCK_LEVEL: u8 = 8;
 const LEAF: u8 = 13;
-const AIRPORTS: [&str; 3] = ["kpao", "ksfo", "ksql"];
+const AIRPORTS: [&str; 5] = ["koak", "kpao", "ksfo", "ksjc", "ksql"];
 
 fn carves() -> Vec<Carve> {
     let mut files: Vec<String> = AIRPORTS.iter().map(|a| format!("assets/airports/{a}_airport.carve.json")).collect();
@@ -194,6 +194,8 @@ fn inside(area: &terrain::CarveArea, level: u8) -> Vec<(TileId, usize, usize, f6
 
 #[test]
 fn the_ground_inside_a_carve_is_the_carve() {
+    // The bridges' carve comes after the others and has its own samples.
+    let under_bridges: HashSet<(i64, i64)> = nodes().iter().map(|&(x, y, _)| (x, y)).collect();
     for carve in carves() {
         // The leaves hold the carve as their lattice draws it: a grid
         // finer than the leaf coarsened to it (`CarveArea::coarsened`).
@@ -205,6 +207,9 @@ fn the_ground_inside_a_carve_is_the_carve() {
                 let t = tiles.entry(id).or_insert_with(|| tile("bay_area", id).unwrap());
                 if t.water[j * GRID + i] > 0 {
                     water += 1;
+                    continue;
+                }
+                if under_bridges.contains(&(id.x as i64 * (GRID as i64 - 1) + i as i64, id.y as i64 * (GRID as i64 - 1) + j as i64)) {
                     continue;
                 }
                 let Some(want) = area.surface.height(lat, lon) else { continue };

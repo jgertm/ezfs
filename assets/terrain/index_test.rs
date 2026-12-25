@@ -65,9 +65,9 @@ fn every_file_there_is_listed() {
     let missing: Vec<&String> = listed.difference(&found).take(10).collect();
     assert!(unlisted.is_empty(), "files the index does not list: {unlisted:?}");
     assert!(missing.is_empty(), "listed by the index but not there: {missing:?}");
-    // The world's 43,690 tiles, the Bay Area's 12,285, and six of the
-    // finer ground under Palo Alto's and San Carlos's runways.
-    assert_eq!(built.index.tiles().count(), 55_981);
+    // The world's 43,690 tiles, the Bay Area's 12,285, and four of the
+    // finer ground under Palo Alto's runway.
+    assert_eq!(built.index.tiles().count(), 55_979);
 }
 
 #[test]
@@ -78,9 +78,9 @@ fn the_root_and_the_pages_are_small() {
     assert!(root < 2048, "the root of the index is {root} bytes");
     let pages = &built().pages;
     // Two top pages and 128 below them for the world, one for each of
-    // the Bay Area's nine root tiles, and one for each of the six of the
-    // finer ground under Palo Alto's and San Carlos's runways.
-    assert_eq!(pages.len(), 2 + 128 + 9 + 6);
+    // the Bay Area's nine root tiles, and one for each of the four of the
+    // finer ground under Palo Alto's runway.
+    assert_eq!(pages.len(), 2 + 128 + 9 + 4);
     for path in pages {
         let size = fs::metadata(path).unwrap().len() as usize;
         assert!(size <= 16 + 171 + 8 * MAX_DIGESTS, "{path} is {size} bytes");

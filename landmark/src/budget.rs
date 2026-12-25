@@ -8,9 +8,10 @@
 //! - `triangles`: of each level, its mesh's and its pavement's, finest
 //!   first. A level of `TRIANGLES[k]` is held to the k-th budget; the
 //!   levels past the last are held to the last.
-//! - `draws`: the most draws the landmark adds to a frame in view: one
-//!   for its mesh, one for each chunk of its pavement
-//!   (`paving::Paving::chunks`), and one for an airport's far field.
+//! - `draws`: the draws the landmark adds to a frame that has each of its
+//!   parts at one level: one for its mesh, one for each chunk of its
+//!   pavement (`paving::Paving::chunks`), and one for an airport's far
+//!   field. A chunk whose squares are at several levels takes more.
 //!   Its shadow casters are left out: how many cascades a landmark
 //!   falls in depends on the view.
 //! - `bytes`: of its largest level as the page holds it, the mesh and
@@ -40,18 +41,17 @@ pub struct Budget {
 
 /// Every landmark's but the exceptions'.
 pub const BUDGET: Budget = Budget {
-    // The finest levels: 43,945 at Oakland airport, 40,810 at Apple
-    // Park and 39,343 at the Colma cemeteries, the most. The second: 39,343 at Colma, whose finest
+    // The finest levels: 40,810 at Apple Park and 39,343 at the Colma
+    // cemeteries, the most. The second: 39,343 at Colma, whose finest
     // and second levels are the same mesh. The third: 26,384 on the Bay
     // Bridge's western crossing. The fourth: 3,000 on the Dumbarton
-    // Bridge. Coarser: 1,714 at Oakland airport.
+    // Bridge.
     triangles: &[50_000, 45_000, 30_000, 6_000, 3_000],
-    // 9 at Travis Air Force Base and 8 at Oakland airport: the mesh, a
+    // 9 at Travis Air Force Base: the mesh, a
     // draw for each chunk of pavement, and the far field. One for most
     // landmarks.
     draws: 9,
-    // 3.8 MB at San Carlos airport, 3.5 at Palo Alto's, 2.5 at
-    // Oakland's.
+    // 3.8 MB at San Carlos airport, 3.5 at Palo Alto's.
     bytes: 4 << 20,
     // 727 at Oakland airport, 521 at Travis, 400 on the Bay Bridge's
     // suspension span.
@@ -70,10 +70,24 @@ pub struct Exception {
 pub const EXCEPTIONS: &[Exception] = &[
     // San Francisco International: 6.4 km by 4 km of pavement at a
     // tolerance of 0.1 m, 528,800 triangles in its finest level and 34 MB
-    // as the page holds it; ten draws; 1,258 lights.
+    // as the page holds it; ten draws; 1,443 lights,
+    // 211 of them masts of floodlights over its stands.
     Exception {
         name: "SAN FRANCISCO INTL airport",
-        budget: Budget { triangles: &[560_000, 370_000, 230_000, 68_000, 24_000], draws: 11, bytes: 37 << 20, lights: 1400 },
+        budget: Budget { triangles: &[560_000, 370_000, 230_000, 68_000, 24_000], draws: 11, bytes: 37 << 20, lights: 1550 },
+    },
+    // Oakland: 3.9 km² of pavement on two fields at a tolerance of 0.1 m,
+    // 386,800 triangles in its finest level and 25 MB as the page holds it.
+    Exception {
+        name: "OAKLAND SAN FRANCISCO BAY airport",
+        budget: Budget { triangles: &[410_000, 300_000, 190_000, 62_000, 15_000], draws: 9, bytes: 27 << 20, lights: 1400 },
+    },
+    // San José International: 3.4 km by 1 km, two runways with taxiways on
+    // both sides, 1.92 km² of pavement at a tolerance of 0.1 m: 188,422
+    // triangles in its finest level, and 11.4 MB as the page holds it.
+    Exception {
+        name: "MINETA SAN JOSE INTL airport",
+        budget: Budget { triangles: &[200_000, 130_000, 64_000, 20_000, 10_000], bytes: 12 << 20, ..BUDGET },
     },
     // San Carlos and Palo Alto airports: their pavement's paint is in
     // the gallery's runway scenes, at a tolerance of 0.1 m: 69,072 and

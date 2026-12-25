@@ -58,7 +58,8 @@ struct VsOut {
     @location(0) position: vec3f,
     @location(2) height: f32,
     @location(4) distance: f32,
-    // The light here, as `lighting` gives it, and the haze between here
+    // The light here, as `lighting` gives it, an apron's floodlights with
+    // the sky's (`flood_ground`), and the haze between here
     // and the camera. Both change over kilometres, not over a pixel, and
     // are worked out at the vertices; open water's triangles are larger
     // and its shader looks the haze up again (water_pass.wgsl).
@@ -138,6 +139,14 @@ fn vs(in: VsIn) -> VsOut {
     let ndc = clip.xy / max(abs(clip.w), 1e-6);
     let pixel = (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * frame.viewport.xy;
     let haze = haze(normalize(position), length(position));
+    let switch_light = 0.5 * dot(light.sky, vec3f(0.2126, 0.7152, 0.0722));
+    // The floodlights of an apron, with the sky's light: from above too,
+    // and as wide as the vertices are close, so none of it is a fragment's
+    // work.
+    var above = light.sky;
+    if switch_light < ROADWAY_SWITCH {
+        above += flood_ground(position);
+    }
     return VsOut(
         clip,
         position,
@@ -145,11 +154,11 @@ fn vs(in: VsIn) -> VsOut {
         clip.w,
         light.sun,
         light.moon,
-        light.sky,
+        above,
         haze.added,
         haze.transmittance,
         grid_of(in.index),
-        0.5 * dot(light.sky, vec3f(0.2126, 0.7152, 0.0722)),
+        switch_light,
     );
 }
 

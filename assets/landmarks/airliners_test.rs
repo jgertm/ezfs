@@ -1,6 +1,6 @@
-//! The airliners as built on the stands of each airport that has them: their sizes
-//! against the makers', where they stand against the map, and what each
-//! level of detail costs.
+//! The airliners and jet bridges as built at each airport that has them: their
+//! sizes against the makers', where they stand against the map, and what
+//! each level of detail costs.
 use std::fs;
 
 use geodesy::{Geodetic, to_ecef};
@@ -21,6 +21,16 @@ fn read(path: &str) -> String {
 
 fn entries(airport: &str) -> Vec<Entry> {
     serde_json::from_str(&read(&format!("assets/landmarks/{airport}_airliners.entries.json"))).unwrap()
+}
+
+fn airliners(airport: &str) -> Vec<Entry> {
+    entries(airport).into_iter().filter(|e| !e.name.ends_with(BRIDGES)).collect()
+}
+
+const BRIDGES: &str = "jet bridges";
+
+fn bridges(airport: &str) -> Vec<Value> {
+    serde_json::from_str(&read(&format!("assets/landmarks/{airport}_airliners.bridges.json"))).unwrap()
 }
 
 fn survey(airport: &str) -> Vec<Value> {
@@ -67,7 +77,7 @@ fn the_gates_are_nearly_full() {
         let survey = survey(airport);
         let widebodies = survey.iter().filter(|a| a["span"].as_f64().unwrap() > 52.0).count();
         assert!(survey.len() >= least && widebodies >= wide, "{airport}: {} airliners, {widebodies} of them wide", survey.len());
-        let placed: usize = entries(airport).iter().map(|e| level(e, 0).placements.len()).sum();
+        let placed: usize = airliners(airport).iter().map(|e| level(e, 0).placements.len()).sum();
         assert_eq!(placed, survey.len(), "{airport}");
     }
 }
@@ -130,7 +140,7 @@ fn airliners_are_clear_of_each_other_and_of_the_taxiways() {
 fn each_stands_where_the_survey_has_it() {
     for airport in AIRPORTS {
         let mut stood: Vec<DVec3> = Vec::new();
-        for entry in entries(airport) {
+        for entry in airliners(airport) {
             let placed = level(&entry, 3);
             stood.extend(placed.placements.iter().map(|p| placed.model.origin + p.translation.as_dvec3()));
             for p in &placed.placements {
@@ -142,6 +152,63 @@ fn each_stands_where_the_survey_has_it() {
             let [lat, lon, ground] = ["lat", "lon", "ground"].map(|k| a[k].as_f64().unwrap());
             let at = to_ecef(Geodetic::from_degrees(lat, lon, ground));
             assert!(stood.iter().any(|p| p.distance(at) < 0.01), "{airport}: way {}", a["way"]);
+        }
+    }
+}
+
+/// The sills of the doors that a bridge serves, m, with the most and the
+/// least that a load makes them: the makers' tables (landmark/airliners/kinds.rs).
+const SILLS: [(&str, &[[f64; 2]]); 4] = [("E175", &[[2.54, 2.62]]), ("737-800", &[[2.59, 2.74]]), ("787-9", &[[4.24, 4.80], [4.42, 4.80]]), ("777-300ER", &[[4.80, 5.13], [4.92, 5.20]])];
+
+/// Oshkosh AeroTech's sheet: 12.46 m is its shortest bridge drawn in, 47.21
+/// its longest drawn out. FAA AC 150/5220-21C: a ramp is 1 in 12 at most.
+#[test]
+fn jet_bridges_meet_the_doors() {
+    for (airport, least, docked) in [("ksfo", 120, 95), ("koak", 27, 23), ("ksjc", 34, 32)] {
+        let map = Extract::from_json(&read(&format!("assets/landmarks/maps/{airport}_map.osm.json"))).unwrap();
+        let plan = Plan::at(Geodetic::from_degrees(map.bounds.south, map.bounds.west, 0.0));
+        let flat = |lat: f64, lon: f64| plan.of(to_ecef(Geodetic::from_degrees(lat, lon, 0.0))).truncate();
+        let parked: Vec<(Value, Vec<Vec<DVec2>>)> = survey(airport)
+            .into_iter()
+            .map(|a| {
+                let parts: Vec<Vec<[f64; 2]>> = serde_json::from_value(a["outline"].clone()).unwrap();
+                (a, parts.iter().map(|part| part.iter().map(|p| flat(p[0], p[1])).collect()).collect())
+            })
+            .collect();
+        let far = |p: DVec2, parts: &[Vec<DVec2>]| parts.iter().flat_map(|part| (0..part.len()).map(move |n| distance(p, part[n], part[(n + 1) % part.len()]))).fold(f64::INFINITY, f64::min);
+        let bridges = bridges(airport);
+        assert!(bridges.len() >= least, "{airport}: {} jet bridges", bridges.len());
+        assert!(bridges.iter().filter(|b| !b["serves"].is_null()).count() >= docked, "{airport}");
+        for b in &bridges {
+            let way = b["way"].as_i64().unwrap();
+            let place = |key: &str| {
+                let [lat, lon, up] = [0, 1, 2].map(|n| b[key][n].as_f64().unwrap());
+                (flat(lat, lon), up)
+            };
+            let ((rotunda, gate), (end, sill)) = (place("rotunda"), place("end"));
+            let length = b["length"].as_f64().unwrap();
+            assert!((12.45..47.22).contains(&length), "{airport}, way {way}: {length:.1} m long");
+            assert!((gate - sill).abs() < length / 12.0, "{airport}, way {way}: {:.1} m in {length:.1} m", gate - sill);
+            let line: Vec<DVec2> = map.line(map.way(way).unwrap()).unwrap().into_iter().map(|(lat, lon)| flat(lat, lon)).collect();
+            assert!(line.windows(2).any(|s| distance(rotunda, s[0], s[1]) < 0.1), "{airport}, way {way}: its rotunda is off the mapped line");
+            for (a, parts) in &parked {
+                let serves = b["serves"][0] == a["way"];
+                if serves {
+                    let door = b["serves"][1].as_u64().unwrap() as usize;
+                    let [low, high] = SILLS.iter().find(|s| a["kind"] == s.0).unwrap().1[door];
+                    // The apron slopes under an airliner.
+                    let up = sill - a["ground"].as_f64().unwrap();
+                    assert!((low - 0.5..high + 0.5).contains(&up), "{airport}, way {way}: its floor is {up:.2} m up, the sill {low} to {high}");
+                    assert!(far(end, parts) < 0.6, "{airport}, way {way}: its cab is {:.1} m from the airliner", far(end, parts));
+                }
+                // Up to the cab, nothing of the tunnel is under an airliner.
+                let gap = (0..=17).map(|n| far(rotunda.lerp(end, f64::from(n) / 21.0), parts)).fold(f64::INFINITY, f64::min);
+                assert!(gap > if serves { 0.5 } else { 3.0 }, "{airport}, way {way}: {gap:.1} m from the airliner of way {}", a["way"]);
+            }
+        }
+        for entry in entries(airport).iter().filter(|e| e.name.ends_with(BRIDGES)) {
+            let triangles: Vec<u64> = entry.levels.iter().map(|l| l.triangles).collect();
+            assert!(triangles.windows(2).all(|w| w[1] * 4 < w[0] * 3), "{}: {triangles:?}", entry.name);
         }
     }
 }

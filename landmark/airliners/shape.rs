@@ -1,5 +1,6 @@
 //! An airliner's shape at each level of detail: sweeps of a few rings,
-//! each closed. Its axes: x forward of the main legs, y left, z up from
+//! each closed; and the plain parts that the jet bridges are made of
+//! (`bridges.rs`). An airliner's axes: x forward of the main legs, y left, z up from
 //! the ground.
 
 use glam::{DVec3, Vec3};
@@ -27,11 +28,21 @@ pub const LIVERIES: [Livery; 4] = [
 ];
 
 const METAL: u8 = material::GALVANIZED_STEEL;
-const TYRE: u8 = material::REGIONAL_ROOF + 5;
+pub const TYRE: u8 = material::REGIONAL_ROOF + 5;
 
 /// What a side sees of the sky, by how much its normal points up: chosen.
 fn sky(up: f32) -> f32 {
     (0.6 + 0.4 * up).clamp(0.25, 1.0)
+}
+
+/// Adds a part. Parts of one template share it.
+fn sweep(model: &mut Model, template: Template, rings: Vec<Ring>) {
+    let n = model.templates.iter().position(|t| *t == template).unwrap_or_else(|| {
+        model.templates.push(template);
+        model.templates.len() - 1
+    });
+    let reach = rings[0].anchor.distance(rings[rings.len() - 1].anchor) / 2.0;
+    model.sweeps.push(Sweep { template: n as u16, reach, rings });
 }
 
 struct Build<'a> {
@@ -40,18 +51,8 @@ struct Build<'a> {
 }
 
 impl Build<'_> {
-    fn template(&mut self, template: Template) -> u16 {
-        let n = self.model.templates.iter().position(|t| *t == template).unwrap_or_else(|| {
-            self.model.templates.push(template);
-            self.model.templates.len() - 1
-        });
-        n as u16
-    }
-
     fn sweep(&mut self, template: Template, rings: Vec<Ring>) {
-        let reach = rings[0].anchor.distance(rings[rings.len() - 1].anchor) / 2.0;
-        let template = self.template(template);
-        self.model.sweeps.push(Sweep { template, reach, rings });
+        sweep(&mut self.model, template, rings);
     }
 
     /// A place of the drawing: `back` from the nose, `left`, `up`.
@@ -326,8 +327,50 @@ pub fn model(kind: &Kind, livery: Livery, level: usize) -> Model {
     b.model
 }
 
+/// A box from one place to the other: `left` of the way there, `up`, and
+/// half its size along each. It is closed at both ends.
+pub fn block(model: &mut Model, [a, b]: [Vec3; 2], left: Vec3, up: Vec3, half: [f32; 2], material: u8) {
+    let corner = |u: f32, v: f32, normal: [f32; 3]| TemplateVertex { u, v, normal, material, light: sky(normal[1]), across: 0.0 };
+    let turn = |[u, v]: [f32; 2]| [-v, u];
+    let sides = [[1.0, -1.0], [1.0, 1.0], [-1.0, 1.0], [-1.0, -1.0]];
+    let faces = Template {
+        vertices: (0..4)
+            .flat_map(|n| {
+                let (from, to) = (sides[n], turn(sides[n]));
+                let normal = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0, 0.0];
+                [from, to].map(|[u, v]| corner(u, v, normal))
+            })
+            .collect(),
+        edges: (0..4).map(|n| [2 * n, 2 * n + 1]).collect(),
+    };
+    let end = |out: f32| Template { vertices: sides.map(|[u, v]| corner(u, v, [0.0, 0.0, out])).to_vec(), edges: (0..4).map(|n| [n, (n + 1) % 4]).collect() };
+    tube(model, [faces, end(1.0), end(-1.0)], [ring(a, left, up, half, 0.0), ring(b, left, up, half, a.distance(b))]);
+}
+
+/// A drum from one place to the other, `right` and `up` across it.
+pub fn drum(model: &mut Model, [a, b]: [Vec3; 2], right: Vec3, up: Vec3, radius: f32, sides: usize, material: u8) {
+    let faces = round(sides, |_| material);
+    let end = |out: f32| {
+        let mut end = faces.clone();
+        end.vertices.iter_mut().for_each(|v| (v.normal, v.light) = ([0.0, 0.0, out], sky(0.0)));
+        end
+    };
+    let (near, far) = (end(1.0), end(-1.0));
+    tube(model, [faces, near, far], [ring(a, right, up, [radius; 2], 0.0), ring(b, right, up, [radius; 2], a.distance(b))]);
+}
+
+/// The sides, the near end and the far end of a part between two rings.
+fn tube(model: &mut Model, [sides, near, far]: [Template; 3], [a, b]: [Ring; 2]) {
+    let point = |ring: &Ring| Ring { half: [0.0; 2], ..ring.clone() };
+    let ends = [vec![point(&a), a.clone()], vec![b.clone(), point(&b)]];
+    sweep(model, sides, vec![a, b]);
+    let [first, last] = ends;
+    sweep(model, near, first);
+    sweep(model, far, last);
+}
+
 /// Every triangle on the side its normals say.
-fn outward(model: &Model) {
+pub fn outward(model: &Model) {
     let mesh = model.mesh();
     for t in mesh.indices.chunks(3) {
         let [a, b, c] = [t[0], t[1], t[2]].map(|i| &mesh.vertices[i as usize]);

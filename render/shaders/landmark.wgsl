@@ -72,6 +72,14 @@ const HOSPITAL_LIT = 0.5;
 // large office's overnight share of them lit (see HOSPITAL_LIT).
 const HALL_LIGHT = 2.0;
 const HALL_OFFICES = 5.0;
+// How a hall's light varies behind its glass: how many bays wide a room or
+// a gate's waiting area is, how much more or less light one has than the
+// mean, and a bay than its room, and how much more the top of the glass has
+// than its foot, where the ceiling's lamps are behind it: choices.
+const HALL_ROOM = 5.0;
+const HALL_ROOMS = 0.45;
+const HALL_BAYS = 0.15;
+const HALL_CEILING = 0.7;
 // A lit window of a placed landmark, cd/m² in linear sRGB: representative.
 const LANDMARK_WINDOW = vec3f(12.0, 9.5, 7.0);
 
@@ -922,7 +930,17 @@ fn fs(in: VsOut) -> FsOut {
             if (finish.light & HALL) != 0u {
                 let first = material_cover(tex.x, 0.0, 1.0, footprint.x);
                 let all = max(material_cover(tex.x, 0.0, 1000.0, footprint.x), 1e-3);
-                window_light = mix(HALL_OFFICES * window_light, HALL_LIGHT * windows * pane, first / all);
+                // What is behind the glass: rooms of HALL_ROOM bays, each at
+                // its own light, a little from bay to bay, and brightest at
+                // the ceiling. All of mean 1, which it is where a pixel
+                // spans them.
+                let room = noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(vec2u(vec2i(floor(tex / vec2f(1.0, HALL_ROOM)))), material + 256u));
+                let own = 1.0 + HALL_ROOMS * (f32(room >> 8u) / 8388608.0 - 1.0);
+                let bay = 1.0 + HALL_BAYS * (f32(hash >> 8u) / 8388608.0 - 1.0);
+                let rise = 1.0 + HALL_CEILING * (fract(tex.x) - 0.5) / glass_height;
+                let behind = mix(1.0, own, material_visible(HALL_ROOM, footprint.y))
+                    * mix(1.0, bay, material_visible(1.0, footprint.y)) * mix(1.0, rise, material_visible(1.0, footprint.x));
+                window_light = mix(HALL_OFFICES * window_light, HALL_LIGHT * behind * windows * pane, first / all);
             }
         }
     }
@@ -965,6 +983,10 @@ fn fs(in: VsOut) -> FsOut {
 #endif
 #endif
     luminance += spot_light(surface, normal, normalize(-in.position), in.position);
+    // The floodlights of the apron it stands on.
+    if !DAY_ONLY && 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)) < LANDMARK_SWITCH {
+        luminance += surface.color * (1.0 - surface.metallic) / PI * flood_light(in.position, normal) * in.cover_light.y;
+    }
 #if BATCH
     // What is drawn together has no lights of its own.
 #else

@@ -17,7 +17,7 @@ The budget limits these measures:
 - Lights
 
 The [budget source](../../landmark/src/budget.rs) gives the limits, each exception, and its reason.
-Three airports, Naval Air Station Alameda and the region tree tiles have exceptions. Make a new landmark cheaper before you add an exception.
+Four airports, Naval Air Station Alameda and the region tree tiles have exceptions. Make a new landmark cheaper before you add an exception.
 
 ## Structures and terrain
 
@@ -61,7 +61,7 @@ Three airports, Naval Air Station Alameda and the region tree tiles have excepti
 | Wind turbines | USWTDB v9.1 gives each position and size. A rule sizes a turbine without inventory dimensions from its FAA tip height. One prototype serves each project, model, and size. Rotor speeds without a manufacturer figure use a tip-speed rule. |
 | Wind turbine lights | The FAA lighting code selects the lit turbines. The Altamont cycle uses a pilot's description: 10 s individual flashes, a 3 s pause, one 2 s flash of all lights, and a 3 s pause. In the individual part, each light flashes once in 4 to 6 s. The 2 s length and the 4 to 6 s period are estimates. Other farms flash in synchrony. |
 | Apple Park and KGO towers | The campus uses uniform floor heights and glazing. The antenna towers use regular bracing and estimated paint. |
-| Parked airliners | [Rules](../../landmark/airliners/README.md#rules) choose the stands and the types at San Francisco, Oakland and San José. The makers' documents give the sizes. The paints show no airline. The model omits jet bridges, ground vehicles and other aircraft types. |
+| Parked airliners | [Rules](../../landmark/airliners/README.md#rules) choose the stands and the types at San Francisco, Oakland and San José. The makers' documents give the sizes. The paints show no airline. Mapped jet bridges go to their doors. The model omits ground vehicles and other aircraft types. |
 | Richmond refinery | Tank and unlisted chimney heights use [rules](../../landmark/refinery/README.md#rules). The model omits process units, pipes, flares, and ships. Lamp positions use a grid. |
 | San Mateo power line | The channel towers continue the shape of a lower tower that the lidar shows. The widths of steel parts and wires are estimates. ([power lines](../../landmark/power/README.md#limits)) |
 | Other obstruction lights | The FAA file lists 157 lit power line towers, 250 other lit towers, and 92 lit poles in the region. Most have no model, so their lights have no visible support. |

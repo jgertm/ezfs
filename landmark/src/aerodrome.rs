@@ -75,6 +75,22 @@
 //!   long and as far apart, one of them on the centreline: paragraph
 //!   3.3.4 and figure A-13.
 //!
+//!
+//! **Stands** have the lines that lead aircraft to them, after ICAO Annex
+//! 14, volume I, 5.2.13, and the sizes of the Malaysian authority's CAGM
+//! 1403, "Apron Markings and Signs", issue 2, chapter 5, which the FAA's
+//! circular does not give:
+//! <https://caam.gov.my/wp-content/uploads/2025/02/CAGM-1403-Apron-Markings-and-Signs-ISS02_REV00.pdf>
+//!
+//! - Lead-in line: yellow, 15 cm wide, along the mapped line.
+//! - Stop line: 1.0 m long and as wide, from the line's end to the pilot's
+//!   side, the left: 5.3.1.
+//! - Stand identification: yellow characters 1.0 m tall on a black
+//!   rectangle 1.5 m tall, 15 cm wider at each end: 5.4.1. It is 30 cm to
+//!   the left of the line "a short distance" after its beginning, 3 m by
+//!   this generator's choice. Its characters are the designators', and
+//!   letters made like them.
+//!
 //! **Lights** are placed after FAA AC 150/5340-30J, "Design and
 //! Installation Details for Airport Visual Aids" (2018), for the kinds
 //! of light the record names, and drawn at night (`lights`, README
@@ -112,6 +128,9 @@
 //!   taxiways usually are.
 //! - The beacon, where the map has it, at the top of what the lidar
 //!   saw there.
+//! - Masts of floodlights over the airliners' stands (`masts`), of the
+//!   light ICAO Annex 14, volume I, section 5.3 recommends: those the
+//!   map has, and beside the head of each stand that none of them lights.
 //!
 //! **Buildings.** Walls stand on the mapped outline from `EMBED` below
 //! the ground the lidar has around them to the eave the lidar has, and
@@ -250,12 +269,25 @@ pub struct BuildingPlan {
     /// Whether it is drawn as the rectangle that holds its outline:
     /// when the outline fills nine tenths of it.
     pub rectangular: bool,
+    /// The cab of a control tower, which stands out from its shaft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cab: Option<CabPlan>,
 }
 
-/// A thing on a pole: a wind cone or the beacon.
+/// The top of a control tower: from `bottom` it widens for a storey, has
+/// a closed storey, and has its glass up to `top`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CabPlan {
+    pub xy: [f64; 2],
+    pub radius: Sourced<f64>,
+    pub bottom: Sourced<f64>,
+    pub top: Sourced<f64>,
+}
+
+/// A thing on a pole: a wind cone, the beacon or an apron's floodlights.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PolePlan {
-    /// `windsock` or `beacon`.
+    /// `windsock`, `beacon` or `floodlight`.
     pub kind: String,
     pub xy: [f64; 2],
     pub ground: Sourced<f64>,
@@ -268,7 +300,7 @@ pub struct PolePlan {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LightPlan {
     /// `runway_edge`, `threshold`, `runway_end_identifier`,
-    /// `glide_slope_indicator`, `taxiway_edge`, `beacon`.
+    /// `glide_slope_indicator`, `taxiway_edge`, `beacon`, `floodlight`.
     pub kind: String,
     /// The runway or runway end it belongs to.
     pub runway: Option<String>,
@@ -286,6 +318,19 @@ pub struct LightPlan {
     pub source: String,
 }
 
+/// The marks of every stand, m.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StandMarks {
+    /// The width of the lead-in line and of the stop line.
+    pub line: Sourced<f64>,
+    /// The length of the stop line.
+    pub stop: Sourced<f64>,
+    /// The height of the characters and of the black behind them.
+    pub name: Sourced<[f64; 2]>,
+    /// How far along the lead-in line they begin.
+    pub from: Sourced<f64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Plan {
     pub format: u32,
@@ -297,6 +342,9 @@ pub struct Plan {
     /// The width of the taxiways' centrelines, m.
     pub taxiway_line: Sourced<f64>,
     pub holds: Vec<HoldPlan>,
+    /// The marks of the stands whose lead-in lines are mapped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stands: Option<StandMarks>,
     pub buildings: Vec<BuildingPlan>,
     /// Mapped parts of the buildings drawn by their surveyed roofs: not
     /// drawn, here or among the region's buildings.
@@ -401,6 +449,14 @@ pub fn character(c: char) -> Option<(f64, Vec<[[f64; 2]; 4]>)> {
         '7' => (23.0, vec![h(50.0, 0.0, 23.0), d([5.0, 0.0], [18.0, 50.0])]),
         '8' => (20.0, vec![v(0.0, 0.0, 60.0), v(15.0, 0.0, 60.0), h(0.0, 5.0, 15.0), h(25.0, 5.0, 15.0), h(50.0, 5.0, 15.0)]),
         '9' => (20.0, vec![v(15.0, 3.0, 63.0), h(53.0, 0.0, 15.0), v(0.0, 37.0, 53.0), h(27.0, 0.0, 15.0), h(3.0, 0.0, 15.0), v(0.0, 0.0, 13.0)]),
+        'A' => (20.0, vec![v(0.0, 0.0, 60.0), v(15.0, 0.0, 60.0), h(20.0, 5.0, 15.0), h(50.0, 5.0, 15.0)]),
+        'B' => (20.0, vec![v(0.0, 0.0, 60.0), v(15.0, 5.0, 28.0), v(15.0, 32.0, 55.0), h(0.0, 5.0, 15.0), h(25.0, 5.0, 15.0), h(50.0, 5.0, 15.0)]),
+        'D' => (20.0, vec![v(0.0, 0.0, 60.0), v(15.0, 5.0, 55.0), h(0.0, 5.0, 15.0), h(50.0, 5.0, 15.0)]),
+        'E' => (20.0, vec![v(0.0, 0.0, 60.0), h(0.0, 5.0, 20.0), h(25.0, 5.0, 17.0), h(50.0, 5.0, 20.0)]),
+        'F' => (20.0, vec![v(0.0, 0.0, 60.0), h(25.0, 5.0, 17.0), h(50.0, 5.0, 20.0)]),
+        'G' => (20.0, vec![v(0.0, 0.0, 60.0), h(0.0, 5.0, 20.0), v(15.0, 10.0, 25.0), h(25.0, 10.0, 20.0), h(50.0, 5.0, 20.0)]),
+        'S' => (20.0, vec![h(50.0, 0.0, 20.0), v(0.0, 35.0, 50.0), h(25.0, 0.0, 20.0), v(15.0, 10.0, 25.0), h(0.0, 0.0, 20.0)]),
+        '-' => (12.0, vec![h(25.0, 0.0, 12.0)]),
         'L' => (20.0, vec![v(0.0, 0.0, 60.0), h(0.0, 5.0, 20.0)]),
         'C' => (20.0, vec![v(0.0, 0.0, 60.0), h(0.0, 5.0, 20.0), h(50.0, 5.0, 20.0), v(15.0, 10.0, 17.0), v(15.0, 43.0, 50.0)]),
         'R' => (20.0, vec![v(0.0, 0.0, 60.0), h(50.0, 5.0, 20.0), v(15.0, 36.0, 50.0), h(26.0, 5.0, 20.0), d([15.0, 0.0], [10.0, 26.0])]),
@@ -643,7 +699,7 @@ fn approach(end: &crate::airport::RunwayEnd, from_end: crate::airport::Line, thr
     bars
 }
 
-fn lights(airport: &Airport, runways: &[RunwayPlan]) -> Vec<LightPlan> {
+fn lights(airport: &Airport, runways: &[RunwayPlan], masts: &[Mast]) -> Vec<LightPlan> {
     let mut approach_lights = Vec::new();
     let mut out = Vec::new();
     let mut light = |kind: &str, runway: Option<&str>, xy: DVec2, facing: f64, mount: f64, fixture: lights::Fixture, colour: &str, source: String| {
@@ -839,8 +895,142 @@ fn lights(airport: &Airport, runways: &[RunwayPlan]) -> Vec<LightPlan> {
             source: format!("{source}; at the surveyed top"),
         });
     }
+    for mast in masts {
+        out.push(LightPlan {
+            kind: "floodlight".into(),
+            runway: None,
+            xy: mast.xy.to_array(),
+            facing: 0.0,
+            mount: mast.top - mast.ground,
+            height: Some(mast.top),
+            fixture: lights::Fixture::Floodlight { lumens: MAST_LUMENS, kelvin: MAST_KELVIN },
+            colour: "white".into(),
+            source: mast.source.clone(),
+        });
+    }
     out.extend(approach_lights);
     out
+}
+
+/// A mast of floodlights over an apron: where, and the ground and the
+/// lamps' heights above the ellipsoid.
+struct Mast {
+    xy: DVec2,
+    ground: f64,
+    top: f64,
+    mapped: bool,
+    source: String,
+}
+
+/// A mast's height above the apron, m, where the lidar has none, and
+/// what its lamps send down in all: choices, which light an airliner's
+/// stand as ICAO Annex 14, volume I, section 5.3, "Apron floodlighting",
+/// recommends: 20 lx on average on the ground, no part under a quarter
+/// of that (`assets/airports:floodlights_test`).
+const MAST_HEIGHT: f64 = 25.0;
+const MAST_LUMENS: f32 = 260_000.0;
+/// The white of its LED lamps, K: a choice.
+const MAST_KELVIN: f32 = 5000.0;
+
+/// The shortest lead-in line of an airliner's stand, m: a choice. An
+/// E175 is 32 m long, a light aircraft 8.
+const AIRLINER_LEAD: f64 = 15.0;
+/// How far back of a lead-in line's end the middle of the airliner is,
+/// and how far from there a mast may be for the stand to be lit, m:
+/// choices.
+const STAND_MIDDLE: f64 = 18.0;
+const STAND_LIT: f64 = 38.0;
+/// Where a mast may stand, ahead of the end of the lead-in line and
+/// beside it, the first choice first, m: beside the nose there is room
+/// between two wings of code letter C, 36 m across. The others are for a
+/// stand with no room there.
+const MAST_PLACES: [[f64; 2]; 12] =
+    [[0.0, 18.0], [6.0, 18.0], [12.0, 18.0], [0.0, 14.0], [6.0, 14.0], [12.0, 14.0], [20.0, 10.0], [0.0, 23.0], [10.0, 23.0], [20.0, 18.0], [-8.0, 23.0], [0.0, 30.0]];
+/// A mast's least distances from another, from any lead-in line, from a
+/// taxiway's middle, from a wall and from a jet bridge, 4 m across, m:
+/// choices.
+const MASTS_APART: f64 = 25.0;
+const MAST_CLEAR: f64 = 13.0;
+const MAST_OFF_TAXIWAY: f64 = 25.0;
+const MAST_OFF_WALL: f64 = 2.0;
+const MAST_OFF_BRIDGE: f64 = 6.0;
+/// How far the end of a jet bridge's mapped line may be from the stop of
+/// the aircraft that it is drawn at, m: as `SERVED` of
+/// landmark/airliners/bridges.rs has it for the door.
+const BRIDGE_SERVES: f64 = 24.0;
+
+/// How far a point is from a line of points, m.
+fn from_line(p: DVec2, line: &[[f64; 2]]) -> f64 {
+    line.windows(2)
+        .map(|w| {
+            let (a, d) = (DVec2::from_array(w[0]), DVec2::from_array(w[1]) - DVec2::from_array(w[0]));
+            p.distance(a + d * ((p - a).dot(d) / d.length_squared().max(1e-12)).clamp(0.0, 1.0))
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The masts of floodlights: those the map has; and at the heads of
+/// airliners' stands that none of them lights, one beside the nose,
+/// clear of what moves there.
+fn masts(airport: &Airport) -> Vec<Mast> {
+    let mut masts: Vec<Mast> = airport
+        .objects
+        .iter()
+        .filter(|o| o.kind == "floodlight")
+        .filter_map(|o| {
+            let (xy, ground) = (DVec2::from_array(o.xy?), o.ground.unwrap_or(airport.elevation));
+            // A pole can fall between two pulses of the lidar.
+            let seen = o.top.filter(|top| (10.0..50.0).contains(&(top - ground)));
+            Some(Mast { xy, ground, top: seen.unwrap_or(ground + MAST_HEIGHT), mapped: true, source: format!("{}; height {}", o.source, if seen.is_some() { "of the highest return" } else { "by rule" }) })
+        })
+        .collect();
+    let walls: Vec<Vec<[f64; 2]>> = airport.buildings.iter().map(|b| b.outline.iter().chain(b.outline.first()).copied().collect()).collect();
+    let wall = |p: DVec2| walls.iter().map(|w| from_line(p, w)).fold(f64::INFINITY, f64::min);
+    // Where each jet bridge may be: as mapped, and swung to the nearest stop.
+    let bridges: Vec<Vec<[f64; 2]>> = airport
+        .jet_bridges
+        .iter()
+        .flat_map(|line| {
+            let ends = [line[0], line[line.len() - 1]];
+            let stops = airport.stands.iter().filter_map(|s| s.line.last().copied());
+            let far = |a: [f64; 2], b: [f64; 2]| DVec2::from_array(a).distance(DVec2::from_array(b));
+            let swung = stops
+                .flat_map(|stop| [(ends[1], ends[0], stop), (ends[0], ends[1], stop)])
+                .min_by(|a, b| far(a.0, a.2).total_cmp(&far(b.0, b.2)))
+                .filter(|&(end, _, stop)| far(end, stop) <= BRIDGE_SERVES)
+                .map(|(_, foot, stop)| vec![foot, stop]);
+            std::iter::once(line.clone()).chain(swung)
+        })
+        .collect();
+    let clear = |p: DVec2| {
+        !airport.buildings.iter().any(|b| crate::airport::inside(&b.outline, p))
+            && wall(p) >= MAST_OFF_WALL
+            && bridges.iter().all(|line| from_line(p, line) >= MAST_OFF_BRIDGE)
+            && airport.stands.iter().all(|s| from_line(p, &s.line) >= MAST_CLEAR)
+            && airport.taxiways.iter().all(|t| from_line(p, &t.line) >= MAST_OFF_TAXIWAY)
+    };
+    for stand in &airport.stands {
+        let line: Vec<DVec2> = stand.line.iter().copied().map(DVec2::from_array).collect();
+        if line.windows(2).map(|w| w[0].distance(w[1])).sum::<f64>() < AIRLINER_LEAD {
+            continue;
+        }
+        let nose = line[line.len() - 1];
+        let from = line.iter().rev().find(|p| p.distance(nose) > 8.0).copied().unwrap_or(line[0]);
+        let Some(ahead) = (nose - from).try_normalize() else { continue };
+        let middle = nose - ahead * STAND_MIDDLE;
+        if masts.iter().any(|m| m.xy.distance(middle) < STAND_LIT) {
+            continue;
+        }
+        // On the right first: an airliner's jet bridge is on its left.
+        let place = MAST_PLACES
+            .iter()
+            .flat_map(|&[by, beside]| [-beside, beside].map(|left| nose + ahead * by + ahead.perp() * left))
+            .find(|&p| clear(p) && masts.iter().all(|m| m.xy.distance(p) >= MASTS_APART));
+        let Some(xy) = place else { continue };
+        let ground = stand.ground[1].or(stand.ground[0]).unwrap_or(airport.elevation);
+        masts.push(Mast { xy, ground, top: ground + MAST_HEIGHT, mapped: false, source: "beside the head of an airliner's stand: rule".into() });
+    }
+    masts
 }
 
 pub fn plan(airport: &Airport) -> Result<Plan, String> {
@@ -935,6 +1125,12 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
         .iter()
         .filter(|b| !covered(b))
         .filter_map(|b| {
+            let cab = b.crown.map(|crown| CabPlan {
+                xy: crown.centre,
+                radius: measured(crown.radius, "the disc of the area of the returns at the tower's top"),
+                bottom: rule(crown.top - 3.0 * CAB_STOREY, "the glass, a closed storey and a storey that widens, below the roof"),
+                top: measured(crown.top, "the median of the returns at the tower's top"),
+            });
             if let (Some(base), Some(height)) = (b.part_base, b.mapped_height) {
                 if height <= base { return None; }
                 let site = b.ground.or_else(|| airport.buildings.iter()
@@ -942,6 +1138,7 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
                     .find_map(|p| p.ground))?;
                 let source = "OpenStreetMap building part above the lidar ground at its building";
                 return Some(BuildingPlan {
+                    cab,
                     way: b.way, relation: b.relation, kind: b.kind.clone(), ground: inventory(site + base, source),
                     eave: inventory(site + height, source), top: inventory(site + height, source),
                     roof: rule(RoofKind::Flat, "the mapped part has one height"),
@@ -986,6 +1183,7 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
                     "a hangar's roof is of metal, a terminal's a weathered grey membrane, another's a dark one",
                 ),
                 rectangular: filled > 0.9,
+                cab,
             })
         })
         .collect();
@@ -1001,15 +1199,31 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
                 top: measured(top, "the highest return within 2 m"),
                 radius: rule(if object.kind == "beacon" { 0.3 } else { 0.08 }, "a steel pole of the size such a thing stands on"),
             }),
+            // With the masts below.
+            ("floodlight", ..) => {}
             (kind, None, ..) => not_made.push(format!("{kind}: {} says there is one; no source says where", object.source)),
             (kind, ..) => not_made.push(format!("{kind} ({}): the lidar has nothing standing there", object.source)),
         }
     }
+    let masts = masts(airport);
+    poles.extend(masts.iter().map(|mast| {
+        let sourced: fn(f64, &str) -> Sourced<f64> = if mast.mapped { measured } else { rule };
+        PolePlan {
+            kind: "floodlight".into(),
+            xy: mast.xy.to_array(),
+            ground: sourced(mast.ground, &mast.source),
+            top: sourced(mast.top, &mast.source),
+            radius: rule(0.2, "a steel mast of the size that carries floodlights"),
+        }
+    }));
     if !airport.fences.is_empty() {
         not_made.push(format!("{} fences as mapped: chain link is neither a wall nor nothing, and there is no material for it", airport.fences.len()));
     }
     if !airport.parking_positions.is_empty() {
         not_made.push(format!("{} tie-downs as mapped: the map has their places and not which way their marks lie", airport.parking_positions.len()));
+    }
+    for stand in airport.stands.iter().filter(|s| s.name.as_deref().is_some_and(|name| stand_name(name).is_none())) {
+        not_made.push(format!("the name of stand {:?}, way {}: a character has no outline", stand.name.as_deref().unwrap_or_default(), stand.way));
     }
     for b in airport.buildings.iter().filter(|b| b.roof.is_none() || b.ground.is_none()) {
         let reason = if b.unclassified_roof { "no reliable roof fit to non-ground returns" } else { "too few returns classified as building inside its outline" };
@@ -1022,11 +1236,17 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
         format: FORMAT,
         name: airport.name.clone(),
         attribution: airport.attribution.clone(),
-        surface: inventory(if concrete { pavement::kind::CONCRETE } else { pavement::kind::ASPHALT }, "the record's surface for the runway, taken for all the pavement: lidar does not tell asphalt from concrete"),
-        lights: lights(airport, &runways),
+        surface: inventory(if concrete { pavement::kind::CONCRETE } else { pavement::kind::ASPHALT }, "the record's surface for the runways, where the survey has no tone"),
+        lights: lights(airport, &runways, &masts),
         runways,
         taxiway_line: rule(0.5 * FOOT, &format!("{AC}, 4.2.5.1")),
         holds,
+        stands: (!airport.stands.is_empty()).then(|| StandMarks {
+            line: rule(0.15, "ICAO Annex 14, volume I, 5.2.13"),
+            stop: rule(1.0, "CAGM 1403, 5.3.1"),
+            name: rule([1.0, 1.5], "CAGM 1403, 5.4.1"),
+            from: rule(3.0, "a short distance after the line's beginning: ICAO Annex 14, volume I, 5.2.13"),
+        }),
         buildings,
         covered: airport.buildings.iter().filter(|b| covered(b)).map(|b| Covered { way: b.way, relation: b.relation }).collect(),
         poles,
@@ -1053,7 +1273,78 @@ fn stripe(a: DVec2, b: DVec2, width: f64, kind: u8) -> Mark {
     Mark { kind, corners: [(a - left).to_array(), (b - left).to_array(), (b + left).to_array(), (a + left).to_array()] }
 }
 
-/// The airport's pavement as measured, of the plan's surface, and the
+/// The surface of an area: that of the longest runway whose middle is on it.
+fn surface_of(airport: &Airport, area: &crate::airport::Pavement) -> Option<u8> {
+    let on = airport.runways.iter().filter(|r| crate::airport::inside(&area.outline, r.line().at(0.5 * r.line().length, 0.0)));
+    let runway = on.max_by(|a, b| a.length.total_cmp(&b.length))?;
+    Some(if runway.surface.starts_with("CONC") { pavement::kind::CONCRETE } else { pavement::kind::ASPHALT })
+}
+
+/// The characters of a stand's name with their places from the first one's
+/// left, in the units of `character`, and how wide they are together. None
+/// where there is no outline for one of them.
+fn stand_name(name: &str) -> Option<(f64, Vec<[[f64; 2]; 4]>)> {
+    const APART: f64 = 10.0;
+    name.chars().map(|c| character(c.to_ascii_uppercase())).try_fold((-APART, Vec::new()), |(at, mut quads), c| {
+        let (width, strokes) = c?;
+        quads.extend(strokes.into_iter().map(|quad| quad.map(|[x, y]| [at + APART + x, y])));
+        Some((at + APART + width, quads))
+    })
+}
+
+/// The place a length along a line, and the way on from there.
+fn along(line: &[DVec2], mut length: f64) -> Option<(DVec2, DVec2)> {
+    for s in line.windows(2) {
+        let (side, ahead) = (s[0].distance(s[1]), (s[1] - s[0]).normalize_or_zero());
+        if length < side {
+            return Some((s[0] + ahead * length, ahead));
+        }
+        length -= side;
+    }
+    None
+}
+
+/// The paint of a stand: the lead-in line, the stop line and the name. Where
+/// two lines begin together, the second name is farther along than the first,
+/// which is in the paint `before`.
+fn stand_marks(stand: &crate::airport::Stand, marks: &StandMarks, before: &[Mark]) -> Vec<Mark> {
+    use pavement::kind::{BLACK, YELLOW};
+    let line: Vec<DVec2> = stand.line.iter().map(|&p| DVec2::from_array(p)).collect();
+    let width = marks.line.value;
+    let mut out: Vec<Mark> = line
+        .windows(2)
+        .filter(|s| s[0] != s[1])
+        .map(|s| {
+            let on = (s[1] - s[0]).normalize() * width / 2.0;
+            stripe(s[0] - on, s[1] + on, width, YELLOW)
+        })
+        .collect();
+    let way = |a: DVec2, b: DVec2| (b - a).normalize_or_zero();
+    let (end, ahead) = (line[line.len() - 1], way(line[line.len() - 2], line[line.len() - 1]));
+    let left = ahead.perp();
+    out.push(stripe(end + left * width / 2.0, end + left * (marks.stop.value + width / 2.0), width, YELLOW));
+    let Some((wide, quads)) = stand.name.as_deref().and_then(stand_name) else { return out };
+    let [tall, black] = marks.name.value;
+    // Of the characters' 60 units of height, and the margin at each end.
+    let (unit, margin) = (tall / 60.0, 0.15);
+    let across = wide * unit + 2.0 * margin;
+    let middle = |m: &Mark| m.corners.iter().map(|&c| DVec2::from_array(c)).sum::<DVec2>() / 4.0;
+    let taken = |p: DVec2| before.iter().any(|m| m.kind == BLACK && middle(m).distance(p) < across.hypot(black));
+    let places = (1..).map(|n| along(&line, marks.from.value * f64::from(n)));
+    let place = places.map_while(|p| p).find_map(|(p, ahead)| {
+        let corner = p + ahead.perp() * (width / 2.0 + 0.3 + across);
+        (!taken(corner + (ahead * black - ahead.perp() * across) / 2.0)).then_some((corner, ahead))
+    });
+    let Some((corner, ahead)) = place else { return out };
+    let right = -ahead.perp();
+    let at = |x: f64, y: f64| (corner + right * x + ahead * y).to_array();
+    out.push(Mark { kind: BLACK, corners: [at(0.0, 0.0), at(across, 0.0), at(across, black), at(0.0, black)] });
+    let foot = (black - tall) / 2.0;
+    out.extend(quads.into_iter().map(|quad| Mark { kind: YELLOW, corners: quad.map(|[x, y]| at(margin + x * unit, foot + y * unit)) }));
+    out
+}
+
+/// The airport's pavement as measured, of its runways' surface, and the
 /// paint the rules put on it. Each area runs anticlockwise and its
 /// holes clockwise.
 pub fn pavement(airport: &Airport, plan: &Plan) -> Result<Pavement, String> {
@@ -1071,7 +1362,7 @@ pub fn pavement(airport: &Airport, plan: &Plan) -> Result<Pavement, String> {
     let areas = airport
         .pavement
         .iter()
-        .map(|area| Area { kind: plan.surface.value, outline: ring(&area.outline, true), holes: area.holes.iter().map(|hole| ring(hole, false)).collect() })
+        .map(|area| Area { kind: surface_of(airport, area).unwrap_or(plan.surface.value), outline: ring(&area.outline, true), holes: area.holes.iter().map(|hole| ring(hole, false)).collect() })
         .collect();
     let mut shapes = Vec::new();
     // Taxiway lines first: a runway's markings go over them.
@@ -1083,6 +1374,10 @@ pub fn pavement(airport: &Airport, plan: &Plan) -> Result<Pavement, String> {
             let along = (b - a).normalize_or_zero() * plan.taxiway_line.value / 2.0;
             shapes.push(stripe(a - along, b + along, plan.taxiway_line.value, YELLOW));
         }
+    }
+    for (stand, marks) in airport.stands.iter().flat_map(|stand| plan.stands.iter().map(move |marks| (stand, marks))) {
+        let paint = stand_marks(stand, marks, &shapes);
+        shapes.extend(paint);
     }
     for hold in &plan.holds {
         let (p, towards) = (DVec2::from_array(hold.xy), DVec2::from_array(hold.towards_runway));
@@ -1185,7 +1480,7 @@ pub fn pavement(airport: &Airport, plan: &Plan) -> Result<Pavement, String> {
             }
         }
     }
-    Ok(Pavement { plan: airport.plan, height: airport.elevation, areas, footprints, marks: shapes })
+    Ok(Pavement { plan: airport.plan, height: airport.elevation, areas, footprints, marks: shapes, tone: airport.tone.clone() })
 }
 
 // ---------------------------------------------------------------------
@@ -1197,6 +1492,8 @@ pub fn pavement(airport: &Airport, plan: &Plan) -> Result<Pavement, String> {
 /// The page's finish leaves a sixth of each storey closed above and below
 /// its glass (`TERMINAL_WALL`).
 const RAMP_STOREY: f64 = 4.5;
+/// The storeys of a control tower's cab, m.
+const CAB_STOREY: f64 = 4.0;
 const TERMINAL_STOREY: f64 = 4.5;
 const TERMINAL_BAY: f64 = 3.0;
 /// The least height of a wall above its sill that has glass, m.
@@ -1205,6 +1502,101 @@ const LEAST_GLASS: f64 = 1.9;
 /// The narrowest ledge between two roofs that a survey tells from none, m:
 /// `ON_WALL` of the surveyor's airport.rs.
 const LEAST_LEDGE: f64 = 2.5;
+
+/// What a wall is made of: its texture has `units` in a metre up from
+/// `foot` and round the walls.
+#[derive(Clone, Copy, PartialEq)]
+struct Finish {
+    material: u8,
+    foot: f64,
+    units: [f64; 2],
+}
+
+impl Finish {
+    fn plain(material: u8, foot: f64) -> Finish {
+        Finish { material, foot, units: [1.0, 1.0] }
+    }
+}
+
+/// One of a building's roofs, with its walls from `foot` to `top`.
+struct Body {
+    grounded: bool,
+    foot: f64,
+    top: f64,
+    rings: Vec<Vec<[f64; 2]>>,
+}
+
+/// A wall from its foot to its top, over every roof whose edge is in it.
+#[derive(Clone, Copy)]
+struct Column {
+    grounded: bool,
+    foot: f64,
+    top: f64,
+}
+
+impl Column {
+    /// The glass of a terminal's wall, if it is high enough for some: a
+    /// pattern on it, which the page filters.
+    fn glass(&self, ground: f64) -> Option<Finish> {
+        let sill = self.foot + if self.grounded { RAMP_STOREY } else { 0.0 };
+        if self.top - sill < LEAST_GLASS {
+            return None;
+        }
+        let storeys = ((self.top - sill) / TERMINAL_STOREY).round().max(1.0);
+        // The first storey above the ramp is the halls', whichever
+        // body it is of: the texture counts storeys from there.
+        let storey = (self.top - sill) / storeys;
+        let below = ((sill - ground - RAMP_STOREY) / TERMINAL_STOREY).round().max(0.0);
+        Some(Finish { material: material::TERMINAL_WALL, foot: sill - below * storey, units: [1.0 / storey, 1.0 / TERMINAL_BAY] })
+    }
+}
+
+/// The wall that each side of the bodies is a part of, by the numbers of
+/// its body, ring and side. A survey cuts one wall at each height of the
+/// roofs behind it. Gives each ring the corners that others have on its
+/// sides, so that a side is in one wall along its length.
+fn columns(bodies: &mut [Body]) -> HashMap<(usize, usize, usize), Column> {
+    const ON: f64 = 1e-6;
+    let corners: Vec<DVec2> = bodies.iter().flat_map(|b| &b.rings).flatten().map(|p| DVec2::from_array(*p)).collect();
+    for ring in bodies.iter_mut().flat_map(|b| &mut b.rings) {
+        *ring = (0..ring.len()).flat_map(|n| {
+            let (a, b) = (DVec2::from_array(ring[n]), DVec2::from_array(ring[(n + 1) % ring.len()]));
+            let along = (b - a) / (b - a).length().max(f64::MIN_POSITIVE);
+            let mut on: Vec<(f64, DVec2)> = corners.iter().map(|&c| ((c - a).dot(along), c)).filter(|(t, c)| *t > ON && *t < a.distance(b) - ON && (a + along * *t).distance(*c) < ON).collect();
+            on.sort_by(|p, q| p.0.total_cmp(&q.0));
+            on.dedup_by(|p, q| p.0 - q.0 < ON);
+            std::iter::once(a).chain(on.into_iter().map(|(_, c)| c)).map(|p| p.to_array())
+        }).collect();
+    }
+    // A side by its ends, to a micrometre.
+    let end = |p: [f64; 2]| p.map(|x| (x / ON).round() as i64);
+    let mut stacks: HashMap<[[i64; 2]; 2], Vec<(usize, usize, usize)>> = HashMap::new();
+    for (n, body) in bodies.iter().enumerate() {
+        for (k, ring) in body.rings.iter().enumerate() {
+            for side in 0..ring.len() {
+                stacks.entry([end(ring[side]), end(ring[(side + 1) % ring.len()])]).or_default().push((n, k, side));
+            }
+        }
+    }
+    let mut out = HashMap::new();
+    for mut stack in stacks.into_values() {
+        stack.sort_by(|a, b| bodies[a.0].foot.total_cmp(&bodies[b.0].foot));
+        let mut walls: Vec<(Column, Vec<(usize, usize, usize)>)> = Vec::new();
+        for at in stack {
+            let Body { grounded, foot, top, .. } = bodies[at.0];
+            match walls.last_mut() {
+                // The foot of a roof is in the one below it.
+                Some((column, sides)) if foot <= column.top + ON => {
+                    column.top = column.top.max(top);
+                    sides.push(at);
+                }
+                _ => walls.push((Column { grounded, foot, top }, vec![at])),
+            }
+        }
+        out.extend(walls.into_iter().flat_map(|(column, sides)| sides.into_iter().map(move |at| (at, column))));
+    }
+    out
+}
 
 /// A roof's outline with its walls on those of the lower roofs wherever it
 /// is within `reach` of them, by the same corners: no ledge is narrower.
@@ -1428,12 +1820,11 @@ impl Maker<'_> {
     }
 
     /// A body on an outline, anticlockwise in the plan, and its holes,
-    /// clockwise: upright walls from `bottom` to `top` and a level roof. The
-    /// texture has `units` in a metre up from `foot` and round the walls. The
+    /// clockwise: upright walls from `bottom` to `top` and a level roof. A
+    /// ring's side has the `finish` of its numbers. The
     /// roof's corners are the walls' to the bit: no pixel falls between them.
     /// So are those of two bodies with one box `(low, high)`.
-    #[allow(clippy::too_many_arguments)]
-    fn body(&mut self, rings: &[Vec<[f64; 2]>], (low, high): (DVec2, DVec2), [bottom, foot, top]: [f64; 3], walls: u8, units: [f64; 2], lid: u8) -> Result<(), String> {
+    fn body(&mut self, rings: &[Vec<[f64; 2]>], (low, high): (DVec2, DVec2), [bottom, top]: [f64; 2], finish: impl Fn(usize, usize) -> Finish, lid: u8) -> Result<(), String> {
         let corners: Vec<DVec2> = rings.iter().flatten().map(|p| DVec2::from_array(*p)).collect();
         let (centre, half) = ((low + high) / 2.0, ((high - low) / 2.0).max(DVec2::splat(1e-3)));
         // Seen from above, with north as the ring's right and east as its up.
@@ -1443,8 +1834,9 @@ impl Maker<'_> {
         let (under, over) = (self.local(centre, bottom), self.local(centre, top));
         let reach = ((top - bottom) / 2.0) as f32;
 
-        let mut sides = Template::default();
-        for ring in rings {
+        // The sides of one finish are one sweep.
+        let mut finished: Vec<(Finish, Template)> = Vec::new();
+        for (k, ring) in rings.iter().enumerate() {
             let mut around = 0.0;
             for (n, a) in ring.iter().enumerate() {
                 let (a, b) = (DVec2::from_array(*a), DVec2::from_array(ring[(n + 1) % ring.len()]));
@@ -1453,17 +1845,25 @@ impl Maker<'_> {
                     continue;
                 }
                 let out = (b - a) / length;
+                let finish = finish(k, n);
+                let at = finished.iter().position(|(f, _)| *f == finish).unwrap_or_else(|| {
+                    finished.push((finish, Template::default()));
+                    finished.len() - 1
+                });
+                let sides = &mut finished[at].1;
                 let first = sides.vertices.len() as u16;
                 for (at, across) in [(a, around), (b, around + length)] {
                     let [u, v] = uv(at);
-                    sides.vertices.push(TemplateVertex { u, v, normal: [-out.x as f32, out.y as f32, 0.0], material: walls, light: 1.0, across: (across * units[1]) as f32 });
+                    sides.vertices.push(TemplateVertex { u, v, normal: [-out.x as f32, out.y as f32, 0.0], material: finish.material, light: 1.0, across: (across * finish.units[1]) as f32 });
                 }
                 sides.edges.push([first, first + 1]);
                 around += length;
             }
         }
-        let template = self.template(sides);
-        self.sweeps.push(Sweep { template, reach, rings: vec![ring(under, (bottom - foot) * units[0], Vec::new()), ring(over, (top - foot) * units[0], Vec::new())] });
+        for (Finish { foot, units, .. }, sides) in finished {
+            let template = self.template(sides);
+            self.sweeps.push(Sweep { template, reach, rings: vec![ring(under, (bottom - foot) * units[0], Vec::new()), ring(over, (top - foot) * units[0], Vec::new())] });
+        }
 
         let holes: Vec<usize> = rings.iter().scan(0, |at, ring| { *at += ring.len(); Some(*at) }).take(rings.len() - 1).collect();
         let flat: Vec<f64> = corners.iter().flat_map(|p| p.to_array()).collect();
@@ -1490,7 +1890,16 @@ impl Maker<'_> {
 
     fn building(&mut self, building: &Building, plan: &BuildingPlan, tolerance: f64) -> Result<(), String> {
         let bottom = plan.ground.value - EMBED;
-        let (eave, top) = (plan.eave.value, plan.top.value);
+        let (eave, mut top) = (plan.eave.value, plan.top.value);
+        // A shaft ends in its cab.
+        if let Some(cab) = &plan.cab
+            && 2.0 * cab.radius.value >= left_out(tolerance)
+        {
+            let shaft = building.half[0] / cab.radius.value;
+            self.cab(cab, shaft as f32, plan.walls.value);
+            top = cab.bottom.value;
+        }
+        let eave = eave.min(top);
         let (walls, roofing) = (plan.walls.value, plan.roofing.value);
         let (centre, axis) = (DVec2::from_array(building.centre), DVec2::from_array(building.axis));
         let [long, wide] = building.half;
@@ -1510,7 +1919,7 @@ impl Maker<'_> {
             let kept: Vec<[f64; 2]> = crate::airport::simplified(&points, tolerance / 2.0).iter().map(|p| p.to_array()).collect();
             let outline = if kept.len() >= 3 && crate::pavement::twice_area(&kept).signum() == crate::pavement::twice_area(&building.outline).signum() { kept } else { building.outline.clone() };
             let within = outline.iter().map(|p| DVec2::from_array(*p)).fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(low, high), p| (low.min(p), high.max(p)));
-            self.body(&[outline], within, [bottom, bottom, level], walls, [1.0, 1.0], roofing)?;
+            self.body(&[outline], within, [bottom, level], |_, _| Finish::plain(walls, bottom), roofing)?;
         } else {
             let profile = |corners: Vec<[f64; 2]>| {
                 let sides = corners.len() - 1;
@@ -1587,25 +1996,50 @@ impl Maker<'_> {
         // before the page shades them.
         let outlines = Self::outlines(building, tolerance);
         let within = outlines.iter().flatten().flatten().fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(low, high), p| (low.min(DVec2::from_array(*p)), high.max(DVec2::from_array(*p))));
-        for (n, (terrace, rings)) in building.terraces.iter().zip(&outlines).enumerate().rev() {
-            let Some(foot) = feet[n] else { continue };
-            let grounded = terrace.bottom <= plan.ground.value;
-            let bottom = if grounded { terrace.bottom - EMBED } else { foot };
-            let sill = terrace.bottom + if grounded { RAMP_STOREY } else { 0.0 };
-            // Its glass is a pattern on the wall, which the page filters.
-            let (foot, walls, units) = if plan.kind == "terminal" && terrace.top - sill >= LEAST_GLASS {
-                let storeys = ((terrace.top - sill) / TERMINAL_STOREY).round().max(1.0);
-                // The first storey above the ramp is the halls', whichever
-                // body it is of: the texture counts storeys from there.
-                let storey = (terrace.top - sill) / storeys;
-                let below = ((sill - plan.ground.value - RAMP_STOREY) / TERMINAL_STOREY).round().max(0.0);
-                (sill - below * storey, material::TERMINAL_WALL, [1.0 / storey, 1.0 / TERMINAL_BAY])
-            } else {
-                (bottom, walls, [1.0, 1.0])
+        let ground = plan.ground.value;
+        let mut bodies: Vec<Body> = building.terraces.iter().zip(outlines).zip(feet).filter_map(|((terrace, rings), foot)| {
+            let foot = foot?;
+            Some(Body { grounded: foot <= ground, foot, top: terrace.top, rings })
+        }).collect();
+        let columns = if plan.kind == "terminal" { columns(&mut bodies) } else { HashMap::new() };
+        for (n, body) in bodies.iter().enumerate().rev() {
+            let bottom = if body.grounded { body.foot - EMBED } else { body.foot };
+            let finish = |ring: usize, side: usize| {
+                columns.get(&(n, ring, side)).and_then(|column| column.glass(ground)).unwrap_or(Finish::plain(walls, bottom))
             };
-            self.body(rings, within, [bottom, foot, terrace.top], walls, units, roofing)?;
+            self.body(&body.rings, within, [bottom, body.top], finish, roofing)?;
         }
         Ok(())
+    }
+
+    /// A control tower's cab, of eight sides, on a shaft `shaft` of its width.
+    fn cab(&mut self, cab: &CabPlan, shaft: f32, walls: u8) {
+        const SIDES: usize = 8;
+        let corners = (0..SIDES)
+            .map(|n| {
+                // Clockwise in (right, up).
+                let angle = -std::f64::consts::TAU * n as f64 / SIDES as f64;
+                [cab.radius.value * angle.cos(), cab.radius.value * angle.sin()]
+            })
+            .collect();
+        let mut profile = Profile { corners, materials: vec![walls; SIDES], closed: true, across: 1.0 };
+        let xy = DVec2::from_array(cab.xy);
+        let (north, east) = (self.airport.plan.north().as_vec3(), self.airport.plan.east().as_vec3());
+        let foot = cab.bottom.value;
+        let at = |maker: &Self, height: f64| (maker.local(xy, height), (height - foot) as f32);
+        let glass = cab.top.value - CAB_STOREY;
+        let closed = [at(self, foot), at(self, foot + CAB_STOREY), at(self, glass)];
+        self.sweep(&profile, &closed, north, east, false);
+        if let Some(ring) = self.sweeps.last_mut().and_then(|sweep| sweep.rings.first_mut()) {
+            ring.half = ring.half.map(|half| half * shaft);
+        }
+        profile.materials = vec![material::UNLIT_GLAZING; SIDES];
+        let eave = cab.top.value - 0.5;
+        let glazed = [at(self, glass), at(self, eave)];
+        self.sweep(&profile, &glazed, north, east, false);
+        profile.materials = vec![walls; SIDES];
+        let roof = [at(self, eave), at(self, cab.top.value)];
+        self.sweep(&profile, &roof, north, east, true);
     }
 
     /// A round pole from the ground to `top`, of as many sides as the
@@ -1640,7 +2074,7 @@ pub fn model(airport: &Airport, plan: &Plan, tolerance: f64) -> Result<Model, St
     for pole in &plan.poles {
         let xy = DVec2::from_array(pole.xy);
         let (ground, top, radius) = (pole.ground.value, pole.top.value, pole.radius.value);
-        if 2.0 * radius < left_out(tolerance) {
+        if 2.0 * radius <= left_out(tolerance) {
             continue;
         }
         if pole.kind == "windsock" {
@@ -1650,6 +2084,10 @@ pub fn model(airport: &Airport, plan: &Plan, tolerance: f64) -> Result<Model, St
             let cone = 8.0 * FOOT;
             maker.pole(xy, ground - EMBED, top - 0.25, radius, tolerance, material::GALVANIZED_STEEL);
             maker.block(xy + DVec2::X * (cone / 2.0 + radius), DVec2::X, [cone / 2.0, 0.2], top - 0.5, top, material::WINDSOCK, material::WINDSOCK);
+        } else if pole.kind == "floodlight" {
+            // The heads in one block across the top of the mast.
+            maker.pole(xy, ground - EMBED, top, radius, tolerance, material::GALVANIZED_STEEL);
+            maker.block(xy, DVec2::X, [1.6, 0.45], top, top + 0.5, material::PAINTED_STEEL, material::PAINTED_STEEL);
         } else {
             // The beacon: a drum 0.9 m across on its pole.
             maker.pole(xy, ground - EMBED, top - 0.9, radius, tolerance, material::GALVANIZED_STEEL);
@@ -1689,7 +2127,7 @@ pub fn light_set(airport: &Airport, plan: &Plan) -> lights::Set {
                 what: l.kind.clone(),
                 at: at.to_array(),
                 ground,
-                mount: if ground { l.mount as f32 } else { 0.0 },
+                mount: l.mount as f32,
                 facing: facing as f32,
                 fixture: l.fixture,
                 phase: lights::phase(phase_at),

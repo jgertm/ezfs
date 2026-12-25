@@ -36,6 +36,16 @@ fn published_runways_on_the_bay() {
             }
         }
     }
+    // Concrete at the gates, lighter than the asphalt beside it.
+    for (lat, lon) in [(37.6196, -122.3908), (37.6195, -122.3909), (37.62225, -122.3915)] {
+        let at = airport.plan.of(geodesy::to_ecef(geodesy::Geodetic::from_degrees(lat, lon, airport.elevation)));
+        assert!(pavement.paved(at.truncate()).is_some(), "grass at the gates, {lat} {lon}");
+    }
+    // The flats and the rock below the sea wall are the bay's.
+    for (lat, lon) in [(37.61233, -122.37339), (37.61153, -122.36447)] {
+        let at = airport.plan.of(geodesy::to_ecef(geodesy::Geodetic::from_degrees(lat, lon, airport.elevation)));
+        assert!(pavement.paved(at.truncate()).is_none(), "the bay is paved, {lat} {lon}");
+    }
     assert_eq!(airport.aprons.len(), 18);
     assert!(airport.taxiways.len() >= 249);
     assert!(plan.buildings.iter().any(|b| b.kind == "terminal"));

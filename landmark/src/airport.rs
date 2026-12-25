@@ -33,6 +33,7 @@
 //! |---|---|---|
 //! | Runway ends, length, width, surface, kind of markings, lights | the authority's record | surveyed to its standard; positions to centimetres |
 //! | Where the pavement is | lidar: ground that sends back as little of the pulse as the runway does, joined to the runway | 0.25 m |
+//! | How light the pavement is | lidar: how strongly it sends the pulse back, against a runway whose surface the record has | 2 m |
 //! | The runway's edges and its heights | lidar, every `step` metres | 0.25 m and centimetres |
 //! | Paint on the runway's centreline | lidar: paint with glass beads sends back more than asphalt | 0.5 m along |
 //! | Taxiway centrelines and names, aprons, holding positions, tie-downs, fences, the beacon, wind cones | OpenStreetMap | a metre or two |
@@ -336,12 +337,28 @@ pub struct Building {
     /// its walls above local ground. An omitted min_height means zero.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part_base: Option<f64>,
+    /// The cab at the top of a control tower on a shaft, as the lidar has
+    /// it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crown: Option<Crown>,
+}
+
+/// The cab of a control tower, seen from above: a disc.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Crown {
+    pub centre: [f64; 2],
+    /// Of the disc with the area of the high returns, m; the shaft's where
+    /// that is wider.
+    pub radius: f64,
+    /// The median height of its returns, m above the ellipsoid: its roof,
+    /// without the aerials.
+    pub top: f64,
 }
 
 /// A fixed object that is not a building.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Object {
-    /// `windsock`, `beacon`, `segmented_circle`.
+    /// `windsock`, `beacon`, `segmented_circle`, `floodlight`.
     pub kind: String,
     /// `None` where a source says there is one and none says where.
     pub xy: Option<[f64; 2]>,
@@ -376,6 +393,19 @@ pub struct Light {
     pub source: String,
 }
 
+/// A stand, by the line that an aircraft's nose wheel follows to its stop.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Stand {
+    /// The OpenStreetMap way.
+    pub way: i64,
+    /// Its number or letters, as mapped.
+    pub name: Option<String>,
+    /// The stop is the last.
+    pub line: Vec<[f64; 2]>,
+    /// The ground at the line's two ends, m above the ellipsoid.
+    pub ground: [Option<f64>; 2],
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Airport {
     pub format: u32,
@@ -398,12 +428,22 @@ pub struct Airport {
     /// How far the outlines of `pavement` may be from the edge the
     /// lidar's cells have, m.
     pub pavement_tolerance: f64,
+    /// How light the pavement is, from how strongly it sends the lidar's
+    /// pulse back; none without a survey.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<crate::pavement::Tone>,
     pub taxiways: Vec<Taxiway>,
     /// Aprons as mapped: outlines.
     pub aprons: Vec<Vec<[f64; 2]>>,
     pub holding_positions: Vec<HoldingPosition>,
     /// Tie-downs and stands as mapped.
     pub parking_positions: Vec<[f64; 2]>,
+    /// The stands whose lead-in lines are mapped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stands: Vec<Stand>,
+    /// The line of each jet bridge, as mapped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub jet_bridges: Vec<Vec<[f64; 2]>>,
     pub buildings: Vec<Building>,
     pub objects: Vec<Object>,
     pub fences: Vec<Fence>,

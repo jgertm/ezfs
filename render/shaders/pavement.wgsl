@@ -55,14 +55,15 @@ struct Chunk {
     // How `grid` changes with a metre of ECEF, east and north of the
     // tile: a vertex pushed out takes its place in the tile with it, so
     // that what is worked out from how the place changes from pixel to
-    // pixel (the texture's footprint, the street lights') is right in
+    // pixel (the texture's footprint) is right in
     // the blur too.
     grid_east: vec4f,
     grid_north: vec4f,
-    // A far mesh's far field: its plan's origin relative to the camera
+    // The airport's far field: its plan's origin relative to the camera
     // and the texel, m; east and the grid's west; north and its south;
     // its width and height in texels. z: 1 on a far mesh, and on a
-    // chunk of a level whose airport's far mesh is drawn too.
+    // chunk of a level whose airport's far mesh is drawn too. w: 1 where
+    // there is a field.
     field_origin: vec4f,
     field_east: vec4f,
     field_north: vec4f,
@@ -78,6 +79,12 @@ struct Chunk {
 
 // The kind of a far mesh's vertices: `landmark_paving::far_field::FAR_KIND`.
 const FAR_KIND = 5u;
+
+// How light asphalt and concrete are, and what a far field's full `light`
+// is: `landmark::pavement::albedo` and `Tone::MOST`.
+const ASPHALT_TONE = 0.12;
+const CONCRETE_TONE = 0.30;
+const TONE_MOST = 0.5;
 
 // The shortest sides of an outline the hand-over is made for, m: those
 // the fit leaves are 10 m and longer (`landmark_paving::LONG_RUN`), a
@@ -101,6 +108,11 @@ const ROADWAY_SWITCH = 16.1459;
 // (`assets/airports:kpao_paving_test`, "within the window").
 const WINDOW_PIXELS = 2.0;
 
+// How far above itself the pavement is drawn for its depth, in pixels of
+// height and in metres.
+const OVER_PIXELS = 0.1;
+const OVER_METRES = 0.005;
+
 // The most the window brings a point towards the camera, as a share of
 // its distance: where the line of sight grazes the ground, a pixel of
 // height is a long way along it.
@@ -122,6 +134,14 @@ const PAINT_COVER_STORED = 0.015625;
 // whose middle is in the blur must have all its samples covered, or the
 // edge is faded twice, by its cover and by the samples.
 const PUSH_PIXELS = 1.0;
+
+// How far down a skirt reaches, in pixels of height
+// (`render::pavement::Chunk::indices`): as far as two levels side by side
+// may differ. The coarser is drawn where its tolerance is a pixel at most
+// (`landmark::index::Entry::level`); its height is wrong by half of that,
+// and the finer's by a quarter as much. No farther, or it would cover the
+// grass beyond a narrow strip of pavement.
+const SKIRT_PIXELS = 0.625;
 
 // The most a push may be, in pixels' footprints on the ground straight
 // ahead: a side seen nearly end on needs a long one to move a pixel
@@ -174,6 +194,10 @@ fn vs(in: VsIn) -> VsOut {
     var position = in.position + chunk.offset.xyz;
     let distance = max(length(position), 1e-3);
     let ray = position / distance;
+    // The foot of a skirt.
+    if in.extra.z < 0.0 {
+        position -= up_at(position) * SKIRT_PIXELS * pixel_angle() * distance;
+    }
     // Pushed out by a pixel's footprint on the ground along the push.
     let push = in.push.xyz * 2.0;
     var edges = in.edges;
@@ -209,10 +233,13 @@ fn vs(in: VsIn) -> VsOut {
     }
     var clip = frame.view_proj * vec4f(position, 1.0);
 #if DEPTH_ONLY
-    // Its own surface's depth: what the terrain is tested against, and
-    // what is drawn after it, as the terrain's would be.
+    // Its own surface's depth, a little nearer: what the terrain is
+    // tested against, and what is drawn after it, as the terrain's would
+    // be. The finest level is the terrain's own surface, and at its very
+    // depth the rounding would leave half the terrain to be shaded.
+    clip.z *= window(position, OVER_PIXELS, OVER_METRES);
 #else
-    clip.z *= window(position);
+    clip.z *= window(position, WINDOW_PIXELS, chunk.offset.w);
 #endif
     let up = up_at(position);
     let light = lighting_at(position, 0.0, up);
@@ -286,10 +313,10 @@ struct PavementOut {
 // to a quarter of the distance. Each corner its own, behind the camera
 // too, so that a triangle under the camera is brought nearer as a whole
 // and its depth between the corners is no farther than the ground.
-fn window(position: vec3f) -> f32 {
+fn window(position: vec3f, pixels: f32, metres: f32) -> f32 {
     let distance = max(length(position), 1e-3);
     let grazing = max(abs(dot(position / distance, up_at(position))), 1e-4);
-    let height = WINDOW_PIXELS * pixel_angle() * distance + chunk.offset.w;
+    let height = pixels * pixel_angle() * distance + metres;
     let nearer = min(height / grazing, WINDOW_MOST * distance);
     // Reversed depth is the near plane's distance over the view depth.
     return distance / (distance - nearer);
@@ -311,9 +338,9 @@ fn fs(in: VsOut) -> PavementOut {
     // How much the far mesh draws here: on a far mesh, its share; on a
     // chunk of a level, whether it draws all.
     let handed = select(0.0, far_share(position_dx, position_dy, up_at(in.position)), chunk.field_size.z > 0.5);
-    // The far field under the pixel: paved, light, white and yellow.
+    // The far field under the pixel: paved, how light, white and yellow.
     var texel = vec4f(0.0);
-    if far && handed > 0.0 {
+    if chunk.field_size.w > 0.5 && (handed > 0.0 || !far) {
         texel = textureSampleGrad(far_field, far_sampler, in.field, field_dx, field_dy);
     }
 
@@ -384,7 +411,18 @@ fn fs(in: VsOut) -> PavementOut {
     // Shadows reduce direct sunlight only. Skip shadow lookups where no sunlight reaches the surface.
     var sunlit = 1.0;
     if !NIGHT_ONLY && any(in.sun > vec3f(0.0)) {
-        sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0)
+        // Less work where no landmark's shadow lies, or none softer than its
+        // map's own edges (`render::shadow::Shadows`).
+#if CLEAR
+        let landmarks = 1.0;
+#else
+#if SHARP
+        let landmarks = landmark_shadow_of(in.position, normal, 0.0, 0.0, false);
+#else
+        let landmarks = landmark_shadow(in.position, normal, 0.0, 0.0);
+#endif
+#endif
+        sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmarks
         * cloud_shadow(in.position, 0.0);
     }
     let light = lighting_of(in.sun, in.moon, in.sky, up);
@@ -395,27 +433,26 @@ fn fs(in: VsOut) -> PavementOut {
     let road_metres = vec2f(mix(chunk.road_metres.x, chunk.road_metres.y, road_at.y / 256.0), chunk.road_metres.z);
     let at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
     let texture_footprint = vec2f(length(road_dx * road_metres), length(road_dy * road_metres));
-    var surface: Surface;
-    if in.kind <= 1u {
-        surface = material_surface(select(MATERIAL_ROAD, MATERIAL_CONCRETE, in.kind == 1u), road_at * road_metres, texture_footprint, at, at, 0.0, vec4f(0.0));
-    } else if far {
-        // Concrete where most of what is paved under the pixel is, and
-        // the paint over it by its share, as worn as far off it is not
+    // As light as the survey has it here, or as its kind is.
+    let paved = max(texel.x, 1e-3);
+    let tone = select(select(ASPHALT_TONE, CONCRETE_TONE, in.kind == 1u), texel.y / paved * TONE_MOST, texel.x > 0.02);
+    let concrete = tone > sqrt(ASPHALT_TONE * CONCRETE_TONE);
+    var surface = material_surface(select(MATERIAL_ROAD, MATERIAL_CONCRETE, concrete), road_at * road_metres, texture_footprint, at, at, 0.0, vec4f(0.0));
+    surface.color *= tone / select(ASPHALT_TONE, CONCRETE_TONE, concrete);
+    if far {
+        // The paint over it by its share, as worn as far off it is not
         // seen to be.
-        let paved = max(texel.x, 1e-3);
-        surface = material_surface(select(MATERIAL_ROAD, MATERIAL_CONCRETE, texel.y > 0.5 * paved), road_at * road_metres, texture_footprint, at, at, 0.0, vec4f(0.0));
         if !tuned(TUNED_PAVEMENT_NO_PAINT) {
             let white = min(texel.z / paved, 1.0);
             let yellow = min(texel.w / paved, 1.0 - white);
             surface.color = surface.color * (1.0 - white - yellow) + road_paint_colour(0u) * white + road_paint_colour(1u) * yellow;
         }
-    } else {
+    } else if in.kind > 1u {
         // Paint wears off in patches a few decimetres across, down to
-        // three quarters of what was laid, over asphalt's look.
+        // three quarters of what was laid, over what it is laid on.
         // The wear is in the paint's colour, not its cover, so that
         // where marks overlap the paint is worn as one coat, as the
         // roads' shader has it.
-        surface = material_surface(MATERIAL_ROAD, road_at * road_metres, texture_footprint, at, at, 0.0, vec4f(0.0));
         let worn = 1.0 - 0.25 * material_noise(at, 14u) * material_visible(0.25, sqrt(texture_footprint.x * texture_footprint.y));
         surface.color = surface.color * (1.0 - worn) + road_paint_colour(in.kind - 2u) * worn;
     }
@@ -423,22 +460,29 @@ fn fs(in: VsOut) -> PavementOut {
     var own = spot_ground(surface, normal, to_eye, in.position);
     var colour = lit(surface, light, normal, to_eye, up, sunlit) + own;
     var unmeant = vec3f(0.0);
-    if night && !tuned(TUNED_PAVEMENT_FLAT) {
-        // The street lights' pools on it and the light seen as points,
-        // from the tile of roads it lies on, as the terrain has them.
-        // Both by the pixel's footprint on the level ground along the line
-        // of sight, whatever way the triangle here lies: seen at a slant, a
+    if night {
+        // The land's light seen as points, from the tile of roads it lies
+        // on, as the terrain has it: the survey's pavement has car parks in
+        // it. Without the street lights, of which a service road over an
+        // apron has none.
+        // By the pixel's footprint on the level ground along the line of
+        // sight, whatever way the triangle here lies: seen at a slant, a
         // degree of its slope is a fifth of the footprint, and a point's
         // light would change with the level of detail drawn.
         let steep = dot(in.position, up);
         let slide = select(in.position / steep, vec3f(0.0), abs(steep) < 1e-3 * length(in.position));
         let off = vec2f(dot(position_dx, up), dot(position_dy, up));
-        let road_slide = vec2f(dot(slide, chunk.grid_east.xyz), dot(slide, chunk.grid_north.xyz)) * chunk.road_place.xy;
-        let shed = road_light(road_at, road_dx - road_slide * off.x, road_dy - road_slide * off.y, road_metres, length(in.position), windows_on(dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))));
-        let land_at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
-        let points = land_points(land_at, up, position_dx - slide * off.x, position_dy - slide * off.y, shed.yzw);
-        colour += surface.color / PI * shed.x * road_styles.light_colours[0].rgb + points / PI;
-        unmeant = (points - land_mean(shed.yzw)) / PI;
+        let level_dx = position_dx - slide * off.x;
+        let level_dy = position_dy - slide * off.y;
+        let longest = max(length(level_dx), length(level_dy));
+        colour += surface.color / PI * flood_ground_over(in.position, position_dx, position_dy);
+        if road_land_lit(road_at, longest, road_metres.y) {
+            let shed = road_land_light(road_at, longest, road_metres.y, 0.0, length(in.position), true, windows_on(dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))));
+            let land = vec3f(shed.y, shed.yz);
+            let points = land_points(at, up, level_dx, level_dy, land);
+            colour += points / PI;
+            unmeant = (points - land_mean(land)) / PI;
+        }
     }
     var out = fs_out_own(colour * in.through + in.added, own * in.through, unmeant * in.through, in.distance);
 #if COUNT

@@ -128,6 +128,11 @@ pub enum Fixture {
     /// `lumens` down in a white of `kelvin`, and nothing above the
     /// level (`roadway`).
     Roadway { lumens: f32, kelvin: f32 },
+    /// A mast's floodlights over an airport's apron, `lumens` of a white
+    /// of `kelvin` with the roadway luminaire's profile: full cutoff, so
+    /// that none dazzles a pilot. What it lights is worked out over the
+    /// whole apron at once (`render::floodlight`).
+    Floodlight { lumens: f32, kelvin: f32 },
     /// Measured IES zonal flux, combined over all azimuths: lumens in
     /// 0–30, 30–60, 60–80, 80–90, 90–100 and 100–180 degrees from nadir.
     ZonalRoadway { flux: [f32; 6], kelvin: f32 },
@@ -160,7 +165,8 @@ pub struct Light {
     /// the ellipsoid under it and the light stands `mount` metres above
     /// the ground there as the page draws it: an airport's lights stand
     /// on the terrain, whose height the description does not hold.
-    /// Otherwise it is the light itself, in WGS 84.
+    /// Otherwise it is the light itself, in WGS 84, and `mount` is how
+    /// high above the ground it is where that is known, 0 where not.
     pub at: [f64; 3],
     pub ground: bool,
     pub mount: f32,

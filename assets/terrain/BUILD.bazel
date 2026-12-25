@@ -70,17 +70,20 @@ terrain_tiles(
     # runways, taxiways and aprons on the lidar's ground, a field on its
     # plane (terrain/src/carve.rs), by the block of level 8 each reaches.
     # The bridges' approaches and the ground under their decks, in every
-    # block (landmark/src/embankment.rs).
+    # block (landmark/src/embankment.rs). They come last: a deck beside an
+    # airport's apron meets the ground at its ends.
     # What measures the world reads the tiles before, `bay_area_ground`.
     carves = {
-        "%d,%d" % (x, y): ["//assets/bridges:carve"] + {
+        "%d,%d" % (x, y): {
             "81,181": ["//assets/airports:ksfo_carve"],
             "82,181": [
+                "//assets/airports:koak_carve",
                 "//assets/airports:kpao_carve",
+                "//assets/airports:ksjc_carve",
                 "//assets/airports:ksql_carve",
                 "//assets/landmarks:oakland_coliseum_carve",
             ],
-        }.get("%d,%d" % (x, y), [])
+        }.get("%d,%d" % (x, y), []) + ["//assets/bridges:carve"]
         for y in [180, 181, 182]
         for x in [81, 82, 83]
     },
@@ -254,10 +257,14 @@ rust_test(
     data = [
         ":bay_area",
         ":bay_area_ground",
+        "//assets/airports:koak_airport",
+        "//assets/airports:koak_carve",
         "//assets/airports:kpao_airport",
         "//assets/airports:kpao_carve",
         "//assets/airports:ksfo_airport",
         "//assets/airports:ksfo_carve",
+        "//assets/airports:ksjc_airport",
+        "//assets/airports:ksjc_carve",
         "//assets/airports:ksql_airport",
         "//assets/airports:ksql_carve",
         "//assets/bridges:carve",

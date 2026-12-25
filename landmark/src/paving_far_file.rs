@@ -9,7 +9,8 @@
 //! width and height in texels and how many levels, three u32; then,
 //! deflated, each level's
 //! texels row by row from the south, four bytes each: paved, light,
-//! white, yellow, each a share of the texel from 0 to 255. The width
+//! white, yellow, each a share of the texel from 0 to 255; `light` is the
+//! paved share times how light it is, of `pavement::Tone::MOST`. The width
 //! and height are multiples of `ALIGN`, so that each level is half the
 //! one before a side exactly, as WebGPU sizes a texture's levels, its
 //! texels the means of the four under them, down to texels `ALIGN`
@@ -18,7 +19,7 @@
 use crate::plan::Plan;
 
 /// The file's first eight bytes.
-pub const MAGIC: &[u8; 8] = b"PAVFAR02";
+pub const MAGIC: &[u8; 8] = b"PAVFAR03";
 
 /// The header's bytes, before the deflated texels.
 const HEADER: usize = 8 + 15 * 8 + 3 * 4;

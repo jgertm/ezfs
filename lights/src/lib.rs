@@ -14,6 +14,7 @@
 //! landmark that has lights (`modeller`) and for the obstacles of a
 //! region (`surveyor obstacles`), and read by the page.
 
+pub mod apron;
 pub mod colour;
 pub mod fixture;
 
@@ -65,6 +66,7 @@ pub fn dark_by_day(fixture: &Fixture) -> bool {
         | Fixture::L864
         | Fixture::TurbineL864 { .. }
         | Fixture::Roadway { .. }
+        | Fixture::Floodlight { .. }
         | Fixture::ZonalRoadway { .. }
         | Fixture::Channel { .. } => true,
         Fixture::Papi { .. } | Fixture::L865 | Fixture::L864L865 | Fixture::L856 | Fixture::L856L864 | Fixture::Position { .. } | Fixture::Anticollision { .. } | Fixture::Beam { .. } => false,

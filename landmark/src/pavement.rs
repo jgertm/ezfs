@@ -60,6 +60,45 @@ pub struct Mark {
     pub corners: [[f64; 2]; 4],
 }
 
+/// How much light new asphalt and concrete send back, the mean of the
+/// page's materials for them (materials.wgsl, `MATERIAL_ROAD` and
+/// `MATERIAL_CONCRETE`).
+pub fn albedo(kind: u8) -> f64 {
+    if kind == kind::CONCRETE { 0.30 } else { 0.12 }
+}
+
+/// How much light the pavement sends back, place by place, as surveyed: a
+/// grid over the plan, row by row from the south, one character a cell.
+/// `'0'` and up are `LEVELS` equal steps from none to `MOST`; a space is
+/// where nothing is known.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Tone {
+    pub west: f64,
+    pub south: f64,
+    /// A cell's side, m.
+    pub cell: f64,
+    pub rows: Vec<String>,
+}
+
+impl Tone {
+    /// The most a texel can hold: fresh concrete in the sun sends back 0.40
+    /// (American Concrete Pavement Association, "Albedo: A Measure of
+    /// Pavement Surface Reflectance", R&T Update 3.05, 2002).
+    pub const MOST: f64 = 0.5;
+    const LEVELS: f64 = 63.0;
+
+    /// The character of a cell.
+    pub fn written(albedo: Option<f64>) -> char {
+        albedo.map_or(' ', |a| (b'0' + (a / Self::MOST * Self::LEVELS).round().clamp(0.0, Self::LEVELS) as u8) as char)
+    }
+
+    pub fn at(&self, p: DVec2) -> Option<f64> {
+        let (column, row) = (((p.x - self.west) / self.cell).floor(), ((p.y - self.south) / self.cell).floor());
+        let cell = (column >= 0.0 && row >= 0.0).then(|| self.rows.get(row as usize)?.as_bytes().get(column as usize).copied()).flatten()?;
+        (cell != b' ').then(|| (cell - b'0') as f64 / Self::LEVELS * Self::MOST)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pavement {
     pub plan: Plan,
@@ -77,6 +116,10 @@ pub struct Pavement {
     pub footprints: Vec<(f64, Area)>,
     /// In the order they are laid down.
     pub marks: Vec<Mark>,
+    /// What the survey says of its tone; without one an area has its
+    /// kind's (`albedo`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
 }
 
 /// Twice the area a ring encloses, positive anticlockwise.
@@ -198,6 +241,7 @@ mod tests {
             }],
             footprints: Vec::new(),
             marks: vec![Mark { kind: kind::WHITE, corners: [[5.0, 29.85], [35.0, 29.85], [35.0, 30.15], [5.0, 30.15]] }],
+            tone: Some(Tone { west: 0.0, south: 0.0, cell: 20.0, rows: vec!["o ".into(), "  ".into()] }),
         };
         let json = serde_json::to_string(&pavement).unwrap();
         assert_eq!(Pavement::from_json(&json).unwrap(), pavement);

@@ -38,6 +38,38 @@ lidar_pictures(
     ],
 )
 
+[
+    lidar_pictures(
+        name = "koak_lidar_" + name,
+        tags = ["manual"],
+        centre = centre,
+        geoid18 = "@geoids//:geoid18",
+        lidar = ["@noaa_lidar//:sf_bay_2025_oak"],
+        reach = reach,
+    )
+    for name, centre, reach in [
+        ("terminals", ["37.7117", "-122.2140"], ["420", "420"]),
+        ("beacon", ["37.7311", "-122.2119"], ["170", "170"]),
+        ("tower", ["37.7192", "-122.2215"], ["120", "120"]),
+    ]
+]
+# The 2020 survey's returns over San José, one and a half metres a pixel, to look at.
+lidar_pictures(
+    name = "ksjc_lidar",
+    cell = "1.5",
+    centre = [
+        "37.3630",
+        "-121.9290",
+    ],
+    geoid18 = "@geoids//:geoid18",
+    lidar = ["@noaa_lidar//:sclara_2020_sjc"],
+    reach = [
+        "1500",
+        "1500",
+    ],
+    tags = ["manual"],
+)
+
 # The same runway fifteen years earlier, in the USGS's survey of 2010.
 airport_heights(
     name = "kpao_2010",
@@ -158,10 +190,28 @@ rust_test(
 )
 
 rust_test(
+    name = "koak_test",
+    size = "small",
+    srcs = ["koak_test.rs"],
+    data = [":koak", ":koak_airport", ":koak_plan", ":koak_pavement", "//assets/landmarks:maps/koak_map.osm.json"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "@crates//:glam"],
+)
+
+rust_test(
     name = "ksfo_test",
     size = "small",
     srcs = ["ksfo_test.rs"],
     data = [":ksfo_airport", ":ksfo_plan", ":ksfo_pavement", ":ksfo_entry", ":ksfo_ownership"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+)
+
+rust_test(
+    name = "ksjc_test",
+    size = "small",
+    srcs = ["ksjc_test.rs"],
+    data = [":ksjc_airport", ":ksjc_plan", ":ksjc_pavement", ":ksjc_ownership", "//assets/landmarks:ksjc_airliners"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
@@ -177,6 +227,8 @@ rust_test(
         ":kpao_runways",
         ":ksql_runways",
         ":ksfo_runways",
+        ":koak_runways",
+        ":ksjc_runways",
         "//assets/landmarks:maps/koak_map.osm.json",
         "//assets/landmarks:maps/ksfo_map.osm.json",
         "//assets/landmarks:maps/ksjc_map.osm.json",
@@ -185,6 +237,20 @@ rust_test(
     deps = [
         "//session:airfield",
         "@crates//:serde_json",
+    ],
+)
+
+# The light of the masts over the airliners' stands, against ICAO's.
+rust_test(
+    name = "floodlights_test",
+    size = "small",
+    srcs = ["floodlights_test.rs"],
+    data = [":" + name + kind for name in ["koak", "ksfo", "ksjc"] for kind in ["_airport", "_plan"]],
+    edition = "2024",
+    deps = [
+        "//landmark",
+        "//lights",
+        "@crates//:glam",
     ],
 )
 

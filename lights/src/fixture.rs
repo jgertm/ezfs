@@ -231,7 +231,7 @@ impl Photometry for Fixture {
             Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge | Fixture::HeliportPerimeter | Fixture::Reil | Fixture::Beacon | Fixture::MemorialAirway | Fixture::Dcb24 { .. } => AIRPORT_SWITCH,
             Fixture::Papi { .. } => PAPI_SWITCH,
             Fixture::L810 | Fixture::L810Flashing | Fixture::L864 | Fixture::TurbineL864 { .. } | Fixture::L865 | Fixture::L864L865 | Fixture::L856 | Fixture::L856L864 => OBSTRUCTION_SWITCH,
-            Fixture::Roadway { .. } | Fixture::ZonalRoadway { .. } | Fixture::Channel { .. } => ROADWAY_SWITCH,
+            Fixture::Roadway { .. } | Fixture::Floodlight { .. } | Fixture::ZonalRoadway { .. } | Fixture::Channel { .. } => ROADWAY_SWITCH,
             Fixture::Position { .. } | Fixture::Anticollision { .. } | Fixture::Beam { .. } => [1e9, 1e9],
         }
     }
@@ -302,6 +302,7 @@ impl Photometry for Fixture {
             Fixture::L864 | Fixture::TurbineL864 { .. } | Fixture::L865 | Fixture::L864L865 => 0.2,
             Fixture::L856 | Fixture::L856L864 => 0.4,
             Fixture::Roadway { .. } | Fixture::ZonalRoadway { .. } => 0.25,
+            Fixture::Floodlight { .. } => 0.5,
             Fixture::Channel { .. } => 0.1,
             Fixture::Position { .. } | Fixture::Anticollision { .. } => 0.03,
             Fixture::Beam { .. } => 0.08,
@@ -442,7 +443,7 @@ impl Photometry for Fixture {
                 let red = Fixture::L864.intensity(toward, utc, phase);
                 Modes { day: white.day, twilight: white.twilight, night: red.night }
             }
-            Fixture::Roadway { lumens, kelvin } => {
+            Fixture::Roadway { lumens, kelvin } | Fixture::Floodlight { lumens, kelvin } => {
                 let gamma = (-toward.up).clamp(-1.0, 1.0).acos();
                 Modes::night_only(Colour::White { kelvin }.rgb() * roadway(lumens as f64, gamma) as f32)
             }
@@ -743,6 +744,7 @@ mod tests {
             Fixture::L864,
             Fixture::TurbineL864 { farm: Farm::synchronised(30) },
             Fixture::Roadway { lumens: 10_000.0, kelvin: 3000.0 },
+            Fixture::Floodlight { lumens: 200_000.0, kelvin: 4000.0 },
             Fixture::ZonalRoadway { flux: [2000.0, 3000.0, 2000.0, 1000.0, 100.0, 50.0], kelvin: 4000.0 },
             Fixture::Channel { green: true },
             Fixture::Channel { green: false },

@@ -49,46 +49,290 @@ pub const CASCADE_SIZE: u32 = 2048;
 pub const CASCADE_REACH: [f64; CASCADES] = [25.0, 150.0, 900.0, 5400.0, 24000.0];
 
 /// The squares along each side of a cascade's map that say how high the
-/// casters over them reach (`Tops`).
-pub const TOPS: usize = 16;
+/// casters about them reach (`Lit::tops`): 56 m of the third cascade's
+/// 1.8 km. Chosen.
+pub const TOPS: usize = 32;
 
-/// How far the shaders look about a point in a cascade's map, texels:
-/// `TOPS_REACH` in common.wgsl. They read depths up to 3.5 texels away
-/// along each axis (`cascade_texels`, common.wgsl), 5 across the corner,
-/// and a point moves up to a texel along its normal. The rest is to spare.
-const TOPS_REACH: f32 = 8.0;
-
-/// How high the casters of one cascade reach, m above the camera along the
-/// vertical there, over each of `TOPS` by `TOPS` squares of its map: x
-/// fastest, both from -1. Where a square has no caster it is `NO_TOP`. A
-/// thing `d` m in front of a point is `d` times the sine of the sun's
-/// elevation higher than it, whatever the ground does, so no point has
-/// anything farther in front than its square's top allows
-/// (`cascade_front`, common.wgsl).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Tops(pub [f32; TOPS * TOPS]);
+/// How high the casters about the squares of a cascade's map reach: x
+/// fastest, both from -1.
+pub type Tops = [f32; TOPS * TOPS];
 
 /// The top where there is no caster, m: below any point.
 pub const NO_TOP: f32 = -1e9;
 
-impl Tops {
-    pub const EMPTY: Tops = Tops([NO_TOP; TOPS * TOPS]);
+/// The squares along each side of a `Heights`' place of a cascade, and how
+/// many times as wide as the cascade's map that is, for what is read past
+/// the map's edges: 35 m of the third cascade's 1.8 km. Chosen.
+const HEIGHTS: usize = 64;
+const WIDER: f64 = 1.25;
 
-    /// With a caster within `radius` m of `centre`, relative to the camera,
-    /// that reaches `top` m, in every square from which the shaders may
-    /// look at it.
-    pub fn add(&mut self, cascade: &Cascade, centre: Vec3, radius: f32, top: f32) {
-        let at = cascade.light.transform_point3(centre);
-        let r = (radius + TOPS_REACH * cascade.texel as f32) / cascade.reach as f32;
-        let square = |x: f32| ((x * 0.5 + 0.5) * TOPS as f32).floor();
-        let squares = |x: f32| (square(x - r).max(0.0) as usize)..((square(x + r) + 1.0).clamp(0.0, TOPS as f32) as usize);
-        for y in squares(at.y) {
-            for x in squares(at.x) {
-                let held = &mut self.0[y * TOPS + x];
-                *held = held.max(top);
+/// How far across the sunlight a caster in the way of what the shaders read
+/// about a point may be, texels along each axis: they read depths up to 3.5
+/// away (`cascade_texels`, common.wgsl), and a thin part is widened by half
+/// a texel.
+const READ: f32 = 4.0;
+
+/// The same for a point of a surface that is in the maps itself, which is
+/// looked up as much as a texel out along its normal: one more for where it
+/// is, and one for which square it is in.
+const READ_OUT: f32 = READ + 2.0;
+
+/// What bounds some of the ground or of what stands on it: a sphere, and how
+/// low and how high it reaches within that along a vertical, m. The middle
+/// and the two from the origin of what holds it, or from the camera.
+#[derive(Clone, Copy, Debug)]
+pub struct Bounds {
+    pub centre: Vec3,
+    pub radius: f32,
+    pub low: f32,
+    pub high: f32,
+}
+
+impl Bounds {
+    /// About `points`, along `up`.
+    pub fn about(points: impl Iterator<Item = Vec3> + Clone, up: Vec3) -> Bounds {
+        let (from, to) = points.clone().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(from, to), p| (from.min(p), to.max(p)));
+        let centre = if from.x > to.x { Vec3::ZERO } else { (from + to) / 2.0 };
+        let (radius, low, high) = points.fold((0.0_f32, f32::INFINITY, f32::NEG_INFINITY), |(radius, low, high), p| (radius.max(p.distance(centre)), low.min(p.dot(up)), high.max(p.dot(up))));
+        Bounds { centre, radius, low, high }
+    }
+
+    /// The same from the camera, `offset` from it to the origin, along the
+    /// camera's `up` where these are along `their_up`.
+    pub fn from_camera(&self, offset: Vec3, their_up: Vec3, up: Vec3) -> Bounds {
+        Bounds {
+            centre: offset + self.centre,
+            radius: self.radius,
+            low: -top(-offset, -self.centre, self.radius, -self.low, their_up, up),
+            high: top(offset, self.centre, self.radius, self.high, their_up, up),
+        }
+    }
+
+    /// How far it reaches from its middle along `axis`, of length 1, `lean`
+    /// of it along `up`: what is flat reaches little across a low sun.
+    fn along(&self, up: Vec3, lean: f32) -> f32 {
+        let middle = self.centre.dot(up);
+        let rise = (self.high - middle).max(middle - self.low);
+        // The vertical's own rounding over the kilometres it is taken over.
+        (self.radius * (1.0 - lean * lean).max(0.0).sqrt() + (rise + 0.1) * lean.abs()).min(self.radius)
+    }
+}
+
+/// How high the casters of all the cascades reach, m above the camera along
+/// the vertical there, by where they are across the sunlight: over each of
+/// `HEIGHTS` by `HEIGHTS` squares of the place of each cascade, x fastest,
+/// both from -1. Where a square has no caster it is `NO_TOP`. A thing `d` m
+/// in front of a point is `d` times the sine of the sun's elevation higher
+/// than it, whatever the ground does, so no point has anything farther in
+/// front than its square's top allows.
+#[derive(Clone, Debug)]
+pub struct Heights<'a> {
+    held: Vec<f32>,
+    cascades: &'a [Cascade; CASCADES],
+    /// The camera's vertical, and how much of it is along each of the two
+    /// axes of the maps, which the cascades share.
+    up: Vec3,
+    lean: [f32; 2],
+    /// The lowest and the highest that anything is in the place of each
+    /// cascade, m.
+    range: [[f32; 2]; CASCADES],
+}
+
+impl<'a> Heights<'a> {
+    /// Without casters, over ground `below` m under the camera.
+    pub fn new(cascades: &'a [Cascade; CASCADES], up: Vec3, below: f32) -> Heights<'a> {
+        let mut heights = Heights { held: vec![NO_TOP; CASCADES * HEIGHTS * HEIGHTS], cascades, up, lean: [0.0; 2], range: [[-below; 2]; CASCADES] };
+        heights.lean = heights.across(up);
+        heights
+    }
+
+    /// Where something is across the sunlight, m along the maps' axes.
+    fn across(&self, p: Vec3) -> [f32; 2] {
+        let p = self.cascades[0].light.transform_vector3(p) * self.cascades[0].reach as f32;
+        [p.x, p.y]
+    }
+
+    /// The same in the place of a cascade, and how far `half` m is there.
+    fn place(&self, n: usize, at: [f32; 2], half: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+        let Cascade { light, reach, .. } = &self.cascades[n];
+        let (scale, wider) = (1.0 / (*reach * WIDER) as f32, 1.0 / WIDER as f32);
+        ([at[0] * scale + light.w_axis.x * wider, at[1] * scale + light.w_axis.y * wider], half.map(|half| half * scale))
+    }
+
+    /// With a caster, from the camera, of any cascade.
+    pub fn add(&mut self, caster: &Bounds) {
+        let at = self.across(caster.centre);
+        let half = self.lean.map(|lean| caster.along(self.up, lean));
+        for n in (0..CASCADES).rev() {
+            let ([x, y], r) = self.place(n, at, half);
+            // Off this one's place, and so off the finer ones'.
+            if x.abs() - r[0] > 1.0 || y.abs() - r[1] > 1.0 {
+                return;
+            }
+            let [low, high] = &mut self.range[n];
+            (*low, *high) = (low.min(caster.low), high.max(caster.high));
+            for y in squares(y, r[1]) {
+                for held in &mut self.held[(n * HEIGHTS + y) * HEIGHTS..][squares(x, r[0])] {
+                    *held = held.max(caster.high);
+                }
             }
         }
     }
+
+    /// Whether something is so far across the sunlight that it is in the
+    /// places of the coarser cascades alone, whose squares are 210 m.
+    pub fn far(&self, centre: Vec3, radius: f32) -> bool {
+        let ([x, y], r) = self.place(2, self.across(centre), [radius; 2]);
+        x.abs() - r[0] > 1.0 || y.abs() - r[1] > 1.0
+    }
+
+    /// The highest within `half` m along each axis of `at` across the
+    /// sunlight: by the finest place, from cascade `n`'s on, that holds all
+    /// of that.
+    fn about(&self, n: usize, at: [f32; 2], half: [f32; 2]) -> f32 {
+        let holds = |&n: &usize| {
+            let ([x, y], r) = self.place(n, at, half);
+            x.abs() + r[0] < 1.0 && y.abs() + r[1] < 1.0
+        };
+        let n = (n..CASCADES - 1).find(holds).unwrap_or(CASCADES - 1);
+        let ([x, y], r) = self.place(n, at, half);
+        squares(y, r[1]).flat_map(|y| &self.held[(n * HEIGHTS + y) * HEIGHTS..][squares(x, r[0])]).fold(NO_TOP, |a, b| a.max(*b))
+    }
+}
+
+/// The squares of a `Heights` within `r` of `x`, both as the map has them.
+fn squares(x: f32, r: f32) -> std::ops::Range<usize> {
+    let square = |x: f32| ((x * 0.5 + 0.5) * HEIGHTS as f32).floor();
+    let end = |x: f32| x.clamp(0.0, HEIGHTS as f32) as usize;
+    end(square(x - r))..end(square(x + r) + 1.0)
+}
+
+/// The tallest thing that stands on the ground anywhere, m: the Burj
+/// Khalifa, 828 m (Council on Tall Buildings and Urban Habitat, 2010),
+/// rounded up.
+const TALLEST: f32 = 830.0;
+
+/// The sun and what stands in it, in a frame.
+pub struct Lit<'a> {
+    heights: &'a Heights<'a>,
+    /// The sine of the sun's elevation, and the tangent of its angular radius.
+    sin_e: f32,
+    tan_r: f32,
+    /// For each cascade, the map that is searched for how far in front the
+    /// things are that shade a point in it (`penumbra_lit`, common.wgsl):
+    /// the finest, that one or a coarser, whose texels read about a point
+    /// hold the widest penumbra that anything about its map can throw on
+    /// level ground.
+    pub searched: [usize; CASCADES],
+}
+
+impl<'a> Lit<'a> {
+    /// `sun`: its direction, and its angular radius, rad.
+    pub fn new(heights: &'a Heights<'a>, sun: Vec3, sun_radius: f32) -> Lit<'a> {
+        let (sin_e, tan_r) = (sun.dot(heights.up), sun_radius.tan());
+        let searched = std::array::from_fn(|n| {
+            let [low, high] = heights.range[n];
+            let widest = (high - low).min(TALLEST) * tan_r * (1.0 - sin_e * sin_e).max(0.0).sqrt() / sin_e.max(1e-3);
+            (n..CASCADES - 1).find(|&s| 2.5 * heights.cascades[s].texel as f32 >= widest).unwrap_or(CASCADES - 1)
+        });
+        Lit { heights, sin_e, tan_r, searched }
+    }
+
+    /// Whether something is too far off for `Heights` to tell places a
+    /// hundred metres apart.
+    pub fn far(&self, centre: Vec3, radius: f32) -> bool {
+        self.heights.far(centre, radius)
+    }
+
+    /// How high the casters reach that the shaders may read of about each
+    /// square of each cascade's map, in it or in the map searched for its
+    /// shadows (`searched`), with how much higher than what is in front of
+    /// a point they may be for being beside it (`cascade_front`,
+    /// common.wgsl).
+    pub fn tops(&self) -> [Tops; CASCADES] {
+        let heights = self.heights;
+        std::array::from_fn(|k| {
+            let texel = heights.cascades[self.searched[k]].texel as f32;
+            let reach = READ_OUT * texel;
+            let higher = reach * (heights.lean[0].abs() + heights.lean[1].abs()) + texel;
+            // From the finest place that holds the map and that much more.
+            let side = heights.cascades[k].reach;
+            let n = (k..CASCADES - 1).find(|&n| side + f64::from(reach) < 0.99 * WIDER * heights.cascades[n].reach).unwrap_or(CASCADES - 1);
+            let light = &heights.cascades[k].light;
+            let half = side as f32 / TOPS as f32;
+            let middle = |i: usize, offset: f32| ((2 * i + 1) as f32 / TOPS as f32 - 1.0 - offset) * side as f32;
+            let at: [(std::ops::Range<usize>, std::ops::Range<usize>); TOPS] = std::array::from_fn(|i| {
+                let ([x, y], r) = heights.place(n, [middle(i, light.w_axis.x), middle(i, light.w_axis.y)], [half + reach; 2]);
+                (squares(x, r[0]), squares(y, r[1]))
+            });
+            // Along x, then along y.
+            let highest = |held: &[f32]| held.iter().fold(NO_TOP, |a, b| a.max(*b));
+            let mut rows = [[NO_TOP; HEIGHTS]; TOPS];
+            for (y, row) in heights.held[n * HEIGHTS * HEIGHTS..][..HEIGHTS * HEIGHTS].chunks_exact(HEIGHTS).enumerate() {
+                for (x, rows) in rows.iter_mut().enumerate() {
+                    rows[y] = highest(&row[at[x].0.clone()]);
+                }
+            }
+            std::array::from_fn(|i| highest(&rows[i % TOPS][at[i / TOPS].1.clone()]) + higher)
+        })
+    }
+
+    /// The landmarks' shadows on some ground, from the camera.
+    pub fn shadows(&self, ground: &Bounds) -> Shadows {
+        let Heights { cascades, up, lean, .. } = *self.heights;
+        let sin_e = self.sin_e;
+        // The least that the shader divides by (`penumbra_lit`).
+        if sin_e < 2e-3 {
+            return Shadows::Soft;
+        }
+        let middle = self.heights.across(ground.centre);
+        let half = lean.map(|lean| ground.along(up, lean));
+        let in_map = |n: usize| {
+            // The highest thing in what is read of any of the maps to the
+            // one searched, above the lowest point, and how far in front
+            // that is.
+            let reach = READ * cascades[self.searched[n]].texel as f32;
+            let above = self.heights.about(n, middle, half.map(|half| half + reach)) - ground.low + reach * (lean[0].abs() + lean[1].abs());
+            if above <= 0.0 {
+                Shadows::None
+            } else if 1.001 * above / sin_e + 0.1 < 0.5 * cascades[n].texel as f32 / self.tan_r {
+                Shadows::Sharp
+            } else {
+                Shadows::Soft
+            }
+        };
+        let mut worst = Shadows::None;
+        for k in 0..CASCADES {
+            let at = cascades[k].light.transform_point3(ground.centre);
+            let r = 1.001 * ground.radius / cascades[k].reach as f32;
+            let [x, y] = half.map(|half| 1.001 * half / cascades[k].reach as f32);
+            if at.x.abs() - x > 1.0 || at.y.abs() - y > 1.0 || at.z + r < 0.0 || at.z - r > 1.0 {
+                continue;
+            }
+            worst = worst.max(in_map(k));
+            let edge = (at.x.abs() + x).max(at.y.abs() + y);
+            // Blended into the next map from 0.8 of the way to its edge.
+            if edge > 0.79 && k + 1 < CASCADES {
+                worst = worst.max(in_map(k + 1));
+            }
+            // No point of it is left to the coarser maps.
+            if worst == Shadows::Soft || (edge < 0.99 && at.z - r > 0.0 && at.z + r < 1.0) {
+                break;
+            }
+        }
+        worst
+    }
+}
+
+/// What `landmark_shadow` (common.wgsl) finds all over some ground.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Shadows {
+    /// It is 1: no landmark is in front.
+    None,
+    /// No landmark is far enough in front to blur its shadow more than its
+    /// map does (`penumbra_lit`): the search for how much finds nothing.
+    Sharp,
+    Soft,
 }
 
 /// What to multiply a direction or a place by, as `cascade` turns and scales
@@ -506,21 +750,22 @@ mod tests {
     /// Nothing a caster holds is farther in front of a point than its
     /// square's top allows (`cascade_front`, common.wgsl), however far off
     /// their verticals are, wherever the caster is under its top and the
-    /// point is in the map, the texels read about it among them. And a
-    /// square far from every caster has none.
+    /// point is in the map, the texels read about it in the map searched
+    /// among them. And a square far from every caster has none.
     #[test]
     fn nothing_is_farther_in_front_than_the_tops_allow() {
         let radius = 6_371_000.0_f64;
         let camera = DVec3::new(radius + 300.0, 0.0, 0.0);
         let up = Vec3::X;
+        let sun_radius = 0.00465_f32;
         for degrees in [2.0_f64, 10.0, 35.0, 75.0, 90.0] {
-            let (s, c) = degrees.to_radians().sin_cos();
-            let sun = DVec3::new(s, 0.8 * c, 0.6 * c);
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let sun = DVec3::new(sin, 0.8 * cos, 0.6 * cos);
             let all = cascades(camera, sun.as_vec3());
             let far = Vec3::new(700.0, -20_000.0, 9_000.0);
             assert!((all[0].light.transform_vector3(far).dot(up_along(&all[0], up)) - far.dot(up)).abs() < 0.1);
-            for cascade in &all {
-                let (across, along, _) = axes(sun);
+            let (across, along, _) = axes(sun);
+            for (k, cascade) in all.iter().enumerate() {
                 for i in 0..64 {
                     // A caster `tall` m high and `half` m to each side, on
                     // the ground some way from the camera.
@@ -529,32 +774,84 @@ mod tests {
                     let (tall, half) = (3.0 + f64::from(i) * 5.0, 2.0 + f64::from(i % 7) * 20.0);
                     let origin = vertical * radius;
                     let side = vertical.cross(DVec3::Z).normalize();
-                    let centre = vertical * (tall / 2.0);
-                    let r = (tall / 2.0).hypot(half);
-                    let offset = (origin - camera).as_vec3();
-                    let mut tops = Tops::EMPTY;
-                    let high = top(offset, centre.as_vec3(), r as f32, tall as f32, vertical.as_vec3(), up);
-                    tops.add(cascade, offset + centre.as_vec3(), r as f32, high);
+                    let caster = Bounds { centre: (vertical * (tall / 2.0)).as_vec3(), radius: (tall / 2.0).hypot(half) as f32, low: 0.0, high: tall as f32 };
+                    let mut heights = Heights::new(&all, up, 300.0);
+                    heights.add(&caster.from_camera((origin - camera).as_vec3(), vertical.as_vec3(), up));
+                    let lit = Lit::new(&heights, sun.as_vec3(), sun_radius);
+                    let (tops, texel) = (lit.tops()[k], all[lit.searched[k]].texel);
                     for (sideways, rise) in [(-1.0, 1.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (-1.0, 0.5)] {
                         let caster = origin + side * (half * sideways) + vertical * (tall * rise);
                         for front in [0.0, 1.0, 20.0, 600.0, 3_000.0] {
                             for (x, y) in [(0.0, 0.0), (4.5, 4.5), (-4.5, 4.5), (4.5, -4.5)] {
-                                let point = caster - sun * front + (across * x + along * y) * cascade.texel - camera;
+                                let point = caster - sun * front + (across * x + along * y) * texel - camera;
                                 let at = cascade.light.transform_point3(point.as_vec3());
                                 if at.x.abs() >= 1.0 || at.y.abs() >= 1.0 {
                                     continue;
                                 }
                                 let square = |x: f32| ((x * 0.5 + 0.5) * TOPS as f32) as usize;
-                                let held = tops.0[square(at.y) * TOPS + square(at.x)];
-                                let most = (f64::from(held) - point.x + f64::from(TOPS_REACH) * cascade.texel) / s;
+                                let held = tops[square(at.y) * TOPS + square(at.x)];
+                                let most = (f64::from(held) - point.x) / sin;
                                 assert!(most >= front - 0.01, "sun {degrees}, reach {}: {front} m in front, {most} allowed", cascade.reach);
                             }
                         }
                     }
-                    assert!(r > cascade.reach / 4.0 || tops.0.contains(&NO_TOP));
+                    assert!(f64::from(caster.radius) + 2.0 * READ_OUT as f64 * texel > cascade.reach / 4.0 || tops.iter().any(|top| *top < -1e8));
                 }
             }
         }
+    }
+
+    /// Ground said to have no landmark's shadow has none in front of any
+    /// point of it, as far along the maps as they are read about it; and
+    /// ground said to have a sharp one, none as far in front as the shader
+    /// searches from (`penumbra_lit`). And each is said of some ground.
+    #[test]
+    fn ground_is_said_to_be_shaded_no_less_than_it_is() {
+        let radius = 6_371_000.0_f64;
+        let camera = DVec3::new(radius + 60.0, 0.0, 0.0);
+        let sun_radius = 0.00465_f32;
+        let mut said = [0; 3];
+        for degrees in [4.0_f64, 20.0, 50.0, 80.0] {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let sun = DVec3::new(sin, 0.8 * cos, 0.6 * cos);
+            let all = cascades(camera, sun.as_vec3());
+            let (across, along, _) = axes(sun);
+            for i in 0..200_u32 {
+                let part = |n: u32, of: f64| (f64::from((i * n) % 101) / 50.0 - 1.0) * of;
+                let of = [60.0, 400.0, 3_000.0][i as usize % 3];
+                // A caster on the ground, and ground some way from it.
+                let (tall, half) = (2.0 + f64::from(i % 9) * 9.0, 2.0 + f64::from(i % 5) * 12.0);
+                let foot = DVec3::new(radius, part(7, of), part(31, of)) - camera;
+                let middle = foot + DVec3::X * (tall / 2.0);
+                let r = (tall / 2.0).hypot(half);
+                let mut heights = Heights::new(&all, Vec3::X, 60.0);
+                let caster = Bounds { centre: middle.as_vec3(), radius: r as f32, low: foot.x as f32, high: (foot.x + tall) as f32 };
+                heights.add(&caster);
+                let ground = foot + DVec3::new(0.0, part(13, of), part(47, of));
+                let wide = 5.0 + f64::from(i % 4) * 25.0;
+                let lit = Lit::new(&heights, sun.as_vec3(), sun_radius);
+                let is = lit.shadows(&Bounds { centre: ground.as_vec3(), radius: wide as f32, low: ground.x as f32, high: ground.x as f32 });
+                said[is as usize] += 1;
+                for (y, z) in (-4..=4).flat_map(|y| (-4..=4).map(move |z| (f64::from(y) / 4.0, f64::from(z) / 4.0))).filter(|(y, z)| y.hypot(*z) <= 1.0) {
+                    let point = ground + DVec3::new(0.0, y, z) * wide;
+                    let at = |n: usize| all[n].light.transform_point3(point.as_vec3());
+                    let Some(k) = (0..CASCADES).find(|&n| at(n).x.abs().max(at(n).y.abs()) < 1.0) else { continue };
+                    let next = if at(k).x.abs().max(at(k).y.abs()) > 0.8 { (k + 1).min(CASCADES - 1) } else { k };
+                    for n in k..=next {
+                        let reach = 5.0 * all[n].texel;
+                        let far = [-1.0, 0.0, 1.0].into_iter().flat_map(|y| [-1.0, 0.0, 1.0].map(|z| (y, z))).flat_map(|(y, z)| [0.0, 0.5, 1.0].map(|x| foot + DVec3::new(x * tall, y * half / 2f64.sqrt(), z * half / 2f64.sqrt())));
+                        let front = far.map(|c| c - point).filter(|c| c.dot(across).abs() <= reach && c.dot(along).abs() <= reach).map(|c| c.dot(sun)).fold(f64::NEG_INFINITY, f64::max);
+                        let most = match is {
+                            Shadows::None => 0.0,
+                            Shadows::Sharp => 0.5 * all[n].texel / f64::from(sun_radius).tan(),
+                            Shadows::Soft => f64::INFINITY,
+                        };
+                        assert!(front <= most, "sun {degrees}, {i}: {front} m in front of ground said to be {is:?}");
+                    }
+                }
+            }
+        }
+        assert!(said.iter().all(|n| *n > 10), "{said:?}");
     }
 
     /// `above_horizon` in atmosphere.wgsl, in f64.
