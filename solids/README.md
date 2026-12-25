@@ -62,6 +62,7 @@ The solids of a flight above San Francisco use 2 MB to 9 MB.
 ## Limits
 
 - The wheels strike nothing. They roll on the ground through an object.
+- A square represents the propeller disc. The blade tips outside its sides can go through an edge.
 - The aircraft does not strike a rotor of a wind turbine, a vehicle, or low plants.
 - The aircraft does not strike an Air Combat target. [Air Combat](../combat/README.md) has its own test.
 - An object does not move or break.

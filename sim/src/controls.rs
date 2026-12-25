@@ -233,6 +233,11 @@ pub struct Channel {
     /// slower, as the dynamic pressure grows. None: always at full rate.
     #[serde(default)]
     pub trim_slows_above: Option<f64>,
+    /// The linkage has one gearing from stop to stop, so its centre is
+    /// not the middle of its travel: a stabilator that goes much further
+    /// up than down. Otherwise see `Balance::add`.
+    #[serde(default)]
+    pub one_gearing: bool,
 }
 
 /// How far the gear is up when the stop of `Channel::gear_up_stop` moves
@@ -318,11 +323,13 @@ impl Balance {
     /// gearing at the centre. A linkage with differential travel (the
     /// ailerons) changes its gearing smoothly through the centre, and a
     /// float taken with either side's would have the control's force
-    /// jump there, leaving two places to float to or none.
-    pub fn add(&mut self, k: f64, d: [f64; 2], hinge_delta: f64, rest: f64, weight: f64) {
-        let centre = 0.5 * (d[0] + d[1]);
+    /// jump there, leaving two places to float to or none. With
+    /// `Channel::one_gearing`, `travel` is that of the pilot's hand, and
+    /// that moment goes with it as the pilot's force does; else both are 1.
+    pub fn add(&mut self, k: f64, d: [f64; 2], travel: [f64; 2], hinge_delta: f64, rest: f64, weight: f64) {
+        let gearing = 0.5 * (d[0] / travel[0] + d[1] / travel[1]);
         for s in 0..2 {
-            self.a[s] += k * centre * rest;
+            self.a[s] += k * gearing * travel[s] * rest;
             self.b[s] += k * hinge_delta * d[s] * d[s];
             self.reach[s] += weight * d[s].abs();
         }

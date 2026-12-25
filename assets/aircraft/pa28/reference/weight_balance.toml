@@ -1,0 +1,99 @@
+# Piper PA-28-181 Archer III: weights, loading arms and centre of gravity limits, transcribed from the handbook.
+#
+# Units are those of the handbook and are part of each column name. See
+# ../../README.md for the file format and documents.toml for the
+# documents cited.
+
+[values.weights]
+citation = { document = "poh", page = "2-4", pdf_page = 28 }
+max_ramp_normal_lb = 2558
+max_takeoff_normal_lb = 2550
+max_ramp_utility_lb = 2138
+max_takeoff_utility_lb = 2130
+baggage_allowance_lb = 200
+
+[values.fuel]
+citation = { document = "poh", page = "2-6, 6-9", pdf_page = 30 }
+total_gal = 50.0
+usable_gal = 48.0
+usable_each_tank_gal = 24.0
+weight_lb_per_gal = 6.0
+usable_lb = 288.0
+
+[[table]]
+id = "loading_arms"
+title = "Loading Arms"
+citation = { document = "poh", figure = "6-9", page = "6-9", pdf_page = 151 }
+conditions = {}
+notes = [
+  "Inches aft of the datum, 78.4 in ahead of the leading edge of the wing at the break.",
+]
+keys = ["item"]
+columns = ["item", "arm_in"]
+rows = [
+  ["pilot_and_front_passenger", 80.5],
+  ["rear_passengers", 118.1],
+  ["usable_fuel", 95.0],
+  ["baggage", 142.8],
+]
+
+[[table]]
+id = "cg_limits"
+title = "Center of Gravity Limits"
+citation = { document = "poh", page = "2-5", pdf_page = 29 }
+conditions = {}
+notes = [
+  "Straight lines between the points of each limit. The limits at 2050 lb hold for less weight too.",
+]
+keys = ["category", "limit", "weight_lb"]
+columns = ["category", "limit", "weight_lb", "cg_in"]
+rows = [
+  ["normal", "forward", 2050, 82.0],
+  ["normal", "forward", 2550, 88.6],
+  ["normal", "aft", 2050, 93.0],
+  ["normal", "aft", 2550, 93.0],
+  ["utility", "forward", 2050, 82.0],
+  ["utility", "forward", 2130, 83.0],
+  ["utility", "aft", 2050, 93.0],
+  ["utility", "aft", 2130, 93.0],
+]
+
+[[table]]
+id = "sample_loading_problem"
+title = "Sample Loading Problem (Normal Category)"
+citation = { document = "poh", figure = "6-9", page = "6-9", pdf_page = 151 }
+conditions = {}
+notes = [
+  "No baggage. In inches aft of the datum and pound inches.",
+]
+keys = ["item"]
+columns = ["item", "weight_lb", "moment_lb_in"]
+rows = [
+  ["basic_empty_weight", 1590, 139125],
+  ["pilot_and_front_passenger", 340, 27370],
+  ["rear_passengers", 340, 40154],
+  ["fuel", 288, 27360],
+  ["ramp_total", 2558, 234009],
+  ["start_taxi_runup_fuel", -8, -760],
+  ["takeoff_total", 2550, 233249],
+]
+
+[[row_sum_check]]
+what = "sample loading: the items add up to the ramp weight and moment"
+table = "sample_loading_problem"
+rows = ["basic_empty_weight", "pilot_and_front_passenger", "rear_passengers", "fuel"]
+equals = "ramp_total"
+tolerance = 0.5
+
+[[row_sum_check]]
+what = "sample loading: ramp less taxi fuel is the takeoff weight and moment"
+table = "sample_loading_problem"
+rows = ["ramp_total", "start_taxi_runup_fuel"]
+equals = "takeoff_total"
+tolerance = 0.5
+
+[[product_check]]
+what = "usable fuel weight at 6 lb per gallon"
+product = ["fuel.usable_gal", "fuel.weight_lb_per_gal"]
+equals = "fuel.usable_lb"
+tolerance = 0.01

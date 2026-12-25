@@ -1370,7 +1370,7 @@ fn the_ground_observer_hears_the_pass() {
 #[test]
 fn no_aircraft_is_lost_beside_another() {
     // The climb's and the cruise's speeds, m/s.
-    let levels = [("F4U", 70.0, 110.0), ("PC21", 85.0, 120.0), ("C172", 38.0, 50.0), ("T38A", 200.0, 200.0), ("B738", 110.0, 130.0), ("CRJ7", 100.0, 130.0)].map(|(name, climb, cruise)| {
+    let levels = [("F4U", 70.0, 110.0), ("PC21", 85.0, 120.0), ("C172", 38.0, 50.0), ("PA28", 40.0, 53.0), ("T38A", 200.0, 200.0), ("B738", 110.0, 130.0), ("CRJ7", 100.0, 130.0)].map(|(name, climb, cruise)| {
         let text = std::fs::read_to_string(std::env::var(name).unwrap()).unwrap();
         let ac = sim::Aircraft::from_json(&text).unwrap();
         let table = session::sound::table(&text).unwrap().unwrap();
@@ -1418,7 +1418,7 @@ fn no_aircraft_is_lost_beside_another() {
     for (n, other) in levels.iter().enumerate().skip(1) {
         for place in 0..2 {
             assert!((other[1][place] - levels[0][1][place]).abs() < 3.0, "full power: {levels:.0?}");
-            let weaker = |state| if (n, state, place) == (3, 2, 0) { 24.0 } else { 8.0 };
+            let weaker = |state| if (n, state, place) == (4, 2, 0) { 24.0 } else { 8.0 };
             assert!((0..3).all(|state| other[state][place] > levels[0][state][place] - weaker(state)), "{levels:.0?}");
         }
     }

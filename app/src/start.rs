@@ -30,7 +30,7 @@
 //! | `propeller-angle` | how far the propeller has turned when the flight starts, degrees, the way it turns: where its blades stand | 0 |
 //! | `gear` | `up` or `down`: where a start in the air has its gear, if it retracts, and its lever | down |
 //! | `flaps` | the name of the flap position that a start in the air has set | up |
-//! | `chase` | the chase camera's turn about the aircraft, degrees, as `yaw,pitch`: yaw to the right, pitch up (negative: from below, the view up). The right stick sets the same. As `yaw,pitch,distance,lens`, also its distance from the aircraft, m, and its vertical field of view, degrees: a long lens from far back. With `fit` as the distance, the camera stands where the aircraft fills the picture | `0,0` |
+//! | `chase` | the chase camera's turn about the aircraft, degrees, as `yaw,pitch`: yaw to the right, pitch up (negative: from below, the view up). The right stick sets the same. As `yaw,pitch,distance,lens`, also its distance from the aircraft, m, and its vertical field of view, degrees: a long lens from far back. With `fit` as the distance, the camera stands where the aircraft fills the picture. With `camera=cockpit`, `yaw,pitch` turns the pilot's head | `0,0` |
 //! | `fight` | with `mode=combat`: how many seconds, to 30, the aircraft has flown straight on with its guns firing when the flight starts, which they go on doing: for a picture of a fight | none |
 //! | `broken` | the parts that are off the aircraft when the flight starts, by their names (`sim::Part`), as `left_wing,rudder`: for a picture or a test | none |
 //! | `shutter` | the exposure each frame's picture is the average of, s, as `0.0167`: what a turning propeller blurs over (`scene::view`) | a still's or a stepped page's sixtieth or step; otherwise the frame's time, 1/240 to 1/24 s |
@@ -974,6 +974,7 @@ pub fn finished(start: &Start, ac: &Aircraft, earth: &Earth, placed: Flight, utc
         utc: if start.path.is_some() { placed.utc } else { utc },
         lights: start.lights,
         look: session::look::Look {
+            cockpit: if start.camera == Camera::Cockpit { session::look::Offset { yaw: start.look.0.to_radians(), pitch: start.look.1.to_radians() } } else { placed.look.cockpit },
             chase: session::look::Offset { yaw: start.look.0.to_radians(), pitch: start.look.1.to_radians() },
             chase_lens: start.lens.map(|(distance, lens)| (distance, lens.to_radians())),
             chase_fit: start.fit.map(f64::to_radians),

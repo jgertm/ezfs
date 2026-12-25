@@ -516,6 +516,7 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         aircraft_sweep: sweep(visual, flight, exposure),
         // The page says otherwise when asked to: `hide-aircraft`.
         aircraft_drawn: true,
+        from_cockpit: matches!(flight.camera, Camera::Cockpit),
         sun: heavens.sun,
         moon: heavens.moon,
         moon_disc: heavens.moon_disc,

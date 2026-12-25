@@ -18,6 +18,7 @@
 
 pub mod fitting;
 pub mod lateral;
+pub mod light;
 pub mod measure;
 pub mod reference;
 pub mod transport;

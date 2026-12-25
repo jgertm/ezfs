@@ -407,6 +407,9 @@ pub struct View {
     /// Whether the aircraft is drawn at all. If not it casts no shadow
     /// either: the picture is of the world without it.
     pub aircraft_drawn: bool,
+    /// Whether the picture is the pilot's view, which leaves out the nodes
+    /// that are `outside_only`. Their shadow stays.
+    pub from_cockpit: bool,
     pub sun: Light,
     pub moon: Light,
     /// The luminance of the moon's disc per unit of the Lommel-Seeliger

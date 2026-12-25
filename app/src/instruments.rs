@@ -421,15 +421,16 @@ fn corsair_gyros(f: &mut Frame, turn: f32, heading: f32) {
     knob(f, 168., 196.);
 }
 
-fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3, corsair: bool) {
+/// Six round instruments. `marks` are the airspeed dial's of a light aircraft;
+/// without them the dials are the Corsair's.
+fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3, marks: Option<&AirspeedMarks>) {
+    let corsair = marks.is_none();
     for y in [60., 168.] {
         for x in [60., 168., 276.] {
             disc(f, x, y, 52., 0., 0., [FACE; 2]);
         }
     }
-    if corsair {
-        dial(f, 60., 60., -150., 300., 400., 8, (t.ias * 1.943844).clamp(0., 400.) as f32, "KNOTS");
-    } else {
+    if let Some(marks) = marks {
         dial(
             f,
             60.,
@@ -443,9 +444,9 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3, corsair: bool) {
         );
         let speed_angle = airspeed_angle;
         for (low, high, r, color) in [
-            (40, 85, 42., WHITE),
-            (48, 129, 45., [0.16, 0.72, 0.34, 1.]),
-            (129, 163, 45., GOLD),
+            (marks.white[0], marks.white[1], 42., WHITE),
+            (marks.green[0], marks.green[1], 45., [0.16, 0.72, 0.34, 1.]),
+            (marks.green[1], marks.red, 45., GOLD),
         ] {
             for k in low..high {
                 f.line(
@@ -460,12 +461,14 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3, corsair: bool) {
             f,
             60.,
             60.,
-            speed_angle(163.),
+            speed_angle(marks.red as f32),
             42.,
             47.,
             3.,
             [0.95, 0.16, 0.12, 1.],
         );
+    } else {
+        dial(f, 60., 60., -150., 300., 400., 8, (t.ias * 1.943844).clamp(0., 400.) as f32, "KNOTS");
     }
     analogue_attitude(f, t);
     let feet = (t.altitude * 3.28084) as f32;
@@ -567,13 +570,14 @@ mod transport;
 
 /// What the panel shows, and so which code draws it
 /// (`draw`). An airframe file's `panel.kind` names one
-/// in snake case. Each kind has fixed dial ranges and markings: another
-/// aircraft may use a kind only if they are also its own.
+/// in snake case. Each kind has fixed dial ranges, and all but the
+/// airspeed marks of `SixPack` are fixed too: another aircraft may use a
+/// kind only if they are also its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PanelKind {
-    /// Six round instruments of a light aircraft, with the airspeed arcs
-    /// and the red line of the 172S.
+    /// Six round instruments of a light aircraft, with a 200 kt airspeed
+    /// dial that carries the panel's `airspeed` marks.
     SixPack,
     /// Six round instruments of a 1940s fighter: a 400 kt airspeed
     /// dial, a needle-and-ball turn indicator and a drum directional gyro.
@@ -598,6 +602,18 @@ pub struct AttitudeFacePlace {
     pub radius: f32,
 }
 
+/// The marks of a light aircraft's airspeed dial (14 CFR 23.1545), knots
+/// indicated. The yellow arc runs from the green one to the red line.
+#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
+pub struct AirspeedMarks {
+    /// The flap range.
+    pub white: [u32; 2],
+    /// The normal range.
+    pub green: [u32; 2],
+    /// The never-exceed speed.
+    pub red: u32,
+}
+
 /// A cockpit panel: an airframe file's `[panel]`, as the list of aircraft
 /// has it (tools/aircraft/manifest.py).
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
@@ -612,6 +628,8 @@ pub struct Panel {
     pub face: AttitudeFacePlace,
     /// The marks of `PanelKind::Transport`, which has them always (tools/aircraft/manifest.py).
     pub transport: Option<transport::Marks>,
+    /// What the airspeed dial of a `SixPack` is marked with.
+    pub airspeed: Option<AirspeedMarks>,
 }
 
 /// Draws an aircraft's cockpit panel.
@@ -628,7 +646,7 @@ pub fn draw(
     let origin = glam::Vec3::from_array(placed.centre);
     let mut panel = Frame::new(size, false);
     match kind {
-        PanelKind::SixPack => six_pack(&mut panel, t, omega, false),
+        PanelKind::SixPack => six_pack(&mut panel, t, omega, Some(&placed.airspeed.expect("a six pack has airspeed marks"))),
         PanelKind::FighterSixPack => {
             let rim = [[-8., 66.], [0., 33.], [13., 14.], [34., 4.], [82., 0.],
                        [254., 0.], [302., 4.], [323., 14.], [336., 33.], [344., 66.]];
@@ -638,7 +656,7 @@ pub fn draw(
             for edge in rim.windows(2) {
                 panel.line(edge[0], edge[1], 4., [0.044, 0.049, 0.041, 1.]);
             }
-            six_pack(&mut panel, t, omega, true);
+            six_pack(&mut panel, t, omega, None);
         }
         PanelKind::Glass => {
             // The rounded shroud in the tandem cockpit sits behind all three bezels.

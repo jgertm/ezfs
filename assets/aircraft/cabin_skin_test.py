@@ -22,9 +22,9 @@ def sections(aircraft, name, materials=None):
     return rings
 
 
-def cessna():
-    skin = sections("c172sp", "fuselage", {"paint_white", "paint_trim", "paint_accent"})
-    trim = sections("c172sp", "fuselage", {"panel_charcoal"})
+def light(aircraft):
+    skin = sections(aircraft, "fuselage", {"paint_white", "paint_trim", "paint_accent"})
+    trim = sections(aircraft, "fuselage", {"panel_charcoal"})
     assert trim
     stations = sorted(skin)
     # Every exterior section is convex. Its starboard edge gives
@@ -54,37 +54,42 @@ def pilatus():
                        for x, y in body[station]), (station, side, sill_height)
 
 
-def triangles(aircraft, name, materials):
-    """The triangles of a node with these materials: corners as (butt line, waterline, station)."""
+def triangles(aircraft, names, materials):
+    """The triangles of some nodes with these materials: corners as (butt line, waterline, station)."""
     data = glb.load(Path("assets/aircraft") / aircraft / (aircraft + ".glb"))
-    doc, origin = data["json"], glb.nodes(data)[name]["origin"]
-    for primitive in doc["meshes"][next(n for n in doc["nodes"] if n["name"] == name)["mesh"]]["primitives"]:
-        if doc["materials"][primitive["material"]]["name"] in materials:
-            points = [tuple(a + b for a, b in zip(p, origin)) for p in glb.accessor(data, primitive["attributes"]["POSITION"])]
-            corners = [points[i] for (i,) in glb.accessor(data, primitive["indices"])]
-            yield from zip(corners[::3], corners[1::3], corners[2::3])
+    doc = data["json"]
+    for node in doc["nodes"]:
+        if node["name"] not in names:
+            continue
+        origin = glb.nodes(data)[node["name"]]["origin"]
+        for primitive in doc["meshes"][node["mesh"]]["primitives"]:
+            if doc["materials"][primitive["material"]]["name"] in materials:
+                points = [tuple(a + b for a, b in zip(p, origin)) for p in glb.accessor(data, primitive["attributes"]["POSITION"])]
+                corners = [points[i] for (i,) in glb.accessor(data, primitive["indices"])]
+                yield from zip(corners[::3], corners[1::3], corners[2::3])
 
 
-def northrop():
-    # Beside the windshield, where the fuselage narrows fast. The black skin ends ahead of it.
-    first, last = 2.95, 3.4
+def inside(aircraft, first, last, inner, outer):
+    """The `inner` materials of the fuselage and the cabin top stay inside its `outer` ones between two stations."""
     near = lambda t: max(p[2] for p in t) > first and min(p[2] for p in t) < last
     # The two sides are not mirror images: their faces have different diagonals.
     for side in (-1, 1):
         def half(materials):
-            mirrored = ([(side*x, y, z) for x, y, z in t] for t in triangles("t38a", "fuselage", materials) if near(t))
+            mirrored = ([(side*x, y, z) for x, y, z in t] for t in triangles(aircraft, ("fuselage", "cabin_top"), materials) if near(t))
             return [t for t in mirrored if max(p[0] for p in t) > 1e-6]
         # Points all over each part: a face can come out where its corners do not.
         shares = [(i/4, j/4, (4-i-j)/4) for i in range(5) for j in range(5-i)]
         points = {tuple(sum(w*q for w, q in zip(share, axis)) for axis in zip(*t))
-                  for t in half({"interior", "black"}) for share in shares}
-        points = [p for p in points if first < p[2] < last and p[0] > 0]
+                  for t in half(inner) for share in shares}
+        points = sorted((p for p in points if first < p[2] < last and p[0] > 0), key=lambda p: p[2])
+        along = [p[2] for p in points]
         widest = dict.fromkeys(points, 0.0)
-        for (x0, y0, z0), (x1, y1, z1), (x2, y2, z2) in half({"white", "glass"}):
+        for (x0, y0, z0), (x1, y1, z1), (x2, y2, z2) in half(outer):
             area = (y1-y0)*(z2-z0) - (y2-y0)*(z1-z0)
             if abs(area) < 1e-12:
                 continue
-            for p in points:
+            low, high = min(z0, z1, z2), max(z0, z1, z2)
+            for p in points[bisect.bisect_left(along, low):bisect.bisect_right(along, high)]:
                 u = ((p[1]-y0)*(z2-z0) - (y2-y0)*(p[2]-z0)) / area
                 v = ((y1-y0)*(p[2]-z0) - (p[1]-y0)*(z1-z0)) / area
                 if min(u, v, 1-u-v) >= -1e-9:
@@ -94,6 +99,10 @@ def northrop():
 
 
 if __name__ == "__main__":
-    cessna()
+    light("c172sp")
+    # At the instrument panel and at the baggage wall, where the skin draws in.
+    for first, last in ((1.2, 1.6), (3.8, 4.1)):
+        inside("pa28", first, last, {"panel_charcoal"}, {"paint_white", "paint_trim", "paint_accent", "glass"})
     pilatus()
-    northrop()
+    # Beside the windshield, where the fuselage narrows fast. The black skin ends ahead of it.
+    inside("t38a", 2.95, 3.4, {"interior", "black"}, {"white", "glass"})

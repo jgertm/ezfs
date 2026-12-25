@@ -1,0 +1,641 @@
+# Piper PA-28-181 Archer III: what the flight model needs that geometry
+# does not give.
+#
+# The build joins this file with the surfaces, bodies and propeller of
+# airframe.toml into flight.json, which the simulation loads
+# (tools/aircraft/build_flight.py; the schema is sim/src/aircraft.rs and
+# ../README.md). SI units and radians; body axes FRD (x forward, y right,
+# z down) from the centre of gravity of airframe.toml's reference loading,
+# 2550 lb at fuselage station 90.8, waterline 37. A point at station FS,
+# butt line BL, waterline WL (inches) is at
+#     x = (90.8 - FS) * 0.0254,  y = BL * 0.0254,  z = (37 - WL) * 0.0254.
+#
+# `poh`, `mm` and `common` are the sources of airframe.toml. "fitted"
+# numbers are set by `bazelisk run //assets/aircraft/pa28:flight_fit`
+# against the handbook data in reference/, within the range given under
+# [fit]; the record of the last fit is at the end of the file.
+
+name = "Piper PA-28-181 Archer III"
+mass = 1156.66        # kg, 2550 lb maximum takeoff weight; held to airframe.toml
+wing_area = 15.7935   # m^2, 170 sq ft; reference dimensions, held to airframe.toml
+wing_span = 10.8204   # m, 35 ft 6 in
+chord = 1.48844       # m, mean aerodynamic chord 58.6 in
+flap_time = 2.0       # s for the flaps' whole travel; estimated: a lever between the seats, pulled by hand
+
+# What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
+# poh:2-6: +4.4 g and -1.7 g at 2130 lb, and the same weight at 2550 lb,
+# +3.7 g (3.8 published). poh:2-1 and 2-2, calibrated: Vne 148 kt, flaps
+# 100 kt at any angle. With the flaps down 14 CFR 23.345(a)(1) asks for 2 g;
+# the handbook gives no figure.
+[structure]
+load_factor = [4.4, -1.7]
+mass = 966.15
+never_exceed = 76.14
+flaps = [[1.0, 51.44]]
+flaps_load_factor = 2.0
+
+# Moments of inertia, kg m^2. Estimated from a like airplane: V. Klein,
+# "Determination of stability and control parameters of a light airplane
+# from flight data using two estimation methods", NASA TP-1306, 1979,
+# table I: a low-wing single of four seats with a stabilator, 974 kg, span
+# 9.98 m, 1888, 2142 and 3557 with full fuel. Its radii of gyration, scaled
+# with the span and the length, at this airplane's mass.
+[inertia]
+xx = 2630.0
+yy = 2190.0
+zz = 4370.0
+xz = 0.0
+
+# ---------------------------------------------------------------------------
+# Aerofoil sections (sim/src/section.rs).
+
+# NACA 65(2)-415 (airframe.toml: the section usually quoted for this wing).
+# Abbott and von Doenhoff, "Theory of Wing Sections", appendix IV: lift
+# slope 0.106 per degree, zero lift at -2.8 degrees, moment -0.060, minimum
+# drag 0.0043 smooth in a bucket about a lift coefficient of 0.4 and 0.0095
+# with standard roughness, maximum lift 1.6 smooth and 1.3 rough at a
+# Reynolds number of 6 million. A riveted wing has no laminar bucket: the
+# drag starts from a smooth turbulent section's and [aero] scales it.
+[sections.wing]
+model = "subsonic"
+lift_slope = 6.07
+zero_lift_alpha = -0.049
+stall_alpha = 0.2723             # fitted; half separated, a few degrees past maximum lift
+negative_stall_alpha = -0.24
+stall_sharpness = 45.0
+separation_lag = 3.0          # chords; estimated
+drag_min = 0.0065
+drag_min_lift = 0.4
+drag_rise = 0.035             # fitted
+moment = -0.060
+drag_broadside = 1.4          # between a wing of this aspect ratio (1.2) and a section (1.98); estimated
+critical_mach = 0.68
+
+# The tail surfaces: thin symmetrical sections. Abbott and von Doenhoff's
+# NACA 0009: slope 0.109 per degree, maximum lift 1.3 at 6 million, less at
+# the tail's 2 to 3 million.
+[sections.tail]
+model = "subsonic"
+lift_slope = 6.0
+zero_lift_alpha = 0.0
+stall_alpha = 0.26
+negative_stall_alpha = -0.26
+stall_sharpness = 45.0
+separation_lag = 3.0
+drag_min = 0.006
+drag_min_lift = 0.0
+drag_rise = 0.008
+moment = 0.0
+drag_broadside = 1.4
+critical_mach = 0.7
+
+# Propeller blade, measured from its zero-lift line ([propeller]
+# pitch_offset turns the blade from its pitch to that). Estimated; typical
+# of a flat-bottomed section.
+[sections.propeller]
+model = "subsonic"
+lift_slope = 5.9
+zero_lift_alpha = 0.0
+stall_alpha = 0.3
+negative_stall_alpha = -0.16
+stall_sharpness = 45.0
+separation_lag = 3.0
+drag_min = 0.02              # fitted
+drag_min_lift = 0.4
+drag_rise = 0.012
+moment = -0.07
+drag_broadside = 1.6
+critical_mach = 0.7
+
+# ---------------------------------------------------------------------------
+# How each control's surfaces fall short of thin-aerofoil theory
+# (sim/src/section.rs, `Flap`). The drag of the ailerons, the rudder and
+# the tab is McCormick's 1.7 for plain flaps ("Aerodynamics, Aeronautics and
+# Flight Mechanics"; 0.9 for slotted ones).
+
+# Hinged flaps with a slot over their nose.
+[flaps.flap]
+effectiveness = 0.9337           # fitted
+saturation = 0.6
+stall_shift = 0.4013             # fitted
+drag = 1.905                    # fitted
+
+[flaps.aileron]
+effectiveness = 0.7           # over thin-aerofoil theory's at its chord ratio 0.17, gap open: F. E. Lowry and E. C. Polhamus, NACA TN 3911, 1957, figure 7
+saturation = 0.5
+stall_shift = 0.5
+drag = 1.7
+
+# The stabilator: all of the surface turns, so theory with a chord fraction
+# of one.
+[flaps.elevator]
+effectiveness = 1.0
+saturation = 10.0
+stall_shift = 1.0
+drag = 0.0
+
+[flaps.rudder]
+effectiveness = 0.82          # as the 172S's, at a mean chord ratio near 0.4; NACA TN 3911, figure 7, extrapolated
+saturation = 0.5
+stall_shift = 0.5
+drag = 1.7
+
+[flaps.elevator_trim]
+effectiveness = 0.7
+saturation = 0.4
+stall_shift = 0.5
+drag = 1.7
+
+# ---------------------------------------------------------------------------
+# The whole aircraft (sim/src/aircraft.rs, `Aero`).
+[aero]
+circulation_lag = 3.0         # chords; a time constant standing in for Wagner's function
+parasite_scale = 1.135          # fitted
+profile_scale = 1.3           # 1 is a smooth section, 1.5 standard roughness
+
+# Drag coefficients of the bodies of airframe.toml, on their areas seen
+# from ahead, from the side and from above. Estimated from Hoerner,
+# "Fluid-Dynamic Drag" (1965), as the 172S's; [aero] parasite_scale
+# multiplies them all.
+[bodies.fuselage]
+drag = [0.13, 1.0, 1.0]
+munk_factor = 0.85            # (k2 - k1) of an ellipsoid of this fineness ratio, 6; Munk, NACA Report 184
+side_interference = 1.49      # what a wing at the bottom of the body multiplies its side force by; Wolowicz and Yancey, NASA TN D-6946 (1972), figure 4.1.2-1
+
+[bodies.main_gear]
+drag = [0.3, 1.0, 1.0]
+
+[bodies.nose_gear]
+drag = [0.4, 1.0, 1.0]
+
+# ---------------------------------------------------------------------------
+# Propulsion (sim/src/propulsion.rs).
+
+# Sensenich 76EM8S14-0-62; its geometry is in airframe.toml.
+[propeller]
+section = "propeller"
+pitch_offset = 0.07997           # fitted; rad from the pitch line to the blade's zero-lift line
+chord_scale = 1.067             # fitted
+inertia = 2.3                 # kg m^2 with the crankshaft; estimated, typical of a metal 76 in propeller
+fin_swirl = 0.5               # as the 172S's, from the wind tunnel (NASA TN D-7149)
+
+# Lycoming O-360-A4M: 180 BHP at 2700 RPM, carburettor, compression ratio 8.5
+# (poh:1-3).
+[engine]
+model = "piston"
+rated_power = 134226.0
+rated_rpm = 2700.0
+friction = 0.1458               # fitted
+temperature_exponent = 0.672    # fitted
+closed_throttle = 0.07        # sets the idle speed, about 650 RPM; estimated
+ram_recovery = 0.2            # fitted
+pumping = 0.055               # 0.7 bar of manifold vacuum over an indicated mean effective pressure of 12.5; Heywood section 13.6
+indicated_fuel = 0.00000006585  # fitted; kg/J
+
+# The flight controls (sim/src/controls.rs). All three are reversible,
+# cables from the wheel and the pedals (poh:7-4). The travel at the pilot's
+# hand is not published. The stabilator turns 14 degrees up and 2 down; the
+# wheel is taken to move in proportion, 9 in in all.
+[controls.pitch]
+controller = "wheel"
+travel = [0.029, 0.200]       # m, wheel forward and back from the stabilator's neutral; estimated
+one_gearing = true
+
+# The stabilator turns about a line at a quarter of its chord, where its
+# lift acts, so the angle of attack by itself moves it little: thin-aerofoil
+# theory with the lift 1.5 % of the chord behind the hinge gives -0.06 per
+# radian. The tab, a fifth of the chord, moves with the stabilator the same
+# way, which is what resists the pilot. Its moment about the quarter chord
+# is -0.64 per radian in theory; 0.75 of that is taken, as the open gap
+# leaves (NACA TN 3911), and a tab angle 1.2 times the stabilator's. The
+# manual gives no ratio. That is 0.69 of the span, so -0.40 on the whole.
+[controls.pitch.hinge]
+alpha = -0.06
+delta = -0.46                 # -0.06 and the anti-servo tab's -0.40
+tab = -0.48
+
+[controls.roll]
+controller = "wheel"
+travel = [0.13, 0.13]         # m at the rim, either way: about 45 degrees of a wheel of 0.17 m radius; estimated
+
+# Plain ailerons with a narrow chord. Estimated from the 172S's Frise
+# ailerons, -0.05 and -0.1, and a plain flap's in theory, -0.2 and -0.7.
+[controls.roll.hinge]
+alpha = -0.08
+delta = -0.25
+
+[controls.yaw]
+controller = "pedals"
+travel = [0.09, 0.09]         # m of pedal either way; estimated
+
+# A rudder with a horn balance at its top. Estimated as the 172S's.
+[controls.yaw.hinge]
+alpha = -0.15
+delta = -0.35
+
+# Where the ailerons and the rudder sit hands off (sim/src/aircraft.rs,
+# `LateralTrim`). Both are set by `bazelisk run
+# //assets/aircraft/pa28:flight_rig` (rigging.rs) for cruise.
+#
+# A wing that flies heavy is rigged with its flap: the manual lowers the
+# heavy wing's from neutral at its control rod (mm:57-50-00).
+# `wing_incidence` stands for that.
+[lateral_trim]
+wing_incidence = -0.0024544          # rad, the right wing's less the left's; rigged
+
+# The rudder trim is a spring in the pedals' torque tube, set by a knob
+# below the throttle quadrant (poh:7-3, 7-4). It moves the neutral of the
+# rudder itself. Its travel is not published.
+[lateral_trim.rudder]
+gearing = 1.0
+rig = 0.0108951                     # rad, positive trailing edge left (nose right); rigged
+travel = [-0.14, 0.14]        # rad, 8 degrees either way with the rigging; estimated
+cockpit = [-0.105, 0.105]     # rad, 6 degrees either way; estimated
+
+# Points that carry load on the ground: the bottom of each tyre with no
+# weight on the wheels, which is airframe.toml's [gear.unloaded]. Each
+# spring is as stiff as it takes to carry its share of the reference
+# weight at the height the model is drawn at, so the aircraft stands in
+# airframe.toml's `gear.ground_attitude`, 4.71 degrees nose up:
+#
+#     nose  2333 N over 84.2 mm (3.5 in of strut travel)   27700 N/m
+#     main  4505 N over 101.6 mm (4.0 in)                  44340 N/m
+#
+# A test holds the flight model to that stance. Damping is about half of
+# critical for the mass each wheel carries. Friction and the compression
+# at which a leg collapses are estimates.
+[[contacts]]
+name = "nose"
+pos = [1.52146, 0.0, 1.20724]
+stiffness = 27700.0  # N/m
+damping = 2900.0     # N s/m
+mu_roll = 0.02
+mu_side = 0.8
+mu_brake = 0.0
+steer_max = 0.34907  # rad at full rudder: 20 degrees; poh:7-3
+max_compression = 0.35
+
+[[contacts]]
+name = "left main"
+pos = [-0.49657, -1.524, 1.05842]
+stiffness = 44340.0
+damping = 4300.0
+mu_roll = 0.02
+mu_side = 0.8
+mu_brake = 0.4114
+steer_max = 0.0
+max_compression = 0.35
+
+[[contacts]]
+name = "right main"
+pos = [-0.49657, 1.524, 1.05842]
+stiffness = 44340.0
+damping = 4300.0
+mu_roll = 0.02
+mu_side = 0.8
+mu_brake = 0.4114
+steer_max = 0.0
+max_compression = 0.35
+
+[[contacts]]
+name = "tail skid"       # the tie-down ring under the tailcone
+pos = [-4.300, 0.0, 0.060]
+stiffness = 60000.0
+damping = 6000.0
+mu_roll = 0.5
+mu_side = 0.5
+mu_brake = 0.0
+steer_max = 0.0
+max_compression = 0.2
+
+# Points that must never touch the ground: spinner, propeller tip,
+# wingtips, belly, fin, roof, tailplane tips.
+[hull]
+points = [
+  [2.487, 0.0, -0.076],
+  [2.264, 0.0, 0.889],
+  [-0.107, -5.4102, -0.274],
+  [-0.107, 5.4102, -0.274],
+  [0.782, 0.0, 0.455],
+  [-4.412, 0.0, -1.689],
+  [-0.056, 0.0, -0.843],
+  [-4.440, -1.962, -0.203],
+  [-4.440, 1.962, -0.203],
+]
+
+# ---------------------------------------------------------------------------
+# What the fit may adjust (flightlab/src/fitting.rs): where each parameter
+# is in this file, the value the fit starts from, and the range it must stay
+# in, with why that range.
+
+[[fit.parameter]]
+path = "sections.wing.stall_alpha"
+start = 0.30
+range = [0.24, 0.36]   # 14 to 21 degrees: half separated, past the 14 to 16 at which the section has its maximum lift
+
+[[fit.parameter]]
+path = "flaps.flap.effectiveness"
+start = 0.9
+range = [0.6, 1.3]     # a hinged 17 % flap gives 0.6 to 0.7 with a gap, more with a slot
+
+[[fit.parameter]]
+path = "flaps.flap.stall_shift"
+start = 0.4
+range = [0.1, 0.9]     # a flap gains 10 to 90 % of its lift increment as maximum lift
+
+[[fit.parameter]]
+path = "flaps.flap.drag"
+start = 1.7
+range = [0.9, 3.4]     # McCormick's 0.9 for slotted flaps to twice his 1.7 for plain ones: the landing distances ask for a steep approach
+
+[[fit.parameter]]
+path = "aero.parasite_scale"
+start = 1.0
+range = [0.6, 2.0]     # clean shapes to an airframe with antennas, steps, gaps and cooling flow
+
+[[fit.parameter]]
+path = "sections.wing.drag_rise"
+start = 0.0055
+range = [0.003, 0.035] # as the 172S's
+
+[[fit.parameter]]
+path = "propeller.pitch_offset"
+start = 0.06
+range = [0.0, 0.14]    # 0 to 8 degrees between the flat face and the zero-lift line of a propeller section
+
+[[fit.parameter]]
+path = "propeller.chord_scale"
+start = 1.0
+range = [0.7, 1.4]     # the blade's planform is a guess
+
+[[fit.parameter]]
+path = "sections.propeller.drag_min"
+start = 0.008
+range = [0.006, 0.020] # thin sections at a million Reynolds number, to blades at high subsonic tip speed
+
+[[fit.parameter]]
+path = "engine.friction"
+start = 0.14
+range = [0.08, 0.22]   # mechanical efficiency of 78 to 92 % at rated speed
+
+[[fit.parameter]]
+path = "engine.temperature_exponent"
+start = 0.75
+range = [0.5, 1.2]     # square root (the test-bed correction) to a little more than density
+
+[[fit.parameter]]
+path = "engine.ram_recovery"
+start = 0.6
+range = [0.2, 1.0]     # the carburettor's air comes through a filter in the cowl's nose
+
+[[fit.parameter]]
+path = "engine.indicated_fuel"
+start = 6.5e-8
+range = [5.5e-8, 8.0e-8]  # indicated specific fuel consumption of 0.20 to 0.29 kg/kWh, leaned
+
+[[fit.parameter]]
+path = "contacts.left main.mu_brake"
+also = ["contacts.right main.mu_brake"]
+start = 0.4
+range = [0.25, 0.7]    # hard braking short of skidding, on dry pavement
+
+[fit.record]
+sum_of_squares_start = 33.89
+sum_of_squares_fitted = 24.69
+checks_fitted = 59
+checks_outside_tolerance = 15
+parameters = [
+  { path = "sections.wing.stall_alpha", start = 0.2996, fitted = 0.2723 },
+  { path = "flaps.flap.effectiveness", start = 0.614, fitted = 0.9337 },
+  { path = "flaps.flap.stall_shift", start = 0.594, fitted = 0.4013 },
+  { path = "flaps.flap.drag", start = 1.299, fitted = 1.905 },
+  { path = "aero.parasite_scale", start = 1.261, fitted = 1.135 },
+  { path = "sections.wing.drag_rise", start = 0.03436, fitted = 0.035 },
+  { path = "propeller.pitch_offset", start = 0.08026, fitted = 0.07997 },
+  { path = "propeller.chord_scale", start = 1.052, fitted = 1.067 },
+  { path = "sections.propeller.drag_min", start = 0.01972, fitted = 0.02 },
+  { path = "engine.friction", start = 0.1123, fitted = 0.1458 },
+  { path = "engine.temperature_exponent", start = 0.7263, fitted = 0.672 },
+  { path = "engine.ram_recovery", start = 0.216, fitted = 0.2 },
+  { path = "engine.indicated_fuel", start = 0.00000006815, fitted = 0.00000006585 },
+  { path = "contacts.left main.mu_brake", start = 0.4517, fitted = 0.4114 },
+]
+checks = [
+  { check = "static RPM, full throttle [RPM]", handbook = 2290.0, simulated = 2244.0, tolerance = 50.0 },
+  { check = "stall speed, 2550 lb, flaps 0 [KCAS]", handbook = 56.0, simulated = 56.09, tolerance = 2.8 },
+  { check = "stall speed, 2550 lb, flaps 25 [KCAS]", handbook = 53.4, simulated = 52.63, tolerance = 2.67 },
+  { check = "stall speed, 2550 lb, flaps 40 [KCAS]", handbook = 51.0, simulated = 51.34, tolerance = 2.55 },
+  { check = "stall speed, 2000 lb, flaps 0 [KCAS]", handbook = 53.21, simulated = 55.19, tolerance = 2.66 },
+  { check = "stall speed, 2000 lb, flaps 25 [KCAS]", handbook = 50.52, simulated = 50.9, tolerance = 2.526 },
+  { check = "stall speed, 2000 lb, flaps 40 [KCAS]", handbook = 48.78, simulated = 50.05, tolerance = 2.439 },
+  { check = "rate of climb, 0 ft, 0 C [ft/min]", handbook = 735.0, simulated = 857.5, tolerance = 102.9 },
+  { check = "rate of climb, 0 ft, 15 C [ft/min]", handbook = 694.5, simulated = 805.7, tolerance = 97.23 },
+  { check = "rate of climb, 0 ft, 50 C [ft/min]", handbook = 600.0, simulated = 693.5, tolerance = 84.0 },
+  { check = "rate of climb, 2000 ft, -4 C [ft/min]", handbook = 650.0, simulated = 752.1, tolerance = 91.0 },
+  { check = "rate of climb, 2000 ft, 11 C [ft/min]", handbook = 608.6, simulated = 700.2, tolerance = 85.2 },
+  { check = "rate of climb, 2000 ft, 46 C [ft/min]", handbook = 512.0, simulated = 588.2, tolerance = 71.68 },
+  { check = "rate of climb, 4000 ft, -8 C [ft/min]", handbook = 565.0, simulated = 648.7, tolerance = 79.1 },
+  { check = "rate of climb, 4000 ft, 7 C [ft/min]", handbook = 521.8, simulated = 596.8, tolerance = 73.05 },
+  { check = "rate of climb, 4000 ft, 42 C [ft/min]", handbook = 421.0, simulated = 484.8, tolerance = 58.94 },
+  { check = "rate of climb, 6000 ft, -12 C [ft/min]", handbook = 481.0, simulated = 547.2, tolerance = 67.34 },
+  { check = "rate of climb, 6000 ft, 3 C [ft/min]", handbook = 436.9, simulated = 495.3, tolerance = 61.17 },
+  { check = "rate of climb, 6000 ft, 38 C [ft/min]", handbook = 334.0, simulated = 383.2, tolerance = 46.76 },
+  { check = "rate of climb, 8000 ft, -16 C [ft/min]", handbook = 398.0, simulated = 447.7, tolerance = 55.72 },
+  { check = "rate of climb, 8000 ft, -1 C [ft/min]", handbook = 351.5, simulated = 395.7, tolerance = 49.21 },
+  { check = "rate of climb, 8000 ft, 34 C [ft/min]", handbook = 243.0, simulated = 283.5, tolerance = 40.0 },
+  { check = "rate of climb, 10000 ft, -20 C [ft/min]", handbook = 314.0, simulated = 350.0, tolerance = 43.96 },
+  { check = "rate of climb, 10000 ft, -5 C [ft/min]", handbook = 266.3, simulated = 297.9, tolerance = 40.0 },
+  { check = "rate of climb, 10000 ft, 30 C [ft/min]", handbook = 155.0, simulated = 185.6, tolerance = 40.0 },
+  { check = "rate of climb, 12000 ft, -24 C [ft/min]", handbook = 232.0, simulated = 254.3, tolerance = 40.0 },
+  { check = "rate of climb, 12000 ft, -9 C [ft/min]", handbook = 181.9, simulated = 201.9, tolerance = 40.0 },
+  { check = "rate of climb, 12000 ft, 26 C [ft/min]", handbook = 65.0, simulated = 89.23, tolerance = 40.0 },
+  { check = "rate of climb at the service ceiling, 14085 ft [ft/min]", handbook = 100.0, simulated = 100.3, tolerance = 60.0 },
+  { check = "cruise speed, 0 ft, 2265 RPM, +0 C [KTAS]", handbook = 105.3, simulated = 105.9, tolerance = 2.633 },
+  { check = "cruise power, 0 ft, 2265 RPM, +0 C [% BHP]", handbook = 55.0, simulated = 59.66, tolerance = 8.0 },
+  { check = "cruise fuel flow, 0 ft, 2265 RPM, +0 C [gal/h]", handbook = 8.2, simulated = 8.667, tolerance = 0.656 },
+  { check = "cruise speed, 2000 ft, 2265 RPM, -15 C [KTAS]", handbook = 106.0, simulated = 106.1, tolerance = 2.65 },
+  { check = "cruise power, 2000 ft, 2265 RPM, -15 C [% BHP]", handbook = 55.0, simulated = 59.75, tolerance = 8.0 },
+  { check = "cruise fuel flow, 2000 ft, 2265 RPM, -15 C [gal/h]", handbook = 8.2, simulated = 8.656, tolerance = 0.656 },
+  { check = "cruise speed, 2000 ft, 2280 RPM, +0 C [KTAS]", handbook = 106.3, simulated = 106.3, tolerance = 2.658 },
+  { check = "cruise power, 2000 ft, 2280 RPM, +0 C [% BHP]", handbook = 55.0, simulated = 57.89, tolerance = 8.0 },
+  { check = "cruise fuel flow, 2000 ft, 2280 RPM, +0 C [gal/h]", handbook = 8.2, simulated = 8.451, tolerance = 0.656 },
+  { check = "cruise speed, 2000 ft, 2315 RPM, +30 C [KTAS]", handbook = 107.0, simulated = 106.9, tolerance = 2.675 },
+  { check = "cruise power, 2000 ft, 2315 RPM, +30 C [% BHP]", handbook = 55.0, simulated = 55.2, tolerance = 8.0 },
+  { check = "cruise fuel flow, 2000 ft, 2315 RPM, +30 C [gal/h]", handbook = 8.2, simulated = 8.166, tolerance = 0.656 },
+  { check = "cruise speed, 4000 ft, 2300 RPM, +0 C [KTAS]", handbook = 106.7, simulated = 107.0, tolerance = 2.667 },
+  { check = "cruise power, 4000 ft, 2300 RPM, +0 C [% BHP]", handbook = 55.0, simulated = 56.53, tolerance = 5.0 },
+  { check = "cruise fuel flow, 4000 ft, 2300 RPM, +0 C [gal/h]", handbook = 8.2, simulated = 8.288, tolerance = 0.656 },
+  { check = "cruise speed, 6000 ft, 2305 RPM, -15 C [KTAS]", handbook = 107.0, simulated = 107.6, tolerance = 2.675 },
+  { check = "cruise power, 6000 ft, 2305 RPM, -15 C [% BHP]", handbook = 55.0, simulated = 57.01, tolerance = 5.0 },
+  { check = "cruise fuel flow, 6000 ft, 2305 RPM, -15 C [gal/h]", handbook = 8.2, simulated = 8.329, tolerance = 0.656 },
+  { check = "cruise speed, 6000 ft, 2320 RPM, +0 C [KTAS]", handbook = 107.3, simulated = 107.6, tolerance = 2.683 },
+  { check = "cruise power, 6000 ft, 2320 RPM, +0 C [% BHP]", handbook = 55.0, simulated = 55.21, tolerance = 5.0 },
+  { check = "cruise fuel flow, 6000 ft, 2320 RPM, +0 C [gal/h]", handbook = 8.2, simulated = 8.131, tolerance = 0.656 },
+  { check = "cruise speed, 6000 ft, 2355 RPM, +30 C [KTAS]", handbook = 108.0, simulated = 107.8, tolerance = 2.7 },
+  { check = "cruise power, 6000 ft, 2355 RPM, +30 C [% BHP]", handbook = 55.0, simulated = 52.67, tolerance = 5.0 },
+  { check = "cruise fuel flow, 6000 ft, 2355 RPM, +30 C [gal/h]", handbook = 8.2, simulated = 7.862, tolerance = 0.656 },
+  { check = "cruise speed, 8000 ft, 2340 RPM, +0 C [KTAS]", handbook = 107.5, simulated = 108.0, tolerance = 2.687 },
+  { check = "cruise power, 8000 ft, 2340 RPM, +0 C [% BHP]", handbook = 55.0, simulated = 53.95, tolerance = 5.0 },
+  { check = "cruise fuel flow, 8000 ft, 2340 RPM, +0 C [gal/h]", handbook = 8.2, simulated = 7.983, tolerance = 0.656 },
+  { check = "cruise speed, 9000 ft, 2350 RPM, +0 C [KTAS]", handbook = 107.6, simulated = 108.3, tolerance = 2.691 },
+  { check = "cruise power, 9000 ft, 2350 RPM, +0 C [% BHP]", handbook = 55.0, simulated = 53.34, tolerance = 5.0 },
+  { check = "cruise fuel flow, 9000 ft, 2350 RPM, +0 C [gal/h]", handbook = 8.2, simulated = 7.911, tolerance = 0.656 },
+  { check = "cruise speed, 10000 ft, 2360 RPM, +0 C [KTAS]", handbook = 108.0, simulated = 108.4, tolerance = 2.7 },
+  { check = "cruise power, 10000 ft, 2360 RPM, +0 C [% BHP]", handbook = 55.0, simulated = 52.74, tolerance = 5.0 },
+  { check = "cruise fuel flow, 10000 ft, 2360 RPM, +0 C [gal/h]", handbook = 8.2, simulated = 7.841, tolerance = 0.656 },
+  { check = "cruise speed, 0 ft, 2405 RPM, +0 C [KTAS]", handbook = 114.0, simulated = 113.8, tolerance = 2.85 },
+  { check = "cruise power, 0 ft, 2405 RPM, +0 C [% BHP]", handbook = 65.0, simulated = 71.17, tolerance = 8.0 },
+  { check = "cruise fuel flow, 0 ft, 2405 RPM, +0 C [gal/h]", handbook = 9.5, simulated = 10.11, tolerance = 0.76 },
+  { check = "cruise speed, 2000 ft, 2405 RPM, -15 C [KTAS]", handbook = 114.0, simulated = 114.0, tolerance = 2.85 },
+  { check = "cruise power, 2000 ft, 2405 RPM, -15 C [% BHP]", handbook = 65.0, simulated = 71.25, tolerance = 8.0 },
+  { check = "cruise fuel flow, 2000 ft, 2405 RPM, -15 C [gal/h]", handbook = 9.5, simulated = 10.1, tolerance = 0.76 },
+  { check = "cruise speed, 2000 ft, 2425 RPM, +0 C [KTAS]", handbook = 115.0, simulated = 114.6, tolerance = 2.875 },
+  { check = "cruise power, 2000 ft, 2425 RPM, +0 C [% BHP]", handbook = 65.0, simulated = 69.27, tolerance = 8.0 },
+  { check = "cruise fuel flow, 2000 ft, 2425 RPM, +0 C [gal/h]", handbook = 9.5, simulated = 9.887, tolerance = 0.76 },
+  { check = "cruise speed, 2000 ft, 2465 RPM, +30 C [KTAS]", handbook = 117.0, simulated = 115.7, tolerance = 2.925 },
+  { check = "cruise power, 2000 ft, 2465 RPM, +30 C [% BHP]", handbook = 65.0, simulated = 65.93, tolerance = 8.0 },
+  { check = "cruise fuel flow, 2000 ft, 2465 RPM, +30 C [gal/h]", handbook = 9.5, simulated = 9.531, tolerance = 0.76 },
+  { check = "cruise speed, 4000 ft, 2450 RPM, +0 C [KTAS]", handbook = 116.0, simulated = 115.7, tolerance = 2.9 },
+  { check = "cruise power, 4000 ft, 2450 RPM, +0 C [% BHP]", handbook = 65.0, simulated = 67.74, tolerance = 5.0 },
+  { check = "cruise fuel flow, 4000 ft, 2450 RPM, +0 C [gal/h]", handbook = 9.5, simulated = 9.71, tolerance = 0.76 },
+  { check = "cruise speed, 6000 ft, 2450 RPM, -15 C [KTAS]", handbook = 116.0, simulated = 115.9, tolerance = 2.9 },
+  { check = "cruise power, 6000 ft, 2450 RPM, -15 C [% BHP]", handbook = 65.0, simulated = 67.79, tolerance = 5.0 },
+  { check = "cruise fuel flow, 6000 ft, 2450 RPM, -15 C [gal/h]", handbook = 9.5, simulated = 9.698, tolerance = 0.76 },
+  { check = "cruise speed, 6000 ft, 2470 RPM, +0 C [KTAS]", handbook = 117.0, simulated = 116.4, tolerance = 2.925 },
+  { check = "cruise power, 6000 ft, 2470 RPM, +0 C [% BHP]", handbook = 65.0, simulated = 65.84, tolerance = 5.0 },
+  { check = "cruise fuel flow, 6000 ft, 2470 RPM, +0 C [gal/h]", handbook = 9.5, simulated = 9.488, tolerance = 0.76 },
+  { check = "cruise speed, 6000 ft, 2510 RPM, +30 C [KTAS]", handbook = 119.0, simulated = 117.3, tolerance = 2.975 },
+  { check = "cruise power, 6000 ft, 2510 RPM, +30 C [% BHP]", handbook = 65.0, simulated = 62.72, tolerance = 5.0 },
+  { check = "cruise fuel flow, 6000 ft, 2510 RPM, +30 C [gal/h]", handbook = 9.5, simulated = 9.156, tolerance = 0.76 },
+  { check = "cruise speed, 8000 ft, 2495 RPM, +0 C [KTAS]", handbook = 117.9, simulated = 117.3, tolerance = 2.948 },
+  { check = "cruise power, 8000 ft, 2495 RPM, +0 C [% BHP]", handbook = 65.0, simulated = 64.36, tolerance = 5.0 },
+  { check = "cruise fuel flow, 8000 ft, 2495 RPM, +0 C [gal/h]", handbook = 9.5, simulated = 9.32, tolerance = 0.76 },
+  { check = "cruise speed, 9000 ft, 2505 RPM, +0 C [KTAS]", handbook = 118.3, simulated = 117.6, tolerance = 2.957 },
+  { check = "cruise power, 9000 ft, 2505 RPM, +0 C [% BHP]", handbook = 65.0, simulated = 63.45, tolerance = 5.0 },
+  { check = "cruise fuel flow, 9000 ft, 2505 RPM, +0 C [gal/h]", handbook = 9.5, simulated = 9.215, tolerance = 0.76 },
+  { check = "cruise speed, 10000 ft, 2515 RPM, +0 C [KTAS]", handbook = 119.0, simulated = 117.9, tolerance = 2.975 },
+  { check = "cruise power, 10000 ft, 2515 RPM, +0 C [% BHP]", handbook = 65.0, simulated = 62.56, tolerance = 5.0 },
+  { check = "cruise fuel flow, 10000 ft, 2515 RPM, +0 C [gal/h]", handbook = 9.5, simulated = 9.112, tolerance = 0.76 },
+  { check = "cruise speed, 0 ft, 2515 RPM, +0 C [KTAS]", handbook = 120.7, simulated = 119.8, tolerance = 3.017 },
+  { check = "cruise power, 0 ft, 2515 RPM, +0 C [% BHP]", handbook = 75.0, simulated = 81.35, tolerance = 8.0 },
+  { check = "cruise fuel flow, 0 ft, 2515 RPM, +0 C [gal/h]", handbook = 11.0, simulated = 11.38, tolerance = 0.88 },
+  { check = "cruise speed, 2000 ft, 2520 RPM, -15 C [KTAS]", handbook = 121.0, simulated = 120.3, tolerance = 3.025 },
+  { check = "cruise power, 2000 ft, 2520 RPM, -15 C [% BHP]", handbook = 75.0, simulated = 81.89, tolerance = 8.0 },
+  { check = "cruise fuel flow, 2000 ft, 2520 RPM, -15 C [gal/h]", handbook = 11.0, simulated = 11.42, tolerance = 0.88 },
+  { check = "cruise speed, 2000 ft, 2545 RPM, +0 C [KTAS]", handbook = 122.7, simulated = 121.2, tolerance = 3.067 },
+  { check = "cruise power, 2000 ft, 2545 RPM, +0 C [% BHP]", handbook = 75.0, simulated = 79.89, tolerance = 8.0 },
+  { check = "cruise fuel flow, 2000 ft, 2545 RPM, +0 C [gal/h]", handbook = 11.0, simulated = 11.21, tolerance = 0.88 },
+  { check = "cruise speed, 2000 ft, 2600 RPM, +30 C [KTAS]", handbook = 126.0, simulated = 123.3, tolerance = 3.15 },
+  { check = "cruise power, 2000 ft, 2600 RPM, +30 C [% BHP]", handbook = 75.0, simulated = 77.1, tolerance = 8.0 },
+  { check = "cruise fuel flow, 2000 ft, 2600 RPM, +30 C [gal/h]", handbook = 11.0, simulated = 10.93, tolerance = 0.88 },
+  { check = "cruise speed, 3000 ft, 2560 RPM, +0 C [KTAS]", handbook = 123.7, simulated = 121.9, tolerance = 3.092 },
+  { check = "cruise power, 3000 ft, 2560 RPM, +0 C [% BHP]", handbook = 75.0, simulated = 79.14, tolerance = 8.0 },
+  { check = "cruise fuel flow, 3000 ft, 2560 RPM, +0 C [gal/h]", handbook = 11.0, simulated = 11.13, tolerance = 0.88 },
+  { check = "cruise speed, 4000 ft, 2575 RPM, +0 C [KTAS]", handbook = 124.7, simulated = 122.6, tolerance = 3.117 },
+  { check = "cruise power, 4000 ft, 2575 RPM, +0 C [% BHP]", handbook = 75.0, simulated = 78.4, tolerance = 5.0 },
+  { check = "cruise fuel flow, 4000 ft, 2575 RPM, +0 C [gal/h]", handbook = 11.0, simulated = 11.05, tolerance = 0.88 },
+  { check = "cruise speed, 5000 ft, 2590 RPM, +0 C [KTAS]", handbook = 125.5, simulated = 123.3, tolerance = 3.138 },
+  { check = "cruise power, 5000 ft, 2590 RPM, +0 C [% BHP]", handbook = 75.0, simulated = 77.64, tolerance = 5.0 },
+  { check = "cruise fuel flow, 5000 ft, 2590 RPM, +0 C [gal/h]", handbook = 11.0, simulated = 10.96, tolerance = 0.88 },
+  { check = "cruise speed, 6000 ft, 2580 RPM, -15 C [KTAS]", handbook = 125.0, simulated = 123.2, tolerance = 3.125 },
+  { check = "cruise power, 6000 ft, 2580 RPM, -15 C [% BHP]", handbook = 75.0, simulated = 78.97, tolerance = 5.0 },
+  { check = "cruise fuel flow, 6000 ft, 2580 RPM, -15 C [gal/h]", handbook = 11.0, simulated = 11.1, tolerance = 0.88 },
+  { check = "cruise speed, 6000 ft, 2605 RPM, +0 C [KTAS]", handbook = 126.5, simulated = 124.0, tolerance = 3.163 },
+  { check = "cruise power, 6000 ft, 2605 RPM, +0 C [% BHP]", handbook = 75.0, simulated = 76.88, tolerance = 5.0 },
+  { check = "cruise fuel flow, 6000 ft, 2605 RPM, +0 C [gal/h]", handbook = 11.0, simulated = 10.88, tolerance = 0.88 },
+  { check = "cruise speed, 7000 ft, 2625 RPM, +0 C [KTAS]", handbook = 127.3, simulated = 123.3, tolerance = 3.183 },
+  { check = "cruise power, 7000 ft, 2625 RPM, +0 C [% BHP]", handbook = 75.0, simulated = 74.04, tolerance = 5.0 },
+  { check = "cruise fuel flow, 7000 ft, 2625 RPM, +0 C [gal/h]", handbook = 11.0, simulated = 10.53, tolerance = 0.88 },
+  { check = "maximum speed at sea level [KTAS]", handbook = 133.0, simulated = 129.5, tolerance = 2.66 },
+  { check = "glide ratio at the handbook's speed []", handbook = 11.48, simulated = 10.41, tolerance = 1.148 },
+  { check = "speed of the flattest glide [KCAS]", handbook = 77.8, simulated = 70.79, tolerance = 7.78 },
+  { check = "take-off ground roll, flaps 0, 0 ft, 0 C [ft]", handbook = 915.0, simulated = 967.8, tolerance = 201.3 },
+  { check = "take-off over 50 ft, flaps 0, 0 ft, 0 C [ft]", handbook = 1724.0, simulated = 1582.0, tolerance = 362.0 },
+  { check = "take-off ground roll, flaps 0, 0 ft, 15 C [ft]", handbook = 1071.0, simulated = 1077.0, tolerance = 235.6 },
+  { check = "take-off over 50 ft, flaps 0, 0 ft, 15 C [ft]", handbook = 2009.0, simulated = 1740.0, tolerance = 421.9 },
+  { check = "take-off ground roll, flaps 0, 0 ft, 50 C [ft]", handbook = 1487.0, simulated = 1360.0, tolerance = 327.1 },
+  { check = "take-off over 50 ft, flaps 0, 0 ft, 50 C [ft]", handbook = 2778.0, simulated = 2161.0, tolerance = 583.4 },
+  { check = "take-off ground roll, flaps 0, 4000 ft, -8 C [ft]", handbook = 1201.0, simulated = 1323.0, tolerance = 264.2 },
+  { check = "take-off over 50 ft, flaps 0, 4000 ft, -8 C [ft]", handbook = 2213.0, simulated = 2129.0, tolerance = 464.7 },
+  { check = "take-off ground roll, flaps 0, 4000 ft, 7 C [ft]", handbook = 1400.0, simulated = 1486.0, tolerance = 308.0 },
+  { check = "take-off over 50 ft, flaps 0, 4000 ft, 7 C [ft]", handbook = 2606.0, simulated = 2377.0, tolerance = 547.3 },
+  { check = "take-off ground roll, flaps 0, 4000 ft, 42 C [ft]", handbook = 1964.0, simulated = 1925.0, tolerance = 432.1 },
+  { check = "take-off over 50 ft, flaps 0, 4000 ft, 42 C [ft]", handbook = 3609.0, simulated = 3052.0, tolerance = 757.9 },
+  { check = "take-off ground roll, flaps 0, 8000 ft, -16 C [ft]", handbook = 1564.0, simulated = 1876.0, tolerance = 344.1 },
+  { check = "take-off over 50 ft, flaps 0, 8000 ft, -16 C [ft]", handbook = 2886.0, simulated = 3025.0, tolerance = 606.1 },
+  { check = "take-off ground roll, flaps 0, 8000 ft, -1 C [ft]", handbook = 1854.0, simulated = 2138.0, tolerance = 407.9 },
+  { check = "take-off over 50 ft, flaps 0, 8000 ft, -1 C [ft]", handbook = 3394.0, simulated = 3447.0, tolerance = 712.7 },
+  { check = "take-off ground roll, flaps 0, 8000 ft, 34 C [ft]", handbook = 2621.0, simulated = 2900.0, tolerance = 576.6 },
+  { check = "take-off over 50 ft, flaps 0, 8000 ft, 34 C [ft]", handbook = 4771.0, simulated = 4686.0, tolerance = 1002.0 },
+  { check = "take-off ground roll, flaps 25, 0 ft, 0 C [ft]", handbook = 966.0, simulated = 808.8, tolerance = 260.8 },
+  { check = "take-off over 50 ft, flaps 25, 0 ft, 0 C [ft]", handbook = 1370.0, simulated = 1503.0, tolerance = 137.0 },
+  { check = "take-off ground roll, flaps 25, 0 ft, 15 C [ft]", handbook = 1126.0, simulated = 905.2, tolerance = 304.0 },
+  { check = "take-off over 50 ft, flaps 25, 0 ft, 15 C [ft]", handbook = 1601.0, simulated = 1670.0, tolerance = 160.1 },
+  { check = "take-off ground roll, flaps 25, 0 ft, 50 C [ft]", handbook = 1579.0, simulated = 1157.0, tolerance = 426.3 },
+  { check = "take-off over 50 ft, flaps 25, 0 ft, 50 C [ft]", handbook = 2215.0, simulated = 2118.0, tolerance = 221.5 },
+  { check = "take-off ground roll, flaps 25, 4000 ft, -8 C [ft]", handbook = 1259.0, simulated = 1125.0, tolerance = 339.9 },
+  { check = "take-off over 50 ft, flaps 25, 4000 ft, -8 C [ft]", handbook = 1780.0, simulated = 2107.0, tolerance = 623.0 },
+  { check = "take-off ground roll, flaps 25, 4000 ft, 7 C [ft]", handbook = 1491.0, simulated = 1271.0, tolerance = 402.6 },
+  { check = "take-off over 50 ft, flaps 25, 4000 ft, 7 C [ft]", handbook = 2094.0, simulated = 2390.0, tolerance = 732.9 },
+  { check = "take-off ground roll, flaps 25, 4000 ft, 42 C [ft]", handbook = 2082.0, simulated = 1660.0, tolerance = 562.1 },
+  { check = "take-off over 50 ft, flaps 25, 4000 ft, 42 C [ft]", handbook = 2913.0, simulated = 3226.0, tolerance = 1020.0 },
+  { check = "take-off ground roll, flaps 25, 8000 ft, -16 C [ft]", handbook = 1663.0, simulated = 1621.0, tolerance = 449.0 },
+  { check = "take-off over 50 ft, flaps 25, 8000 ft, -16 C [ft]", handbook = 2324.0, simulated = 3265.0, tolerance = 1394.0 },
+  { check = "take-off ground roll, flaps 25, 8000 ft, -1 C [ft]", handbook = 1964.0, simulated = 1857.0, tolerance = 530.3 },
+  { check = "take-off over 50 ft, flaps 25, 8000 ft, -1 C [ft]", handbook = 2746.0, simulated = 3887.0, tolerance = 1648.0 },
+  { check = "take-off ground roll, flaps 25, 8000 ft, 34 C [ft]", handbook = 2783.0, simulated = 3316.0, tolerance = 751.4 },
+  { check = "take-off over 50 ft, flaps 25, 8000 ft, 34 C [ft]", handbook = 3873.0, simulated = 6321.0, tolerance = 2324.0 },
+  { check = "landing ground roll, 0 ft, 0 C [ft]", handbook = 866.0, simulated = 816.7, tolerance = 129.9 },
+  { check = "landing ground roll, 0 ft, 15 C [ft]", handbook = 917.0, simulated = 863.3, tolerance = 137.5 },
+  { check = "landing ground roll, 0 ft, 45 C [ft]", handbook = 1018.0, simulated = 954.0, tolerance = 152.7 },
+  { check = "landing ground roll, 2000 ft, -4 C [ft]", handbook = 915.0, simulated = 868.1, tolerance = 137.3 },
+  { check = "landing ground roll, 2000 ft, 11 C [ft]", handbook = 965.0, simulated = 919.8, tolerance = 144.8 },
+  { check = "landing ground roll, 2000 ft, 41 C [ft]", handbook = 1066.0, simulated = 1009.0, tolerance = 159.9 },
+  { check = "landing ground roll, 4000 ft, -8 C [ft]", handbook = 964.0, simulated = 923.0, tolerance = 144.6 },
+  { check = "landing ground roll, 4000 ft, 7 C [ft]", handbook = 1020.0, simulated = 970.6, tolerance = 153.0 },
+  { check = "landing ground roll, 4000 ft, 37 C [ft]", handbook = 1130.0, simulated = 1065.0, tolerance = 169.5 },
+  { check = "landing ground roll, 6000 ft, -12 C [ft]", handbook = 1025.0, simulated = 974.3, tolerance = 153.8 },
+  { check = "landing ground roll, 6000 ft, 3 C [ft]", handbook = 1092.0, simulated = 1025.0, tolerance = 163.8 },
+  { check = "landing ground roll, 6000 ft, 33 C [ft]", handbook = 1213.0, simulated = 1126.0, tolerance = 182.0 },
+  { check = "landing over 50 ft, 0 ft, 0 C [ft]", handbook = 1361.0, simulated = 1451.0, tolerance = 136.1 },
+  { check = "landing over 50 ft, 0 ft, 15 C [ft]", handbook = 1405.0, simulated = 1498.0, tolerance = 140.5 },
+  { check = "landing over 50 ft, 0 ft, 50 C [ft]", handbook = 1523.0, simulated = 1606.0, tolerance = 152.3 },
+  { check = "landing over 50 ft, 2000 ft, -4 C [ft]", handbook = 1407.0, simulated = 1502.0, tolerance = 140.7 },
+  { check = "landing over 50 ft, 2000 ft, 11 C [ft]", handbook = 1450.0, simulated = 1551.0, tolerance = 145.0 },
+  { check = "landing over 50 ft, 2000 ft, 46 C [ft]", handbook = 1568.0, simulated = 1670.0, tolerance = 156.8 },
+  { check = "landing over 50 ft, 4000 ft, -8 C [ft]", handbook = 1462.0, simulated = 1553.0, tolerance = 146.2 },
+  { check = "landing over 50 ft, 4000 ft, 7 C [ft]", handbook = 1509.0, simulated = 1609.0, tolerance = 150.9 },
+  { check = "landing over 50 ft, 4000 ft, 42 C [ft]", handbook = 1651.0, simulated = 1740.0, tolerance = 165.1 },
+  { check = "landing over 50 ft, 6000 ft, -12 C [ft]", handbook = 1520.0, simulated = 1614.0, tolerance = 152.0 },
+  { check = "landing over 50 ft, 6000 ft, 3 C [ft]", handbook = 1582.0, simulated = 1673.0, tolerance = 158.2 },
+  { check = "landing over 50 ft, 6000 ft, 38 C [ft]", handbook = 1743.0, simulated = 1815.0, tolerance = 174.3 },
+]
+
+# ---------------------------------------------------------------------------
+# Sound (sound/src/model.rs, session/src/sound.rs). What the propeller's
+# and the airframe's sound needs that the flight model has no use for.
+[sound]
+thickness = [0.14, 0.06]        # the blades' thickness over chord at the root station and the tip; estimated for a forged aluminium blade
+recording_level = [21, 13] # dB, outside and in the cockpit: as loud at full power as the F4U (session::sound::Table::gains)
+canopy_density = 6.0            # kg/m^2: the cabin's skin, windscreen and windows taken together; estimated
+canopy_run = 1.8                # m from the spinner to the windscreen; estimated
+canopy_area = 4.0               # m^2: the windscreen, doors, windows and roof over the cabin; estimated
+structure_transfer = 0.0095      # sound::Cabin::transfer; fitted to the recordings (recordings.toml)
+engine_transfer = 0.31           # sound::Cabin::engine; fitted to the recordings
+wall_transfer = 0.545            # sound::Cabin::wall: near the PC-21's; estimated
+
+# The O-360-A4M's exhaust (sound/src/exhaust.rs): through a muffler
+# under the cowling, out on the right. Estimated, for want of a method
+# that could be had.
+[sound.exhaust]
+position = [-1.2, 0.3, 0.6]     # m from the hub; estimated
+[sound.exhaust.piston]
+cylinders = 4
+displacement = 0.005916         # m^3: the O-360's 361 in^3
+exhaust_temperature = 1000.0    # K at the pipe; estimated
+decay = 14.3                    # degrees of the crankshaft; fitted to the recordings
+orders = [-15, -9, -16, 3, -15, -9, -16, -2, -15, -9, -16, -3, -15, -9, -16, -3, -15, -9, -16, -1, -15, -9, -16, -3] # dB, orders 1 to 24 of the cycle; fitted to the recordings
+noise = [0.59, 0.59]            # at idle and at full power; fitted likewise
+roughness = 0.2                 # estimated
+clatter = 2.8                   # Pa at 1 m; fitted likewise
+muffler = 15.0                  # dB; estimated

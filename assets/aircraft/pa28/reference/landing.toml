@@ -1,0 +1,68 @@
+# Piper PA-28-181 Archer III: landing distances, transcribed from the handbook.
+#
+# Units are those of the handbook and are part of each column name. See
+# ../../README.md for the file format and documents.toml for the
+# documents cited.
+
+[[table]]
+id = "landing_over_50ft"
+title = "Landing Performance: distance over 50 ft"
+citation = { document = "poh", figure = "5-35", page = "5-32", pdf_page = 138 }
+conditions = { weight_lb = 2550, flaps_deg = 40, power = "off", braking = "maximum", runway = "paved, level, dry", wind_kt = 0, speed_at_50ft_kias = 66 }
+notes = [
+  "A chart: the lines were read off a picture of the page, to about 10 ft. Points are at the ends of each line and, where it bends, on a standard day.",
+  "The handbook's technique is a full stall touchdown.",
+]
+keys = ["pressure_altitude_ft", "temperature_c"]
+columns = ["pressure_altitude_ft", "temperature_c", "total_over_50ft_ft"]
+checks = [
+  { column = "total_over_50ft_ft", increases_with = "temperature_c" },
+]
+rows = [
+  [0, 0, 1361],
+  [0, 15, 1405],
+  [0, 50, 1523],
+  [2000, -4, 1407],
+  [2000, 11, 1450],
+  [2000, 46, 1568],
+  [4000, -8, 1462],
+  [4000, 7, 1509],
+  [4000, 42, 1651],
+  [6000, -12, 1520],
+  [6000, 3, 1582],
+  [6000, 38, 1743],
+  [7000, -14, 1550],
+  [7000, 1, 1609],
+  [7000, 36, 1775],
+]
+
+[[table]]
+id = "landing_ground_roll"
+title = "Landing Performance: ground roll"
+citation = { document = "poh", figure = "5-37", page = "5-33", pdf_page = 139 }
+conditions = { weight_lb = 2550, flaps_deg = 40, power = "off", braking = "maximum", runway = "paved, level, dry", wind_kt = 0, speed_at_50ft_kias = 66 }
+notes = [
+  "A chart: the lines were read off a picture of the page, to about 10 ft. Points are at the ends of each line and, where it bends, on a standard day.",
+]
+keys = ["pressure_altitude_ft", "temperature_c"]
+columns = ["pressure_altitude_ft", "temperature_c", "ground_roll_ft"]
+checks = [
+  { column = "ground_roll_ft", increases_with = "temperature_c" },
+]
+rows = [
+  [0, 0, 866],
+  [0, 15, 917],
+  [0, 45, 1018],
+  [2000, -4, 915],
+  [2000, 11, 965],
+  [2000, 41, 1066],
+  [4000, -8, 964],
+  [4000, 7, 1020],
+  [4000, 37, 1130],
+  [6000, -12, 1025],
+  [6000, 3, 1092],
+  [6000, 33, 1213],
+  [7000, -14, 1065],
+  [7000, 1, 1128],
+  [7000, 31, 1254],
+]

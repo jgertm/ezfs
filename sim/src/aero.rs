@@ -672,6 +672,7 @@ fn hinge_balance(
     let sense = input_sense(axis);
     let channel = ac.controls.channel(axis);
     let h = channel.hinge;
+    let travel = if channel.one_gearing { channel.travel } else { [1.0; 2] };
     let at = |u: f64| {
         let mut i = *inputs;
         i[input as usize] = u;
@@ -700,7 +701,7 @@ fn hinge_balance(
             .map_or(0.0, |t| t.deflection(inputs));
         let rest = h.alpha * alpha + h.tab * tab - h.delta * surface.deflection(&neutral);
         let d = [-surface.deflection(&low), surface.deflection(&high)];
-        balance.add(k, d, h.delta, rest, area);
+        balance.add(k, d, travel, h.delta, rest, area);
         weights += area;
         for s in 0..2 {
             stiffness[s] += area * chord * h.delta * d[s] * d[s];

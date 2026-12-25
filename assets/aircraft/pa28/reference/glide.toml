@@ -1,0 +1,24 @@
+# Piper PA-28-181 Archer III: glide, transcribed from the handbook.
+#
+# Units are those of the handbook and are part of each column name. See
+# ../../README.md for the file format and documents.toml for the
+# documents cited.
+
+[[table]]
+id = "glide"
+title = "Glide Performance"
+citation = { document = "poh", figure = "5-33", page = "5-31", pdf_page = 137 }
+conditions = { weight_lb = 2250, speed_kias = 76, flaps_deg = 0, wind_kt = 0, propeller = "windmilling" }
+notes = [
+  "A chart: the lines were read off a picture of the page, to about 0.2 nautical miles. Points are at the ends of each line and, where it bends, on a standard day.",
+  "The chart prints 2250 lb. That can be a misprint for 2550: the speed of 76 KIAS is the one for the maximum weight.",
+]
+keys = ["height_above_terrain_ft"]
+columns = ["height_above_terrain_ft", "ground_distance_nm"]
+checks = [
+  { column = "ground_distance_nm", increases_with = "height_above_terrain_ft" },
+]
+rows = [
+  [0, 0.0],
+  [10000, 18.9],
+]

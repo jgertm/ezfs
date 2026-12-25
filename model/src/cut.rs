@@ -61,7 +61,7 @@ pub fn cut(model: &mut Model, node: usize, at: f32, beyond: f32, named: String) 
     }
     model.meshes[mesh] = made(kept);
     model.meshes.push(made(gone));
-    model.nodes.push(Node { name: named, parent: Some(node), translation: Vec3::ZERO, articulation: None, armament: None, mesh: Some(model.meshes.len() - 1) });
+    model.nodes.push(Node { name: named, parent: Some(node), translation: Vec3::ZERO, articulation: None, armament: None, outside_only: false, mesh: Some(model.meshes.len() - 1) });
     Some(model.nodes.len() - 1)
 }
 

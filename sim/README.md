@@ -68,7 +68,7 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 - The model has no pitch damper and no aileron-to-rudder interconnect.
 - The model omits control inertia, friction, breakout force, actuator rate limits, elevator weight, and downsprings.
 - Linear hinge moments omit changes at stall. The compressibility correction stops at critical Mach number.
-- Differential linkages use the gearing at the centre. Trim tabs omit separate lift. Roll spoilers and tabs omit independent hinge moments.
+- Differential linkages use the gearing at the centre. A stabilator with `one_gearing` has the same gearing from stop to stop. Trim tabs omit separate lift. Roll spoilers and tabs omit independent hinge moments.
 - The airbrake adds drag without a pitching moment. Spoilers also decrease the lift of their strips.
 - Slats follow the flaps. They delay the stall of their strips. The area that slats and flaps add does not move the centre of lift.
 - The autobrake holds a deceleration on a dry runway. The model omits the brakes' heat, the rejected take-off setting, and the antiskid.

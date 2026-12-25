@@ -6,6 +6,7 @@
 # start_sized of web/BUILD.bazel, which the loading bar counts.
 FLEET = [
     "c172sp",
+    "pa28",
     "pc21",
     "f4u",
     "t38a",

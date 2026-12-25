@@ -33,7 +33,7 @@ fn alone() -> std::sync::MutexGuard<'static, ()> {
     ALONE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-const AIRCRAFT: [&str; 6] = ["c172sp", "f4u", "pc21", "t38a", "b738", "crj7"];
+const AIRCRAFT: [&str; 7] = ["c172sp", "pa28", "f4u", "pc21", "t38a", "b738", "crj7"];
 
 struct Site {
     files: site::Site,
@@ -289,7 +289,10 @@ fn outside(ac: &Aircraft) -> Vec<DVec3> {
         let across = r.axis.any_orthonormal_vector();
         for k in 0..32 {
             let (sin, cos) = (k as f64 * std::f64::consts::TAU / 32.0).sin_cos();
-            points.extend([0.5, 1.0].map(|f| r.hub + (across * cos + r.axis.cross(across) * sin) * r.radius * f));
+            // The simulation takes a square for the disc, with corners at
+            // 0.9 of the radius: 0.63 is inside its sides. The tips beyond
+            // them can graze an edge and not strike it.
+            points.extend([0.3, 0.63].map(|f| r.hub + (across * cos + r.axis.cross(across) * sin) * r.radius * f));
         }
     }
     points
@@ -350,7 +353,7 @@ const LATER: usize = 60;
 #[test]
 fn what_is_struck_low_over_the_city_is_what_is_drawn_there() {
     let _alone = alone();
-    let fleet: Vec<(Aircraft, Trimmed)> = [("c172sp", 55.0), ("pc21", 110.0), ("f4u", 130.0), ("t38a", 260.0), ("b738", 130.0), ("crj7", 130.0)]
+    let fleet: Vec<(Aircraft, Trimmed)> = [("c172sp", 55.0), ("pa28", 57.0), ("pc21", 110.0), ("f4u", 130.0), ("t38a", 260.0), ("b738", 130.0), ("crj7", 130.0)]
         .iter()
         .map(|&(id, speed)| {
             let ac = flightlab::load(&format!("assets/aircraft/{id}/flight.json"));

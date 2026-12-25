@@ -304,7 +304,7 @@ struct Case {
 const OVERSHOOT: f64 = 30.0;
 
 /// Each aircraft at a low and a high speed: the 172S at 65 and 120 kt,
-/// the PC-21 at 140 and 280 kt; and the F4U and the T-38A in a cruise and a
+/// the PC-21 at 140 and 280 kt; and the PA-28, the F4U and the T-38A in a cruise and a
 /// climb.
 fn cases() -> Vec<Case> {
     let case = |name, aircraft, start: fn(&Aircraft) -> Flight, within, excursion| Case { name, aircraft, start, turbulent: false, crosswind: 0.0, updraft: false, within, excursion, power: None };
@@ -343,6 +343,8 @@ fn cases() -> Vec<Case> {
         Case { turbulent: true, ..case("PC-21 turbulence", "pc21", |ac| trimmed(ac, 3000.0, 250.0, 0.6), f64::INFINITY, TURBULENT_ALTITUDE) },
         case("F4U cruise", "f4u", |ac| trimmed(ac, 10_000.0, 200.0, 0.6), 15.0, 50.0),
         case("F4U climb 150 kt, full power", "f4u", |ac| trimmed(ac, 3000.0, 150.0, 1.0), 50.0, 310.0),
+        case("PA-28 cruise", "pa28", |ac| trimmed(ac, 5000.0, 110.0, 0.7), 15.0, 20.0),
+        case("PA-28 climb 80 kt, full power", "pa28", |ac| trimmed(ac, 3000.0, 80.0, 1.0), 15.0, 30.0),
         case("T-38A cruise", "t38a", |ac| level(ac, 20_000.0, 495.0), 15.0, 50.0),
         case("T-38A climb 350 kt, part thrust", "t38a", |ac| trimmed(ac, 3000.0, 350.0, 0.5), 50.0, 310.0),
         case("737 level 220 kt", "b738", |ac| level(ac, 5000.0, 220.0), 15.0, 50.0),
@@ -368,12 +370,13 @@ const AFTER: [(f64, f64); 2] = [(3.0, 3.0), (8.0, 12.0)];
 
 /// The never-exceed speeds, KEAS (the model's indicated airspeed is
 /// the equivalent airspeed): the 172S's Vne, 163 KIAS (POH 2-4), the
-/// PC-21's Vmo, 370 KEAS (TCDS 2), the F4U's estimated limit, and the
+/// PC-21's Vmo, 370 KEAS (TCDS 2), the PA-28's Vne, 154 KIAS, the F4U's estimated limit, the
 /// T-38A's limit (T.O. 1T-38A-1, section V), and the VMO of the 737 and the CRJ-700, as `assets/aircraft/*/airframe.toml`
 /// give them.
 fn never_exceed(id: &str) -> f64 {
     match id {
         "pc21" => 370.0,
+        "pa28" => 154.0,
         "f4u" => 400.0,
         "t38a" => 710.0,
         "b738" => 340.0,
@@ -798,9 +801,10 @@ fn the_pilot_s_input_disconnects_it() {
 /// steeply nose up and in a steep dive, it does not stall, disconnect, or fly into the sea, stays within the loads
 /// every aeroplane is built for (14 CFR 25.337), and is steady at the end
 /// of the two minutes. Each from the height a pilot would try it at.
+/// The PA-28 has the speed that its climb of 60 degrees leaves above the stall at the top without a push below 0 g.
 #[test]
 fn it_comes_back_from_upside_down_and_from_a_steep_climb_or_dive() {
-    let aircraft_at = [("c172sp", 8000.0, 110.0), ("pc21", 15_000.0, 250.0), ("f4u", 15_000.0, 250.0), ("t38a", 25_000.0, 480.0), ("t38a", 5000.0, 640.0)];
+    let aircraft_at = [("c172sp", 8000.0, 110.0), ("pa28", 5500.0, 121.0), ("pc21", 15_000.0, 250.0), ("f4u", 15_000.0, 250.0), ("t38a", 25_000.0, 480.0), ("t38a", 5000.0, 640.0)];
     let attitudes = [(180.0, 0.0), (170.0, 20.0), (0.0, 60.0), (0.0, -45.0), (120.0, -20.0)];
     let cases: Vec<_> = aircraft_at.iter().flat_map(|a| attitudes.iter().map(move |b| (*a, *b))).filter(|(a, b)| !(a.1 == 5000.0 && b.1 < 0.0)).collect();
     let outcomes = laps::parallel::map_singly(&cases, |_, &((id, feet, knots), (bank, pitch))| {

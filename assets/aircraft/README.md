@@ -75,8 +75,10 @@ The build copies these records into the [list of aircraft](../../tools/aircraft/
 | `attitude.eye` | The pilot eye point in the model frame, in metres. The model check compares it with the model. |
 | `attitude.centre`, `attitude.radius` | The attitude indicator face in panel pixels |
 | `transport` | The marks of the kind `transport`: the greatest `airspeed` in knots and `mach`, the `fan` speed in percent at the rated speed, its `fan_limit`, and the capacity of the left, centre, and right `tanks` in kilograms |
+| `airspeed.white`, `airspeed.green` | The flap range and the normal range of a `six_pack` in KIAS. The dial ends at 200. |
+| `airspeed.red` | The never-exceed speed of a `six_pack` in KIAS. The yellow arc goes from the green arc to it. |
 
-Each kind has fixed dial ranges and markings. `six_pack` shows the airspeed limits of the 172S.
+Each kind has fixed dial ranges. All markings except those of the `airspeed` and `transport` records are also fixed.
 Use a kind again only if its ranges and markings agree with the aircraft.
 Add a `PanelKind` and its draw code for a new set of instruments.
 
@@ -164,6 +166,21 @@ An armament without `muzzles` has no guns.
 Give each armament a part of its own in `model.py`, with its `id` in the `armament` field. The simulator draws the part only with that armament.
 Put the sources in comments beside the values. Identify estimates.
 
+## Cockpit view
+
+The cockpit view leaves out the posts, the roof, the overhead panel, the upper half of the rear wall, and the lining of these parts.
+It does so straight ahead and with the head turned. The user decided this. It is a deliberate difference from the real view.
+The view keeps the panel, the glare shield, the lining below the sill, the nose, the wings, and the tail.
+The aircraft looks the same from outside. The parts that the view leaves out still cast their shadow.
+
+Put these parts in one node with the name `cabin_top`. Set `outside_only` to true for the part in `model.py`. The simulator reads the field from the node.
+Make the part below the sill a closed shell with a flat top edge, because the pilot sees this edge.
+Close the tailcone behind the cabin with a deck inside the skin. Without the deck, the tail stands apart from the cabin.
+The [cabin of a light aircraft](../../tools/blender/ezfs_blender/light_aircraft.py) does this if `CABIN` has `deck_end`.
+Put `floor` above the wing at the cabin walls too, because the dihedral lifts the wing there.
+
+The Cessna 172S, the F4U-1D, the T-38A, and the PC-21 do not use this field. Their views have the posts, the roof, or the canopy frame.
+
 ## Reference data
 
 Use `reference/documents.toml` for each source URL and checksum.
@@ -191,7 +208,7 @@ See the [reference validator](../../tools/aircraft/check_reference.py) for the a
 13. Declare the aircraft targets with the [build macros](aircraft.bzl).
 14. Add the `[panel]` record to `airframe.toml`.
 15. Fit the [sound](#fit-the-sound) to recordings of the aircraft.
-16. Check the pilot's [eye point and the posts](#check-the-view-of-the-pilot) against a published drawing.
+16. Leave the posts and the roof out of the [cockpit view](#cockpit-view). Check the pilot's [eye point](#check-the-view-of-the-pilot) against a published drawing.
 17. Add the aircraft to the [fleet list](fleet.bzl).
 18. Add a cruise and a climb to the [autopilot test](../../session/tests/autopilot.rs). Add the never-exceed speed there.
 19. Document estimates, unmodeled features, and deviations from the references.
@@ -207,10 +224,11 @@ The fleet target supplies the aircraft to the page, the sites, and the fleet tes
 
 1. Find a published drawing or a photograph of the cockpit with dimensions.
 2. Compare the pilot's eye point with the drawing in each axis: along, across, and up.
-3. Measure the width of each windshield post in the drawing. Compare it with the model.
-4. Run `bazelisk test //assets/aircraft:<id>_cockpit_view_test --test_output=all`.
-5. Read the share of the forward view that the airframe covers. Compare it with the other aircraft.
-6. Tell the user the share, the differences, and the source of the drawing.
+3. Confirm that nothing above the glare shield covers the view, straight ahead and with the head turned.
+4. Look to each side, up, and aft, by day and at night. Confirm that no hole, back face, or cut edge shows where the parts were.
+5. Run `bazelisk test //assets/aircraft:<id>_cockpit_view_test --test_output=all`.
+6. Read the share of the forward view that the airframe covers. Compare it with the other aircraft.
+7. Tell the user the share, the differences, and the source of the drawing.
 
 ### Smooth skin
 
