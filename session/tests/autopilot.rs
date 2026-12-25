@@ -5,10 +5,10 @@
 //! at a low and a high speed, from level flight, a climb, a descent, a
 //! turn and a steep descending turn, from upsets, through an updraft,
 //! in a crosswind and in moderate turbulence, for five minutes. It
-//! holds the altitude it was engaged at: each comes back to the wings
+//! holds the altitude at which it is level: each comes to the wings
 //! within 2 degrees of level, the vertical speed within 100 ft a minute
 //! of nothing and the altitude within 50 ft of that one, in a stated
-//! time and with a stated excursion, and stays there, at the pilot's
+//! time and at a stated distance from where it engaged, and stays there, at the pilot's
 //! throttle, under its never-exceed speed, never stalling and within
 //! its load factor's limits. On the ground it cannot be engaged, and a pilot's
 //! input on the stick or the trim disconnects it. The long and the short
@@ -89,7 +89,7 @@ fn gust(at: DVec3) -> DVec3 {
 
 struct Run {
     /// Bank, deg, vertical speed, ft/min, and the altitude from the one
-    /// it engaged at, ft, each frame.
+    /// it holds at the end, ft, each frame.
     bank: Vec<f64>,
     climb: Vec<f64>,
     error: Vec<f64>,
@@ -145,7 +145,7 @@ fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64, 
     let (keys, tracking) = (Keys::new(), Tracking::default());
     let engaged_at = sim::telemetry(ac, &Earth::SMOOTH, &f.state).altitude;
     let mut f = flight::apply(ac, &Earth::SMOOTH, &site(), &f, Command::ToggleAutopilot);
-    let target = f.autopilot.altitude.expect("an altitude at engagement");
+    let engaged = f.autopilot.altitude.expect("an altitude at engagement");
     let at_start = (trims(&f.controls), trim_rows(ac, &f));
     let heading = sim::telemetry(ac, &Earth::SMOOTH, &f.state).heading;
     let steady = Weather::wind_from(heading - std::f64::consts::FRAC_PI_2, crosswind);
@@ -154,7 +154,7 @@ fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64, 
         bank: vec![],
         climb: vec![],
         error: vec![],
-        target: (target - engaged_at).abs() < 0.01,
+        target: (engaged - engaged_at).abs() < 0.01,
         steady_load: (f64::MAX, f64::MIN),
         pitch: 0.0,
         ias: 0.0,
@@ -193,7 +193,7 @@ fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64, 
         let r = sim::rates(ac, &earth, &f.state, &f.controls);
         out.bank.push(t.roll.to_degrees());
         out.climb.push(t.vertical_speed / FOOT * 60.0);
-        out.error.push((t.altitude - target) / FOOT);
+        out.error.push(t.altitude / FOOT);
         out.pitch = t.pitch.to_degrees();
         out.ias = t.ias / KNOT;
         let n = r.load_factor();
@@ -213,6 +213,8 @@ fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64, 
             out.ball = out.ball.max((r.specific_force.y / 9.80665).abs());
         }
     }
+    let target = f.autopilot.altitude.expect("the altitude it holds") / FOOT;
+    out.error.iter_mut().for_each(|e| *e -= target);
     out.gust = (gusts / frames as f64 / 3.0).sqrt();
     out.held = f.autopilot.force;
     out.trims = (at_start.0, trims(&f.controls));
@@ -251,14 +253,14 @@ fn hands_off(ac: &Aircraft, mut f: Flight, steady: DVec3, turbulent: bool) -> (f
     })
 }
 
-/// The altitude it holds, ft either way of the one it engaged at: in
+/// The altitude it holds, ft either way: in
 /// still air, and in moderate turbulence.
 const ALTITUDE: f64 = 50.0;
 const TURBULENT_ALTITUDE: f64 = 150.0;
 
 /// When the bank had come within 2 degrees of level, the vertical
 /// speed within 100 ft a minute of nothing and the altitude within
-/// `ALTITUDE` of the one it engaged at, to stay there, s; None if it
+/// `ALTITUDE` of the one it holds, to stay there, s; None if it
 /// never did.
 fn settled(run: &Run) -> Option<f64> {
     let outside = (0..run.bank.len()).rposition(|i| run.bank[i].abs() > 2.0 || run.climb[i].abs() > 100.0 || run.error[i].abs() > ALTITUDE);
@@ -269,7 +271,7 @@ fn settled(run: &Run) -> Option<f64> {
     }
 }
 
-/// The altitude's excursion from the one it engaged at, ft: the
+/// The altitude's excursion from the one it holds, ft: the
 /// farthest either way, signed; and the overshoot after it, the most it
 /// went past that altitude the other way as it came back.
 fn excursion(run: &Run) -> (f64, f64) {
@@ -289,7 +291,7 @@ struct Case {
     updraft: bool,
     /// The most time it may take to settle, s (from the updraft's end,
     /// where there is one), and the most excursion from the altitude it
-    /// engaged at, ft.
+    /// holds, ft.
     within: f64,
     excursion: f64,
     /// The throttle the pilot sets as it engages: the autopilot has no
@@ -437,7 +439,7 @@ fn it_holds_the_wings_level_and_the_altitude_it_was_engaged_at() {
             failures.push("disconnected".to_string());
         }
         if !r.target {
-            failures.push("the altitude it holds is not the one it engaged at".into());
+            failures.push("it does not engage at the altimeter's altitude".into());
         }
         if r.stalled {
             failures.push("stalled".into());

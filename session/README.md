@@ -45,7 +45,7 @@ The mode names are those of FAA AC 25.1329-1C:
 | FLC | It climbs or descends to the selected altitude at an airspeed. |
 | VPTH | It follows the heights of a path. The FMS selects it. |
 
-It engages in LVL and ALT, at the present altitude. The AP heading row in Aircraft Actions selects the heading:
+It engages in LVL and ALT, and levels off. The AP heading row in Aircraft Actions selects the heading:
 
 - Push A to start HDG at the present heading. This also engages the autopilot. Push A again to go back to LVL.
 - Push left or right to go to the next 10° of heading.
@@ -79,13 +79,14 @@ The autopilot also disconnects when:
 - The wing flow does not stay attached (see Limits).
 
 The autopilot does not engage on the ground, after a crash, or with the wing stalled.
-The instrument line shows `AP` in green while the autopilot is engaged, with the modes other than LVL and ALT.
+The instrument line shows `AP` in green while the autopilot is engaged, with the modes other than LVL.
+ALT shows its altitude when the aircraft is level (`AP ALT 900 FT`).
 `AP` shows in amber for 3 s after a disconnect or a refused engagement.
 
 ### Throttle
 
 Engagement does not change the throttle. Throttle input does not disconnect the autopilot.
-At idle, or slow at the throttle setting for level flight, the aircraft cannot climb back to the altitude. Then the autopilot descends just above the stall margin. Add power to recover.
+At idle, or slow at the throttle setting for level flight, the aircraft cannot hold the altitude. Then the autopilot descends just above the stall margin. Add power to recover.
 
 ### Control law
 
@@ -103,7 +104,7 @@ Control forces, trim, surface stops, and hinge moments apply to the autopilot as
 | Roll | Bank rate = 1.0/s × (commanded bank − bank) | 10°/s |
 | ALT | Vertical speed = −0.2/s × altitude error | 500 ft/min |
 | VS, FLC, VPTH | The vertical speed of the mode. It levels off at the altitude at 0.05 g | See Limits |
-| Pitch | Pitch rate = 0.6/s × flight path angle error | Recovery: 4°/s, load factor 0.5 g to 1.5 g. Steady: 2°/s, 0.8 g to 1.2 g |
+| Pitch | Pitch rate = 0.6/s × flight path angle error. To level off: 2.5/s × the error 0.6 s ahead | Recovery: 4°/s, load factor 0.5 g to 1.5 g. Steady: 2°/s, 0.8 g to 1.2 g |
 | Yaw | Turn rate of a coordinated turn, plus lateral specific force to zero (ball centred) | — |
 
 At more than 60° of bank, the autopilot rolls before it pulls.
@@ -113,9 +114,10 @@ At more than 60° of bank, the autopilot rolls before it pulls.
 The altitude is the altitude that the altimeter shows at the set QNH.
 In this atmosphere model, that altitude is equal to the height above mean sea level (`sim::atmosphere`).
 
-The autopilot holds the altitude at engagement (the target altitude).
-If the aircraft climbs, descends, or banks at engagement, it moves past the target altitude. The autopilot then returns to the target altitude.
-`//session:autopilot_test` gives the excursion, the overshoot, and the time to return for each case.
+The autopilot holds the altitude at which the aircraft is level (the target altitude).
+If the aircraft climbs, descends, or banks at engagement, the autopilot levels off first. It does not return to the altitude at engagement.
+The aircraft is level when the vertical speed is less than 100 ft/min and the bank is within 10° of the commanded bank.
+`//session:level_test` gives the time and the height to level off for each aircraft.
 
 The autopilot uses the recovery limits (see the table) until the aircraft is steady.
 The aircraft is steady when these three conditions are true:
