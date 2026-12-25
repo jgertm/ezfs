@@ -14,6 +14,7 @@ reference: see `gallery/src/lib.rs`.
 
 load("//comparisons:defs.bzl", "picture", "picture_comparison")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
+load(":browser.bzl", "CHROME_ENV", "chrome_properties")
 
 # The size of the gallery's pictures, pixels.
 WIDTH = 1280
@@ -305,18 +306,22 @@ def _picture_impl(ctx):
         outputs = pngs + counts,
         mnemonic = "GalleryScene",
         progress_message = "Drawing %{label}, " + str(len(pngs)) + " scenes",
-        # Chrome talks to the server over the loopback interface, and does
-        # not run as BuildBuddy's root (tools/buildbuddy/README.md).
-        execution_requirements = {"requires-network": "1", "no-remote-exec": "1"},
+        # Chrome talks to the server over the loopback interface.
+        env = CHROME_ENV,
+        execution_requirements = {"requires-network": "1"},
         # Chrome's software rasteriser uses several cores at once.
         resource_set = _resources,
     )
     return [DefaultInfo(files = depset(pngs + counts))]
 
 def _resources(_os, _inputs):
-    return {"cpu": 4, "memory": 4096}
+    # A clip of ten frames used 8.4 GB at most, with the files it read.
+    return {"cpu": 4, "memory": 8192}
 
-_picture_rule = rule(
+# The same on BuildBuddy.
+_CHROME = chrome_properties(4, "8GB")
+
+_draws = rule(
     implementation = _picture_impl,
     doc = """Draws scenes, one after another in one page: each one's picture,
     and the counts of what drawing it took.""",
@@ -333,6 +338,9 @@ _picture_rule = rule(
         "_server": attr.label(default = "//server:stage", executable = True, cfg = "target"),
     },
 )
+
+def _picture_rule(**kwargs):
+    _draws(exec_properties = _CHROME, **kwargs)
 
 # How a clip is encoded, by the encoder of the Chrome that draws it
 # (WebCodecs; gallery/src/film.js): VP9, profile 0, at quantiser 0,
@@ -413,7 +421,8 @@ def _clip_impl(ctx):
         outputs = [video, record] + stills,
         mnemonic = "GalleryScene",
         progress_message = "Filming %{label}",
-        execution_requirements = {"requires-network": "1", "no-remote-exec": "1"},
+        env = CHROME_ENV,
+        execution_requirements = {"requires-network": "1"},
         resource_set = _resources,
     )
     if not stills:
@@ -434,7 +443,7 @@ def _clip_impl(ctx):
     )
     return [DefaultInfo(files = depset([video, record] + stills + [sheet]))]
 
-_clip_rule = rule(
+_films = rule(
     implementation = _clip_impl,
     doc = """Films a scene in motion: its clip, `<scene>.clip.webm`, and the record of how much it changes from frame to frame, and how fast the GPU drew it, `<scene>.clip.json` (`gallery::Filmed`).
 
@@ -457,6 +466,9 @@ _clip_rule = rule(
         "_server": attr.label(default = "//server:stage", executable = True, cfg = "target"),
     },
 )
+
+def _clip_rule(**kwargs):
+    _films(exec_properties = _CHROME, **kwargs)
 
 def _record_impl(ctx):
     args = ctx.actions.args()

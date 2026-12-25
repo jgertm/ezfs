@@ -55,7 +55,7 @@ Bazelisk uses `tools/bazel`, which saves a [build profile](tools/agents/README.m
 - Submit one Bazel command at a time per checkout. A second command waits for the first.
 - Build with `--config=rbe`. Many local builds at the same time overload this machine.
 - Never compile or build data outside Bazel.
-- Chrome draws with SwiftShader, a software Vulkan, on this machine. Do not use it for timing.
+- Chrome draws with SwiftShader, a software Vulkan, here and on BuildBuddy. Do not use it for timing.
 - Reduce local concurrency with `--local_resources=cpu=16` if necessary.
 - Use `bazelisk run //browser:capture -- <url> <out.png>` for a local SwiftShader screenshot. Do not use it for timing.
 
@@ -63,9 +63,10 @@ Bazelisk uses `tools/bazel`, which saves a [build profile](tools/agents/README.m
 
 - Use `--config=rbe` to run actions on BuildBuddy. See the [BuildBuddy guide](tools/buildbuddy/README.md).
 - Tag a test `manual` if BuildBuddy cannot run it. The [presubmit](.github/workflows/README.md#presubmit) runs all other tests for each pull request.
-- Use `browser_test` for a new Chrome test. The rule keeps the test on this machine.
+- Use `browser_test` for a new Chrome test. With `--config=rbe`, BuildBuddy runs it.
 - Give a test that starts the simulator in Chrome `tags = NEEDS_GPU`. Tell the user that no machine runs it. See the [browser tests](browser/README.md).
-- Keep Chrome sandboxed. Do not use `--no-sandbox`.
+- Keep Chrome sandboxed on this machine and on the Steam Deck.
+- Use `--no-sandbox` only for build and test actions on BuildBuddy that open our own pages. Set `CHROME_ENV` for such an action.
 
 ## Server and gallery
 

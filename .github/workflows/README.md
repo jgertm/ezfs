@@ -15,7 +15,7 @@ The log gives the address of the build on BuildBuddy. That page shows the progre
 
 The `tests` job runs `bazel test //...` on the merge of the pull request into `main`.
 A new commit cancels the check of the commit before it.
-The [browser tests](../../browser/README.md) run on the remote runner itself, which is Ubuntu 24.04 with a user that is not root.
+The [browser tests](../../browser/README.md) run on the remote machines, as the other tests do ([BuildBuddy](../../tools/buildbuddy/README.md#remote-execution)).
 The job does not run a `manual` test. Tag a test `manual` if BuildBuddy cannot run it.
 
 The jobs `generate-comparisons` and `report-comparisons` make the [comparisons](../../comparisons/README.md#in-a-pull-request).

@@ -1,4 +1,4 @@
-"""Tests that drive Chrome, which draws on SwiftShader, on this machine."""
+"""Tests that drive Chrome, which draws on SwiftShader."""
 
 load("//tools/rust:defs.bzl", "rust_test")
 
@@ -9,6 +9,30 @@ load("//tools/rust:defs.bzl", "rust_test")
 # needs a GPU, which Chrome does not have here (browser/src/lib.rs), so
 # //... leaves it out.
 NEEDS_GPU = ["manual", "needs-gpu"]
+
+# The environment of an action that starts Chrome and opens only our own
+# pages: as root, which it is on BuildBuddy, Chrome then starts without
+# its sandbox (`sandbox`, browser/src/lib.rs). Here it keeps it.
+CHROME_ENV = {"CHROME_ROOT_WITHOUT_SANDBOX": "1"}
+
+def chrome_properties(cpu, memory, group = ""):
+    """The `exec_properties` of a target whose action starts Chrome on BuildBuddy.
+
+    https://www.buildbuddy.io/docs/rbe-platforms has the names.
+
+    Args:
+      cpu: how many processors the action uses.
+      memory: how much memory it uses, as "4GB".
+      group: the execution group of the action: "test" for a test.
+    """
+    properties = {
+        # Chrome's processes share pictures through /dev/shm, which has
+        # 64 MB unless told.
+        "shm-size": "1g",
+        "EstimatedCPU": str(cpu),
+        "EstimatedMemory": memory,
+    }
+    return {(group + "." if group else "") + key: value for key, value in properties.items()}
 
 # Runs a test binary and writes its test.xml. With `apart` it runs the
 # binary's share of its tests: one test case or more to each of Bazel's
@@ -99,14 +123,15 @@ def _browser_test_impl(ctx):
     test = ctx.attr.test
     executable = _runner(ctx, test, ctx.attr.apart, ctx.attr.assign)
     runfiles = ctx.runfiles(files = [executable, test[DefaultInfo].files_to_run.executable]).merge(test[DefaultInfo].default_runfiles)
-    # Chrome talks to the server over the loopback interface. Not on
-    # BuildBuddy: its actions run as root, and Chrome's sandbox refuses
-    # that (tools/buildbuddy/README.md).
-    requirements = {"requires-network": "", "no-remote-exec": ""}
+    # Chrome talks to the server over the loopback interface.
+    requirements = {"requires-network": ""}
     return [
         DefaultInfo(executable = executable, runfiles = runfiles),
         testing.ExecutionInfo(requirements),
-        test[RunEnvironmentInfo],
+        RunEnvironmentInfo(
+            environment = test[RunEnvironmentInfo].environment | CHROME_ENV,
+            inherited_environment = test[RunEnvironmentInfo].inherited_environment,
+        ),
     ]
 
 _browser_test = rule(
@@ -140,7 +165,9 @@ def browser_test(name, env, size = "medium", tags = [], shard_count = None, apar
     if apart and shard_count:
         fail("browser_test %s: apart and shard_count: apart sets shard_count" % name)
     # SwiftShader draws on several cores at once.
-    if not [tag for tag in tags if tag.startswith("cpu:")]:
+    cpus = [tag.removeprefix("cpu:") for tag in tags if tag.startswith("cpu:")]
+    if not cpus:
+        cpus = ["4"]
         tags = tags + ["cpu:4"]
     shards = apart if type(apart) == "list" else None
     apart = len(shards) if shards else apart
@@ -159,6 +186,7 @@ def browser_test(name, env, size = "medium", tags = [], shard_count = None, apar
         shard_count = apart or shard_count,
         apart = bool(apart),
         assign = _assign(name, shards) if shards else _IN_TURN,
+        exec_properties = chrome_properties(cpus[0], "4GB", group = "test"),
     )
     if "needs-gpu" in tags:
         # Compiled by //..., though not run.

@@ -36,6 +36,16 @@ const SOFTWARE_WEBGPU: &[&str] = &[
     "--use-webgpu-adapter=swiftshader",
 ];
 
+/// Chrome's arguments about its sandbox: none, so that it has one,
+/// unless this process is root and the build says that the action opens
+/// only our own pages (`CHROME_ENV`, gallery/browser.bzl). Chrome refuses
+/// to start as root with its sandbox. BuildBuddy's actions run as root,
+/// and as another user Chrome finds no user namespaces on some of its
+/// machines ("No usable sandbox!").
+fn sandbox(root: bool, allowed: bool) -> &'static [&'static str] {
+    if root && allowed { &["--no-sandbox"] } else { &[] }
+}
+
 /// How many of the last lines of Chrome's standard error are kept, for
 /// when it dies.
 const STDERR_LINES: usize = 200;
@@ -214,6 +224,8 @@ impl Chrome {
         }
         let mut child = command
             .args(SOFTWARE_WEBGPU)
+            // SAFETY: The system call has no conditions and cannot fail.
+            .args(sandbox(unsafe { libc::geteuid() } == 0, env::var_os("CHROME_ROOT_WITHOUT_SANDBOX").is_some()))
             // Set CHROME_TRACE_SECONDS to write a startup trace to chrome-trace.json in the test outputs.
             // The browser process records the trace even if the page stops responding.
             .args(env::var("CHROME_TRACE_SECONDS").ok().filter(|s| s.parse::<u32>().is_ok()).map(|seconds| {
