@@ -1,6 +1,6 @@
 //! The page in a browser: `platform`.
 
-use wasm_bindgen::JsValue;
+use wasm_bindgen::prelude::*;
 pub use web_sys::Window;
 
 /// What the picture is drawn on.
@@ -42,6 +42,35 @@ pub async fn later() {
         }
     });
     let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
+/// Ends `ms` after it is first waited for.
+pub async fn sleep(ms: u32) {
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        if let Some(window) = web_sys::window() {
+            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms as i32);
+        }
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
+/// A line in the browser's console, and in the session's telemetry.
+pub fn log(text: &str) {
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = console)]
+        fn warn(text: &str);
+    }
+    warn(&format!("ezfs: {text}"));
+    crate::beacon::say("warn", text.to_string());
+}
+
+/// Has the requests that wait for a connection made as soon as the
+/// browser is online again (`connection::online`).
+pub fn listen_online(window: &Window) {
+    let online = Closure::<dyn Fn()>::new(super::connection::online);
+    let _ = window.add_event_listener_with_callback("online", online.as_ref().unchecked_ref());
+    online.forget();
 }
 
 /// Sets or, with None, removes an attribute of the page's `<body>`.

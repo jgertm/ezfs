@@ -44,6 +44,7 @@ The toolchains are hermetic. The NixOS host has no system C compiler.
 - Mark a target `manual` if nothing uses its output to build another target.
 - Delete dead code. The [dead code check](tools/dead_code/README.md) finds it.
 - Compare output files before and after a speed change. Diagnose each failure. Do not retry a failed action.
+- Only a dropped connection permits a new request for a game file. See the [connection rule](app/menus.md#lost-connection).
 - Save complete build and test output when you might need it. Use `set -o pipefail` and `2>&1 | tee <log>`.
 - Read the saved log. Use `--test_arg=--nocapture --test_output=all` to show output from passing Rust tests.
 

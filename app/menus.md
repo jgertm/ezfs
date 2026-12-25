@@ -83,7 +83,24 @@ The focused value is amber. Tests find rows by action (`actions_row`, `actions_r
 The loading screen is HTML in [page.html](../web/page.html), at the menu text size.
 It shows the step, the progress of the step, and a bar of 24 cells for the full start.
 Under the bar, it shows the step number of the three steps (download, compile, draw) and the site.
+Without a connection, it shows `No connection` as the step.
 A failed start shows the message, Reload, and Default start. Default start opens the page without address settings.
 Without WebGPU, the message is three readouts: what the simulator needs, which browsers have it, and the state of this browser.
 The OpenStreetMap notice is on a small panel at the bottom of the picture.
 The frame rate shows only with `?telemetry`.
+
+## Lost connection
+
+One rule in [connection.rs](src/platform/connection.rs) applies to each data file. It is the exception to the rule that a failed action is not retried.
+
+| Result of a request | Action |
+|---|---|
+| No answer, a cut answer, or no data for 30 s | Ask again after 1 s, 2 s, 4 s, 8 s, and then each 16 s. Ask at once when the browser is online again. |
+| Status 5xx | Ask again three times. Then stop as for a wrong answer. |
+| Other error status, or a broken file | Do not ask again. If the flight needs the file, stop with the reason. |
+
+- The flight holds while it waits for a file that it needs. The strip then shows `NO CONNECTION`.
+- A file that the flight does not need shows no message.
+- A menu that waits for a file shows `No connection`. Back stops the wait.
+- Each request that the program makes again writes one line in the log. With `?telemetry`, the session record also has the line.
+- The rule does not apply to the program files, which the browser loads. Reload the page after a drop during that download.

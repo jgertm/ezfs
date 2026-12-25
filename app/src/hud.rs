@@ -23,11 +23,18 @@ const KNOTS: f64 = 1.943_844;
 const FEET: f64 = 3.280_84;
 const FEET_PER_MINUTE: f64 = 196.850_4;
 
+/// What a flight that waits for a file says: that there is no connection,
+/// where its request has dropped (`platform::connection`).
+pub fn waits_for(waiting: bool) -> Option<&'static str> {
+    waiting.then(|| if crate::platform::connection::lost() { "NO CONNECTION" } else { "LOADING TERRAIN" })
+}
+
 /// What each readout should say, keyed by element id. A number rounded
 /// to nothing from below is -0.0, which prints its sign: 0.0 is added.
 /// In a round of Air Combat its own display says that it is lost.
+/// `loading` is what the flight waits for, if it does (`waits_for`).
 /// `restart` is what the pad that flies calls its button for a new start.
-pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: bool, combat: bool, restart: Option<&str>) -> Vec<(&'static str, String)> {
+pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: Option<&str>, combat: bool, restart: Option<&str>) -> Vec<(&'static str, String)> {
     let crashed = match restart {
         Some(button) => format!("CRASHED · {button} to reset / Pause to restart"),
         None => "CRASHED · Pause to restart".into(),
@@ -38,8 +45,8 @@ pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: bool,
         &crashed
     } else if flight.paused {
         "PAUSED"
-    } else if loading {
-        "LOADING TERRAIN"
+    } else if let Some(what) = loading {
+        what
     } else if t.stalled && !t.on_ground {
         "STALL"
     } else {

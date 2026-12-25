@@ -453,6 +453,7 @@ asked(
             "//input",
             "@crates//:serde_json",
         ],
+        "connection": [":app_native"],
         "tutorial": [
             "//input",
             "//session",
@@ -603,6 +604,24 @@ browser_test(
     data = ["//server:lifecycle"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:lifecycle)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
+# A connection that drops while the page loads (tests/connection.rs).
+browser_test(
+    name = "connection_test",
+    srcs = [
+        "tests/connection.rs",
+        "tests/page.rs",
+    ],
+    crate_root = "tests/connection.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
     deps = [
         "//browser",
         "//gallery",

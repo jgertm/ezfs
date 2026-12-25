@@ -10,6 +10,8 @@
 //! services include persisted flights, telemetry and sound
 //! (`native/` provides the native implementations or stand-ins).
 
+pub mod connection;
+
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(target_arch = "wasm32")]
