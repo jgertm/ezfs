@@ -2,8 +2,6 @@
 //! much glare each has from the chase camera, from farther away and from
 //! the cockpit, through its flashes. For each aircraft of the build's list.
 
-use std::collections::BTreeMap;
-
 use glam::Vec3;
 use render::Lamp;
 
@@ -38,21 +36,25 @@ fn aircraft() -> Vec<String> {
     list.as_array().expect("a list").iter().map(|a| a["id"].as_str().expect("an id").to_string()).collect()
 }
 
-/// From the chase camera a light has the glare that it has from 500 ft,
+/// From the chase camera and the cockpit, a light has the glare that it has from 500 ft,
 /// and all its intensity. From farther than that it has all its glare.
 #[test]
-fn a_camera_outside_gives_the_glare_of_an_observer() {
+fn a_near_camera_gives_the_glare_of_an_observer() {
     let all = aircraft();
     assert!(all.len() >= 3, "{all:?}");
     std::thread::scope(|threads| {
         for id in &all {
             threads.spawn(move || {
-                let near = cycle(id, "camera=chase");
-                assert!(!near.is_empty(), "{id} has no lights");
-                for lamp in near.iter().filter(|lamp| luminance(lamp.night) > 0.0) {
-                    let d = lamp.offset.length();
-                    assert!(d < 64.0, "{id}: a light {d} m from the chase camera, where lights.wgsl does not hold its brightness");
-                    assert!(glare(lamp) <= 1.001 * luminance(lamp.night) / OBSERVER.powi(2), "{id}: {lamp:?}");
+                for view in ["camera=chase", "camera=cockpit"] {
+                    let near = cycle(id, view);
+                    // A position light on a wing tip does not shine at the pilot. The 172's strobes do.
+                    let seen = if view == "camera=chase" { !near.is_empty() } else { id != "c172sp" || near.iter().any(|lamp| luminance(lamp.night) > 400.0) };
+                    assert!(seen, "{id}, {view}: no lights");
+                    for lamp in near.iter().filter(|lamp| luminance(lamp.night) > 0.0) {
+                        let d = lamp.offset.length();
+                        assert!(d < 64.0, "{id}, {view}: a light at {d} m, where lights.wgsl does not hold its brightness");
+                        assert!(glare(lamp) <= 1.001 * luminance(lamp.night) / OBSERVER.powi(2), "{id}, {view}: {lamp:?}");
+                    }
                 }
                 // Straight behind at another distance: the glare's own share
                 // of a flash and of a steady light.
@@ -81,16 +83,4 @@ fn the_beacon_flashes_calmly_near_and_brightly_far() {
     // CIE 146:2002's veil a degree from it is some 15 cd/m² for a lux: less
     // than a town's night sky or a lit road adds, not 30 cd/m².
     assert!(near * 15.0 < 0.3, "{near} lx from the chase camera");
-}
-
-/// The pilot's eye is in the cockpit: a light that it sees has all its
-/// glare there.
-#[test]
-fn the_pilot_has_the_lights_own_glare() {
-    let mut shares = BTreeMap::new();
-    for lamp in cycle("c172sp", "camera=cockpit") {
-        *shares.entry((lamp.glare[2] * 1000.0).round() as u32).or_insert(0) += 1;
-    }
-    // Steady, the beacon's 0.15 / 0.35 and the strobes' 0.1 / 0.3.
-    assert!(shares.keys().all(|share| [1000, 429, 333].contains(share)), "{shares:?}");
 }

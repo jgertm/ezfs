@@ -505,7 +505,7 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
     // Those on a part that has broken off went with it.
     let damage = &flight.state.damage;
     let on = |l: &&model::Light| damage.is_whole() || !damage.off(ac.part_at(model_to_body() * (l.position - visual.cg).as_dvec3()));
-    crate::lights::aircraft(visual.model.aircraft.lights.iter().filter(on), flight.lights, model_origin, model_axes, camera_pos, flight.utc, matches!(flight.camera, Camera::Cockpit), &mut lamps, &mut spots);
+    crate::lights::aircraft(visual.model.aircraft.lights.iter().filter(on), flight.lights, model_origin, model_axes, camera_pos, flight.utc, &mut lamps, &mut spots);
     View {
         camera_pos,
         camera_rot: camera_rot.as_quat(),
