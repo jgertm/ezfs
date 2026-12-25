@@ -496,6 +496,12 @@ impl Sim {
         self.app.borrow().exposure.ev100
     }
 
+    /// Whether that exposure is one the meter asked for, of a frame of this
+    /// picture; else it is the start's, for daylight.
+    pub fn exposure_metered(&self) -> bool {
+        self.app.borrow().exposure.metered
+    }
+
     /// Whether the requested held exposure has taken effect.
     pub fn exposure_held(&self) -> bool {
         self.app.borrow().exposure_held
