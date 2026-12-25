@@ -115,6 +115,16 @@ filegroup(
     ],
 )
 
+# A field that the flight model adds must be in the stand-in too: the
+# comparisons, which read it, are not among the tests.
+rust_test(
+    name = "stand_in_test",
+    size = "small",
+    srcs = ["tests/stand_in.rs"],
+    data = ["stand_in/flight.json"],
+    deps = ["//sim"],
+)
+
 drawer(
     name = "drawer",
     aircraft = ":stand_in",

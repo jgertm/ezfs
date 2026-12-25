@@ -100,7 +100,7 @@
   "pitch_offset": 0.08806,
   "chord_scale": 0.9855,
   "inertia": 2.3,
-  "swirl": 0.5,
+  "fin_swirl": 0.5,
   "hub": [
    2.1336,
    0.0,
