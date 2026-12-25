@@ -94,7 +94,7 @@ use sim::atmosphere::Weather;
 use sim::{Aircraft, Controls, Earth, Geodetic, State};
 
 use crate::airport::{Airport, Site};
-use crate::flight::{Camera, Flight};
+use crate::flight::{Beginning, Camera, Flight};
 
 /// The least scale an address may hold.
 pub const PINNED_LEAST: f32 = 0.25;
@@ -777,43 +777,52 @@ pub fn place(start: &Start, site: &Site) -> (f64, f64) {
     })
 }
 
-/// The flight to start with, at `utc` (POSIX seconds).
+/// The flight to start with, at `utc` (POSIX seconds), solved at once.
 pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64) -> Flight {
+    finished(start, ac, earth, begin(start, ac, earth, site).solved(ac, earth), utc)
+}
+
+/// The flight to start with where it is asked for, nothing solved yet:
+/// `finished` makes the rest of it.
+pub fn begin(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site) -> Beginning {
     let heading = start.heading.map_or(site.heading, f64::to_radians);
     let (lat, lon) = place(start, site);
     let (lat, lon) = (lat.to_radians(), lon.to_radians());
-    let speed = start.speed.unwrap_or_else(|| session::flight::approach_speed(ac).max(60.0));
     // The start's own place: a start far from the site has no tiles there.
-    let on_runway = Flight::standing(ac, earth, lat, lon, heading);
-    let placed = if start.agl > 0.0 {
+    let on_runway = || Flight::standing(ac, earth, lat, lon, heading);
+    if start.agl > 0.0 {
         let height = (earth.ground)(lat, lon) + start.agl;
         let controls = Controls { throttle: 0.6, gear: if start.gear_up { 1.0 } else { 0.0 }, ..Controls::default() };
-        let (state, controls) = session::flight::in_trim(ac, earth, State::at(Geodetic { lat, lon, height }, heading, speed), controls);
+        let state = State::at(Geodetic { lat, lon, height }, heading, speed(start, ac)).airborne(ac, &controls);
+        session::flight::begin_in_trim(ac, earth, Flight { state, controls, parking_brake: false, ..on_runway() })
+    } else if start.carried {
+        // It rolls the way it faces, standing on its wheels as
+        // `flight::carry` stands it.
+        let rolling = State::at(Geodetic { lat, lon, height: 0.0 }, heading, speed(start, ac)).vel;
+        let standing = on_runway();
+        Beginning::made(Flight { state: State { vel: rolling, ..standing.state }, ..standing })
+    } else {
+        session::flight::begin_at_rest(ac, earth, lat, lon, heading)
+    }
+}
+
+/// The true airspeed to start with, m/s.
+fn speed(start: &Start, ac: &Aircraft) -> f64 {
+    start.speed.unwrap_or_else(|| session::flight::approach_speed(ac).max(60.0))
+}
+
+/// The flight `placed` (`begin`), with all else that the start asks for.
+pub fn finished(start: &Start, ac: &Aircraft, earth: &Earth, placed: Flight, utc: f64) -> Flight {
+    let placed = if start.agl > 0.0 {
         // Nose up is a turn about the body's right, its y axis; a bank
         // to the right then one about its forward x axis.
-        let att = state.att * glam::DQuat::from_rotation_y(start.pitch.to_radians()) * glam::DQuat::from_rotation_x(start.bank.to_radians());
+        let level = placed.state.att;
+        let att = level * glam::DQuat::from_rotation_y(start.pitch.to_radians()) * glam::DQuat::from_rotation_x(start.bank.to_radians());
         // Carried, it goes level whatever way it looks.
-        let along = if start.carried { state.att } else { att };
-        Flight {
-            state: State {
-                att,
-                vel: along * glam::DVec3::new(speed, 0.0, 0.0),
-                ..state
-            },
-            controls,
-            parking_brake: false,
-            ..on_runway
-        }
+        let along = if start.carried { level } else { att };
+        Flight { state: State { att, vel: along * glam::DVec3::new(speed(start, ac), 0.0, 0.0), ..placed.state }, ..placed }
     } else {
-        // On its parking brake, at rest; carried, it rolls the way it
-        // faces, standing on its wheels as `flight::carry` stands it.
-        let state = if start.carried {
-            let rolling = State::at(Geodetic { lat, lon, height: 0.0 }, heading, speed).vel;
-            State { vel: rolling, ..State::parked(ac, earth, lat, lon, heading) }
-        } else {
-            State::at_rest(ac, earth, lat, lon, heading, &session::flight::PARKED)
-        };
-        Flight { state, ..on_runway }
+        placed
     };
     let rad = sim::propulsion::rad_per_s;
     let placed = Flight {
@@ -839,7 +848,6 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         sway: [start.sway.0.to_radians(), start.sway.1.to_radians()],
         weather: weather(start),
         utc,
-        chase_heading: heading,
         lights: start.lights,
         look: session::look::Look {
             chase: session::look::Offset { yaw: start.look.0.to_radians(), pitch: start.look.1.to_radians() },

@@ -41,10 +41,8 @@ pub const ACQUIRE: &str = "render: acquire";
 /// gives it in well under a millisecond.
 const REFRESH_WAIT: f64 = 1.0;
 
-/// How many boxes the aircraft's bounds are worked out from, and how
-/// many nodes and materials a model may have. The last two size the
-/// arrays of `Aircraft` in aircraft.wgsl.
-const MAX_BOXES: usize = 24;
+/// How many nodes and materials a model may have. They size the arrays of
+/// `Aircraft` in aircraft.wgsl.
 const MAX_NODES: usize = 64;
 const MAX_MATERIALS: usize = 32;
 /// How many rotors of a model are drawn as discs, and the bands each is
@@ -5490,16 +5488,10 @@ struct Aircraft {
     bounds: (Vec3, f32),
 }
 
-/// A sphere around boxes, centred on the box that holds them all.
-fn bounds(boxes: &[model::Aabb]) -> (Vec3, f32) {
-    let low = boxes.iter().map(|b| b.center() - b.half()).fold(Vec3::splat(f32::MAX), Vec3::min);
-    let high = boxes.iter().map(|b| b.center() + b.half()).fold(Vec3::splat(f32::MIN), Vec3::max);
-    if boxes.is_empty() {
-        return (Vec3::ZERO, 1.0);
-    }
-    let centre = (low + high) / 2.0;
-    // Room for a propeller turning and surfaces moving.
-    (centre, (high - low).length() / 2.0 * 1.1)
+/// A sphere around a model as it was drawn, on the centre of the box that
+/// holds it, with room for a propeller turning and surfaces moving.
+fn bounds(model: &model::Model) -> (Vec3, f32) {
+    model::bounds(model).map_or((Vec3::ZERO, 1.0), |(low, high)| ((low + high) / 2.0, (high - low).length() / 2.0 * 1.1))
 }
 
 /// Puts a model's triangles in one vertex and one index buffer, each
@@ -5601,7 +5593,7 @@ fn aircraft(
         }),
         uniform,
         node_count: model.nodes.len(),
-        bounds: bounds(&model::cover(model, MAX_BOXES)),
+        bounds: bounds(model),
     })
 }
 

@@ -5,7 +5,6 @@
 //! Everything is in the model frame: x right, y up, z aft, origin at the
 //! manufacturer's datum, metres and radians.
 
-mod cover;
 mod legs;
 mod rotor;
 
@@ -14,7 +13,6 @@ use std::collections::BTreeMap;
 use glam::{Mat4, Vec3};
 use serde::Deserialize;
 
-pub use cover::{Aabb, cover};
 pub use legs::{Leg, legs};
 pub use rotor::{BANDS, Band, Rotor, is_blade, rotors};
 
@@ -349,6 +347,18 @@ pub fn reach(model: &Model, point: Vec3) -> f32 {
         .flat_map(|node| triangles(model, node).flatten().map(move |p| (node, p)))
         .map(|(node, p)| placed[node].transform_point3(p).distance(point))
         .fold(0.0, f32::max)
+}
+
+/// The lowest and the highest corner of the box, along the model's axes,
+/// that holds the model as it was drawn, without the parts of any armament.
+/// None for a model that has no triangles.
+pub fn bounds(model: &Model) -> Option<(Vec3, Vec3)> {
+    let placed = rest(model);
+    (0..model.nodes.len())
+        .filter(|&node| model.nodes[node].armament.is_none())
+        .flat_map(|node| triangles(model, node).flatten().map(move |p| (node, p)))
+        .map(|(node, p)| placed[node].transform_point3(p))
+        .fold(None, |held, p| Some(held.map_or((p, p), |(low, high): (Vec3, Vec3)| (low.min(p), high.max(p)))))
 }
 
 /// The corners of every triangle of a node's own mesh, in the node's axes.

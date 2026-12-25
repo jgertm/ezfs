@@ -2719,26 +2719,28 @@ impl Placing {
     }
 }
 
-/// The start of `placing`, nothing solved yet, which takes the time of
-/// several frames to solve; or None for the start the page was asked for,
-/// solved at once (`asked`).
-fn beginning(app: &App, earth: &Earth, placing: Placing) -> Option<flight::Beginning> {
+/// The start of `placing`, nothing solved yet: to solve it takes the time of
+/// several frames.
+fn beginning(app: &App, earth: &Earth, placing: Placing) -> flight::Beginning {
     match placing {
-        Placing::Runway(runway) => Some(flight::begin(&app.aircraft, earth, &app.site, runway)),
-        Placing::Round => Some(air_combat::start(app, earth)),
-        Placing::Start => None,
+        Placing::Runway(runway) => flight::begin(&app.aircraft, earth, &app.site, runway),
+        Placing::Round => air_combat::start(app, earth),
+        Placing::Start => start::begin(&app.start, &app.aircraft, earth, &app.site),
     }
 }
 
-/// The start the page was asked for, with what it keeps of the flight
-/// before.
-fn asked(app: &App, earth: &Earth) -> flight::Flight {
+/// The flight `made` for the start of `placing`, with what it keeps of the
+/// flight before.
+fn begun(app: &App, earth: &Earth, placing: Placing, made: flight::Flight) -> flight::Flight {
     let before = &app.flight;
-    flight::Flight {
-        camera: before.camera,
-        lights: before.lights,
-        loads: before.loads,
-        ..start::flight(&app.start, &app.aircraft, earth, &app.site, before.utc)
+    match placing {
+        Placing::Runway(_) | Placing::Round => flight::started_again(before, made),
+        Placing::Start => flight::Flight {
+            camera: before.camera,
+            lights: before.lights,
+            loads: before.loads,
+            ..start::finished(&app.start, &app.aircraft, earth, made, before.utc)
+        },
     }
 }
 
@@ -2750,16 +2752,13 @@ fn place_again(app: &mut App) {
         return;
     }
     let (beginning, made) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
-        let beginning = app.beginning.or_else(|| beginning(app, earth, placing)).map(|b| b.advance(&app.aircraft, earth));
-        let flight = match &beginning {
-            Some(beginning) => beginning.outcome().map(|flight| flight::started_again(&app.flight, flight)),
-            None => Some(asked(app, earth)),
-        };
+        let beginning = app.beginning.unwrap_or_else(|| beginning(app, earth, placing)).advance(&app.aircraft, earth);
+        let flight = beginning.outcome().map(|made| begun(app, earth, placing, made));
         (beginning, flight.map(|flight| (flight, air_combat::begin(app, earth, &flight))))
     });
     drop(cache);
     let Some((flight, combat)) = made else {
-        app.beginning = beginning;
+        app.beginning = Some(beginning);
         return;
     };
     (app.flight, app.combat) = (flight, combat);
@@ -2774,10 +2773,7 @@ pub(crate) fn place_for_now(app: &mut App, placing: Placing) {
     app.beginning = None;
     let cache = app.terrain.borrow();
     let (flight, combat) = with_earth_for_now(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
-        let flight = match beginning(app, earth, placing) {
-            Some(beginning) => flight::started_again(&app.flight, beginning.flight),
-            None => asked(app, earth),
-        };
+        let flight = begun(app, earth, placing, beginning(app, earth, placing).flight);
         (flight, air_combat::begin(app, earth, &flight))
     });
     drop(cache);

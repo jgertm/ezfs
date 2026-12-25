@@ -245,19 +245,24 @@ fn a_pad_that_disappears_with_a_button_held_leaves_nothing_held() {
     assert_eq!((&flight["autopilot"], &flight["actions"]), (&false.into(), &false.into()), "{flight}");
 }
 
-/// A start at a runway is solved over several frames: the trim for level flight on final, the rest on the wheels on the
-/// runway. Solved at once, each takes the time of several frames. The flight waits for the last part.
+/// A new start is solved over several frames: the trim for level flight in the air, the rest on the wheels on the runway.
+/// So is the start of another aircraft. Solved at once, each takes the time of several frames. The flight waits for the
+/// last part.
 #[test]
 fn a_start_from_the_menu_is_solved_over_several_frames() {
     let mut sim = airborne();
-    for (row, value) in [("Restart on final", "trim"), ("Restart on runway", "pitch")] {
-        headless::key(&mut sim, "Escape");
-        headless::choose(&mut sim, row);
-        headless::until(&mut sim, 600, "the menu closed", |sim| headless::menu(sim).is_empty());
-        let shown = |sim: &headless::Sim| {
-            let shown = headless::json(sim, if value == "trim" { "data-controls" } else { "data-flight" });
-            shown[value].as_f64().unwrap_or_else(|| panic!("no {value} in {shown}"))
-        };
+    for row in ["Restart on final", "Restart on runway", "pc21"] {
+        if row == "pc21" {
+            headless::press(&mut sim, "KeyL", "l");
+            headless::act(&mut sim, "aircraft", row);
+            headless::until(&mut sim, 900, "the aircraft's files", |sim| headless::pause(sim)["busy"] != true);
+            headless::press(&mut sim, "KeyP", "p");
+        } else {
+            headless::key(&mut sim, "Escape");
+            headless::choose(&mut sim, row);
+        }
+        headless::until(&mut sim, 900, "the menu closed", |sim| headless::menu(sim).is_empty());
+        let shown = |sim: &headless::Sim| [("data-controls", "trim"), ("data-flight", "pitch")].map(|(data, value)| headless::json(sim, data)[value].as_f64().unwrap_or_else(|| panic!("no {value} in {data}")));
         let (began, first) = (utc(&sim), shown(&sim));
         // The frame that ends the solve flies, for as long as the last frame took: a slow machine's is long.
         let held = headless::until(&mut sim, 600, row, |sim| {
