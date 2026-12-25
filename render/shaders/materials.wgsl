@@ -95,29 +95,13 @@ fn material_noise(at: NoiseAt3, octave: u32) -> f32 {
     return noise_value3(noise_octave(NOISE_WEATHERING, octave), finer, fract(along));
 }
 
-// How the paint of `lines` covers a point of a road surface: its
-// reflectance in rgb, each line's weighted by its cover, and the cover
-// of them all in a.
-fn material_lines(lines: ptr<function, array<PaintedLine, MAX_LINES>>, count: u32, texture: vec2f, footprint: vec2f) -> vec4f {
-    var paint = vec4f(0.0);
-    for (var n = 0u; n < min(count, MAX_LINES); n++) {
-        let line = (*lines)[n];
-        var cover = material_cover(texture.y, line.place.x - line.place.y, line.place.x + line.place.y, footprint.y);
-        if line.place.z > 0.0 {
-            cover *= material_cover_repeating(texture.x - line.paint.x, line.place.w, line.place.z, footprint.x);
-        }
-        paint += vec4f(line.paint.yzw, 1.0) * cover;
-    }
-    return paint / max(paint.a, 1.0);
-}
-
 // The surface of material `id` at texture coordinates `texture`, a
 // pixel being `footprint` metres along and across there. `at` is where
 // the fragment is on the earth's lattice of 4096 m, `foot` where the
 // point of sea level under it is, and `steep` how far the surface is
 // from level, 0 to 1: rain streaks what is upright, and a streak is the
 // same all the way down, so it is read at the foot. `paint` is what
-// `material_lines` gave, for a road.
+// `material_lines` (parts.wgsl) gave, for a road.
 
 #if PLACED
 // Each mesh material from BUFF_STONE on indexes one architectural finish.

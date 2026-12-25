@@ -40,13 +40,12 @@ fn landmark_window(tag: u32) -> f32 {
     return bridge_parts[tag].fade.w;
 }
 
-fn landmark_lines(tag: u32, lines: ptr<function, array<PaintedLine, MAX_LINES>>) -> u32 {
-    let part = bridge_parts[tag];
-    let count = min(part.lines.y, MAX_LINES);
-    for (var n = 0u; n < count; n++) {
-        (*lines)[n] = bridge_lines[part.lines.x + n];
-    }
-    return count;
+fn landmark_line_count(tag: u32) -> u32 {
+    return min(bridge_parts[tag].lines.y, MAX_LINES);
+}
+
+fn landmark_line(tag: u32, n: u32) -> PaintedLine {
+    return bridge_lines[bridge_parts[tag].lines.x + n];
 }
 #else
 struct Landmark {
@@ -82,11 +81,33 @@ fn landmark_window(tag: u32) -> f32 {
     return landmark.window.x;
 }
 
-fn landmark_lines(tag: u32, lines: ptr<function, array<PaintedLine, MAX_LINES>>) -> u32 {
-    *lines = landmark.lines;
-    return u32(landmark.offset.w);
+fn landmark_line_count(tag: u32) -> u32 {
+    return min(u32(landmark.offset.w), MAX_LINES);
+}
+
+fn landmark_line(tag: u32, n: u32) -> PaintedLine {
+    return landmark.lines[n];
 }
 #endif
+
+// How the paint of a part's lines covers a point of a road surface: its
+// reflectance in rgb, each line's weighted by its cover, and the cover
+// of them all in a. Each line is read where it is used: a copy of them all
+// in a variable is memory that the Deck's GPU sets aside for every group of
+// fragments, those with no line too, and it then runs fewer groups.
+fn material_lines(tag: u32, texture: vec2f, footprint: vec2f) -> vec4f {
+    var paint = vec4f(0.0);
+    let count = landmark_line_count(tag);
+    for (var n = 0u; n < count; n++) {
+        let line = landmark_line(tag, n);
+        var cover = material_cover(texture.y, line.place.x - line.place.y, line.place.x + line.place.y, footprint.y);
+        if line.place.z > 0.0 {
+            cover *= material_cover_repeating(texture.x - line.paint.x, line.place.w, line.place.z, footprint.x);
+        }
+        paint += vec4f(line.paint.yzw, 1.0) * cover;
+    }
+    return paint / max(paint.a, 1.0);
+}
 
 struct VsIn {
     // Relative to the mesh's origin.

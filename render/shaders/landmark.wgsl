@@ -847,9 +847,7 @@ fn fs(in: VsOut) -> FsOut {
 #endif
     var paint = vec4f(0.0);
     if marked {
-        var lines: array<PaintedLine, MAX_LINES>;
-        let count = landmark_lines(in.material >> 8u, &lines);
-        paint = material_lines(&lines, count, in.texture, footprint);
+        paint = material_lines(in.material >> 8u, in.texture, footprint);
     }
     var surface = material_surface(
 #if PLACED
