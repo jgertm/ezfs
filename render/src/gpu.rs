@@ -12369,6 +12369,36 @@ mod tests {
         }
     }
 
+    /// No shader of a draw has a variable that the Deck's driver puts in
+    /// scratch memory. It does so with one of more than 256 bytes that is
+    /// indexed by a value (Mesa, `ac_nir_lower_indirect_derefs` in
+    /// src/amd/common/nir/ac_nir.c), and then sets that memory aside for
+    /// every group of fragments, also where the shader does not reach the
+    /// variable: fewer groups run at a time. The size alone is checked.
+    /// Read a buffer or a uniform where its value is used.
+    #[test]
+    fn no_draw_needs_scratch_memory() {
+        const SCRATCH: u32 = 256;
+        let shaders = shaders();
+        let mut failed = std::collections::BTreeSet::new();
+        for draw in DRAWS {
+            for light in [&[][..], &["DAY"], &["NIGHT"]] {
+                let source = source(&shaders, draw, light).unwrap().0;
+                let module = validate(draw.name(), &source).unwrap();
+                let functions = module.functions.iter().map(|(_, f)| f).chain(module.entry_points.iter().map(|e| &e.function));
+                for function in functions {
+                    for (_, variable) in function.local_variables.iter() {
+                        let size = module.types[variable.ty].inner.size(module.to_ctx());
+                        if size > SCRATCH {
+                            failed.insert(format!("{}: {} in {} has {size} bytes", draw.name(), variable.name.as_deref().unwrap_or("?"), function.name.as_deref().unwrap_or("?")));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{failed:#?}");
+    }
+
     /// Whether naga writes member `index` of struct `ty` for Metal as a
     /// packed vector (`packed_float3`): a three-component vector whose
     /// next member, or the struct's end, is less than 16 bytes after it.
