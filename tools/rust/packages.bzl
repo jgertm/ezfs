@@ -34,6 +34,7 @@ RUST_PACKAGES = [
     "deploy",
     "deploy/load",
     "flightlab",
+    "flightpath",
     "gallery",
     "gazetteer",
     "geodesy",

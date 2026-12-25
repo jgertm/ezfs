@@ -1,0 +1,10 @@
+[package]
+name = "flightpath"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[dependencies]
+geodesy = { path = "../geodesy" }
+glam = { workspace = true }
+serde = { workspace = true }

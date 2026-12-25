@@ -1817,11 +1817,12 @@ fn frame(app: &mut App, now: f64) -> bool {
     // What flies and how it is loaded, for tests that drive the page.
     let look = flight.look.current(flight.camera);
     let body = sim::mass::properties(&app.aircraft, &flight.state);
-    // The autopilot's modes as the instrument line shows them, and the speed
-    // of the autothrottle.
+    // The autopilot's modes as the instrument line shows them, the speed of
+    // the autothrottle, and how far the FMS is from its path.
     let automatics = serde_json::json!({
         "modes": session::autopilot::annunciation(&flight.autopilot),
         "autothrottle": flight.autothrottle.speed.map(|v| v.shown()),
+        "off": flight.fms.engaged.then_some(flight.fms.off),
     });
     let shown = serde_json::json!({
         "aircraft": app.aircraft.name,

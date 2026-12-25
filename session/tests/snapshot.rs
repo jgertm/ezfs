@@ -216,7 +216,7 @@ fn a_snapshot_of_an_older_build_resumes_and_another_format_does_not() {
 
 /// The automatics carry on across a reload to the bit, and a flight saved
 /// with the autopilot on, before it had more than an altitude and a heading
-/// and before the autothrottle, flies on as it did.
+/// and before the autothrottle and the FMS, flies on as it did.
 #[test]
 fn the_automatics_of_a_saved_flight_fly_on() {
     let ac = aircraft("pc21");
@@ -232,12 +232,14 @@ fn the_automatics_of_a_saved_flight_fly_on() {
     assert_eq!(exact(&fly(&ac, resumed, 200, 0.02, &[])), exact(&fly(&ac, flight, 200, 0.02, &[])));
 
     let mut older: serde_json::Value = serde_json::from_str(&saved).unwrap();
-    older["flight"].as_object_mut().unwrap().remove("autothrottle").expect("autothrottle");
-    for field in ["changing", "climb", "asked", "spare", "airspeed", "range"] {
+    for field in ["autothrottle", "fms"] {
+        older["flight"].as_object_mut().unwrap().remove(field).expect(field);
+    }
+    for field in ["changing", "climb", "path", "asked", "spare", "airspeed", "range"] {
         older["flight"]["autopilot"].as_object_mut().unwrap().remove(field).expect(field);
     }
     let resumed = restore(&older.to_string(), &on).expect("an older flight resumes").0;
-    assert!(resumed.autopilot.engaged && !resumed.autothrottle.engaged());
+    assert!(resumed.autopilot.engaged && !resumed.autothrottle.engaged() && !resumed.fms.engaged);
     let flown = fly(&ac, resumed, 500, 0.02, &[]);
     let altitude = |f: &Flight| sim::telemetry(&ac, &Earth::SMOOTH, &f.state).altitude;
     assert!(flown.autopilot.engaged && (altitude(&flown) - resumed.autopilot.altitude.unwrap()).abs() < 30.0);

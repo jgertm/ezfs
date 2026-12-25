@@ -1091,6 +1091,7 @@ name = "flightlab"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "flightpath",
  "glam",
  "input",
  "laps",
@@ -1099,6 +1100,15 @@ dependencies = [
  "sim",
  "toml",
  "toml_edit 0.23.10+spec-1.0.0",
+]
+
+[[package]]
+name = "flightpath"
+version = "0.1.0"
+dependencies = [
+ "geodesy",
+ "glam",
+ "serde",
 ]
 
 [[package]]
@@ -3556,6 +3566,7 @@ name = "session"
 version = "0.1.0"
 dependencies = [
  "combat",
+ "flightpath",
  "glam",
  "input",
  "serde",

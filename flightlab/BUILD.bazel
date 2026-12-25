@@ -25,6 +25,7 @@ rust_binary(
     data = ["//assets/aircraft/c172sp:flight"],
     deps = [
         ":flightlab",
+        "//flightpath",
         "//input",
         "//session",
         "//sim",

@@ -45,6 +45,7 @@ rust_library(
     deps = [
         ":airfield",
         "//combat",
+        "//flightpath",
         "//input",
         "//sim",
         "//sound",
@@ -372,6 +373,47 @@ rust_test(
         "//sim",
     ],
 )
+
+# The FMS on a path in time, in each aircraft, in still air, wind and
+# turbulence, against published tolerances; and taking over from it.
+[rust_test(
+    name = name,
+    size = "small",
+    srcs = ["tests/fms.rs"],
+    args = args,
+    data = [
+        "//assets/aircraft/b738:flight",
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/crj7:flight",
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/t38a:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = [
+        ":session",
+        "//flightpath",
+        "//input",
+        "//laps",
+        "//sim",
+        "@crates//:glam",
+    ],
+) for name, args in {
+    "airliner_fms_test": ["the_airliners"],
+    "b738_fms_test": ["the_737"],
+    "crj7_fms_test": ["the_crj"],
+    "fms_test": [
+        "--skip=the_737",
+        "--skip=the_crj",
+        "--skip=the_airliners",
+        "--skip=the_t38",
+    ],
+    "t38a_fms_test": ["the_t38"],
+}.items()]
 
 # The autothrottle and the modes of the autopilot in each aircraft, as a
 # player selects them, in still air and turbulence; and taking over. Half
