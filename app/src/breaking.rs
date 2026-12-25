@@ -18,7 +18,7 @@ pub fn breakable(mut model: Model, ac: &Aircraft) -> Model {
     let inner = |part: Part| ac.strips.iter().filter(move |s| s.part == part).map(|s| s.horseshoe.a.y.abs().min(s.horseshoe.b.y.abs())).fold(f64::INFINITY, f64::min) as f32;
     for node in 0..model.nodes.len() {
         let name = model.nodes[node].name.clone();
-        if name == "stabilizer" || name == "elevator" || model.nodes[node].armament.is_some() {
+        if name == "stabilizer" || name == "elevator" || model.nodes[node].armament.as_ref().is_some_and(|id| in_wings(ac, id)) {
             model::cut(&mut model, node, 0.0, -1.0, format!("{name}{LEFT}"));
             model::cut(&mut model, node, 0.0, 1.0, format!("{name}{RIGHT}"));
         } else if ["wing", "aileron", "flap", "spoiler"].iter().any(|n| name.starts_with(n)) {
@@ -29,6 +29,12 @@ pub fn breakable(mut model: Model, ac: &Aircraft) -> Model {
         }
     }
     model
+}
+
+/// Whether an armament's guns are out in the wings, not in a pod below the
+/// fuselage.
+fn in_wings(ac: &Aircraft, armament: &str) -> bool {
+    ac.description.armaments.iter().filter(|a| a.id == armament).filter_map(|a| a.guns.as_ref()).any(|g| g.muzzles.iter().any(|m| m.y != 0.0))
 }
 
 /// The parts whose loss takes each node of a `breakable` model along, with

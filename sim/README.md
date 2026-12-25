@@ -84,7 +84,8 @@ See [wreck.rs](src/wreck.rs) for the contacts, the friction, and the speeds that
 In a flight with `Earth::loads_break` off, each contact without a wheel is a crash, and no part breaks.
 
 - The friction, the speeds that break a part, and the speed that sets the fuel on fire are estimates.
-- The wreck loses each part whole. The part disappears and does not fall by itself.
+- The wreck loses each part whole. The part falls by itself in the picture only, by [burning.rs](../app/src/burning.rs). Its mass and its drag are estimates.
+- A lost propeller and the smallest of more than eight lost parts disappear. Lost parts have no shadow.
 - The fuselage stays in one piece, and the ground does not change.
 - Water stops what meets it as the ground does. It then bears no wheel, and the wreck sinks at 0.5 m/s, which is an estimate.
 - The depth of the water is not known. A wreck stops when all of it is under the surface.

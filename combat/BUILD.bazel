@@ -10,6 +10,7 @@ rust_library(
     rustc_flags = DEVELOPMENT,
     visibility = ["//visibility:public"],
     deps = [
+        "//clouds",
         "//noise",
         "//sim",
         "//sound",
@@ -25,13 +26,73 @@ rust_test(
     name = "combat_test",
     size = "small",
     srcs = ["tests/combat.rs"],
-    data = ["//assets/aircraft/f4u:flight"],
+    data = [
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/t38a:flight",
+    ],
     edition = "2024",
     deps = [
         ":combat",
         "//sim",
         "@crates//:glam",
         "@crates//:serde_json",
+    ],
+)
+
+# The enemies in the full flight model, their pilots at the controls.
+rust_test(
+    name = "enemies_test",
+    size = "small",
+    srcs = [
+        "tests/common.rs",
+        "tests/enemies.rs",
+    ],
+    crate_root = "tests/enemies.rs",
+    data = [
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/t38a:flight",
+        "//assets/clouds:noise",
+    ],
+    edition = "2024",
+    env = {
+        "CLOUD_NOISE": "$(rootpath //assets/clouds:noise)",
+        # Its pools have the threads its tag gives it (laps::parallel).
+        "EZFS_THREADS": "8",
+    },
+    tags = ["cpu:8"],
+    deps = [
+        ":combat",
+        "//clouds",
+        "//laps",
+        "//noise",
+        "//sim",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)
+
+# The waves of enemies, against a pilot in the player's place.
+rust_test(
+    name = "waves_test",
+    size = "small",
+    srcs = [
+        "tests/common.rs",
+        "tests/waves.rs",
+    ],
+    crate_root = "tests/waves.rs",
+    data = [
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/t38a:flight",
+    ],
+    edition = "2024",
+    env = {"EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = [
+        ":combat",
+        "//laps",
+        "//noise",
+        "//sim",
+        "@crates//:glam",
     ],
 )
 

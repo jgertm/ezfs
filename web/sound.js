@@ -25,6 +25,7 @@ export class Sound {
     this.words = null;
     this.last = null;
     this.posted = 0;
+    this.passing = 0;
     this.heard = null;
     this.failed = null;
     this.gestured = false;
@@ -97,6 +98,12 @@ export class Sound {
     this.posted += 1;
   }
 
+  // Another aircraft's words: how much of it is heard is the last.
+  other(words) {
+    this.passing = words[words.length - 1];
+    this.node?.port.postMessage({ other: words });
+  }
+
   // What tests and the curious read.
   state() {
     return {
@@ -107,6 +114,7 @@ export class Sound {
       posted: this.posted,
       volume: this.last?.[this.last.length - 1] ?? null,
       heard: this.heard,
+      passing: this.passing,
       failed: this.failed,
     };
   }

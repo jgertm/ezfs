@@ -66,8 +66,8 @@ fn a_film_holds_every_solid_on_its_way() {
     assert_eq!(flight(&sim)["crashed"], true, "{}", flight(&sim));
 }
 
-/// Far past the speed never to be exceeded the controls flutter off, and
-/// not with the Damage switch off.
+/// Far past the speed never to be exceeded the controls flutter off and
+/// fall behind, and not with the Damage switch off.
 #[test]
 fn too_fast_a_dive_breaks_the_aircraft_and_the_switch_turns_that_off() {
     for (more, breaks) in [("", true), ("&damage=off", false)] {
@@ -78,6 +78,7 @@ fn too_fast_a_dive_breaks_the_aircraft_and_the_switch_turns_that_off() {
         let end = flight(&sim);
         assert_eq!(end["damage"].get("left_aileron").is_some(), breaks, "{end}");
         assert_eq!(end["crashed"], false);
+        assert_eq!(end["pieces"].as_u64() > Some(0), breaks, "{end}");
     }
 }
 
@@ -127,12 +128,13 @@ fn a_crash_burns_slides_on_and_one_key_starts_afresh() {
     println!("{hit}\n{speeds:?}");
     assert!(speeds[0] > 5.0 && speeds[399] == 0.0, "{speeds:?}");
     let end = flight(&sim);
+    assert!(end["pieces"].as_u64() > Some(0), "they lie by the wreck: {end}");
     assert!(end["smoke"].as_u64() > Some(0) && end["damage"].as_object().is_some_and(|d| !d.is_empty()), "{end}");
     headless::key(&mut sim, "Enter");
     headless::frames(&mut sim, 5);
     step(&mut sim);
     let new = flight(&sim);
-    assert!(new["crashed"] == false && new["smoke"] == 0 && new["damage"].as_object().is_some_and(|d| d.is_empty()), "{new}");
+    assert!(new["crashed"] == false && new["smoke"] == 0 && new["pieces"] == 0 && new["damage"].as_object().is_some_and(|d| d.is_empty()), "{new}");
 }
 
 /// Low among the towers of San Francisco, where the ground observer's planned
@@ -177,6 +179,6 @@ fn a_wreck_in_the_bay_sinks_out_of_sight() {
             end = flight(&sim);
             assert!(end["camera_height"].as_f64().unwrap() > 0.2, "{end}");
         }
-        assert!(end["height"].as_f64().unwrap() < -20.0 && end["ground_speed"] == 0.0 && end["smoke"] == 0, "{end}");
+        assert!(end["height"].as_f64().unwrap() < -20.0 && end["ground_speed"] == 0.0 && end["smoke"] == 0 && end["pieces"] == 0, "{end}");
     }
 }

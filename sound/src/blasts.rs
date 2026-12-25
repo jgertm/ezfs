@@ -118,6 +118,24 @@ pub struct Guns {
     pub every: f64,
 }
 
+impl Guns {
+    fn words(&self) -> impl Iterator<Item = f64> {
+        [self.now, self.fired].into_iter().chain(self.at).chain(self.ways.iter().flat_map(Wave::words)).chain([self.blow, self.metal, self.every])
+    }
+
+    fn from_words(mut one: impl FnMut() -> f64) -> Guns {
+        Guns {
+            now: one(),
+            fired: one(),
+            at: std::array::from_fn(|_| one()),
+            ways: std::array::from_fn(|_| Wave::from_words(&mut one)),
+            blow: one(),
+            metal: one(),
+            every: one(),
+        }
+    }
+}
+
 /// The rounds that hit: how many, when the last are heard, by the round's
 /// clock, and how loud each is there, the newest first; and the newest's
 /// wave.
@@ -133,23 +151,25 @@ pub struct Hits {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Blasts {
     pub guns: Guns,
+    /// Another aircraft's.
+    pub theirs: Guns,
     pub hits: Hits,
     /// The explosions heard since the start, and the last one's blast.
     pub bursts: f64,
     pub burst: Blast,
 }
 
-/// The number of `Blasts::words`.
-pub const WORDS: usize = 2 + SHOTS + 4 * WAVE + 3 + 1 + 2 * HITS + WAVE + 3;
+/// The number of `Guns::words`, and of `Blasts::words`.
+const GUNS: usize = 2 + SHOTS + 4 * WAVE + 3;
+pub const WORDS: usize = 2 * GUNS + 1 + 2 * HITS + WAVE + 3;
 
 impl Blasts {
     pub fn words(&self) -> [f64; WORDS] {
-        let (g, h) = (&self.guns, &self.hits);
-        let mut all = [g.now, g.fired]
+        let h = &self.hits;
+        let mut all = [&self.guns, &self.theirs]
             .into_iter()
-            .chain(g.at)
-            .chain(g.ways.iter().flat_map(Wave::words))
-            .chain([g.blow, g.metal, g.every, h.count])
+            .flat_map(Guns::words)
+            .chain([h.count])
             .chain(h.heard)
             .chain(h.peaks)
             .chain(h.wave.words())
@@ -161,19 +181,19 @@ impl Blasts {
         let mut w = w.into_iter();
         let mut one = || w.next().unwrap_or(0.0);
         Blasts {
-            guns: Guns {
-                now: one(),
-                fired: one(),
-                at: std::array::from_fn(|_| one()),
-                ways: std::array::from_fn(|_| Wave::from_words(&mut one)),
-                blow: one(),
-                metal: one(),
-                every: one(),
-            },
+            guns: Guns::from_words(&mut one),
+            theirs: Guns::from_words(&mut one),
             hits: Hits { count: one(), heard: std::array::from_fn(|_| one()), peaks: std::array::from_fn(|_| one()), wave: Wave::from_words(&mut one) },
             bursts: one(),
             burst: Blast { peak: one(), time: one() },
         }
+    }
+}
+
+impl Blasts {
+    /// The other aircraft's guns alone, heard through the air only.
+    pub(crate) fn others(&self) -> Blasts {
+        Blasts { guns: Guns { blow: 0.0, metal: 0.0, ..self.theirs }, ..Blasts::default() }
     }
 }
 

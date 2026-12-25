@@ -116,7 +116,8 @@ A 90 Hz display thus gives 90, 45, or 30. A 60 Hz display gives 60 or 30.
 
 ## Air Combat effects
 
-[combat.rs](src/combat.rs) draws the targets as meshes, and the tracers, fire, and smoke as flat sprites that face the camera.
+[combat.rs](src/combat.rs) draws the balloons and zeppelins as meshes, and the tracers, fire, and smoke as flat sprites that face the camera.
+The enemies are the aircraft of the player with a different paint, which its shader makes. Their propellers are sprites.
 The sprites are in the pass of the propeller disc. They fade into the surfaces behind them.
 A puff of smoke becomes thin when the camera is near it. This limits the number of sprites that fill the picture.
 Free flight has none of these draws.

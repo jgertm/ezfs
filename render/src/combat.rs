@@ -1,5 +1,5 @@
-//! What Air Combat adds to the picture: its targets, balloons and
-//! zeppelins, and its tracers, flashes, fire and smoke. Nothing of it is
+//! What Air Combat adds to the picture: its targets, balloons, zeppelins
+//! and aircraft, and its tracers, flashes, fire and smoke. Nothing of it is
 //! made or drawn until a `View` has a `Fight`.
 
 use bytemuck::{Pod, Zeroable};
@@ -34,9 +34,12 @@ pub enum Look {
     Flash = 1,
     /// A ball of fire or smoke.
     Puff = 2,
+    /// The disc a turning propeller blurs into, about the axis from
+    /// `from` to `to`.
+    Disc = 3,
 }
 
-/// A light or a puff that faces the camera.
+/// A light or a puff that faces the camera, or a disc.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sprite {
     pub look: Look,
@@ -56,10 +59,24 @@ pub struct Sprite {
     pub age: f32,
 }
 
+/// An aircraft of the model the view's own is of, or a piece of one: an
+/// enemy, or what has broken off the view's own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Flyer {
+    /// The model's origin, ECEF, m, and its axes to ECEF.
+    pub pos: DVec3,
+    pub rot: Quat,
+    /// As `View::aircraft_nodes`.
+    pub nodes: Vec<Mat4>,
+    /// Whether it is in an enemy's livery (`livery`), not in its own.
+    pub enemy: bool,
+}
+
 /// What a `View` shows of a round of Air Combat.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Fight {
     pub targets: Vec<Target>,
+    pub flyers: Vec<Flyer>,
     pub sprites: Vec<Sprite>,
 }
 
@@ -111,6 +128,23 @@ pub(crate) struct Mesh {
 
 /// A target farther than this is not drawn, m.
 const FARTHEST: f64 = 60_000.0;
+
+/// An enemy's colour for a material by its name (`livery.materials` of an
+/// airframe): one dull red over all that is painted, the marks of its air
+/// force included, so that none of them shows. No real livery.
+pub(crate) fn livery(name: &str, color: [f32; 4]) -> [f32; 4] {
+    match name {
+        "satin" | "navy" | "blue" | "white" | "black" | "red" | "green" => [0.17, 0.022, 0.016, color[3]],
+        "seam" => [0.05, 0.008, 0.006, color[3]],
+        _ => color,
+    }
+}
+
+/// Whether a sphere, from the camera, m, may be in the picture.
+pub(crate) fn in_picture(view_proj: Mat4, centre: Vec3, radius: f32) -> bool {
+    let (x, y, w) = (view_proj.row(0), view_proj.row(1), view_proj.row(3));
+    [w, w + x, w - x, w + y, w - y].into_iter().all(|plane| plane.dot(centre.extend(1.0)) >= -radius * plane.truncate().length())
+}
 
 impl Mesh {
     fn and(mut self, other: Mesh) -> Mesh {

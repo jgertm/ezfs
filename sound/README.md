@@ -142,6 +142,11 @@ The [A-10 recording](../third_party/gun_recordings/MODULE.bazel) is in the publi
 No recording of a 20 mm M2 or Hispano gun was found from near its target. The cockpit and the chase position also have none.
 Use `--before <dir>` with the output of a different run. The page then tells which cases have the same samples.
 
+## Another aircraft
+
+[ears.rs](src/ears.rs) adds the sound of a second aircraft of the same type to that of the aircraft of the player.
+In the cockpit, this sound comes through the canopy. Without a second aircraft, it has no cost.
+
 ## The ground reflection
 
 Outside, the ground returns the sound of the aircraft a little later. The two sounds make bands, which move with the aircraft and the camera.

@@ -547,6 +547,28 @@ def speed_brake(add):
         add("airbrake_" + side, [paint("white", door_)], (x0, 0, outline(REAR, x0, -90)[1]), RIGHT)
 
 
+def gun_pod(spec, body):
+    """A gun pod on its pylon: a cylinder with a blunt nose, in which the barrels end, and a tapered tail."""
+    front, length, diameter = spec["pod"]
+    y, z = spec["muzzles"][0][:2]
+    r = diameter / 2
+    at = lambda x: (front + x, y, z)
+    yield lathe("white", at(0), AFT, [(.02, .085), (0, .100), (.03, .118), (.14, .142), (.30, r), (1.72, r), (1.98, .118), (length, .060), (length, 0)], 32)
+    # The tube round the barrels, and the plate they come through.
+    yield lathe("black", at(.02), AFT, [(0, .085), (.16, .085), (.16, 0)], 24)
+    for i in range(6):
+        a = math.tau * i / 6
+        yield rod("steel", g.add(at(.03), (0, .048 * math.cos(a), .048 * math.sin(a))), g.add(at(.20), (0, .048 * math.cos(a), .048 * math.sin(a))), .011, 8)
+    # The joints of its three sections.
+    for x in (.62, 1.50):
+        yield lathe("steel", at(x), AFT, [(0, r), (0, r + .004), (.02, r + .004), (.02, r)], 32)
+    # The pylon, into the fuselage above and the pod below.
+    def section(x, half):
+        top = body["bottom"](x) + .05
+        return [(x, -half, z + r - .03), (x, half, z + r - .03), (x, half, top), (x, -half, top)]
+    yield paint("white", g.loft([section(front + x, half) for x, half in ((.42, .004), (.52, .030), (.70, .042), (1.30, .042), (1.62, .004))]))
+
+
 def lamps(airframe, ground):
     """Where each light is, on the shape that carries it: its kind, place, axis, switch and source."""
     wing, _, fin = (planform(s) for s in airframe["aero"]["surface"])
@@ -571,9 +593,9 @@ def build(airframe):
         raise ValueError(f"The wing's plan of {area:.2f} m² differs from the published area by over 2%")
     parts = []
 
-    def add(name, meshes, pivot=ORIGIN, axis=None, parent=None):
+    def add(name, meshes, pivot=ORIGIN, axis=None, parent=None, armament=None):
         joint = {**airframe["parts"][name], "axis": axis} if axis else None
-        parts.append(dict(name=name, meshes=list(meshes), pivot=pivot, articulation=joint, parent=parent))
+        parts.append(dict(name=name, meshes=list(meshes), pivot=pivot, articulation=joint, parent=parent, armament=armament))
 
     body = forebody(airframe)
     probe = lathe("steel", (0, 0, .10), AFT, [(0, .010), (.25, .012), (.26, .020), (1.0, .024), (1.05, 0)], 12)
@@ -592,10 +614,14 @@ def build(airframe):
         main_gear(add, side, sign, sizes)
     nose_gear(add, sizes)
     speed_brake(add)
+    for spec in airframe["armament"]:
+        if "pod" in spec:
+            # The part is a point there when it is not carried: inside the fuselage.
+            add("armament_" + spec["id"], gun_pod(spec, body), (5.7, 0, .3), armament=spec["id"])
     cg = airframe["cg"]["reference"]
     lights = [dict(fixture=dict(kind=kind, **more), position=[at[1], at[2], at[0]], axis=axis, switch=switch, source=source)
               for kind, more, at, axis, switch, source in lamps(airframe, sizes)]
-    metadata = dict(lights=lights, name=airframe["name"], icao_type=airframe["icao_type"], units="metres, radians",
+    metadata = dict(armament=airframe["armament"][0]["id"], lights=lights, name=airframe["name"], icao_type=airframe["icao_type"], units="metres, radians",
                     axes="x right, y up, z aft", origin="tip of the nose probe", reference_cg=[0, cg["wl"], cg["fs"]],
                     reference_weight_kg=cg["weight"], pilot_eye=airframe["panel"]["attitude"]["eye"],
                     ground_y=ground["wl"], ground_pitch=0.0, controls=airframe["controls"],

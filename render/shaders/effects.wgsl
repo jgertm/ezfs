@@ -1,5 +1,5 @@
-// The tracers, the flashes, the fire and the smoke of Air Combat
-// (`render::combat::Sprite`): a quad each that faces the camera, laid
+// The tracers, the flashes, the fire and the smoke of Air Combat, and its
+// enemies' propellers (`render::combat::Sprite`): a quad each, laid
 // over the scene from the farthest to the nearest. What they shine with
 // is in shares of the picture's white (`Sprite::glow`), so that a tracer
 // reads by day and keeps its colour at night.
@@ -26,6 +26,7 @@ struct SpriteIn {
 const LOOK_STREAK = 0.0;
 const LOOK_FLASH = 1.0;
 const LOOK_PUFF = 2.0;
+const LOOK_DISC = 3.0;
 
 struct SpriteOut {
     @builtin(position) clip: vec4f,
@@ -71,11 +72,17 @@ fn vs(@builtin(vertex_index) index: u32, in: SpriteIn) -> SpriteOut {
     // is followed.
     let pixel = sqrt(frame.viewport.z) * max(dot(end, normalize(frame.cam_forward.xyz)), 0.05);
     let radius = max(in.tail.w, 1.5 * pixel);
-    let position = end + (along * corner.x + across * corner.y) * radius;
+    var position = end + (along * corner.x + across * corner.y) * radius;
+    if look == LOOK_DISC {
+        // Square to its axis.
+        let axis = normalize(in.head.xyz - in.tail.xyz);
+        let side = normalize(cross(axis, select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), abs(axis.x) > 0.7)));
+        position = in.tail.xyz + (side * corner.x + cross(axis, side) * corner.y) * radius;
+    }
     var clip = frame.view_proj * vec4f(position, 1.0);
     // A puff is before what it stands on by its own size.
     let deep = max(dot(end, normalize(frame.cam_forward.xyz)), 0.05);
-    let far = max(deep - select(0.0, 0.9 * in.tail.w, look != LOOK_STREAK), 0.5 * deep);
+    let far = max(deep - select(0.0, 0.9 * in.tail.w, look == LOOK_FLASH || look == LOOK_PUFF), 0.5 * deep);
     clip.z = clip.w * (frame.view_proj * vec4f(end * (far / deep), 1.0)).z / far;
 
     let up = frame.up.xyz;
@@ -114,6 +121,10 @@ fn sprite(in: SpriteOut) -> vec4f {
     }
     if r >= 1.0 {
         return vec4f(0.0);
+    }
+    if in.look == LOOK_DISC {
+        // The blades cover less of a wider ring.
+        return vec4f(in.sun * 0.5 + in.sky, in.body.x * min(0.35 / r, 1.0) * smoothstep(1.0, 0.97, r));
     }
     // A ball of billows, which grow and turn as it ages.
     let n = billows(vec3f(in.at * 1.7 + in.body.y * 7.0, in.body.y * 3.0 + age * 1.6), 3u);

@@ -1127,7 +1127,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let family = tutorial::family(app);
     let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused };
     let water = |lat: f64, lon: f64| map::is_water(&app.map, &app.site, &cache.tiles, lat.to_degrees(), lon.to_degrees());
-    let (flight, mut view, telemetry, load_factor, waiting, datum_height, camera_height, heard, run, combat, sight, smoke) = with_solids(&app.geoid, &cache.tiles, app.flight.weather, &water, &solids, app.start.settings.damage, |earth| {
+    let (flight, mut view, telemetry, load_factor, waiting, datum_height, camera_height, heard, passing, run, combat, sight, smoke) = with_solids(&app.geoid, &cache.tiles, app.flight.weather, &water, &solids, app.start.settings.damage, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
@@ -1146,13 +1146,14 @@ fn frame(app: &mut App, now: f64) -> bool {
             run if waiting || app.pause.is_some() || app.replay_hold => (app.flight, run),
             run => (flight::tick(&app.aircraft, earth, &app.flight, &inputs, dt), run),
         };
-        let (combat, sight) = air_combat::frame(&app.aircraft, earth, combat, &app.flight, &mut flight, app.start.fight.is_some());
-        let smoke = burning::frame(smoke, &app.aircraft, earth, &app.flight.state, &flight.state, combat.is_some());
+        let sky = matches!(app.noise, Noise::There).then_some(app.flight.utc);
+        let (combat, sight) = air_combat::frame(&app.aircraft, earth, combat, &app.flight, &mut flight, sky, app.start.fight.is_some(), !app.start.settings.enemy_fire);
+        let smoke = burning::frame(smoke, (&app.aircraft, &app.visual), earth, (&app.flight.state, &flight.state), &flight.controls, combat.is_some());
         laps.lap("flight: tick");
         let mut view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &flight, app.sun_illuminance, exposure, app.renderer.picture_size());
         laps.lap("flight: view");
         // The aircraft flown is not drawn, and nor are its lights.
-        if app.hide_aircraft || combat.as_ref().is_some_and(|c| c.struck) {
+        if app.hide_aircraft {
             view.lamps.clear();
             view.spots.clear();
         }
@@ -1200,8 +1201,9 @@ fn frame(app: &mut App, now: f64) -> bool {
         // What the engine sounds like where the camera is.
         let mut heard = session::sound::at_camera(&app.aircraft, earth, &flight, view.camera_pos, &|lat, lon| map::resistivity(&app.map, &app.site, &cache.tiles, lat, lon));
         heard.0.blasts = air_combat::heard(&app.aircraft, earth, combat.as_ref(), &flight, view.camera_pos, heard.0.speed_of_sound);
+        let passing = air_combat::passing(&app.aircraft, earth, combat.as_ref(), &flight, view.camera_pos);
         heard.0.blasts = burning::heard(&smoke, heard.0.blasts, view.camera_pos, heard.0.speed_of_sound);
-        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, camera_height, heard, run, combat, sight, smoke)
+        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, camera_height, heard, passing, run, combat, sight, smoke)
     });
     let held = app.placing.is_some() || telemetry.height < TERRAIN_NEEDED_BELOW;
     let lost = if waiting && held && app.pause.is_none() { ground_lost(app, &cache, &telemetry) } else { None };
@@ -1211,9 +1213,9 @@ fn frame(app: &mut App, now: f64) -> bool {
         stop(app, &why);
         return false;
     }
-    let hidden = app.hide_aircraft || app.combat.as_ref().is_some_and(|c| c.struck);
+    let hidden = app.hide_aircraft;
     app.waited = waiting;
-    app.audio.frame(&heard.0, heard.1, flight.paused || app.pause.is_some());
+    app.audio.frame(&heard.0, passing.as_ref(), heard.1, flight.paused || app.pause.is_some());
     // Where the propeller's blades are drawn, for tests: `data-flight`.
     let propeller_marks = scene::blade_marks(&app.visual, &view, flight.state.propeller_speed(), app.renderer.size());
     // A step is taken, and counted, in a frame the flight could move
@@ -1782,6 +1784,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         "damage": flight.state.damage,
         // The puffs of its smoke and fire.
         "smoke": app.burning.puffs.len(),
+        // And of the pieces that have come off it.
+        "pieces": app.burning.pieces.len(),
         // What the aircraft can strike: how many solids are held, their
         // memory, and whether a file of them is on its way.
         "solids": app.solids.borrow().told(),

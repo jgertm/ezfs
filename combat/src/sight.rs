@@ -1,4 +1,5 @@
-//! The gunsight's sum: where the rounds would be if they were fired now.
+//! The gunsight's sum: where the rounds would be if they were fired now,
+//! and how far a target that moves is led.
 
 use glam::DVec3;
 use sim::armament::Guns;
@@ -8,7 +9,7 @@ use sim::{Earth, State, geodesy};
 /// distance.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Aim {
-    /// ECEF, m. For a target that moves, less its own way in `time`.
+    /// ECEF, m.
     pub at: DVec3,
     /// s.
     pub time: f64,
@@ -37,4 +38,13 @@ pub fn aim(guns: &Guns, earth: &Earth, state: &State, distance: f64) -> Aim {
     // Back to the distance itself, along the last step.
     let over = (pos.distance(state.pos) - distance) / vel.length();
     Aim { at: pos - vel * over, time: time - over }
+}
+
+/// The same for a target that is at `after(time)` in `time` s, less its
+/// own way until the rounds are there: laid over the target where it is
+/// now, the rounds meet it.
+pub fn lead(guns: &Guns, earth: &Earth, state: &State, after: impl Fn(f64) -> DVec3) -> Aim {
+    let first = aim(guns, earth, state, after(0.0).distance(state.pos));
+    let there = aim(guns, earth, state, after(first.time).distance(state.pos));
+    Aim { at: there.at - (after(there.time) - after(0.0)), ..there }
 }

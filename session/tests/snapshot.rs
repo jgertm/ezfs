@@ -147,16 +147,19 @@ fn a_round_of_format_8_resumes() {
     let flight = started_at(&ac, &airport);
     let at = airport.site("31").unwrap().start();
     let begun = combat::begin(&ac, &Earth::SMOOTH, &combat::field::Place { lat: at.lat, lon: at.lon, heading: 0.0 });
+    // There were no aircraft among the targets.
+    let targets = begun.targets.iter().filter(|t| t.kind != combat::Kind::Enemy).copied().collect();
+    let begun = combat::Combat { targets, enemies: Vec::new(), ..begun };
     let flown = combat::Flown { before: &flight.state, after: &flight.state };
     let round = combat::Combat { score: 300, ..combat::tick(begun, &ac, &Earth::SMOOTH, flown, true, 200) };
     assert!(round.fired > 0 && !round.shots.is_empty(), "{round:?}");
     let mut old: serde_json::Value = serde_json::from_str(&save(&flight, Some(&round), &on).expect("saved")).unwrap();
     old["format"] = 8.into();
     let saved = &mut old["combat"];
-    for field in ["armament", "recent"] {
+    for field in ["armament", "recent", "enemies", "wave", "next", "gates", "posts", "utc", "peace", "mended", "wounds", "taken", "hurt", "fired_at", "recent_at", "shooter", "wrecked"] {
         saved.as_object_mut().unwrap().remove(field).expect(field);
     }
-    for (list, fields) in [("guns", &["last", "held"][..]), ("shots", &["armament"])] {
+    for (list, fields) in [("guns", &["last", "held"][..]), ("shots", &["armament", "theirs"]), ("targets", &["vel", "acc"])] {
         for item in saved[list].as_array_mut().unwrap() {
             fields.iter().for_each(|field| assert!(item.as_object_mut().unwrap().remove(*field).is_some(), "{field}"));
         }

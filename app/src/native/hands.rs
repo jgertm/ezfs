@@ -147,6 +147,13 @@ impl Sim {
         crate::pause::drawn(&app, css)
     }
 
+    /// The readouts along the foot of the window, renderer pixels: the
+    /// name, the place as [left, top, width, height], and how wide the
+    /// value or its label is drawn.
+    pub fn readouts(&self) -> Vec<(&'static str, [f32; 4], f32)> {
+        crate::pause::readouts(&self.app.borrow())
+    }
+
     /// The map alone as the pause menu draws it, with its rectangle,
     /// pixels: none where the menu draws no map.
     pub fn map_frame(&self) -> Option<([f32; 4], render::ui::Frame)> {

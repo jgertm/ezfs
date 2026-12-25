@@ -213,6 +213,8 @@ enum Action {
     Resume,
     /// What is played: free flight or Air Combat, the next of them.
     Mode,
+    /// Whether Air Combat's enemies shoot.
+    EnemyFire,
     /// The armament of the aircraft chosen: the next.
     Armament,
     Setup,
@@ -782,6 +784,9 @@ fn screen_rows(app: &App) -> Vec<Row> {
                 format!("{:.0} {}", b.mass / l.units.mass_kg, l.units.mass)
             });
             rows.push(row("Mode", Action::Mode).with(d.mode.name(), "").staged(marked(Screen::Root)));
+            if d.mode == Mode::Combat {
+                rows.push(row("Enemies shoot", Action::EnemyFire).switch(app.start.settings.enemy_fire));
+            }
             rows.extend([
                 row("Aircraft", Action::Screen(Screen::Aircraft)).with(app.entries[d.entry].icao_type.clone(), "").staged(marked(Screen::Aircraft)),
                 row("Airport", Action::Screen(Screen::Airport)).with(format!("{code} {runway}"), "").staged(marked(Screen::Airport)),
@@ -1122,6 +1127,10 @@ fn activate(app: &mut App, action: Action) {
         Action::Fullscreen => crate::fullscreen::toggle(app),
         Action::Resume => resume(app),
         Action::Mode => turn_mode(app),
+        Action::EnemyFire => {
+            app.start.settings.enemy_fire ^= true;
+            crate::remember(app, &[]);
+        }
         Action::Armament => turn_armament(app, true),
         Action::Discard => {
             let d = draft(app);
@@ -1172,10 +1181,11 @@ fn activate(app: &mut App, action: Action) {
             let path = app.entries[entry].flight.clone();
             // The one flying keeps the armament it carries.
             let armament = if entry == app.entry { app.start.settings.armament.clone() } else { None };
+            let mode = p.draft.mode;
             platform::spawn(async move {
                 let result = assets::load_text(&path)
                     .await
-                    .and_then(|s| sim::Aircraft::from_json(&s).and_then(|ac| crate::settings::Settings { armament, ..Default::default() }.armed(&ac)).map_err(platform::error));
+                    .and_then(|s| sim::Aircraft::from_json(&s).and_then(|ac| crate::settings::Settings { armament, mode, ..Default::default() }.armed(&ac)).map_err(platform::error));
                 if let Some(shared) = weak.upgrade() {
                     let mut app = shared.borrow_mut();
                     if let Some(p) = app.pause.as_mut().filter(|p| Rc::ptr_eq(&p.work, &work)) {
@@ -1306,8 +1316,9 @@ fn staged(app: &App, d: &Draft, utc: f64) -> crate::settings::Settings {
     if changed {
         out.load = None;
     }
-    // Its first is no setting.
-    out.armament = d.base.description.fitted.filter(|&i| i > 0).map(|i| d.base.description.armaments[i].id.clone());
+    // The usual one is no setting.
+    let usual = out.usual(&d.base.description.armaments);
+    out.armament = d.base.description.fitted.filter(|&i| Some(i) != usual).map(|i| d.base.description.armaments[i].id.clone());
     if let Some(l) = &d.base.description.loading {
         let texts: Vec<String> = (0..l.stations.len()).map(|i| field(d, &format!("load-{i}"))).collect();
         if texts != d.shown {
@@ -1348,7 +1359,10 @@ fn turn_armament(app: &mut App, up: bool) {
     let d = &mut app.pause.as_mut().unwrap().draft;
     let count = d.base.description.armaments.len();
     if let Some(i) = d.base.description.fitted {
-        d.base = d.base.armed(Some((i + if up { 1 } else { count - 1 }) % count));
+        // In Air Combat those without guns are passed over.
+        let fits = |i: &usize| d.mode != Mode::Combat || d.base.description.armaments[*i].guns.is_some();
+        let next = (1..=count).map(|n| (i + if up { n } else { count - n }) % count).find(fits);
+        d.base = d.base.armed(next.or(Some(i)));
     }
 }
 
@@ -1359,7 +1373,14 @@ fn turn_mode(app: &mut App) {
     p.draft.mode = Mode::ALL[(at + 1) % Mode::ALL.len()];
     p.note.clear();
     if p.draft.mode == Mode::Combat && !app.entries[p.draft.entry].has_guns() {
-        unarmed(app);
+        return unarmed(app);
+    }
+    // One whose usual armament has no guns takes them up for Air Combat, and
+    // lays them down after it.
+    let all = &p.draft.base.description.armaments;
+    if all.first().is_some_and(|a| a.guns.is_none()) {
+        let settings = crate::settings::Settings { mode: p.draft.mode, ..Default::default() };
+        p.draft.base = p.draft.base.armed(settings.usual(all));
     }
 }
 
@@ -1446,6 +1467,10 @@ fn resume(app: &mut App) {
             if leaves {
                 crate::tutorial::leave(app, d.airport.is_some());
             }
+            app.base = d.base.clone();
+            if changed || armed || app.start.settings.load != before.load {
+                crate::set_loads(app, loads);
+            }
             // Air Combat chosen begins a round; left, the flight goes on.
             let round = crate::air_combat::plays(app);
             if !round {
@@ -1460,10 +1485,6 @@ fn resume(app: &mut App) {
                 app.start.place = None;
                 app.start.agl = 0.0;
                 app.start.heading = None;
-            }
-            app.base = d.base.clone();
-            if changed || armed || app.start.settings.load != before.load {
-                crate::set_loads(app, loads);
             }
             app.flight.weather = w;
             app.flight.utc = utc;
@@ -2691,17 +2712,18 @@ fn readout_size(app: &App) -> f32 {
     8.0 * pixel
 }
 
-/// The instruments' strip with the touch controls shown: in rows within
-/// the column between them, at sizes read on a phone, above the notice
-/// at the foot. Renderer pixels: the backing (left, top, width,
-/// height), each readout's middle and baseline, and the sizes of value
-/// and label.
+/// The instruments' strip as it is drawn. Renderer pixels: the backing
+/// (left, top, width, height), each readout's middle, top and width, and
+/// the sizes of value and label.
 struct Strip {
     backing: [f32; 4],
-    cells: Vec<(f32, f32)>,
+    cells: Vec<(f32, f32, f32)>,
     value: f32,
     label: f32,
 }
+
+/// The strip with the touch controls shown: in rows within the column
+/// between them, at sizes read on a phone, above the notice at the foot.
 fn touch_strip(app: &App, n: usize) -> Strip {
     let pn = panel(app);
     let k = pn.k;
@@ -2732,10 +2754,57 @@ fn touch_strip(app: &App, n: usize) -> Strip {
             let (row, column) = (i / per_row, i % per_row);
             let in_row = (n - row * per_row).min(per_row);
             let x = left + 6.0 * k + (column as f32 + 0.5 + (per_row - in_row) as f32 / 2.0) * cell;
-            (x, top + 6.0 * k + row as f32 * row_height)
+            (x, top + 6.0 * k + row as f32 * row_height, cell)
         })
         .collect();
     Strip { backing: [left, top, width, height], cells, value, label }
+}
+
+/// The strip without the touch controls, along the foot of the window: each
+/// readout as wide as its longest value, in as many rows as they need.
+fn desk_strip(app: &App) -> Strip {
+    let (w, h) = (app.renderer.size().0 as f32, app.renderer.size().1 as f32);
+    let s = (h / 800.0).clamp(0.65, 1.5);
+    let (value, label) = (readout_size(app), text_size(app));
+    let needs: Vec<f32> = shown(app)
+        .iter()
+        .map(|(id, name)| {
+            let longest = match *id {
+                "rpm" if app.hud.text(id).contains('/') => 7,
+                "vs" | "gear" | "trim" => 6,
+                "alt" => 5,
+                "g" | "rpm" => 4,
+                _ => 3,
+            };
+            (longest as f32 * value).max(name.len() as f32 * label) * 7.0 / 8.0 + 0.5 * value
+        })
+        .collect();
+    let room = w - 40.0;
+    let wide = |cells: &[f32]| cells.iter().sum::<f32>();
+    let per_row = (1..=needs.len()).map(|rows| needs.len().div_ceil(rows)).find(|&n| needs.chunks(n).all(|c| wide(c) <= room)).unwrap_or(1);
+    // As far apart as in a wide window, where there is room.
+    let cells: Vec<f32> = needs.iter().map(|n| n.max(74.0 * s)).collect();
+    let cells = if cells.chunks(per_row).all(|c| wide(c) <= room) { cells } else { needs };
+    let rows = cells.chunks(per_row);
+    let (count, pitch) = (rows.len(), 56.0 * s);
+    let width = rows.clone().map(wide).fold(0.0, f32::max);
+    let top = |row: usize| h - 73.0 * s - (count - 1 - row) as f32 * pitch;
+    let places = rows.enumerate().flat_map(|(row, cells)| {
+        let left = (w - wide(cells)) / 2.0;
+        (0..cells.len()).map(move |i| (left + wide(&cells[..i]) + cells[i] / 2.0, top(row), cells[i]))
+    });
+    let height = 62.0 * s + count.saturating_sub(1) as f32 * pitch;
+    Strip { cells: places.collect(), backing: [(w - width) / 2.0 - 12.0 * s, h - 24.0 * s - height, width + 24.0 * s, height], value, label }
+}
+
+/// The line above the instruments, of the brakes and the autopilot.
+fn above_strip(app: &App) -> f32 {
+    let pn = panel(app);
+    if !pn.touch {
+        return desk_strip(app).backing[1] - 31.0 * (app.renderer.size().1 as f32 / 800.0).clamp(0.65, 1.5);
+    }
+    let b = touch_strip(app, shown(app).len()).backing;
+    if OVERLAY.touch_at_bottom { b[1] - text_size(app) - 8.0 * pn.k } else { b[1] + b[3] + 22.0 * pn.k }
 }
 
 /// With the touch controls, the line of the notice and the frame rate:
@@ -2871,7 +2940,7 @@ pub(crate) fn readout(app: &App, id: &str) -> Option<[f32; 4]> {
     if app.pause.is_some() || app.flight.camera == crate::flight::Camera::Cockpit {
         return None;
     }
-    let (w, h) = (app.renderer.size().0 as f32, app.renderer.size().1 as f32);
+    let h = app.renderer.size().1 as f32;
     let s = (h / 800.0).clamp(0.65, 1.5);
     let pn = panel(app);
     let ts = text_size(app);
@@ -2882,12 +2951,7 @@ pub(crate) fn readout(app: &App, id: &str) -> Option<[f32; 4]> {
         if text.is_empty() {
             return None;
         }
-        let y = if !pn.touch {
-            h - 117.0 * s
-        } else {
-            let b = touch_strip(app, visible.len()).backing;
-            if OVERLAY.touch_at_bottom { b[1] - ts - 8.0 * pn.k } else { b[1] + b[3] + 22.0 * pn.k }
-        };
+        let y = above_strip(app);
         let font = render::ui::Font::DepartureMono;
         let x = if pn.touch { pn.left + pn.margin } else { 24.0 * s } + if id == "ap" { font.width("BRAKES  ", ts) } else { 0.0 };
         return Some([x, y, font.width(text, ts), ts]);
@@ -2898,14 +2962,24 @@ pub(crate) fn readout(app: &App, id: &str) -> Option<[f32; 4]> {
             return None;
         }
         let t = touch_strip(app, visible.len());
-        let (x, y) = t.cells[i];
+        let (x, y, _) = t.cells[i];
         let width = 5.0 * t.value * 7.0 / 8.0 + 4.0 * pn.k;
         Some([x - width / 2.0, y, width, t.value + t.label + 4.0 * pn.k])
     } else {
-        let cell = (74.0 * s).min((w - 40.0) / visible.len().max(1) as f32);
-        let left = (w - cell * visible.len() as f32) / 2.0;
-        Some([left + cell * i as f32 + 4.0 * s, h - 82.0 * s, cell - 8.0 * s, 54.0 * s])
+        let (x, y, width) = desk_strip(app).cells[i];
+        Some([x - width / 2.0, y - 9.0 * s, width, 54.0 * s])
     }
+}
+
+/// Each readout of the strip without the touch controls, for the tests:
+/// its place as `readout` gives it, and how wide its value and its label
+/// are drawn.
+pub(crate) fn readouts(app: &App) -> Vec<(&'static str, [f32; 4], f32)> {
+    let wide = |text: &str, size: f32| text.chars().count() as f32 * size * 7.0 / 8.0;
+    shown(app)
+        .iter()
+        .filter_map(|(id, label)| Some((*id, readout(app, id)?, wide(app.hud.text(id), readout_size(app)).max(wide(label, text_size(app))))))
+        .collect()
 }
 
 pub(crate) fn draw(app: &App, frame: &mut Frame) {
@@ -3208,51 +3282,25 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                     // white wing behind it does not take its labels.
                     let alpha = if OVERLAY.touch_at_bottom { 0.55 } else { 0.3 };
                     frame.rect(left, top, width, height, [0.02, 0.04, 0.07, alpha]);
-                    for ((id, label), (x, y)) in visible.iter().zip(&t.cells) {
+                    for ((id, label), (x, y, _)) in visible.iter().zip(&t.cells) {
                         let text = app.hud.text(id);
                         frame.text(x - text.chars().count() as f32 * t.value * 7.0 / 16.0, *y, t.value, text, INK);
                         frame.text(x - label.len() as f32 * t.label * 7.0 / 16.0, y + t.value + 3.0 * t.label / 7.5, t.label, label, DIM);
                     }
                 }
             } else {
-                let cell = (74.0 * s).min((w - 40.0) / visible.len().max(1) as f32);
-                let left = (w - cell * visible.len() as f32) / 2.0;
-                frame.rect(
-                    left - 12.0 * s,
-                    h - 86.0 * s,
-                    cell * visible.len() as f32 + 24.0 * s,
-                    62.0 * s,
-                    [0.02, 0.04, 0.07, 0.62],
-                );
-                for (i, (id, label)) in visible.iter().enumerate() {
+                let t = desk_strip(app);
+                let [left, top, width, height] = t.backing;
+                frame.rect(left, top, width, height, [0.02, 0.04, 0.07, 0.62]);
+                for ((id, label), (x, y, _)) in visible.iter().zip(&t.cells) {
                     let text = app.hud.text(id);
-                    let x = left + cell * (i as f32 + 0.5);
-                    let value_size = readout_size(app);
-                    let label_size = ts;
-                    frame.text(
-                        x - text.chars().count() as f32 * value_size * 7.0 / 16.0,
-                        h - 73.0 * s,
-                        value_size,
-                        text,
-                        INK,
-                    );
-                    frame.text(
-                        x - label.len() as f32 * label_size * 7.0 / 16.0,
-                        h - 44.0 * s,
-                        label_size,
-                        label,
-                        DIM,
-                    );
+                    frame.text(x - text.chars().count() as f32 * t.value * 7.0 / 16.0, *y, t.value, text, INK);
+                    frame.text(x - label.len() as f32 * t.label * 7.0 / 16.0, y + 29.0 * s, t.label, label, DIM);
                 }
             }
             frame.text(
                 lx(24.0 * s),
-                if !pn.touch {
-                    h - 117.0 * s
-                } else {
-                    let b = touch_strip(app, visible.len()).backing;
-                    if OVERLAY.touch_at_bottom { b[1] - ts - 8.0 * pn.k } else { b[1] + b[3] + 22.0 * pn.k }
-                },
+                above_strip(app),
                 ts,
                 app.hud.text("brake"),
                 GOLD,
@@ -3289,12 +3337,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
     let amber = autopilot.amber(app.flight.state.time);
     let pointed = crate::tutorial::points_to_autopilot(app);
     if app.pause.is_none() && (autopilot.engaged || amber || pointed) {
-        let y = if !pn.touch {
-            h - 117.0 * s
-        } else {
-            let b = touch_strip(app, shown(app).len()).backing;
-            if OVERLAY.touch_at_bottom { b[1] - ts - 8.0 * pn.k } else { b[1] + b[3] + 22.0 * pn.k }
-        };
+        let y = above_strip(app);
         let x = lx(24.0 * s) + render::ui::Font::DepartureMono.width("BRAKES  ", ts);
         let text = autopilot.heading.map_or("AP".to_string(), |h| format!("AP HDG {}", session::autopilot::shown(h)));
         frame.text(x, y, ts, &text, if amber { GOLD } else if autopilot.engaged { GREEN } else { DIM });
@@ -3461,7 +3504,7 @@ pub(crate) fn publish(app: &App) {
         let actions=rows(app).iter().map(|r| {
             let (kind,value)=match &r.action {
                 Action::Field(id)=>("field",id.clone()),Action::Aircraft(i)=>("aircraft",app.entries[*i].id.clone()),Action::Runway(id)=>("runway",id.clone()),
-                Action::Preset(name)=>("preset",(*name).into()),Action::Resume=>("resume",String::new()),Action::Discard=>("discard",String::new()),Action::Mode=>("mode",p.draft.mode.id().into()),
+                Action::Preset(name)=>("preset",(*name).into()),Action::Resume=>("resume",String::new()),Action::Discard=>("discard",String::new()),Action::Mode=>("mode",p.draft.mode.id().into()),Action::EnemyFire=>("enemy-fire",String::new()),
                 Action::Armament=>("armament",armament(app,&p.draft).map_or(String::new(),|a|a.id.clone())),
                 Action::Lookup=>("lookup",String::new()),
                 Action::NearbyAirport(code) => ("nearby-airport", code.clone()),

@@ -8,6 +8,7 @@
 //! (`model::Aircraft`), not other code. README, "Sound".
 
 pub mod bessel;
+pub mod ears;
 pub mod blasts;
 pub mod spectrum;
 pub mod exhaust;
@@ -21,6 +22,7 @@ pub mod synth;
 mod web;
 
 pub use blasts::{Blast, Blasts, Guns, Hits, Wave};
+pub use ears::{Ears, Other};
 pub use model::{Aircraft, Airframe, Cabin, Compressor, Inputs, Propeller, Station, Voices, mixed, voices};
 pub use synth::{Synth, Volume};
 

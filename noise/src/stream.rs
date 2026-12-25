@@ -122,6 +122,9 @@ streams! {
     /// When a damaged engine misses, by the flight's time
     /// (`sim::damage`).
     ENGINE_MISSES = 26, version 1;
+    /// What an enemy's pilot in Air Combat chooses, by the place the
+    /// round starts at, the enemy and the time (`combat::enemy`).
+    COMBAT_PILOT = 27, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

@@ -96,7 +96,7 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 | Joysticks | Two devices, on Linux. | [Limits](input/README.md#limits) |
 | Replay | A replay cannot repeat the tile arrival order or the device load. | [Session records](record/README.md#limits) |
 | Build tools | Rust programs get the same maths results on each host. Python tools and Rust constants use the host C library. | [Hermetic maths](tools/rust/README.md#hermetic-maths) |
-| Game elements | The SLAC Klystron Gallery is a fly-through tunnel, about 1.6 times the real section. Air Combat targets do not move or shoot. The guns have no recoil. | [SLAC tunnel](landmark/tunnel/README.md), [Air Combat](combat/README.md#limits) |
+| Game elements | The SLAC Klystron Gallery is a fly-through tunnel, about 1.6 times the real section. Air Combat enemies see through buildings and marine cloud. The guns have no recoil. | [SLAC tunnel](landmark/tunnel/README.md), [Air Combat](combat/README.md#limits) |
 
 ## Glossary
 

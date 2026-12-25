@@ -11,6 +11,7 @@
 //! | `airport` | Airport / runway | four letters, as `KSQL` | Palo Alto from its own file |
 //! | `runway` | Airport / runway | an end, as `31` or `28R` | 31 at Palo Alto, else the end most into the wind |
 //! | `mode` | Mode | `free`, or `combat`: a round of Air Combat, for an aircraft with guns | `free` |
+//! | `enemy-fire` | Enemies shoot, in Air Combat | `off`: the enemies do not shoot | on |
 //! | `date` | Time of day | UTC, as `2026-06-21` | today |
 //! | `time` | Time of day | UTC, as `05:42` or `05:42:30` | now |
 //! | `wind` | Weather | from, degrees true, and speed, kt: `270,15` | `300,5` |
@@ -81,7 +82,7 @@ pub const DEFAULT_WIND: (f64, f64) = (300.0, 5.0);
 
 /// The keys of the settings, in the order they are printed.
 pub const KEYS: &[&str] = &[
-    "aircraft", "armament", "airport", "runway", "mode", "date", "time", "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds",
+    "aircraft", "armament", "airport", "runway", "mode", "enemy-fire", "date", "time", "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds",
     "marine", "load", "sound", "damage", "tutorial", "stick", "trigger", "look", "touch", "invert", "mouse",
 ];
 
@@ -129,6 +130,8 @@ pub struct Settings {
     /// The end of the runway to start from, in capitals.
     pub runway: Option<String>,
     pub mode: Mode,
+    /// The enemies of Air Combat shoot.
+    pub enemy_fire: bool,
     /// The date, UTC: year, month, day.
     pub date: Option<(i64, u32, u32)>,
     /// The time of day, UTC, s.
@@ -175,6 +178,7 @@ impl Default for Settings {
             airport: None,
             runway: None,
             mode: Mode::Free,
+            enemy_fire: true,
             date: None,
             time: None,
             wind: DEFAULT_WIND,
@@ -289,6 +293,13 @@ impl Settings {
                 "airport" => s.airport = Some(session::index::code(value).ok_or_else(|| format!("airport={value}: four letters, as KSQL"))?),
                 "runway" => s.runway = Some(value.to_ascii_uppercase()),
                 "mode" => s.mode = Mode::from_id(value).ok_or_else(|| format!("mode={value}: free or combat"))?,
+                "enemy-fire" => {
+                    s.enemy_fire = match value {
+                        "off" => false,
+                        "on" | "" => true,
+                        _ => return Err(format!("enemy-fire={value}: off or on")),
+                    }
+                }
                 "date" => s.date = Some(date(value).ok_or_else(|| format!("date={value}: a date, as 2026-06-21"))?),
                 "time" => s.time = Some(time_of_day(value).ok_or_else(|| format!("time={value}: a time, as 05:42 or 05:42:30"))?),
                 "wind" => {
@@ -359,6 +370,7 @@ impl Settings {
         put("airport", self.airport.is_some(), self.airport.clone().unwrap_or_default());
         put("runway", self.runway.is_some(), self.runway.clone().unwrap_or_default());
         put("mode", self.mode != d.mode, self.mode.id().into());
+        put("enemy-fire", !self.enemy_fire, "off".into());
         put("date", self.date.is_some(), self.date.map_or(String::new(), |(y, m, d)| format!("{y:04}-{m:02}-{d:02}")));
         put("time", self.time.is_some(), self.time.map_or(String::new(), print_time));
         put("wind", self.wind != d.wind, format!("{},{}", self.wind.0, self.wind.1));
@@ -406,17 +418,25 @@ impl Settings {
         }
     }
 
+    /// The armament an aircraft has when none is asked for: its first, and
+    /// in Air Combat the first with guns.
+    pub fn usual(&self, all: &[sim::armament::Armament]) -> Option<usize> {
+        let armed = all.iter().position(|a| a.guns.is_some()).filter(|_| self.mode == Mode::Combat);
+        armed.or((!all.is_empty()).then_some(0))
+    }
+
     /// An aircraft with the armament the settings say; an error if it has
-    /// none of that id.
+    /// none of that id. In Air Combat one without guns is no choice.
     pub fn armed(&self, ac: &sim::Aircraft) -> Result<sim::Aircraft, String> {
         let all = &ac.description.armaments;
         let chosen = match &self.armament {
-            None => (!all.is_empty()).then_some(0),
+            None => self.usual(all),
             Some(id) => Some(all.iter().position(|a| a.id == *id).ok_or_else(|| {
                 let ids = all.iter().map(|a| a.id.as_str()).collect::<Vec<_>>().join(", ");
                 format!("armament={id}: this aircraft has {}", if ids.is_empty() { "none" } else { &ids })
             })?),
         };
+        let chosen = chosen.filter(|&i| self.mode != Mode::Combat || all[i].guns.is_some()).or(self.usual(all));
         Ok(if chosen == ac.description.fitted { ac.clone() } else { ac.armed(chosen) })
     }
 
@@ -481,7 +501,7 @@ mod tests {
     }
 
     /// Every setting set, each away from its default.
-    const EVERY: &str = "aircraft=pc21&armament=cannon&airport=KSQL&runway=30&mode=combat&date=2026-06-21&time=05:42:30&wind=270,15&temperature=22.5\
+    const EVERY: &str = "aircraft=pc21&armament=cannon&airport=KSQL&runway=30&mode=combat&enemy-fire=off&date=2026-06-21&time=05:42:30&wind=270,15&temperature=22.5\
         &pressure=1002&visibility=12&aerosol=maritime-clean&haze-height=600&clouds=SCT035CU+BKN080SC/095&marine=427,300\
         &load=170,120.5,0,10,0,40&sound=off&tutorial=climb";
 
@@ -518,6 +538,7 @@ mod tests {
                 runway: (u(i, 2) < 0.5).then(|| "12".into()),
                 date: (u(i, 3) < 0.7).then(|| sky::time::civil_from_days((u(i, 4) * 40_000.0) as i64)),
                 mode: if u(i, 50) < 0.5 { Mode::Free } else { Mode::Combat },
+                enemy_fire: u(i, 52) < 0.5,
                 time: (u(i, 5) < 0.7).then(|| match i % 3 {
                     0 => (u(i, 6) * 1440.0).floor() * 60.0,
                     1 => (u(i, 6) * 86_400.0).floor(),

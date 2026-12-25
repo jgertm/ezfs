@@ -64,6 +64,31 @@ sections = [
   [14.11, 0.54, 0.10, 0.46],
 ]
 
+# In free flight the aircraft carries nothing. In Air Combat it carries the 7.62 mm pod
+# M18A1, the USAF's SUU-11, with one GAU-2 minigun: U.S. Army FM 1-40, "Helicopter
+# Gunnery", 1973, p. 12-30: 85 inches long, 12 inches in diameter, 320 lb with 1500 rounds
+# (archive.org/details/FM_1_40_H_G_1973). The AT-38B carried it on a pylon below the
+# fuselage. No drawing of that pylon was found. Estimated: its position, ahead of the speed
+# brake, and its depth of 0.13 m.
+[[armament]]
+id = "clean"
+name = "CLEAN"
+mass = 0
+
+[[armament]]
+id = "minigun"
+name = "MINIGUN POD"
+mass = 145.15
+at = [0, -0.58, 5.73]
+muzzles = [[0, -0.58, 4.65]]
+pod = [4.65, 2.159, 0.3048] # FS of its front, length and diameter
+
+# The pilot's eye (panel.attitude.eye), through which the sight line runs forward. The
+# AT-38B had a sight of its own, for which no data was found.
+[gunsight]
+fs = 4.45
+wl = 0.99
+
 # The mean chord is 2.356 m. Its leading edge is at FS 7.795. The reference centre of
 # gravity is at 23% of it, as in NASA CR-96008. The manual gives no limits, so
 # these are estimates: 15% and 27%.
