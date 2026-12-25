@@ -21,6 +21,12 @@ py_test(
     name = "wrapper_test",
     size = "small",
     srcs = ["wrapper_test.py"],
-    data = ["//tools:bazel"],
-    env = {"WRAPPER": "$(rootpath //tools:bazel)"},
+    data = [
+        "//tools:bazel",
+        "//tools:ibazel",
+    ],
+    env = {
+        "IBAZEL": "$(rootpath //tools:ibazel)",
+        "WRAPPER": "$(rootpath //tools:bazel)",
+    },
 )

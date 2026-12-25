@@ -1,8 +1,8 @@
 """Downloads the pinned Blender for the host machine.
 
 The repository holds the unpacked Blender under `blender/` and, where the
-platform needs them, the system libraries under `sysroot/`. `info.bzl`
-tells the rules in defs.bzl where the executable and those libraries are.
+platform needs them, the system libraries under `sysroot/`. Its target
+`:blender` tells the rules in defs.bzl where they are (program.bzl).
 """
 
 load(":pins.bzl", "BLENDER_ARCHIVES", "BLENDER_VERSION", "SYSTEM_LIBRARIES")
@@ -14,37 +14,56 @@ def _host_key(rctx):
     return "{}-{}".format(name, arch)
 
 _BUILD = """\
+load("{rule}", "blender_program")
+
 package(default_visibility = ["//visibility:public"])
 
-exports_files(["{executable}"])
-
-filegroup(
-    name = "files",
-    srcs = glob(["blender/**", "sysroot/**"]),
+blender_program(
+    name = "blender",
+    executable = "{executable}",
+    files = glob({files}),
+    library_dir = "{library_dir}",
 )
 """
 
-_INFO = """\
-BLENDER_VERSION = {version}
-BLENDER_EXECUTABLE = {executable}
-BLENDER_LIBRARY_DIR = {library_dir}
-"""
+def _copy_from_disk_image(rctx, archive):
+    """Copies the application out of the archive, with macOS's own tools."""
+    image = "blender.dmg"
+    rctx.download(url = archive["urls"], sha256 = archive["sha256"], output = image)
+    mounted = rctx.path("mounted")
+
+    def run(what, arguments, always = None):
+        result = rctx.execute(arguments)
+        if result.return_code != 0:
+            if always:
+                rctx.execute(always)
+            fail("{}: {}".format(what, result.stderr or result.stdout))
+
+    detach = ["/usr/bin/hdiutil", "detach", "-force", mounted]
+    run("cannot open Blender's disk image", ["/usr/bin/hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mounted, rctx.path(image)])
+    run("cannot make a directory for Blender", ["/bin/mkdir", "-p", rctx.path("blender")], always = detach)
+    run("cannot copy Blender from its disk image", ["/bin/cp", "-R", mounted.get_child(archive["disk_image"]), rctx.path("blender")], always = detach)
+    run("cannot close Blender's disk image", detach)
+    rctx.delete(image)
 
 def _blender_repository_impl(rctx):
     key = _host_key(rctx)
     archive = BLENDER_ARCHIVES.get(key)
     if archive == None:
-        fail("No Blender {} is pinned for {}. Add one to tools/blender/pins.bzl; pinned: {}".format(
+        fail("No Blender {} is pinned for {}. Add one to tools/blender/pins.bzl; pinned: {}. Only the shapes of the aircraft need it.".format(
             BLENDER_VERSION,
             key,
             ", ".join(BLENDER_ARCHIVES.keys()),
         ))
-    rctx.download_and_extract(
-        url = archive["urls"],
-        sha256 = archive["sha256"],
-        stripPrefix = archive["strip_prefix"],
-        output = "blender",
-    )
+    if "disk_image" in archive:
+        _copy_from_disk_image(rctx, archive)
+    else:
+        rctx.download_and_extract(
+            url = archive["urls"],
+            sha256 = archive["sha256"],
+            stripPrefix = archive["strip_prefix"],
+            output = "blender",
+        )
 
     libraries = SYSTEM_LIBRARIES.get(archive.get("system_libraries", ""))
     library_dir = ""
@@ -65,11 +84,11 @@ def _blender_repository_impl(rctx):
         library_dir = "sysroot/" + libraries["library_dir"]
 
     executable = "blender/" + archive["executable"]
-    rctx.file("BUILD.bazel", _BUILD.format(executable = executable))
-    rctx.file("info.bzl", _INFO.format(
-        version = repr(BLENDER_VERSION),
-        executable = repr(executable),
-        library_dir = repr(library_dir),
+    rctx.file("BUILD.bazel", _BUILD.format(
+        rule = Label("//tools/blender:program.bzl"),
+        executable = executable,
+        files = json.encode(["blender/**"] + (["sysroot/**"] if library_dir else [])).replace(",", ", "),
+        library_dir = library_dir,
     ))
 
 blender_repository = repository_rule(

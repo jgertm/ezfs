@@ -45,13 +45,15 @@ fn a_killed_capture_takes_its_chrome_with_it() {
         // The browser, its GPU process, the zygote and the guard at least.
         wait("Chrome did not start", || group(capture.id()).len() >= 4);
         let started = group(capture.id());
+        // The guard, which has the capture's own command line: found before
+        // the signal, for it ends soon after the capture.
+        let line = |pid: &str| fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+        let guards: Vec<_> = started.iter().filter(|pid| String::from_utf8_lossy(&line(pid)).contains("about:blank\0/")).collect();
+        assert_eq!(guards.len(), 1, "of {started:?}");
         // SAFETY: a signal to the child.
         unsafe { libc::kill(capture.id() as libc::pid_t, signal) };
         if signal == libc::SIGTERM {
             // As `pkill` does it: to each process with the capture's name.
-            let line = |pid: &str| fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-            let guards: Vec<_> = started.iter().filter(|pid| String::from_utf8_lossy(&line(pid)).contains("about:blank\0/")).collect();
-            assert_eq!(guards.len(), 1, "of {started:?}");
             for pid in guards {
                 // SAFETY: a signal to a process of the capture's Chrome.
                 unsafe { libc::kill(pid.parse().unwrap(), signal) };

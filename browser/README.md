@@ -29,6 +29,17 @@ It also checks keys, touch, gamepad, clicks, links, address, reload, storage, an
 
 `//app:ready_test` prints the frames and the fetched files for each second before the flight is ready.
 
+## Sandbox
+
+Chrome needs unprivileged user namespaces for its sandbox. Ubuntu 23.10 and later block them for most programs.
+Chrome then ends with "No usable sandbox", and the test names the setting.
+
+1. Read the setting with `sysctl kernel.apparmor_restrict_unprivileged_userns`. The value 1 blocks the user namespaces.
+2. To permit them until the next start of the system, run `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`.
+
+This permits them for all programs, which removes one protection of the system.
+Do not start Chrome without its sandbox. To omit the tests that need Chrome, see the [contributor guide](../CONTRIBUTING.md#tests).
+
 ## Limits
 
 Chrome uses Dawn and Tint for WebGPU. No test runs in Firefox, which uses wgpu and naga, or in Safari.

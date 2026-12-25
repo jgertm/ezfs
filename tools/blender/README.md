@@ -25,7 +25,8 @@ Use `focus` for a close view of selected nodes. Use `sheet` for a single image o
 
 ## Build environment
 
-The [pins](pins.bzl) identify the Blender archive and the libraries for Linux x86-64.
+The [pins](pins.bzl) identify the Blender archives for Linux x86-64 and for a Mac with Apple silicon.
+They also identify the libraries that Linux needs.
 The action uses the host C library and dynamic loader. Cycles renders on the CPU.
 The [rules](defs.bzl) declare the number of CPUs for each render.
 The image writer removes timing metadata so repeated builds give identical bytes.

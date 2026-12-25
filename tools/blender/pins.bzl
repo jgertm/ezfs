@@ -27,6 +27,14 @@ BLENDER_ARCHIVES = {
         "executable": "blender",
         "system_libraries": "debian_trixie_amd64",
     },
+    # A disk image, which macOS opens itself (repo.bzl). It needs no library
+    # but the system's.
+    "macos-aarch64": {
+        "urls": ["https://download.blender.org/release/Blender4.5/blender-4.5.16-macos-arm64.dmg"],
+        "sha256": "c5cd40979f30033bc55ca84fccd00f2c1ddebb1d2f41618f220ef1f596d8b0f6",
+        "disk_image": "Blender.app",
+        "executable": "Blender.app/Contents/MacOS/Blender",
+    },
 }
 
 _DEBIAN_SNAPSHOT = "https://snapshot.debian.org/archive/debian/20261101T000000Z/"

@@ -1,5 +1,9 @@
-# The wrapper bazelisk runs, for its test (//tools/agents:wrapper_test).
-exports_files(["bazel"])
+# The wrapper bazelisk runs and the starter of ibazel, for their test
+# (//tools/agents:wrapper_test).
+exports_files([
+    "bazel",
+    "ibazel",
+])
 
 # A build with -c opt: what `DEVELOPMENT` (rust.bzl) leaves as it is.
 config_setting(
