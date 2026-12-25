@@ -13,6 +13,7 @@ building = { path = "../building" }
 landmark_format = { path = "../landmark/format" }
 landmark = { path = "../landmark" }
 lights = { package = "light_records", path = "../lights/records" }
+i_overlay = { workspace = true }
 las = { workspace = true }
 miniz_oxide = { workspace = true }
 osmpbf = { workspace = true }

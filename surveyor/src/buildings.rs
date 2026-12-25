@@ -23,7 +23,7 @@ use osmpbf::{Element, RelMemberType};
 use serde::{Deserialize, Serialize};
 use terrain::TileId;
 
-use crate::lidar;
+use crate::{lidar, remainder};
 
 /// A block's tile from `level,x,y`.
 pub fn block(text: &str) -> Result<TileId, String> {
@@ -555,6 +555,12 @@ pub struct Report {
     /// The map's parts of buildings, and the outlines drawn as their parts.
     pub parts: usize,
     pub outlines_with_parts: usize,
+    /// Of those outlines, how many have ground that no part covers, the
+    /// buildings drawn on it, and those left out for the open air that
+    /// the lidar found there.
+    pub outlines_with_remainders: usize,
+    pub remainders: usize,
+    pub open_remainders: usize,
     /// Obstacles left to a neighbour the map has a height for, or not
     /// placed for not fitting the levels of the footprint they are in.
     pub obstacles_left: usize,
@@ -589,6 +595,11 @@ const LIDAR_SPACING: f64 = 0.7;
 /// measurement: a choice, enough for a percentile to mean something.
 const ROOF_RETURNS: usize = 10;
 const GROUND_RETURNS: usize = 5;
+/// The most of a building's height that one of its levels takes, m.
+/// ESTIMATE: a hall's storey, twice an office's.
+const TALL_STOREY: f32 = 8.0;
+/// The cell, m, in which a roof read at `LIDAR_SPACING` has a return.
+const ROOFED: f64 = 2.0;
 /// Ground beside a building is taken between these distances from its
 /// outline, m: past the eaves and a wall's foot, within its lot.
 const BESIDE: [f64; 2] = [2.0, 15.0];
@@ -734,9 +745,10 @@ pub fn heights(given: Given) -> Result<(Vec<Building>, Report), String> {
     report.microsoft_heights_taken = microsoft_height.len();
 
     // The map's, less the landmarks'. An outline with parts in it is
-    // drawn as its parts (Simple 3D Buildings): each part of its kind;
-    // a part with no height of its own has the outline's, in proportion
-    // to its levels where it has them.
+    // drawn as its parts (Simple 3D Buildings), and as a building on the
+    // ground they leave (`remainder`). Each part is of its kind; a part
+    // with no height of its own has the outline's, in proportion to its
+    // levels where it has them.
     let landmark_ways: HashSet<i64> = given.landmarks.osm_ways.iter().copied().collect();
     let landmark_relations: HashSet<i64> = given.landmarks.osm_relations.iter().copied().collect();
     let theirs = |f: &Footprint| match f.source {
@@ -839,6 +851,38 @@ pub fn heights(given: Given) -> Result<(Vec<Building>, Report), String> {
     }
     all.extend(alone.into_iter().map(|m| (m, m.height.map(|h| h as f64))));
 
+    // The ground of an outline that its parts leave. The outline's
+    // height or levels are this ground's, unless a part has the same: then
+    // they are that part's. A height too great for the outline's levels is
+    // a dome's or a spire's. With neither, the lidar has the height, else
+    // the levels are the lowest part's or the kind's, the fewer.
+    let outlines: Vec<usize> = (0..given.osm.len()).filter(|&n| !given.osm[n].structure && !parts_in[n].is_empty() && !theirs(&given.osm[n])).collect();
+    let part_boxes: Vec<[f64; 4]> = parts.iter().map(|&p| bbox(&given.osm[p].rings)).collect();
+    let left: Vec<Vec<Footprint>> = laps::parallel::map(&outlines, |_, &n| {
+        let f = &given.osm[n];
+        let plane = Plane::new(f.rings[0][0]);
+        let flat = |rings: &[Vec<[f64; 2]>]| -> remainder::Rings { rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect()).collect() };
+        let b = bbox(&f.rings);
+        let over: Vec<remainder::Rings> = parts
+            .iter()
+            .zip(&part_boxes)
+            .filter(|(_, q)| q[0] < b[2] && q[2] > b[0] && q[1] < b[3] && q[3] > b[1])
+            .map(|(&p, _)| flat(&given.osm[p].rings))
+            .collect();
+        let same = |a: f32, b: f32| (a - b).abs() <= 0.1 * a.max(b);
+        let mine = parts_in[n].iter().map(|&p| &given.osm[p]);
+        let height = f.height.filter(|&h| f.levels.is_none_or(|l| h <= TALL_STOREY * l) && !mine.clone().any(|p| p.height.is_some_and(|q| same(h, q))));
+        let own = f.levels.filter(|&l| !mine.clone().any(|p| p.levels.is_some_and(|q| same(l, q))));
+        let levels = own.or_else(|| mine.filter_map(|p| p.levels).reduce(f32::min).map(|l| l.min(rules::storeys(f.kind) as f32)));
+        remainder::pieces(&flat(&f.rings), &over)
+            .into_iter()
+            .map(|rings| Footprint { rings: rings.iter().map(|r| r.iter().map(|&p| plane.from_plane(p)).collect()).collect(), height, levels, roof_height: None, roof_levels: None, ..f.clone() })
+            .collect()
+    });
+    report.outlines_with_remainders = left.iter().filter(|l| !l.is_empty()).count();
+    let first_left = all.len();
+    all.extend(left.iter().flatten().map(|f| (f, None)));
+
     // The FAA's buildings, each to the footprint it stands in.
     let obstacles: Vec<&crate::dof::Obstacle> = given.obstacles.iter().filter(|o| o.kind == "BLDG" && inside([o.lat, o.lon])).collect();
     report.obstacles = obstacles.len();
@@ -860,7 +904,8 @@ pub fn heights(given: Given) -> Result<(Vec<Building>, Report), String> {
         if heights_mapped.iter().any(|(b, h)| close(*b) && (h - o.agl).abs() <= 0.1 * o.agl) {
             return None;
         }
-        let n = (0..all.len()).find(|&n| {
+        // An obstacle in an outline with parts is one of the parts.
+        let n = (0..first_left).find(|&n| {
             let b = boxes[n];
             p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3] && shape::contains(&all[n].0.rings, p)
         })?;
@@ -885,7 +930,7 @@ pub fn heights(given: Given) -> Result<(Vec<Building>, Report), String> {
 
     // Lidar, for those the map and the FAA leave without a height.
     let asked: Vec<usize> = (0..all.len()).filter(|&n| all[n].0.height.is_none() || matches!(all[n].0.source, Source::Microsoft(..))).filter(|n| !obstacle_of.contains_key(n)).collect();
-    let lidar_of = if given.lidar.is_empty() || asked.is_empty() { HashMap::new() } else { measure(&all, &asked, given.lidar, given.geoid18, given.roof_class, [south, west, north, east])? };
+    let (lidar_of, open) = if given.lidar.is_empty() || asked.is_empty() { Default::default() } else { measure(&all, &asked, given.lidar, given.geoid18, given.roof_class, [south, west, north, east])? };
     report.lidar_asked = asked.len();
     report.lidar_measured = lidar_of.len();
     laps::lap("buildings: lidar");
@@ -908,6 +953,7 @@ pub fn heights(given: Given) -> Result<(Vec<Building>, Report), String> {
     enum Fate {
         Kept(Building),
         NoGround,
+        Open,
         Water,
         Runway,
         Landmark,
@@ -916,6 +962,9 @@ pub fn heights(given: Given) -> Result<(Vec<Building>, Report), String> {
         let m = middle(&f.rings);
         if given.plans.covers(m) {
             return Fate::Landmark;
+        }
+        if n >= first_left && open.contains(&n) {
+            return Fate::Open;
         }
         if on_runway(m) {
             return Fate::Runway;
@@ -926,15 +975,19 @@ pub fn heights(given: Given) -> Result<(Vec<Building>, Report), String> {
         let heights: Option<Vec<f64>> = f.rings[0].iter().chain(std::iter::once(&m)).map(|p| given.ground.height(p[0], p[1])).collect();
         let Some(base) = heights.map(|h| h.into_iter().fold(f64::INFINITY, f64::min)) else { return Fate::NoGround };
         let given_height = match f.source {
-            Source::Way(id) => given.overrides.get(&id).copied(),
+            Source::Way(id) if n < first_left => given.overrides.get(&id).copied(),
             _ => None,
         };
         Fate::Kept(settle(f, given_height, obstacle_of.get(&n).copied(), lidar_of.get(&n).copied(), *ms, base))
     });
     let mut buildings = Vec::new();
-    for fate in fates {
+    for (n, fate) in fates.into_iter().enumerate() {
         match fate {
-            Fate::Kept(b) => buildings.push(b),
+            Fate::Kept(b) => {
+                report.remainders += usize::from(n >= first_left);
+                buildings.push(b);
+            }
+            Fate::Open => report.open_remainders += 1,
             Fate::NoGround => report.no_ground += 1,
             Fate::Water => report.on_water += 1,
             Fate::Runway => report.on_runways += 1,
@@ -956,8 +1009,10 @@ pub fn heights(given: Given) -> Result<(Vec<Building>, Report), String> {
 /// `asked` that a survey covers: the 90th percentile of the returns of
 /// `roof_class` inside the outline, less the median of the ground's
 /// returns `BESIDE` it. Both are heights in the same survey, so the
-/// difference does not depend on its vertical datum.
-fn measure(all: &[(&Footprint, Option<f64>)], asked: &[usize], files: &[PathBuf], geoid18: &Path, roof_class: u8, [south, west, north, east]: [f64; 4]) -> Result<HashMap<usize, f64>, String> {
+/// difference does not depend on its vertical datum. And which of them
+/// are open to the sky: covered by the survey, with no roof over most of
+/// their ground.
+fn measure(all: &[(&Footprint, Option<f64>)], asked: &[usize], files: &[PathBuf], geoid18: &Path, roof_class: u8, [south, west, north, east]: [f64; 4]) -> Result<(HashMap<usize, f64>, HashSet<usize>), String> {
     let region = source::Bounds { south, west, north, east };
     let boxes: Vec<[f64; 4]> = asked.iter().map(|&n| {
         let r = &all[n].0.rings[0];
@@ -995,7 +1050,7 @@ fn measure(all: &[(&Footprint, Option<f64>)], asked: &[usize], files: &[PathBuf]
     };
     let (roof_index, ground_index) = (index(&roofs.returns), index(&ground.returns));
     let covers = |p: [f64; 2]| covered.iter().any(|c| p[0] >= c.south && p[0] <= c.north && p[1] >= c.west && p[1] <= c.east);
-    let found: Vec<Option<(usize, f64)>> = laps::parallel::map(asked, |k, &n| {
+    let found: Vec<Option<(usize, Option<f64>, bool)>> = laps::parallel::map(asked, |k, &n| {
         let f = all[n].0;
         let b = boxes[k];
         if !covers([b[0], b[1]]) || !covers([b[2], b[3]]) {
@@ -1015,7 +1070,12 @@ fn measure(all: &[(&Footprint, Option<f64>)], asked: &[usize], files: &[PathBuf]
         };
         let plane = Plane::new(f.rings[0][0]);
         let flat: Vec<Vec<[f64; 2]>> = f.rings.iter().map(|r| r.iter().map(|&q| plane.to_plane(q)).collect()).collect();
-        let mut roof: Vec<f64> = near(&roof_index, &roofs.returns).into_iter().filter(|(p, _)| shape::contains(&flat, plane.to_plane(*p))).map(|(_, h)| h).collect();
+        let on: Vec<([f64; 2], f64)> = near(&roof_index, &roofs.returns).into_iter().map(|(p, h)| (plane.to_plane(p), h)).filter(|(q, _)| shape::contains(&flat, *q)).collect();
+        // The share of the ground with a return over it, in cells wide
+        // enough for one each.
+        let cells: HashSet<(i64, i64)> = on.iter().map(|(q, _)| ((q[0] / ROOFED).floor() as i64, (q[1] / ROOFED).floor() as i64)).collect();
+        let open = cells.len() as f64 * ROOFED * ROOFED < 0.5 * shape::area(&flat);
+        let mut roof: Vec<f64> = on.into_iter().map(|(_, h)| h).collect();
         let mut beside: Vec<f64> = near(&ground_index, &ground.returns)
             .into_iter()
             .filter(|(p, _)| {
@@ -1026,15 +1086,16 @@ fn measure(all: &[(&Footprint, Option<f64>)], asked: &[usize], files: &[PathBuf]
             .map(|(_, h)| h)
             .collect();
         if roof.len() < ROOF_RETURNS || beside.len() < GROUND_RETURNS {
-            return None;
+            return Some((n, None, open));
         }
         roof.sort_by(f64::total_cmp);
         beside.sort_by(f64::total_cmp);
         let top = roof[(roof.len() * 9) / 10];
         let ground = beside[beside.len() / 2];
-        Some((n, top - ground)).filter(|(_, h)| *h > 1.0)
+        Some((n, Some(top - ground).filter(|h| *h > 1.0), open))
     });
-    Ok(found.into_iter().flatten().collect())
+    let found: Vec<(usize, Option<f64>, bool)> = found.into_iter().flatten().collect();
+    Ok((found.iter().filter_map(|f| Some((f.0, f.1?))).collect(), found.iter().filter(|f| f.2).map(|f| f.0).collect()))
 }
 
 #[cfg(test)]

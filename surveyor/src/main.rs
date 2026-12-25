@@ -12,6 +12,8 @@
 mod airport;
 #[cfg(tool_buildings)]
 mod buildings;
+#[cfg(tool_buildings)]
+mod remainder;
 #[cfg(any(tool_airport, tool_buildings))]
 mod rings;
 #[cfg(tool_airport)]

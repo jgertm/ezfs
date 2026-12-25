@@ -48,8 +48,8 @@ TOOLS = {
     ),
     # building-footprints, microsoft-buildings, building-heights
     "buildings": (
-        ["buildings.rs", "rings.rs", "datum.rs", "dof.rs", "lidar.rs"],
-        ["//building", "//lights/records", "//mapfile", "//terrain:format", "//tiler:source", "@crates//:glam", "@crates//:las", "@crates//:miniz_oxide", "@crates//:osmpbf", "//landmark/format", "//landmark/records", "//landmark:ground"],
+        ["buildings.rs", "rings.rs", "datum.rs", "dof.rs", "lidar.rs", "remainder.rs"],
+        ["//building", "//lights/records", "//mapfile", "//terrain:format", "//tiler:source", "@crates//:glam", "@crates//:i_overlay", "@crates//:las", "@crates//:miniz_oxide", "@crates//:osmpbf", "//landmark/format", "//landmark/records", "//landmark:ground"],
     ),
     # spans
     "spans": (
@@ -88,6 +88,7 @@ ALL_DEPS = [
     "@crates//:clap",
     "@crates//:csv",
     "@crates//:glam",
+    "@crates//:i_overlay",
     "@crates//:las",
     "@crates//:miniz_oxide",
     "@crates//:osmpbf",
