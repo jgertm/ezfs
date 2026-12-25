@@ -16,18 +16,24 @@
 //! token. The server keeps a chunk only if the SHA-256 of the token is
 //! in the keys file. It keeps the chunk in the directory of that key's
 //! device. Without a keys file it keeps no chunk.
+//!
+//! `/adsb/trace/<address>/<day>` answers the trace of an aircraft on a
+//! UTC day, as `/adsb/trace/71be20/2024-07-04`, or the `latest`, from
+//! adsb.lol (adsb/README.md). `/adsb?url=<link>` is the page that flies
+//! the recording a link shows. No address in a request is ever asked.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, State};
+use axum::http::header::{CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, ETAG, IF_NONE_MATCH, LINK, LOCATION, RETRY_AFTER};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use clap::Parser;
@@ -84,6 +90,21 @@ struct Cli {
     /// go first
     #[arg(long, default_value_t = 20)]
     records_cap_gib: u64,
+
+    /// Directory to keep the traces of recorded flights in: by default
+    /// ~/.local/state/ezfs/traces
+    #[arg(long)]
+    traces_dir: Option<PathBuf>,
+
+    /// The most the traces may take, MiB: the oldest go first
+    #[arg(long, default_value_t = 256)]
+    traces_cap_mib: u64,
+
+    /// Ask this host for recorded flights and their weather, as
+    /// http://127.0.0.1:1, in place of adsb.lol, GitHub and the Iowa
+    /// Environmental Mesonet: for a test, which asks no other machine
+    #[arg(long, value_name = "ORIGIN")]
+    traces_from: Option<String>,
 }
 
 /// The most a chunk of a session record may be, bytes: five minutes of
@@ -155,6 +176,66 @@ async fn receive_record(State(site): State<Site>, axum::extract::Path((session, 
         Ok(Err((status, e))) => (status, e).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
+}
+
+/// The trace of an aircraft on a day, gzipped JSON, or why there is none
+/// in the words the page shows.
+async fn recorded_trace(State(site): State<Site>, axum::extract::Path((icao, day)): axum::extract::Path<(String, String)>, request: axum::extract::Request) -> Response {
+    use recording::fetch::Failure;
+    let latest = day == "latest";
+    let (Some(icao), true, at) = (recording::link::icao(&icao), icao.len() <= 7, recording::link::day(&day)) else {
+        return (StatusCode::BAD_REQUEST, "not an aircraft's address").into_response();
+    };
+    if at.is_none() && !latest {
+        return (StatusCode::BAD_REQUEST, "not a day").into_response();
+    }
+    let never = (CACHE_CONTROL, "no-store");
+    match site.traces.trace(&icao, at, visitor(&request)).await {
+        // The licence goes with the data: Open Database License 1.0, 4.2.
+        Ok(trace) => (
+            [(CONTENT_TYPE, "application/json"), (CONTENT_ENCODING, "gzip"), (CACHE_CONTROL, "private, max-age=600"), (LINK, TRACE_LICENCE)],
+            trace,
+        )
+            .into_response(),
+        Err(Failure::Busy(wait)) => {
+            (StatusCode::SERVICE_UNAVAILABLE, [never, (RETRY_AFTER, &format!("{:.0}", wait.ceil()))], Failure::Busy(wait).to_string()).into_response()
+        }
+        Err(Failure::Fault) => (StatusCode::BAD_GATEWAY, [never], Failure::Fault.to_string()).into_response(),
+        Err(failure) => (StatusCode::NOT_FOUND, [never], failure.to_string()).into_response(),
+    }
+}
+
+/// The weather reports of some airports about an hour, as the archive has
+/// them: `/adsb/weather/KSFO-KOAK/<POSIX seconds>`.
+async fn past_weather(State(site): State<Site>, axum::extract::Path((stations, utc)): axum::extract::Path<(String, i64)>, request: axum::extract::Request) -> Response {
+    use recording::weather;
+    let stations: Option<Vec<String>> = stations.split('-').map(weather::station).collect();
+    let Some(stations) = stations.filter(|s| s.len() <= weather::STATIONS && (0..=1 << 36).contains(&utc)) else {
+        return (StatusCode::BAD_REQUEST, "not airports and a time").into_response();
+    };
+    match site.traces.reports(&stations, weather::hour(utc as f64), visitor(&request)).await {
+        Ok(reports) => ([(CONTENT_TYPE, "text/plain; charset=utf-8"), (CACHE_CONTROL, "private, max-age=600")], reports).into_response(),
+        Err(failure) => (StatusCode::BAD_GATEWAY, [(CACHE_CONTROL, "no-store")], failure.to_string()).into_response(),
+    }
+}
+
+/// Who asks, by the address of the connection.
+fn visitor(request: &axum::extract::Request) -> IpAddr {
+    request.extensions().get::<ConnectInfo<SocketAddr>>().map_or(IpAddr::V4(Ipv4Addr::LOCALHOST), |c| c.0.ip())
+}
+
+/// Whose a trace is, and its licence, as links (RFC 8288).
+const TRACE_LICENCE: &str = "<https://opendatacommons.org/licenses/odbl/1-0/>; rel=\"license\", <https://adsb.lol/>; rel=\"author\"; title=\"adsb.lol\"";
+
+/// The page that flies the recording a link shows: the simulator's, with
+/// the link in its address. The link is all that is after `url=`, because
+/// one that was pasted as it is has `&` in it too.
+async fn recorded(uri: Uri) -> Response {
+    let query = uri.query().unwrap_or("");
+    let link = query.strip_prefix("url=").or_else(|| query.split_once("&url=").map(|(_, link)| link)).unwrap_or("");
+    let link = recording::link::decoded(link).unwrap_or_default();
+    let to = if link.is_empty() { "/".to_string() } else { format!("/?adsb={}", recording::link::encoded(&link)) };
+    (StatusCode::FOUND, [(LOCATION, to), (CACHE_CONTROL, "no-store".into())]).into_response()
 }
 
 /// The most a session's telemetry file grows to, bytes: about four
@@ -229,6 +310,8 @@ struct Site {
     latency: std::time::Duration,
     telemetry: Arc<Telemetry>,
     records: Arc<Records>,
+    /// The traces of recorded flights.
+    traces: Arc<adsb::Keeper>,
 }
 
 fn hash(bytes: &[u8]) -> u64 {
@@ -520,6 +603,11 @@ async fn serve() -> io::Result<()> {
             keys: cli.record_keys.unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config/ezfs/record_keys")),
             cap: cli.records_cap_gib << 30,
         }),
+        traces: Arc::new(adsb::Keeper::new(
+            cli.traces_from.map_or_else(recording::fetch::Hosts::default, |host| recording::fetch::Hosts { api: host.clone(), archive: host.clone(), weather: host }),
+            cli.traces_dir.unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state/ezfs/traces")),
+            cli.traces_cap_mib << 20,
+        )),
     };
     let (address, port) = (cli.address, cli.port);
     let listener = tokio::net::TcpListener::bind((address, port))
@@ -538,7 +626,7 @@ async fn serve() -> io::Result<()> {
         println!("ezfs at http://localhost:{port}/ (listening on {address} only)");
     }
 
-    axum::serve(listener, router(site)).await
+    axum::serve(listener, router(site).into_make_service_with_connect_info::<SocketAddr>()).await
 }
 
 /// What a receiver of session records answers (`--records-only`): the
@@ -555,6 +643,10 @@ fn router(site: Site) -> Router {
         // A larger body is refused before it is read.
         .route("/telemetry", axum::routing::post(receive_telemetry).layer(DefaultBodyLimit::max(telemetry::MAX_BYTES)))
         .route("/records/{session}/{chunk}", axum::routing::post(receive_record).layer(DefaultBodyLimit::max(RECORD_MAX)))
+        .route("/adsb", axum::routing::get(recorded))
+        .route("/adsb/", axum::routing::get(recorded))
+        .route("/adsb/trace/{icao}/{day}", axum::routing::get(recorded_trace))
+        .route("/adsb/weather/{stations}/{utc}", axum::routing::get(past_weather))
         .fallback(file)
         // Compresses text and wasm, at the fastest level, which already
         // shrinks the wasm severalfold. Data that is compressed in the file
@@ -604,6 +696,12 @@ mod tests {
         assert!(!kept.contains(&telemetry::file_name(start.started, &id)), "the oldest is gone");
     }
 
+    /// Traces from hosts that do not answer: no test asks another machine.
+    fn traces(root: &Path) -> Arc<adsb::Keeper> {
+        let host = || "http://127.0.0.1:1".to_string();
+        Arc::new(adsb::Keeper::new(recording::fetch::Hosts { api: host(), archive: host(), weather: host() }, root.join("traces"), 1 << 20))
+    }
+
     /// Answers a request for `target`, sent as it is written, with
     /// nothing normalised on the way, by a server of `root`: the status.
     fn status(root: &Path, target: &str) -> u16 {
@@ -622,6 +720,7 @@ mod tests {
             latency: std::time::Duration::ZERO,
             telemetry: Arc::new(Telemetry { dir: root.join("telemetry"), written: Mutex::default() }),
             records: Arc::new(Records { dir: root.join("records"), keys: root.join("record_keys"), cap: 1 << 30 }),
+            traces: traces(root),
         };
         let listener = runtime.block_on(tokio::net::TcpListener::bind(("127.0.0.1", 0))).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -701,6 +800,32 @@ mod tests {
         assert_eq!(fs::read(root.join("records/steamdeck").join(session).join("00000.rec")).unwrap(), body);
     }
 
+    /// A trace is asked for by an address and a day and nothing else, and
+    /// a link goes into the page's address whole.
+    #[test]
+    fn a_recorded_flight_is_named_by_address_and_day() {
+        let root = PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("run by bazel")).join("recorded");
+        fs::create_dir_all(&root).unwrap();
+        for target in ["/adsb/trace/71be2/2024-07-04", "/adsb/trace/71be20/2024-02-30", "/adsb/trace/71be20/https:%2F%2Fexample.org", "/adsb/trace/71be20,71be21/latest"] {
+            assert_eq!(status(&root, target), 400, "{target}");
+        }
+        assert_eq!(status(&root, "/adsb/trace/71be20/2020-01-01"), 404);
+        assert_eq!(status(&root, "/adsb/trace/71be20/2024-07-04"), 502, "no host answers");
+        for target in ["/adsb/weather/KSF/1720000000", "/adsb/weather/KSFO/now", "/adsb/weather/KSFO&x=1/1720000000"] {
+            assert_eq!(status(&root, target), 400, "{target}");
+        }
+        assert_eq!(status(&root, "/adsb/weather/KSFO-KOAK/1720000000"), 502);
+        assert_eq!(status(&root, "/adsb"), 302);
+        let to = |target: &str| {
+            let response = tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(recorded(target.parse().unwrap()));
+            response.headers()[LOCATION].to_str().unwrap().to_string()
+        };
+        let page = "/?adsb=https%3A%2F%2Fglobe.example.org%2F%3Ficao%3D71be20%26showTrace%3D2024-07-04";
+        assert_eq!(to("/adsb?url=https://globe.example.org/?icao=71be20&showTrace=2024-07-04"), page, "as it was pasted");
+        assert_eq!(to("/adsb?url=https%3A%2F%2Fglobe.example.org%2F%3Ficao%3D71be20%26showTrace%3D2024-07-04"), page);
+        assert_eq!(to("/adsb?url=//example.org"), "/?adsb=%2F%2Fexample.org");
+    }
+
     /// The page names the commit of a site that has one.
     #[test]
     fn the_page_names_the_commit() {
@@ -713,6 +838,7 @@ mod tests {
             latency: std::time::Duration::ZERO,
             telemetry: Arc::new(Telemetry { dir: root.join("telemetry"), written: Mutex::default() }),
             records: Arc::new(Records { dir: root.join("records"), keys: root.join("record_keys"), cap: 0 }),
+            traces: traces(&root),
         };
         fs::write(root.join(site::INDEX), r#"<meta name="ezfs-commit" content="">"#).unwrap();
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();

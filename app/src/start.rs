@@ -80,6 +80,8 @@
 //! | `scale` | the share of the canvas's size the scene is drawn at, from 0.25 to 1, the picture scaled up to the canvas, as `0.75`; `off` for the full size always, at full detail. Without it a flight's scale, detail and rate are chosen as it flies to hold the display's rate or a whole fraction of it, 30 at the least (`render::scale`, README "Render scale"); a still picture is drawn at the full size | chosen |
 //! | `fidelity` | `slow:K`: the GPU's times the fidelity is told are K times what they were, as on a GPU K times slower: for timing what it would choose on such a GPU (`//app:fidelity_trace_test`); `fed`: told nothing of the page's own frames, only what a test gives `window.ezfsFidelityFeed` (app/src/fidelity.rs); neither for flying; `least:S`: the rate is kept down to a picture of S of the full size, 0.5 to 1 | `least:0.75` |
 //! | `telemetry` | present: the page sends the server it was loaded from what it runs on, once, and how it runs, about every second, and says `telemetry` in the panel at the top right (`beacon.rs`; README, "Telemetry"). Nothing is sent without it | absent |
+//! | `trace` | the name of a recorded flight (`recorded`), its aircraft and its time, from a file on this device or from adsb.lol: the aircraft of its type flies its path. `aircraft` puts another in its place, and `date` with `time` say the moment to start at | none |
+//! | `adsb` | a link to a recorded flight on a map (`recording::link`): the address then has its `trace` | none |
 //! | `fresh` | present: the tab's recovery from a lost device (a smaller budget) and the flight a reload left are forgotten, and the page starts as in a new tab (`recover::forget`, `resume::forget`) | absent |
 //! | `freeze` | seconds the page's thread is held, once, as its picture is complete: for a test that the watchdog says so (`beacon::watch`) | none |
 //! | `break-shader` | a draw's name, as `terrain`: its shader is given a line that does not compile, so that the page's start fails there, for a test of what it then shows and sends; with `:internal` after it, as `terrain:internal`, its making is said to fail with an internal error of the browser's (`render::scopes`), as a browser's compiler that fails on a shader says | none |
@@ -225,6 +227,15 @@ pub struct Start {
     /// When the device is to be lost on purpose, for a test of what the
     /// page does then (`recover`).
     pub lose: Option<Lose>,
+    /// The recorded flight to fly, by its name, and its path once it is
+    /// read (`recorded::opened`).
+    pub trace: Option<String>,
+    pub path: Option<std::rc::Rc<flightpath::Path>>,
+    /// The link to the recorded flight to fly (`recording::link`).
+    pub adsb: Option<String>,
+    /// What the player is told of the recording as it begins, and until
+    /// when, UTC.
+    pub note: Option<(String, f64)>,
     /// The tab's recovery and the flight a reload left forgotten.
     pub fresh: bool,
     /// Seconds the page's thread is held once its picture is complete:
@@ -306,6 +317,10 @@ impl Default for Start {
             lose: None,
             freeze: None,
             fresh: false,
+            trace: None,
+            path: None,
+            adsb: None,
+            note: None,
             probe: Vec::new(),
             manifest: crate::assets::MANIFEST.into(),
             lights: crate::flight::Switches::default(),
@@ -335,7 +350,7 @@ pub const HOME: &str = "KPAO";
 pub const DEFINING: &[&str] = &[
     "airport", "runway", "mode", "lat", "lon", "agl", "heading", "pitch", "bank", "speed", "camera", "paused", "stepped", "carried", "turn", "sway", "date", "time",
     "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds", "marine", "turbulence", "aircraft", "armament", "manifest", "load", "lights", "rpm",
-    "propeller-angle", "gear", "chase",
+    "propeller-angle", "gear", "chase", "trace", "adsb",
 ];
 
 /// Where a flight starts: the airport, by its location indicator, its
@@ -748,6 +763,9 @@ pub fn parse(query: &str) -> Result<Start, String> {
                     .ok_or_else(|| format!("volume={value}: a level from 0 to 4, 1 as it is made"))?
             }
             "telemetry" => start.telemetry = true,
+            "trace" if value.is_empty() => return Err("trace=: a recording's name".into()),
+            "trace" => start.trace = Some(value.into()),
+            "adsb" => start.adsb = Some(value.into()),
             "fresh" if value.is_empty() => start.fresh = true,
             "freeze" => start.freeze = Some(value.parse::<f64>().ok().filter(|s| (0.0..=60.0).contains(s)).ok_or_else(|| format!("freeze={value}: seconds, up to 60"))?),
             "break-shader" if value.is_empty() => return Err("break-shader=: a draw's name, as terrain".into()),
@@ -836,6 +854,12 @@ pub fn weather(start: &Start) -> Weather {
     start.settings.weather()
 }
 
+/// The air a start is solved in: a recorded flight's is at its ground
+/// speed, in its wind at its time.
+pub fn solved_in(start: &Start) -> (Weather, Option<f64>) {
+    if start.path.is_some() { (weather(start), Some(utc(start, 0.0))) } else { (Weather::STANDARD, None) }
+}
+
 /// The aircraft as the settings load it (`load`), and its loads, kg a
 /// station: `base` and None at its reference loading.
 pub fn loaded(start: &Start, base: &Aircraft) -> Result<(Aircraft, Option<sim::loading::Loads>), String> {
@@ -870,6 +894,9 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
 /// The flight to start with where it is asked for, nothing solved yet:
 /// `finished` makes the rest of it.
 pub fn begin(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site) -> Beginning {
+    if let Some(begun) = start.path.as_ref().and_then(|path| session::flight::begin_on(ac, earth, path, utc(start, 0.0))) {
+        return begun;
+    }
     let heading = start.heading.map_or(site.heading, f64::to_radians);
     let (lat, lon) = place(start, site);
     let (lat, lon) = (lat.to_radians(), lon.to_radians());
@@ -899,7 +926,9 @@ fn speed(start: &Start, ac: &Aircraft) -> f64 {
 
 /// The flight `placed` (`begin`), with all else that the start asks for.
 pub fn finished(start: &Start, ac: &Aircraft, earth: &Earth, placed: Flight, utc: f64) -> Flight {
-    let placed = if start.agl > 0.0 {
+    let placed = if start.path.is_some() {
+        placed
+    } else if start.agl > 0.0 {
         // Nose up is a turn about the body's right, its y axis; a bank
         // to the right then one about its forward x axis.
         let level = placed.state.att;
@@ -924,7 +953,7 @@ pub fn finished(start: &Start, ac: &Aircraft, earth: &Earth, placed: Flight, utc
         spool: start.rpm.map_or(0.0, |(_, rate)| rate),
         ..placed
     };
-    let placed = if start.autopilot {
+    let placed = if start.autopilot && start.path.is_none() {
         let off = session::autopilot::Autopilot { heading: start.autopilot_heading.map(|h| h.to_radians().rem_euclid(std::f64::consts::TAU)), ..placed.autopilot };
         Flight { autopilot: session::autopilot::toggle(ac, earth, &off, &placed.state, &placed.controls), ..placed }
     } else {
@@ -942,7 +971,7 @@ pub fn finished(start: &Start, ac: &Aircraft, earth: &Earth, placed: Flight, utc
         turn: start.turn.to_radians(),
         sway: [start.sway.0.to_radians(), start.sway.1.to_radians()],
         weather: weather(start),
-        utc,
+        utc: if start.path.is_some() { placed.utc } else { utc },
         lights: start.lights,
         look: session::look::Look {
             chase: session::look::Offset { yaw: start.look.0.to_radians(), pitch: start.look.1.to_radians() },

@@ -99,6 +99,7 @@ mod resume;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "native/resume.rs"]
 mod resume;
+mod recorded;
 mod scene;
 mod settings;
 mod start;
@@ -1133,6 +1134,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     app.hud.set_html("help-rows", &hud::help_table(&input::help(air_combat::taught(app), flying_pad(app))));
     let setup = match &app.setup {
         Some(setup) => input::setup::panel(setup, app.saved.contains_key(&setup.id)),
+        None if app.setup_note.is_empty() => app.start.note.as_ref().filter(|(_, until)| app.flight.utc < *until).map_or(String::new(), |(note, _)| note.clone()),
         None => app.setup_note.to_string(),
     };
     app.hud.set("setup", &setup);
@@ -1170,12 +1172,16 @@ fn frame(app: &mut App, now: f64) -> bool {
                 (flight, Some(run))
             }
             run if waiting || app.pause.is_some() || app.replay_hold => (app.flight, run),
-            run => (flight::tick(&app.aircraft, earth, &app.flight, &inputs, dt), run),
+            run => (flight::tick_along(&app.aircraft, earth, app.start.path.as_deref(), &app.flight, &inputs, dt), run),
         };
         let sky = matches!(app.noise, Noise::There).then_some(app.flight.utc);
         let flown = flight.state;
         let (combat, sight) = air_combat::frame(&app.aircraft, earth, combat, &app.flight, &mut flight, sky, app.start.fight.is_some(), !app.start.settings.enemy_fire);
-        if app.tutorial.is_none() {
+        // Nor is a crash shown that the player had no part in: a recording
+        // can end just before the real one. A move of the stick lets go of
+        // the autopilot, and the flight is the player's.
+        let recorded = app.start.path.is_some() && app.flight.autopilot.engaged;
+        if app.tutorial.is_none() && !recorded {
             flight = ending::after(&app.aircraft, earth, &app.flight, &flown, &flight, combat.as_ref());
         }
         let shown = session::ending::drawn(&flight);
@@ -3013,6 +3019,11 @@ fn obey(app: &mut App, command: Command) {
         app.flight = flight;
     }
     if let Some(placing) = placing {
+        // The start of its own ends a recorded flight.
+        let dropped = recorded::leave(app);
+        if !dropped.is_empty() {
+            remember(app, dropped);
+        }
         place_for_now(app, placing);
         repicture(app);
         // A reload now does not resume the flight before.
@@ -3259,6 +3270,9 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     #[cfg(not(target_arch = "wasm32"))]
     let _ = build;
     // A tutorial flies its own flight; the address keeps its settings.
+    // A recorded flight says where and when it is.
+    let (start, opened) = recorded::opened(&window, start, None).await?;
+    recorded::address(&window, &start);
     let address = start::kept(&start);
     let start = start::flown(&start);
     loading::began(&window, "assets", "");
@@ -3402,8 +3416,14 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     // terrain's index and the airport's. They are small and come first.
     // The ground under the flight is asked for as soon as they have
     // come, beside the large files of the start, not after them.
+    let terrain = async {
+        match opened {
+            Some(terrain) => Ok(terrain),
+            None => tiles::open().await,
+        }
+    };
     let placed = async {
-        let ((entries, entry, text, model), terrain, home, index) = futures_util::future::try_join4(load_aircraft(&start), tiles::open(), assets::load_text(assets::AIRPORT), index).await?;
+        let ((entries, entry, text, model), terrain, home, index) = futures_util::future::try_join4(load_aircraft(&start), terrain, assets::load_text(assets::AIRPORT), index).await?;
         let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;
         let base = start.settings.armed(&base).map_err(error)?;
         let model = breaking::breakable(model, &base);
@@ -3493,7 +3513,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         ground.as_mut().await;
         let (geoid, geoid_digest) = ground.as_mut().take_output().expect("taken once")?;
         let (flight, combat) = restored.unwrap_or_else(|| {
-            let flight = with_earth(&geoid, &terrain.borrow().tiles, (sim::atmosphere::Weather::STANDARD, None), |earth| {
+            let flight = with_earth(&geoid, &terrain.borrow().tiles, start::solved_in(&start), |earth| {
                 flight::Flight { loads, ..start::flight(&start, &loaded, earth, &site, utc) }
             });
             (flight, None)
@@ -3858,6 +3878,9 @@ fn hooks(app: &Shared) {
 /// whoever asks loads the page instead.
 async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     let start = start::parse(query).map_err(error)?;
+    let terrain = shared.borrow().terrain.clone();
+    let window = shared.borrow().window.clone();
+    let (start, _) = recorded::opened(&window, start, Some(terrain)).await?;
     let address = start::kept(&start);
     let start = start::flown(&start);
     let unindexed = {
@@ -3900,7 +3923,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     let utc = start::utc(&start, platform::utc_ms() / 1000.0);
     app.base = start.settings.armed(&app.base).map_err(error)?;
     let (loaded, loads) = start::loaded(&start, &app.base).map_err(error)?;
-    let flight = with_earth(&app.geoid, &terrain.borrow().tiles, (sim::atmosphere::Weather::STANDARD, None), |earth| {
+    let flight = with_earth(&app.geoid, &terrain.borrow().tiles, start::solved_in(&start), |earth| {
         flight::Flight { loads, ..start::flight(&start, &loaded, earth, &chosen.site, utc) }
     });
     app.code = chosen.code;

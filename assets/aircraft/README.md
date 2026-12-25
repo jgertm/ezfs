@@ -49,6 +49,11 @@ The [pose implementation](../../model/src/lib.rs) and the [model check](../../to
 - An airbrake uses zero for retracted and one for extended. The nose wheel uses a fraction of its steering travel.
 - Propeller and wheel inputs use radians. Wheel radius, ground height, and ground pitch determine the rotation for a distance travelled.
 
+## Type designators
+
+Put the type designator of ICAO Doc 8643 in `icao_type`. The menu shows it, and a recorded flight finds its aircraft by it.
+Put the designators of other variants of the same aircraft in `icao_types_like`. Do not list a different aircraft there.
+
 ## Speeds for the pilot
 
 Put speed values, units, configuration, conditions, and sources in the airframe speed records.

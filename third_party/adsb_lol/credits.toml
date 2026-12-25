@@ -1,0 +1,26 @@
+# Who is credited for what the simulator asks for when a player opens a
+# link to a recorded flight: adsb/README.md. Nothing of it is in the
+# repository or the build.
+
+[[source]]
+name = "adsb.lol"
+provider = "adsb.lol and the people who feed it"
+licence = "Open Database License 1.0"
+licence_url = "https://opendatacommons.org/licenses/odbl/1-0/"
+licence_statement = "The archive's README: \"This database is made available under the Open Database License: http://opendatacommons.org/licenses/odbl/1.0/.\" The API's page: \"license: ODbL 1.0\"."
+licence_source = "https://github.com/adsblol/globe_history_2026, https://www.adsb.lol/docs/open-data/api/"
+licence_checked = "2026-12-25"
+url = "https://adsb.lol"
+attribution = "adsb.lol"
+attribution_url = "https://adsb.lol"
+use = "The recordings of real flights that a player opens by a link. The files are not changed."
+
+[[source]]
+name = "Iowa Environmental Mesonet"
+provider = "Iowa State University"
+licence = "Public domain"
+licence_statement = "The disclaimer: \"The materials found on this website are in the public domain and may be used freely by anyone for any lawful purpose.\" and \"Attributing the Iowa Environmental Mesonet of Iowa State University would be appreciated.\" The footer of the page has a copyright line of the university."
+licence_source = "https://mesonet.agron.iastate.edu/disclaimer.php"
+licence_checked = "2026-12-25"
+url = "https://mesonet.agron.iastate.edu/request/download.phtml"
+use = "The weather reports of airports at the hour of a recorded flight."

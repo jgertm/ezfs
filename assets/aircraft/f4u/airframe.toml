@@ -1,5 +1,6 @@
 name = "Vought F4U-1D Corsair"
 icao_type = "F4U"
+icao_types_like = ["CORS"]  # the designator of ICAO Doc 8643; icao_type is the name on the menu
 
 [units]
 length = "m"

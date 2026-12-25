@@ -36,6 +36,10 @@ another source (`unit`, `value`, `source`, `tolerance`, a fraction) that
 assets/aircraft/speeds_test.rs holds it to, as a modelled Vy to a pilot
 report's climb speed.
 
+`icao_types_like` lists the type designators (ICAO Doc 8643) of other
+variants of the same aircraft: a recorded flight of one flies this
+aircraft. An airframe file without the list gives an empty one.
+
 `panel` is the airframe file's `[panel]`, the cockpit panel that the
 overlay draws (assets/aircraft/README.md, "Cockpit panel"), or null.
 `home` is the airport it starts at, the airframe file's `home_airport`, or null
@@ -47,6 +51,7 @@ Combat is played with an aircraft that has some with guns.
 
 import argparse
 import json
+import re
 import sys
 import tomllib
 
@@ -132,6 +137,13 @@ def speeds(airframe, modelled, where):
     return [speed(kind, tables[kind], modelled, "{}: speeds.{}".format(where, kind)) for kind in KINDS]
 
 
+def designators(value, where):
+    """An airframe file's `icao_types_like`; raises ValueError if one is not a type designator."""
+    if not isinstance(value, list) or not all(isinstance(d, str) and re.fullmatch("[A-Z][A-Z0-9]{1,3}", d) for d in value):
+        raise ValueError("{}: icao_types_like: type designators of ICAO Doc 8643, not {!r}".format(where, value))
+    return value
+
+
 def numbers(value, count, where):
     """`count` numbers as they are; raises ValueError otherwise."""
     if not isinstance(value, list) or len(value) != count or not all(isinstance(v, (int, float)) for v in value):
@@ -193,6 +205,7 @@ def entry(id, airframe_path, model, flight, picture, model_speeds):
         "id": id,
         "name": airframe["name"],
         "icao_type": airframe["icao_type"],
+        "icao_types_like": designators(airframe.get("icao_types_like", []), airframe_path),
         "model": model,
         "flight": flight,
         "preview": picture or None,

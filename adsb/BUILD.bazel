@@ -1,0 +1,53 @@
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
+
+# What asks adsb.lol for the trace of a flight, for the server and the
+# native program: README.md.
+rust_library(
+    name = "adsb",
+    srcs = ["src/lib.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//recording",
+        "@crates//:bytes",
+        "@crates//:futures-util",
+        "@crates//:http-body-util",
+        "@crates//:hyper",
+        "@crates//:hyper-rustls",
+        "@crates//:hyper-util",
+        "@crates//:rustls",
+        "@crates//:tokio",
+        "@crates//:webpki-roots",
+    ],
+)
+
+rust_test(
+    name = "adsb_unit_test",
+    size = "small",
+    crate = ":adsb",
+    edition = "2024",
+)
+
+# Served at adsb/ on the public site, which has no such service.
+# //server answers there itself.
+filegroup(
+    name = "page",
+    srcs = ["index.html"],
+    visibility = ["//web:__pkg__"],
+)
+
+# The searches, asked of a server in the test. No test asks adsb.lol or
+# GitHub.
+rust_test(
+    name = "adsb_test",
+    size = "small",
+    srcs = ["tests/keeper.rs"],
+    edition = "2024",
+    deps = [
+        ":adsb",
+        "//recording",
+        "//recording:made_archive",
+        "@crates//:axum",
+        "@crates//:tokio",
+    ],
+)

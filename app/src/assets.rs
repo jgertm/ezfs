@@ -465,7 +465,13 @@ pub async fn stars() -> Result<Vec<sky::stars::Star>, Error> {
 pub struct Entry {
     pub id: String,
     pub name: String,
+    /// The type designator of ICAO Doc 8643, which the menu shows. The
+    /// F4U's is `CORS`, in `icao_types_like`.
     pub icao_type: String,
+    /// The designators of other variants of the same aircraft, which a
+    /// recorded flight of one flies with this one.
+    #[serde(default)]
+    pub icao_types_like: Vec<String>,
     /// Where its model, its flight model and a picture of it are served.
     pub model: String,
     pub flight: String,

@@ -7,6 +7,7 @@ pub fn line(step: &str, detail: &str) -> Option<String> {
     Some(match step {
         "webgpu" => "looking for WebGPU".into(),
         "assets" => "loading data".into(),
+        "recording" => "finding the recording".into(),
         "renderer" => "starting the renderer".into(),
         "adapter" => "asking for the GPU".into(),
         "device" => "opening the GPU".into(),
