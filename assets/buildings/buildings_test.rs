@@ -228,6 +228,44 @@ fn an_outline_stands_where_its_parts_leave_it_open() {
     }
 }
 
+/// The roofs that the lidar shows to slope from their walls, as they are
+/// drawn at the two finest levels: over the whole of each building, once,
+/// and no higher than they were measured. Stanford's campus has most.
+#[test]
+fn hipped_roofs_cover_their_buildings() {
+    let list: Vec<&Building> = buildings().iter().filter(|b| b.roof == building::Roof::Hipped && b.basis == Basis::Lidar && b.kind != building::Kind::House).collect();
+    let campus = list.iter().filter(|b| (37.419..37.444).contains(&b.rings[0][0][0]) && (-122.186..-122.152).contains(&b.rings[0][0][1])).count();
+    assert!(campus > 150, "{campus} pitched roofs on the campus");
+    let (mut triangles, mut flat, mut slowest) = (0, Vec::new(), (std::time::Duration::ZERO, list[0].source));
+    for level in [16, 15] {
+        for b in &list {
+            let origin = building::look::foot_of(&b.rings, b.base);
+            let (part, _) = building::lod::individuals(level, &[*b], origin).remove(0);
+            let clock = std::time::Instant::now();
+            let mesh = building::mesh::mesh(&part, origin);
+            slowest = slowest.max((clock.elapsed(), b.source));
+            let up = building::mesh::axes(origin)[2].as_vec3();
+            let at = |i: u32| mesh.vertices[i as usize].position - part.anchor;
+            let (mut ground, mut level_roof) = (0.0, true);
+            for t in mesh.indices.chunks_exact(3) {
+                let [a, b, c] = [at(t[0]), at(t[1]), at(t[2])];
+                ground += (b - a).cross(c - a).dot(up) / 2.0;
+                let high = [a, b, c].map(|p| p.dot(up));
+                level_roof &= high.iter().all(|h| (h - high[0]).abs() < 0.01) || (b - a).cross(c - a).normalize_or_zero().dot(up) < 0.1;
+                assert!(high.iter().all(|&h| h < part.height + part.rise + 0.1), "{:?}: a roof over its top", mesh.vertices.len());
+            }
+            let outline = shape::area(&part.rings.iter().map(|r| r.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect::<Vec<_>>());
+            assert!((ground as f64 - outline).abs() < 0.01 * outline, "{:?}: a roof of {ground:.0} m² over {outline:.0}", b.source);
+            triangles += mesh.indices.len() / 3;
+            if level_roof {
+                flat.push((level, b.source, part.rings.iter().map(|r| r.len()).sum::<usize>()));
+            }
+        }
+    }
+    eprintln!("{} pitched roofs, {campus} on the campus; {triangles} triangles at two levels; slowest {slowest:?}; drawn flat {flat:?}", list.len());
+    assert!(flat.len() * 50 < list.len() * 2, "more than one in fifty is drawn flat: {flat:?}");
+}
+
 fn footprints(name: &str) -> Vec<Footprint> {
     let path = format!("{WORK}/{name}.footprints");
     decode_footprints(&fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))).unwrap()

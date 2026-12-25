@@ -816,9 +816,12 @@ fn measure(
         building::Kind::from_code(outline.kind)?,
         height - base,
         area,
+        false,
         &style,
         building::look::foot_of(&outline.rings, base),
     );
+    // The landmarks' roof materials are the first twelve.
+    let roof_id = if roof_id < 12 { roof_id } else { 9 };
     let finish = WALLS[wall_id as usize];
     let wall = match (finish.form, finish.family) {
         (Form::Curtain, _) => landmark::mesh::material::HOSPITAL_CURTAIN,

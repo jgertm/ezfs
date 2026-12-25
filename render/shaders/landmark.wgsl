@@ -205,6 +205,7 @@ struct BuildingPart {
     form: u32,
     storefront: bool,
     pitched: bool,
+    arcade: bool,
     across: f32,
     along: f32,
     storey: f32,
@@ -224,6 +225,7 @@ fn building_part(part: BridgePart) -> BuildingPart {
         (part.lines.x >> 24u) & 3u,
         ((part.lines.x >> 26u) & 1u) == 1u,
         ((part.lines.x >> 27u) & 1u) == 1u,
+        ((part.lines.x >> 28u) & 1u) == 1u,
         f32((w >> 4u) & 255u) / 255.0,
         f32((w >> 12u) & 255u) / 255.0,
         max(f32(w >> 20u) / 10.0, 2.5),
@@ -345,6 +347,19 @@ fn building_look(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprin
     return BuildingLook(Surface(mix(mean.surface.color, full.surface.color, detail), 0.0, mix(mean.surface.roughness, full.surface.roughness, detail), 0.04), full.glow);
 }
 
+// How much of a pixel lies in an arch of a ground-floor arcade: one to a
+// bay, round-headed, deep in shade. Its mean where a pixel spans a bay.
+// ESTIMATE, from photographs of Stanford's Main Quad.
+const BUILDING_ARCH = 1.05;
+const BUILDING_ARCH_SPRING = 2.1;
+fn building_arch(texture: vec2f, footprint: vec2f) -> f32 {
+    let across = abs(fract(texture.y / BUILDING_BAY) - 0.5) * BUILDING_BAY;
+    let edge = length(vec2f(across, max(texture.x - BUILDING_ARCH_SPRING, 0.0))) - BUILDING_ARCH;
+    let pixel = max(footprint.x, footprint.y);
+    let mean = 0.5;
+    return mix(mean, clamp(0.5 - edge / max(pixel, 0.01), 0.0, 1.0), material_visible(BUILDING_BAY, pixel));
+}
+
 fn building_detail(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, grain: f32, on: f32, at: NoiseAt3, up: vec3f, distance: f32) -> BuildingLook {
     let part = bridge_parts[tag];
     let b = building_part(part);
@@ -412,6 +427,10 @@ fn building_detail(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footpr
     let u = material_cover_repeating(texture.y - 0.5 * (1.0 - across) * BUILDING_BAY, across * BUILDING_BAY, BUILDING_BAY, footprint.y);
     let v = material_cover_repeating(texture.x - 0.5 * (1.0 - along) * b.storey, along * b.storey, b.storey, footprint.x);
     let pane = select(u * v, 0.0, texture.x < 0.0 || along <= 0.0);
+    if b.arcade && texture.x < b.storey && texture.x >= 0.0 {
+        let open = building_arch(texture, footprint);
+        return BuildingLook(Surface(wall.color * (1.0 - 0.85 * open), 0.0, 0.85, 0.04), building_glow(tag, roof_face, texture, footprint, jacobian, on, distance));
+    }
     // Glass: tinted, smooth, mirroring the sky (`lit`, `surroundings`); a
     // curtain wall's its own tint.
     let tint = select(vec3f(0.03, 0.035, 0.04), b.wall, b.form == 2u);

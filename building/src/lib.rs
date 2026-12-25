@@ -11,6 +11,7 @@
 //! that plane is the ellipsoid to well under a millimetre.
 
 pub mod commercial;
+pub mod hip;
 pub mod house;
 pub mod look;
 pub mod lod;

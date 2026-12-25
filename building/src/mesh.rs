@@ -4,7 +4,8 @@
 //!
 //! Faces are flat, and share their corners (`mesh`). Pitched roofs are
 //! drawn on nearly rectangular four-corner outlines and simple
-//! orthogonal L outlines. Other outlines are drawn flat halfway up the rise,
+//! orthogonal L outlines, and a hipped roof that is not a house's on any
+//! outline (`hip`). Other outlines are drawn flat halfway up the rise,
 //! which is where its volume is.
 
 use glam::{DVec3, Vec3};
@@ -279,6 +280,17 @@ fn convex(ring: &[[f32; 2]]) -> bool {
     crate::tile::convex(ring)
 }
 
+/// The hipped roof of any building but a house: as steep as
+/// `rules::PITCH` from every wall, and level where it has risen `rise`.
+fn hipped(part: &Part) -> Option<crate::hip::Hip> {
+    if part.roof != Roof::Hipped || part.kind == crate::Kind::House || part.rise <= 0.0 {
+        return None;
+    }
+    let rings: Vec<Vec<[f64; 2]>> = part.rings.iter().map(|r| r.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
+    // The file's decimetre of rise must not leave a ridge a level strip.
+    crate::hip::hip(&rings, (part.rise as f64 + 0.06) / crate::rules::PITCH)
+}
+
 /// A building's faces: walls, and the roof as `Part::roof` and the
 /// outline allow. Corners are shared between the faces that meet there:
 /// a face's normal is worked out where it is drawn, from how its
@@ -331,12 +343,13 @@ pub fn mesh(part: &Part, origin: DVec3) -> Mesh {
         Roof::Pyramidal if part.rings.len() == 1 && convex(outline) => Some((Roof::Pyramidal, 0)),
         _ => None,
     };
+    let hip = hipped(part);
     let profile = crate::commercial::Profile::of(part);
     let bays = profile.map_or(1.0, |p| p.bay_scale());
     let detail = profile.and_then(|p| p.roof(part));
     let eaves = if let Some(detail) = detail.as_ref().filter(|d| !d.parapet) {
         detail.shoulder
-    } else if pitched.is_some() || joined.is_some() {
+    } else if pitched.is_some() || joined.is_some() || hip.is_some() {
         part.height
     } else {
         part.height + part.rise / 2.0
@@ -409,6 +422,28 @@ pub fn mesh(part: &Part, origin: DVec3) -> Mesh {
             ]);
         }
         out.indices.extend(part.roof_triangles.iter().map(|&i| cap[i as usize]));
+        return out;
+    }
+    if let Some(hip) = hip {
+        let mut face = |rings: &[Vec<[f64; 3]>]| {
+            let plan: Vec<Vec<[f64; 2]>> = rings.iter().map(|r| r.iter().map(|p| [p[0], p[1]]).collect()).collect();
+            let Ok(triangles) = crate::shape::triangulate(&plan) else { return };
+            let corners: Vec<u32> = rings
+                .iter()
+                .flatten()
+                .map(|p| {
+                    let z = part.height + (p[2] * crate::rules::PITCH) as f32;
+                    add(&mut out, [p[0] as f32, p[1] as f32], z, [z, p[0] as f32])
+                })
+                .collect();
+            out.indices.extend(triangles.iter().map(|&i| corners[i as usize]));
+        };
+        for slope in &hip.slopes {
+            face(std::slice::from_ref(slope));
+        }
+        for top in &hip.tops {
+            face(&top.iter().map(|r| r.iter().map(|p| [p[0], p[1], hip.reach]).collect()).collect::<Vec<_>>());
+        }
         return out;
     }
     let midway =

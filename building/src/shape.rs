@@ -113,6 +113,13 @@ pub fn distance(a: &[Vec<[f64; 2]>], b: &[Vec<[f64; 2]>]) -> f64 {
     one_way(a, b).min(one_way(b, a)).sqrt()
 }
 
+/// How far a point is from the nearest edge of an outline or its
+/// courtyards, m.
+pub fn depth(rings: &[Vec<[f64; 2]>], p: [f64; 2]) -> f64 {
+    let edges = rings.iter().flat_map(|r| (0..r.len()).map(|i| (r[i], r[(i + 1) % r.len()])));
+    edges.map(|(a, b)| segment_distance2(p, a, b)).fold(f64::INFINITY, f64::min).sqrt()
+}
+
 /// A closed ring with the corners left out that lie within `tolerance`
 /// of the line between those kept (Douglas and Peucker, 1973, from the
 /// two corners furthest apart). None where fewer than three are left

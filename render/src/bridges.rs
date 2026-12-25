@@ -218,6 +218,8 @@ pub struct Building {
     pub form: u32,
     pub storefront: bool,
     pub pitched: bool,
+    /// Whether its ground floor is an arcade (`building::look::Wall`).
+    pub arcade: bool,
     /// Which way what lies on its roof is laid out, in 32nds of a quarter
     /// turn from east (`building::tile::turned`).
     pub turned: u32,
@@ -237,8 +239,8 @@ pub struct Building {
 impl Building {
     /// Three words for the shader (`BridgePart::lines` x, y and w): the
     /// walls' colour in 255ths, red lowest, with the form in the next two
-    /// bits, then a bit for a shop's ground floor and one for a steep
-    /// roof's material; the roof's colour likewise, with the turn of what
+    /// bits, then a bit for a shop's ground floor, one for a steep
+    /// roof's material and one for an arcade; the roof's colour likewise, with the turn of what
     /// lies on it in the next five and a bit for skylights; and the kind plus one
     /// in the low four bits (0 for a deck), the glass across a bay and
     /// along a storey in 255ths in the next eight each, the storey in
@@ -250,7 +252,7 @@ impl Building {
         let byte = |a: f32| (a.clamp(0.0, 1.0) * 255.0).round() as u32;
         let rgb = |c: [f32; 3]| byte(c[0]) | byte(c[1]) << 8 | byte(c[2]) << 16;
         [
-            rgb(self.wall) | (self.form & 3) << 24 | u32::from(self.storefront) << 26 | u32::from(self.pitched) << 27,
+            rgb(self.wall) | (self.form & 3) << 24 | u32::from(self.storefront) << 26 | u32::from(self.pitched) << 27 | u32::from(self.arcade) << 28,
             rgb(self.roof) | (self.turned & 31) << 24 | u32::from(self.skylights) << 29,
             (self.kind + 1).min(15) | byte(self.across) << 4 | byte(self.along) << 12 | ((self.storey * 10.0).round() as u32).min(4095) << 20,
         ]
