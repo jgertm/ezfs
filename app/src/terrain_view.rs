@@ -254,7 +254,7 @@ pub fn mesh_over(tile: &Tile, sea: &SeaLevel, parent: Option<&Tile>) -> (TileMes
         let samples = || (j0..=j0 + half).flat_map(move |j| (i0..=i0 + half).map(move |i| grid_vertex(i, j)));
         let centre = positions[grid_vertex(i0 + half / 2, j0 + half / 2)];
         let radius = farthest(centre, &mut samples()) + drop;
-        let highest = samples().map(|n| heights[n]).fold(f64::NEG_INFINITY, f64::max);
+        let highest = samples().map(|n| f64::from(vertices[n].height)).fold(f64::NEG_INFINITY, f64::max);
         let lowest = samples().map(|n| heights[n]).fold(f64::INFINITY, f64::min);
         let beyond_parent = beyond.as_ref().map_or(f64::INFINITY, |b| samples().map(|n| b[n]).fold(0.0, f64::max));
         Quadrant {
@@ -777,7 +777,7 @@ mod tests {
                 .map(|n| positions[n].distance(centre))
                 .fold(0.0, f64::max)
                 + drop;
-            let highest = (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| (i, j))).map(|(i, j)| tile.at(i, j)).fold(f64::NEG_INFINITY, f64::max);
+            let highest = (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| (i, j))).map(|(i, j)| f64::from((tile.at(i, j) - geoid.height(parallels[j].0, meridians[i].0)) as f32)).fold(f64::NEG_INFINITY, f64::max);
             let lowest = (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| (i, j))).map(|(i, j)| tile.at(i, j)).fold(f64::INFINITY, f64::min);
             let beyond_parent = beyond.as_ref().map_or(f64::INFINITY, |b| {
                 (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| b[j * GRID + i])).fold(0.0, f64::max)

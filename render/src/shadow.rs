@@ -614,15 +614,76 @@ const AIRCRAFT_ABOVE: f64 = 1_000.0;
 /// level, and `sphere` the radius of the sphere the shader turns up on,
 /// m. `sun` is towards the sun, and `radius` the sun's angular radius, rad.
 pub fn sunlit(cascade: &Cascade, up: Vec3, altitude: f64, sphere: f64, sun: Vec3, radius: f32) -> bool {
-    let diagonal = 3f64.sqrt() * (cascade.reach + 2.0 * cascade.texel);
-    let far = 2.0 * diagonal;
+    let far = shaded_to(cascade);
     let turn = (far / (sphere - far).max(1.0)).atan();
     let elevation = f64::from(sun.normalize().dot(up.normalize())).clamp(-1.0, 1.0).asin();
-    let mu_s = (elevation + turn).min(std::f64::consts::FRAC_PI_2).sin();
-    let height = (altitude + AIRCRAFT_ABOVE).max(HIGHEST_RECEIVER);
-    let sin_h = R_TABLES / (R_TABLES + height);
+    in_sight(elevation + turn, (altitude + AIRCRAFT_ABOVE).max(HIGHEST_RECEIVER), radius)
+}
+
+/// How far from the camera the corners may be of a triangle with a pixel in
+/// the cascade's cube, m (`sunlit`).
+pub fn shaded_to(cascade: &Cascade) -> f64 {
+    2.0 * 3f64.sqrt() * (cascade.reach + 2.0 * cascade.texel)
+}
+
+/// Whether some of the sun, of angular radius `radius`, is above the
+/// horizon at `height` m above sea level, where it is `elevation` up, both
+/// rad: `above_horizon` (atmosphere.wgsl), with `sunlit`'s margin.
+fn in_sight(elevation: f64, height: f64, radius: f32) -> bool {
+    let mu_s = elevation.min(std::f64::consts::FRAC_PI_2).sin();
+    let sin_h = R_TABLES / (R_TABLES + height.max(0.0));
     let cos_h = -(1.0 - sin_h * sin_h).max(0.0).sqrt();
     mu_s - cos_h > -sin_h * f64::from(radius) - 1e-4
+}
+
+/// The sun as the shaders have it for the things in a frame: for each,
+/// how near the camera it may light any of it. After sunset it lights no
+/// low ground, whatever higher ground there is elsewhere on the earth.
+pub struct Sunlight {
+    /// The camera from the centre of the sphere that the shaders turn up
+    /// on (`up_at` in terrain.wgsl, `landmark_up` in landmark.wgsl), m.
+    camera: DVec3,
+    up: Vec3,
+    altitude: f64,
+    sun: DVec3,
+    radius: f32,
+}
+
+impl Sunlight {
+    /// `up`, `altitude` and `sphere` as `sunlit` has them.
+    pub fn new(up: Vec3, altitude: f64, sphere: f64, sun: Vec3, radius: f32) -> Sunlight {
+        Sunlight { camera: up.as_dvec3().normalize() * sphere, up, altitude, sun: sun.as_dvec3().normalize(), radius }
+    }
+
+    /// How near the camera it may light a point within `around` m of
+    /// `centre`, from the camera, that is at most `height` m above sea level
+    /// and in view: m, and infinite if it lights none.
+    ///
+    /// What is in view is no further round the earth than the camera's
+    /// horizon and the point's own together, and the sun no more than that
+    /// higher there. The shaders work the light out at a triangle's corners,
+    /// and one of them may be farther than what is seen of it: ground at its
+    /// coarsest has triangles half of `around` long (`terrain::STRIDES`).
+    pub fn nearest(&self, centre: Vec3, around: f32, height: f64) -> f32 {
+        let at = self.camera + centre.as_dvec3();
+        let turn = f64::from(around) / at.length();
+        let elevation = |up: DVec3| up.normalize().dot(self.sun).clamp(-1.0, 1.0).asin();
+        let horizon = |height: f64| (R_TABLES / (R_TABLES + height.max(0.0))).acos();
+        let there = elevation(at) + turn.min(1.0).asin();
+        let seen = elevation(self.camera) + horizon(self.altitude) + horizon(height) + (turn / 2.0).min(1.0).asin();
+        if in_sight(there.min(seen), height, self.radius) { (centre.length() - around).max(0.0) } else { f32::INFINITY }
+    }
+
+    /// The same for all that `bounds` holds, from the camera and along its
+    /// vertical.
+    pub fn nearest_of(&self, bounds: &Bounds) -> f32 {
+        self.nearest(bounds.centre, bounds.radius, self.altitude + f64::from(bounds.high))
+    }
+
+    /// The same for a ball, before what is in it is asked.
+    pub fn nearest_in_ball(&self, centre: Vec3, radius: f32) -> f32 {
+        self.nearest(centre, radius, self.altitude + f64::from(centre.dot(self.up) + radius))
+    }
 }
 
 #[cfg(test)]
@@ -862,6 +923,41 @@ mod tests {
         let (low, high) = (-sin_h * radius, sin_h * radius);
         let t = ((mu_s - cos_h - low) / (high - low)).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
+    }
+
+    /// Where `Sunlight` says no, the shader's sunlight is zero at every
+    /// point of the bounds; and it says no soon after sunset to low ground,
+    /// and later to high ground.
+    #[test]
+    fn what_the_sun_does_not_light_has_no_sunlight() {
+        const SPHERE: f64 = 6.372e6;
+        let radius = 0.27_f32.to_radians();
+        // The first of the sun's elevations, in twentieths of a degree, at
+        // which nothing at `height` within `around` of a place is lit.
+        let dark_from = |altitude: f64, away: f64, around: f64, height: f64| {
+            let horizon = |height: f64| SPHERE * (R_TABLES / (R_TABLES + height)).acos();
+            let centre = DVec3::new((away / SPHERE).cos() - 1.0, (away / SPHERE).sin(), 0.0) * SPHERE;
+            (0..400).map(|n| -f64::from(n) / 20.0).find(|degrees: &f64| {
+                let (sin, cos) = degrees.to_radians().sin_cos();
+                let sun = DVec3::new(sin, cos, 0.0);
+                let unlit = Sunlight::new(Vec3::X, altitude, SPHERE, sun.as_vec3(), radius).nearest(centre.as_vec3(), around as f32, height) == f32::INFINITY;
+                for (n, h) in (0..=8).flat_map(|n| [0.0, 0.5, 1.0].map(|h| (n, h * height))).filter(|_| unlit) {
+                    let angle = f64::from(n) / 8.0 * std::f64::consts::TAU;
+                    let point = centre + DVec3::new(0.0, angle.cos(), angle.sin()) * around;
+                    let up = (point + DVec3::X * SPHERE).normalize();
+                    if SPHERE * up.dot(DVec3::X).acos() > horizon(altitude) + horizon(h) {
+                        continue;
+                    }
+                    assert_eq!(above_horizon(h, up.dot(sun), f64::from(radius)), 0.0, "{degrees} degrees, {point} m, {h} m up");
+                }
+                unlit
+            }).unwrap()
+        };
+        assert!(dark_from(150.0, 0.0, 1000.0, 100.0) > -0.8);
+        for (altitude, away, around) in [(150.0, 0.0, 500.0), (150.0, 40_000.0, 10_000.0), (3000.0, -150_000.0, 30_000.0)] {
+            let [low, hills, everest] = [0.0, 1200.0, 8849.0].map(|height| dark_from(altitude, away, around, height));
+            assert!(low > hills && hills > everest, "{low} {hills} {everest}");
+        }
     }
 
     /// Where `sunlit` says no, the shader's sunlight is zero at every

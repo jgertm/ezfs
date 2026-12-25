@@ -516,6 +516,7 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
             camera: DVec2::new(from_site.dot(pattern_east), from_site.dot(pattern_north)),
         },
         terrain: Vec::new(),
+        ground_sunlit: 0.0,
         // Chosen by the page: landmarks.rs.
         landmarks: Vec::new(),
         casters: Vec::new(),
