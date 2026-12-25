@@ -35,6 +35,12 @@ pub struct Earth<'a> {
     pub stands: &'a [Arc<Solid>],
     /// Whether an aircraft breaks past what it bears: `structure`.
     pub loads_break: bool,
+    /// The time, UTC, as `Flight::utc` counts it: the air moves then as it
+    /// does then and there (`wind`). None for the weather's wind the same
+    /// at every place and height, as a trim solve and the flight model's
+    /// tests want it. Who steps an aircraft with it renews `State::around`
+    /// each frame (`wind::Around::after`).
+    pub utc: Option<f64>,
 }
 
 /// The ellipsoid itself, for a surface with nothing on it.
@@ -67,5 +73,6 @@ impl Earth<'static> {
         solids: &[],
         stands: &[],
         loads_break: false,
+        utc: None,
     };
 }

@@ -551,7 +551,7 @@ impl Sim {
     pub fn own_lamps(&self) -> Vec<render::Lamp> {
         let app = self.app.borrow();
         let cache = app.terrain.borrow();
-        crate::with_earth_for_now(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
+        crate::with_earth_for_now(&app.geoid, &cache.tiles, crate::air(&app.flight), |earth| {
             crate::scene::view(&app.visual, &app.aircraft, earth, &app.site, &app.flight, app.sun_illuminance, 0.0, app.renderer.picture_size()).lamps
         })
     }

@@ -14,6 +14,7 @@
 
 pub mod ui;
 pub mod clouds;
+pub mod rain;
 pub mod combat;
 pub mod glare;
 pub mod bridges;
@@ -53,10 +54,12 @@ pub use gpu::{Variant, prepare, prepare_variant, variants};
 /// `lut` to those that fill a table. `noise` is the `noise` crate in
 /// WGSL, for the draws that list it. All of them go through
 /// `shader::preprocess`.
-pub const SHADERS: [&str; 40] = [
+pub const SHADERS: [&str; 43] = [
     "common",
     "clouds",
     "cloud_weather",
+    "rain_along",
+    "rain_map",
     "cloud_march",
     "cloud_resolve",
     "composite",
@@ -94,6 +97,7 @@ pub const SHADERS: [&str; 40] = [
     "stars",
     "meter",
     "tonemap",
+    "rain",
 ];
 
 /// WGSL sources by name: each of `SHADERS`.
@@ -451,6 +455,8 @@ pub struct View {
     pub bridge_cascaded: [Vec<u64>; shadow::CASCADES],
     /// The clouds as the camera sees them now, none for none.
     pub clouds: Option<::clouds::field::Setup>,
+    /// The rain about the camera, none where it is dry.
+    pub rain: Option<rain::Rain>,
     /// How much of the sun's light the clouds let through to the
     /// aircraft: 1 without clouds.
     pub aircraft_cloud_light: f32,

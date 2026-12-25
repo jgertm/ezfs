@@ -349,6 +349,7 @@ pub fn inputs(ac: &Aircraft, earth: &Earth, s: &State, listener: DVec3, inside: 
         induced: h.induced,
         blasts: Default::default(),
         ground: Default::default(),
+        rain: s.around.rain(s.time),
     }
 }
 

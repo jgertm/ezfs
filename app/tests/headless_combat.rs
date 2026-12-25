@@ -19,8 +19,10 @@ fn combat(sim: &Sim) -> Value {
 }
 
 /// A round just begun.
+/// In smooth air: the scripted pilot aims by the picture alone and cannot
+/// tell a gust from a target that turns.
 fn round() -> Sim {
-    armed("")
+    armed("&turbulence=off")
 }
 
 /// A round with `more` in its address.

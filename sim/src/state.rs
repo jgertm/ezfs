@@ -100,6 +100,9 @@ pub struct State {
     /// What is broken: see `damage`.
     #[serde(default, skip_serializing_if = "Damage::is_whole")]
     pub damage: Damage,
+    /// What changes slowly of the air about it (`wind`).
+    #[serde(default)]
+    pub around: crate::wind::Around,
 }
 
 fn one() -> f64 {
@@ -208,6 +211,7 @@ impl State {
             pitching: 0.0,
             used: [0.0; MAX_TANKS],
             damage: Damage::default(),
+            around: crate::wind::Around::starting(0.0),
         }
     }
 
@@ -324,6 +328,7 @@ impl Rest {
     /// Nothing solved yet.
     pub fn start(ac: &Aircraft, earth: &Earth, lat: f64, lon: f64, heading: f64, c: &Controls) -> Rest {
         let parked = State::parked(ac, earth, lat, lon, heading);
+        let earth = &earth.steady(parked.pos);
         let ground = (earth.ground)(lat, lon);
         let gravity = normal_gravity(to_ecef(Geodetic { lat, lon, height: ground })).length();
         let stance = stance(ac, gravity);
@@ -364,6 +369,7 @@ impl Rest {
     /// The solve one round further on.
     pub fn advance(self, ac: &Aircraft, earth: &Earth) -> Rest {
         let Rest { lat, lon, heading, ground, mut x, base, rounds, .. } = self;
+        let earth = &earth.steady(base.pos);
         let c = &self.controls;
         let level = ned_frame(lat, lon);
         let pose = |x: &[f64; N], base: &State| {

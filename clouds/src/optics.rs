@@ -78,6 +78,11 @@ pub fn visibility(sigma: f64) -> f64 {
     sim_contrast() / sigma.max(1e-12)
 }
 
+/// The extinction, per m, of air with a visibility of `range` m.
+pub fn extinction_of(range: f64) -> f64 {
+    sim_contrast() / range
+}
+
 /// -ln 0.05, the contrast the visibility is reckoned at: as
 /// `sim::atmosphere::VISIBILITY_CONTRAST`.
 fn sim_contrast() -> f64 {

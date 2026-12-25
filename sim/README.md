@@ -5,7 +5,19 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 
 ## Air and aerodynamics
 
-- Wind has one speed and direction at all heights. The air has no humidity, gusts, turbulence, wind shear, or surface boundary layer.
+- The weather has one wind for the whole Earth. It is the wind 10 m above open country, as an aerodrome reports it. The simulator has no source of real wind reports or forecasts.
+- The [wind profile](src/wind.rs) gives the speed and direction at each height. It applies to neutral air. It omits the effect of a stable or unstable atmosphere, jet streams, and fronts.
+- The profile has two surfaces: open country and open sea. It finds water by its height at sea level. Thus it treats an inland lake as land, and it omits cities and forests.
+- [Hills](src/wind.rs) make the air rise on the windward side and sink on the lee side. Behind a steep crest, the wind is weak and rough.
+- Hills do not make the wind faster at a crest or turn it around them. There are no mountain waves.
+- Air rises in thermals under cumulus and sinks between them. Without cumulus, there are no thermals, only the turbulence of the sun.
+- Clouds move with the reported wind, not with the wind at their height.
+- The [turbulence](src/gusts.rs) is a field of place and time with the spectrum of von Kármán. Its strength comes from the wind, the heat of the sun, and cumulus clouds. In a calm without cumulus, the air is still.
+- The [heat of the sun](src/convection.rs) uses the same value for each type of land. The air above the mixed layer is smooth. There is no turbulence from jet streams, wakes, or thunderstorms.
+- The gust changes linearly across the aircraft. Eddies smaller than the aircraft have less effect.
+- The air changes over four seconds when a flight starts or its weather changes.
+- The menu levels Light, Moderate, and Severe are the levels of MIL-F-8785C. They replace the turbulence of the weather.
+- The air has no humidity.
 - A nonstandard day uses one temperature offset and a pressure offset. The resulting profile does not preserve hydrostatic equilibrium.
 - The standard atmosphere ends at 86 km. The simulator extends the last layer above that height.
 - An aircraft uses one of two section models. The `subsonic` model applies approximately to Mach 0.6. It omits wave drag, shock stall, and transonic movement of the pressure centre.
@@ -58,6 +70,8 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 - The Cessna model has excessive pitch stiffness, elevator authority and rudder authority. It underestimates the effect of power on stability.
   See the [handling comparisons](../assets/aircraft/c172sp/handling_test.rs).
 - Gear struts use linear springs and damping. Retractable gear carries load only when down and locked. Gear drag omits the doors.
+- Rain makes the ground wet at once, and it dries as soon as the rain stops. A wet tyre holds less under the brakes ([14 CFR 25.109](src/ground.rs)).
+- Each aircraft uses the friction for a tyre at 100 psi and one anti-skid class. The model omits standing water, hydroplaning, and wet side friction.
 - Service and parking brakes use the same friction coefficient. A parked PC-21 can slide or tip on a steep slope.
 
 ## Damage

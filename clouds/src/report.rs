@@ -5,7 +5,7 @@ use glam::DVec3;
 
 use crate::field::{Setup, extinction, marine_deck};
 use crate::marine::MarineMap;
-use crate::{FOOT, cover_code, optics};
+use crate::{FOOT, cover_code, optics, rain};
 
 /// Steps of the march towards the sun from a point.
 pub const SUN_STEPS: usize = 24;
@@ -15,8 +15,10 @@ pub const SUN_STEPS: usize = 24;
 pub struct Report {
     /// The cloud's extinction coefficient at the point, per m.
     pub extinction: f64,
-    /// The meteorological optical range there, cloud and haze together,
-    /// m.
+    /// How hard it rains there, mm/h.
+    pub rain: f64,
+    /// The meteorological optical range there, cloud, rain and haze
+    /// together, m.
     pub visibility: f64,
     /// The cloud groups and visibility a METAR at the point would give,
     /// heights above its ground: `9999 SCT030 BKN045`.
@@ -31,7 +33,8 @@ pub struct Report {
 /// haze that leaves `haze` m of visibility there.
 pub fn report(setup: &Setup, map: Option<&MarineMap>, offset: DVec3, height: f64, ground: f64, sun: DVec3, haze: f64) -> Report {
     let sigma = extinction(setup, map, offset, height);
-    let visibility = 1.0 / (1.0 / haze.max(1.0) + sigma / optics::visibility(1.0));
+    let rain = rain::rate(setup, offset, height);
+    let visibility = 1.0 / (1.0 / haze.max(1.0) + (sigma + rain::extinction(rain)) / optics::visibility(1.0));
     // The layers, and the marine deck here, with bases above the ground
     // they are reported from.
     let mut groups: Vec<(f64, u8)> = setup.layers.iter().flatten().filter(|l| l.layer.top > ground).map(|l| (l.layer.base - ground, l.layer.oktas)).collect();
@@ -49,6 +52,9 @@ pub fn report(setup: &Setup, map: Option<&MarineMap>, offset: DVec3, height: f64
     if visibility < 1000.0 && groups.first().is_some_and(|(above, _)| *above <= 0.0) {
         metar.push("FG".into());
     }
+    if !rain::code(rain).is_empty() {
+        metar.push(rain::code(rain).into());
+    }
     for (above, oktas) in &groups {
         let hundreds = (above.max(0.0) / FOOT / 100.0).floor() as u32;
         if *above <= 0.0 {
@@ -61,7 +67,7 @@ pub fn report(setup: &Setup, map: Option<&MarineMap>, offset: DVec3, height: f64
     if groups.is_empty() {
         metar.push("NSC".into());
     }
-    Report { extinction: sigma, visibility, metar: metar.join(" "), sunlight: sunlight(setup, map, offset, height, sun) }
+    Report { extinction: sigma, rain, visibility, metar: metar.join(" "), sunlight: sunlight(setup, map, offset, height, sun) }
 }
 
 /// How much of the sun's light the clouds let through to a point:

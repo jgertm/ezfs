@@ -58,7 +58,10 @@ A small lit window can then look harder or broken, and a thin part can have gaps
 - A solar eclipse uses the obscuration at the camera throughout the scene. Stars omit refraction and annual aberration.
 - The clock approximates UT1 with UTC. It omits polar motion and uses a fixed TAI offset before 1972.
 - METAR layers apply throughout the scene. Cumulus coverage uses the vertical footprint rather than the full sky visible to an observer.
-- The cloud model omits fronts, convection, precipitation, icing, and forces on the aircraft. Tower heights have a flat upper limit.
+- The cloud model omits fronts, icing, snow, hail, and lightning. Tower heights have a flat upper limit.
+- Rain comes from the depth of a cloud. The measurements end at a top of 4 km, and a deeper cloud follows the same line.
+- Rain falls straight down and does not evaporate. Below freezing, it is still rain. Wet ground looks dry.
+- Drops on the canopy show only in the cockpit view. They end when the rain ends. They ignore the canopy frame.
 - Cloud shapes use repeated noise textures, prescribed profiles, estimated droplet size, and a fixed optical depth for cirrus.
 - Instrument visibility and the cloud image can differ near an edge. The CPU omits edge erosion and filters the noise at a different precision.
 - City lights illuminate the clouds from directly below, as an average over an area as wide as the cloud is high. The light that the clouds return does not illuminate the ground or the water.

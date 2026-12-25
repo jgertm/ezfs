@@ -14,6 +14,7 @@
 //!   the same function on the GPU, and `//clouds:wgsl_test` holds the
 //!   two together; the visibility and METAR the page reports come
 //!   from this one.
+//! - **The rain** (`rain`) falls from the clouds that are deep enough.
 //! - **The marine layer's reach** (`marine`) is worked out from the
 //!   terrain around the camera: where the cool air can flow from the
 //!   sea under the inversion, over which ridges and through which gaps,
@@ -25,6 +26,7 @@
 pub mod field;
 pub mod marine;
 pub mod optics;
+pub mod rain;
 pub mod report;
 pub mod tables;
 

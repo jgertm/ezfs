@@ -4,7 +4,7 @@
 //! themselves. A whole aircraft leaves none, and nothing is drawn.
 
 use combat::heard::BURNS;
-use combat::round::{blast, wind};
+use combat::round::blast;
 use combat::{Puff, Smoke};
 use glam::{DQuat, DVec3};
 use sim::atmosphere::G0;
@@ -95,7 +95,7 @@ impl Falling {
     fn after(mut self, ac: &Aircraft, earth: &Earth, dt: f64) -> Option<Falling> {
         let up = geodesy::local(self.pos).frame * DVec3::NEG_Z;
         let at = geodesy::from_ecef(self.pos);
-        let wind = wind(earth, self.pos);
+        let wind = earth.wind(self.pos);
         let thin = self.piece.half.min_element();
         let lands = |at: &geodesy::Geodetic| at.height - (earth.ground)(at.lat, at.lon) - thin;
         if lands(&at) <= 0.02 {
@@ -141,7 +141,7 @@ pub(crate) fn frame(b: Burning, (ac, visual): (&Aircraft, &Visual), earth: &Eart
         return b;
     }
     let now = after.time;
-    let wind = wind(earth, after.pos);
+    let wind = earth.wind(after.pos);
     let at = |s: &State, part: Part| s.pos + s.att * ac.place(part);
     let puff = |what: Smoke, pos: DVec3, vel: DVec3, born: f64, size: f64| Puff { what, pos, vel, born, size };
 

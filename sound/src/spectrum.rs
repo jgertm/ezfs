@@ -217,7 +217,7 @@ pub fn level_a(v: &crate::Voices) -> f64 {
         // The wall's pressure reaches the cockpit by its own paths, not
         // through the canopy.
         let weight = |f: f64| match i {
-            crate::model::WALL => 10f64.powf(a_weight(f) / 10.0),
+            crate::model::WALL | crate::model::RAIN => 10f64.powf(a_weight(f) / 10.0),
             crate::model::CORE | crate::model::JET | crate::model::HISS | crate::model::SHOCK => engine(f),
             _ => weight(f),
         };

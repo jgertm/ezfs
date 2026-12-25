@@ -120,6 +120,11 @@ pub struct Previous {
     pub still: bool,
 }
 
+/// Whether any of the clouds may rain: the march then has the rain too.
+pub fn rains(setup: &Setup) -> bool {
+    setup.layers.iter().flatten().any(|l| clouds::rain::may(&l.layer))
+}
+
 /// The uniform for a frame's clouds, `setup` none for no clouds, with
 /// `aircraft` of the sun's light reaching the aircraft through them,
 /// the frame's number since the clouds began to be kept, and the frame
@@ -172,9 +177,11 @@ pub fn uniform(setup: Option<&Setup>, aircraft: f32, frame: u64, previous: Optio
         u.layers[u.count[0] as usize] = layer(l);
         u.count[0] += 1;
     }
+    let rain = if rains(setup) { 1.0 } else { 0.0 };
+    u.marine[3] = rain;
     if let Some(m) = &setup.marine {
         u.count[1] = 1;
-        u.marine = [m.marine.inversion as f32, m.marine.base() as f32, m.rise as f32, 0.0];
+        u.marine = [m.marine.inversion as f32, m.marine.base() as f32, m.rise as f32, rain];
         let mut l = LayerUniform {
             heights: [m.marine.base() as f32, m.marine.inversion as f32, 1.0, kind_index(Kind::Stratus) as f32],
             optics: [optics::optical_depth(Kind::Stratus, m.marine.thickness) as f32, 0.0, 0.0, 0.0],

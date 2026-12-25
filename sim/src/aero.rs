@@ -58,7 +58,7 @@
 //! strip, from the flow each strip meets.
 
 use geodesy::Local;
-use glam::DVec3;
+use glam::{DMat3, DVec3};
 
 use crate::aircraft::{Aircraft, INPUTS, Input, Inputs, MAX_STRIPS, Strip};
 use crate::atmosphere::{Air, SEA_LEVEL_DENSITY, SEA_LEVEL_PRESSURE};
@@ -89,15 +89,27 @@ pub struct AirData {
     /// Dynamic pressure, Pa.
     pub qbar: f64,
     pub mach: f64,
+    /// How the air's own velocity differs from place to place, body axes,
+    /// 1/s: a gust that is not the same over the whole aircraft.
+    pub gradient: DMat3,
 }
 
-/// `altitude` is the aircraft's height above sea level, m.
+impl AirData {
+    /// The flow past a point `p` of an aircraft that turns at `omega`,
+    /// body axes, m/s.
+    pub fn flow(&self, omega: DVec3, p: DVec3) -> DVec3 {
+        self.gradient * p - (self.v_body + omega.cross(p))
+    }
+}
+
 /// The air the aircraft in state `s` meets, at `local` (its position)
 /// over `earth`: the air there, and the aircraft's velocity through it.
-pub fn air_at(earth: &Earth, s: &State, local: &Local) -> AirData {
+pub fn air_at(ac: &Aircraft, earth: &Earth, s: &State, local: &Local) -> AirData {
     let g = local.geodetic;
     let air = earth.weather.air(earth.altitude(g.lat, g.lon, g.height));
-    air_data(s, air, local.frame * earth.weather.wind)
+    let gust = crate::wind::at(earth, &s.around, s.time, local, ac.wing_span);
+    let body = DMat3::from_quat(s.att);
+    AirData { gradient: body.transpose() * gust.gradient * body, ..air_data(s, air, gust.velocity) }
 }
 
 /// The aircraft in state `s` in `air` that moves at `wind` (ECEF, m/s).
@@ -118,6 +130,7 @@ pub fn air_data(s: &State, air: Air, wind: DVec3) -> AirData {
         density: air.density,
         qbar: 0.5 * air.density * tas * tas,
         mach: tas / air.speed_of_sound,
+        gradient: DMat3::ZERO,
     }
 }
 
@@ -254,7 +267,7 @@ pub fn jets(ac: &Aircraft, a: &AirData, s: &State, c: &Controls) -> ([JetRun; MA
         let output = if left == 1.0 || left <= 0.0 { output } else { Output { gross: output.gross * left, airflow: output.airflow * left, ..output } };
         let (target, rate) = j.engine.target(&a.air, a.mach, &s.jets[i], c.throttle, firing);
         runs[i] = JetRun { output, target, rate, steady: j.engine.steady(&a.air, a.mach, c.throttle, firing) };
-        let taken = -(a.v_body + s.omega.cross(j.intake)) * output.airflow;
+        let taken = a.flow(s.omega, j.intake) * output.airflow;
         loads = loads + Loads::at(j.nozzle, j.axis * output.gross) + Loads::at(j.intake, taken);
     }
     (runs, loads)
@@ -343,7 +356,7 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
 pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Option<GroundPlane>, dt: f64) -> Evaluation {
     let n = ac.strips.len();
     let air = &a.air;
-    let flow_at = |p: DVec3| -(a.v_body + s.omega.cross(p));
+    let flow_at = |p: DVec3| a.flow(s.omega, p);
 
     // The propeller and its slipstream.
     let hub_flow = flow_at(ac.rotor.hub);

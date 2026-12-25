@@ -208,10 +208,21 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     var total = 0.0;
     var depth_total = 0.0;
     var foreground_edge = false;
+#if RAIN
+    // Whether any of them looked for a cloud, and whether any found one.
+    var clouded = false;
+    var found_cloud = false;
+#endif
     for (var k = 0; k < 9; k++) {
         let q = clamp(block + vec2i(k % 3 - 1, k / 3 - 1), vec2i(0), quarter - 1);
-        let r = marched_ray(textureLoad(marched, q, 0));
+        let texel = textureLoad(marched, q, 0);
+        let r = marched_ray(texel);
         let gap = abs(r.depth.y - own);
+#if RAIN
+        let samples = unpack2x16float(texel.w);
+        clouded = clouded || samples.x > 0.0;
+        found_cloud = found_cloud || samples.y > 0.0;
+#endif
         foreground_edge = foreground_edge || (min(r.depth.y, own) < RESOLVE_FOREGROUND && gap > RESOLVE_DEPTH_LIMIT);
         // Where its ray went through, and how near.
         let d = vec2f(pixel - min(q * CLOUD_BLOCK + turn, full - 1)) / f32(CLOUD_BLOCK);
@@ -253,9 +264,30 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     if total > RESOLVE_MIN_SUPPORT {
         fresh = Kept(spread / total, vec2f(select(FARTHEST_LOG2, spread_depth / depth_total, depth_total > 1e-4), own), 0.0);
     }
+#if RAIN
+    // No ray stopped where this pixel does, as at a tree on a ridge: no
+    // cloud is before it, but rain can be.
+    if total <= RESOLVE_MIN_SUPPORT {
+        let along = ray(vec2f(pixel) + 0.5, vec2f(full));
+        let limit = min(exp2(own) / max(dot(along, frame.cam_forward.xyz), 1e-3), frame.aerial.x);
+        let rain = rain_along(along, dot(along, frame.up.xyz), limit);
+        let hidden = 1.0 - rain.through;
+        if hidden > 0.0 {
+            let h = haze(along, rain.middle);
+            fresh = Kept(vec4f((rain.light * h.transmittance + h.added * hidden) * frame.exposure.x, rain.through), vec2f(log2(max(rain.middle, 1.0)), own), 0.0);
+        }
+    }
+#endif
     if mine {
         fresh = marched_ray(textureLoad(marched, block, 0));
     }
+#if RAIN
+    // Rain alone has no noise to take the mean of. It is about the eye and
+    // has no one distance: moved as a cloud is, it would pile up in an edge.
+    if !clouded {
+        return pack(fresh);
+    }
+#endif
     if clouds.count.w == 0u || tuned(TUNED_NO_CLOUD_HISTORY) {
         return pack(fresh);
     }
@@ -351,7 +383,14 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     // this frame's rays around, spread over the pixel, take a share of
     // it for each pixel moved beyond the first.
     let fast = clamp((moving - 1.0) * RESOLVE_FAST, 0.0, RESOLVE_FASTEST);
-    let volume = max(fresh_volume, volume_refresh(travel, history_depth));
+    var volume = max(fresh_volume, volume_refresh(travel, history_depth));
+#if RAIN
+    // Where the rays found rain alone, though a cloud may be near, what is
+    // kept gives way soon, as where there is none (above).
+    if !found_cloud {
+        volume = max(volume, RESOLVE_FASTEST);
+    }
+#endif
     // On its turn, this frame's ray through it joins the mean of the
     // pixel's rays, each through a place in the pixel of its own.
     if mine {

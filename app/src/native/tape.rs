@@ -16,7 +16,8 @@
 //! the flight held where it was held (`replay_frame`). The flight is
 //! then the recorded one as long as the ground and the obstacles that
 //! the flight touches are the same: the program waits for the ground
-//! before a frame that flew (`ground_ready`).
+//! before a frame that flew (`ground_ready`). What the air takes from
+//! terrain further away is in the record (`Item::Air`).
 
 use ::record::{Frame, Item, Key, Tape, flags};
 
@@ -32,6 +33,8 @@ pub struct Recording {
     text: String,
     /// The level last written, as bits.
     level: Option<(u32, usize, u64, usize)>,
+    /// When the air last written was found, s of the flight.
+    found: Option<f64>,
     /// What the recording has cost the frame thread: calls, and their
     /// whole and longest time, ns (`record_cost`).
     cost: (u64, u64, u64),
@@ -56,7 +59,7 @@ struct Round {
 impl Sim {
     /// Starts to record this simulator's inputs and frames.
     pub fn record(&mut self) {
-        self.recording = Some(Box::new(Recording { tape: Tape::new(), json: Vec::with_capacity(16 * 1024), text: String::with_capacity(1024), level: None, cost: (0, 0, 0) }));
+        self.recording = Some(Box::new(Recording { tape: Tape::new(), json: Vec::with_capacity(16 * 1024), text: String::with_capacity(1024), level: None, found: None, cost: (0, 0, 0) }));
         // What was kept from a run before (`gamepad`): a replay has none.
         let kept: std::collections::BTreeMap<String, String> = self.window.layouts.borrow().clone().into_iter().collect();
         if let Some(tape) = self.tape() {
@@ -115,7 +118,7 @@ impl Sim {
     fn write_frame(&mut self, now: f64) {
         let Some(recording) = self.recording.as_mut() else { return };
         let app = self.app.borrow();
-        let Recording { tape, json, text, level, .. } = &mut **recording;
+        let Recording { tape, json, text, level, found, .. } = &mut **recording;
         if let Some(fidelity) = &app.fidelity {
             let l = fidelity.state.level;
             let bits = (l.scale.to_bits(), l.rung, l.rate.to_bits(), l.reach);
@@ -125,6 +128,11 @@ impl Sim {
             }
         }
         let flight = &app.flight;
+        // The frame flew through it, so it comes before the frame.
+        if let Some((when, slow)) = flight.state.around.found().filter(|(when, _)| *found != Some(*when)) {
+            *found = Some(when);
+            tape.encoder().air(&slow.numbers());
+        }
         let bit = |on: bool, bit: u8| if on { bit } else { 0 };
         let flags = bit(app.rendered, flags::GAVE)
             | bit(app.waited, flags::WAITING)
@@ -215,6 +223,12 @@ impl Sim {
                 }
             }
             Item::Frame(_) | Item::Key(_) | Item::Second(_) | Item::Note { .. } => {}
+            Item::Air(numbers) => {
+                if let Some(slow) = sim::wind::Slow::from_numbers(numbers) {
+                    let state = &mut self.app.borrow_mut().flight.state;
+                    state.around = state.around.renewed(slow, state.time);
+                }
+            }
         }
     }
 

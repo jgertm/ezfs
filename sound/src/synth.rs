@@ -11,7 +11,7 @@
 use crate::blasts::Sounding;
 use crate::exhaust::ORDERS;
 use crate::ground::Return;
-use crate::model::{self, BANDS, Band, CORE, HISS, JET, RESONANCES, SHOCK, Tone, Voices, WALL, WHINES};
+use crate::model::{self, BANDS, Band, CORE, HISS, JET, RAIN, RESONANCES, SHOCK, Tone, Voices, WALL, WHINES};
 
 /// How long the voices take to follow a change, s: the time constant.
 pub const SMOOTHING: f64 = 0.02;
@@ -514,7 +514,7 @@ impl Synth {
                     y = lowpass(y, &mut state[2], ends[i]);
                 }
                 match i {
-                    WALL => wall += y,
+                    WALL | RAIN => wall += y,
                     CORE if firing => e += swell * y,
                     CORE => e += y,
                     JET | HISS | SHOCK => e += y,

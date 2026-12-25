@@ -15,7 +15,7 @@ type Sim = headless::Sim;
 
 /// Every setting, each away from its default.
 const EVERY: &str = "aircraft=c172sp&airport=KSQL&runway=12&date=2026-04-20&time=17:30:15&wind=270,15&temperature=22.5\
-    &pressure=1002&visibility=12&aerosol=maritime-clean&haze-height=600&clouds=SCT035CU+BKN080SC/095&marine=427,300\
+    &pressure=1002&visibility=12&aerosol=maritime-clean&haze-height=600&clouds=SCT035CU+BKN080SC/095&marine=427,300&turbulence=light\
     &load=170,120.5,0,10,40&sound=off";
 
 /// Switches that are not settings, which the menu leaves as they are.
@@ -88,6 +88,7 @@ fn the_address_is_the_session() {
         // With their tops, which the address leaves to the kind.
         ("clouds", "SCT035CU/085 BKN080SC/095"),
         ("marine", "427,300"),
+        ("turbulence", "light"),
         ("load-0", "170"),
         ("load-1", "120.5"),
         ("load-2", "0"),
@@ -125,6 +126,7 @@ fn the_address_is_the_session() {
     {
         fill(sim, key, value);
     }
+    act(sim, "field", "turbulence");
     // The haze, behind a row of its own.
     choose(sim, "Haze");
     fill(sim, "haze-height", "1500");
@@ -154,7 +156,7 @@ fn the_address_is_the_session() {
     // on) left out.
     let expected = format!(
         "?{OTHERS}&{PLAIN}&aircraft=pc21&airport=KHAF&runway=30&date=2026-05-01&time=06:00&wind=200,8&temperature=10&pressure=1020\
-         &visibility=40&aerosol={aerosol}&haze-height=1500&clouds=FEW030&load={}",
+         &visibility=40&aerosol={aerosol}&haze-height=1500&clouds=FEW030&turbulence=moderate&load={}",
         loads.join(",")
     );
     assert_eq!(sim.address(), expected);

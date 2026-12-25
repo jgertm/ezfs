@@ -97,7 +97,7 @@ pub fn rates(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Rates {
 fn rates_after(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -> Rates {
     let local = local(s.pos);
     let g = local.geodetic;
-    let air = air_at(earth, s, &local);
+    let air = air_at(ac, earth, s, &local);
     let plane = GroundPlane {
         up: s.att.conjugate() * (local.frame * DVec3::NEG_Z),
         height: g.height - (earth.ground)(g.lat, g.lon),

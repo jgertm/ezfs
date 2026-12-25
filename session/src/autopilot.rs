@@ -212,6 +212,10 @@ const K_PROTECT: f64 = 1.0;
 pub const FAIL: f64 = 0.75;
 pub const FAIL_TIME: f64 = 1.0;
 
+/// How long the stall protection lowers the nose before the autopilot
+/// takes it that the power is short, s: a gust does it for less.
+pub const PRESSED: f64 = 0.3;
+
 /// How long the annunciation shows amber after it disconnects, or was
 /// asked and could not engage, s.
 pub const ALERT: f64 = 3.0;
@@ -253,6 +257,10 @@ pub struct Autopilot {
     /// measured, `State::time`.
     pub worked: Option<f64>,
     pub measured: Option<f64>,
+    /// How long the stall protection has been lowering the nose of late,
+    /// s: time without it counts back a quarter as fast.
+    #[serde(default)]
+    pub pressed: f64,
     /// How long the wing's flow has been under `FAIL`, s.
     pub failing: f64,
     /// Until when its annunciation shows amber, `State::time`.
@@ -452,7 +460,7 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
 
     let local = sim::geodesy::local(s.pos);
     let (yaw, pitch, bank) = (local.frame.conjugate() * s.att).to_euler(EulerRot::ZYX);
-    let air = sim::aero::air_at(earth, s, &local);
+    let air = sim::aero::air_at(ac, earth, s, &local);
     let speed = air.tas.max(1.0);
     let altitude = altitude(earth, s);
     let climb = -(local.frame.conjugate() * s.vel).z;
@@ -510,7 +518,12 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     let mut ap = Autopilot { altitude: Some(held), steady, ..ap };
     if flow < PROTECT {
         q_wanted = q_wanted.min(-K_PROTECT * (PROTECT - flow));
-        ap.alert = Some(s.time + LIMITED);
+        ap.pressed = (ap.pressed + UPDATE).min(1.0);
+        if ap.pressed >= PRESSED {
+            ap.alert = Some(s.time + LIMITED);
+        }
+    } else {
+        ap.pressed = (ap.pressed - UPDATE / 4.0).max(0.0);
     }
     ap.failing = if flow < FAIL { ap.failing + UPDATE } else { 0.0 };
     let stalled = sim::telemetry(ac, earth, s).stalled;

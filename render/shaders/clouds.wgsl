@@ -64,7 +64,8 @@ struct Clouds {
     count: vec4u,
     // The marine layer: x, its inversion, m above mean sea level; y,
     // its deck's base over the open sea; z, how far the base rises for
-    // each km the air has come over land, m; w: unused.
+    // each km the air has come over land, m; w: 1 if any layer
+    // may rain (`rain::may`).
     marine: vec4f,
     // x: how much of the sun reaches the aircraft through the clouds,
     // which the CPU marches once a frame (`clouds::report`); y: the
@@ -128,6 +129,16 @@ const CLOUD_EDGE = 0.03;
 const CUMULUS_BULGES = 0.15;
 const CUMULUS_BASE_SOFTNESS = 0.02;
 const MARINE_LUMPS = 40.0;
+// rain.rs: the depths of cloud from which some and all rain, and the
+// measured clouds' bases, km; the extinction of rain of 1 mm/h, per m.
+const RAIN_SOME = 1.5;
+const RAIN_ALL = 3.0;
+const RAIN_BASE = 0.5;
+const RAIN_EXTINCTION = 2.995732273553991 / 11600.0;
+// The rain's map (rain_map.wgsl): how many directions and distances each
+// third of it has, and the farthest, m. The distances go as the square of the row.
+const RAIN_MAP = vec2f(192.0, 48.0);
+const RAIN_FARTHEST = 40000.0;
 const MARINE_SOFT_TOP = 30.0;
 // optics.rs.
 const CLOUD_WATER_GRADIENT = 1e-6;
@@ -399,19 +410,21 @@ fn cloud_cumulus(column: f32, billow: f32, y: f32, cover: f32, billows: f32, sof
     return smoothstep(0.0, max(CUMULUS_ROUNDING, soft.y), reach) * smoothstep(0.0, CUMULUS_BASE_SOFTNESS, y) * smoothstep(0.0, max(CLOUD_EDGE, soft.x), s);
 }
 
+// `field::sheet_edge`.
+fn cloud_sheet_edge(kind: f32) -> f32 {
+    if kind == KIND_STRATOCUMULUS {
+        return 0.25;
+    }
+    return select(0.1, 0.4, kind == KIND_CIRRUS);
+}
+
 // `field::sheet`.
 fn cloud_sheet(kind: f32, column: f32, billow: f32, y: f32, cover: f32, billows: f32) -> f32 {
     let s = select(cloud_strength(column, cover), 1.0, cover >= 1.0);
     if s <= 0.0 {
         return 0.0;
     }
-    var edge = 0.1;
-    if kind == KIND_STRATOCUMULUS {
-        edge = 0.25;
-    } else if kind == KIND_CIRRUS {
-        edge = 0.4;
-    }
-    return smoothstep(0.0, edge, s) * cloud_profile(kind, y + billows * (billow - clouds.aircraft.y));
+    return smoothstep(0.0, cloud_sheet_edge(kind), s) * cloud_profile(kind, y + billows * (billow - clouds.aircraft.y));
 }
 
 // Nubis's erosion: the detail eating into the edges, in wisps near the
@@ -594,6 +607,41 @@ fn cloud_layer_near(i: u32, p: vec3f, z: f32, cover: f32, footprint: f32, read: 
         }
     }
     return vec3f(cloud_layer_density(l, column, billow, y, cover, soft), y, near);
+}
+
+// `rain::of_depth`: how hard a cloud `depth` m deep rains, mm/h.
+fn cloud_rain_of_depth(depth: f32) -> f32 {
+    let km = depth / 1000.0;
+    return clamp((km - RAIN_SOME) / (RAIN_ALL - RAIN_SOME), 0.0, 1.0) * (km + RAIN_BASE);
+}
+
+// The extinction coefficient of the rain at `p`, `z` m above mean sea
+// level, per m: `rain::extinction` of `rain::rate`.
+fn cloud_rain(p: vec3f, z: f32, covers: vec4f) -> f32 {
+    var rate = 0.0;
+    for (var i = 0u; i < clouds.count.x; i++) {
+        let l = clouds.layers[i];
+        let depth = l.heights.y - l.heights.x;
+        let cumulus = l.heights.w == KIND_CUMULUS;
+        if l.heights.w == KIND_CIRRUS || z >= l.heights.y || covers[i] <= 0.0 || depth <= 1000.0 * RAIN_SOME {
+            continue;
+        }
+        var s = 1.0;
+        if cumulus || covers[i] < 1.0 {
+            s = cloud_strength(cloud_column(l, p - cloud_up_at(p) * (z - l.heights.x), false), covers[i]);
+        }
+        var deep = depth;
+        var share = 1.0;
+        if cumulus {
+            deep *= pow(clamp(s, 0.0, 1.0), CUMULUS_CROWN);
+        } else {
+            share = smoothstep(0.0, cloud_sheet_edge(l.heights.w), s);
+        }
+        if z - l.heights.x < deep {
+            rate += share * cloud_rain_of_depth(deep);
+        }
+    }
+    return RAIN_EXTINCTION * pow(rate, 0.63);
 }
 
 // The marine map at `p`: spill, ground and distance (m), and how far

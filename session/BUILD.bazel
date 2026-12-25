@@ -1,4 +1,4 @@
-load("//tools/rust:defs.bzl", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("//tools:rust.bzl", "DEVELOPMENT")
 
 # Where flights start: the record of an airport and the index of the
@@ -37,7 +37,7 @@ rust_test(
 rust_library(
     name = "session",
     rustc_flags = DEVELOPMENT,
-    srcs = glob(["src/**/*.rs"], exclude = AIRFIELD),
+    srcs = glob(["src/**/*.rs"], exclude = AIRFIELD + ["src/ride.rs"]),
     # The tutorial's words (`tutorial::SCRIPT`).
     compile_data = ["src/tutorial.md"],
     edition = "2024",
@@ -215,6 +215,57 @@ rust_test(
         "//noise",
         "//sim",
         "@crates//:glam",
+    ],
+)
+
+# What the pilot feels in some weather, as CSV to chart.
+rust_binary(
+    name = "ride",
+    srcs = ["src/ride.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    tags = ["manual"],
+    deps = [
+        ":session",
+        "//flightlab",
+        "//input",
+        "//sim",
+        "@crates//:clap",
+    ],
+)
+
+# Flights in the living air: a calm the same as still air to the bit, a
+# flight repeated and resumed to the bit, parked aircraft, the autopilot
+# and the level trim in a wind, and a final approach through its gradient.
+rust_test(
+    name = "weather_test",
+    size = "small",
+    srcs = ["tests/weather.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/t38a:flight",
+        "//assets/airports:kpao_runways",
+        "//assets/clouds:noise",
+    ],
+    edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"CLOUD_NOISE": "$(rootpath //assets/clouds:noise)", "EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = [
+        ":session",
+        "//clouds",
+        "//flightlab",
+        "//input",
+        "//laps",
+        "//sim",
+        "@crates//:glam",
+        "@crates//:serde_json",
     ],
 )
 

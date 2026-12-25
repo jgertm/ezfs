@@ -190,7 +190,7 @@ fn a_snapshot_of_an_older_build_resumes_and_another_format_does_not() {
     for field in ["lights", "parking_brake", "loads", "turn", "carried"] {
         older["flight"].as_object_mut().unwrap().remove(field).expect(field);
     }
-    for field in ["aileron", "rudder", "gear", "airbrake", "core", "blade_pitch", "yaw_lasting"] {
+    for field in ["aileron", "rudder", "gear", "airbrake", "core", "blade_pitch", "yaw_lasting", "around"] {
         older["flight"]["state"].as_object_mut().unwrap().remove(field).expect(field);
     }
     older["flight"]["controls"].as_object_mut().unwrap().remove("damper_off").expect("damper_off");

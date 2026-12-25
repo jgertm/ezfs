@@ -28,7 +28,7 @@ pub fn aim(guns: &Guns, earth: &Earth, state: &State, distance: f64) -> Aim {
     let from = state.pos + state.att * muzzle;
     let g = geodesy::from_ecef(from);
     let air = earth.weather.air(earth.altitude(g.lat, g.lon, g.height));
-    let wind = geodesy::local(from).frame * earth.weather.wind;
+    let wind = earth.wind_near(&state.around, state.time, from);
     let own = state.vel + state.att * state.omega.cross(muzzle);
     let (mut pos, mut vel, mut time) = (from, own + state.att * bore * guns.round.muzzle_velocity, 0.0);
     while pos.distance(state.pos) < distance && time < 4.0 {

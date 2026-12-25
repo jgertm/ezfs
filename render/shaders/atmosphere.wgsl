@@ -839,3 +839,30 @@ fn along(dir: vec3f, distance: f32, steps: u32, with_ground: bool) -> Haze {
     }
     return Haze(added, colour(seen) / max(colour(surface), vec3f(1e-12)));
 }
+
+// Henyey and Greenstein's phase function, per steradian.
+fn hg(g: f32, nu: f32) -> f32 {
+    let d = max(1.0 + g * g - 2.0 * g * nu, 1e-4);
+    return (1.0 - g * g) / (4.0 * PI * d * sqrt(d));
+}
+
+fn cloud_phase(nu: f32, scale: f32) -> f32 {
+    return mix(hg(-0.3 * scale, nu), hg(0.8 * scale, nu), 0.75);
+}
+
+// Where along a ray from the camera at cosine `mu` the air is below
+// `h` m above sea level: from x to y, empty if y < x.
+fn below(h: f32, mu: f32) -> vec2f {
+    let r = camera_radius();
+    let c = (frame.planet.w - h) * (2.0 * ground_radius() + h + frame.planet.w);
+    let b = r * mu;
+    let disc = b * b - c;
+    if disc < 0.0 {
+        return vec2f(1.0, -1.0);
+    }
+    // The two roots of t² + 2 b t + c, without cancellation.
+    let q = -(b + select(-1.0, 1.0, b >= 0.0) * sqrt(disc));
+    let t0 = q;
+    let t1 = c / select(q, -1e-30, q == 0.0);
+    return vec2f(min(t0, t1), max(t0, t1));
+}

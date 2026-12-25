@@ -465,6 +465,9 @@ struct App {
     marine_for: Option<clouds::Marine>,
     /// What `data-clouds` last said.
     clouds_shown: String,
+    /// How hard it rained at the camera in the last frame, mm/h, for the
+    /// sound of the next.
+    rain: f64,
     /// The glow field, on the heightfield's plane.
     glow: Option<glowfield::Field>,
     /// The next heightfield as a flight makes it over several frames,
@@ -578,26 +581,33 @@ struct Measuring {
 
 type Shared = Rc<RefCell<App>>;
 
+/// An earth's weather and the time (`Earth::utc`).
+type Air = (sim::atmosphere::Weather, Option<f64>);
+
+/// The air a flight is in.
+pub(crate) fn air(flight: &flight::Flight) -> Air {
+    (flight.weather, Some(flight.utc))
+}
+
 /// Runs `f` with the earth as it is currently known: the ground from the
-/// terrain tiles that are loaded, and the sea where none is, in the
-/// flight's weather.
-fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, f: impl FnOnce(&Earth) -> R) -> R {
-    with_solids(geoid, tiles, weather, &|_, _| false, &[], false, f)
+/// terrain tiles that are loaded, and the sea where none is, in `air`.
+fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, air: Air, f: impl FnOnce(&Earth) -> R) -> R {
+    with_solids(geoid, tiles, air, &|_, _| false, &[], false, f)
 }
 
 /// `with_earth` for a start that is made again once its ground has come
 /// (`Placing`), where the geoid's tile may not have come either: sea
 /// level is then taken as the ellipsoid, and the start made again has
 /// the real one. Nothing is flown or drawn between (`sea_level_there`).
-pub(crate) fn with_earth_for_now<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, f: impl FnOnce(&Earth) -> R) -> R {
+pub(crate) fn with_earth_for_now<R>(geoid: &Geoid, tiles: &Tiles, air: Air, f: impl FnOnce(&Earth) -> R) -> R {
     let sea_level = |lat: f64, lon: f64| geoid.height_if_there(lat.to_degrees(), lon.to_degrees()).unwrap_or(0.0);
     let ground = |lat: f64, lon: f64| tiles.height(lat.to_degrees(), lon.to_degrees()).unwrap_or_else(|| sea_level(lat, lon));
-    f(&Earth { ground: &ground, sea_level: &sea_level, weather, ..Earth::SMOOTH })
+    f(&Earth { ground: &ground, sea_level: &sea_level, weather: air.0, utc: air.1, ..Earth::SMOOTH })
 }
 
 /// `with_earth`, with its `water` and what stands on it (`sim::solid`). `breaks`: whether the
 /// aircraft strikes that and can break; the cameras heed it in any flight.
-fn with_solids<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, water: sim::earth::Extent, stands: &[std::sync::Arc<sim::solid::Solid>], breaks: bool, f: impl FnOnce(&Earth) -> R) -> R {
+fn with_solids<R>(geoid: &Geoid, tiles: &Tiles, air: Air, water: sim::earth::Extent, stands: &[std::sync::Arc<sim::solid::Solid>], breaks: bool, f: impl FnOnce(&Earth) -> R) -> R {
     let sea_level = |lat: f64, lon: f64| geoid.height(lat.to_degrees(), lon.to_degrees());
     let ground = |lat: f64, lon: f64| {
         tiles
@@ -608,7 +618,8 @@ fn with_solids<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weathe
         ground: &ground,
         water,
         sea_level: &sea_level,
-        weather,
+        weather: air.0,
+        utc: air.1,
         solids: if breaks { stands } else { &[] },
         stands,
         loads_break: breaks,
@@ -1127,7 +1138,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let family = tutorial::family(app);
     let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused };
     let water = |lat: f64, lon: f64| map::is_water(&app.map, &app.site, &cache.tiles, lat.to_degrees(), lon.to_degrees());
-    let (flight, mut view, telemetry, load_factor, waiting, datum_height, camera_height, heard, passing, run, combat, sight, smoke) = with_solids(&app.geoid, &cache.tiles, app.flight.weather, &water, &solids, app.start.settings.damage, |earth| {
+    let (flight, mut view, telemetry, load_factor, waiting, datum_height, camera_height, heard, passing, run, combat, sight, smoke) = with_solids(&app.geoid, &cache.tiles, air(&app.flight), &water, &solids, app.start.settings.damage, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
@@ -1200,6 +1211,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         let load_factor = sim::rates(&app.aircraft, earth, &flight.state, &flight.controls).load_factor();
         // What the engine sounds like where the camera is.
         let mut heard = session::sound::at_camera(&app.aircraft, earth, &flight, view.camera_pos, &|lat, lon| map::resistivity(&app.map, &app.site, &cache.tiles, lat, lon));
+        // The camera on the ground may stand in other rain than the aircraft.
+        heard.0.rain = app.rain;
         heard.0.blasts = air_combat::heard(&app.aircraft, earth, combat.as_ref(), &flight, view.camera_pos, heard.0.speed_of_sound);
         let passing = air_combat::passing(&app.aircraft, earth, combat.as_ref(), &flight, view.camera_pos);
         heard.0.blasts = burning::heard(&smoke, heard.0.blasts, view.camera_pos, heard.0.speed_of_sound);
@@ -1591,7 +1604,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     landmarks::request_pages(&app.landmarks, &pages);
     if app.ready && !app.still && app.pause.is_none() && !app.flight.paused && !waiting {
         let eyes = app.flight.observer.map_or(Vec::new(), |shot| {
-            with_earth(&app.geoid, &app.terrain.borrow().tiles, app.flight.weather, |earth| shot.stands(&app.aircraft, earth, &app.flight))
+            with_earth(&app.geoid, &app.terrain.borrow().tiles, air(&app.flight), |earth| shot.stands(&app.aircraft, earth, &app.flight))
         });
         solids::frame(&app.solids, &app.landmarks, &app.buildings, &app.flight.state, &eyes, dt, app.completed, app.film == Film::Exact);
     }
@@ -1703,6 +1716,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     laps.lap("terrain: heightfield");
     marine(app);
     let (clouds, cloud_light) = clouds_at(app, &view, &flight, &telemetry);
+    let rain = rain_at(app, &view, &flight, heard.0.velocity, clouds.as_ref());
     laps.lap("clouds: setup");
     // The glow field on the heightfield's plane, made again when tiles
     // of roads have arrived, at most every half second of frames.
@@ -2001,6 +2015,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             aircraft_drawn: !hidden,
             clouds,
             aircraft_cloud_light: cloud_light,
+            rain,
             // A still picture's clouds settle faster: what a frame of it
             // marches is the same whenever it is marched.
             clouds_back_to_back: app.still && complete,
@@ -2300,6 +2315,20 @@ fn clouds_at(app: &mut App, view: &View, flight: &Flight, t: &sim::Telemetry) ->
         app.clouds_shown = shown;
     }
     (setup, report.map_or(1.0, |r| r.sunlight as f32))
+}
+
+/// The rain about the camera, none where it is dry; `through` is the
+/// aircraft's velocity through the air, body axes, m/s.
+fn rain_at(app: &mut App, view: &View, flight: &Flight, through: [f64; 3], clouds: Option<&clouds::field::Setup>) -> Option<render::rain::Rain> {
+    app.rain = clouds.map_or(0.0, |setup| clouds::rain::rate(setup, glam::DVec3::ZERO, view.ground.altitude));
+    let s = &flight.state;
+    let rides = flight.camera != flight::Camera::Observer;
+    (app.rain > 0.0).then(|| render::rain::Rain {
+        rate: app.rain as f32,
+        air: (s.vel - s.att * glam::DVec3::from_array(through)).as_vec3(),
+        camera: if rides { s.vel.as_vec3() } else { glam::Vec3::ZERO },
+        canopy: (flight.camera == flight::Camera::Cockpit).then(|| s.att.as_quat()),
+    })
 }
 
 /// A print of everything a frame is drawn from, for telling whether the
@@ -2821,7 +2850,7 @@ fn place_again(app: &mut App) {
     if !placing.all_points(app).iter().all(|&(lat, lon)| cache.tiles.is_complete(lat, lon) && app.geoid.has(terrain::GeoidTile::at(lat, lon))) {
         return;
     }
-    let (beginning, made) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
+    let (beginning, made) = with_earth(&app.geoid, &cache.tiles, air(&app.flight), |earth| {
         let beginning = app.beginning.unwrap_or_else(|| beginning(app, earth, placing)).advance(&app.aircraft, earth);
         let flight = beginning.outcome().map(|made| begun(app, earth, placing, made));
         (beginning, flight.map(|flight| (flight, air_combat::begin(app, earth, &flight))))
@@ -2842,7 +2871,7 @@ fn place_again(app: &mut App) {
 pub(crate) fn place_for_now(app: &mut App, placing: Placing) {
     app.beginning = None;
     let cache = app.terrain.borrow();
-    let (flight, combat) = with_earth_for_now(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
+    let (flight, combat) = with_earth_for_now(&app.geoid, &cache.tiles, air(&app.flight), |earth| {
         let flight = begun(app, earth, placing, beginning(app, earth, placing).flight);
         (flight, air_combat::begin(app, earth, &flight))
     });
@@ -2908,7 +2937,7 @@ fn obey(app: &mut App, command: Command) {
     };
     if placing.is_none() {
         let cache = app.terrain.borrow();
-        let flight = with_earth_for_now(&app.geoid, &cache.tiles, app.flight.weather, |earth| flight::apply(&app.aircraft, earth, &app.site, &app.flight, command));
+        let flight = with_earth_for_now(&app.geoid, &cache.tiles, air(&app.flight), |earth| flight::apply(&app.aircraft, earth, &app.site, &app.flight, command));
         drop(cache);
         app.flight = flight;
     }
@@ -3388,7 +3417,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         ground.as_mut().await;
         let (geoid, geoid_digest) = ground.as_mut().take_output().expect("taken once")?;
         let (flight, combat) = restored.unwrap_or_else(|| {
-            let flight = with_earth(&geoid, &terrain.borrow().tiles, sim::atmosphere::Weather::STANDARD, |earth| {
+            let flight = with_earth(&geoid, &terrain.borrow().tiles, (sim::atmosphere::Weather::STANDARD, None), |earth| {
                 flight::Flight { loads, ..start::flight(&start, &loaded, earth, &site, utc) }
             });
             (flight, None)
@@ -3601,6 +3630,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         marine: None,
         marine_for: None,
         clouds_shown: String::new(),
+        rain: 0.0,
         glow: None,
         field_building: None,
         field_whole: false,
@@ -3787,7 +3817,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     let utc = start::utc(&start, platform::utc_ms() / 1000.0);
     app.base = start.settings.armed(&app.base).map_err(error)?;
     let (loaded, loads) = start::loaded(&start, &app.base).map_err(error)?;
-    let flight = with_earth(&app.geoid, &terrain.borrow().tiles, sim::atmosphere::Weather::STANDARD, |earth| {
+    let flight = with_earth(&app.geoid, &terrain.borrow().tiles, (sim::atmosphere::Weather::STANDARD, None), |earth| {
         flight::Flight { loads, ..start::flight(&start, &loaded, earth, &chosen.site, utc) }
     });
     app.code = chosen.code;

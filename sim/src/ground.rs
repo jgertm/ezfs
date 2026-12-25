@@ -27,6 +27,9 @@
 //! the footprint of a light aircraft's tyre. Those two and the friction
 //! coefficient fix k: full friction at z_max = L tan(7 deg).
 //!
+//! **Wet ground.** While it rains the brakes hold with no more than the wet
+//! runway's friction (`wet`).
+//!
 //! Along the wheel the same, without the rolling term: a free wheel
 //! turns, so only rolling resistance and the brakes hold it, and they
 //! hold a standing aircraft like a spring until the force passes what
@@ -53,6 +56,21 @@ const RELAXATION_LENGTH: f64 = 0.25;
 /// Damping of the tyre's elasticity, as a fraction of critical for the
 /// load it carries. Rubber is lossy.
 const TYRE_DAMPING: f64 = 0.4;
+/// The rain from which the ground begins to be wet and from which it is, mm/h.
+/// A choice: a gauge's least, and a light shower.
+const WETS: (f64, f64) = (0.1, 0.5);
+
+/// The most a braked tyre holds with on a wet, smooth runway at a ground speed
+/// of `speed` m/s, over its load: 14 CFR 25.109(c)(1) for a tyre at 100 psi,
+/// from which a tyre at 50 psi or 200 differs by a fifth at most below
+/// 100 knots, times the 0.50 of (c)(2), the middle one of its three anti-skid
+/// systems, taken for a pilot's foot too. A 172's roll is then 1.3 times the
+/// dry one, as the CAA's 15 % on the whole landing distance has it (UK
+/// Reg (EU) 965/2012, GM1 CAT.POL.A.435).
+fn wet(speed: f64) -> f64 {
+    let v = (speed.abs() / 0.514444 / 100.0).min(2.0);
+    0.50 * (((-0.0437 * v + 0.320) * v - 0.805) * v + 0.804)
+}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GroundLoads {
@@ -129,7 +147,7 @@ struct Touch {
     decay: DVec2,
 }
 
-fn contact_force(m: &Motion, c: &Controls, contact: &Contact, deflection: DVec2, gravity: f64) -> Option<Touch> {
+fn contact_force(m: &Motion, c: &Controls, contact: &Contact, deflection: DVec2, gravity: f64, wetness: f64) -> Option<Touch> {
     let depth = m.stands(contact.pos);
     if depth <= 0.0 {
         return None;
@@ -150,7 +168,9 @@ fn contact_force(m: &Motion, c: &Controls, contact: &Contact, deflection: DVec2,
 
     // The tyre's stiffness is such that it gives all its side friction
     // at the deflection of the full slip angle.
-    let most = DVec2::new(contact.mu_roll + contact.mu_brake * c.brake.clamp(0.0, 1.0), contact.mu_side) * normal;
+    let dry = contact.mu_brake * c.brake.clamp(0.0, 1.0);
+    let braked = if wetness > 0.0 { dry + wetness * (dry.min(wet(slip.x)) - dry) } else { dry };
+    let most = DVec2::new(contact.mu_roll + braked, contact.mu_side) * normal;
     let full_side = RELAXATION_LENGTH * FULL_SLIP_ANGLE.tan();
     let stiffness = contact.mu_side * normal / full_side;
     // The damping is for a tyre standing still; one that rolls sheds its
@@ -225,12 +245,13 @@ pub fn ground_loads(
         .any(|k| carries(k) && m.stands(k.pos) > k.max_compression);
 
     let gravity = geodesy::gravity::normal_gravity(s.pos).length();
+    let wetness = ((s.around.rain(s.time) - WETS.0) / (WETS.1 - WETS.0)).clamp(0.0, 1.0);
     let mut loads = GroundLoads { crashed: hull_hit || collapsed, ..GroundLoads::default() };
     for (i, k) in ac.contacts.iter().enumerate().take(MAX_CONTACTS) {
         if !carries(k) {
             continue;
         }
-        if let Some(touch) = contact_force(&m, c, k, s.tyres[i], gravity) {
+        if let Some(touch) = contact_force(&m, c, k, s.tyres[i], gravity, wetness) {
             loads.force += local.frame * touch.force;
             loads.moment += m.att.conjugate() * touch.arm.cross(touch.force);
             loads.on_ground = true;

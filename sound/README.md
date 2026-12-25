@@ -228,6 +228,7 @@ The tones that the wing and the cowling cause in flight use an estimated thrust 
 The load of the blades at ground idle is an estimate.
 The noise of a piston exhaust uses an estimated decrease above 4500 Hz.
 The F4U cockpit has resonances from one recording. The camera can cause a part of them.
+The [rain](src/model.rs) uses one measurement of heavy rain on glass. Its levels in other rain, on other skins, and in flight follow scale laws.
 The model omits helmet attenuation, and the cabin resonances of the other propeller aircraft.
 
 Blade forces use an estimated radial distribution.

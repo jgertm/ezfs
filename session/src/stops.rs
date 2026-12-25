@@ -37,7 +37,7 @@ pub fn stopped(ac: &Aircraft, earth: &Earth, s: &State, controls: Controls) -> C
     let local = sim::geodesy::local(s.pos);
     let at = local.geodetic;
     let air = earth.weather.air(earth.altitude(at.lat, at.lon, at.height));
-    let lift = 0.5 * air.density * (s.vel - local.frame * earth.weather.wind).length_squared() * ac.wing_area * MOST_LIFT;
+    let lift = 0.5 * air.density * (s.vel - earth.wind(s.pos)).length_squared() * ac.wing_area * MOST_LIFT;
     let load = lift / (sim::mass::properties(ac, s).mass * sim::atmosphere::G0);
     if borne(ac, s, load * controls.pitch.signum()) < SHARE {
         return controls;

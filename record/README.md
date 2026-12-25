@@ -25,6 +25,7 @@ The simulator is deterministic for the same inputs and the same clock. The repla
 | Frame | The page clock, the UTC time, flags, the CPU and GPU time, the aircraft position (ECEF, f64) and attitude (f32), and the exposure | Each frame |
 | Inputs | Keys, the mouse, the gamepads, the window size, the display rate, the display modes, a scene, and a gamepad layout | Each change |
 | Level | The render scale, the detail rung, the frame rate, the reach, the display rate, and the reason | Each change, and after each key item |
+| Air | The [slow part of the air](../sim/src/wind.rs) about the aircraft: the ground, the surface, and the turbulence | Each 0.1 s |
 | Second | The number of terrain tiles loaded, a hash of their set, and the GPU time of each pass | Each second |
 | Note | A file of the site that the program could not read, and why | When it occurs |
 | Key item | The address, the flight state as JSON, the keys held, the mouse capture, the time of the last frame, and the exposure | Each 5 s |
@@ -90,6 +91,7 @@ Each item starts with its tag (u8). `record/src/lib.rs` (`Encoder`) gives the fi
 | 9 | Mouse button | 31 | Key item |
 | 10 | Mouse wheel | 32 | Second |
 | | | 33 | Note |
+| | | 34 | Air |
 
 The `format` field of the header is 1. A reader refuses another format.
 `record::decode` reads items. `record::files` reads chunk files and sessions. `record::summary` summarises a window.
@@ -227,6 +229,7 @@ The tiles come in a different order in a replay. Coplanar surfaces of two tiles 
 ## Limits
 
 - A replay cannot repeat the order in which tiles arrive from the network or the disk. A few pixels can differ.
+- An enemy in Air Combat flies clear of the ground far ahead of it. If that ground arrives in a different order, the enemy flies a different way.
 - A replay cannot repeat the temperature of the device, the load of other programs, or the time that the GPU takes. Its frame times are its own.
 - A replay holds the recorded level. With `fidelity=fed`, the fidelity controller of the replay does not change the level.
 - A key item does not hold the press of a gamepad button that started before it. The flight state holds its effect.

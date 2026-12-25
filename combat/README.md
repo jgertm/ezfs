@@ -135,6 +135,7 @@ DAMAGE is 100 % when the aircraft is lost. The edges of the picture turn red at 
 - Wind does not move the balloons and the zeppelins. They do not shoot.
 - An enemy sees through marine cloud, buildings, and darkness.
 - The enemies in the Talon seldom hit a player who turns hard.
+- An enemy meets the turbulence, the thermals, and the rain that are about the player, not those about itself.
 - An enemy does not land, and it always has the aircraft and the armament of the player.
 - Only one enemy engine makes a sound at a time. All enemy guns sound from the enemy that fired last.
 - The propeller of an enemy is a disc. A part that breaks off an enemy disappears.

@@ -227,11 +227,11 @@ impl Flight {
         let controls = Controls { throttle: 0.5, ..Controls::default() };
         let speed = true_airspeed(earth, start, approach_speed(ac));
         // Into the wind by as much as the wind across the runway asks.
-        let wind = earth.weather.wind;
+        let wind = earth.steady(sim::geodesy::to_ecef(start)).weather.wind;
         let across = wind.y * site.heading.cos() - wind.x * site.heading.sin();
         let heading = site.heading - (across / speed).clamp(-1.0, 1.0).asin();
         Flight {
-            state: in_the_wind(earth, start, State::at(start, heading, speed).airborne(ac, &controls)),
+            state: in_the_wind(earth, State::at(start, heading, speed).airborne(ac, &controls)),
             controls,
             parking_brake: false,
             ..Flight::standing(ac, earth, start.lat, start.lon, site.heading)
@@ -259,9 +259,10 @@ fn true_airspeed(earth: &Earth, at: Geodetic, equivalent: f64) -> f64 {
     equivalent * (sim::atmosphere::SEA_LEVEL_DENSITY / density).sqrt()
 }
 
-/// `state`, made at a place in still air, in air that moves with the wind.
-fn in_the_wind(earth: &Earth, at: Geodetic, state: State) -> State {
-    State { vel: state.vel + sim::geodesy::ned_frame(at.lat, at.lon) * earth.weather.wind, ..state }
+/// `state`, made in still air, in air that moves with the mean wind where
+/// it is.
+fn in_the_wind(earth: &Earth, state: State) -> State {
+    State { vel: state.vel + earth.wind(state.pos), ..state }
 }
 
 /// Where a start at a runway is.
@@ -331,7 +332,7 @@ pub fn begin_in_trim(ac: &Aircraft, earth: &Earth, flight: Flight) -> Beginning 
 pub fn begin_aloft(ac: &Aircraft, earth: &Earth, at: Geodetic, heading: f64, speed: f64) -> Beginning {
     let gear = if ac.gear_time.is_some() { 1.0 } else { 0.0 };
     let controls = Controls { throttle: 0.85, gear, ..Controls::default() };
-    let state = in_the_wind(earth, at, State::at(at, heading, speed).airborne(ac, &controls));
+    let state = in_the_wind(earth, State::at(at, heading, speed).airborne(ac, &controls));
     Beginning {
         flight: Flight { state, controls, parking_brake: false, ..Flight::standing(ac, earth, at.lat, at.lon, heading) },
         left: Left::TrimThenBalance(crate::level_trim::start(ac, earth, &state, controls)),
@@ -449,6 +450,7 @@ impl Balance {
 /// `from` with the trims and the turn `x` (`Balance::x`), and its
 /// accelerations in roll, in yaw and up.
 fn balance_at(ac: &Aircraft, earth: &Earth, from: &Flight, x: DVec3) -> (Flight, DVec3) {
+    let earth = &earth.steady(from.state.pos);
     let c = Controls { roll_trim: x.x, yaw_trim: x.y, ..from.controls };
     let s = State { att: from.state.att * DQuat::from_rotation_y(x.z), ..from.state };
     let s = (0..12).fold(s, |s, _| {
@@ -623,7 +625,7 @@ fn full_rate() -> f64 {
 fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) -> Flight {
     let mut next = *flight;
     let local = sim::geodesy::local(flight.state.pos);
-    next.trim_rate = ac.controls.pitch.trim_rate(sim::aero::air_at(earth, &flight.state, &local).qbar);
+    next.trim_rate = ac.controls.pitch.trim_rate(sim::aero::air_at(ac, earth, &flight.state, &local).qbar);
     // A trim for level flight, a speed further on. Found, it is set,
     // unless the pilot has moved the trim since asking.
     if let Some(solve) = flight.leveling.map(|s| crate::level_trim::advance(ac, earth, &s)) {
@@ -673,8 +675,10 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
     let controls = Controls { brake: if parking_brake { 1.0 } else { controls.brake }, ..controls };
     let time = flight.leftover + dt;
     let steps = (time / DT).floor();
+    let state = State { around: flight.state.around.after(earth, flight.state.time, &sim::geodesy::local(flight.state.pos)), ..flight.state };
     // The autopilot works its forces out before each step.
-    let (state, autopilot) = (0..steps as usize).fold((flight.state, autopilot), |(s, ap), _| {
+    let (state, autopilot) = (0..steps as usize).fold((state, autopilot), |(s, ap), n| {
+        let earth = &Earth { utc: earth.utc.map(|_| flight.utc + n as f64 * DT), ..*earth };
         let (ap, flown) = crate::autopilot::fly(ac, earth, &ap, &s, &controls, DT);
         (step(ac, earth, &s, &flown, DT), ap)
     });
@@ -701,6 +705,16 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
         autopilot,
         ..next
     }
+}
+
+/// The flight in other weather, at another time: the air about it changes
+/// over some seconds (`sim::wind`).
+pub fn in_weather(flight: &Flight, weather: Weather, utc: f64) -> Flight {
+    if (weather, utc) == (flight.weather, flight.utc) {
+        return *flight;
+    }
+    let around = flight.state.around.changed(&flight.weather, flight.utc - utc, flight.state.time);
+    Flight { state: State { around, ..flight.state }, weather, utc, ..*flight }
 }
 
 /// Carries the aircraft `dt` seconds on, for a flight that is `carried`

@@ -101,7 +101,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let q = cloud_in[id.x];
-    cloud_out[id.x] = cloud_extinction_shape(q.xyz, q.w, cloud_weather(q.xyz), 0.0, 0.0, CLOUD_SEEN);
+    let covers = cloud_weather(q.xyz);
+    cloud_out[2u * id.x] = cloud_extinction_shape(q.xyz, q.w, covers, 0.0, 0.0, CLOUD_SEEN);
+    cloud_out[2u * id.x + 1u] = cloud_rain(q.xyz, q.w, covers);
 }
 ";
 
@@ -131,7 +133,7 @@ const RUN: &str = "
     const sampler = device.createSampler({magFilter: 'linear', minFilter: 'linear'});
     const input = new Float32Array(__INPUT__);
     const inBuffer = storage(input);
-    const outBuffer = storage(new Float32Array(input.length / 4));
+    const outBuffer = storage(new Float32Array(input.length / 2));
     const weatherIn = new Float32Array(__WEATHER_IN__);
     const weatherInBuffer = storage(weatherIn);
     const weatherOutBuffer = storage(new Float32Array(weatherIn.length * 2));
@@ -252,7 +254,7 @@ fn the_shader_is_the_crate() -> io::Result<()> {
     let (north, east, up) = (frame * DVec3::X, frame * DVec3::Y, frame * DVec3::NEG_Z);
     let layer = |kind, oktas, base: f64, top: f64| Some(Layer { kind, oktas, base, top });
     let clouds = Clouds {
-        layers: [layer(Kind::Cumulus, 5, 1200.0, 2700.0), layer(Kind::Stratocumulus, 4, 3000.0, 3400.0), layer(Kind::Cirrus, 6, 7600.0, 9400.0), None],
+        layers: [layer(Kind::Cumulus, 5, 1200.0, 2700.0), layer(Kind::Stratocumulus, 4, 3000.0, 3400.0), layer(Kind::Cirrus, 6, 7600.0, 9400.0), layer(Kind::Cumulus, 4, 3600.0, 7400.0)],
         marine: Some(Marine::SUMMER),
     };
     let setup = Setup::new(&clouds, DVec3::new(-3.0, 7.0, 0.0), 1_784_000_123.5, camera, 0.6);
@@ -347,7 +349,7 @@ fn the_shader_is_the_crate() -> io::Result<()> {
     let output = output.as_array().expect("two arrays");
     let numbers = |v: &serde_json::Value| -> Vec<f64> { v.as_array().expect("an array").iter().map(|v| v.as_f64().expect("a number")).collect() };
     let (sigmas, covers) = (numbers(&output[0]), numbers(&output[1]));
-    assert_eq!(sigmas.len(), PLACES);
+    assert_eq!(sigmas.len(), 2 * PLACES);
 
     // The weather map as the GPU draws it: the crate's texels, to the
     // 16-bit float's half step the crate rounds them to.
@@ -359,8 +361,14 @@ fn the_shader_is_the_crate() -> io::Result<()> {
         }
     }
 
-    let (mut worst, mut cloudy, mut marine, mut cirrus) = (0.0f64, 0, 0, 0);
-    for ((offset, height), drawn) in places.iter().zip(&sigmas) {
+    let (mut worst, mut cloudy, mut marine, mut cirrus, mut rainy) = (0.0f64, 0, 0, 0, 0);
+    for ((offset, height), drawn) in places.iter().zip(sigmas.chunks(2)) {
+        let want = clouds::rain::extinction(clouds::rain::rate(&setup, *offset, *height));
+        rainy += (want > 1e-5) as usize;
+        // The rain begins steeply where the cloud is deep enough: to a
+        // twentieth of that of 1 mm/h.
+        assert!((drawn[1] - want).abs() <= 1.3e-5, "at {offset}, {height} m: rain drawn {}, the crate {want}", drawn[1]);
+        let drawn = drawn[0];
         let want = extinction(&setup, Some(&map), *offset, *height);
         worst = worst.max((drawn - want).abs());
         cloudy += (want > 0.0) as usize;
@@ -378,6 +386,7 @@ fn the_shader_is_the_crate() -> io::Result<()> {
     // The places found cloud, in the layers and the marine deck both.
     assert!(cloudy > PLACES / 8 && marine > 20, "{cloudy} places in cloud, {marine} in the marine layer");
     assert!((100..900).contains(&cirrus), "{cirrus} of 1024 places in cirrus");
+    assert!(rainy > PLACES / 40, "{rainy} places in rain");
     println!("cloud_extinction_shape: within {worst:.2e} per m of the crate on {}", chrome.gpu()?.device);
     Ok(())
 }

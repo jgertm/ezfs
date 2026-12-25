@@ -39,6 +39,10 @@
 //!   blade-passing tone. Its frequency is the gas generator's speed times
 //!   the rotor's blades; its level is an estimate (`Compressor::level`),
 //!   and so are the other rotors' tones and the compressor's broadband hiss.
+//! - **The rain** (`rain`): drops on the canopy and on the ground, by the
+//!   force of their impacts as Guigou-Carter, Villot and Horlaville,
+//!   "Study of simulated rainfall noise on roofs and glazings", Forum
+//!   Acusticum, Sevilla 2002, have it.
 //! - **The cabin**: a listener inside hears all of it through the canopy
 //!   by the field-incidence mass law, TL = 20 log10(m f) - 47 dB (Beranek
 //!   and Vér, Noise and Vibration Control Engineering, 1992, ch. 9), which
@@ -322,6 +326,8 @@ pub struct Inputs {
     pub jets: [crate::exhaust::Jet; crate::exhaust::JETS],
     /// The ground that returns its sound to a listener outside.
     pub ground: crate::ground::Below,
+    /// How hard it rains at the listener, mm/h.
+    pub rain: f64,
 }
 
 /// A tone, as p(t) = cos_part cos(phase) + sin_part sin(phase), Pa.
@@ -360,7 +366,9 @@ pub const JET: usize = 4;
 pub const HISS: usize = 5;
 /// The shocks in the sound of a supersonic jet (`exhaust::turbojets`).
 pub const SHOCK: usize = 6;
-pub const BANDS: usize = 7;
+/// The rain on the canopy, or about a listener outside.
+pub const RAIN: usize = 7;
+pub const BANDS: usize = 8;
 
 /// What the synthesiser makes, at an instant.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -612,12 +620,45 @@ pub fn mixed(ac: &Aircraft, s: &Inputs) -> Voices {
         }
         if s.jets.iter().any(|j| j.speed > 0.0) {
             let k = 10f64.powf(JET_ROAR / 20.0);
-            v.bands.iter_mut().for_each(|b| b.rms *= k);
+            v.bands[..RAIN].iter_mut().for_each(|b| b.rms *= k);
             v.whines.iter_mut().for_each(|t| t.level *= k);
             v.rings.iter_mut().for_each(|r| r.level *= k);
         }
     }
     v
+}
+
+/// The rain's sound under a pane of glass 10 mm thick in rain of 40 mm/h that
+/// falls at 7 m/s, Pa rms: the sum of the bands of the paper's Figure 3,
+/// 55 dB. Read from the figure. The glass is 25 kg/m².
+const RAIN_GLASS: f64 = 20e-6 * 562.0;
+const RAIN_PANE: f64 = 25.0;
+const RAIN_HEAVY: f64 = 40.0;
+const RAIN_FALL: f64 = 7.0;
+/// Faster than this, m/s, the drops break up in the air ahead of the canopy
+/// and are no louder. A choice.
+const RAIN_FASTEST: f64 = 100.0;
+/// The rain on the ground and the leaves about a listener outside, over that
+/// under the glass. A choice.
+const RAIN_OUTSIDE: f64 = 1.5;
+
+/// The rain's noise. A drop strikes with a force in proportion to its
+/// momentum: as energy, the square of its speed, and as many more drops
+/// strike as the canopy flies faster into them. Natural rain has larger drops
+/// as it is harder: its force's energy goes as the rate to the power 1.2
+/// (their Figure 2, 4 mm/h to 40). A plate's radiation goes as its thickness
+/// to the power -3 (their equations 8 and 9).
+fn rain(ac: &Aircraft, s: &Inputs, speed: f64) -> Band {
+    let hard = RAIN_GLASS * (s.rain.max(0.0) / RAIN_HEAVY).powf(0.6);
+    let rms = if s.inside {
+        let strikes = speed.hypot(RAIN_FALL).min(RAIN_FASTEST) / RAIN_FALL;
+        hard * strikes.powf(1.5) * (RAIN_PANE / ac.cabin.surface_density.max(1.0)).powf(1.5)
+    } else {
+        hard * RAIN_OUTSIDE
+    };
+    // The force is strongest from some 500 Hz to 2 kHz, and the pane
+    // radiates it best above 1 kHz (their Figures 2 and 3).
+    Band { low: 900.0, high: 3000.0, end: 7000.0, rms }
 }
 
 /// What the aircraft sounds like to the listener.
@@ -835,6 +876,10 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
         for (ring, r) in v.rings.iter_mut().skip(HAZES).zip(&ac.roars) {
             *ring = Ring { frequency: r.frequency * heard, q: r.q, level: towards(r.level) * v.bands[CORE].rms };
         }
+    }
+
+    if s.rain > 0.0 {
+        v.bands[RAIN] = rain(ac, s, speed);
     }
 
     if s.inside {
