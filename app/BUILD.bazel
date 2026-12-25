@@ -711,6 +711,26 @@ browser_test(
     ],
 )
 
+# When the sound starts: a pad, a key, a click, and Chrome's rule against
+# a page that sounds by itself. Without the simulator.
+browser_test(
+    name = "sound_starts_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/sound_starts.rs",
+    ],
+    crate_root = "tests/sound_starts.rs",
+    data = ["//server:lifecycle"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:lifecycle)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//sound",
+        "@crates//:serde_json",
+    ],
+)
+
 # The autopilot engaged by a long press of the Actions key on touch and
 # of a made-up pad's button, and by its key; a short press opens the
 # list instead; the stick disconnects it.

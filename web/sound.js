@@ -5,16 +5,24 @@
 // audio is unavailable or refused, it stays silent and says why in
 // `state()`. README, "Sound".
 //
-// A browser lets a page make sound only after a user gesture: the
-// context is made at the first key or click after the app has
-// configured the sound on, and resumed at any later one. A pad's first
-// press counts too (`gamepadconnected`, which it fires): Chrome takes
-// a press it sees as a user activation, and the Steam Deck's launcher
-// lets the page make sound without one (deck/src/launcher.rs).
+// A browser lets a page make sound only after a user activation: a key,
+// a click or a tap. Chrome also counts a pad's button, but only in the
+// call of `getGamepads()` that finds it held, and tells the page nothing
+// (`NavigatorGamepad::Gamepads`, blink's modules/gamepad/
+// navigator_gamepad.cc); `gamepadconnected` comes before it. Firefox
+// counts no pad. So while it does not sound, each frame looks for an
+// activation or a held button (`look`), and the context is made or
+// resumed again until it runs. The Steam Deck's launcher lets the page
+// make sound without an activation (deck/src/launcher.rs).
 //
-// The context stops while the page is hidden, which draws no frames and
-// so sends no words. The gesture resumes any that does not run: Safari
-// can leave one "interrupted" after a call.
+// The events are listened to as well: Safari resumes a context only in
+// one. The context stops while the page is hidden, which draws no frames
+// and so sends no words.
+
+// How often a context that does not run is resumed, ms; and how long it
+// may take to run before it counts as refused.
+const AGAIN = 250;
+const REFUSED = 1000;
 
 export class Sound {
   constructor(build) {
@@ -28,29 +36,48 @@ export class Sound {
     this.passing = 0;
     this.heard = null;
     this.failed = null;
-    this.gestured = false;
-    const gesture = () => {
-      this.gestured = true;
-      if (this.context) {
-        if (this.enabled && this.context.state !== "running") this.context.resume().catch(() => {});
-      } else {
-        this.start();
-      }
-    };
-    for (const type of ["keydown", "pointerdown", "gamepadconnected"]) addEventListener(type, gesture, { capture: true });
+    this.tried = -Infinity;
+    // When a pad's button was first held without sound.
+    this.pressed = null;
+    const wake = () => this.wake();
+    for (const type of ["keydown", "pointerdown", "pointerup", "gamepadconnected"]) addEventListener(type, wake, { capture: true });
     document.addEventListener("visibilitychange", () => {
-      (document.hidden || !this.enabled ? this.context?.suspend() : this.context?.resume())?.catch(() => {});
+      if (document.hidden) this.context?.suspend().catch(() => {});
+      else this.wake();
     });
   }
 
   configure(enabled) {
     this.enabled = enabled;
     if (!enabled) this.context?.suspend().catch(() => {});
-    else if (this.gestured) this.start();
+  }
+
+  // Makes the context, or resumes the one that does not run.
+  wake() {
+    if (!this.enabled || this.failed || document.hidden) return;
+    if (!this.context) this.start();
+    else if (this.context.state !== "running") this.context.resume().catch(() => {});
+  }
+
+  // Each frame without sound: whether the browser may allow it by now.
+  look() {
+    const now = performance.now();
+    const held = [...(navigator.getGamepads?.() ?? [])].some((pad) => pad?.buttons.some((button) => button.pressed));
+    if (held) this.pressed ??= now;
+    if ((held || navigator.userActivation?.hasBeenActive) && now - this.tried >= AGAIN) {
+      this.tried = now;
+      this.wake();
+    }
+  }
+
+  // Whether the sound waits for a click or a key: a pad flies, and the
+  // browser counts none of its buttons.
+  refused() {
+    return this.enabled && !this.failed && this.context?.state !== "running" && this.last?.[this.last.length - 1] > 0
+      && this.pressed !== null && performance.now() - this.pressed > REFUSED && !navigator.userActivation?.hasBeenActive;
   }
 
   start() {
-    if (!this.enabled || this.context || this.failed) return;
     try {
       if (typeof AudioWorkletNode === "undefined") throw new Error("no AudioWorklet");
       this.context = new AudioContext({ latencyHint: "interactive" });
@@ -93,6 +120,7 @@ export class Sound {
   // An instant's words and the volume (sound::INPUT_WORDS), each frame.
   inputs(words) {
     this.last = words;
+    if (this.enabled && this.context?.state !== "running") this.look();
     if (!this.node) return;
     this.node.port.postMessage({ inputs: words });
     this.posted += 1;

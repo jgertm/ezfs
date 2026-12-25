@@ -25,11 +25,13 @@ pub struct Audio {
     gains: [f64; 2],
     /// The other aircraft whose words were sent last, while it is near.
     near: Option<(sound::Inputs, f64)>,
+    /// Whether the browser waits for a click or a key (web/sound.js, `refused`).
+    refused: bool,
 }
 
 impl Audio {
     pub fn new(window: &Window, enabled: bool, volume: f64) -> Audio {
-        Audio { window: window.clone(), enabled, volume, muted: false, aircraft: [0.0; sound::AIRCRAFT_WORDS], told: false, gains: [1.0; 2], near: None }
+        Audio { window: window.clone(), enabled, volume, muted: false, aircraft: [0.0; sound::AIRCRAFT_WORDS], told: false, gains: [1.0; 2], near: None, refused: false }
     }
 
     /// The aircraft's sound, from its flight model and its file's
@@ -58,6 +60,11 @@ impl Audio {
         self.enabled && !self.muted
     }
 
+    /// Whether the sound waits for a click: the browser allows none yet.
+    pub fn refused(&self) -> bool {
+        self.refused
+    }
+
     /// Silences a page that has stopped, which sends no more words.
     pub fn stop(&mut self) {
         if self.told
@@ -73,6 +80,7 @@ impl Audio {
     /// is, and those of another aircraft near it with how much of it is
     /// heard: once a frame.
     pub fn frame(&mut self, inputs: &sound::Inputs, other: Option<&(sound::Inputs, f64)>, gain: f64, paused: bool) {
+        self.refused = false;
         if !self.enabled {
             return;
         }
@@ -92,11 +100,11 @@ impl Audio {
         let gain = gain * self.gains[inputs.inside as usize];
         let volume = if self.muted || paused { 0.0 } else { self.volume * gain };
         call(&sound, "inputs", &Float64Array::from(&inputs.at_gain(gain).words(volume)[..]).into());
+        self.refused = call(&sound, "refused", &JsValue::UNDEFINED).is_some_and(|refused| refused.is_truthy());
     }
 }
 
-fn call(on: &JsValue, method: &str, argument: &JsValue) {
-    if let Some(f) = Reflect::get(on, &JsValue::from_str(method)).ok().and_then(|f| f.dyn_into::<Function>().ok()) {
-        let _ = f.call1(on, argument);
-    }
+fn call(on: &JsValue, method: &str, argument: &JsValue) -> Option<JsValue> {
+    let f = Reflect::get(on, &JsValue::from_str(method)).ok()?.dyn_into::<Function>().ok()?;
+    f.call1(on, argument).ok()
 }
