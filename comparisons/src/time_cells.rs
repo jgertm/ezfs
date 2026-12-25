@@ -396,6 +396,9 @@ fn draw(sim: &mut Sim, query: &str, timeout: Duration, out: &Path) -> Result<(),
         app::native::skip_clock(1000.0 / 60.0);
         // The meter's reading of the last frame is there for this one.
         sim.renderer().poll(true);
+        if n == BEFORE && !sim.exposure_metered() {
+            return Err(format!("{query}: the meter read none of the {BEFORE} frames before the picture, which would have the exposure of daylight"));
+        }
         if n < BEFORE { sim.film_still() } else { sim.film_frame() };
         if n < BEFORE {
             sim.film_load(timeout)?;

@@ -1514,11 +1514,13 @@ fn frame(app: &mut App, now: f64) -> bool {
         ("glow", glowing.1),
         ("light files", app.lights.borrow().is_idle()),
         ("pipelines", !app.renderer.waiting_for_pipelines()),
-        // For a flight that is to be the same each time, and nothing else.
+        // For a flight that is to be the same each time, and nothing else:
+        // what the aircraft can strike.
         ("solids", app.film != Film::Exact || !app.solids.borrow().waits()),
     ];
     app.lacks = parts.map(|(part, there)| if there { "" } else { part });
-    let complete = parts.iter().all(|&(_, there)| there);
+    // No picture shows the solids, so neither it nor its meter waits for them.
+    let complete = parts.iter().all(|&(part, there)| there || part == "solids");
     // A still has its lights worked out once it is drawn.
     if app.still && !unseen && (complete || app.completed || app.pause.is_some()) {
         light(app, &mut view, &selection.draws, &mut laps);
