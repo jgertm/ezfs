@@ -58,6 +58,14 @@ pub struct Structure {
     pub gear: Option<f64>,
 }
 
+impl Structure {
+    /// The limit speed of the flaps at a position, m/s; None with them up.
+    pub fn flap_limit(&self, flap: f64) -> Option<f64> {
+        let at_least = self.flaps.iter().find(|[at, _]| flap <= at + OUT).or(self.flaps.last());
+        at_least.filter(|_| flap > OUT).map(|[_, v]| *v)
+    }
+}
+
 /// The dive speed over the speed never to be exceeded: 14 CFR 23.1505
 /// lets the second be 0.9 of the first at the most.
 const DIVE: f64 = 1.0 / 0.9;
@@ -113,8 +121,7 @@ pub fn strain(ac: &Aircraft, s: &State, load: f64, qbar: f64, mach: f64) -> Stra
     let whole = load * heavy / limits.load_factor[usize::from(load < 0.0)];
     let wings = sides(ac, s).map(|side| whole * side);
     let out = s.flap > OUT;
-    let most = limits.flaps.iter().find(|[at, _]| s.flap <= at + OUT).or(limits.flaps.last()).map(|[_, v]| *v);
-    let flaps = most.filter(|_| out).map_or(0.0, |v| (speed / v).powi(2)).max(limits.flaps_load_factor.filter(|_| out).map_or(0.0, |n| load / n));
+    let flaps = limits.flap_limit(s.flap).map_or(0.0, |v| (speed / v).powi(2)).max(limits.flaps_load_factor.filter(|_| out).map_or(0.0, |n| load / n));
     let gear = limits.gear.filter(|_| ac.gear_time.is_some() && s.gear < 1.0 - OUT).map_or(0.0, |v| (speed / v).powi(2));
     let over = |m: Option<f64>| m.map_or(0.0, |m| mach / m);
     let never = (speed / limits.never_exceed).max(over(limits.never_exceed_mach));

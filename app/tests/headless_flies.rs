@@ -135,6 +135,23 @@ fn one_press_of_view_after_a_crash_and_the_aircraft_takes_off() {
     assert!(text(sim, "warning").is_empty() || text(sim, "warning") == "STALL", "{}", text(sim, "warning"));
 }
 
+/// Faster and faster with the flaps still out, the page says to raise them
+/// before they are over their limit. When it comes in each aircraft is
+/// `//session:flaps_up_test`'s.
+#[test]
+fn the_page_says_to_raise_forgotten_flaps() {
+    let sim = &mut settled(&format!("?still&stepped&{DAY}&agl=600&speed=45&flaps=10&{}", headless::PLAIN), headless::SMALL);
+    // Level on the autopilot, which leaves the throttle to the pilot.
+    press(sim, "Backslash", "\\");
+    sim.key_down("KeyR", "r", false);
+    steps_until(sim, 300, "a warning", |sim| !text(sim, "warning").is_empty());
+    assert_eq!(text(sim, "warning"), "FLAPS UP", "at {} kt", readout(sim, "ias"));
+    assert!((85.0..107.0).contains(&readout(sim, "ias")), "at {} kt", readout(sim, "ias"));
+    press(sim, "KeyZ", "z");
+    step(sim);
+    assert_eq!(text(sim, "warning"), "");
+}
+
 /// Standing still, the vertical speed is a nothing without a sign.
 #[test]
 fn no_readout_says_minus_nothing() {

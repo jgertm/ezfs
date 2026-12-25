@@ -187,7 +187,7 @@ fn a_snapshot_of_an_older_build_resumes_and_another_format_does_not() {
     older["flight"]["observer"] = serde_json::json!({
         "eye": old_eye, "along": [1.0, 0.0, 0.0], "since": 0.0
     });
-    for field in ["lights", "parking_brake", "loads", "turn", "carried", "idle_released"] {
+    for field in ["lights", "parking_brake", "loads", "turn", "carried", "idle_released", "flaps_up"] {
         older["flight"].as_object_mut().unwrap().remove(field).expect(field);
     }
     for field in ["aileron", "rudder", "gear", "airbrake", "core", "blade_pitch", "yaw_lasting", "autobrake", "around"] {

@@ -112,6 +112,35 @@ rust_test(
     ],
 )
 
+# The cue to raise the flaps, in each aircraft of the build: take-offs,
+# approaches and go-arounds.
+rust_test(
+    name = "flaps_up_test",
+    size = "small",
+    srcs = ["tests/flaps_up.rs"],
+    data = [
+        "//assets/aircraft:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {
+        "EZFS_THREADS": "8",
+        "MANIFEST": "assets/aircraft/aircraft.json",
+    },
+    tags = ["cpu:8"],
+    deps = [
+        ":session",
+        "//flightlab",
+        "//flightpath",
+        "//input",
+        "//laps",
+        "//sim",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)
+
 # A flight carried, not flown, as the gallery's clips are filmed: where
 # it is after n frames, in the air at any attitude and on the ground.
 rust_test(
