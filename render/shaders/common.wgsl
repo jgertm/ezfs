@@ -285,6 +285,34 @@ fn buildings_near(distance: f32) -> f32 {
     return 1.0 - smoothstep(BUILDINGS_NEAR, 1.5 * BUILDINGS_NEAR, distance);
 }
 
+// Where low buildings fade into the ground, by the size of a pixel at
+// their level of detail, m: landmark.wgsl, `vs`.
+const LOW_GONE = vec2f(12.8, 25.6);
+fn low_gone(pixel: f32) -> f32 {
+    return smoothstep(LOW_GONE.x, LOW_GONE.y, pixel / frame.viewport.w);
+}
+
+// The same of the homes' light. The ground has it where the houses have
+// faded (`low_gone`). It also has it where a pixel is more than HOMES_NEAR
+// metres across, a choice: a house's wall is then one or two pixels high,
+// and the pixels it covers change as the camera moves, and with them its
+// light, by up to half from frame to frame. The ground's points keep
+// theirs. But low over a town the houses hide the ground and its points.
+// So the second is only where the sine of the camera's elevation, as seen
+// from there, is more than HOMES_STEEP.
+const HOMES_NEAR = vec2f(2.0, 4.0);
+const HOMES_STEEP = vec2f(0.1, 0.2);
+fn homes_near(distance: f32) -> f32 {
+    let pixel = distance * sqrt(frame.viewport.z);
+    let steep = smoothstep(HOMES_STEEP.x, HOMES_STEEP.y, (camera_radius() - ground_radius()) / max(distance, 1.0));
+    let over = max(steep * smoothstep(HOMES_NEAR.x, HOMES_NEAR.y, pixel), low_gone(pixel));
+    return min(buildings_near(distance), 1.0 - over);
+}
+
+// A lit window's white, 3,000 K (Kim et al.'s Planckian locus, as the
+// street lights' is), linear sRGB of luminance 1.
+const BUILDING_WARM = vec3f(1.7667, 0.8454, 0.2726);
+
 // Mirrored in render/src/shadow.rs. The maps' size is the frame's: a
 // texel's share of a map is each cascade's `texel.y`.
 const CASCADES = 5u;

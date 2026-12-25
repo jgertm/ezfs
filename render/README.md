@@ -31,6 +31,7 @@ A small lit window can then look harder or broken, and a thin part can have gaps
 - Point lights use one glare model for all viewers. Road lamps illuminate the ground, but their heads do not appear as points.
 - Road lights use mapped tags and rules for each road class. Their light passes through objects and does not illuminate landmarks.
 - Windows come on one by one while the light of the sky on level ground falls from 500 lx to 16 lx. This range is a choice. The hours of a home follow the local sun at the camera, not the local clock.
+- From far off and above, the lit windows of homes are points on the ground and not on the walls. The points begin where a pixel is 2 m to 4 m across.
 - The light of homes is highest in the evening and falls overnight to the level that a satellite sees. The glow in the sky does not follow these hours.
 - Light on distant land represents groups of lamps and windows. Near the ground, the points lie on a level surface.
 - The lamp types of a city follow the shares of the United States in 2018. The type of a district is random. Car parks have no lamp type of their own.
