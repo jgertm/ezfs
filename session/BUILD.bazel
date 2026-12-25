@@ -218,9 +218,9 @@ rust_test(
 
 # The autopilot, the wing leveller, end to end in each aircraft: from
 # level flight, a climb, a descent, a turn, an upset, an updraft and
-# turbulence, to wings level and back at the altitude it was engaged
-# at; refused on the ground; the long and short press of the Actions
-# button; the pilot's input disconnecting it.
+# turbulence, to wings level at the altitude where it is level; refused on
+# the ground; the long and short press of the Actions button; the pilot's
+# input disconnecting it.
 rust_test(
     name = "autopilot_test",
     size = "small",
@@ -245,6 +245,36 @@ rust_test(
         "//input",
         "//laps",
         "//noise",
+        "//sim",
+        "@crates//:glam",
+    ],
+)
+
+# AP is level flight: each aircraft, engaged level, in its climbs and in a
+# descent, levels off and stays there; the T-38A through Mach 1.
+rust_test(
+    name = "level_test",
+    size = "small",
+    srcs = ["tests/level.rs"],
+    data = [
+        "//assets/aircraft/b738:flight",
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/crj7:flight",
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/pa28:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/t38a:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = [
+        ":session",
+        "//flightlab",
+        "//input",
+        "//laps",
         "//sim",
         "@crates//:glam",
     ],

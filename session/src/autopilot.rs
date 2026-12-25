@@ -42,11 +42,11 @@
 //!   inverted.
 //! - **Altitude**: the altitude the altimeter shows set to QNH, which in
 //!   this atmosphere is the height above sea level (`sim::atmosphere`).
-//!   It takes the altitude at the moment it engages and holds that one.
-//!   Engaged in a climb, a dive or an upset, it first stops the climb or
-//!   the descent, which carries it past that altitude, and then comes
-//!   back to it. Off the altitude it climbs or descends back at `K_ALT`
-//!   times the error, at most `CLIMB`. It gives no terrain protection.
+//!   It holds the altitude at which it is level: engaged in level flight,
+//!   the one there; in a climb, a dive or an upset, the one where that
+//!   ends (`Autopilot::levelling`). Off the altitude it climbs or descends
+//!   back at `K_ALT` times the error, at most `CLIMB`. It gives no terrain
+//!   protection.
 //! - **Selected altitude**: in VS it climbs at `Climb::Vs`, in FLC at what
 //!   keeps the airspeed, by the energy the power leaves over
 //!   (`for_speed`). It begins to level off where `CAPTURE` stops the climb
@@ -120,6 +120,11 @@ pub const ROLL_RATE: f64 = 10.0 * std::f64::consts::PI / 180.0;
 pub const K_PITCH: f64 = 0.6;
 pub const PITCH_RATE: f64 = 4.0 * std::f64::consts::PI / 180.0;
 pub const HOLD_PITCH_RATE: f64 = 2.0 * std::f64::consts::PI / 180.0;
+/// The same as it levels off, 1/s, and how far ahead it looks, s, at the
+/// vertical speed that the lift now leads to: it pulls as hard as it may
+/// until just before it is level, and does not go through.
+const K_LEVELLING: f64 = 2.5;
+const LEVELLING_LEAD: f64 = 0.6;
 
 /// The altitude: how fast an error is taken out, 1/s (a time constant
 /// of 5 s, slow against the flight path's loop), and the most climb or
@@ -327,10 +332,13 @@ pub struct Autopilot {
     pub failing: f64,
     /// Until when its annunciation shows amber, `State::time`.
     pub alert: Option<f64>,
-    /// The altitude it holds, m above sea level: the altimeter's as it
-    /// engaged.
+    /// The altitude it holds, m above sea level by the altimeter.
     #[serde(default)]
     pub altitude: Option<f64>,
+    /// It ends a climb or a descent, which began at `altitude`, and then
+    /// takes the one where it is level.
+    #[serde(default)]
+    pub levelling: bool,
     /// HDG: the true heading it turns to and holds, rad. None is LVL,
     /// the wings level. Set while it is off, it engages in HDG.
     #[serde(default)]
@@ -434,7 +442,7 @@ pub fn shown(heading: f64) -> String {
 }
 
 /// What the instrument line shows of it: AP and its modes, with what they
-/// go to. LVL and ALT, in which it is engaged, are AP alone.
+/// go to or hold. LVL shows nothing, and ALT no altitude until it is level.
 pub fn annunciation(ap: &Autopilot) -> String {
     let lateral = match (ap.path, ap.heading) {
         (Some(_), _) => " NAV VPTH".to_string(),
@@ -445,7 +453,9 @@ pub fn annunciation(ap: &Autopilot) -> String {
     let vertical = match ap.changing.filter(|_| ap.path.is_none()) {
         Some(Climb::Vs(_)) => to("VS"),
         Some(Climb::Flc(_)) => to("FLC"),
-        None => String::new(),
+        None if ap.path.is_some() || !ap.engaged => String::new(),
+        None if ap.levelling => " ALT".to_string(),
+        None => to("ALT"),
     };
     format!("AP{lateral}{vertical}")
 }
@@ -464,8 +474,7 @@ fn between(near: f64, far: f64, over: (f64, f64), angle: f64) -> f64 {
 
 /// Engages it, if it can be: not on the ground, not crashed, not with
 /// the wing stalled. `controls` are the pilot's, whose forces it takes
-/// over from where they are, so that nothing jumps. It holds the
-/// altitude there.
+/// over from where they are, so that nothing jumps. It levels off.
 pub fn engage(ac: &Aircraft, earth: &Earth, s: &State, controls: &Controls) -> Result<Autopilot, Off> {
     let t = sim::telemetry(ac, earth, s);
     if s.crashed || t.on_ground {
@@ -482,6 +491,7 @@ pub fn engage(ac: &Aircraft, earth: &Earth, s: &State, controls: &Controls) -> R
         roll_trim: controls.roll_trim,
         yaw_trim: controls.yaw_trim,
         altitude: Some(altitude(earth, s)),
+        levelling: true,
         ..Autopilot::default()
     })
 }
@@ -501,12 +511,12 @@ pub fn toggle(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, controls:
 /// or a slope of 3 degrees at the present speed.
 pub fn select(ap: &Autopilot, s: &State, altitude: f64) -> Autopilot {
     let changing = ap.climb.unwrap_or_else(|| usual_climb(s));
-    Autopilot { altitude: Some(altitude), changing: Some(changing), ..*ap }
+    Autopilot { altitude: Some(altitude), changing: Some(changing), levelling: false, ..*ap }
 }
 
-/// It holding the altitude where it is.
+/// It levelling off where it is.
 pub fn level_off(ap: &Autopilot) -> Autopilot {
-    Autopilot { altitude: None, changing: None, ..*ap }
+    Autopilot { altitude: None, changing: None, levelling: true, ..*ap }
 }
 
 /// In FLC, the way it goes: the autothrottle then gives all its power, or
@@ -630,9 +640,13 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     let bank_rate = (-K_BANK * tilt).clamp(-roll_rate, roll_rate);
     let p_wanted = bank_rate - (q * sin_bank + r_ * cos_bank) * pitch.clamp(-1.0, 1.0).tan();
 
-    // Altitude: the one it engaged at. The gentle limits once steady,
-    // the firm ones while it recovers from an upset.
-    let held = ap.altitude.unwrap_or(altitude);
+    // Altitude: the one held; levelling off, the one it is at once it stays
+    // level, and until then the one where it began. The gentle limits once steady, the firm ones while
+    // it recovers from an upset.
+    let ahead = climb - LEVELLING_LEAD * (local.frame.conjugate() * r.acceleration).z;
+    let ends = ap.levelling && ap.path.is_none();
+    let still = ends && (climb.abs() > STEADY_VS || ahead.abs() > STEADY_VS || tilt.abs() > STEADY_BANK);
+    let held = ap.altitude.filter(|_| !ends || still).unwrap_or(altitude);
     let mut climb_wanted = (K_ALT * (held - altitude)).clamp(-CLIMB, CLIMB);
     // On the way to an altitude, or on a path: the climb wanted, within
     // what the airspeed allows, and changing gently.
@@ -641,6 +655,11 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     let ias = sim::aero::calibrated_airspeed(&air);
     // The climb at which the airspeed goes to `ias`, by the power there is.
     let for_speed = |to: f64, gain: f64| spare - gain * (to - ias) * (speed / ias.max(1.0)) * speed / G;
+    // Out of a steep climb with too little airspeed to be level, it goes on
+    // down until it has it.
+    if still {
+        climb_wanted = if altitude > held { for_speed(ap.range.0, K_RANGE).clamp(-CLIMB, 0.0) } else { 0.0 };
+    }
     let within = |climb: f64| climb.min(for_speed(ap.range.0, K_RANGE)).max(for_speed(ap.range.1, K_RANGE));
     // Where the autothrottle is short of power it keeps the speed first, with
     // half of what there is still for the climb.
@@ -711,7 +730,8 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     // within the load factors; banked steeply, not at all until the
     // wings come up.
     let path_wanted = (climb_wanted / inertial).clamp(-1.0, 1.0).asin();
-    let pitch_rate = (K_PITCH * (path_wanted - path)).clamp(-rate_limit, rate_limit);
+    let (gain, path) = if still { (K_LEVELLING, (ahead / inertial).clamp(-1.0, 1.0).asin()) } else { (K_PITCH, path) };
+    let pitch_rate = (gain * (path_wanted - path)).clamp(-rate_limit, rate_limit);
     let upright = ((cos_bank - 0.5) / 0.3).clamp(0.0, 1.0);
     let mut q_wanted = upright * (pitch_rate + r_ * sin_bank) / cos_bank.max(0.5);
     q_wanted = q_wanted.clamp(G * (loads.0 - level) / speed, G * (loads.1 - level) / speed);
@@ -721,7 +741,7 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     // Never into the stall: where the wing's flow begins to go, the nose
     // comes down.
     let flow = wing_flow(ac, &r.evaluation);
-    let mut ap = Autopilot { altitude: Some(if ap.path.is_some() { altitude } else { held }), steady, changing, asked, spare: Some(spare), ..ap };
+    let mut ap = Autopilot { altitude: Some(if ap.path.is_some() { altitude } else { held }), levelling: still, steady, changing, asked, spare: Some(spare), ..ap };
     if flow < PROTECT {
         q_wanted = q_wanted.min(-K_PROTECT * (PROTECT - flow));
         ap.pressed = (ap.pressed + UPDATE).min(1.0);

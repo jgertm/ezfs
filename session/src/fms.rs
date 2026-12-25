@@ -239,10 +239,10 @@ pub fn engage(ac: &Aircraft, earth: &Earth, path: &Path, utc: f64, s: &State, c:
     Some((Fms { engaged: true, available: true, along, levers, ..Fms::default() }, Autopilot { changing: None, ..ap }, at))
 }
 
-/// Lets go: the autopilot goes on at the height and the heading there, and
+/// Lets go: the autopilot levels off at the heading there, and
 /// the autothrottle at its speed.
 pub fn let_go(fms: &Fms, ap: &Autopilot, at: &Autothrottle, s: &State) -> (Fms, Autopilot, Autothrottle) {
-    let ap = if ap.path.is_some() { Autopilot { path: None, heading: Some(autopilot::heading(s)), ..*ap } } else { *ap };
+    let ap = if ap.path.is_some() { Autopilot { path: None, heading: Some(autopilot::heading(s)), changing: None, levelling: true, ..*ap } } else { *ap };
     (Fms { engaged: false, ..*fms }, ap, Autothrottle { ahead: 0.0, ..*at })
 }
 
