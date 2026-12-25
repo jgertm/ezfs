@@ -76,16 +76,20 @@ pub struct Jet {
     pub bypass_velocity: f64,
     /// How much the gas cools in its turbines at the design point, K.
     pub turbine_drop: f64,
+    /// How much a turbofan's fan heats the air, K, and its core's speed as a
+    /// fraction of 100 %.
+    pub fan_rise: f64,
+    pub core_speed: f64,
 }
 
 /// The most jets an aircraft may have, and the numbers of one.
 pub const JETS: usize = 4;
-pub const JET_WORDS: usize = 14;
+pub const JET_WORDS: usize = 16;
 
 impl Jet {
     pub fn words(&self) -> [f64; JET_WORDS] {
         let [x, y, z] = self.nozzle;
-        [x, y, z, self.speed, self.thrust, self.velocity, self.temperature, self.flow, self.delivery_pressure, self.delivery_temperature, self.rise, self.bypass_flow, self.bypass_velocity, self.turbine_drop]
+        [x, y, z, self.speed, self.thrust, self.velocity, self.temperature, self.flow, self.delivery_pressure, self.delivery_temperature, self.rise, self.bypass_flow, self.bypass_velocity, self.turbine_drop, self.fan_rise, self.core_speed]
     }
 
     pub fn from_words(w: &[f64]) -> Jet {
@@ -102,6 +106,8 @@ impl Jet {
             bypass_flow: w[11],
             bypass_velocity: w[12],
             turbine_drop: w[13],
+            fan_rise: w[14],
+            core_speed: w[15],
         }
     }
 }
@@ -299,20 +305,20 @@ fn directivity(theta: f64) -> f64 {
 }
 
 /// The air a listener hears an exhaust through, and where they are from it.
-struct Place {
+pub(crate) struct Place {
     /// Temperature, K, pressure, Pa, and speed of sound, m/s.
-    temperature: f64,
+    pub(crate) temperature: f64,
     pressure: f64,
-    sound: f64,
+    pub(crate) sound: f64,
     /// The distance, m, and the angle from the engine's inlet axis, forward.
-    distance: f64,
-    theta: f64,
+    pub(crate) distance: f64,
+    pub(crate) theta: f64,
     /// The flight's speed along that axis, m/s.
-    flight: f64,
+    pub(crate) flight: f64,
 }
 
 impl Place {
-    fn new(s: &Inputs, exhaust: [f64; 3]) -> Place {
+    pub(crate) fn new(s: &Inputs, exhaust: [f64; 3]) -> Place {
         let c = s.speed_of_sound.max(1.0);
         // From the speed of sound and the density, for dry air: c^2 = gamma R T.
         let temperature = c * c / (1.4 * GAS);
@@ -382,6 +388,11 @@ const GAS: f64 = 287.05;
 const SEA_LEVEL: f64 = 101_325.0;
 const BURNT_CP: f64 = 1148.0;
 
+/// Two jets, one round the other, are quieter than each by itself, which the
+/// sum above has: 5 dB, an estimate from the certified noise and from
+/// recordings of the 737-800 and the CRJ-700 (their recordings.toml).
+const COAXIAL: f64 = 0.56;
+
 /// The core, jet and shock bands of an aircraft's turbojets, `heard` the Doppler
 /// factor.
 pub fn turbojets(s: &Inputs, heard: f64) -> [Band; 3] {
@@ -390,7 +401,9 @@ pub fn turbojets(s: &Inputs, heard: f64) -> [Band; 3] {
             return [Band::default(); 3];
         }
         let place = Place::new(s, j.nozzle);
-        let core = place.core(j.flow, j.delivery_pressure, j.delivery_temperature.max(1.0), j.rise, j.turbine_drop, CORE_PEAK * j.speed.min(1.0) * heard);
+        // A turbofan's core turns fast at idle too: its peak stays.
+        let slower = if j.bypass_flow > 0.0 { 1.0 } else { j.speed.min(1.0) };
+        let core = place.core(j.flow, j.delivery_pressure, j.delivery_temperature.max(1.0), j.rise, j.turbine_drop, CORE_PEAK * slower * heard);
         // The nozzle's area as the jet fills it, with the density of the
         // fully expanded gas.
         let expanded = (j.temperature - j.velocity * j.velocity / (2.0 * BURNT_CP)).max(100.0);
@@ -416,7 +429,11 @@ pub fn turbojets(s: &Inputs, heard: f64) -> [Band; 3] {
         place.mixing(j.bypass_velocity, place.temperature, j.bypass_flow / (density * j.bypass_velocity), heard)
     });
     let [core, jets, shocks] = std::array::from_fn(|i| together(bands.map(|b| b[i])));
-    [core, together([jets, together(around)]), shocks]
+    let mut both = together([jets, together(around)]);
+    if around.iter().any(|b| b.rms > 0.0) {
+        both.rms *= COAXIAL;
+    }
+    [core, both, shocks]
 }
 
 /// The large eddies of a jet that go past the air faster than sound radiate

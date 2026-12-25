@@ -1,0 +1,35 @@
+# Recordings of the aircraft for its sound comparison: sound/README.md.
+
+[[recording]]
+power = "idle"
+place = "chase"
+video = "L086x4G8Ovo" # Yourock4132: beside the aircraft, the engine at the end of its start
+from = 36.0
+to = 42.0
+low_cut = 60
+angle = 90 # from the nose, an estimate
+
+[[recording]]
+power = "full"
+place = "chase"
+video = "Eu6Apx94_po" # Turbine Sound Studios: a take-off beside the runway. The passages with a tone at 2,960 Hz are of the 38 blades of a CFM56-3
+airspeed = 80.0 # an estimate
+from = 12.0
+to = 18.0
+low_cut = 60
+angle = 120 # from the nose, an estimate
+
+[[recording]]
+power = "idle"
+place = "cockpit"
+video = "66IPmmyPmmc" # Live from the Flight Deck: before the take-off
+from = 2.0
+to = 7.0
+
+[[recording]]
+power = "full"
+place = "cockpit"
+video = "66IPmmyPmmc" # the take-off roll, the fan at 91 %
+from = 16.0
+to = 24.0
+airspeed = 80.0

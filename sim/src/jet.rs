@@ -278,6 +278,9 @@ pub struct Output {
     pub bypass_velocity: f64,
     #[serde(default)]
     pub core_speed: f64,
+    /// How much its fan heats the air, K.
+    #[serde(default)]
+    pub fan_rise: f64,
     /// How much the gas cools in a turbofan's turbines at the design point, K.
     #[serde(default)]
     pub turbine_drop: f64,

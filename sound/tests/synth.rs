@@ -799,6 +799,38 @@ fn the_crj700s_certified_noise() {
     certified_noise("CRJ7", (34_020.0, 160.0, 0.1778, 89.4), (30_391.0, 145.0, 1.0, 92.6));
 }
 
+/// A turbofan at full power has its blades' tone and the double of it, and the
+/// buzz: tones at the multiples of its shaft's speed. At idle and at the
+/// approach's power the tips are below the speed of sound: there is no buzz.
+#[test]
+fn a_fan_buzzes_past_the_speed_of_sound() {
+    for (name, blades) in [("B738", 24.0), ("CRJ7", 28.0)] {
+        let (ac, sound) = of(name);
+        assert_eq!(Aircraft::from_words(&sound.words()), sound);
+        // At idle the shaft's multiples are too near each other to measure.
+        let [_, clips @ ..] = [0.0, 0.5, 1.0].map(|throttle| {
+            flightlab::Day::STANDARD.earth(|earth| {
+                let site = flightlab::site();
+                let set = sim::Controls { throttle, brake: 1.0, ..Default::default() };
+                let s = sim::State::at_rest(&ac, earth, site.lat, site.lon, 0.0, &set);
+                let heard = mixed(&sound, &session::sound::inputs(&ac, earth, &s, s.pos + s.att * glam::DVec3::new(20.0, 30.0, 0.0), false));
+                assert_eq!(heard.buzz.levels.iter().flatten().any(|l| *l > 1e-3), throttle == 1.0, "{name} at {throttle}");
+                (heard.whines[0].frequency / blades, render_voices(&heard))
+            })
+        });
+        // How far the multiples of the shaft's speed stand out, on average, dB.
+        let buzz = clips.each_ref().map(|(turns, x)| {
+            let orders = 4..blades as usize - 2;
+            orders.clone().map(|n| sound::spectrum::prominence(x, RATE, n as f64 * turns, 0.2 * turns)).sum::<f64>() / orders.len() as f64
+        });
+        let (turns, x) = &clips[1];
+        let tones = [1.0, 2.0].map(|k| sound::spectrum::prominence(x, RATE, k * blades * turns, 0.5 * turns));
+        println!("{name}: buzz {buzz:.1?} dB at {:.0?} turns a second, the blades' tones {tones:.1?} dB", clips.each_ref().map(|c| c.0));
+        assert!(buzz[0].abs() < 1.5 && buzz[1] > 6.0, "{name}: {buzz:.1?}");
+        assert!(tones.iter().all(|t| *t > 5.0), "{name}: {tones:.1?}");
+    }
+}
+
 /// The T-38A on its brakes at a throttle, heard from a place: the voices, the
 /// samples and the turns a second of its first engine.
 fn t38(throttle: f64, at: glam::DVec3, inside: bool) -> (sound::Voices, Vec<f32>, f64) {

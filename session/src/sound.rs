@@ -38,6 +38,9 @@ pub struct Table {
     /// The engine's sound carried in by the structure (`sound::Cabin::engine`).
     #[serde(default)]
     pub engine_transfer: f64,
+    /// The noise of the cabin's air, Pa (`sound::Cabin::air`).
+    #[serde(default)]
+    pub cabin_air: f64,
     /// The cockpit's resonances: Hz, dB and Q (`sound::Cabin::resonances`).
     #[serde(default)]
     pub resonances: Vec<[f64; 3]>,
@@ -49,6 +52,9 @@ pub struct Table {
     /// the jets.
     #[serde(default)]
     pub compressor: Option<CompressorTable>,
+    /// The fan of turbofans.
+    #[serde(default)]
+    pub fan: Option<FanTable>,
     /// The engine's exhaust, if it is heard.
     #[serde(default)]
     pub exhaust: Option<ExhaustTable>,
@@ -146,6 +152,17 @@ impl RhythmTable {
             propeller: self.propeller,
         }
     }
+}
+
+/// `sound::fan::Fan`: its speed and its design point are the flight model's.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct FanTable {
+    pub blades: f64,
+    pub diameter: f64,
+    pub lining: [f64; 2],
+    pub core_blades: [f64; 2],
+    pub core_rpm: f64,
+    pub stages: f64,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -276,6 +293,14 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
     sound::Aircraft {
         propeller,
         compressor,
+        fan: table.fan.as_ref().zip(ac.jets.iter().find_map(|j| match &j.engine {
+            sim::jet::JetEngine::Turbofan(t) => Some(t),
+            _ => None,
+        })).map(|(f, t)| {
+            // The standard day at sea level, ISO 2533.
+            let [_, design] = sound::fan::tip_mach(f.diameter, t.rpm / 60.0, t.airflow, 1.225, 340.294);
+            sound::fan::Fan { blades: f.blades, rpm: t.rpm, diameter: f.diameter, design, lining: f.lining, core_blades: f.core_blades, core_rpm: f.core_rpm, stages: f.stages }
+        }),
         roars: std::array::from_fn(|i| table.roars.get(i).map_or_else(Default::default, |r| sound::model::Roar { frequency: r[0], q: r[1], level: [r[2], r[3]] })),
         exhaust: table.exhaust.as_ref().map(|e| sound::exhaust::Exhaust {
             position: e.position,
@@ -306,7 +331,7 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
             }),
         }),
         airframe: sound::Airframe { wing_area: ac.wing_area, wing_span: ac.wing_span, wing: wing.to_array() },
-        cabin: sound::Cabin { surface_density: table.canopy_density, run: table.canopy_run, area: table.canopy_area, transfer: table.structure_transfer, wall: table.wall_transfer, engine: table.engine_transfer, resonances: std::array::from_fn(|i| table.resonances.get(i).copied().unwrap_or_default()) },
+        cabin: sound::Cabin { surface_density: table.canopy_density, run: table.canopy_run, area: table.canopy_area, transfer: table.structure_transfer, wall: table.wall_transfer, engine: table.engine_transfer, air: table.cabin_air, resonances: std::array::from_fn(|i| table.resonances.get(i).copied().unwrap_or_default()) },
     }
 }
 
@@ -333,6 +358,8 @@ pub fn inputs(ac: &Aircraft, earth: &Earth, s: &State, listener: DVec3, inside: 
             bypass_flow: out.bypass_flow,
             bypass_velocity: out.bypass_velocity,
             turbine_drop: out.turbine_drop,
+            fan_rise: out.fan_rise,
+            core_speed: out.core_speed,
         }
     };
     sound::Inputs {
