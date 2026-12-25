@@ -76,6 +76,7 @@ The level of the fan is fitted to the certified noise below the approach, and ha
 - An engine adds its reserve thrust at full throttle when the other one stops, at any height and speed. The aircraft does this only near the ground.
 - The aircraft has no stick shaker, stick pusher, Mach trim, or elevator feel that changes with the speed.
 - The brakes do not become hot. The tyres have no speed limit.
+- No take-off setting of the stabiliser was found. The start has the trim for the least pilot force, with the flaps up. With flaps 20, trim more nose up.
 - The [flight model](../../../sim/README.md) has the limits of the turbofan and the spoilers.
 
 See the [aircraft format](../README.md) for common inputs.

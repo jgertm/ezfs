@@ -177,3 +177,22 @@ fn the_wheel_and_the_column_move_it() {
 fn the_speed_brakes_steepen_the_descent() {
     transport::check_speed_brakes(&aircraft());
 }
+
+/// The take-off trim of the start against Boeing's table. It is an estimate
+/// that a unit of the indicator is one degree of the stabiliser, and that zero
+/// is the end that is nose down: the indicator has 17 units, the travel 17.1
+/// degrees.
+#[test]
+fn starts_with_boeings_stabiliser_trim() {
+    let (ac, book) = (aircraft(), book());
+    // The leading edge of the chord is at station 17.8 (airframe.toml, `[cg]`).
+    let percent = 100.0 * (18.60 - 17.8) / ac.chord;
+    let table = book.table("stab_trim");
+    let at = |column: &str| table.interpolate(|_| true, "weight_kg", ac.mass, column);
+    let want = at("at_20") + (at("at_24") - at("at_20")) * (percent - 20.0) / 4.0;
+    let tail = ac.strips.iter().flat_map(|s| s.controls.iter().flatten()).find(|c| c.input == sim::aircraft::Input::ElevatorTrim).unwrap();
+    let (up, down) = (tail.max.max(-tail.min).to_degrees(), tail.max.min(-tail.min).to_degrees());
+    let units = down + ac.takeoff_trim.pitch * up;
+    println!("{units:.2} units, Boeing {want:.2} at {:.0} kg and {percent:.1} %", ac.mass);
+    assert!((units - want).abs() < 0.1, "{units} units, Boeing {want}");
+}

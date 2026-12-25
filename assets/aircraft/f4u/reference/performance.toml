@@ -86,6 +86,13 @@ note = "Section II, 10.d. Full flaps, the tail allowed to rise to near level fli
 liftoff_kias = 70
 rudder_tab_deg = 6
 
+[values.takeoff_tabs]
+citation = { document = "poh", page = "34", pdf_page = 40 }
+note = "Section II, 10.b, (11) to (13): six degrees nose right, six degrees right wing down, one degree nose up. The recommended flap is 20 degrees, and any flap may be used (10.c)."
+rudder_deg = 6
+aileron_deg = 6
+elevator_deg = 1
+
 [values.trial_takeoff]
 citation = { document = "trials", page = "11", pdf_page = 11 }
 note = "FG-1A No. 14062, full flaps, no wind, 1940 hp. The weight is that of No. 14575 (page 10)."

@@ -144,3 +144,26 @@ fn the_rudder_and_aileron_trims_take_out_the_forces() {
         }
     });
 }
+
+/// The tabs of the start are where the pilot's handbook sets them.
+#[test]
+fn starts_with_the_handbooks_tabs() {
+    let ac = aircraft();
+    let book = flightlab::reference::Reference::load("assets/aircraft/f4u/reference");
+    let trims = ac.takeoff_trim;
+    let tab = |t: Option<sim::aircraft::Trimmer>, trim: Option<f64>| {
+        let t = t.unwrap();
+        (t.surface(trim.unwrap(), 0.0, 0.0, true, 0.0) / t.gearing).to_degrees()
+    };
+    let elevator = ac.strips.iter().flat_map(|s| s.controls.iter().flatten()).find(|c| c.input == sim::aircraft::Input::ElevatorTrim).unwrap();
+    let found = [
+        ("rudder_deg", tab(ac.lateral_trim.rudder, trims.yaw)),
+        ("aileron_deg", tab(ac.lateral_trim.aileron, trims.roll)),
+        ("elevator_deg", trims.pitch * elevator.max.to_degrees()),
+    ];
+    for (key, degrees) in found {
+        let want = book.value("takeoff_tabs", key);
+        println!("{key}: {degrees:.2}, handbook {want}");
+        assert!((degrees - want).abs() < 0.05, "{key}: {degrees}, handbook {want}");
+    }
+}

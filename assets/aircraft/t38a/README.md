@@ -82,6 +82,7 @@ The [flight checks](flight_test.rs) also compare the lateral derivatives with th
 - The pitch trim has one speed, because no source gives another. One step at 10,000 ft changes the climb by 100 ft/min at 500 KTAS, and more near Mach 0.85.
 - In a stall with full flap the aircraft sinks at 115 knots and the nose does not drop. The stall at 1 g is at 135 knots at 10,000 lb.
 - The places of the tanks are estimates. They agree with the fuel limit of the manual for solo flight to 1.5% of the chord.
+- The take-off setting of the horizontal tail is not published. The start has the trim for the least pilot force, with the flaps up.
 - The angle of the flaps is an estimate, because the manual gives only the percentage.
 
 See the [aircraft format](../README.md) for common inputs and the [flight model limits](../../../sim/README.md) for shared assumptions.

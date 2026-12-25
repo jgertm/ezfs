@@ -67,6 +67,8 @@ pub struct Description {
     /// feet off: their tabs, rigging and trims. None of it: centred.
     #[serde(default)]
     pub lateral_trim: LateralTrim,
+    /// Where the trims are for a take-off.
+    pub takeoff_trim: TakeoffTrim,
     /// What the airframe bears; without it no load breaks the aircraft.
     #[serde(default)]
     pub structure: Option<Structure>,
@@ -368,6 +370,34 @@ pub struct LateralTrim {
     pub wing_incidence: Option<f64>,
 }
 
+/// Where the trims are set for a take-off, each as `Controls` has it, -1 to
+/// 1: nose up, right wing down and nose right. A trim that the cockpit has is
+/// given, and no other.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TakeoffTrim {
+    pub pitch: f64,
+    #[serde(default)]
+    pub roll: Option<f64>,
+    #[serde(default)]
+    pub yaw: Option<f64>,
+}
+
+impl TakeoffTrim {
+    fn check(&self, trims: &LateralTrim) -> Result<(), String> {
+        let fitted = |t: Option<Trimmer>| t.is_some_and(|t| t.cockpit.is_some());
+        for (name, given, fitted) in [("roll", self.roll, fitted(trims.aileron)), ("yaw", self.yaw, fitted(trims.rudder))] {
+            if given.is_some() != fitted {
+                return Err(format!("takeoff_trim: `{name}` goes with a cockpit trim in lateral_trim, and only with one"));
+            }
+        }
+        if [Some(self.pitch), self.roll, self.yaw].into_iter().flatten().any(|t| !(-1.0..=1.0).contains(&t)) {
+            return Err("takeoff_trim: a trim goes from -1 to 1".into());
+        }
+        Ok(())
+    }
+}
+
 /// What sets where a surface sits hands off: a trim tab it floats
 /// against, or a trim that moves its neutral itself.
 ///
@@ -604,6 +634,7 @@ pub struct Aircraft {
     /// Travel of the pitch control's surface in the section's sense, rad.
     pub pitch_travel: (f64, f64),
     pub lateral_trim: LateralTrim,
+    pub takeoff_trim: TakeoffTrim,
     pub structure: Option<Structure>,
     /// The ailerons' and the rudder's travel, rad, each way: what an
     /// input of 1 turns them by. Mean of the two ways where they differ.
@@ -1008,6 +1039,7 @@ impl Aircraft {
 
         let inertia = d.inertia.matrix();
         d.controls.check()?;
+        d.takeoff_trim.check(&d.lateral_trim)?;
         d.armaments.iter().try_for_each(Armament::check)?;
         if d.fitted.is_some_and(|i| i >= d.armaments.len()) {
             return Err("the armament fitted is not there".into());
@@ -1072,6 +1104,7 @@ impl Aircraft {
             controls: d.controls,
             pitch_travel,
             lateral_trim: d.lateral_trim,
+            takeoff_trim: d.takeoff_trim,
             structure: d.structure.clone(),
             aileron_travel,
             rudder_travel,

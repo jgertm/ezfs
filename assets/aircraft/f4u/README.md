@@ -114,6 +114,8 @@ The [control tests](controls_test.rs) compare the model with the [reference data
 - The stick is up to 5 lbf per g too heavy at 200 mph. It is up to 5 lbf per g too light at 2 g and 300 mph.
 - The elevator trim moves slower above 140 knots, as the pilot turns its wheel less. The speed limit is an estimate.
 - With the rudder trim at zero, the tab holds the fin offset in fast level flight. Use the rudder and aileron trims at other speeds.
+- The aircraft starts with the tabs of the handbook for the take-off. They hold the swing to 90 knots. Above 110 knots, trim again.
+- If the pilot releases the controls at 120 knots with these tabs, the aircraft rolls right.
 - The travel of the rudder and aileron tabs is published. The effect of each tab on its surface is an estimate.
 - At full power the rudder is within 2° of the F4U-4 above 110 knots (NACA RM A7C05, figure 23). At 81 knots it is approximately 3° too small.
 - The pictures do not show the rudder and aileron tabs.

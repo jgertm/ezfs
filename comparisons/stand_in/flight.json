@@ -210,6 +210,9 @@
    ]
   }
  },
+ "takeoff_trim": {
+  "pitch": 0.0
+ },
  "contacts": [
   {
    "name": "nose",

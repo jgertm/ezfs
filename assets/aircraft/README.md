@@ -210,17 +210,31 @@ See the [reference validator](../../tools/aircraft/check_reference.py) for the a
 13. Declare the aircraft targets with the [build macros](aircraft.bzl).
 14. Add the `[panel]` record to `airframe.toml`.
 15. Fit the [sound](#fit-the-sound) to recordings of the aircraft.
-16. Leave the posts and the roof out of the [cockpit view](#cockpit-view). Check the pilot's [eye point](#check-the-view-of-the-pilot) against a published drawing.
-17. Add the aircraft to the [fleet list](fleet.bzl).
-18. Add a cruise and a climb to the [autopilot test](../../session/tests/autopilot.rs). Add the never-exceed speed there.
-19. Document estimates, unmodeled features, and deviations from the references.
-20. Make the [sound film](../../sound/README.md#compare-with-recordings) `by_turns.mp4` with the sound comparison.
-21. Show the sound film to the user. Get the approval of the user before the merge.
-22. Show the user a film of the aircraft in the simulator, from outside and from the cockpit, before the merge.
+16. Set the [take-off trim](#take-off-trim).
+17. Leave the posts and the roof out of the [cockpit view](#cockpit-view). Check the pilot's [eye point](#check-the-view-of-the-pilot) against a published drawing.
+18. Add the aircraft to the [fleet list](fleet.bzl).
+19. Add a cruise and a climb to the [autopilot test](../../session/tests/autopilot.rs). Add the never-exceed speed there.
+20. Document estimates, unmodeled features, and deviations from the references.
+21. Make the [sound film](../../sound/README.md#compare-with-recordings) `by_turns.mp4` with the sound comparison.
+22. Show the sound film to the user. Get the approval of the user before the merge.
+23. Show the user a film of the aircraft in the simulator, from outside and from the cockpit, before the merge.
 
-Steps 16 and 20 to 22 are required for each new aircraft. A person must see and hear the aircraft, because the tests do not find each error.
+Steps 17 and 21 to 23 are required for each new aircraft. A person must see and hear the aircraft, because the tests do not find each error.
 
 The fleet target supplies the aircraft to the page, the sites, and the fleet tests. Do not list the aircraft in another package, except in a test with cases for each aircraft.
+
+### Take-off trim
+
+An aircraft starts on a runway with the trims of `[takeoff_trim]` in `flight.toml`. They have the scale of the trim controls, from -1 to 1.
+`pitch` is positive nose up, `roll` right wing down, and `yaw` nose right.
+Each aircraft must have the table. It must have `roll` and `yaw` only if the cockpit has these trims. If not, the build fails.
+
+1. Find the take-off setting in the flight manual. Write its source above the table.
+2. Convert the angle of a tab with its travel. Compare the result with the manual in `flight_test.rs`.
+3. If no setting is published, write zeros. The [take-off trim test](../../session/tests/takeoff_trim.rs) then gives the trims for the least pilot force.
+4. Write these trims in the file. Write above the table that they are computed.
+5. If the setting is published, add the aircraft to `PUBLISHED` in the test.
+6. Run `bazelisk test //session:takeoff_trim_test --test_arg=--nocapture --test_output=all`. Read the forces and the flight without the pilot.
 
 ### Check the view of the pilot
 

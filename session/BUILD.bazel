@@ -86,6 +86,32 @@ rust_test(
     ],
 )
 
+# Each aircraft of the build takes off with the trims of its flight.toml.
+rust_test(
+    name = "takeoff_trim_test",
+    size = "small",
+    srcs = ["tests/takeoff_trim.rs"],
+    data = [
+        "//assets/aircraft:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {
+        "EZFS_THREADS": "8",
+        "MANIFEST": "assets/aircraft/aircraft.json",
+    },
+    tags = ["cpu:8"],
+    deps = [
+        ":session",
+        "//flightlab",
+        "//input",
+        "//laps",
+        "//sim",
+        "@crates//:serde_json",
+    ],
+)
+
 # A flight carried, not flown, as the gallery's clips are filmed: where
 # it is after n frames, in the air at any attitude and on the ground.
 rust_test(
