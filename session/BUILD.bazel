@@ -104,6 +104,30 @@ rust_test(
     ],
 )
 
+# Flights that each end in a crash, and what each is called
+# (`session::cause`), and how a crash is shown.
+rust_test(
+    name = "cause_test",
+    size = "small",
+    srcs = ["tests/cause.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/t38a:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    tags = ["cpu:8"],
+    deps = [
+        ":session",
+        "//input",
+        "//laps",
+        "//sim",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)
+
 # A flight carried across a reload of the page: resumed to the bit,
 # from an older build's snapshot too, and not where the page would start
 # another flight.

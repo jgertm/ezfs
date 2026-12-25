@@ -159,3 +159,18 @@ fn a_recorded_round_of_combat_replays_exactly() {
     assert_eq!(end["combat"]["armament"], 1, "the cannon at the end");
     assert_eq!(replayed, recorded, "the round at the end");
 }
+
+/// A crash replays as well: its slow time is fewer steps of the simulation,
+/// and no other step.
+#[test]
+fn a_recorded_crash_replays_exactly() {
+    let query = query().replace("agl=600", "agl=30&pitch=-20&speed=60");
+    let (bytes, recorded) = fly_and_record(&query, 300);
+    let end: serde_json::Value = serde_json::from_str(&recorded).unwrap();
+    assert!(end["flight"]["wreck"]["since"].as_f64().or(end["wreck"]["since"].as_f64()).is_some_and(|s| s > 1.5), "it is shown: {end}");
+    let (items, clean) = record::decode(&bytes);
+    assert!(clean);
+    let (replayed, distance, _, _) = replay(&items);
+    assert_eq!(distance, 0.0);
+    assert_eq!(replayed, recorded, "the flight at the end");
+}

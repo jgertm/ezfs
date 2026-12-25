@@ -119,14 +119,15 @@ fn a_crash_burns_slides_on_and_one_key_starts_afresh() {
     sim.key_up("ArrowUp");
     let hit = flight(&sim);
     assert!(hit["crashed"] == true && hit["smoke"].as_u64() > Some(0), "{hit}");
-    assert_eq!(headless::text(&sim, "warning"), "CRASHED · ENTER TO FLY AGAIN");
+    assert_eq!(headless::text(&sim, "warning"), "ENTER TO FLY AGAIN");
     let mut speeds = Vec::new();
-    for _ in 0..400 {
+    // Time runs at a fifth of its pace.
+    for _ in 0..2000 {
         step(&mut sim);
         speeds.push(flight(&sim)["ground_speed"].as_f64().unwrap());
     }
-    println!("{hit}\n{speeds:?}");
-    assert!(speeds[0] > 5.0 && speeds[399] == 0.0, "{speeds:?}");
+    println!("{hit}\n{:?}", speeds.iter().step_by(20).collect::<Vec<_>>());
+    assert!(speeds[0] > 5.0 && speeds[1999] == 0.0, "{speeds:?}");
     let end = flight(&sim);
     assert!(end["pieces"].as_u64() > Some(0), "they lie by the wreck: {end}");
     assert!(end["smoke"].as_u64() > Some(0) && end["damage"].as_object().is_some_and(|d| !d.is_empty()), "{end}");
@@ -174,7 +175,7 @@ fn a_wreck_in_the_bay_sinks_out_of_sight() {
         let hit = flight(&sim);
         assert!(hit["crashed"] == true && hit["smoke"].as_u64() > Some(0), "{hit}");
         let mut end = hit;
-        for _ in 0..450 {
+        for _ in 0..2250 {
             step(&mut sim);
             end = flight(&sim);
             assert!(end["camera_height"].as_f64().unwrap() > 0.2, "{end}");

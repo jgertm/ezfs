@@ -1,6 +1,7 @@
 //! A session of flying: where flights start (`airport`), the whole state
 //! of one and how a frame advances it (`flight`), and a pilot who flies
-//! it from the keyboard (`pilot`); the airports flights can start at
+//! it from the keyboard (`pilot`); why one crashed (`cause`) and how that is
+//! shown (`ending`); the airports flights can start at
 //! (`index`); what a flight sounds like (`sound`); a flight carried across a reload
 //! of the page (`snapshot`); the first-flight tutorial (`tutorial`). Pure functions over plain data, with
 //! no browser in them: the page (`app/`) calls `flight::tick` once a
@@ -9,6 +10,8 @@
 
 pub use airfield::{airport, index};
 
+pub mod cause;
+pub mod ending;
 pub mod flight;
 pub mod pilot;
 pub mod snapshot;

@@ -9,6 +9,27 @@ The build tools that write those files link `//session:airfield` only. A flight 
 A round of [Air Combat](../combat/README.md) is not part of the flight. The app advances it after each flight frame.
 A snapshot and a key item of a session record include the round.
 
+## The end of a flight
+
+A crash stays on the screen in slow time until the player flies again. [ending.rs](src/ending.rs) sets the times.
+Time decreases to a fifth of its rate. The step of the simulation stays the same, and thus a session record replays exactly.
+The colour goes, and the camera moves around the wreck. After 1.3 s, one code gives the cause of the crash. The screen adds 'ED to the code, for example CFIT'ED.
+The camera stops after 10 s, because its movement makes frames late. A tutorial flight does not show this.
+
+[cause.rs](src/cause.rs) finds the cause. The codes are the occurrence categories of the CAST/ICAO Common Taxonomy Team.
+The function uses the history of the flight and the runways near the crash. It quotes the definition of each code.
+The cause is the event that made the crash unavoidable. It is not always the last contact.
+For example, a stall gives `LOC-I`, although the aircraft then hits the ground.
+
+- Most limits in this function are estimates, such as the time out of control that gives `LOC-I`.
+- An aircraft that an enemy shoots down gets `SPLASHED`. This word is fighter radio language and not a category. The taxonomy puts acts of war under `SEC`.
+- The function does not know the intention of the pilot. A dive into the ground under control gives `CFIT`.
+- A runway counts if the airport index has it within 5 NM of the crash. Without the index, only the runways of the start airport count.
+- A wing that a gust breaks gives `TURB`, if the wing would bear the load in the mean wind. Control lost in rough air gives `LOC-I`, as the taxonomy tells.
+- A flight that sinks into the ground behind a hill gives `CFIT`. The code for wind shear and thunderstorms has no use here, because the simulator has no downburst and no thunderstorm.
+
+`//session:cause_test` flies aircraft to a crash and compares the code of each. Pairs of flights look the same at the end but have different causes.
+
 ## Autopilot
 
 The autopilot (`src/autopilot.rs`) holds the altitude at engagement. The pilot keeps the throttle.

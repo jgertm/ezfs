@@ -7723,7 +7723,7 @@ impl Renderer {
         let empty_group = group(Group::Empty);
         let tone_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tone"),
-            size: 48,
+            size: 64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -10299,6 +10299,7 @@ impl Renderer {
             [uniform.exposure[0], if clouded { 1.0 } else { 0.0 }, if glare_drawn { 1.0 } else { 0.0 }, if disc_drawn { 1.0 } else { 0.0 }],
             [self.picture.0 as f32 / self.config.width as f32, self.picture.1 as f32 / self.config.height as f32, if scaled { 1.0 } else { 0.0 }, if self.tuning.linear_picture { LINEAR_PICTURE } else { 0.0 }],
             uniform.disc_rect,
+            [view.pale, 0.0, 0.0, 0.0],
         ];
         self.queue.write_buffer(&self.tone_buffer, 0, bytemuck::bytes_of(&tone));
         let wind = crate::water::wind(view.wind.x, view.wind.y);

@@ -536,52 +536,57 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
     app.keys.clear();
     app.rested = None;
     platform::set_body(&app.window, "data-menu", Some(screen.title()));
-    if matches!(screen, Screen::Airport | Screen::NearbyAirports)
-        && app.index.is_none()
-        && !app.index_asked
-    {
-        app.index_asked = true;
-        let weak = app.this.clone();
-        platform::spawn(async move {
-            let result = assets::airports().await;
-            if let Some(shared) = weak.upgrade() {
-                let mut app = shared.borrow_mut();
-                app.index_asked = false;
-                match result {
-                    Ok(index) => {
-                        app.index = Some(std::rc::Rc::new(index));
-                        if let Some(p) = &mut app.pause {
-                            if p.screen == Screen::NearbyAirports {
-                                set_focus(p, 0);
-                                open(&mut app, Screen::NearbyAirports);
-                                return;
-                            }
-                        }
-                        if app.pause.as_ref().is_some_and(|p| p.screen == Screen::Airport) {
-                            refresh_nearby_airports(&mut app);
-                        }
-                        // A code typed before the index came, looked up now.
-                        let asked = app.pause.as_ref().is_some_and(|p| p.draft.airport.is_none() && p.edit.is_none() && field(&p.draft, "airport-code") != app.code);
-                        if asked {
-                            activate(&mut app, Action::Lookup);
-                        }
-                    }
-                    Err(e) => {
-                        if let Some(p) = &mut app.pause {
-                            p.note = format!("Airport index: {e:?}");
-                        }
-                    }
-                }
-                app.rested = None;
-                publish(&app);
-            }
-        });
+    if matches!(screen, Screen::Airport | Screen::NearbyAirports) {
+        ask_index(app);
     }
     if screen == Screen::Aircraft {
         thumbnails(app);
     }
     publish(app);
 }
+/// Asks for the index of airports, unless it is there or on its way.
+pub(crate) fn ask_index(app: &mut App) {
+    if app.index.is_some() || app.index_asked {
+        return;
+    }
+    app.index_asked = true;
+    let weak = app.this.clone();
+    platform::spawn(async move {
+        let result = assets::airports().await;
+        if let Some(shared) = weak.upgrade() {
+            let mut app = shared.borrow_mut();
+            app.index_asked = false;
+            match result {
+                Ok(index) => {
+                    app.index = Some(std::rc::Rc::new(index));
+                    if let Some(p) = &mut app.pause {
+                        if p.screen == Screen::NearbyAirports {
+                            set_focus(p, 0);
+                            open(&mut app, Screen::NearbyAirports);
+                            return;
+                        }
+                    }
+                    if app.pause.as_ref().is_some_and(|p| p.screen == Screen::Airport) {
+                        refresh_nearby_airports(&mut app);
+                    }
+                    // A code typed before the index came, looked up now.
+                    let asked = app.pause.as_ref().is_some_and(|p| p.draft.airport.is_none() && p.edit.is_none() && field(&p.draft, "airport-code") != app.code);
+                    if asked {
+                        activate(&mut app, Action::Lookup);
+                    }
+                }
+                Err(e) => {
+                    if let Some(p) = &mut app.pause {
+                        p.note = format!("Airport index: {e:?}");
+                    }
+                }
+            }
+            app.rested = None;
+            publish(&app);
+        }
+    });
+}
+
 fn refresh_nearby_airports(app: &mut App) {
     app.pause.as_mut().unwrap().nearby_airports = app.index.as_ref().map(|index| {
         let position = sim::geodesy::from_ecef(app.flight.state.pos);
@@ -3304,8 +3309,10 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             }
         }
     } else {
-        // In the cockpit the panel has what the strip has.
-        if app.flight.camera != crate::flight::Camera::Cockpit {
+        // In the cockpit the panel has what the strip has. A crash has the
+        // picture to itself (`ending`).
+        let ends = crate::ending::shown(app).is_some();
+        if app.flight.camera != crate::flight::Camera::Cockpit && !ends {
             // Keep the established strip order, labels, units and optional entries.
             let visible = shown(app);
             // With the touch controls the Aircraft Actions list has the
@@ -3345,7 +3352,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             );
         }
         let warning = app.hud.text("warning");
-        if !warning.is_empty() {
+        if !warning.is_empty() && !ends {
             frame.text(
                 (w - render::ui::Font::DepartureMono.width(warning, 2.0 * ts)) / 2.0,
                 h * 0.18,
@@ -3374,7 +3381,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
     let autopilot = &app.flight.autopilot;
     let amber = autopilot.amber(app.flight.state.time);
     let pointed = crate::tutorial::points_to_autopilot(app);
-    if app.pause.is_none() && (autopilot.engaged || amber || pointed) {
+    if app.pause.is_none() && crate::ending::shown(app).is_none() && (autopilot.engaged || amber || pointed) {
         let y = above_strip(app);
         let x = lx(24.0 * s) + render::ui::Font::DepartureMono.width("BRAKES  ", ts);
         let text = autopilot.heading.map_or("AP".to_string(), |h| format!("AP HDG {}", session::autopilot::shown(h)));

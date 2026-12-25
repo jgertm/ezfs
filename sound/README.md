@@ -142,6 +142,11 @@ The [A-10 recording](../third_party/gun_recordings/MODULE.bazel) is in the publi
 No recording of a 20 mm M2 or Hispano gun was found from near its target. The cockpit and the chase position also have none.
 Use `--before <dir>` with the output of a different run. The page then tells which cases have the same samples.
 
+## The end of a flight
+
+After a crash, the sounds decrease by 22 dB. The synthesizer then adds one low hit when the cause appears.
+The hit is not a sound of the world. Its level is the same for each aircraft and view. The [flight session](../session/README.md#the-end-of-a-flight) gives the times.
+
 ## Another aircraft
 
 [ears.rs](src/ears.rs) adds the sound of a second aircraft of the same type to that of the aircraft of the player.

@@ -119,6 +119,8 @@ pub struct Synth {
     their_noise: u32,
     ground: Return,
     follow: f64,
+    /// How much of the sound is gone (`Blasts::hush`).
+    hushed: f64,
 }
 
 /// A first-order low-pass, topology-preserving (Zavalishin, The Art of
@@ -243,6 +245,7 @@ impl Synth {
             blast_noise: noise::xxh32(KEY.0, &[PULSES + 3]),
             ground: Return::new(rate, noise::xxh32(KEY.0, &[PULSES + 4 + model::RINGS.div_ceil(2) as u32])),
             follow: 1.0 - (-1.0 / (SMOOTHING * rate)).exp(),
+            hushed: 0.0,
         }
     }
 
@@ -524,11 +527,11 @@ impl Synth {
             p += e;
             self.ground.keep(p, self.sample);
             let back = if returns { self.ground.next(&target.ground, self.sample, k) } else { 0.0 };
-            let mut shaken = 0.0;
+            let (mut shaken, mut knell) = (0.0, 0.0);
             if !quiet {
-                let (outside, inside) = self.blasts.next(&target.blasts, rate, self.blast_noise, self.sample);
+                let (outside, inside, low) = self.blasts.next(&target.blasts, rate, self.blast_noise, self.sample);
                 p += outside;
-                shaken = inside;
+                (shaken, knell) = (inside, low);
             }
             if !peace {
                 p += self.theirs.next(&others, rate, self.their_noise, self.sample).0;
@@ -544,7 +547,15 @@ impl Synth {
             for (state, b) in self.room.iter_mut().zip(bells).filter(|(_, b)| b[0] > 0.0) {
                 y += self.inside * (bell(y, state, b) - y);
             }
-            *o = y as f32;
+            self.hushed += k * (target.blasts.hush - self.hushed);
+            y *= 1.0 - self.hushed;
+            if self.hushed > 1e-3 && target.blasts.knell > 0.0 {
+                // A bang far over the output's room would be as loud as
+                // before: what is left of the world has as much less room.
+                let room = target.blasts.knell / crate::blasts::KNELL_PEAK * (1.0 - self.hushed) / self.hushed;
+                y = room * limit(y / room);
+            }
+            *o = (y + knell) as f32;
             self.sample += 1;
         }
         if quiet {

@@ -20,7 +20,8 @@ use serde_json::json;
 
 use crate::Cli;
 
-/// Frames a second, of the video and of the flight.
+/// Frames a second, of the video and of the flight, unless the address has
+/// its own (`stepped`).
 pub const RATE: u32 = 60;
 
 /// Frames drawn before the flight starts, with the flight held: the
@@ -29,13 +30,13 @@ const BEFORE: u32 = 60;
 
 pub type Reel = video::Video<BufWriter<File>>;
 
-pub fn reel(path: &Path, size: (u32, u32)) -> Result<Reel, String> {
+pub fn reel(path: &Path, size: (u32, u32), rate: u32) -> Result<Reel, String> {
     let file = File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    video::Video::new(BufWriter::new(file), size, RATE)
+    video::Video::new(BufWriter::new(file), size, rate)
 }
 
 /// The address of the flight, with what makes it the same each time: a
-/// steady step, a level that nothing changes, and no sound.
+/// steady step, a level that nothing changes, and no sound played.
 fn address(query: &str) -> String {
     let has = |key: &str| query.trim_start_matches('?').split('&').any(|word| word.split('=').next() == Some(key));
     let query = if query.starts_with('?') { query.to_string() } else { format!("?{query}") };
@@ -43,6 +44,11 @@ fn address(query: &str) -> String {
         .into_iter()
         .filter(|(key, _)| !has(key))
         .fold(query, |query, (key, value)| format!("{query}&{key}={value}"))
+}
+
+/// How many frames a second of the flight an address has.
+fn rate(address: &str) -> u32 {
+    address.split(['?', '&']).find_map(|word| word.strip_prefix("stepped=")?.parse().ok()).filter(|&rate| rate > 0).unwrap_or(RATE)
 }
 
 fn median(mut values: Vec<f64>) -> f64 {
@@ -82,14 +88,28 @@ fn times(sim: &mut Sim, cli: &Cli, query: &str, frames: u32) -> Result<serde_jso
     }))
 }
 
-fn film_video(sim: &mut Sim, path: &Path, query: &str, frames: u32, timeout: Duration) -> Result<(), String> {
+/// One channel of samples, 1 at full scale, as a WAV file: a RIFF header of
+/// 44 bytes, then 16-bit PCM (IBM and Microsoft, "Multimedia Programming
+/// Interface and Data Specifications 1.0", 1991).
+fn wav(samples: &[f32], rate: u32) -> Vec<u8> {
+    let bytes = 2 * samples.len() as u32;
+    let words = |all: &[u32]| all.iter().flat_map(|n| n.to_le_bytes()).collect::<Vec<_>>();
+    // PCM and one channel; two bytes a sample, of 16 bits.
+    let format = words(&[16, 1 | 1 << 16, rate, 2 * rate, 2 | 16 << 16]);
+    let data = samples.iter().flat_map(|x| ((x.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes());
+    [b"RIFF", words(&[36 + bytes]).as_slice(), b"WAVEfmt ", &format, b"data", &words(&[bytes])].concat().into_iter().chain(data).collect()
+}
+
+/// `sound`: where that goes, if it is asked for.
+fn film_video(sim: &mut Sim, path: &Path, sound: Option<&Path>, query: &str, frames: u32, timeout: Duration) -> Result<(), String> {
     app::native::hold_clock();
     sim.film(query, false)?;
     sim.film_load(timeout)?;
     let size = sim.renderer().size();
-    let mut reel = reel(path, size)?;
+    let mut reel = reel(path, size, rate(query))?;
+    let mut heard = sound.map(|_| Vec::new());
     for n in 0..BEFORE + frames {
-        app::native::skip_clock(1000.0 / f64::from(RATE));
+        app::native::skip_clock(1000.0 / f64::from(rate(query)));
         // The meter's reading of the last frame is there for this one.
         sim.renderer().poll(true);
         if n < BEFORE {
@@ -99,7 +119,14 @@ fn film_video(sim: &mut Sim, path: &Path, query: &str, frames: u32, timeout: Dur
             let (width, _, bgra) = sim.renderer().read_picture().ok_or("no picture to read")?;
             reel.frame(width, bgra)?;
         }
+        if let Some(heard) = &mut heard {
+            let now = sim.film_sound(1.0 / f64::from(rate(query)));
+            heard.extend(now.into_iter().filter(|_| n >= BEFORE));
+        }
         sim.film_load(timeout)?;
+    }
+    if let (Some(path), Some(heard)) = (sound, heard) {
+        std::fs::write(path, wav(&heard, app::native::FILM_RATE)).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     reel.finish().map(drop)
 }
@@ -107,7 +134,7 @@ fn film_video(sim: &mut Sim, path: &Path, query: &str, frames: u32, timeout: Dur
 /// Flies for `--frame-times` and then for `--video`, from `query`.
 pub fn film(cli: &Cli, root: &Path, query: &str) -> Result<(), String> {
     let query = address(query);
-    let frames = (cli.seconds * f64::from(RATE)).round().max(1.0) as u32;
+    let frames = (cli.seconds * f64::from(rate(&query))).round().max(1.0) as u32;
     let size = cli.size.unwrap_or((1280, 800));
     let options = Options { target: render::NativeTarget::Offscreen, present: wgpu::PresentMode::Fifo, size, live: false, site: crate::open_with(root, cli.tars.as_deref())? };
     let began = Instant::now();
@@ -119,7 +146,7 @@ pub fn film(cli: &Cli, root: &Path, query: &str) -> Result<(), String> {
         eprintln!("ezfs: timed after {:.1} s", began.elapsed().as_secs_f64());
     }
     if let Some(path) = &cli.video {
-        film_video(&mut sim, path, &query, frames, Duration::from_secs(cli.timeout))?;
+        film_video(&mut sim, path, cli.sound.as_deref(), &query, frames, Duration::from_secs(cli.timeout))?;
         eprintln!("ezfs: filmed after {:.1} s", began.elapsed().as_secs_f64());
     }
     match app::native::failures() {
@@ -135,6 +162,7 @@ mod tests {
     #[test]
     fn a_flight_that_repeats_has_a_step_and_a_level() {
         assert_eq!(address("?lat=1&scale=0.75"), "?lat=1&scale=0.75&stepped=60&sound=off");
+        assert_eq!([rate("?lat=1&stepped=20&sound=off"), rate("?stepped&lat=1")], [20, 60]);
         assert_eq!(address("lat=1"), "?lat=1&scale=1&stepped=60&sound=off");
     }
 

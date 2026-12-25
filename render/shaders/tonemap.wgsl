@@ -19,6 +19,8 @@ struct Tone {
     // The rectangle the rotors' discs fall in, pixels of the picture:
     // min x, min y, max x, max y (`render::gpu::disc_rect`).
     disc: vec4f,
+    // x: how much of the colour is gone, 0 to 1 (`paled`).
+    look: vec4f,
 }
 
 @group(1) @binding(1) var<uniform> tone: Tone;
@@ -156,6 +158,14 @@ fn composited_between(point: vec2f) -> vec3f {
     return light + glare_at_point(point).rgb * through;
 }
 
+// A picture with its colour nearly gone and its contrast raised, by
+// `tone.look.x`: an S curve about the middle of the encoded values. A look,
+// not a measurement. What is shown is encoded.
+fn paled(display: vec3f) -> vec3f {
+    let grey = mix(vec3f(dot(display, vec3f(0.2126, 0.7152, 0.0722))), display, 0.12);
+    return mix(display, mix(grey, grey * grey * (3.0 - 2.0 * grey), 0.6), tone.look.x);
+}
+
 @fragment
 fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var light: vec3f;
@@ -176,5 +186,9 @@ fn displayed(light: vec3f) -> vec4f {
     let display = tone_curve(night_vision(light));
     // The canvas takes encoded values as they are: WebGPU offers no sRGB
     // format for it (`Renderer::new`).
-    return vec4f(srgb(display), 1.0);
+    let shown = srgb(display);
+    if tone.look.x > 0.0 {
+        return vec4f(paled(shown), 1.0);
+    }
+    return vec4f(shown, 1.0);
 }

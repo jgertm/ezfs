@@ -112,5 +112,6 @@ pub fn heard(c: &Combat, ac: &Aircraft, earth: &Earth, state: &State, who: &List
             let &(_, pos, (peak, time)) = burst;
             Blast::at(if since(burst) < FRESH { peak } else { 0.0 }, time, pos.distance(who.at))
         }),
+        ..Blasts::default()
     }
 }

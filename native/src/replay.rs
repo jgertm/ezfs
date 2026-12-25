@@ -142,7 +142,7 @@ impl Replayer {
         std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
         let pictures = !stills.is_empty() || cli.clip_every.is_some() || cli.video.is_some();
         let size = cli.size.unwrap_or((header.size[0], header.size[1]));
-        let video = cli.video.as_deref().map(|path| crate::film::reel(path, size)).transpose()?.map(|reel| (reel, 0));
+        let video = cli.video.as_deref().map(|path| crate::film::reel(path, size, crate::film::RATE)).transpose()?.map(|reel| (reel, 0));
         let level = cli.replay_level.as_deref().map(parse_level).transpose()?;
         let extra = cli.replay_query.clone().unwrap_or_default();
         Ok(Replayer { items, at: at + 1, key, header, from, to, stills, clip_every: cli.clip_every, video, out: out.to_path_buf(), rows: Vec::new(), flown: 0, waits: 0, waiting_since: None, last: None, pictures, level, extra, sized: cli.size.is_some(), second: None, stills_tiles: Vec::new(), last_utc: f64::NAN, notes: Vec::new() })

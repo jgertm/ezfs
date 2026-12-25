@@ -193,6 +193,10 @@ pub struct Cli {
     #[arg(long, value_name = "FILE")]
     video: Option<PathBuf>,
 
+    /// With --video of a flight, write its sound to this file, WAV
+    #[arg(long, value_name = "FILE", requires = "video", conflicts_with = "replay")]
+    sound: Option<PathBuf>,
+
     /// With --headless, fly the flight from --query or --scene as fast
     /// as the machine draws it, and write how long each frame took to
     /// this file, JSON

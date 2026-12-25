@@ -196,6 +196,12 @@ impl Aircraft {
 }
 
 impl Inputs {
+    /// The inputs with a crash's low hit as loud as it is in every aircraft,
+    /// where the output has a `gain` of the aircraft's and the view's own.
+    pub fn at_gain(&self, gain: f64) -> Inputs {
+        Inputs { blasts: Blasts { knell: blasts::KNELL_PEAK * synth::FULL_SCALE / gain.max(1e-3), ..self.blasts }, ..*self }
+    }
+
     /// The inputs and a volume as numbers.
     pub fn words(&self, volume: f64) -> [f64; INPUT_WORDS] {
         let mut w = [0.0; INPUT_WORDS];

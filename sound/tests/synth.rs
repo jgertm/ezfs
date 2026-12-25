@@ -1524,3 +1524,53 @@ fn a_change_of_view_does_not_thump() {
         }
     });
 }
+
+/// The low hit of a crash is as loud in every aircraft and view, comes once,
+/// and the world goes under it.
+#[test]
+fn the_low_hit_of_a_crash_is_the_same_in_every_aircraft() {
+    let mut peaks = vec![];
+    for name in ["T38A", "PC21", "C172"] {
+        let (ac, sound) = of(name);
+        let text = std::fs::read_to_string(std::env::var(name).unwrap()).unwrap();
+        let gains = session::sound::table(&text).unwrap().unwrap().gains();
+        flightlab::Day::STANDARD.earth(|earth| {
+            let site = flightlab::site();
+            let set = sim::Controls { throttle: 1.0, ..Default::default() };
+            let s = sim::State::at_rest(&ac, earth, site.lat, site.lon, 0.0, &set);
+            for inside in [false, true] {
+                let gain = gains[inside as usize];
+                let plain = session::sound::inputs(&ac, earth, &s, s.pos + s.att * glam::DVec3::new(-20.0, 20.0, 0.0), inside);
+                let voices = |knells: f64, hush: f64| mixed(&sound, &Inputs { blasts: sound::Blasts { knells, hush, ..plain.blasts }, ..plain }.at_gain(gain));
+                // Each voices for some seconds, by one synthesiser: the last's.
+                let play = |all: &[(sound::Voices, f64)]| {
+                    let (mut synth, mut volume) = (Synth::new(RATE), Volume::new(RATE));
+                    all.iter().fold(vec![], |_, (voices, seconds)| {
+                        let mut out = vec![0.0f32; (seconds * RATE) as usize / 128 * 128];
+                        for block in out.chunks_mut(128) {
+                            synth.render(voices, block);
+                            volume.apply(block, 0.02 * gain);
+                        }
+                        out
+                    })
+                };
+                // The same second of the engine, whole and faded.
+                let [before, faded] = [0.0, 0.92].map(|hush| rms(&play(&[(voices(0.0, hush), 2.0)])[48_000..]));
+                // The loudest crests of a cockpit just touch the ceiling.
+                assert!((db(faded / before) + 21.9).abs() < 0.3, "{name}, inside {inside}: {:.1} dB", db(faded / before));
+                // Nor is a bang then heard as if nothing were faded.
+                let bang = Inputs { blasts: sound::Blasts { hush: 0.92, bursts: 1.0, burst: sound::Blast { peak: 1e6, time: 0.03 }, ..plain.blasts }, ..plain };
+                let loudest = play(&[(voices(0.0, 0.92), 1.0), (mixed(&sound, &bang.at_gain(gain)), 0.5)]).iter().fold(0.0f32, |m, x| m.max(x.abs()));
+                // (The high-pass doubles a clipped bang at most.)
+                assert!(loudest < 0.02 * 0.2, "{name}, inside {inside}: a bang of {loudest}");
+                let hit = play(&[(voices(0.0, 1.0), 1.0), (voices(1.0, 1.0), 4.0)]);
+                let peak = hit.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+                println!("{name}, inside {inside}: {:.1} dB fainter, the hit {peak:.5}", -db(faded / before));
+                assert!(rms(&hit[144_000..]) < 0.03 * peak as f64, "{name}: it does not die away");
+                peaks.push(peak);
+            }
+        });
+    }
+    let (least, most) = peaks.iter().fold((f32::MAX, 0.0f32), |(a, b), x| (a.min(*x), b.max(*x)));
+    assert!(least > 0.0 && most / least < 1.1, "{peaks:?}");
+}

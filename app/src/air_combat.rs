@@ -195,9 +195,8 @@ pub(crate) enum Hit {
 /// something of the display.
 #[cfg_attr(any(stage, not(target_arch = "wasm32")), allow(dead_code))]
 pub(crate) fn point(app: &mut App, x: f32, y: f32) -> bool {
-    // The line that says how to fly again (`pause::draw`).
-    let (w, h) = (app.renderer.size().0 as f32, app.renderer.size().1 as f32);
-    if wrecked(app) && app.pause.is_none() && (x / w - 0.5).abs() < 0.3 && (0.12..0.28).contains(&(y / h)) {
+    // The line that says how to fly again (`ending::draw`).
+    if wrecked(app) && app.pause.is_none() && crate::ending::holds(app, x, y) {
         crate::obey(app, input::Command::NewRound);
         return true;
     }
@@ -355,6 +354,10 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     let ts = frame.text_size;
     let u = ts / 8.0;
     let mut b = Brush { frame, ts, u };
+    // A crash has the picture to itself, but for the round's result.
+    if let Some(over) = c.over.filter(|_| crate::ending::shown(app).is_some()) {
+        return result(app, &mut b, c, over);
+    }
     let now = c.time();
     let f = h / 2.0 / (view.fov_y / 2.0).tan();
     let middle = [w / 2.0, h / 2.0];
@@ -596,12 +599,17 @@ fn result(app: &App, b: &mut Brush, c: &Combat, over: Over) {
     let mut rows = vec![("TARGETS", format!("{}", c.score)), ("TIME", minutes(time))];
     rows.extend(bonus.map(|bonus| ("TIME BONUS", format!("+{bonus}"))));
     let width = 230.0 * u;
-    let height = (62.0 + 16.0 * (rows.len() + 1) as f32 + 26.0) * u;
-    let (left, top) = ((w - width) / 2.0, h * 0.16);
+    // Under the cause of a crash, which says how the round ended.
+    let ends = crate::ending::shown(app).is_some();
+    let head = if ends { 14.0 * u } else { 44.0 * u };
+    let height = head + (18.0 + 16.0 * (rows.len() + 1) as f32 + 26.0) * u;
+    let (left, top) = ((w - width) / 2.0, if ends { crate::ending::under(b.frame.size, ts) } else { h * 0.16 });
     b.frame.rect(left, top, width, height, PANEL);
     b.frame.rect(left, top, width, 2.0 * u, color);
-    b.middle(w / 2.0, top + 14.0 * u, 2.0 * ts, title, color);
-    let mut y = top + 44.0 * u;
+    if !ends {
+        b.middle(w / 2.0, top + 14.0 * u, 2.0 * ts, title, color);
+    }
+    let mut y = top + head;
     let font = Font::DepartureMono;
     let edge = 20.0 * u;
     for (label, value) in &rows {

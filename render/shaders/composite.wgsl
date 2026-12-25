@@ -31,9 +31,10 @@ fn disc_at(pixel: vec2i) -> vec4f {
     }
     // The compression undone, as `laid_over` undoes the scene's. Light and
     // cover are rounded to a 255th each: of a faint cover's light no more
-    // is taken than so few steps can tell, or it would be white.
+    // is taken than so few steps can tell, or it would be white. Four
+    // steps, or a bright fire's faint edge shows the rounding as rings.
     let c = d.rgb / d.a;
-    let m = min(max(max(c.r, c.g), c.b), 1.0 - 1.0 / (255.0 * d.a + 1.0));
+    let m = min(max(max(c.r, c.g), c.b), 1.0 - 4.0 / (255.0 * d.a + 4.0));
     return vec4f(c / (1.0 - m) * d.a, d.a);
 }
 

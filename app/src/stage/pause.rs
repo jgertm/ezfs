@@ -15,6 +15,8 @@ pub(crate) struct State {
 
 pub(crate) fn open(_: &mut App, _: Screen) {}
 
+pub(crate) fn ask_index(_: &mut App) {}
+
 pub(crate) fn menu(_: &mut App, _: input::Menu) {}
 
 pub(crate) fn back(_: &mut App) {}

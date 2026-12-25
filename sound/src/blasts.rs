@@ -157,11 +157,16 @@ pub struct Blasts {
     /// The explosions heard since the start, and the last one's blast.
     pub bursts: f64,
     pub burst: Blast,
+    /// The low hits of a crash since the start, how loud one is, Pa, and
+    /// how much of all else is gone from hearing, 0 to 1 (`KNELL`).
+    pub knells: f64,
+    pub knell: f64,
+    pub hush: f64,
 }
 
 /// The number of `Guns::words`, and of `Blasts::words`.
 const GUNS: usize = 2 + SHOTS + 4 * WAVE + 3;
-pub const WORDS: usize = 2 * GUNS + 1 + 2 * HITS + WAVE + 3;
+pub const WORDS: usize = 2 * GUNS + 1 + 2 * HITS + WAVE + 6;
 
 impl Blasts {
     pub fn words(&self) -> [f64; WORDS] {
@@ -173,7 +178,7 @@ impl Blasts {
             .chain(h.heard)
             .chain(h.peaks)
             .chain(h.wave.words())
-            .chain([self.bursts, self.burst.peak, self.burst.time]);
+            .chain([self.bursts, self.burst.peak, self.burst.time, self.knells, self.knell, self.hush]);
         std::array::from_fn(|_| all.next().unwrap_or(0.0))
     }
 
@@ -186,6 +191,9 @@ impl Blasts {
             hits: Hits { count: one(), heard: std::array::from_fn(|_| one()), peaks: std::array::from_fn(|_| one()), wave: Wave::from_words(&mut one) },
             bursts: one(),
             burst: Blast { peak: one(), time: one() },
+            knells: one(),
+            knell: one(),
+            hush: one(),
         }
     }
 }
@@ -397,6 +405,12 @@ impl Waiting {
 const PANELS: [[f64; 3]; 3] = [[62.0, 2.5, 1.0], [128.0, 4.0, 0.6], [245.0, 5.0, 0.35]];
 const METAL: [[f64; 3]; 3] = [[920.0, 9.0, 0.5], [2150.0, 14.0, 1.0], [3900.0, 16.0, 0.6]];
 
+/// The low hit of a crash, which is no sound of the world: a drum of three
+/// tones. The lowest is felt; the upper two are what small speakers have of
+/// it. Its peak is `FULL_SCALE` times this at volume 1. Made up.
+const KNELL: [[f64; 3]; 3] = [[46.0, 130.0, 0.55], [92.0, 110.0, 0.3], [139.0, 75.0, 0.15]];
+pub const KNELL_PEAK: f64 = 0.75;
+
 /// When the bolt strikes the back of the gun and when it closes, of the
 /// time between two shots, and how hard.
 const BOLT: [[f64; 2]; 2] = [[0.35, 0.7], [0.85, 1.0]];
@@ -473,7 +487,9 @@ pub(crate) struct Sounding {
     falls: [Fall; 3],
     panels: Rings,
     metal: Rings,
-    turns: [[[f64; 2]; 3]; 2],
+    knells: f64,
+    knell: Rings,
+    turns: [[[f64; 2]; 3]; 3],
     /// Of the muzzle's blasts, the ground's, the hits' and the explosions'.
     paces: [Pace; 4],
     crack_air: Air,
@@ -488,15 +504,19 @@ impl Sounding {
             self.explosions.strike(now.burst.peak, FIRE);
         }
         self.bursts = now.bursts;
+        if now.knells > self.knells {
+            self.knell.strike(now.knell, &KNELL);
+        }
+        self.knells = now.knells;
 
         let g = &now.guns;
         if !self.started || g.fired < self.fired || now.hits.count < self.hits {
             // What was fired before the page began is not heard.
             let late = if self.started { self.late } else { 0.02 };
             let left = std::mem::take(self);
-            *self = Sounding { started: true, clock: g.now, told: g.now, late, fired: g.fired, hits: now.hits.count, bursts: left.bursts, shots: left.shots, explosions: left.explosions, ..Sounding::default() };
+            *self = Sounding { started: true, clock: g.now, told: g.now, late, fired: g.fired, hits: now.hits.count, bursts: left.bursts, knells: left.knells, knell: left.knell, shots: left.shots, explosions: left.explosions, ..Sounding::default() };
         }
-        self.turns = [turns(&PANELS, rate), turns(&METAL, rate)];
+        self.turns = [turns(&PANELS, rate), turns(&METAL, rate), turns(&KNELL, rate)];
         let hit = now.hits.wave;
         self.falls = [&g.ways[1], &g.ways[3], &hit].map(|w| Fall::of(w, rate));
         self.paces = [Pace::of(&g.ways[0], LASTS, rate), Pace::of(&g.ways[1], ROLLS, rate), Pace::of(&hit, LASTS, rate), Pace::new(now.burst.time, LASTS, Air::new(20_000.0, 0.0, rate), rate)];
@@ -539,7 +559,7 @@ impl Sounding {
         self.busy = self.ways.iter().chain(&self.inner).any(|w| w.count > 0)
             || self.struck.count > 0
             || ![self.muzzle, self.ground, self.hit, self.explosions].iter().all(Dying::silent)
-            || !(self.panels.silent() && self.metal.silent())
+            || !(self.panels.silent() && self.metal.silent() && self.knell.silent())
             || !self.tails.iter().all(Tail::silent)
             || self.cracks.iter().any(|c| c.1 != 0.0);
     }
@@ -554,9 +574,9 @@ impl Sounding {
         self.clock += seconds;
     }
 
-    /// A sample's pressure, Pa, in the air and in the cockpit by the
-    /// structure: `key` and `sample` are the noise's.
-    pub fn next(&mut self, now: &Blasts, rate: f64, key: u32, sample: u64) -> (f64, f64) {
+    /// A sample's pressure, Pa, in the air, in the cockpit by the
+    /// structure, and of the low hit: `key` and `sample` are the noise's.
+    pub fn next(&mut self, now: &Blasts, rate: f64, key: u32, sample: u64) -> (f64, f64, f64) {
         let clock = self.clock - self.late;
         let ways = &now.guns.ways;
         while let Some(wave) = self.ways[0].come(clock) {
@@ -616,6 +636,6 @@ impl Sounding {
             + rolls
             + self.hit.next(hit, white(other, 0))
             + self.explosions.next(burst, white(other, 1));
-        (outside, self.panels.next(&self.turns[0]) + self.metal.next(&self.turns[1]))
+        (outside, self.panels.next(&self.turns[0]) + self.metal.next(&self.turns[1]), self.knell.next(&self.turns[2]))
     }
 }

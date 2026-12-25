@@ -5,6 +5,8 @@ use crate::platform::Window;
 
 pub struct Audio;
 
+pub const FILM_RATE: u32 = 48_000;
+
 impl Audio {
     pub fn new(_: &Window, _: bool, _: f64) -> Audio {
         Audio
@@ -13,6 +15,10 @@ impl Audio {
     pub fn set_aircraft(&mut self, _: &sim::Aircraft, _: &str) {}
 
     pub fn toggle_mute(&mut self) {}
+
+    pub fn listen(&mut self, samples: usize) -> Vec<f32> {
+        vec![0.0; samples]
+    }
 
     pub fn on(&self) -> bool {
         false

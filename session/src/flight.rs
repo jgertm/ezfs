@@ -100,6 +100,12 @@ pub struct Flight {
     /// The autopilot, the wing leveller (`autopilot`).
     #[serde(default)]
     pub autopilot: crate::autopilot::Autopilot,
+    /// What it remembers for the cause of a crash.
+    #[serde(default)]
+    pub past: crate::cause::Past,
+    /// Its crash, as it is shown (`ending::after`).
+    #[serde(default)]
+    pub wreck: Option<crate::ending::Wreck>,
 }
 
 /// The switches of an aircraft's own lights. A 172S has one each for
@@ -182,6 +188,8 @@ impl Flight {
             parking_brake: true,
             lights: Switches::default(),
             autopilot: Default::default(),
+            past: Default::default(),
+            wreck: None,
         }
     }
 
@@ -395,7 +403,7 @@ fn trimmed(flight: Flight, level: Option<crate::level_trim::Level>) -> Flight {
 /// The start `made` with what a start keeps of the flight before.
 pub fn started_again(before: &Flight, made: Flight) -> Flight {
     Flight {
-        camera: before.camera,
+        camera: before.wreck.map_or(before.camera, |wreck| wreck.camera),
         look: before.look,
         utc: before.utc,
         weather: before.weather,
@@ -556,8 +564,18 @@ fn command_airbrake(ac: &Aircraft, flight: &Flight, out: bool) -> Flight {
 /// flaps up. For the T-38A at 10,000 lb that is the 163 KIAS of its final
 /// approach (`speeds.approach`) and the 15 kt that no flaps add.
 pub fn approach_speed(ac: &Aircraft) -> f64 {
-    let at = |lift: f64| (ac.mass * sim::atmosphere::G0 / (0.5 * sim::atmosphere::SEA_LEVEL_DENSITY * ac.wing_area * lift)).sqrt();
-    at(0.9).max(46.0).max(1.2 * at(greatest_lift(ac)))
+    lifts(ac, 0.9).max(46.0).max(1.2 * stall_speed(ac))
+}
+
+/// The equivalent airspeed at which the aircraft stalls in level flight with
+/// its flaps up, m/s.
+pub fn stall_speed(ac: &Aircraft) -> f64 {
+    lifts(ac, greatest_lift(ac))
+}
+
+/// The equivalent airspeed at which a lift coefficient carries the weight, m/s.
+fn lifts(ac: &Aircraft, lift: f64) -> f64 {
+    (ac.mass * sim::atmosphere::G0 / (0.5 * sim::atmosphere::SEA_LEVEL_DENSITY * ac.wing_area * lift)).sqrt()
 }
 
 /// The greatest lift coefficient the aircraft reaches with its flaps up
@@ -609,7 +627,14 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
         next.look.advance(next.camera, inputs, dt);
         next
     } else {
-        fly(ac, earth, flight, inputs, dt)
+        match flight.wreck {
+            Some(wreck) => {
+                let shown = fly(ac, earth, flight, inputs, dt, wreck.pace());
+                let chase_heading = flight.chase_heading + wreck.turns() * dt;
+                Flight { chase_heading, wreck: shown.wreck.map(|w| crate::ending::Wreck { since: w.since + dt, ..w }), ..shown }
+            }
+            None => fly(ac, earth, flight, inputs, dt, 1.0),
+        }
     };
     if next.camera == Camera::Observer {
         let shot = flight.observer.unwrap_or_else(|| Observer::start(ac, earth, flight));
@@ -622,7 +647,9 @@ fn full_rate() -> f64 {
     1.0
 }
 
-fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) -> Flight {
+/// A frame of `dt` seconds of the player's time, in which the simulation's
+/// runs at `pace`.
+fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64, pace: f64) -> Flight {
     let mut next = *flight;
     let local = sim::geodesy::local(flight.state.pos);
     next.trim_rate = ac.controls.pitch.trim_rate(sim::aero::air_at(ac, earth, &flight.state, &local).qbar);
@@ -673,7 +700,7 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
     // touches the brakes, and is then off.
     let parking_brake = flight.parking_brake && controls.throttle <= 0.0 && controls.brake <= 0.0;
     let controls = Controls { brake: if parking_brake { 1.0 } else { controls.brake }, ..controls };
-    let time = flight.leftover + dt;
+    let time = flight.leftover + dt * pace;
     let steps = (time / DT).floor();
     let state = State { around: flight.state.around.after(earth, flight.state.time, &sim::geodesy::local(flight.state.pos)), ..flight.state };
     // The autopilot works its forces out before each step.
@@ -691,6 +718,7 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
     // What turns for show: the wheels with the ground. The propeller
     // turns in the simulation (`State::propeller_angle`).
     let simulated = steps * DT;
+    let past = flight.past.after(ac, earth, (&flight.state, &state), &controls, &telemetry, simulated);
     let rolling = if telemetry.on_ground { (state.att.conjugate() * state.vel).x } else { 0.0 };
     Flight {
         state,
@@ -703,6 +731,7 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
         parking_brake,
         trim_holds,
         autopilot,
+        past,
         ..next
     }
 }

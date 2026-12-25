@@ -89,19 +89,19 @@ fn one_press_of_view_after_a_crash_and_the_aircraft_takes_off() {
     let sim = &mut settled(&format!("?lat=37.7793&lon=-122.4193&agl=20&pitch=-60&speed=50&heading=0&scale=off&stepped&{DAY}"), headless::SMALL);
     steps_until(sim, 100, "the crash", |sim| flight(sim)["crashed"] == true);
     // The pad's button is named as it prints it.
-    assert_eq!(text(sim, "warning"), "CRASHED · ENTER TO FLY AGAIN");
+    assert_eq!(text(sim, "warning"), "ENTER TO FLY AGAIN");
 
     // View, once.
     let pad = &mut headless::pad("Fake Pad (STANDARD GAMEPAD Vendor: 2dc8 Product: 6003)", "standard");
     headless::button(sim, pad, 8, false);
     assert_eq!(text(sim, "pad"), "Fake Pad");
-    assert_eq!(text(sim, "warning"), "CRASHED · VIEW TO FLY AGAIN");
+    assert_eq!(text(sim, "warning"), "VIEW TO FLY AGAIN");
     headless::button(sim, pad, 8, true);
     steps_until(sim, 100, "the runway", |sim| flight(sim)["airport"] == "KPAO" && flight(sim)["crashed"] == false);
     headless::button(sim, pad, 8, false);
 
     // On the runway once its terrain is there, on its wheels.
-    steps_until(sim, 2000, "the terrain under the runway", |sim| text(sim, "warning").is_empty() || text(sim, "warning").starts_with("CRASHED"));
+    steps_until(sim, 2000, "the terrain under the runway", |sim| text(sim, "warning").is_empty() || text(sim, "warning").ends_with("FLY AGAIN"));
     let rest = flight(sim);
     assert_eq!(text(sim, "warning"), "", "after one press: {rest}");
     assert_eq!(rest["crashed"], false, "{rest}");
@@ -145,14 +145,23 @@ fn no_readout_says_minus_nothing() {
     }
 }
 
-/// The cockpit's view has no strip, but says what the others say of a
-/// crash.
+/// A crash seen from the cockpit too is shown from outside, with its cause
+/// and how to fly again; a menu over it has neither; and the next flight
+/// begins in the cockpit.
 #[test]
-fn the_cockpit_says_that_it_crashed() {
+fn a_crash_in_the_cockpit_is_shown_from_outside() {
     let sim = &mut settled(&format!("?still&agl=20&pitch=-60&speed=50&camera=cockpit&stepped&{DAY}&{}", headless::PLAIN), headless::SMALL);
     let drawn = |sim: &headless::Sim| sim.menu_frame().corners().len();
-    let before = drawn(sim);
     steps_until(sim, 100, "the crash", |sim| flight(sim)["crashed"] == true);
     step(sim);
-    assert!(drawn(sim) > before, "nothing more is drawn");
+    assert!(flight(sim)["camera"] == "Chase" && flight(sim)["cause"].is_null(), "{}", flight(sim));
+    let line = drawn(sim);
+    steps_until(sim, 100, "the cause", |sim| !flight(sim)["cause"].is_null());
+    // Half a second with the nose 60 degrees down is no loss of control.
+    assert_eq!(flight(sim)["cause"], "CFIT");
+    step(sim);
+    assert!(drawn(sim) > line, "the cause is not drawn");
+    headless::key(sim, "Enter");
+    steps_until(sim, 100, "a new flight", |sim| flight(sim)["crashed"] == false);
+    assert!(flight(sim)["camera"] == "Cockpit" && flight(sim)["cause"].is_null(), "{}", flight(sim));
 }

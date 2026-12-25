@@ -8,6 +8,7 @@ mod air_combat;
 mod assets;
 mod breaking;
 mod burning;
+mod ending;
 #[cfg(target_arch = "wasm32")]
 mod audio;
 #[cfg(all(not(target_arch = "wasm32"), not(stage)))]
@@ -345,6 +346,9 @@ struct App {
     /// is being (`session::index`).
     index: Option<Rc<session::index::Index>>,
     index_asked: bool,
+    /// Why the flight ended, once that is found (`ending::settle`).
+    cause: Option<session::cause::Cause>,
+    cause_asked: bool,
     /// The page itself, for work begun from a menu that finishes later.
     this: std::rc::Weak<RefCell<App>>,
     flight: Flight,
@@ -1158,10 +1162,15 @@ fn frame(app: &mut App, now: f64) -> bool {
             run => (flight::tick(&app.aircraft, earth, &app.flight, &inputs, dt), run),
         };
         let sky = matches!(app.noise, Noise::There).then_some(app.flight.utc);
+        let flown = flight.state;
         let (combat, sight) = air_combat::frame(&app.aircraft, earth, combat, &app.flight, &mut flight, sky, app.start.fight.is_some(), !app.start.settings.enemy_fire);
-        let smoke = burning::frame(smoke, (&app.aircraft, &app.visual), earth, (&app.flight.state, &flight.state), &flight.controls, combat.is_some());
+        if app.tutorial.is_none() {
+            flight = ending::after(&app.aircraft, earth, &app.flight, &flown, &flight, combat.as_ref());
+        }
+        let shown = session::ending::drawn(&flight);
+        let smoke = burning::frame(smoke, (&app.aircraft, &app.visual), earth, (&session::ending::drawn(&app.flight).state, &shown.state), &flight.controls, combat.is_some());
         laps.lap("flight: tick");
-        let mut view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &flight, app.sun_illuminance, exposure, app.renderer.picture_size());
+        let mut view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &shown, app.sun_illuminance, exposure, app.renderer.picture_size());
         laps.lap("flight: view");
         // The aircraft flown is not drawn, and nor are its lights.
         if app.hide_aircraft {
@@ -1213,12 +1222,13 @@ fn frame(app: &mut App, now: f64) -> bool {
         // The g meter: one more evaluation of the flight a frame.
         let load_factor = sim::rates(&app.aircraft, earth, &flight.state, &flight.controls).load_factor();
         // What the engine sounds like where the camera is.
-        let mut heard = session::sound::at_camera(&app.aircraft, earth, &flight, view.camera_pos, &|lat, lon| map::resistivity(&app.map, &app.site, &cache.tiles, lat, lon));
+        let mut heard = session::sound::at_camera(&app.aircraft, earth, &shown, view.camera_pos, &|lat, lon| map::resistivity(&app.map, &app.site, &cache.tiles, lat, lon));
         // The camera on the ground may stand in other rain than the aircraft.
         heard.0.rain = app.rain;
         heard.0.blasts = air_combat::heard(&app.aircraft, earth, combat.as_ref(), &flight, view.camera_pos, heard.0.speed_of_sound);
         let passing = air_combat::passing(&app.aircraft, earth, combat.as_ref(), &flight, view.camera_pos);
         heard.0.blasts = burning::heard(&smoke, heard.0.blasts, view.camera_pos, heard.0.speed_of_sound);
+        heard.0.blasts = ending::heard(&flight, app.cause, heard.0.blasts);
         (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, camera_height, heard, passing, run, combat, sight, smoke)
     });
     let held = app.placing.is_some() || telemetry.height < TERRAIN_NEEDED_BELOW;
@@ -1759,6 +1769,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     tiles::request(&app.terrain, needed.into_iter().chain(selection.fetch.into_iter().filter(|t| ready || tile_near(camera, t))));
 
     app.flight = flight;
+    ending::settle(app);
     tutorial::follow(app, run);
     app.on_ground = telemetry.on_ground;
     touch::after(app, telemetry.on_ground);
@@ -1799,6 +1810,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         "on_ground": telemetry.on_ground,
         "parking_brake": flight.parking_brake,
         "crashed": flight.state.crashed,
+        // Why, once the picture says it.
+        "cause": ending::said(app),
         // The parts that are not whole.
         "damage": flight.state.damage,
         // The puffs of its smoke and fire.
@@ -1999,6 +2012,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             if !hud_visible { return frame; }
             frame.text_size = pause::text_size(app);
             pause::draw(app, &mut frame);
+            ending::draw(app, &mut frame);
             air_combat::draw(app, &view, &mut frame);
             tutorial::draw(app, &view, &mut frame);
             pause::draw_actions(app, &mut frame);
@@ -2137,7 +2151,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         if let Some(sender) = app.telemetry.as_mut() {
             sender.exposure(app.exposure, app.exposure_held, stats.metered, app.renderer.meter_failures());
         }
-        if let Some(reading) = stats.metered.filter(|reading| reading.frame >= app.picture_from && !app.exposure_held) {
+        if let Some(reading) = stats.metered.filter(|reading| reading.frame >= app.picture_from && !app.exposure_held && !app.flight.wreck.is_some_and(|wreck| wreck.dazzles())) {
             let before = app.exposure.ev100;
             app.exposure = render::metering::update(app.exposure, reading, dt, app.still);
             // A still whose exposure goes round for good is a fault: said
@@ -2838,7 +2852,7 @@ fn begun(app: &App, earth: &Earth, placing: Placing, made: flight::Flight) -> fl
     match placing {
         Placing::Runway(_) | Placing::Round => flight::started_again(before, made),
         Placing::Start => flight::Flight {
-            camera: before.camera,
+            camera: before.wreck.map_or(before.camera, |wreck| wreck.camera),
             lights: before.lights,
             loads: before.loads,
             ..start::finished(&app.start, &app.aircraft, earth, made, before.utc)
@@ -3528,6 +3542,8 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         home,
         index,
         index_asked: false,
+        cause: None,
+        cause_asked: false,
         this: std::rc::Weak::new(),
         noise,
         sea: sea::Sea::of(geoid_digest),
