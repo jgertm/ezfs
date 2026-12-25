@@ -463,14 +463,16 @@ impl RoadTile {
     }
 
     /// The tile's table of cells, as the shader reads it, without the
-    /// rest of the tile: what `grid::build` makes of the tile, with the
-    /// far field's vehicles (`grid::add_vehicles`).
+    /// rest of the tile: what `grid::build` makes of the tile, with each
+    /// cell's near segments first (`grid::near_first`) and the far field's
+    /// vehicles (`grid::add_vehicles`).
     pub fn cells(file: &[u8]) -> Result<(TileId, Vec<u32>), String> {
         let (id, _, deflated, words) = RoadTile::header(file)?;
         let size = words.checked_mul(4).filter(|&size| size <= crate::grid::MOST_BYTES).ok_or("corrupt: shader table exceeds its budget")?;
         let bytes = miniz_oxide::inflate::decompress_to_vec_with_limit(&file[HEADER + deflated..], size + crate::packing::OVERHEAD)
             .map_err(|e| format!("inflating the cells: {e}"))?;
         let mut table = crate::packing::unpack(&bytes, words).ok_or("corrupt: invalid shader table columns")?;
+        crate::grid::near_first(&mut table, id);
         crate::grid::add_vehicles(&mut table, id);
         Ok((id, table))
     }
@@ -691,7 +693,9 @@ pub(crate) mod tests {
         let tile = tile(vec![line(Class::Street, 10.0, &[[0, 0], [100, 100]])]);
         let (id, words) = RoadTile::cells(&tile.encode()).unwrap();
         assert_eq!(id, tile.id);
-        assert_eq!(words, crate::grid::build(&tile).words);
+        let mut built = crate::grid::build(&tile).words;
+        crate::grid::near_first(&mut built, id);
+        assert_eq!(words, built);
     }
 
     #[test]

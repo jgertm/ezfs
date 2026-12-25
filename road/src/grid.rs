@@ -59,9 +59,13 @@
 //! | word | content                                                      |
 //! |------|--------------------------------------------------------------|
 //! | 0    | where its references begin, counted from the first          |
-//! | 1    | bits 0-9 how many segments                                   |
+//! | 1    | bits 0-9 how many segments; and, not in the file, bits 10-19 how many of them, the first, come within `NEAR` units of the cell, and 20-29 how many do or are lit, which come next (`near_first`) |
 //! | 2    | where its quarters begin, or 0 if it is not divided          |
 //! | 3    | which of its segments are on a route (`routed`): bit n for its segment n below 31; bit 31 if one from 31 on is |
+//!
+//! A pixel whose footprint reaches little more than itself needs only
+//! the segments near the cell, and by night those whose light may fall on
+//! it (`walked`). The others lie too far to cover any of it.
 //!
 //! A segment:
 //!
@@ -175,6 +179,18 @@ pub const ROADS_DEEPEST: usize = 7;
 /// it can list.
 const CROWDED: usize = 24;
 const MOST_ROADS: usize = 1023;
+
+/// How near a cell its first segments come, units: those that may cover a
+/// pixel that reaches this over `NEAR_SPARE`. Chosen by the time of the
+/// ground on the Steam Deck.
+pub const NEAR: f32 = 0.5;
+/// How much farther than its reach along either axis a pixel is covered
+/// from: its footprint square to a road that runs aslant is at most
+/// (1 + √2) / 2 of that, and the rest is to spare.
+pub const NEAR_SPARE: f32 = 1.25;
+
+/// The fewest segments a cell lists that are worth the time to order: chosen.
+const WORTH_ORDER: u32 = 4;
 
 /// The side of a cell at a depth, units.
 pub fn cell(depth: usize) -> f32 {
@@ -548,7 +564,7 @@ fn paved(tile: &RoadTile) -> Table {
     let mut references: Vec<u32> = Vec::new();
     let mut cell_words = Vec::with_capacity(cells.len() * CELL_WORDS);
     for cell in &cells {
-        cell_words.extend([references.len() as u32, cell.roads.len() as u32, cell.quarters, routed(&cell.roads, &route_of)]);
+        cell_words.extend([references.len() as u32, cell.roads.len() as u32, cell.quarters, routed(cell.roads.iter().map(|&road| route_of[road as usize]))]);
         references.extend(&cell.roads);
     }
     // The segments begin at a multiple of four words (roads.wgsl,
@@ -584,13 +600,13 @@ fn paved(tile: &RoadTile) -> Table {
     Table { words, dropped: builder.dropped, unrouted }
 }
 
-/// Which of a cell's segments `roads` are on a route, as its word 3
-/// holds it: bit n for its segment n below 31, and bit 31 if one from
-/// 31 on is. `route_of` gives each segment's route segment, 0 for none.
+/// Which of a cell's segments are on a route, as its word 3 holds it: bit
+/// n for its segment n below 31, and bit 31 if one from 31 on is. `routes`
+/// gives each segment's route segment, 0 for none.
 /// The shader walks only these for the vehicles (roads.wgsl,
 /// `road_vehicles`).
-fn routed(roads: &[u32], route_of: &[u32]) -> u32 {
-    roads.iter().enumerate().filter(|&(_, &road)| route_of[road as usize] > 0).fold(0, |mask, (n, _)| mask | 1 << n.min(31))
+fn routed(routes: impl Iterator<Item = u32>) -> u32 {
+    routes.enumerate().filter(|&(_, route)| route > 0).fold(0, |mask, (n, _)| mask | 1 << n.min(31))
 }
 
 /// The far field: for each level, each cell's eight shares and four
@@ -645,6 +661,76 @@ fn far_field(segments: &[Segment], metres: [f32; 2]) -> Vec<u32> {
             })
             .collect();
         side = half;
+    }
+}
+
+/// Puts each cell's segments in the order in which the shader leaves off:
+/// the near ones, the lit ones, the others, each in the order they had, and
+/// their numbers in the cell's word 1. A segment is near if its box is. The
+/// browser reads a tile on the thread that draws, so this is quick: it
+/// leaves out the cells and the lists that gain nothing. The file would be a
+/// ninth larger in this order.
+pub fn near_first(words: &mut [u32], id: terrain::TileId) {
+    if words.len() < HEADER || words[0] == 0 {
+        return;
+    }
+    let metres = metres_of(id);
+    let (cells_at, references_at, segments_at, words_of_segments) = (words[1] as usize, words[2] as usize, words[3] as usize, words[5] as usize * SEGMENT_WORDS);
+    let (cells, rest) = words.split_at_mut(references_at);
+    let (references, segments) = rest.split_at_mut(segments_at - references_at);
+    // Each segment's box, with its pavement and `NEAR` about it: its west,
+    // south, east and north, the last two with their signs turned; then
+    // its last word.
+    let boxes: Vec<([f32; 4], u32)> = segments[..words_of_segments]
+        .chunks_exact(SEGMENT_WORDS)
+        .map(|s| {
+            let float = |n: usize| f32::from_bits(s[n]);
+            let g = [NEAR + float(4) / metres[0] * 1.02, NEAR + float(4) / metres[1]];
+            let (w, e, south, n) = (float(0).min(float(2)), float(0).max(float(2)), float(1).min(float(3)), float(1).max(float(3)));
+            ([w - g[0], south - g[1], -(e + g[0]), -(n + g[1])], s[7])
+        })
+        .collect();
+    let dense = 1usize << DENSE;
+    let mut left: Vec<(usize, usize, [f32; 2])> =
+        (0..dense * dense).map(|n| (first_cell(DENSE) + n, DENSE, [n % dense, n / dense].map(|k| k as f32 * cell(DENSE)))).collect();
+    let mut others = [[0u32; MOST_ROADS + 1]; 2];
+    while let Some((index, depth, lo)) = left.pop() {
+        let words = &mut cells[cells_at + index * CELL_WORDS..][..CELL_WORDS];
+        let count = words[1] & 1023;
+        let side = cell(depth);
+        // A divided cell is read by no pixel that leaves any out.
+        if words[2] != 0 {
+            let half = cell(depth + 1);
+            left.extend((0..4).map(|k| (words[2] as usize + k, depth + 1, [lo[0] + (k & 1) as f32 * half, lo[1] + (k >> 1) as f32 * half])));
+        }
+        if words[2] != 0 || count < WORTH_ORDER {
+            words[1] = count | count << 10 | count << 20;
+            continue;
+        }
+        let listed = &mut references[words[0] as usize..][..count as usize];
+        let bounds = [lo[0] + side, lo[1] + side, -lo[0], -lo[1]];
+        // Each of the three kinds is written at its end, and only the kind
+        // that a segment is of grows: no branch to guess.
+        let (mut near, mut lit, mut unlit, mut routes) = (0, 0, 0, 0u32);
+        for k in 0..listed.len() {
+            let n = listed[k];
+            let (at, last) = boxes[n as usize];
+            let is_near = (at[0] <= bounds[0]) & (at[1] <= bounds[1]) & (at[2] <= bounds[2]) & (at[3] <= bounds[3]);
+            let is_lit = !is_near & (last >> 31 == 1);
+            listed[near] = n;
+            others[0][lit & 1023] = n;
+            others[1][unlit & 1023] = n;
+            near += is_near as usize;
+            lit += is_lit as usize;
+            unlit += (!is_near & !is_lit) as usize;
+            routes |= last >> 16 & 0x7fff;
+        }
+        listed[near..near + lit].copy_from_slice(&others[0][..lit]);
+        listed[near + lit..].copy_from_slice(&others[1][..unlit]);
+        words[1] = count | (near as u32) << 10 | ((near + lit) as u32) << 20;
+        if routes != 0 {
+            words[3] = routed(listed.iter().map(|&n| boxes[n as usize].1 >> 16 & 0x7fff));
+        }
     }
 }
 
@@ -727,6 +813,11 @@ fn far_vehicles(words: &[u32], metres: [f32; 2], side: crate::traffic::Side) -> 
     // doubled angle's cosine and sine, which a way and its opposite
     // share.
     let mut level = vec![[0f64; 14]; FAR * FAR];
+    let speeds: Vec<f64> = (0..traffic::SPEED_CLASSES as u32).map(traffic::speed).collect();
+    let mut cuts: Vec<f32> = Vec::new();
+    // The vehicles a metre of each lane and their way, as the last segment
+    // had them: the segments of a road follow each other.
+    let (mut of, mut carried): (_, Vec<(f64, f64)>) = (None, Vec::new());
     let (segments_at, count, routes_at) = (words[3] as usize, words[5] as usize, words[ROUTES_WORD] as usize);
     for segment in words[segments_at..segments_at + count * SEGMENT_WORDS].chunks_exact(SEGMENT_WORDS) {
         let route = (segment[7] >> 16 & 0x7fff) as usize;
@@ -752,15 +843,22 @@ fn far_vehicles(words: &[u32], metres: [f32; 2], side: crate::traffic::Side) -> 
         // Vehicles a metre of the segment at an hour share of 1, and
         // the same times their way.
         let (mut each, mut way) = (0f64, [0f64; 2]);
-        for lane in traffic::lanes(lanes, one_way, half_width, [0.0; 2], side) {
-            let per_metre = traffic::volume_of(volume) * share / 3600.0 / traffic::speed(traffic::lane_class(speed, lane.lane));
+        let key = (lanes, one_way, route[3]);
+        if of != Some(key) {
+            of = Some(key);
+            let volume = traffic::volume_of(volume) * share / 3600.0;
+            carried.clear();
+            carried.extend(traffic::lanes(lanes, one_way, half_width, [0.0; 2], side).iter().map(|lane| (volume / speeds[traffic::lane_class(speed, lane.lane) as usize], lane.travel as f64)));
+        }
+        for &(per_metre, travel) in &carried {
             each += per_metre;
-            way[0] += per_metre * lane.travel as f64 * tangent[0] as f64;
-            way[1] += per_metre * lane.travel as f64 * tangent[1] as f64;
+            way[0] += per_metre * travel * tangent[0] as f64;
+            way[1] += per_metre * travel * tangent[1] as f64;
         }
         // The segment cut where it crosses the cells' edges: each piece
         // in one cell, all its length there.
-        let mut cuts = vec![0f32, 1.0];
+        cuts.clear();
+        cuts.extend([0.0, 1.0]);
         for axis in 0..2 {
             let (from, to) = (a[axis].min(b[axis]), a[axis].max(b[axis]));
             let mut edge = (from / cell).ceil() * cell;
@@ -799,7 +897,8 @@ fn far_vehicles(words: &[u32], metres: [f32; 2], side: crate::traffic::Side) -> 
             at[13] += vehicles * 2.0 * t[0] * t[1];
         }
     }
-    let mut words = Vec::new();
+    let mut words = Vec::with_capacity((FAR * FAR * 4 - 1) / 3 * VEHICLE_WORDS);
+    let nothing = encode_vehicles(&[0.0; 14], [0.0; 7]);
     let mut side = FAR;
     loop {
         let size = [(SIDE / side as f32 * metres[0]) as f64, (SIDE / side as f32 * metres[1]) as f64];
@@ -811,7 +910,7 @@ fn far_vehicles(words: &[u32], metres: [f32; 2], side: crate::traffic::Side) -> 
             let middle = [((n % side) as f64 + 0.5) * size[0], ((n / side) as f64 + 0.5) * size[1]];
             let (column, row) = (n % side, n / side);
             let block = any(column, row) || any(column + 1, row) || any(column, row + 1) || any(column + 1, row + 1);
-            let mut cell = encode_vehicles(v, strip(v, middle, size));
+            let mut cell = if v[6] > 0.0 { encode_vehicles(v, strip(v, middle, size)) } else { nothing };
             cell[2] |= (block as u32) << 24;
             words.extend(cell);
         }
@@ -963,11 +1062,11 @@ fn encode_vehicles(v: &[f64; 14], strip: [f64; 7]) -> [u32; 3] {
     // fractions, so that they add to 255; the last share is the rest.
     let mut shares = [0u32; 4];
     if total > 0.0 {
-        let exact: Vec<f64> = v[..4].iter().map(|g| g / total * 255.0).collect();
+        let exact = [0, 1, 2, 3].map(|g| v[g] / total * 255.0);
         for (share, e) in shares.iter_mut().zip(&exact) {
             *share = e.floor() as u32;
         }
-        let mut order: Vec<usize> = (0..4).collect();
+        let mut order = [0, 1, 2, 3];
         order.sort_by(|&i, &j| (exact[j] - exact[j].floor()).total_cmp(&(exact[i] - exact[i].floor())));
         for &i in order.iter().take((255 - shares.iter().sum::<u32>()) as usize) {
             shares[i] += 1;
@@ -1039,6 +1138,14 @@ pub fn listed(words: &[u32], index: usize) -> &[u32] {
     &words[first..first + (words[at + 1] & 1023) as usize]
 }
 
+/// How many of a cell's segments, the first, the shader walks for a pixel
+/// that reaches `reach` units: `count` is the cell's word 1,
+/// once `near_first` has been over the table.
+pub fn walked(count: u32, reach: f32, night: bool) -> usize {
+    let first = if reach * NEAR_SPARE > NEAR { 0 } else if night { 20 } else { 10 };
+    (count >> first & 1023) as usize
+}
+
 /// What the shader finds at a point of a table, for a pixel with no
 /// size: the widest-ranked segment whose pavement holds the point.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1084,7 +1191,8 @@ fn held(at: [f32; 2]) -> [f32; 2] {
 
 /// Walks a table as the shader does: the cell of `at` (east and north,
 /// 0 to `SIDE`) for a pixel that reaches `reach` units, its segments.
-/// `metres` is `metres` of the tile.
+/// `metres` is `metres` of the tile. All of its segments: those that the
+/// shader leaves out (`walked`) do not hold the point.
 pub fn sample(words: &[u32], at: [f32; 2], reach: f32, metres: [f32; 2]) -> Option<Hit> {
     if words[0] == 0 {
         return None;
@@ -1246,6 +1354,56 @@ mod tests {
         assert!(on > 300, "{on}");
     }
 
+    /// A pixel that walks fewer of a cell's segments misses none that
+    /// covers any of it, whatever its shape: every segment left out is
+    /// farther than the pixel's footprint square to it.
+    #[test]
+    fn a_segment_not_walked_covers_none_of_the_pixel() {
+        let mut lines = Vec::new();
+        for n in 0..40 {
+            let mut across = line(Class::Street, 4.0 + (n % 5) as f64 as f32, &[[n * 90, 3000], [n * 130 + 40, 7000]]);
+            across.lit = n % 3 == 0;
+            lines.push(across);
+        }
+        let tile = tile(lines);
+        let metres = metres(&tile);
+        let mut table = build(&tile);
+        let built = table.words.clone();
+        near_first(&mut table.words, tile.id);
+        let words = &table.words;
+        let (mut left_out, mut lit) = (0, 0);
+        for n in 0..4000u32 {
+            let random = |k: u32| (n.wrapping_mul(8).wrapping_add(k).wrapping_mul(0x9e37_79b1) >> 8) as f32 / 16_777_216.0;
+            let at = [random(0) * 90.0, 40.0 + random(1) * 75.0];
+            let sides = [[random(2) - 0.5, random(3) - 0.5], [random(4) - 0.5, random(5) - 0.5]].map(|v| v.map(|x| x * 0.8));
+            let reach = 0.5 * (sides[0][0].abs() + sides[1][0].abs()).max(sides[0][1].abs() + sides[1][1].abs());
+            let (index, ..) = cell_at(words, at, reach);
+            let sorted = |words: &[u32]| {
+                let mut all = listed(words, index).to_vec();
+                all.sort_unstable();
+                all
+            };
+            assert_eq!(sorted(words), sorted(&built));
+            let count = words[words[1] as usize + index * CELL_WORDS + 1];
+            let (day, night, all) = (walked(count, reach, false), walked(count, reach, true), listed(words, index));
+            assert!(day <= night && night <= all.len());
+            for (k, &reference) in all.iter().enumerate().skip(day) {
+                let s = &words[words[3] as usize + reference as usize * SEGMENT_WORDS..][..SEGMENT_WORDS];
+                assert!(k < night || s[7] >> 31 == 0, "a lit segment is left out by night");
+                let f = |n: usize| f32::from_bits(s[n]);
+                let (d, e) = ([(at[0] - f(0)) * metres[0], (at[1] - f(1)) * metres[1]], [(f(2) - f(0)) * metres[0], (f(3) - f(1)) * metres[1]]);
+                let t = ((d[0] * e[0] + d[1] * e[1]) / (e[0] * e[0] + e[1] * e[1])).clamp(0.0, 1.0);
+                let off = [d[0] - e[0] * t, d[1] - e[1] * t];
+                let distance = off[0].hypot(off[1]);
+                let footprint: f32 = sides.iter().map(|v| ((v[0] * metres[0] * off[0] + v[1] * metres[1] * off[1]) / distance).abs()).sum();
+                assert!(distance >= f(4) + 0.5 * footprint, "{at:?} {sides:?}: {distance} m");
+                left_out += 1;
+                lit += (s[7] >> 31) as usize;
+            }
+        }
+        assert!(left_out > 1000 && lit > 100, "{left_out} {lit}");
+    }
+
     #[test]
     fn the_far_field_holds_the_paved_share_of_the_tile() {
         let tile = crossing();
@@ -1373,7 +1531,8 @@ mod tests {
         let mut crossing = build(&crossing());
         add_vehicles(&mut crossing.words, tile.id);
         assert_eq!(far_vehicles_at(&crossing.words, 0, 0, 0), None);
-        // The tile's reader adds them.
+        // The tile's reader adds them, once it has put the near segments first.
+        near_first(&mut table.words, tile.id);
         assert_eq!(crate::tile::RoadTile::cells(&tile.encode()).unwrap().1, table.words);
         let _ = speed(0);
     }

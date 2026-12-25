@@ -72,6 +72,8 @@ const ROAD_CELL = 4u;
 const ROAD_DENSE = 5u;
 const ROAD_DEEPEST = 7u;
 const ROAD_REACH = 2.0;
+// `road::grid::NEAR` over `NEAR_SPARE`.
+const ROAD_NEAR = 0.4;
 
 // The reflectance of white and yellow traffic paint, as landmarks have
 // them (`render::landmark`), and of a rail's worn head: steel polished
@@ -663,6 +665,11 @@ fn road_paint(attributes: u32, half_width: f32, across: f32, along: f32, footpri
     return vec4f(ROAD_WHITE, single * stripes * style.kind.z);
 }
 
+// How far a pixel reaches from its middle, east or north, units.
+fn road_reach(dqdx: vec2f, dqdy: vec2f) -> f32 {
+    return 0.5 * max(abs(dqdx.x) + abs(dqdy.x), abs(dqdx.y) + abs(dqdy.y));
+}
+
 // The side of a cell at a depth, and how far beyond it the cell lists
 // things, units: `road::grid::cell` and `margin`.
 fn road_cell_side(depth: u32) -> f32 {
@@ -782,7 +789,11 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
     if walk != 0u {
         let words = walk;
         let first = road_table[2] + road_table[words];
-        let count = road_table[words + 1u] & 1023u;
+        // Of the cell's segments, those that may cover the pixel or, by
+        // night, light it (`road::grid::walked`).
+        let counts = road_table[words + 1u];
+        let reaches = road_reach(dqdx, dqdy) > ROAD_NEAR;
+        let count = (counts >> select(select(10u, 20u, night), 0u, reaches)) & 1023u;
         let segments = road_table[3];
         // The segment on top, and how much of the pixel segments of
         // other chains cover.
@@ -1051,9 +1062,8 @@ fn road_walk(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f) -> u32 {
         return 0u;
     }
     let longest = max(length(dqdx * metres), length(dqdy * metres));
-    // How far the pixel reaches from its middle, east or north, units:
-    // what decides the cell it reads.
-    let reach = 0.5 * max(abs(dqdx.x) + abs(dqdy.x), abs(dqdx.y) + abs(dqdy.y));
+    // It decides the cell that the pixel reads.
+    let reach = road_reach(dqdx, dqdy);
     // The cells are looked up where the fragment is, held to the tile: a
     // fragment on the edge of a triangle at the tile's edge is shaded
     // where its pixel's middle is, which may be a hair outside, and is
