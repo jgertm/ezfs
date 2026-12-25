@@ -48,9 +48,11 @@ pub struct State {
     /// whether it can be (`flight::fly`).
     #[serde(skip)]
     pub autopilot: bool,
-    /// The same of the autothrottle, from the list.
+    /// The same of the autothrottle and of the FMS, from the list.
     #[serde(skip)]
     pub autothrottle: bool,
+    #[serde(skip)]
+    pub fms: bool,
     /// The list is worked by taps, the touch controls shown: its rows
     /// and their ◄ ► are tapped (`tap`); the pad's d-pad and right stick
     /// stay the flight's, as with the list shut; and what has a key of
@@ -78,6 +80,7 @@ pub enum Action {
     Altitude,
     Climb,
     Autothrottle,
+    Fms,
     RollTrim,
     YawTrim,
     YawDamper,
@@ -94,7 +97,7 @@ pub struct Row {
 }
 
 /// The list's order.
-const ORDER: [Action; 18] = [
+const ORDER: [Action; 19] = [
     Action::Gear,
     Action::Airbrake,
     Action::Reverse,
@@ -110,6 +113,7 @@ const ORDER: [Action; 18] = [
     Action::Altitude,
     Action::Climb,
     Action::Autothrottle,
+    Action::Fms,
     Action::RollTrim,
     Action::YawTrim,
     Action::YawDamper,
@@ -128,7 +132,7 @@ pub(crate) fn has(ac: &Aircraft, action: Action) -> bool {
         Action::YawTrim => ac.lateral_trim.rudder.is_some_and(|t| t.cockpit.is_some()),
         Action::YawDamper => ac.lateral_trim.rudder.is_some_and(|t| t.damper.is_some()),
         Action::ExteriorLights | Action::LandingLights | Action::Fuel | Action::PitchTrim | Action::LevelTrim | Action::Autopilot | Action::Heading => true,
-        Action::Altitude | Action::Climb | Action::Autothrottle => true,
+        Action::Altitude | Action::Climb | Action::Autothrottle | Action::Fms => true,
     }
 }
 
@@ -142,9 +146,11 @@ pub fn listed(ac: &Aircraft) -> Vec<Action> {
 /// a key of its own where the list is tapped (`State::tapped`).
 pub fn shown(ac: &Aircraft, flight: &Flight) -> Vec<Action> {
     let keyed = |a: &Action| flight.actions.tapped && matches!(a, Action::Flaps | Action::PitchTrim | Action::LevelTrim);
-    // The autopilot's altitude while it holds one.
+    // The autopilot's altitude while it holds one, and the FMS where there
+    // is a path to fly.
     let there = |a: &Action| match a {
         Action::Altitude | Action::Climb => flight.autopilot.engaged,
+        Action::Fms => flight.fms.available,
         _ => true,
     };
     listed(ac).into_iter().filter(|a| !keyed(a) && there(a)).collect()
@@ -221,6 +227,7 @@ fn row(ac: &Aircraft, flight: &Flight, action: Action) -> Row {
             },
         ),
         Action::Autothrottle => ("Autothrottle", 2, flight.autothrottle.speed.map_or("off".to_string(), |v| v.shown().to_lowercase())),
+        Action::Fms => ("FMS", 2, on(flight.fms.engaged)),
         Action::RollTrim => ("Aileron trim", 2, trim(c.roll_trim)),
         Action::YawTrim => ("Rudder trim", 2, trim(c.yaw_trim)),
         Action::YawDamper => ("Yaw damper", 2, on(!c.damper_off)),
@@ -291,6 +298,7 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
         // A: HDG at the present heading, the autopilot engaged for it if
         // it is off, or back to LVL. Left and right turn the heading.
         Action::Heading => {
+            *flight = crate::flight::let_go(*flight);
             let ap = &mut flight.autopilot;
             if direction == 0 {
                 ap.heading = if ap.heading.is_some() { None } else { Some(crate::autopilot::heading(&flight.state)) };
@@ -304,6 +312,7 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
         // A: level off here. Left and right select another altitude, and it
         // goes there.
         Action::Altitude => {
+            *flight = crate::flight::let_go(*flight);
             let ap = &mut flight.autopilot;
             *ap = match ap.altitude.filter(|_| direction != 0) {
                 Some(m) => crate::autopilot::select(ap, &flight.state, next(m / FOOT, ALTITUDE_STEP, direction > 0) * FOOT),
@@ -331,7 +340,11 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
         }
         // A: on at the present speed, or off. Left and right change the speed.
         Action::Autothrottle if direction == 0 => flight.actions.autothrottle = true,
-        Action::Autothrottle => flight.autothrottle = flight.autothrottle.stepped(direction > 0),
+        Action::Autothrottle => {
+            *flight = crate::flight::let_go(*flight);
+            flight.autothrottle = flight.autothrottle.stepped(direction > 0);
+        }
+        Action::Fms => flight.actions.fms |= toggle(flight.fms.engaged) != flight.fms.engaged,
         Action::RollTrim => c.roll_trim = (c.roll_trim + step).clamp(-1.0, 1.0),
         Action::YawTrim => c.yaw_trim = (c.yaw_trim + step).clamp(-1.0, 1.0),
         Action::YawDamper => c.damper_off = !toggle(!c.damper_off),

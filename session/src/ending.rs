@@ -92,11 +92,12 @@ impl Wreck {
 /// after `flown`, the state that the flight itself came to.
 ///
 /// A crash that must not be shown so returns early here, by what the flight
-/// was `before` it: it is not begun in a later frame either.
+/// was `before` it: it is not begun in a later frame either. So does that
+/// of an aircraft that the FMS flies (`fms`): no player lost it.
 pub fn after(ac: &Aircraft, earth: &Earth, before: &Flight, flown: &sim::State, flight: &Flight, fought: Option<Met>) -> Flight {
     let past = fought.map_or(flight.past, |met| flight.past.fought(ac, earth, (flown, &flight.state), met));
     let flight = Flight { past, ..*flight };
-    if !flight.state.crashed || before.state.crashed {
+    if !flight.state.crashed || before.state.crashed || before.fms.engaged {
         return flight;
     }
     Flight { wreck: Some(Wreck { since: 0.0, camera: flight.camera }), camera: Camera::Chase, ..flight }

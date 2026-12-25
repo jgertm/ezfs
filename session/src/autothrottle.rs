@@ -3,7 +3,8 @@
 //! AC 25.1329-1C, 66).
 //!
 //! **The law.** The acceleration wanted along the flight is `K_SPEED` times
-//! what the airspeed lacks, at most `ACCELERATION`. The thrust for it is what
+//! what the airspeed lacks, at most `ACCELERATION`, and the acceleration of
+//! the speed asked for (`Autothrottle::ahead`). The thrust for it is what
 //! the aircraft flies against now, plus the mass times that. What it flies
 //! against, its drag and its weight along the path, is the thrust it makes
 //! less the mass times its acceleration: both are read, so a climb, a
@@ -146,6 +147,8 @@ pub enum Stop {
 pub struct Autothrottle {
     /// The speed it holds; None while it is off.
     pub speed: Option<Speed>,
+    /// How fast that speed changes, m/s^2: of a path flown by its times.
+    pub ahead: f64,
     /// The throttle it last set, and the one it moves it to.
     pub throttle: f64,
     pub aim: f64,
@@ -289,7 +292,7 @@ pub fn fly(ac: &Aircraft, earth: &Earth, at: &Autothrottle, s: &State, c: &Contr
     let wanted = speed.ias(&air).clamp(least, most);
     // As true airspeeds: near enough in proportion, and exact at the speed.
     let lacks = airspeed * (wanted / indicated(&air, airspeed) - 1.0);
-    let asked = (K_SPEED * lacks).clamp(-ACCELERATION, ACCELERATION);
+    let asked = (K_SPEED * lacks).clamp(-ACCELERATION, ACCELERATION) + at.ahead;
     let supersonic = match speed {
         Speed::Mach(m) => m > 1.0,
         Speed::Ias(_) => wanted > calibrated_airspeed(&AirData { mach: 1.0, ..air }),

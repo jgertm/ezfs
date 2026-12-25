@@ -11,8 +11,8 @@
 //! allocations made by the step, which must be none.
 //!
 //! Then whole frames of a flight session in cruise, 60 a second, with none
-//! of the automatics and with each more of them: the autopilot and
-//! the autothrottle.
+//! of the automatics and with each more of them: the autopilot, the
+//! autothrottle, and the FMS on a path.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -21,9 +21,10 @@ use std::time::Instant;
 use clap::Parser;
 use flightlab::Day;
 use flightlab::trim::{Problem, trim};
+use flightpath::{Path, Point};
 use glam::DVec3;
 use input::{Inputs, Keys, Tracking};
-use session::flight::{Flight, begin_aloft, tick};
+use session::flight::{Flight, begin_on, tick_along};
 use sim::atmosphere::Weather;
 use sim::geodesy::Geodetic;
 use sim::{Aircraft, Controls, DT, Earth, State, step};
@@ -108,11 +109,14 @@ fn main() {
 fn frames(ac: &Aircraft, count: usize) {
     const FRAME: f64 = 1.0 / 60.0;
     let earth = &Earth::SMOOTH;
-    // North at 55 m/s.
-    let off = begin_aloft(ac, earth, Geodetic { lat: 0.0, lon: 0.0, height: 1500.0 }, 0.0, 55.0).solved(ac, earth);
-    let ap = session::autopilot::toggle(ac, earth, &off.autopilot, &off.state, &off.controls);
-    let at = session::autothrottle::toggle(ac, earth, &off.autothrottle, &off.state, &off.controls);
-    let flown = [("no automatics", off), ("autopilot", Flight { autopilot: ap, ..off }), ("and autothrottle", Flight { autopilot: ap, autothrottle: at, ..off })];
+    // North at 55 m/s for the time of it, a point every 5 s.
+    let points = (0..=(count as f64 * FRAME / 5.0) as usize + 2).map(|i| Point::new(5.0 * i as f64, Geodetic { lat: i as f64 * 5.0 * 55.0 / 6.37e6, lon: 0.0, height: 1500.0 }));
+    let path = Path::new(points.collect()).expect("a path");
+    let all = begin_on(ac, earth, &path, 0.0).expect("on the path").solved(ac, earth);
+    let off = Flight { fms: Default::default(), autopilot: Default::default(), autothrottle: Default::default(), ..all };
+    let mut ap = session::autopilot::toggle(ac, earth, &off.autopilot, &off.state, &off.controls);
+    ap.altitude = all.autopilot.altitude.or(ap.altitude);
+    let flown = [("no automatics", off), ("autopilot", Flight { autopilot: ap, ..off }), ("and autothrottle", Flight { autopilot: ap, autothrottle: all.autothrottle, ..off }), ("and FMS", all)];
     let (keys, tracking) = (Keys::default(), Tracking::default());
     let inputs = Inputs::new(&keys, &tracking);
     for (name, start) in flown {
@@ -120,13 +124,13 @@ fn frames(ac: &Aircraft, count: usize) {
         let mut times: Vec<f64> = (0..count)
             .map(|_| {
                 let started = Instant::now();
-                flight = tick(ac, earth, &flight, &inputs, FRAME);
+                flight = tick_along(ac, earth, Some(&path), &flight, &inputs, FRAME);
                 started.elapsed().as_secs_f64() * 1e6
             })
             .collect();
         times.sort_by(f64::total_cmp);
         let mean = times.iter().sum::<f64>() / count as f64;
         println!("{name:17} {mean:6.0} microseconds a frame, {:.0} at the median, {:.0} in the slowest hundredth", times[count / 2], times[count * 99 / 100]);
-        assert!(flight.autothrottle.engaged() == start.autothrottle.engaged() && flight.autopilot.engaged == start.autopilot.engaged, "{name}: not flown so to the end");
+        assert!(flight.fms.engaged == start.fms.engaged && flight.autopilot.engaged == start.autopilot.engaged, "{name}: not flown so to the end");
     }
 }

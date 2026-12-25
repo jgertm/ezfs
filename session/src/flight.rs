@@ -10,6 +10,8 @@ use sim::atmosphere::Weather;
 use sim::loading::Loads;
 use sim::{Aircraft, Controls, DT, Earth, Geodetic, State, step};
 
+use flightpath::Path;
+
 use crate::airport::Site;
 use crate::observer::Observer;
 
@@ -113,6 +115,9 @@ pub struct Flight {
     /// The autothrottle (`autothrottle`).
     #[serde(default)]
     pub autothrottle: crate::autothrottle::Autothrottle,
+    /// The FMS, while there is a path to fly (`fms`).
+    #[serde(default)]
+    pub fms: crate::fms::Fms,
 }
 
 /// The switches of an aircraft's own lights. A 172S has one each for
@@ -202,6 +207,7 @@ impl Flight {
             past: Default::default(),
             wreck: None,
             idle_released: false,
+            fms: Default::default(),
         }
     }
 
@@ -359,6 +365,20 @@ pub fn begin_aloft(ac: &Aircraft, earth: &Earth, at: Geodetic, heading: f64, spe
     }
 }
 
+/// A start in the air on a path at `utc`, nothing solved yet: flying as the
+/// path does there, the FMS engaged. None where the path is on the ground
+/// then, or over. The clock of the flight is set to `utc`.
+pub fn begin_on(ac: &Aircraft, earth: &Earth, path: &Path, utc: f64) -> Option<Beginning> {
+    let (state, controls, stall) = crate::fms::start(ac, earth, path, utc)?;
+    let g = sim::geodesy::local(state.pos).geodetic;
+    let heading = crate::autopilot::heading(&state);
+    let autothrottle = crate::autothrottle::Autothrottle { stall, ..Default::default() };
+    let flight = Flight { state, controls, utc, autothrottle, parking_brake: false, ..Flight::standing(ac, earth, g.lat, g.lon, heading) };
+    let (fms, autopilot, autothrottle) = crate::fms::engage(ac, earth, path, utc, &state, &controls, &flight.autopilot, &autothrottle)?;
+    let flight = Flight { fms, autopilot, autothrottle, ..flight };
+    Some(Beginning { flight, left: Left::TrimThenBalance(crate::level_trim::start(ac, earth, &state, controls)) })
+}
+
 impl Beginning {
     /// A start as `flight`, with nothing to solve.
     pub fn made(flight: Flight) -> Beginning {
@@ -401,7 +421,8 @@ impl Beginning {
             Left::Rest(rest) => rest.outcome().map(|state| Flight { state, ..flight }),
             Left::Trim(solve) => solve.outcome().map(|level| trimmed(flight, level)),
             Left::TrimThenBalance(_) => None,
-            Left::Balance(balance) => balance.solved,
+            // The trims found are the autopilot's to hold.
+            Left::Balance(balance) => balance.solved.map(|f| Flight { autopilot: f.autopilot.over(&f.controls), ..f }),
         }
     }
 }
@@ -622,6 +643,11 @@ fn angle_between(from: f64, to: f64) -> f64 {
 
 /// Advances the session by one rendered frame of `dt` seconds.
 pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) -> Flight {
+    tick_along(ac, earth, None, flight, inputs, dt)
+}
+
+/// As `tick`, with a path that the FMS can fly.
+pub fn tick_along(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, inputs: &Inputs, dt: f64) -> Flight {
     if flight.paused {
         return Flight { actions: crate::actions::State { open: false, ..flight.actions }, captured: crate::actions::CAPTURE, throttle_gesture: Default::default(), ..*flight };
     }
@@ -632,11 +658,11 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
     } else {
         match flight.wreck {
             Some(wreck) => {
-                let shown = fly(ac, earth, flight, inputs, dt, wreck.pace());
+                let shown = fly(ac, earth, path, flight, inputs, dt, wreck.pace());
                 let chase_heading = flight.chase_heading + wreck.turns() * dt;
                 Flight { chase_heading, wreck: shown.wreck.map(|w| crate::ending::Wreck { since: w.since + dt, ..w }), ..shown }
             }
-            None => fly(ac, earth, flight, inputs, dt, 1.0),
+            None => fly(ac, earth, path, flight, inputs, dt, 1.0),
         }
     };
     if next.camera == Camera::Observer {
@@ -646,13 +672,29 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
     next
 }
 
+/// The flight with the FMS flying `path`, if it can.
+fn follow(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: Flight) -> Flight {
+    let f = &flight;
+    match path.and_then(|path| crate::fms::engage(ac, earth, path, f.utc, &f.state, &f.controls, &f.autopilot, &f.autothrottle)) {
+        Some((fms, autopilot, autothrottle)) => Flight { fms, autopilot, autothrottle, ..flight },
+        None => flight,
+    }
+}
+
+/// The flight with the FMS off, the autopilot and the autothrottle as they
+/// are.
+pub(crate) fn let_go(flight: Flight) -> Flight {
+    let (fms, autopilot, autothrottle) = crate::fms::let_go(&flight.fms, &flight.autopilot, &flight.autothrottle, &flight.state);
+    Flight { fms, autopilot, autothrottle, ..flight }
+}
+
 fn full_rate() -> f64 {
     1.0
 }
 
 /// A frame of `dt` seconds of the player's time, in which the simulation's
 /// runs at `pace`.
-fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64, pace: f64) -> Flight {
+fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, inputs: &Inputs, dt: f64, pace: f64) -> Flight {
     let mut next = *flight;
     let local = sim::geodesy::local(flight.state.pos);
     next.trim_rate = ac.controls.pitch.trim_rate(sim::aero::air_at(ac, earth, &flight.state, &local).qbar);
@@ -669,6 +711,7 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64, 
             }
         }
     }
+    next.fms.available = path.is_some();
     let filtered = crate::actions::input(ac, &mut next, inputs, dt);
     // Asked for from the Aircraft Actions list: as the command does.
     if std::mem::take(&mut next.actions.asked) {
@@ -681,6 +724,9 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64, 
     }
     if std::mem::take(&mut next.actions.autothrottle) {
         next.autothrottle = crate::autothrottle::toggle(ac, earth, &next.autothrottle, &next.state, &next.controls);
+    }
+    if std::mem::take(&mut next.actions.fms) {
+        next = if next.fms.engaged { let_go(next) } else { follow(ac, earth, path, next) };
     }
     let throttle_before = next.controls.throttle;
     let inputs = &Inputs::new(inputs.keys, &filtered).at(inputs.duty);
@@ -704,6 +750,8 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64, 
     // disconnects it; the throttle stays the pilot's.
     let (autopilot, controls) = crate::autopilot::hands(&next.autopilot, next.state.time, controls);
     let autothrottle = crate::autothrottle::hands(&next.autothrottle, next.state.time, throttle_before, controls.throttle);
+    // Of the FMS, what the pilot has not taken goes on.
+    let (fms, autopilot, autothrottle) = if next.fms.engaged && !autopilot.engaged { crate::fms::let_go(&next.fms, &autopilot, &autothrottle, &next.state) } else { (next.fms, autopilot, autothrottle) };
     let controls = if input::keys_give(input::function::PITCH, inputs) { crate::stops::stopped(ac, earth, &next.state, controls) } else { controls };
     // The parking brake holds until the pilot opens the throttle or
     // touches the brakes, and is then off.
@@ -720,13 +768,19 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64, 
     let autopilot = crate::autopilot::Autopilot { climb: autopilot.climb.map(at_its), changing: autopilot.changing.map(at_its), ..autopilot };
     // One look further for the stall speeds, for what keeps above them.
     let autothrottle = if autopilot.engaged || autothrottle.engaged() { crate::autothrottle::Autothrottle { stall: autothrottle.stall.advance(ac, flight.state.flap), ..autothrottle } } else { autothrottle };
-    // The automatics work out what they do before each step.
-    let (state, autopilot, autothrottle, controls) = (0..steps as usize).fold((state, autopilot, autothrottle, controls), |(s, ap, at, c), n| {
-        let earth = &Earth { utc: earth.utc.map(|_| flight.utc + n as f64 * DT), ..*earth };
+    // The automatics work out what they do before each step: the FMS what
+    // the other two are to do.
+    let (state, autopilot, autothrottle, fms, controls) = (0..steps as usize).fold((state, autopilot, autothrottle, fms, controls), |(s, ap, at, fms, c), n| {
+        let utc = flight.utc + n as f64 * DT;
+        let earth = &Earth { utc: earth.utc.map(|_| utc), ..*earth };
+        let (fms, ap, at, c) = match path {
+            Some(path) => crate::fms::fly(ac, earth, path, utc, &fms, &ap, &at, &s, &c),
+            None => (fms, ap, at, c),
+        };
         let (at, throttle) = crate::autothrottle::fly(ac, earth, &at, &s, &c, crate::autopilot::level_change(&ap, &s, earth), DT);
         let c = Controls { throttle, ..c };
-        let (ap, flown) = crate::autopilot::fly(ac, earth, &ap, &s, &c, &at, DT);
-        (step(ac, earth, &s, &flown, DT), ap, at, c)
+        let (ap, flown) = crate::autopilot::fly(ac, earth, &ap, &s, &c, &at, at.engaged() || fms.engaged, DT);
+        (step(ac, earth, &s, &flown, DT), ap, at, fms, c)
     });
     // The trim it has run the force off into is the aircraft's.
     let controls = if autopilot.engaged { Controls { trim: autopilot.trim, roll_trim: autopilot.roll_trim, yaw_trim: autopilot.yaw_trim, ..controls } } else { controls };
@@ -752,6 +806,7 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64, 
         autopilot,
         autothrottle,
         past,
+        fms,
         ..next
     }
 }

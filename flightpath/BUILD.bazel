@@ -1,0 +1,20 @@
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
+
+# A path over the earth with the time at each of its points: what a
+# recorded flight is made into and what the FMS flies. No simulation.
+rust_library(
+    name = "flightpath",
+    srcs = glob(["src/**/*.rs"]),
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "@crates//:glam",
+        "@crates//:serde",
+    ],
+)
+
+rust_test(
+    name = "flightpath_test",
+    size = "small",
+    crate = ":flightpath",
+)

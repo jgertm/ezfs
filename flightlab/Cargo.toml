@@ -10,6 +10,7 @@ path = "src/bench.rs"
 
 [dependencies]
 clap = { workspace = true }
+flightpath = { path = "../flightpath" }
 glam = { workspace = true }
 input = { path = "../input" }
 laps = { path = "../laps" }

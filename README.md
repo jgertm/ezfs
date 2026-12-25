@@ -84,6 +84,7 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 |---|---|---|
 | Aircraft | A broken wing or tail has no stump. The controls have no friction, so a slow aircraft rolls when the pilot lets go. | [Flight model](sim/README.md), [F4U-1D limits](assets/aircraft/f4u/README.md#estimates-and-limits), [T-38A limits](assets/aircraft/t38a/README.md#flight-model-limits), [737-800 limits](assets/aircraft/b738/README.md#flight-model-limits), [CRJ-700 limits](assets/aircraft/crj7/README.md#flight-model-limits) |
 | Weather | Hills cause no mountain waves. Clouds cause no icing or snow. | [Air and aerodynamics](sim/README.md#air-and-aerodynamics), [sky and clouds](render/README.md#sky-and-clouds) |
+| Automatic flight | The FMS does not take off, land, or avoid high ground. | [FMS](session/README.md#fms) |
 | Water | Waves change reflected light on a flat surface. Sea level has no tide. | [Water and ground](render/README.md#water-and-ground), [terrain](assets/README.md#terrain-and-airports) |
 | Terrain and airports | Resolution and [ground covers](ground/README.md#limits) vary by region. Runway starts cover the conterminous United States. | [Scene data](assets/README.md) |
 | Landmarks | Survey gaps and bridge approaches use estimates. Many obstruction lights hover. | [Landmark accuracy](assets/landmarks/README.md#bridges) |
@@ -104,6 +105,7 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 |---|---|
 | Aircraft station | A position for a load, such as a seat or fuel tank. |
 | Datum | A reference for positions or heights. |
+| FMS | Flight management system. |
 | Geoid | A surface of equal gravity potential that approximates mean sea level. |
 | Lidar | A survey method that measures distance with laser pulses. |
 | Scene | A specified view of a flight at a given place and time. |
@@ -125,6 +127,7 @@ See the [credits guide](credits/README.md) for attribution, derived data, and un
 | Remote actions on the Steam Deck | [Deck worker](deck/worker/README.md) |
 | Remote actions on the Mac | [Mac worker](mac/worker/README.md) |
 | Browser application and public site | [Application](app/), [web files](web/), [server](server/), [deployment guide](deploy/README.md) |
+| Flight paths | [Path type](flightpath/README.md) |
 | Coordinate systems and elevation data | [Geodesy](geodesy/), [tile formats](terrain/), [tile generator](tiler/) |
 | Airports, buildings, bridges, and roads | [Source assets](assets/), [survey tools](surveyor/), [landmark models](modeller/), [road tiles](paver/) |
 | Sky, clouds, lights, and sound | [Sky](sky/), [clouds](clouds/), [lights](lights/), [sound](sound/) |

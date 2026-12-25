@@ -14,7 +14,7 @@ A snapshot and a key item of a session record include the round.
 A crash stays on the screen in slow time until the player flies again. [ending.rs](src/ending.rs) sets the times.
 Time decreases to a fifth of its rate. The step of the simulation stays the same, and thus a session record replays exactly.
 The colour goes, and the camera moves around the wreck. After 1.3 s, one code gives the cause of the crash. The screen adds 'ED to the code, for example CFIT'ED.
-The camera stops after 10 s, because its movement makes frames late. A tutorial flight does not show this.
+The camera stops after 10 s, because its movement makes frames late. A tutorial flight does not show this. A flight that the [FMS](#fms) flies does not show it either.
 
 [cause.rs](src/cause.rs) finds the cause. The codes are the occurrence categories of the CAST/ICAO Common Taxonomy Team.
 The function uses the history of the flight and the runways near the crash. It quotes the definition of each code.
@@ -39,9 +39,11 @@ The mode names are those of FAA AC 25.1329-1C:
 |---|---|
 | LVL | It holds the wings level. It does not hold a heading. |
 | HDG | It turns the short way to the selected true heading, and holds this heading. |
+| NAV | It follows the ground track of a path. The [FMS](#fms) selects it. |
 | ALT | It holds an altitude. |
 | VS | It climbs or descends to the selected altitude at a vertical speed. |
 | FLC | It climbs or descends to the selected altitude at an airspeed. |
+| VPTH | It follows the heights of a path. The FMS selects it. |
 
 It engages in LVL and ALT, at the present altitude. The AP heading row in Aircraft Actions selects the heading:
 
@@ -100,7 +102,7 @@ Control forces, trim, surface stops, and hinge moments apply to the autopilot as
 | Heading | Turn rate = 0.2/s × heading error. The bank is that of a coordinated turn at this rate and speed. In LVL, the bank is 0° | 30° of bank |
 | Roll | Bank rate = 1.0/s × (commanded bank − bank) | 10°/s |
 | ALT | Vertical speed = −0.2/s × altitude error | 500 ft/min |
-| VS, FLC | The vertical speed of the mode. It levels off at the altitude at 0.05 g | See Limits |
+| VS, FLC, VPTH | The vertical speed of the mode. It levels off at the altitude at 0.05 g | See Limits |
 | Pitch | Pitch rate = 0.6/s × flight path angle error | Recovery: 4°/s, load factor 0.5 g to 1.5 g. Steady: 2°/s, 0.8 g to 1.2 g |
 | Yaw | Turn rate of a coordinated turn, plus lateral specific force to zero (ball centred) | — |
 
@@ -152,7 +154,7 @@ Thus, where the throttle setting cannot hold the altitude, the aircraft descends
 It then keeps a steady speed and climbs or descends as the power permits, until the power can hold the altitude.
 Below 0.75 for 1 s, or with the wing stalled, the autopilot disconnects and shows amber `AP`.
 
-In VS and FLC, and in ALT with the autothrottle engaged, the airspeed has priority over the climb.
+In VS, FLC, and VPTH, and in ALT with the autothrottle engaged, the airspeed has priority over the climb.
 The autopilot keeps the airspeed above 1.13 times the stall speed and 3 kt or more below the limit speed.
 In ALT without the autothrottle, there is no speed limit. In level flight at any throttle setting, no aircraft reaches its never-exceed speed.
 `//assets/aircraft:speeds_test` checks this at sea level, where the level speed is highest.
@@ -222,3 +224,45 @@ The airliners also decrease speed through each flap position to the published re
 
 In moderate turbulence a downdraught can take more power than a light aircraft has.
 There the test permits 300 ft for 95 % of the time, and no stall and no disconnect.
+
+## FMS
+
+The FMS (`src/fms.rs`) flies the aircraft along a [flight path](../flightpath/README.md) in time, for example a recorded flight.
+It gives the autopilot and the autothrottle their targets, and moves the flaps, the gear, and the airbrake.
+It never moves the aircraft itself. `Fms::off` gives the distance from the path, and `Fms::beyond` tells what the aircraft cannot do.
+
+`flight::tick_along` advances a flight with a path. `flight::begin_on` starts a flight in the air on a path at a time.
+The FMS row in Aircraft Actions shows only where there is a path. It engages and disconnects the FMS.
+
+These pilot inputs disconnect parts of it at once. The controls do not jump:
+
+- Stick or pitch trim input disconnects the FMS and the autopilot. The autothrottle holds its speed.
+- Throttle input disconnects the autothrottle. The FMS continues to fly the track and the height.
+- A new heading, altitude, or speed disconnects the FMS. The autopilot and the autothrottle continue.
+
+| Function | Rule |
+|---|---|
+| Track | It returns to the path at 45° or less. It corrects for wind. |
+| Bank | 35° or less in a transport, 45° or less in other aircraft. It keeps the stall margin. |
+| Height | It changes the climb at 0.1 g or less. |
+| Time | It flies up to 15 % faster or slower than the path to be on time. |
+| Flaps | It sets the first flap position at which the speed is 1.3 times the stall speed. |
+| Gear | Down 120 s before the path lands |
+| Airbrake | Out when the aircraft is 10 kt too fast at idle |
+| Ground | It stays 200 ft above the ground below the aircraft. It does not look ahead. |
+
+At 200 ft before a landing, and at the end of the path, the FMS disconnects. The autopilot then holds the height and the heading.
+The FMS does not fly a take-off, a landing, or a taxi route.
+
+`//session:fms_test`, and the tests of the airliners (for example `b738_fms_test`), fly each aircraft along a pattern with times, in still air, in wind, and in living air. It permits these errors:
+
+| Value | Limit | Source |
+|---|---|---|
+| Across the path | 0.25 NM for 95 % of the time, 30 m always | FAA AC 90-105A |
+| Height | 75 ft in still air and wind, 160 ft in living air | FAA AC 90-105A, AC 20-138D |
+| Time | 10 s for 95 % of the time | RTCA SC-227, in NASA/TM-2020-5005117 |
+| Airspeed | 10 kt for 95 % of the time | FAA-S-ACS-11A |
+
+In moderate turbulence each aircraft stays within 30 m across, does not stall, and returns to the height and the time at the end.
+The tests also cover the take-over, a return to the path, an approach, points 30 s apart, and a gap of an hour.
+On a path that no aircraft can follow, each aircraft stays above the ground and inside its limits, and continues.

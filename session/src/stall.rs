@@ -1,6 +1,6 @@
 //! The aircraft's stall speed at each position of its flaps, found on its own
-//! model: what the autothrottle and the autopilot keep a margin above.
-//! Nothing is tabulated for an aircraft.
+//! model: what the autothrottle and the FMS keep a margin above. Nothing is
+//! tabulated for an aircraft.
 //!
 //! The greatest lift coefficient takes hundreds of evaluations of the
 //! model, so a flight finds it an evaluation at a time (`Solve`).
