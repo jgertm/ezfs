@@ -1999,6 +1999,13 @@ fn frame(app: &mut App, now: f64) -> bool {
                 })
             });
         }
+        let sunlight = view.sunlight();
+        view.ground_sunlit = selection.draws.iter().map(|draw| {
+            app.meshes.get(&terrain_view::tile(draw.key)).map_or(0.0, |bounds| {
+                bounds.quadrants.iter().zip(draw.strides).filter(|(_, stride)| *stride != 0)
+                    .map(|(q, _)| sunlight.nearest((q.centre - view.camera_pos).as_vec3(), q.radius as f32, q.highest)).fold(f32::INFINITY, f32::min)
+            })
+        }).fold(f32::INFINITY, f32::min);
         let number = app.renderer.frame();
         app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, hud::waits_for(waiting), (app.combat.is_none() && app.tutorial.is_none()).then(|| air_combat::again(app))));
         let hud_visible = !app.start.bare && !app.driven;

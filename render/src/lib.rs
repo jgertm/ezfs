@@ -434,6 +434,9 @@ pub struct View {
     pub ground: Ground,
     /// The terrain tiles to draw.
     pub terrain: Vec<TileDraw>,
+    /// How near the camera the sun may light any of that ground, m:
+    /// infinite if it lights none (`shadow::Sunlight::nearest`).
+    pub ground_sunlit: f32,
     /// The landmarks to draw: the keys their meshes were uploaded under.
     pub landmarks: Vec<u64>,
     /// The landmarks whose shadows are cast, in sight or not: those that
@@ -483,6 +486,13 @@ pub struct View {
     /// What Air Combat adds; none in free flight, where nothing of it is
     /// made.
     pub fight: Option<combat::Fight>,
+}
+
+impl View {
+    /// The sun's light as the shaders have it in this view.
+    pub fn sunlight(&self) -> shadow::Sunlight {
+        shadow::Sunlight::new(self.ground.up, self.ground.altitude, self.ground.radius + self.ground.height.max(gpu::MIN_HEIGHT), self.sun.direction, self.sun.radius)
+    }
 }
 
 /// The earth around the camera, as a sphere fitted to it there, and the

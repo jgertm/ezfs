@@ -320,7 +320,7 @@ fn samples_of(desc: &TargetDesc) -> u32 {
 const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// The camera is never treated as closer to the ground than this, m.
-const MIN_HEIGHT: f64 = 0.1;
+pub(crate) const MIN_HEIGHT: f64 = 0.1;
 /// Ground pattern coordinates wrap at this distance, m, so that fine
 /// detail keeps its precision far from the origin. The pattern jumps
 /// when the camera crosses a multiple of it.
@@ -10213,8 +10213,13 @@ impl Renderer {
         let mut uniform = frame_uniform(view, self.picture.0, self.picture.1, self.buildings_detail, self.aircraft.bounds, &self.field, &self.glow);
         uniform.aprons = self.place_aprons(view.camera_pos);
         // At night no surface looks its shadows up: they are the sun's.
-        let no_shadows = self.tuning.no_shadows || sunless(sun_elevation(view), view.ground.altitude, view.ground.radius);
-        uniform.tuning[0] = Tuning { no_shadows, ..self.tuning }.bits();
+        // Nor does any in twilight, where the sun lights nothing in view; and
+        // none looks up the landmarks' where it lights nothing so near.
+        let sunlit_from = self.sunlit_from(view);
+        let no_shadows = self.tuning.no_shadows || sunlit_from == f32::INFINITY;
+        let last = shadow::cascades_of(view.camera_pos, view.sun.direction, self.tuning.cascade_size)[shadow::CASCADES - 1];
+        let no_landmark_shadow = self.tuning.no_landmark_shadow || f64::from(sunlit_from) > shadow::shaded_to(&last);
+        uniform.tuning[0] = Tuning { no_shadows, no_landmark_shadow, ..self.tuning }.bits();
         uniform.tuning[2] = self.tuning.roads_far;
         uniform.tuning[3] = self.tuning.traffic_part;
         let rotors = rotor_uniforms(&self.aircraft, view, Mat4::from_cols_array_2d(&uniform.model), pixel);
@@ -10419,11 +10424,11 @@ impl Renderer {
             .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&uniform));
         self.prepare_placed(view);
         laps.lap("render: uniforms");
-        self.prepare_casters(view, &cascades);
+        self.prepare_casters(view, &cascades, sunlit_from);
         laps.lap("render: casters");
         let mut heights = shadow::Heights::new(&cascades, view.ground.up, view.ground.height as f32);
         self.caster_heights(view, &mut heights);
-        self.prepare_bridge_casters(view, &cascades, &mut heights);
+        self.prepare_bridge_casters(view, &cascades, &mut heights, sunlit_from);
         // The GPU copies while the frame's passes are recorded.
         if let Some(copying) = self.copying.take() {
             self.queue.submit([copying.finish()]);
@@ -11525,14 +11530,48 @@ impl Renderer {
         drawn
     }
 
-    fn prepare_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES]) {
+    /// How near the camera the sun may light anything the frame draws, m:
+    /// infinite if it lights nothing. No surface nearer takes a shadow, and
+    /// a cascade whose place is all nearer is left empty.
+    fn sunlit_from(&self, view: &View) -> f32 {
+        if sunless(sun_elevation(view), view.ground.altitude, view.ground.radius) {
+            return f32::INFINITY;
+        }
+        let nearest = view.ground_sunlit;
+        // What flies in a fight, and the smoke, may be anywhere.
+        if view.fight.is_some() || nearest <= 0.0 {
+            return 0.0;
+        }
+        let sunlight = view.sunlight();
+        let up = view.ground.up;
+        let nearest = nearest.min(sunlight.nearest_in_ball((view.aircraft_pos - view.camera_pos).as_vec3() + view.aircraft_rot * self.aircraft.bounds.0, self.aircraft.bounds.1));
+        let nearest = view.landmarks.iter().filter_map(|key| self.landmarks.get(key)).fold(nearest, |nearest, landmark| {
+            let offset = (landmark.origin - view.camera_pos).as_vec3();
+            if sunlight.nearest_in_ball(offset + landmark.bounds.0, landmark.bounds.1) >= nearest {
+                return nearest;
+            }
+            let vertical = landmark.origin.normalize().as_vec3();
+            landmark.merged_groups.iter().flatten().fold(nearest, |nearest, g| {
+                nearest.min(sunlight.nearest_of(&shadow::Bounds { centre: g.centre, radius: g.radius, low: g.low, high: g.high }.from_camera(offset, vertical, up)))
+            })
+        });
+        view.bridges.iter().filter_map(|key| self.bridges.held.get(key)).fold(nearest, |nearest, held| {
+            let offset = (held.origin - view.camera_pos).as_vec3();
+            if sunlight.nearest_in_ball(offset + held.centre, held.around) >= nearest {
+                return nearest;
+            }
+            held.cells.iter().filter(|cell| cell.count > 0).fold(nearest, |nearest, cell| nearest.min(sunlight.nearest_of(&cell.whole().from_camera(offset, cell.up, up))))
+        })
+    }
+
+    fn prepare_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES], sunlit_from: f32) {
         for (layer, cascade) in cascades.iter().enumerate() {
             for (mode, batch) in self.caster_batches[layer].iter_mut().enumerate() {
                 let faint = mode == 1;
                 let mut placed: Vec<(u64, std::ops::Range<u32>)> = Vec::new();
                 let mut keys = Vec::new();
                 // With the sun down where the cascade shades, nothing casts.
-                let lit = shadow::sunlit(cascade, view.ground.up, view.ground.altitude, view.ground.radius + view.ground.height.max(MIN_HEIGHT), view.sun.direction, view.sun.radius);
+                let lit = f64::from(sunlit_from) <= shadow::shaded_to(cascade) && shadow::sunlit(cascade, view.ground.up, view.ground.altitude, view.ground.radius + view.ground.height.max(MIN_HEIGHT), view.sun.direction, view.sun.radius);
                 for key in view.cascaded[layer].iter().filter(|_| lit) {
                     let Some(landmark) = self.landmarks.get(key) else { continue };
                     let offset = (landmark.origin - view.camera_pos).as_vec3();
@@ -11711,7 +11750,7 @@ impl Renderer {
     /// can reach the part of the view in it (`Bridges::casters`). Their
     /// ranges are copied together when they change, so that each cascade
     /// stays one draw. `heights` is given how high they reach.
-    fn prepare_bridge_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES], heights: &mut shadow::Heights) {
+    fn prepare_bridge_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES], heights: &mut shadow::Heights, sunlit_from: f32) {
         let b = &mut self.bridges;
         let elevation = view.sun.direction.dot(view.ground.up).asin();
         let tan_y = (view.fov_y * 0.5).tan();
@@ -11725,7 +11764,7 @@ impl Renderer {
             // The tiles chosen for this cascade (`View::bridge_cascaded`).
             let cast: std::collections::HashSet<u64> = view.bridge_cascaded[layer].iter().copied().collect();
             // With the sun down where the cascade shades, nothing casts.
-            if shadow::sunlit(cascade, view.ground.up, view.ground.altitude, view.ground.radius + view.ground.height.max(MIN_HEIGHT), view.sun.direction, view.sun.radius) {
+            if f64::from(sunlit_from) <= shadow::shaded_to(cascade) && shadow::sunlit(cascade, view.ground.up, view.ground.altitude, view.ground.radius + view.ground.height.max(MIN_HEIGHT), view.sun.direction, view.sun.radius) {
                 // Of the tiles chosen for the cascade
                 // (`View::bridge_cascaded`), a tile casts into it if it is
                 // within the cascade's cube, or near enough for its shadow to reach
