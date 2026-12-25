@@ -111,6 +111,7 @@ A 90 Hz display thus gives 90, 45, or 30. A 60 Hz display gives 60 or 30.
 - No program sets a display rate at this time. The browser cannot. Gamescope on the Steam Deck has no request for the rate of one program ([Deck guide](../deck/README.txt)).
 - The native program makes the meshes of the ground on other threads ([meshing.rs](../app/src/meshing.rs)). It also prepares buildings, landmarks, and the shores of the ground there.
 - A browser has one thread for all this work. A new tile can thus delay a frame there. A time limit for each frame is a possible correction.
+- `//app:fidelity_test` replays a rise of the scale that the GPU of the Steam Deck cannot hold.
 - `//app:headless_fidelity_test` flies panels of 60, 90, 120, and 144 Hz with and without display modes.
 
 ## Air Combat effects
