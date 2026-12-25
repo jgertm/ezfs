@@ -218,6 +218,7 @@ The address switch `autopilot` engages it at the start (`app/src/start.rs`).
 - `//session:weather_test` flies each aircraft in wind and turbulence. It compares the load factor with gust theory, and checks a parked aircraft, the autopilot, and the level trim.
   `bazelisk run //session:ride -- --help` writes the motion of a flight in some weather as CSV.
 - `//session:light_flc_test` and the three tests beside it fly FLC in each aircraft: up and down, at three throttle settings and with the autothrottle, with new speeds and with the flaps out.
+  With the autothrottle, the airspeed stays within 5 kt from the start of FLC. Half of the climb is there in 11 s.
   The aircraft must reach the speed, or the line must show the cause.
 - `//session:autopilot_test` flies each aircraft at a low and a high speed: level, in a climb, a descent, a turn, and a steep descending turn. It also flies from upsets, through an updraft, in a crosswind, and in moderate turbulence.
   The throttle stays where the pilot set it. From an idle descent, or slow in a turn, the test pilot sets full throttle at engagement.
@@ -261,6 +262,8 @@ The control law has no gains for an aircraft:
 3. It finds the throttle for this thrust on the engine model of the aircraft.
 
 While the autopilot changes the altitude in FLC, the autothrottle sets full permitted power (`CLIMB`) or idle (`IDLE`).
+It moves the thrust only as fast as the climb or the descent takes up its power. Thus the airspeed stays at the selected value.
+The autopilot knows the climb that this power will give, and goes to it at once.
 Where the power is not sufficient for a climb, the autopilot keeps the selected speed first. It climbs with the power that remains.
 
 | Limit | Value |

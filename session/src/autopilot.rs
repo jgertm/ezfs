@@ -102,7 +102,7 @@ use glam::{DVec3, EulerRot};
 use serde::{Deserialize, Serialize};
 use sim::{Aircraft, Controls, Earth, State};
 
-use crate::autothrottle::{Autothrottle, Speed, Stop};
+use crate::autothrottle::{Autothrottle, Change, Speed, Stop};
 use std::f64::consts::{PI, TAU};
 
 /// Standard gravity, m/s^2.
@@ -188,6 +188,8 @@ const PATH_CAPTURE: f64 = 0.1;
 const CHANGE_TIME: f64 = 15.0;
 const BRISK: f64 = 0.1;
 const MOST: f64 = 0.3;
+/// It has taken its climb up when it is this near, m/s: 200 ft/min.
+const TAKEN_UP: f64 = 200.0 * 0.3048 / 60.0;
 /// How long FLC is short of what is selected before it says so, s: an
 /// engine takes that to follow its throttle.
 const SHORT_FOR: f64 = 4.0;
@@ -409,6 +411,13 @@ pub struct Autopilot {
     pub range: (f64, f64),
     #[serde(default)]
     pub spare: Option<f64>,
+    /// The climb that the autothrottle still has to come in FLC, averaged as
+    /// `spare` is, so that the two together stay as the power changes.
+    #[serde(default)]
+    pub coming: Option<(Stop, f64)>,
+    /// How fast the climb it asks for changes, m/s^2, while FLC takes it up.
+    #[serde(default)]
+    pub building: Option<f64>,
     /// What a Mach number is there for each m/s of indicated airspeed.
     #[serde(default)]
     pub mach: f64,
@@ -644,9 +653,9 @@ pub fn level_off(ap: &Autopilot) -> Autopilot {
 /// In FLC, the way it goes: the autothrottle then gives all its power, or
 /// none, and the elevator holds the airspeed (AC 25.1329-1C, 64.f). As it
 /// levels off the autothrottle holds the airspeed again.
-pub fn level_change(ap: &Autopilot, s: &State, earth: &Earth) -> Option<Stop> {
+pub fn level_change(ap: &Autopilot, s: &State, earth: &Earth) -> Option<Change> {
     let to = ap.altitude.filter(|_| ap.engaged && ap.armed && ap.capture.is_none() && !ap.path.is_some_and(|p| p.vertical) && matches!(ap.changing, Some(Climb::Flc(_))))?;
-    Some(if to > altitude(earth, s) { Stop::Most } else { Stop::Idle })
+    Some(Change { end: if to > altitude(earth, s) { Stop::Most } else { Stop::Idle }, building: ap.building })
 }
 
 /// The same as it last looked: what the autothrottle shows.
@@ -785,6 +794,7 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     // what the airspeed allows, and changing gently.
     let sustains = climb + s.vel.dot(r.acceleration) / G;
     let spare = ap.spare.map_or(sustains, |b| b + (sustains - b) * (UPDATE / ENERGY_SMOOTH));
+    ap.coming = at.end.map(|(end, _)| (end, ap.coming.filter(|&(before, _)| before == end).map_or(at.coming, |(_, b)| b + (at.coming - b) * (UPDATE / ENERGY_SMOOTH))));
     let ias = sim::aero::calibrated_airspeed(&air);
     // The climb at which the airspeed goes to `ias`, by the power there is.
     let at_gain = |to: f64, gain: f64| gain * (to - ias) * (speed / ias.max(1.0));
@@ -817,6 +827,8 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
                 Climb::Flc(to) => {
                     let (least, most) = usable(ap.range);
                     let to = to.ias(&air);
+                    // With the power that the autothrottle is on its way to.
+                    let spare = spare + ap.coming.map_or(0.0, |(_, coming)| coming);
                     let rate = spare - at_gain(to.clamp(least.min(most), most), K_SPEED).clamp(-ACCELERATION, ACCELERATION) * speed / G;
                     // The autothrottle is on its way to one end of the power.
                     let most_power = if managed { at.stop == Some(Stop::Most) } else { pilot.throttle >= 1.0 };
@@ -844,7 +856,7 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
                     ap.short_for = if short.is_some() { (ap.short_for + UPDATE).min(SHORT_FOR) } else { 0.0 };
                     ap.short = short.filter(|_| ap.short_for >= SHORT_FOR);
                     // Never away from the altitude.
-                    (if lacks > 0.0 { rate.max(0.0) } else { rate.min(0.0) }, ((rate - ap.asked.unwrap_or(climb)).abs() / CHANGE_TIME / G).clamp(BRISK, MOST) * turn.cos().powi(4))
+                    (if lacks > 0.0 { rate.max(0.0) } else { rate.min(0.0) }, ((rate - ap.asked.unwrap_or(climb)).abs() / CHANGE_TIME / G).clamp(BRISK, MOST) * turn.cos().powi(6))
                 }
             };
             // By the climb it has, not the one it goes to.
@@ -865,13 +877,16 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     let asked = goal.map(|(goal, gently)| {
         // Engaged in a dive, it does not end that gently.
         let usual = speed * SLOPE.sin();
-        let before = ap.asked.unwrap_or(climb.clamp(goal - usual, goal + usual));
+        // Where the power is still to come it begins at the climb it has.
+        let level = if at.end.is_some() { 0.0 } else { goal };
+        let before = ap.asked.unwrap_or(climb.clamp((goal - usual).min(level), (goal + usual).max(level)));
         let to = |goal: f64, most: f64| before + (goal - before).clamp(-most * G * UPDATE, most * G * UPDATE);
         let asked = to(goal, gently);
         // An airspeed that leaves its range does not wait for that.
         let kept = within(asked);
         if kept == asked { asked } else { to(kept, KEEPING) }
     });
+    ap.building = goal.zip(asked).filter(|((goal, _), asked)| matches!(ap.changing, Some(Climb::Flc(_))) && (goal - asked).abs() > TAKEN_UP).map(|(_, asked)| (asked - ap.asked.unwrap_or(climb)) / UPDATE);
     climb_wanted = asked.unwrap_or(climb_wanted);
     ap.short = ap.short.filter(|_| matches!(ap.changing, Some(Climb::Flc(_))) && ap.armed && along.is_none());
     // There: ALT.
