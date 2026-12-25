@@ -16,7 +16,9 @@ load(":tomales.bzl", "tomales_point")
 load("//assets/airports:airports.bzl", "AIRPORTS")
 load("@rules_python//python:defs.bzl", "py_test")
 load("//tools/rust:defs.bzl", "rust_library", "rust_test")
-load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "roof_surfaces", "radome", "cantina", "windmill", "temple", "berkeley", "airship_hangar", "full_scale_tunnel", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge", "stadium", "through_trusses", "paved", "tunnel")
+load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "roof_surfaces", "radome", "cantina", "windmill", "temple", "berkeley", "airship_hangar", "full_scale_tunnel", "hoover_tower", "main_quad", "memorial_church", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge", "stadium", "through_trusses", "paved", "tunnel")
+
+_QUAD_PLACE = "--origin 573413.177 4142619.212 --axis 573438.11 4142716.05"
 
 # Registered boxes share one read of the regional PBF. The output for each
 # box is independently hashed, including when the set of boxes changes.
@@ -305,6 +307,8 @@ landmark_index(
         ":hangar_one",
         ":slac_tunnel",
         ":hoover_tower",
+        ":main_quad",
+        ":memorial_church",
         ":berkeley",
         ":cow_palace",
         ":candlestick",
@@ -389,7 +393,7 @@ obstacle_lights(
     name = "obstacles",
     src = "@faa_dof//:california",
     masts = [":kgo_survey"],
-    positions = [":wind_turbines_positions", ":hoover.positions.json", ":sutro.positions.json", ":transamerica.positions.json", ":golden_gate_positions", ":bay_west_positions", ":bay_east_positions", ":richmond_refinery_positions", ":san_mateo_power_positions"] + HOSPITAL_POSITIONS,
+    positions = [":wind_turbines_positions", ":hoover_tower.positions.json", ":sutro.positions.json", ":transamerica.positions.json", ":golden_gate_positions", ":bay_west_positions", ":bay_east_positions", ":richmond_refinery_positions", ":san_mateo_power_positions"] + HOSPITAL_POSITIONS,
     bounds = BAY_AREA_BOX,
     title = "Obstacles of the Bay Area",
 )
@@ -1020,23 +1024,42 @@ rust_test(
     ],
 )
 
-genrule(
-    name = "hoover_survey",
-    srcs = [":stanford_map", "@noaa_lidar//:sclara_2020_hoover", "@geoids//:geoid18"],
-    outs = ["hoover.survey.json", "hoover.positions.json"],
-    tools = ["//surveyor:surveyor_highrise"],
-    cmd = "$(location //surveyor:surveyor_highrise) --map $(location :stanford_map) --way 232805688 --campanile --obstacle 06-000412 --positions $(location hoover.positions.json) --attribution '2020 Santa Clara County lidar, NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --out $(location hoover.survey.json) $(locations @noaa_lidar//:sclara_2020_hoover)",
-    tags = ["cpu:8"],
-)
+# The origins and the axis come from the lidar returns: the tip of Hoover
+# Tower, and the axis of the Main Quad at the middle of its inner court. The
+# buildings share one direction, 14.44 degrees east of grid north. TIP and
+# DATUM in landmark/stanford/hoover.rs give the height of the tip.
+[
+    genrule(
+        name = name + "_survey",
+        srcs = [":stanford_map", "@noaa_lidar//:sclara_2020_stanford_campus", "@geoids//:geoid18"],
+        outs = [name + ".survey.json"] + ([name + ".positions.json"] if "--obstacle" in place else []),
+        tools = ["//surveyor:surveyor_sited"],
+        cmd = "$(location //surveyor:surveyor_sited) --name '" + title + "' --map $(location :stanford_map) " + mapped + " --zone 10 " + place + " --attribution '2020 Santa Clara County lidar, NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --out $(location " + name + ".survey.json) $(locations @noaa_lidar//:sclara_2020_stanford_campus)",
+        tags = ["cpu:8"],
+    )
+    for name, title, mapped, place in [
+        ("hoover_tower", "Hoover Tower", "--way " + ",".join([str(way) for way in [232805688] + list(range(1346548884, 1346548892))]), "--origin 573702.71 4142636.31 --axis 573727.65 4142733.15 --obstacle 06-000412 --tip 86.268 --positions $(location hoover_tower.positions.json)"),
+        ("memorial_church", "Stanford Memorial Church", "--way 836474103", _QUAD_PLACE),
+        ("main_quad", "Stanford Main Quad", "--way 24763782," + ",".join([str(way) for way in range(836474099, 836474108) if way != 836474103]) + " --relation 35820 --without 836474103", _QUAD_PLACE),
+    ]
+]
 
-rotundas(name = "hoover_tower", survey = ":hoover.survey.json", tolerances = ["0.2", "1.5", "3.0"], tags = ["cpu:8"])
+hoover_tower(name = "hoover_tower", survey = ":hoover_tower.survey.json", tags = ["cpu:8"])
+memorial_church(name = "memorial_church", survey = ":memorial_church.survey.json", tags = ["cpu:8"])
+main_quad(name = "main_quad", survey = ":main_quad.survey.json", tags = ["cpu:8"])
 
 rust_test(
     name = "stanford_test",
     size = "small",
-    srcs = ["stanford_test.rs"],
-    data = [":landmarks", ":hoover.survey.json", ":hoover.positions.json", ":klystron_gallery_survey"],
-    deps = [":delivered", "//geodesy", "//landmark", "@crates//:serde_json"],
+    srcs = ["stanford_test.rs", "returns.rs"],
+    crate_root = "stanford_test.rs",
+    data = [
+        ":hoover_tower.positions.json",
+        ":klystron_gallery_survey",
+        ":landmarks",
+        ":ownership",
+    ] + [":%s.survey.json" % name for name in ["hoover_tower", "main_quad", "memorial_church"]],
+    deps = [":delivered", "//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
 
 osm_extract(name = "coliseum_map")

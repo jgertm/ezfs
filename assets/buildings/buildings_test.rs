@@ -204,9 +204,6 @@ fn an_outline_stands_where_its_parts_leave_it_open() {
     // Its source, the least ground its parts leave, m², a point there,
     // and a point in one of its parts.
     let places = [
-        // Stanford's Main Quad: the walks and halls about its court, and
-        // Memorial Church, a part.
-        (Source::Relation(35820), 15_000.0, [37.42759, -122.16897], [37.42693, -122.17050]),
         // The San Francisco Centre: the old Emporium, and its tower.
         (Source::Way(332627424), 20_000.0, [37.78410, -122.40638], [37.78352, -122.40688]),
     ];

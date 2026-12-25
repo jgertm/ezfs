@@ -1,0 +1,18 @@
+load("//tools/rust:defs.bzl", "rust_binary", "rust_library")
+
+rust_library(
+    name = "stanford",
+    srcs = ["lib.rs"],
+    deps = ["//landmark/format", "//landmark/solid", "@crates//:glam"],
+)
+
+[
+    rust_binary(
+        name = "modeller_" + main.removesuffix(".rs"),
+        srcs = [main],
+        crate_root = main,
+        visibility = ["//visibility:public"],
+        deps = [":stanford", "//landmark/format", "//landmark/solid", "@crates//:clap", "@crates//:glam"],
+    )
+    for main in ["church.rs", "hoover.rs", "quad.rs"]
+]

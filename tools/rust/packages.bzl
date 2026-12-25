@@ -71,6 +71,7 @@ RUST_PACKAGES = [
     "landmark/rotunda",
     "landmark/solid",
     "landmark/stadium",
+    "landmark/stanford",
     "landmark/suspension",
     "landmark/temple",
     "landmark/tomales",
