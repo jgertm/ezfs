@@ -1,7 +1,7 @@
 //! A frame of a flight flown does a bounded share of the work that
-//! comes with new ground: a heavy piece of scenery (a tile decoded or
-//! its mesh made) and a part of the shadows' heightfield for each
-//! sixtieth of a second it lasts (`app::turn`).
+//! comes with new ground: a heavy piece of it (a tile of the ground or
+//! of the scenery decoded, or a mesh made) and a part of the shadows'
+//! heightfield for each sixtieth of a second it lasts (`app::turn`).
 //!
 //! The flight is at Mach 2 at 150 m over San Francisco, where the
 //! buildings' tiles come fastest, at 60 frames a second and at 30, the
@@ -60,8 +60,8 @@ fn flown(rate: u32, shares: u32) -> turn::Tally {
 #[test]
 fn a_frame_at_mach_2_does_one_piece_and_a_part_of_the_heightfield() {
     let work = flown(60, 1);
-    // The pieces that wait are done within a quarter of a second.
-    assert!(work.most.waiting <= 15, "{} pieces waited", work.most.waiting);
+    // The pieces that wait are done within two fifths of a second.
+    assert!(work.most.waiting <= 24, "{} pieces waited", work.most.waiting);
 }
 
 /// At 30 frames a second a frame has two shares: as much is done in a
@@ -69,5 +69,5 @@ fn a_frame_at_mach_2_does_one_piece_and_a_part_of_the_heightfield() {
 #[test]
 fn a_frame_at_mach_2_and_30_frames_a_second_does_two() {
     let work = flown(30, 2);
-    assert!(work.most.waiting <= 15, "{} pieces waited", work.most.waiting);
+    assert!(work.most.waiting <= 20, "{} pieces waited", work.most.waiting);
 }

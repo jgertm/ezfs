@@ -6409,12 +6409,17 @@ impl PreparedTile {
     pub fn new(mesh: &TileMesh) -> PreparedTile {
         let water = terrain::water_of_quadrants(&mesh.vertices);
         let shore = water.iter().any(|q| q.some) && !water.iter().all(|q| q.all);
-        let shares: Vec<i8> = mesh.vertices.iter().map(|v| v.normal_water[3]).collect();
-        let lists = if shore { terrain::index_lists() } else { &[] };
+        let triangle_waters = if shore {
+            let shares: Vec<i8> = mesh.vertices.iter().map(|v| v.normal_water[3]).collect();
+            let wet = terrain::WetSamples::new(&shares);
+            terrain::index_lists().iter().map(|triangles| terrain::triangle_waters(triangles, &wet)).collect()
+        } else {
+            Vec::new()
+        };
         PreparedTile {
             levels: surface_levels(&mesh.vertices),
             water,
-            triangle_waters: lists.iter().map(|triangles| terrain::triangle_waters(triangles, &shares)).collect(),
+            triangle_waters,
         }
     }
 }

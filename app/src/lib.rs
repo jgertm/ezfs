@@ -329,6 +329,9 @@ struct App {
     meshes: HashMap<TileId, terrain_view::Bounds>,
     /// The tiles whose meshes are made on other threads.
     meshes_aside: meshing::Aside,
+    /// The tile that has its mesh and is not the renderer's yet, where
+    /// the frame's thread makes them.
+    half_meshed: Option<(TileId, render::TileMesh, terrain_view::Bounds)>,
     /// When each loaded tile was last of use, as a frame count.
     last_used: HashMap<TileId, u64>,
     frame: u64,
@@ -1358,13 +1361,27 @@ fn frame(app: &mut App, now: f64) -> bool {
             given += 1;
         }
     } else {
-        for (n, (tile, parent)) in unmeshed.enumerate() {
-            if n > 0 && clock(&app.window) - meshing_from > allowed {
-                break;
+        // Here, half a tile at a time: its mesh, and in the next step what
+        // the renderer works out from it. A frame with a step in it does
+        // no other heavy piece.
+        let mut unmeshed = unmeshed.peekable();
+        if app.half_meshed.is_some() || unmeshed.peek().is_some() {
+            turn::take();
+        }
+        let mut steps = 0;
+        while steps == 0 || clock(&app.window) - meshing_from <= allowed {
+            if let Some((id, mesh, bounds)) = app.half_meshed.take() {
+                // Let go of since, or given one by a frame in no hurry.
+                if cache.tiles.is_loaded(id) && !app.meshes.contains_key(&id) {
+                    app.renderer.upload_tile(terrain_view::key(id), &mesh);
+                    app.meshes.insert(id, bounds);
+                }
+            } else {
+                let Some((tile, parent)) = unmeshed.find(|(tile, _)| !app.meshes.contains_key(&tile.id)) else { break };
+                let (mesh, bounds) = terrain_view::mesh(tile, &app.geoid, parent.map(|p| &**p));
+                app.half_meshed = Some((tile.id, mesh, bounds));
             }
-            let (mesh, bounds) = terrain_view::mesh(tile, &app.geoid, parent.map(|p| &**p));
-            app.renderer.upload_tile(terrain_view::key(tile.id), &mesh);
-            app.meshes.insert(tile.id, bounds);
+            steps += 1;
         }
     }
     laps.lap("terrain: meshing");
@@ -3541,6 +3558,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         roads,
         land,
         meshes: HashMap::new(),
+        half_meshed: None,
         meshes_aside: Default::default(),
         last_used: HashMap::new(),
         frame: 0,

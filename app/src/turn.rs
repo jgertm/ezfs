@@ -1,7 +1,8 @@
 //! One heavy piece of scenery work a frame while the flight is flown.
 //!
 //! A tile of buildings takes tens of milliseconds to decode and as long
-//! again to make its mesh, and a page has one thread: several that came
+//! again to make its mesh, and a tile of the ground about 15 ms of the
+//! Steam Deck to decode, and a page has one thread: several that came
 //! between two frames made the next frame late by all of them. A task
 //! waits here before each such piece (`heavy`). While the flight is
 //! flown one of them goes on for each sixtieth of a second of frame
@@ -113,6 +114,17 @@ pub fn frame(flown: bool, dt: f64) {
     for waker in waiting {
         waker.wake();
     }
+}
+
+/// The frame does a heavy piece itself: the ground's mesh, in a page. It
+/// takes one of the frame's shares, and a task that waits for it goes on in
+/// a later frame.
+pub fn take() {
+    TURN.with(|turn| {
+        let mut turn = turn.borrow_mut();
+        turn.left = turn.left.saturating_sub(1);
+        turn.work.pieces += 1;
+    });
 }
 
 /// Ends when the work that waits for it may go on.
