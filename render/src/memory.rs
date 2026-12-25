@@ -288,6 +288,57 @@ pub fn plan(budget: Option<u64>, least: f32, most: f32, tuning: Tuning, account:
     Plan { most: least.min(most), samples: SceneSamples::One, cascades, bytes: account(least.min(most), one) }
 }
 
+/// The GPU memory a native program takes before it loads anything, at most,
+/// where the GPU shares the computer's, bytes. The driver clears a block of
+/// memory as it gives it: `BLOCK`, which wgpu asks for at a time, stopped a
+/// Steam Deck for 50 to 104 ms in the middle of a flight. The most that five
+/// minutes of flight over San Francisco Bay held was this (2026-12-25).
+pub const AHEAD: u64 = 1792 << 20;
+
+/// The most that wgpu's allocator asks a driver for at a time
+/// (`wgpu::MemoryHints::Performance`, wgpu-hal 30), bytes.
+const BLOCK: u64 = 256 << 20;
+
+/// What a native program takes ahead of a computer's memory of `total` bytes, of
+/// which `available` are free: `AHEAD`, but no more than a quarter of the
+/// computer's, as for `MAC`, half of what is free, or the budget, which is for
+/// all that the renderer holds.
+pub fn ahead(budget: Option<u64>, (total, available): (u64, u64)) -> u64 {
+    AHEAD.min(total / 4).min(available / 2).min(budget.unwrap_or(u64::MAX))
+}
+
+/// The memory of a computer with Linux, and what of it is free, bytes, from its
+/// `/proc/meminfo` (proc_meminfo(5)).
+pub fn of_meminfo(text: &str) -> Option<(u64, u64)> {
+    let of = |name: &str| text.lines().find_map(|l| l.strip_prefix(name)?.trim().strip_suffix(" kB")?.parse::<u64>().ok()).map(|kb| kb << 10);
+    Some((of("MemTotal:")?, of("MemAvailable:")?))
+}
+
+/// Takes pieces until the allocator has `held` as many bytes as another block
+/// would bring over `bytes`, and gives what keeps its blocks: a small piece in
+/// each new one, for the allocator gives an empty block back. It stops where a
+/// piece is refused, where the allocator does not say what it holds, and where
+/// two blocks' worth of pieces brought no block.
+pub fn take_ahead<P>(bytes: u64, held: impl Fn() -> Option<u64>, piece: impl Fn(u64) -> Option<P>) -> Vec<P> {
+    /// Less than any block, so that none is made for a piece alone.
+    const PIECE: u64 = 32 << 20;
+    let (mut pieces, mut kept, mut since) = (Vec::new(), Vec::new(), 0);
+    let Some(mut before) = held() else { return kept };
+    while before + BLOCK <= bytes && since < 2 * BLOCK {
+        let (Some(one), Some(now)) = (piece(PIECE), held()) else { break };
+        pieces.push(one);
+        since += PIECE;
+        if now > before {
+            // The allocator looks for room in the newest block first.
+            let Some(small) = piece(256) else { break };
+            kept.push(small);
+            since = 0;
+        }
+        before = now;
+    }
+    kept
+}
+
 /// How long a recovery's budget is kept for the tab's next starts, ms
 /// of the wall clock: a reload by hand within it starts within it too,
 /// and is not started again on its own.
@@ -329,6 +380,71 @@ pub const FLOOR: u64 = 64 << 20;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An allocator as wgpu's: blocks of `BLOCK` with what each has in use, of
+    /// a driver that gives `most` of them.
+    struct Driver {
+        most: usize,
+        blocks: std::cell::RefCell<Vec<u64>>,
+        asked: std::cell::Cell<u32>,
+    }
+
+    impl Driver {
+        fn piece(&self, size: u64) -> Option<u64> {
+            self.asked.set(self.asked.get() + 1);
+            assert!(self.asked.get() < 1000, "it asks without end");
+            let mut blocks = self.blocks.borrow_mut();
+            if !blocks.iter().any(|used| used + size <= BLOCK) {
+                (blocks.len() < self.most).then(|| blocks.push(0))?;
+            }
+            *blocks.iter_mut().rev().find(|used| **used + size <= BLOCK)? += size;
+            Some(size)
+        }
+        fn take(most: usize, bytes: u64) -> (u64, usize) {
+            let driver = Driver { most, blocks: vec![BLOCK / 2].into(), asked: 0.into() };
+            let held = || Some(driver.blocks.borrow().len() as u64 * BLOCK);
+            let kept = take_ahead(bytes, held, |size| driver.piece(size));
+            assert!(kept.iter().all(|&size| size == 256), "only what is small is kept");
+            (held().unwrap(), kept.len())
+        }
+    }
+
+    #[test]
+    fn memory_is_taken_ahead_as_far_as_the_driver_gives_it() {
+        assert_eq!(Driver::take(100, AHEAD), (AHEAD, 6));
+        // Never over what was asked for.
+        assert_eq!(Driver::take(100, AHEAD - 1), (AHEAD - BLOCK, 5));
+        assert_eq!(Driver::take(100, 0), (BLOCK, 0));
+        // A driver that refuses the fourth block: the start goes on with three.
+        assert_eq!(Driver::take(3, AHEAD), (3 * BLOCK, 2));
+        assert_eq!(Driver::take(1, AHEAD), (BLOCK, 0));
+    }
+
+    #[test]
+    fn an_allocator_that_does_not_grow_or_say_is_not_asked_for_ever() {
+        let asked = std::cell::Cell::new(0);
+        let piece = |size: u64| {
+            asked.set(asked.get() + 1);
+            Some(size)
+        };
+        assert!(take_ahead(AHEAD, || Some(0), piece).is_empty());
+        assert_eq!(asked.get(), 16, "two blocks' worth");
+        assert!(take_ahead(AHEAD, || None, piece).is_empty());
+        assert_eq!(asked.get(), 16);
+    }
+
+    #[test]
+    fn memory_ahead_is_a_fair_share() {
+        // A Steam Deck in flight.
+        let deck = of_meminfo("MemTotal:       15153388 kB\nMemFree:         4077520 kB\nMemAvailable:    8289076 kB\n").expect("both lines");
+        assert_eq!(deck, (15153388 << 10, 8289076 << 10));
+        assert_eq!(ahead(None, deck), AHEAD);
+        assert_eq!(ahead(Some(640 << 20), deck), 640 << 20);
+        // A laptop of 4 GiB, and one of 8 with little free.
+        assert_eq!(ahead(None, (4 << 30, 3 << 30)), 1 << 30);
+        assert_eq!(ahead(None, (8 << 30, 600 << 20)), 300 << 20);
+        assert_eq!(of_meminfo("MemTotal: 1 kB\n"), None);
+    }
     use crate::FailureKind;
 
     #[test]

@@ -6789,6 +6789,8 @@ pub struct Renderer {
     /// The adapter as the graphics API names it: a native program's
     /// report says what it timed.
     adapter_info: wgpu::AdapterInfo,
+    /// What keeps the memory taken ahead (`memory_ahead`).
+    _memory_ahead: Vec<wgpu::Buffer>,
     config: wgpu::SurfaceConfiguration,
     layouts: Layouts,
     tiles: HashMap<u64, Tile>,
@@ -7205,6 +7207,19 @@ const MADE_KEPT: usize = 8;
 /// test's switch) is taken as lost, as one the browser takes away is.
 static LOSE_ON_DESTROY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Has the allocator hold `bytes` before anything is loaded, or what of it the
+/// driver gives, and gives what keeps them (`crate::memory::take_ahead`).
+fn memory_ahead(device: &wgpu::Device, bytes: u64) -> Vec<wgpu::Buffer> {
+    let held = || device.generate_allocator_report().map(|report| report.total_reserved_bytes);
+    crate::memory::take_ahead(bytes, held, |size| {
+        let scopes = crate::scopes::push(device);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("memory ahead"), size, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        // A native device answers at once.
+        let refused = scopes.pop().as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop()));
+        matches!(refused, std::task::Poll::Ready(None)).then_some(buffer)
+    })
+}
+
 impl Renderer {
     pub async fn new(
         target: wgpu::SurfaceTarget<'static>,
@@ -7242,7 +7257,7 @@ impl Renderer {
         }
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(target).map_err(|e| e.to_string())?;
-        Renderer::start(instance, Some(surface), None, width, height, scale, shaders, late, said, broken, tuning).await
+        Renderer::start(instance, Some(surface), None, width, height, scale, shaders, late, said, broken, tuning, 0).await
     }
 
     /// The renderer of a native program (native/): the same as the
@@ -7261,6 +7276,7 @@ impl Renderer {
         late: impl Future<Output = Late<'_>>,
         said: Said<'_>,
         tuning: Tuning,
+        ahead: u64,
     ) -> Result<Renderer, String> {
         let instance = wgpu::Instance::new(match target {
             NativeTarget::Null => wgpu::InstanceDescriptor {
@@ -7274,7 +7290,7 @@ impl Renderer {
             NativeTarget::Window(target) => Some(instance.create_surface(target).map_err(|e| e.to_string())?),
             NativeTarget::Offscreen | NativeTarget::Null => None,
         };
-        Renderer::start(instance, surface, Some(present), width, height, scale, shaders, late, said, None, tuning).await
+        Renderer::start(instance, surface, Some(present), width, height, scale, shaders, late, said, None, tuning, ahead).await
     }
 
     /// The start that the page's renderer and a native program's share:
@@ -7293,6 +7309,7 @@ impl Renderer {
         said: Said<'_>,
         broken: Option<&str>,
         tuning: Tuning,
+        ahead: u64,
     ) -> Result<Renderer, String> {
         // The tuning is the start's, its samples and targets among it,
         // so that a page that asks for one sample, or less, makes its
@@ -7770,6 +7787,7 @@ impl Renderer {
             made: Default::default(),
             output,
             instance,
+            _memory_ahead: if adapter_info.backend == wgpu::Backend::Vulkan && adapter_info.device_type == wgpu::DeviceType::IntegratedGpu { memory_ahead(&device, ahead) } else { Vec::new() },
             adapter_info,
             stars: star_buffer(&device, stars),
             star_count: stars.len() as u32,

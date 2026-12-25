@@ -3287,7 +3287,9 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         let renderer = {
             let _ = &broken;
             let target = window.target.borrow_mut().take().ok_or("the renderer was started before")?;
-            Renderer::new_native(target, window.present.get().unwrap_or(wgpu::PresentMode::Fifo), width, height, first_scale, &shaders, late, &said, tuning).await
+            // Where the system does not say what it has, nothing is taken.
+            let ahead = std::fs::read_to_string("/proc/meminfo").ok().and_then(|text| render::memory::of_meminfo(&text)).map_or(0, |memory| render::memory::ahead(budget, memory));
+            Renderer::new_native(target, window.present.get().unwrap_or(wgpu::PresentMode::Fifo), width, height, first_scale, &shaders, late, &said, tuning, ahead).await
         };
         renderer.map_err(error)
     };
