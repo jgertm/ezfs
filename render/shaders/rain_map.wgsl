@@ -9,8 +9,9 @@
 // to there along the ground, the same with each part times its distance, km,
 // and the same with each part times how much of the sun's light the clouds let
 // through to it. The second has the light in the rain there from all but the
-// sun, cd/m², and whether the moon takes the sun's place; the last has the
-// sun's light above the clouds, or the moon's.
+// sun, and whether the moon takes the sun's place; the last has the sun's
+// light above the clouds, or the moon's. Both are exposed: a 16-bit float
+// ends at 65,504, and the sun's light in lx does not.
 
 // How deep in the clouds the sun's ray to the rain is looked at, m.
 const RAIN_SHADE = 900.0;
@@ -65,9 +66,9 @@ fn fs_map(@builtin(position) at: vec4f) -> @location(0) vec4f {
     if part > 0.0 {
         let lit = rain_lit(rain_ahead(at.x), RAIN_FARTHEST * row * row / (RAIN_MAP.y * RAIN_MAP.y));
         if part == 1.0 {
-            return vec4f(lit.ambient, lit.by_moon);
+            return vec4f(lit.ambient * frame.exposure.x, lit.by_moon);
         }
-        return vec4f(select(lit.sunlight, lit.moonlight, lit.by_moon > 0.5), 1.0);
+        return vec4f(select(lit.sunlight, lit.moonlight, lit.by_moon > 0.5) * frame.exposure.x, 1.0);
     }
     var sum = vec3f(0.0);
     for (var i = 0; i <= i32(row); i++) {
