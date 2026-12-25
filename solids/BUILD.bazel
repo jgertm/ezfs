@@ -27,12 +27,23 @@ tars_index(
 # The airports with jet bridges.
 GATES = ["ksfo", "koak", "ksjc"]
 
+# The test cases of airports_test and city_test, by a part of their names.
+AIRPORTS = [
+    "jet_bridges_and_terminals",
+    "no_runway",
+]
+
+CITY = ["low_over_the_city"]
+
 # Scripted flights under the large bridges, into them, and low over San
 # Francisco, among the solids of the site's own files.
-rust_test(
-    name = "world_test",
+# Three targets of about the same length; world_test has what the others do
+# not name.
+[rust_test(
+    name = name,
     size = "small",
     srcs = ["tests/world.rs"],
+    args = args,
     data = [
         "//assets/aircraft/b738:flight",
         "//assets/aircraft/c172sp:flight",
@@ -64,4 +75,8 @@ rust_test(
         "@crates//:glam",
         "@crates//:serde_json",
     ],
-)
+) for name, args in {
+    "airports_test": AIRPORTS,
+    "city_test": CITY,
+    "world_test": ["--skip=" + test for test in AIRPORTS + CITY],
+}.items()]
