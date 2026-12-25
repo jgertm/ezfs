@@ -610,6 +610,8 @@ pub struct Panel {
     /// Metres for each panel pixel.
     pub scale: f32,
     pub face: AttitudeFacePlace,
+    /// The marks of `PanelKind::Transport`, which has them always (tools/aircraft/manifest.py).
+    pub transport: Option<transport::Marks>,
 }
 
 /// Draws an aircraft's cockpit panel.
@@ -656,7 +658,7 @@ pub fn draw(
             pc21::draw(&mut panel, t);
         }
         PanelKind::Jet => jet::draw(&mut panel, t, omega),
-        PanelKind::Transport => transport::draw(&mut panel, t),
+        PanelKind::Transport => transport::draw(&mut panel, t, placed.transport.as_ref().expect("a transport's marks")),
     }
     frame.project_panel(panel, origin - eye, rotation, scale, fov);
 }

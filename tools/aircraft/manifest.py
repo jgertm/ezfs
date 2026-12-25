@@ -151,6 +151,13 @@ def panel(table, where):
         raise ValueError("{}.scale: metres for each panel pixel, not {!r}".format(where, table["scale"]))
     if not isinstance(face.get("radius"), (int, float)) or face["radius"] <= 0:
         raise ValueError("{}.attitude.radius: panel pixels, not {!r}".format(where, face.get("radius")))
+    marks = table.get("transport")
+    if (kind == "transport") != (marks is not None):
+        raise ValueError("{}: the kind 'transport', and no other, needs the record 'transport'".format(where))
+    if marks is not None:
+        fields = ("airspeed", "mach", "fan", "fan_limit")
+        numbers([marks.get(k) for k in fields], len(fields), where + ".transport")
+        marks = {**{k: marks[k] for k in fields}, "tanks": numbers(marks.get("tanks"), 3, where + ".transport.tanks")}
     return {
         "kind": kind,
         "size": size,
@@ -161,6 +168,7 @@ def panel(table, where):
             "centre": numbers(face.get("centre"), 2, where + ".attitude.centre"),
             "radius": face["radius"],
         },
+        "transport": marks,
     }
 
 

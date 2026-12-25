@@ -16,9 +16,19 @@ pub(super) const GROUND: Color = [0.33, 0.20, 0.09, 1.];
 const KNOTS: f64 = 1.943844;
 const FEET: f64 = 3.28084;
 const FEET_PER_MINUTE: f64 = 196.8504;
-/// The greatest operating speed, kt and Mach number, of the 737-800: FAA
-/// type certificate data sheet A16WE.
-const LIMITS: [f64; 2] = [340., 0.82];
+
+/// What the displays of an aircraft have of its own: `[panel.transport]` of its airframe file.
+#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
+pub struct Marks {
+    /// The greatest operating speed, kt, and Mach number.
+    pub airspeed: f64,
+    pub mach: f64,
+    /// The fan speed shown at the rated one, and its limit, %.
+    pub fan: f32,
+    pub fan_limit: f32,
+    /// What the left, the centre and the right tank hold, kg.
+    pub tanks: [f64; 3],
+}
 
 /// Panel pixels for each degree of pitch.
 const LADDER: f32 = 3.4;
@@ -108,7 +118,7 @@ fn window(f: &mut Frame, x: f32, y: f32, w: f32, text: &str, color: Color) {
     fitted(f, x + w * 0.5, y, w - 4., 14., text, color);
 }
 
-fn flight(f: &mut Frame, x: f32, y: f32, t: &Telemetry) {
+fn flight(f: &mut Frame, x: f32, y: f32, t: &Telemetry, marks: &Marks) {
     screen(f, x, y, SCREEN);
     let (top, height) = (y + 22., 146.);
     attitude(f, x + 101., top + height * 0.5, [104., height], t);
@@ -116,7 +126,7 @@ fn flight(f: &mut Frame, x: f32, y: f32, t: &Telemetry) {
     let knots = t.ias * KNOTS;
     tape(f, [x + 2., top, 42., height], 1., knots as f32, 1.35, 10, 2, |n| n.to_string());
     // The red band starts at the smaller of the two limits.
-    let most = if t.mach > 0.1 { LIMITS[0].min(LIMITS[1] / t.mach * knots) } else { LIMITS[0] };
+    let most = if t.mach > 0.1 { marks.airspeed.min(marks.mach / t.mach * knots) } else { marks.airspeed };
     let v = (top + height * 0.5 - (most - knots) as f32 * 1.35).min(top + height);
     if v > top {
         f.rect(x + 41., top, 4., v - top, RED);
@@ -187,9 +197,9 @@ fn navigation(f: &mut Frame, x: f32, y: f32, t: &Telemetry) {
 }
 
 /// An engine's fan speed on an arc from 0 to 110 %.
-fn engine(f: &mut Frame, x: f32, y: f32, jet: &sim::jet::Jet) {
+fn engine(f: &mut Frame, x: f32, y: f32, jet: &sim::jet::Jet, marks: &Marks) {
     let angle = |percent: f32| -120. + 210. * (percent / 110.).clamp(0., 1.);
-    let percent = (jet.speed * 100.) as f32;
+    let percent = jet.speed as f32 * marks.fan;
     let (r, end) = (36., angle(percent));
     let mut a = angle(0.);
     // What has been reached is filled.
@@ -205,22 +215,21 @@ fn engine(f: &mut Frame, x: f32, y: f32, jet: &sim::jet::Jet) {
     for n in 0..=10 {
         radial(f, x, y, angle(n as f32 * 10.), r - 5., r, 1., WHITE);
     }
-    // 104 %: UK CAA type certificate data sheet UK.TC.E.00104.
-    radial(f, x, y, angle(104.), r - 6., r + 5., 2., RED);
+    radial(f, x, y, angle(marks.fan_limit), r - 6., r + 5., 2., RED);
     radial(f, x, y, end, 0., r, 2., WHITE);
     f.rect(x + 2., y - 27., 46., 19., WHITE);
     f.rect(x + 3., y - 26., 44., 17., GLASS);
-    Face::Display.centered(f, x + 25., y - 23., 11., &format!("{percent:.1}"), if percent > 104. { RED } else { WHITE });
+    Face::Display.centered(f, x + 25., y - 23., 11., &format!("{percent:.1}"), if percent > marks.fan_limit { RED } else { WHITE });
     if jet.reverse > 0.01 {
         Face::Display.centered(f, x, y - 52., 12., "REV", if jet.reverse > 0.99 { GREEN } else { GOLD });
     }
 }
 
 /// The engines, the fuel, the flaps and the gear.
-fn systems(f: &mut Frame, x: f32, y: f32, t: &Telemetry) {
+fn systems(f: &mut Frame, x: f32, y: f32, t: &Telemetry, marks: &Marks) {
     screen(f, x, y, SCREEN);
     for (jet, dx) in t.jets.iter().flatten().zip([44., 144.]) {
-        engine(f, x + dx, y + 60., jet);
+        engine(f, x + dx, y + 60., jet, marks);
     }
     Face::Display.centered(f, x + 100., y + 72., 12., "N1", CYAN);
     f.line([x + 6., y + 100.], [x + 202., y + 100.], 0.8, DIM);
@@ -230,7 +239,7 @@ fn systems(f: &mut Frame, x: f32, y: f32, t: &Telemetry) {
     Face::Display.draw(f, x + 10., y + 124., 15., &format!("{:.1}", fuel / 1000.), if t.fuel_low { GOLD } else { WHITE });
     // The left tank, the centre one and the right one, as bars.
     for (n, kg) in [t.fuel[0], t.fuel[2], t.fuel[1]].iter().enumerate() {
-        let (bx, most) = (x + 12. + n as f32 * 20., [3915., 13067., 3915.][n]);
+        let (bx, most) = (x + 12. + n as f32 * 20., marks.tanks[n]);
         f.rect(bx, y + 148., 13., 54., TAPE);
         let level = 54. * (kg / most).clamp(0., 1.) as f32;
         f.rect(bx, y + 202. - level, 13., level, GREEN);
@@ -255,15 +264,15 @@ fn systems(f: &mut Frame, x: f32, y: f32, t: &Telemetry) {
     }
 }
 
-pub(super) fn draw(f: &mut Frame, t: &Telemetry) {
+pub(super) fn draw(f: &mut Frame, t: &Telemetry, marks: &Marks) {
     f.polygon(&[[-30., 6.], [1230., 6.], [1240., 330.], [-40., 330.]], PANEL);
     // Below the edge of the shield.
     f.rect(-30., 6., 1260., 10., [0.05, 0.055, 0.06, 1.]);
     for x in [36., 956.] {
-        flight(f, x, 40., t);
+        flight(f, x, 40., t, marks);
     }
     for x in [266., 726.] {
         navigation(f, x, 40., t);
     }
-    systems(f, 496., 40., t);
+    systems(f, 496., 40., t, marks);
 }

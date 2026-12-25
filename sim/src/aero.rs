@@ -65,7 +65,7 @@ use crate::atmosphere::{Air, SEA_LEVEL_DENSITY, SEA_LEVEL_PRESSURE};
 use crate::controls::{Axis, Balance};
 use crate::damage::{Damage, Part};
 use crate::earth::Earth;
-use crate::jet::{Jet, MAX_JETS, Output};
+use crate::jet::{Jet, MAX_JETS, Output, RESERVE};
 use crate::propulsion::{RotorLoads, Slipstream};
 use crate::section::{Deflected, FlapEffect, flap_effect};
 use crate::state::{Controls, State};
@@ -260,10 +260,12 @@ pub fn jets(ac: &Aircraft, a: &AirData, s: &State, c: &Controls) -> ([JetRun; MA
     let mut loads = Loads::default();
     let supplied = crate::fuel::supplied(ac, s);
     let lever = if c.reverse > 0.0 { -c.reverse } else { c.throttle };
+    // A jet that is stopped for good turns in the wind without fuel.
+    let fires = |i: usize| supplied && !c.cutoff && !c.shut[i] && s.damage.left(Part::engine(i)) > 0.0;
+    let failed = (0..ac.jets.len()).any(|i| !fires(i));
+    let lever = if failed && lever >= 1.0 { RESERVE } else { lever };
     for (i, j) in ac.jets.iter().enumerate() {
-        // A jet that is stopped for good turns in the wind without fuel.
-        let left = s.damage.left(Part::engine(i));
-        let firing = supplied && !c.cutoff && !c.shut[i] && left > 0.0;
+        let (left, firing) = (s.damage.left(Part::engine(i)), fires(i));
         let output = j.engine.output(&a.air, a.mach, &s.jets[i], firing);
         let output = if left == 1.0 || left <= 0.0 { output } else { Output { gross: output.gross * left, airflow: output.airflow * left, bypass_flow: output.bypass_flow * left, ..output } };
         let (target, rate) = j.engine.target(&a.air, a.mach, &s.jets[i], lever, firing);

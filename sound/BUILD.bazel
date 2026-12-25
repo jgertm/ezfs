@@ -29,6 +29,7 @@ rust_test(
     data = [
         "//assets/aircraft/b738:flight",
         "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/crj7:flight",
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pc21",
         "//assets/aircraft/pc21:flight",
@@ -38,6 +39,7 @@ rust_test(
     env = {
         "B738": "$(rootpath //assets/aircraft/b738:flight)",
         "C172": "$(rootpath //assets/aircraft/c172sp:flight)",
+        "CRJ7": "$(rootpath //assets/aircraft/crj7:flight)",
         "F4U": "$(rootpath //assets/aircraft/f4u:flight)",
         "PC21": "$(rootpath //assets/aircraft/pc21:flight)",
         "PC21_MODEL": "$(rootpath //assets/aircraft/pc21)",

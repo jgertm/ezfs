@@ -7,6 +7,8 @@
 //!   pilot sees to the controls.
 //! - `measure` holds the manoeuvres a handbook's figures come from
 //!   (a stall, a climb, a take-off), each returning the figure.
+//! - `transport` has the speeds, the field lengths and the handling
+//!   of a transport with two jets (14 CFR 25).
 //! - `lateral` flies an aircraft hands off, breaks its rolling and
 //!   yawing moments down by source, and rigs its trim tabs.
 //!
@@ -18,6 +20,7 @@ pub mod fitting;
 pub mod lateral;
 pub mod measure;
 pub mod reference;
+pub mod transport;
 pub mod trim;
 
 use sim::{Aircraft, Controls, DT, Earth, Geodetic, State, Telemetry, step, telemetry};

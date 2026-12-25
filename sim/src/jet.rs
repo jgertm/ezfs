@@ -141,6 +141,10 @@ pub struct Mounted {
     pub engine: JetEngine,
 }
 
+/// The lever's place that asks a turbofan for its reserve too: full thrust
+/// when another engine has failed.
+pub const RESERVE: f64 = 2.0;
+
 /// The engine of a jet.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

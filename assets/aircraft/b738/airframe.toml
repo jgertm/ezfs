@@ -642,6 +642,11 @@ main_spacing = 0.86
 nose_wheel = 0.686
 nose_tyre = 0.197
 nose_spacing = 0.41
+# The heights of the legs' axes, and the stations and the half width of the nose doors: estimates.
+main_pivot_wl = 2.075
+nose_pivot_wl = 1.78
+nose_ground_wl = 0.0
+nose_door = [2.45, 4.30, 0.34]
 
 # A livery of our own, of no airline.
 [livery.materials]
@@ -739,3 +744,11 @@ scale = 0.0011
 eye = [-0.51, 4.24, 2.49]
 centre = [137, 135]
 radius = 50
+
+# tcds: VMO, MMO, and the tanks. UK CAA type certificate data sheet UK.TC.E.00104: 104 % is the limit.
+[panel.transport]
+airspeed = 340
+mach = 0.82
+fan = 100.0
+fan_limit = 104.0
+tanks = [3915, 13067, 3915]

@@ -1,0 +1,360 @@
+# SI and body axes at the reference load. Fitted values are listed in fit.record.
+name = "Bombardier CRJ-700"
+mass = 30000
+wing_area = 70.61
+wing_span = 22.0 # without the winglets
+chord = 3.38 # tcds
+flap_time = 22 # estimated
+gear_time = 10 # estimated
+airbrake_time = 1.5 # estimated
+airbrake_flight = 0.6
+# Fully extended from flaps 1: an estimate. The aircraft has no autobrake.
+slats = [[0, 0], [0.0222, 1.0], [1.0, 1.0]]
+
+# apm and tcds name 0, 1, 8, 20, 30 and 45 degrees.
+[[flap_positions]]
+name = "up"
+at = 0.0
+[[flap_positions]]
+name = "1"
+at = 0.0222
+[[flap_positions]]
+name = "8"
+at = 0.1778
+[[flap_positions]]
+name = "20"
+at = 0.4444
+[[flap_positions]]
+name = "30"
+at = 0.6667
+[[flap_positions]]
+name = "45"
+at = 1.0
+
+# What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
+# 14 CFR 25.337 and 25.345: +2.5 g and -1 g, and 2 g with flaps. The speeds are from tcds: VMO is
+# 330 KCAS below 8000 ft, and Mach 0.85 is the design Mach number. The flaps have 230 kt to 20
+# degrees, 185 at 30 and 170 at 45, and the gear 220.
+[structure]
+load_factor = [2.5, -1.0]
+mass = 34019
+landing_mass = 30391
+never_exceed = 169.8
+never_exceed_mach = 0.85
+flaps = [[0.4444, 118.3], [0.6667, 95.2], [1.0, 87.5]]
+flaps_load_factor = 2.0
+gear = 113.2
+
+# Estimates, from the parts of the empty aircraft and the reference load.
+[inertia]
+xx = 2.45e5
+yy = 1.01e6
+zz = 1.20e6
+xz = 3.0e4
+
+# An aft-loaded transonic section, about 0.12 thick. The angle of zero lift, which has the
+# incidence of the wing in it, and the stall angles against the Mach number are estimates.
+[sections.wing]
+model = "transonic"
+lift_slope = 6.1
+zero_lift_alpha = -0.035
+stall_alpha = 0.27
+negative_stall_alpha = -0.20
+stall_sharpness = 19.56
+separation_lag = 3.0
+drag_min = 0.0060
+drag_min_lift = 0.25
+drag_rise = 0.004
+moment = -0.075
+drag_broadside = 1.5
+critical_mach = 0.86
+stall_mach = [[0.25, 1.0], [0.5, 0.85], [0.8, 0.62], [0.95, 0.5]]
+
+[sections.tail]
+model = "transonic"
+lift_slope = 6.1
+zero_lift_alpha = 0.0
+stall_alpha = 0.28
+negative_stall_alpha = -0.28
+stall_sharpness = 25.0
+separation_lag = 3.0
+drag_min = 0.0065
+drag_min_lift = 0.0
+drag_rise = 0.008
+moment = 0.0
+drag_broadside = 1.4
+critical_mach = 0.85
+stall_mach = [[0.3, 1.0], [0.6, 0.95], [0.9, 0.8], [1.3, 0.8]]
+
+# Double slotted, and they move aft before they turn. The area is an estimate.
+[flaps.flap]
+effectiveness = 0.6962
+saturation = 0.8
+stall_shift = 0.25 # from the take-off field lengths of apm
+area = [0.17, 0.15]
+drag = 1.729
+
+[flaps.slat]
+effectiveness = 0.0
+saturation = 1.0
+stall_shift = 0.0
+stall_delay = 0.2144
+area = [0.07, 1.0] # an estimate
+drag = 0.0
+
+[flaps.aileron]
+effectiveness = 0.3 # estimated: a full wheel gives about 25 degrees a second at 250 kt
+saturation = 0.6
+stall_shift = 0.4
+drag = 1.7
+reversal = 2.5e4 # estimated: a full wheel turns it slower at a high speed than at 250 kt
+
+# Panels that rise ahead of the trailing edge: they take more lift than a flap of their chord.
+[flaps.flight_spoiler]
+effectiveness = 0.75
+saturation = 0.9
+stall_shift = 0.0
+drag = 2.6
+
+[flaps.ground_spoiler]
+effectiveness = 0.9
+saturation = 0.9
+stall_shift = 0.0
+drag = 2.6
+
+[flaps.elevator]
+effectiveness = 0.85
+saturation = 0.6
+stall_shift = 0.4
+drag = 1.7
+
+# The complete stabiliser turns: thin-aerofoil theory with a chord fraction of one.
+[flaps.elevator_trim]
+effectiveness = 1.0
+saturation = 10.0
+stall_shift = 1.0
+drag = 0.0
+
+[flaps.rudder]
+effectiveness = 0.85
+saturation = 0.6
+stall_shift = 0.4
+drag = 1.7
+
+[aero]
+circulation_lag = 3.0
+parasite_scale = 1.746
+profile_scale = 1.0
+
+[bodies.fuselage]
+drag = [0.085, 0.8, 0.8]
+munk_factor = 0.95
+side_interference = 1.3 # NASA TN D-6946, fig. 4.1.2-1, a low wing
+
+# The drag that rises near the greatest operating Mach number: an estimate.
+[bodies.fuselage.wave]
+section = 5.8
+length = 24.0
+excess = 2.0
+critical_mach = 0.80
+sweep = 0.46
+
+[bodies.nacelle]
+drag = [0.055, 0.6, 0.6]
+
+[bodies."main gear"]
+drag = [0.65, 1.0, 1.0]
+
+[bodies."nose gear"]
+drag = [0.65, 1.0, 1.0]
+
+# CF34-8C5B1, fitted to its certified thrust and fuel flow (sim/src/turbofan.rs, tests).
+# The rated thrust is the normal take-off thrust, and the reserve is what an engine adds when the
+# other fails. The idle speed, the times, the inertia and the reverser are estimates.
+[turbofan]
+airflow = 185.0
+bypass_ratio = 5.13 # ICAO engine emissions databank, 8GE112
+pressure_ratio = 22.08 # the same
+fan_pressure_ratio = 1.564
+exhaust_temperature = 902.5
+compressor_efficiency = 0.8152
+fan_efficiency = 0.8783
+turbine_efficiency = 0.8658
+nozzle = 0.985
+intake_loss = [0.005, 0.005]
+rpm = 7030.0 # 95 % of 7400, which UK.TC.E.00119 calls 100 %: an estimate
+design_speeds = [1.0, 0.96]
+rating = [1.0, 1.06]
+flat_temperature = 303.15
+reserve = 1.034 # UK.TC.E.00119: 61.34 kN
+idle_speed = 0.23
+spool_times = [1.0, 2.2]
+inertia = 15.0
+direction = 1.0
+
+[turbofan.reverser]
+effect = 0.4
+speed = 0.85
+time = 2.0
+
+# The cabin's figures are estimates.
+[sound]
+canopy_density = 25.0
+canopy_run = 1.6
+canopy_area = 1.6
+wall_transfer = 0.25
+engine_transfer = 0.02
+resonances = []
+roars = []
+recording_level = [25, 23] # dB, outside and in the cockpit: as loud at full power as the F4U (session::sound::Table::gains)
+
+[sound.compressor]
+blades = 28
+rpm = 7030.0
+idle_speed = 0.23
+loudest = 0.9
+# From the certified noise below the approach (sound/tests/synth.rs), with the airframe's in it.
+level = 20.0
+level_behind = 26.0
+tones = []
+uneven = 0.004
+haze = 0.6
+hiss = [2.2, 14.0]
+
+# Three hydraulic systems move the elevators and the rudder. The travels and the forces are
+# estimates: those of the 737-800.
+# The pilot gives each control its full travel.
+[controls.pitch]
+controller = "wheel"
+travel = [0.12, 0.17]
+strength = 556
+
+[controls.pitch.hinge]
+alpha = 0.0
+delta = -0.05
+
+[controls.pitch.drive]
+kind = "powered"
+feel = 556.0
+moment = 1.5e5
+
+[controls.roll]
+controller = "wheel"
+travel = [0.25, 0.25]
+strength = 70
+
+[controls.roll.hinge]
+alpha = 0.0
+delta = -0.2
+
+[controls.roll.drive]
+kind = "powered"
+feel = 70.0
+moment = 1.5e5
+
+[controls.yaw]
+controller = "pedals"
+travel = [0.07, 0.07]
+strength = 310
+
+[controls.yaw.hinge]
+alpha = 0.0
+delta = -0.2
+
+[controls.yaw.drive]
+kind = "powered"
+feel = 310.0
+moment = 1.5e5
+
+[lateral_trim.aileron]
+gearing = 1
+rig = 0
+travel = [-0.09, 0.09]
+cockpit = [-0.09, 0.09]
+
+# The yaw damper moves the rudder by up to 3 degrees with the flaps out: an estimate, as
+# its gains are.
+[lateral_trim.rudder]
+gearing = 1
+rig = 0
+travel = [-0.16, 0.16]
+cockpit = [-0.10, 0.10]
+
+[lateral_trim.rudder.damper]
+washout = 3.0
+gain = [[0, 1.2], [3000, 1.2], [6000, 0.8], [10000, 0.6], [15000, 0.5], [22000, 0.4]]
+
+# Estimates, but for the places of the wheels and the grip of the brakes.
+[[contacts]]
+name = "nose"
+pos = [13.76, 0, 1.985]
+stiffness = 230000
+damping = 19000
+mu_roll = 0.012
+mu_side = 0.7
+mu_brake = 0
+steer_max = 0.122
+tiller = 1.36
+max_compression = 0.42 # with the stiffness, 1.5 times the braked roll of 14 CFR 25.493
+retracts = true
+
+[[contacts]]
+name = "left main"
+pos = [-1.25, -2.06, 2.55]
+stiffness = 675000
+damping = 77000
+mu_roll = 0.012
+mu_side = 0.7
+mu_brake = 0.48 # as the 737-800
+steer_max = 0
+max_compression = 0.45
+retracts = true
+
+[[contacts]]
+name = "right main"
+pos = [-1.25, 2.06, 2.55]
+stiffness = 675000
+damping = 77000
+mu_roll = 0.012
+mu_side = 0.7
+mu_brake = 0.48 # as the 737-800
+steer_max = 0
+max_compression = 0.45
+retracts = true
+
+[hull]
+points = [
+  [15.85, 0, 0.18], [13.3, 0, 0.83], [8.85, 0, 0.86], [0.85, 0, 1.19], [-3.15, 0, 1.27],
+  [-7.2, 0, 0.83], [-10.15, 0, 0.40], [-13.85, 0, -0.53],
+  [11.8, 0, -1.85], [-0.15, 0, -1.85],
+  [-5.98, -2.95, -1.22], [-9.25, -2.58, -1.22], [-5.98, 2.95, -1.22], [-9.25, 2.58, -1.22],
+  [-3.2, -11.0, 0.39], [-3.2, 11.0, 0.39], [-4.9, -11.6, -0.80], [-4.9, 11.6, -0.80],
+  [-16.7, -4.27, -3.90], [-16.7, 4.27, -3.90], [-13.8, 0, -4.73], [-16.1, 0, -4.26],
+]
+
+[[fit.parameter]]
+path = "flaps.slat.stall_delay"
+start = 0.25
+range = [0.02, 0.5]
+
+[[fit.parameter]]
+path = "aero.parasite_scale"
+start = 1.4
+range = [0.7, 2.2]
+
+[fit.record]
+sum_of_squares_start = 2.046
+sum_of_squares_fitted = 0.3226
+checks_fitted = 5
+checks_outside_tolerance = 0
+parameters = [
+  { path = "flaps.slat.stall_delay", start = 0.25, fitted = 0.2144 },
+  { path = "aero.parasite_scale", start = 1.4, fitted = 1.746 },
+]
+checks = [
+  { check = "VREF, flaps 45, 25000 kg [KIAS]", handbook = 125.0, simulated = 123.6, tolerance = 3.75 },
+  { check = "VREF, flaps 45, 30391 kg [KIAS]", handbook = 135.5, simulated = 136.2, tolerance = 4.065 },
+  { check = "VREF, flaps 45, 34000 kg [KIAS]", handbook = 143.3, simulated = 144.1, tolerance = 4.299 },
+  { check = "cruise, 27000 kg [kg/nmi]", handbook = 2.67, simulated = 2.73, tolerance = 0.267 },
+  { check = "cruise, 29000 kg [kg/nmi]", handbook = 2.9, simulated = 2.83, tolerance = 0.29 },
+]
