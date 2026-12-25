@@ -1375,7 +1375,9 @@ fn resume(app: &mut App) {
             let replacement = if changed {
                 let (text, model) = futures_util::future::try_join(
                     assets::load_text(&paths.0),
-                    crate::load_model(&paths.1),
+                    // Decoded on another thread, where there is one: it
+                    // takes the time of several frames.
+                    assets::load_decoded(&paths.1, |file| model::load(&file)),
                 )
                 .await?;
                 Some((text, model))

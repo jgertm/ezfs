@@ -3,7 +3,7 @@
 //! that stand in for its shape fit it.
 
 use glam::{Mat4, Vec3};
-use model::{Articulation, Model, cover, pose, rest, triangles};
+use model::{Articulation, Model, pose, rest, triangles};
 
 fn cessna() -> Model {
     // Bazel runs tests among their data files.
@@ -168,26 +168,16 @@ fn nose_wheel_steers_and_the_gear_extends() {
 }
 
 #[test]
-fn a_few_boxes_cover_the_shape() {
+fn a_box_holds_the_shape() {
     let model = cessna();
     let placed = rest(&model);
-    let boxes = cover(&model, 24);
-    assert_eq!(boxes.len(), 24);
-    let everything: Vec<Vec3> = model
-        .nodes
-        .iter()
-        .flat_map(|node| corners(&model, &placed, &node.name))
-        .collect();
-    for point in &everything {
-        assert!(boxes.iter().any(|b| b.contains(*point, 1e-3)), "{point} is outside every box");
+    let (low, high) = model::bounds(&model).unwrap();
+    for point in model.nodes.iter().flat_map(|node| corners(&model, &placed, &node.name)) {
+        assert!(point.cmpge(low).all() && point.cmple(high).all(), "{point} is outside {low} to {high}");
     }
-    // One box around the lot is mostly air; these are not.
-    let around = cover(&model, 1);
-    let total: f32 = boxes.iter().map(|b| b.volume()).sum();
-    assert!(total < 0.1 * around[0].volume(), "{total} m^3 of {}", around[0].volume());
     // The span and the length are both there; the published length, 8.28
     // m, is that of the aircraft standing nose up, 0.14 m more.
-    let size = around[0].max - around[0].min;
+    let size = high - low;
     assert!((size.x - 11.0).abs() < 0.1 && (size.z - 8.14).abs() < 0.1, "{size}");
 }
 

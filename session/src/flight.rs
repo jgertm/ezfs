@@ -205,7 +205,7 @@ impl Flight {
     /// at the speed where it flies at a lift coefficient of 0.9, well
     /// short of any wing's stall.
     pub fn in_air(ac: &Aircraft, earth: &Earth, site: &Site) -> Flight {
-        solved(ac, earth, begin(ac, earth, site, Runway::Final))
+        begin(ac, earth, site, Runway::Final).solved(ac, earth)
     }
 
     /// As `in_air`, the trim not yet set for level flight: to solve it
@@ -249,6 +249,7 @@ pub struct Beginning {
 /// What of a start is still solved.
 #[derive(Clone, Copy, Debug)]
 enum Left {
+    Nothing,
     Rest(sim::state::Rest),
     Trim(crate::level_trim::Solve),
     /// The trim, then the balance of the flight trimmed.
@@ -261,16 +262,28 @@ pub fn begin(ac: &Aircraft, earth: &Earth, site: &Site, runway: Runway) -> Begin
     match runway {
         Runway::LinedUp => {
             let start = site.start();
-            Beginning {
-                flight: Flight::standing(ac, earth, start.lat, start.lon, site.heading),
-                left: Left::Rest(sim::state::Rest::start(ac, earth, start.lat, start.lon, site.heading, &PARKED)),
-            }
+            begin_at_rest(ac, earth, start.lat, start.lon, site.heading)
         }
         Runway::Final => {
-            let flight = Flight::in_air_untrimmed(ac, earth, site);
-            Beginning { flight, left: Left::Trim(crate::level_trim::start(ac, earth, &flight.state, flight.controls)) }
+            begin_in_trim(ac, earth, Flight::in_air_untrimmed(ac, earth, site))
         }
     }
+}
+
+/// A start on the parking brake at a place, rad, and a heading, its rest on
+/// its wheels not solved yet.
+pub fn begin_at_rest(ac: &Aircraft, earth: &Earth, lat: f64, lon: f64, heading: f64) -> Beginning {
+    Beginning {
+        flight: Flight::standing(ac, earth, lat, lon, heading),
+        left: Left::Rest(sim::state::Rest::start(ac, earth, lat, lon, heading, &PARKED)),
+    }
+}
+
+/// A start as `flight`, in the air, with the pitch trim that takes it to
+/// level flight hands off, where the power can hold it (`level_trim`): the
+/// trim not solved yet.
+pub fn begin_in_trim(ac: &Aircraft, earth: &Earth, flight: Flight) -> Beginning {
+    Beginning { flight, left: Left::Trim(crate::level_trim::start(ac, earth, &flight.state, flight.controls)) }
 }
 
 /// A start in the air at a place, nothing solved yet: level, at a true
@@ -288,9 +301,25 @@ pub fn begin_aloft(ac: &Aircraft, earth: &Earth, at: Geodetic, heading: f64, spe
 }
 
 impl Beginning {
+    /// A start as `flight`, with nothing to solve.
+    pub fn made(flight: Flight) -> Beginning {
+        Beginning { flight, left: Left::Nothing }
+    }
+
+    /// The flight, solved at once.
+    pub fn solved(mut self, ac: &Aircraft, earth: &Earth) -> Flight {
+        loop {
+            if let Some(flight) = self.outcome() {
+                return flight;
+            }
+            self = self.advance(ac, earth);
+        }
+    }
+
     /// The start one part further on.
     pub fn advance(self, ac: &Aircraft, earth: &Earth) -> Beginning {
         let left = match self.left {
+            Left::Nothing => Left::Nothing,
             Left::Rest(rest) => Left::Rest(rest.advance(ac, earth)),
             Left::Trim(solve) => Left::Trim(crate::level_trim::advance(ac, earth, &solve)),
             Left::TrimThenBalance(solve) => {
@@ -309,6 +338,7 @@ impl Beginning {
     pub fn outcome(&self) -> Option<Flight> {
         let flight = self.flight;
         match self.left {
+            Left::Nothing => Some(flight),
             Left::Rest(rest) => rest.outcome().map(|state| Flight { state, ..flight }),
             Left::Trim(solve) => solve.outcome().map(|level| trimmed(flight, level)),
             Left::TrimThenBalance(_) => None,
@@ -323,16 +353,6 @@ fn trimmed(flight: Flight, level: Option<crate::level_trim::Level>) -> Flight {
     Flight { controls: Controls { trim, ..flight.controls }, ..flight }
 }
 
-/// The flight of a start, solved at once.
-fn solved(ac: &Aircraft, earth: &Earth, mut beginning: Beginning) -> Flight {
-    loop {
-        if let Some(flight) = beginning.outcome() {
-            return flight;
-        }
-        beginning = beginning.advance(ac, earth);
-    }
-}
-
 /// The start `made` with what a start keeps of the flight before.
 pub fn started_again(before: &Flight, made: Flight) -> Flight {
     Flight {
@@ -344,14 +364,6 @@ pub fn started_again(before: &Flight, made: Flight) -> Flight {
         lights: before.lights,
         ..made
     }
-}
-
-/// A start aloft with the pitch trim that takes it to level flight hands
-/// off, where the power can hold it (`level_trim`).
-pub fn in_trim(ac: &Aircraft, earth: &Earth, state: State, controls: Controls) -> (State, Controls) {
-    let state = state.airborne(ac, &controls);
-    let trim = crate::level_trim::level(ac, earth, &state, controls).map_or(controls.trim, |level| level.tab);
-    (state, Controls { trim, ..controls })
 }
 
 /// A start in the air being brought to the angle of attack that carries the
