@@ -293,12 +293,15 @@ browser_test(
 
 exports_files(["font/DepartureMono-Regular.woff", "font/LICENSE"], visibility = ["//web:__pkg__"])
 
-# The Steam artwork writes the name in the HUD's font (//brand).
+# The Steam artwork writes the name in the HUD's font (//brand), and the
+# sound comparisons their films' labels (//sound:tools/turns.rs).
 exports_files(
     ["font/glyphs.bin"],
     visibility = [
+        "//assets/aircraft:__subpackages__",
         "//brand:__pkg__",
         "//costmap:__pkg__",
+        "//sound:__pkg__",
     ],
 )
 

@@ -270,7 +270,7 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
     rust_binary(
         symbolic = True,
         name = name + "_sound",
-        srcs = ["//sound:tools/audio.rs", "//sound:tools/cases.rs", "//sound:tools/compare.rs", "//sound:tools/flights.rs", "//sound:tools/looks.rs"],
+        srcs = ["//sound:tools/audio.rs", "//sound:tools/cases.rs", "//sound:tools/compare.rs", "//sound:tools/flights.rs", "//sound:tools/looks.rs", "//sound:tools/turns.rs"],
         crate_root = "//sound:tools/compare.rs",
         args = [
             "--name",
@@ -279,9 +279,11 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
             "$(rootpath {})".format(flight),
             "--model",
             "$(rootpath :{})".format(glb),
+            "--glyphs",
+            "$(rootpath //render:font/glyphs.bin)",
             beside_args.format("root", *beside),
         ],
-        data = [flight, glb] + beside,
+        data = [flight, glb, "//render:font/glyphs.bin"] + beside,
         edition = "2024",
         tags = ["manual"],
         visibility = visibility,
@@ -304,9 +306,9 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
     )
     native.genrule(
         name = name + "_sound_comparison",
-        srcs = [flight, glb] + beside,
+        srcs = [flight, glb, "//render:font/glyphs.bin"] + beside,
         outs = [name + ".sound.json"],
-        cmd = "$(execpath :{0}_sound) --name {0} --flight $(execpath {1}) --model $(execpath {2}) --data $@ ".format(name, flight, glb) +
+        cmd = "$(execpath :{0}_sound) --name {0} --flight $(execpath {1}) --model $(execpath {2}) --glyphs $(execpath //render:font/glyphs.bin) --data $@ ".format(name, flight, glb) +
               beside_args.format("exec", *beside),
         # The climb's trims are flown at once (laps::parallel).
         tags = COMPARISON + ["cpu:4"],

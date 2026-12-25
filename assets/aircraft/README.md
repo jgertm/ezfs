@@ -186,11 +186,26 @@ See the [reference validator](../../tools/aircraft/check_reference.py) for the a
 13. Declare the aircraft targets with the [build macros](aircraft.bzl).
 14. Add the `[panel]` record to `airframe.toml`.
 15. Fit the [sound](#fit-the-sound) to recordings of the aircraft.
-16. Add the aircraft to the [fleet list](fleet.bzl).
-17. Add a cruise and a climb to the [autopilot test](../../session/tests/autopilot.rs). Add the never-exceed speed there.
-18. Document estimates, unmodeled features, and deviations from the references.
+16. Check the pilot's [eye point and the posts](#check-the-view-of-the-pilot) against a published drawing.
+17. Add the aircraft to the [fleet list](fleet.bzl).
+18. Add a cruise and a climb to the [autopilot test](../../session/tests/autopilot.rs). Add the never-exceed speed there.
+19. Document estimates, unmodeled features, and deviations from the references.
+20. Make the [sound film](../../sound/README.md#compare-with-recordings) `by_turns.mp4` with the sound comparison.
+21. Show the sound film to the user. Get the approval of the user before the merge.
+22. Show the user a film of the aircraft in the simulator, from outside and from the cockpit, before the merge.
+
+Steps 16 and 20 to 22 are required for each new aircraft. A person must see and hear the aircraft, because the tests do not find each error.
 
 The fleet target supplies the aircraft to the page, the sites, and the fleet tests. Do not list the aircraft in another package, except in a test with cases for each aircraft.
+
+### Check the view of the pilot
+
+1. Find a published drawing or a photograph of the cockpit with dimensions.
+2. Compare the pilot's eye point with the drawing in each axis: along, across, and up.
+3. Measure the width of each windshield post in the drawing. Compare it with the model.
+4. Run `bazelisk test //assets/aircraft:<id>_cockpit_view_test --test_output=all`.
+5. Read the share of the forward view that the airframe covers. Compare it with the other aircraft.
+6. Tell the user the share, the differences, and the source of the drawing.
 
 ### Smooth skin
 

@@ -41,6 +41,10 @@ The page also shows these plots:
 - The third-octave spectra
 - The sound level around the aircraft, for the propeller and the engine
 
+The output directory also has a film, `by_turns.mp4`. It plays the recording and the synthesizer in turns of two seconds, equally loud.
+A label shows REAL or GAME, and the case. Each case plays two times with the turns exchanged. You thus hear each moment from both.
+A recording must be two seconds long or more.
+
 The output directory also has the clips as WAV files, and the data of the page in `<id>.sound.json`.
 A pull request compares this file with the file of `main`. See the [comparisons](../comparisons/README.md).
 
