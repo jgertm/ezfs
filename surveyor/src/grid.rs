@@ -147,7 +147,7 @@ impl Grid {
     }
 
     pub fn locate(&self, plan: &Plan, [west, south, east, north]: [f64; 4], r: Return) -> Option<Located> {
-        let p = plan.of(geodesy::to_ecef(geodesy::Geodetic { lat: r.lat, lon: r.lon, height: r.height }));
+        let p = plan.of_geodetic(r.geodetic());
         if !(west..=east).contains(&p.x) || !(south..=north).contains(&p.y) { return None; }
         // The closed survey rectangle includes its north and east edges,
         // even when they lie outside the last half-open grid cell.

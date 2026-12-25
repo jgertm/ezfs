@@ -6,7 +6,6 @@ rust_library(
     crate_root = "lib.rs",
     srcs = ["lib.rs", "//road:design_sources"],
     aliases = {"//terrain:format": "terrain"},
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = ["//geodesy", "//terrain:format", "@crates//:serde"],
 )
@@ -14,6 +13,5 @@ rust_library(
 rust_test(
     name = "design_test",
     crate = ":design",
-    edition = "2024",
     size = "small",
 )

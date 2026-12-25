@@ -48,25 +48,9 @@ struct Args {
     #[arg(required = true)]
     lidar: Vec<PathBuf>,
 }
-fn ll(map: &Extract, id: i64) -> Result<Vec<(f64, f64)>, String> {
-    let mut v = map
-        .way(id)
-        .and_then(|w| map.line(w))
-        .ok_or(format!("missing way {id}"))?;
-    if v.len() < 4 || v.pop() != v.first().copied() {
-        return Err(format!("open footprint {id}"));
-    }
-    Ok(v)
-}
 fn q(values: impl Iterator<Item = f64>, fraction: f64) -> Result<f64, String> {
-    let mut v: Vec<_> = values.collect();
-    let last = v
-        .len()
-        .checked_sub(1)
-        .ok_or("no samples in survey section")?;
-    Ok(*v
-        .select_nth_unstable_by((last as f64 * fraction).round() as usize, f64::total_cmp)
-        .1)
+    let mut values: Vec<_> = values.collect();
+    lidar::quantile(&mut values, fraction).ok_or("no samples in survey section".into())
 }
 fn centre(points: &[DVec2]) -> DVec2 {
     points.iter().copied().sum::<DVec2>() / points.len() as f64
@@ -78,11 +62,11 @@ struct Site<'a> {
 }
 impl Site<'_> {
     fn ring(&self, id: i64) -> Result<Vec<DVec2>, String> {
-        Ok(ll(self.map, id)?
+        Ok(self.map.outline(id)?
             .into_iter()
             .map(|(lat, lon)| {
                 self.plan
-                    .of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.)))
+                    .flat(lat, lon)
                     .truncate()
             })
             .collect())
@@ -105,11 +89,7 @@ impl Site<'_> {
             .map(|r| {
                 (
                     r.class,
-                    self.plan.of(geodesy::to_ecef(Geodetic {
-                        lat: r.lat,
-                        lon: r.lon,
-                        height: r.height,
-                    })),
+                    self.plan.of_geodetic(r.geodetic()),
                 )
             })
             .collect())
@@ -330,8 +310,8 @@ fn main() -> Result<(), String> {
         }
         _ => (),
     }
-    let m = Extract::from_json(&fs::read_to_string(&a.map).map_err(|e| e.to_string())?)?;
-    let first = ll(&m, a.way[0])?;
+    let m = Extract::read(&a.map)?;
+    let first = m.outline(a.way[0])?;
     let c = first.iter().map(|(y, x)| DVec2::new(*y, *x)).sum::<DVec2>() / first.len() as f64;
     let s = Site {
         map: &m,

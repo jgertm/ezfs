@@ -11,7 +11,6 @@ rust_library(
     aliases = {"//landmark/geometry": "landmark"},
     # The regions' styles of building (`look::regions`).
     compile_data = ["//assets/buildings:styles.json"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//geodesy",
@@ -33,5 +32,4 @@ rust_test(
     # The materials the shaders are given (`look::wgsl`).
     compile_data = ["//render:shaders"],
     crate = ":building",
-    edition = "2024",
 )

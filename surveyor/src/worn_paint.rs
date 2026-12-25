@@ -91,13 +91,10 @@ fn cut(cells: Vec<DVec2>, cell: f64, limits: &Limits, out: &mut Vec<Stroke>) {
         yy += d.y * d.y;
     }
     let along = DVec2::from_angle(0.5 * (2. * xy).atan2(xx - yy));
-    let (mut lo, mut hi) = (DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY));
-    for p in &cells {
+    let (lo, hi) = crate::lidar::extent(cells.iter().map(|p| {
         let d = *p - mean;
-        let q = DVec2::new(d.dot(along), along.perp_dot(d));
-        lo = lo.min(q);
-        hi = hi.max(q);
-    }
+        DVec2::new(d.dot(along), along.perp_dot(d))
+    }));
     let size = hi - lo + cell;
     let fill = n * cell * cell / (size.x * size.y);
     if fill >= 0.55 || size.x < 6. * cell {

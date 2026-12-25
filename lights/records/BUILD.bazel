@@ -7,7 +7,6 @@ rust_library(
     srcs = ["lib.rs"],
     crate_name = "lights",
     crate_root = "lib.rs",
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//geodesy",
@@ -22,5 +21,4 @@ rust_test(
     name = "records_test",
     size = "small",
     crate = ":records",
-    edition = "2024",
 )

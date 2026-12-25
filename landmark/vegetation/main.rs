@@ -1,11 +1,12 @@
 use clap::Parser;
 use glam::{DVec2, DVec3};
 use landmark_format::{
-    index::{self, Entry, Level},
+    index::{self, Entry},
     mesh::{Model, PlacedLevel, Placement, Ring, Sweep, Template, TemplateVertex, material},
     plan::Plan,
 };
 use landmark_ground::Ground;
+use landmark_levels::{Extent, entry, write};
 
 use std::{fs, path::PathBuf};
 
@@ -544,63 +545,18 @@ fn write_levels(trees: &[Crown], plan: Plan, origin: DVec3, band: usize, name: S
             .collect();
         let placements = compact(placements, plan, origin);
         let placed = PlacedLevel { model, placements };
-        let bytes = placed.encode()?;
-        fs::write(&out[level], &bytes).map_err(|e| e.to_string())?;
-        let mesh = placed.model.mesh();
-        let (mut lo, mut hi) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
-        for instance in &placed.placements {
-            for vertex in &mesh.vertices {
-                let p = plan.of(origin + instance.point(vertex.position).as_dvec3());
-                lo = lo.min(p);
-                hi = hi.max(p);
-            }
-        }
-        Ok((
-            Level {
-                tolerance,
-                path: paths[level].clone(),
-                bytes: bytes.len() as u64,
-                inflated: (placed.model.inflated_size() + 4 + 40 * population.len()) as u64,
-                digest: index::digest(&bytes),
-                triangles: (mesh.indices.len() / 3 * population.len()) as u64,
-                pavement: None,
-            },
-            lo,
-            hi,
-        ))
+        write(&placed, &plan, tolerance, &out[level], paths[level].clone())
     })
     .into_iter()
     .collect::<Result<Vec<_>, _>>()?;
-    let lo = results
-        .iter()
-        .map(|v| v.1)
-        .fold(DVec3::splat(f64::INFINITY), DVec3::min);
-    let hi = results
-        .iter()
-        .map(|v| v.2)
-        .fold(DVec3::splat(f64::NEG_INFINITY), DVec3::max);
-    let half = (hi - lo) * 0.5;
-    let centre = plan.position((lo + hi) * 0.5);
-    let tile = index::owner(centre, half.length());
-    let entry = Entry {
-        name,
-        attribution,
-        centre: centre.to_array(),
-        half: [
-            plan.east() * half.x,
-            plan.north() * half.y,
-            plan.up() * half.z,
-        ]
-        .map(|v| v.to_array()),
-        radius: half.length(),
+    let extent = results.iter().fold(Extent::EMPTY, |all, r| all.and(r.1));
+    let levels = results.into_iter().map(|r| r.0).collect();
+    Ok(Entry {
         // Drawn until its widest crown spans `FAR_CROWN` pixels: a
         // landmark is drawn to `GONE` of a pixel of its thickness.
         thickness: trees.iter().chain(&far).map(|tree| 2. * tree.radius).fold(0., f64::max) * index::GONE / index::FAR_CROWN,
-        tile: [tile.level as u32, tile.x, tile.y],
-        levels: results.iter().map(|v| v.0.clone()).collect(),
-        lights: None,
-    };
-    Ok(entry)
+        ..entry(name, attribution, &plan, extent.middle(), extent.half(), levels)
+    })
 }
 
 mod clear;

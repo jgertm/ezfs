@@ -25,7 +25,6 @@ rust_binary(
         "src/picture.rs",
     ],
     crate_root = "src/draw.rs",
-    edition = "2024",
     deps = [
         "//app:stage_native",
         "//render:render_lean",
@@ -41,7 +40,6 @@ rust_test(
     name = "draw_test",
     size = "small",
     crate = ":draw",
-    edition = "2024",
 )
 
 # Times the frames over the region on the Steam Deck: README.md, "The
@@ -54,7 +52,6 @@ rust_binary(
         "src/turns.rs",
     ],
     crate_root = "src/time_cells.rs",
-    edition = "2024",
     # The timers of the aircraft.
     visibility = ["//assets/aircraft:__subpackages__"],
     deps = [
@@ -75,13 +72,11 @@ rust_test(
     name = "time_cells_test",
     size = "small",
     crate = ":time_cells",
-    edition = "2024",
 )
 
 rust_binary(
     name = "join_cells",
     srcs = ["src/join_cells.rs"],
-    edition = "2024",
     deps = [
         "//chart",
         "@crates//:clap",
@@ -93,7 +88,6 @@ rust_test(
     name = "join_cells_test",
     size = "small",
     crate = ":join_cells",
-    edition = "2024",
 )
 
 # The aircraft of a picture that shows none: README.md, "What draws a
@@ -247,7 +241,6 @@ rust_test(
         "//render:prepared",
         "//render:wgsl",
     ],
-    edition = "2024",
     deps = [
         "//app:app_native",
         "//app:stage_native",
@@ -261,7 +254,6 @@ rust_test(
 rust_binary(
     name = "count_levels",
     srcs = ["src/count_levels.rs"],
-    edition = "2024",
     deps = [
         "//landmark/format",
         "@crates//:clap",
@@ -273,7 +265,6 @@ rust_test(
     name = "count_levels_test",
     size = "small",
     crate = ":count_levels",
-    edition = "2024",
 )
 
 genrule(
@@ -480,7 +471,6 @@ rust_binary(
         ":models",
     ],
     crate_root = "src/report.rs",
-    edition = "2024",
     visibility = ["//comparisons:__subpackages__"],
     deps = _REPORTER_DEPS,
 )
@@ -489,7 +479,6 @@ rust_test(
     name = "reporter_test",
     size = "small",
     crate = ":reporter",
-    edition = "2024",
     deps = ["@crates//:png"],
 )
 
@@ -505,7 +494,6 @@ browser_test(
         "//assets/aircraft/c172sp",
         "//assets/aircraft/pc21",
     ],
-    edition = "2024",
     env = {
         "AFTER": "$(rootpath //assets/aircraft/pc21)",
         "BEFORE": "$(rootpath //assets/aircraft/c172sp)",

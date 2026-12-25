@@ -66,6 +66,16 @@ impl Plan {
         DVec3::new(d.dot(self.east()), d.dot(self.north()), d.dot(self.up()))
     }
 
+    /// A geodetic position's plan coordinates.
+    pub fn of_geodetic(&self, at: Geodetic) -> DVec3 {
+        self.of(geodesy::to_ecef(at))
+    }
+
+    /// The plan coordinates of a mapped place, degrees, on the ellipsoid.
+    pub fn flat(&self, lat: f64, lon: f64) -> DVec3 {
+        self.of_geodetic(Geodetic::from_degrees(lat, lon, 0.0))
+    }
+
     /// The position of plan coordinates.
     pub fn position(&self, p: DVec3) -> DVec3 {
         self.origin() + self.east() * p.x + self.north() * p.y + self.up() * p.z

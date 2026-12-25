@@ -1,5 +1,5 @@
 //! Delivered landmark levels against the university, the FAA and SLAC Metrology.
-use landmark::{index::Index, mesh::Model, plan::Plan};
+use landmark::{index::Index, plan::Plan};
 use std::fs;
 
 fn index() -> Index {
@@ -11,13 +11,12 @@ fn hoover_tower_height_and_beacon() {
     // Stanford's University Architect, "Hoover Tower", gives 285 feet.
     // FAA DOF 06-000412 places the monument at 37 25 39.41N, 122 10 01.06W.
     let survey: serde_json::Value =
-        serde_json::from_slice(&fs::read("assets/landmarks/hoover.survey.json").unwrap()).unwrap();
+        delivered::json("hoover.survey.json");
     let plan: Plan = serde_json::from_value(survey["plan"].clone()).unwrap();
     assert_eq!(survey["arches"].as_array().unwrap().len(), 8);
     let base = survey["ground"].as_f64().unwrap();
     let fixes: serde_json::Value =
-        serde_json::from_slice(&fs::read("assets/landmarks/hoover.positions.json").unwrap())
-            .unwrap();
+        delivered::json("hoover.positions.json");
     let position: [f64; 3] = serde_json::from_value(fixes["06-000412"].clone()).unwrap();
     let beacon = plan.of(position.into());
     let reference = geodesy::Geodetic::from_degrees(
@@ -38,9 +37,7 @@ fn hoover_tower_height_and_beacon() {
         .find(|e| e.name == "Hoover Tower")
         .unwrap();
     for level in &entry.levels {
-        let mesh = Model::decode(&fs::read(&level.path).unwrap())
-            .unwrap()
-            .mesh();
+        let mesh = delivered::mesh(level);
         let top = mesh
             .vertices
             .iter()
@@ -61,7 +58,7 @@ fn slac_gallery_length_line_and_width() {
     // 3073.72 m, "History Bits"; The Stanford Two-Mile Accelerator,
     // ch. 27, gives the 30 ft width.
     let survey: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string("assets/landmarks/klystron_gallery.survey.json").unwrap()).unwrap();
+        delivered::json("klystron_gallery.survey.json");
     let vector = |v: &serde_json::Value| -> [f64; 3] { [0, 1, 2].map(|i| v[i].as_f64().unwrap()) };
     let plan = &survey["plan"];
     let (origin, east, north) = (vector(&plan["origin"]), vector(&plan["east"]), vector(&plan["north"]));

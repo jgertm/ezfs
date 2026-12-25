@@ -6,9 +6,9 @@ load("//tools/rust:defs.bzl", "rust_library", "rust_test")
 rust_library(
     name = "telemetry",
     srcs = ["src/lib.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
+        "//civil",
         "@crates//:serde",
         "@crates//:serde_json",
     ],
@@ -18,5 +18,4 @@ rust_test(
     name = "telemetry_test",
     size = "small",
     crate = ":telemetry",
-    edition = "2024",
 )

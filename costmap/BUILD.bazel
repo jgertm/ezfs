@@ -3,6 +3,7 @@ load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
 _SRCS = glob(["src/**/*.rs"])
 
 _DEPS = [
+    "//civil",
     "//app:headless",
     "//chart",
     "//laps",
@@ -30,7 +31,6 @@ rust_binary(
         "//render:font/glyphs.bin",
     ],
     data = ["//native:libasound"],
-    edition = "2024",
     rustc_flags = [
         "-Clink-arg=$(execpath //native:libasound)",
         "-Clink-arg=-Wl,--allow-shlib-undefined",
@@ -43,7 +43,6 @@ rust_test(
     name = "costmap_test",
     size = "small",
     crate = ":costmap",
-    edition = "2024",
     rustc_flags = [
         "-Clink-arg=$(execpath //native:libasound)",
         "-Clink-arg=-Wl,--allow-shlib-undefined",

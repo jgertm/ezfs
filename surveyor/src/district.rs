@@ -131,7 +131,7 @@ fn section(points: &[glam::DVec3], z: f64, axis: DVec2) -> Option<Vec<DVec2>> {
 fn main() -> Result<(), String> {
     let args = Args::parse();
     let read = |p| fs::read_to_string(p).map_err(|e| e.to_string());
-    let map = Extract::from_json(&read(args.map)?)?;
+    let map = Extract::read(&args.map)?;
     let sites: Vec<Site> =
         serde_json::from_str(&read(args.inventory)?).map_err(|e| e.to_string())?;
     let b = map.bounds;
@@ -141,20 +141,10 @@ fn main() -> Result<(), String> {
         0.,
     ));
     let polygon = |id| -> Result<Vec<[f64; 2]>, String> {
-        let mut p = map
-            .way(id)
-            .and_then(|w| map.line(w))
-            .ok_or_else(|| format!("missing way {id}"))?;
-        if p.len() < 4 || p.first() != p.last() {
-            return Err(format!("open way {id}"));
-        }
-        p.pop();
-        Ok(p.into_iter()
-            .map(|(lat, lon)| {
-                plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.)))
-                    .truncate()
-                    .to_array()
-            })
+        Ok(map
+            .outline(id)?
+            .into_iter()
+            .map(|(lat, lon)| plan.flat(lat, lon).truncate().to_array())
             .collect())
     };
     let middle =
@@ -217,11 +207,7 @@ fn main() -> Result<(), String> {
                 ) {
                     return None;
                 }
-                let p = plan.of(geodesy::to_ecef(Geodetic {
-                    lat: r.lat,
-                    lon: r.lon,
-                    height: r.height,
-                }));
+                let p = plan.of_geodetic(r.geodetic());
                 let i = centres
                     .iter()
                     .enumerate()

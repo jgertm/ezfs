@@ -86,68 +86,81 @@ osm_census = rule(
     },
 )
 
-def _nbi_record_impl(ctx):
-    out = ctx.actions.declare_file(ctx.label.name + ".nbi.json")
-    args = ctx.actions.args()
-    args.add("nbi-record")
-    args.add("--year", ctx.attr.year)
-    args.add("--structure", ctx.attr.structure)
-    args.add("--out", out)
-    args.add(ctx.file.src)
-    ctx.actions.run(
-        executable = ctx.executable._surveyor,
-        arguments = [args],
-        inputs = [ctx.file.src],
-        outputs = [out],
-        mnemonic = "NbiRecord",
-        progress_message = "Finding %{label} in the National Bridge Inventory",
-    )
-    return [DefaultInfo(files = depset([out]))]
+def _measurement(command, suffix, flags, operands, tool, mnemonic, attrs, progress_message = None, doc = None):
+    """A rule that runs one command of the surveyor and makes one file, `<name><suffix>`.
 
-nbi_record = rule(
-    implementation = _nbi_record_impl,
+    `flags` maps each of the command's flags to the attribute it takes: a
+    file, a list joined with commas, or a value. An attribute that is not
+    set leaves its flag out. `operands` is the attribute with the files that
+    follow the flags.
+    """
+
+    def implementation(ctx):
+        out = ctx.actions.declare_file(ctx.label.name + suffix)
+        args = ctx.actions.args()
+        args.add(command)
+        for flag, name in flags.items():
+            value = getattr(ctx.file, name, None) or getattr(ctx.attr, name)
+            if type(value) == "list":
+                args.add_joined(flag, value, join_with = ",")
+            elif value:
+                args.add(flag, value)
+        args.add("--out", out)
+        args.add_all(getattr(ctx.files, operands))
+        ctx.actions.run(
+            executable = ctx.executable._surveyor,
+            arguments = [args],
+            inputs = [f for name in flags.values() + [operands] for f in getattr(ctx.files, name, [])],
+            outputs = [out],
+            mnemonic = mnemonic,
+            progress_message = progress_message,
+        )
+        return [DefaultInfo(files = depset([out]))]
+
+    return rule(
+        implementation = implementation,
+        doc = doc,
+        attrs = attrs | {"_surveyor": attr.label(default = tool, executable = True, cfg = "exec")},
+    )
+
+nbi_record = _measurement(
+    command = "nbi-record",
+    suffix = ".nbi.json",
+    flags = {
+        "--year": "year",
+        "--structure": "structure",
+    },
+    operands = "src",
+    tool = "//surveyor:surveyor_records",
+    mnemonic = "NbiRecord",
+    progress_message = "Finding %{label} in the National Bridge Inventory",
     doc = """One bridge's record in the National Bridge Inventory: `<name>.nbi.json`.""",
     attrs = {
         "src": attr.label(mandatory = True, allow_single_file = [".txt"], doc = "A state's delimited file."),
         "year": attr.int(mandatory = True, doc = "The year of the inventory `src` is."),
         "structure": attr.string(mandatory = True, doc = "The structure number, item 8; blanks do not count."),
-        "_surveyor": attr.label(default = "//surveyor:surveyor_records", executable = True, cfg = "exec"),
     },
 )
 
-def _bridge_impl(ctx):
-    out = ctx.actions.declare_file(ctx.label.name + ".bridge.json")
-    inputs = [ctx.file.osm, ctx.file.geoid18] + ctx.files.lidar
-    args = ctx.actions.args()
-    args.add("bridge")
-    args.add("--name", ctx.attr.title)
-    args.add("--osm", ctx.file.osm)
-    args.add_joined("--carriageways", ctx.attr.carriageways, join_with = ",")
-    if ctx.attr.paths:
-        args.add_joined("--paths", ctx.attr.paths, join_with = ",")
-    if ctx.file.inventory:
-        args.add("--inventory", ctx.file.inventory)
-        inputs.append(ctx.file.inventory)
-    args.add("--geoid18", ctx.file.geoid18)
-    args.add("--survey", ctx.attr.survey)
-    if ctx.attr.pole_class:
-        args.add("--pole-class", ctx.attr.pole_class)
-    args.add("--step", ctx.attr.step)
-    args.add("--approach", ctx.attr.approach)
-    args.add("--out", out)
-    args.add_all(ctx.files.lidar)
-    ctx.actions.run(
-        executable = ctx.executable._surveyor,
-        arguments = [args],
-        inputs = inputs,
-        outputs = [out],
-        mnemonic = "MeasureBridge",
-        progress_message = "Measuring %{label}",
-    )
-    return [DefaultInfo(files = depset([out]))]
-
-bridge = rule(
-    implementation = _bridge_impl,
+bridge = _measurement(
+    command = "bridge",
+    suffix = ".bridge.json",
+    flags = {
+        "--name": "title",
+        "--osm": "osm",
+        "--carriageways": "carriageways",
+        "--paths": "paths",
+        "--inventory": "inventory",
+        "--geoid18": "geoid18",
+        "--survey": "survey",
+        "--pole-class": "pole_class",
+        "--step": "step",
+        "--approach": "approach",
+    },
+    operands = "lidar",
+    tool = "//surveyor:surveyor_bridge",
+    mnemonic = "MeasureBridge",
+    progress_message = "Measuring %{label}",
     doc = """A girder bridge as measured: `<name>.bridge.json`.
 
 The mapped carriageways say where to look, the lidar's bridge-deck
@@ -169,38 +182,27 @@ classify bridge decks.""",
         "geoid18": attr.label(mandatory = True, allow_single_file = [".tif"]),
         "step": attr.string(default = "5", doc = "Metres between sections."),
         "approach": attr.string(default = "50", doc = "Metres of road described before and after the deck."),
-        "_surveyor": attr.label(default = "//surveyor:surveyor_bridge", executable = True, cfg = "exec"),
     },
 )
 
-def _bridge_profile_impl(ctx):
-    out = ctx.actions.declare_file(ctx.label.name + ".profile.json")
-    args = ctx.actions.args()
-    args.add("profile")
-    args.add("--bridge", ctx.file.bridge)
-    args.add("--geoid18", ctx.file.geoid18)
-    args.add("--survey", ctx.attr.survey)
-    args.add("--out", out)
-    args.add_all(ctx.files.lidar)
-    ctx.actions.run(
-        executable = ctx.executable._surveyor,
-        arguments = [args],
-        inputs = [ctx.file.bridge, ctx.file.geoid18] + ctx.files.lidar,
-        outputs = [out],
-        mnemonic = "BridgeProfile",
-        progress_message = "Taking the profile of %{label}",
-    )
-    return [DefaultInfo(files = depset([out]))]
-
-bridge_profile = rule(
-    implementation = _bridge_profile_impl,
+bridge_profile = _measurement(
+    command = "profile",
+    suffix = ".profile.json",
+    flags = {
+        "--bridge": "bridge",
+        "--geoid18": "geoid18",
+        "--survey": "survey",
+    },
+    operands = "lidar",
+    tool = "//surveyor:surveyor_bridge",
+    mnemonic = "BridgeProfile",
+    progress_message = "Taking the profile of %{label}",
     doc = """The height of a measured bridge's deck in another survey, to hold the first to: `<name>.profile.json`.""",
     attrs = {
         "bridge": attr.label(mandatory = True, allow_single_file = [".json"], doc = "A `bridge`."),
         "lidar": attr.label_list(mandatory = True, allow_files = [".laz", ".las"]),
         "survey": attr.string(mandatory = True),
         "geoid18": attr.label(mandatory = True, allow_single_file = [".tif"]),
-        "_surveyor": attr.label(default = "//surveyor:surveyor_bridge", executable = True, cfg = "exec"),
     },
 )
 
@@ -317,34 +319,24 @@ of `carve_level`.""",
     },
 )
 
-def _airport_heights_impl(ctx):
-    out = ctx.actions.declare_file(ctx.label.name + ".heights.json")
-    args = ctx.actions.args()
-    args.add("airport-heights")
-    args.add("--airport", ctx.file.airport)
-    args.add("--geoid18", ctx.file.geoid18)
-    args.add("--survey", ctx.attr.survey)
-    args.add("--out", out)
-    args.add_all(ctx.files.lidar)
-    ctx.actions.run(
-        executable = ctx.executable._surveyor,
-        arguments = [args],
-        inputs = [ctx.file.airport, ctx.file.geoid18] + ctx.files.lidar,
-        outputs = [out],
-        mnemonic = "AirportHeights",
-        progress_message = "Taking the runway heights of %{label}",
-    )
-    return [DefaultInfo(files = depset([out]))]
-
-airport_heights = rule(
-    implementation = _airport_heights_impl,
+airport_heights = _measurement(
+    command = "airport-heights",
+    suffix = ".heights.json",
+    flags = {
+        "--airport": "airport",
+        "--geoid18": "geoid18",
+        "--survey": "survey",
+    },
+    operands = "lidar",
+    tool = "//surveyor:surveyor_airport",
+    mnemonic = "AirportHeights",
+    progress_message = "Taking the runway heights of %{label}",
     doc = """The heights of a measured airport's runways in another survey, to hold the first to: `<name>.heights.json`.""",
     attrs = {
         "airport": attr.label(mandatory = True, allow_single_file = [".json"], doc = "An `airport`."),
         "lidar": attr.label_list(mandatory = True, allow_files = [".laz", ".las"]),
         "survey": attr.string(mandatory = True),
         "geoid18": attr.label(mandatory = True, allow_single_file = [".tif"]),
-        "_surveyor": attr.label(default = "//surveyor:surveyor_airport", executable = True, cfg = "exec"),
     },
 )
 
@@ -853,28 +845,19 @@ FAA's Digital Obstacle File: `<name>.lights.json` (surveyor/src/dof.rs).""",
     },
 )
 
-def _mast_survey_impl(ctx):
-    out = ctx.actions.declare_file(ctx.label.name + ".masts.json")
-    args = ctx.actions.args()
-    args.add("masts")
-    args.add("--osm", ctx.file.osm)
-    args.add("--name", ctx.attr.title)
-    args.add_joined("--nodes", ctx.attr.nodes, join_with = ",")
-    args.add_joined("--obstacles", ctx.attr.obstacles, join_with = ",")
-    args.add("--geoid18", ctx.file.geoid18)
-    args.add("--out", out)
-    args.add_all(ctx.files.lidar)
-    ctx.actions.run(
-        executable = ctx.executable._surveyor,
-        arguments = [args],
-        inputs = [ctx.file.osm, ctx.file.geoid18] + ctx.files.lidar,
-        outputs = [out],
-        mnemonic = "MastSurvey",
-    )
-    return [DefaultInfo(files = depset([out]))]
-
-mast_survey = rule(
-    implementation = _mast_survey_impl,
+mast_survey = _measurement(
+    command = "masts",
+    suffix = ".masts.json",
+    flags = {
+        "--osm": "osm",
+        "--name": "title",
+        "--nodes": "nodes",
+        "--obstacles": "obstacles",
+        "--geoid18": "geoid18",
+    },
+    operands = "lidar",
+    tool = "//surveyor:surveyor_masts",
+    mnemonic = "MastSurvey",
     attrs = {
         "title": attr.string(mandatory = True),
         "nodes": attr.string_list(mandatory = True),
@@ -882,7 +865,6 @@ mast_survey = rule(
         "osm": attr.label(allow_single_file = True, mandatory = True),
         "geoid18": attr.label(allow_single_file = True, mandatory = True),
         "lidar": attr.label_list(allow_files = True, mandatory = True),
-        "_surveyor": attr.label(default = "//surveyor:surveyor_masts", executable = True, cfg = "exec"),
     },
 )
 
@@ -919,135 +901,41 @@ def _surveyed_meshes_impl(ctx):
         LandmarkInfo(entry = entry, ownership = ownership, meshes = meshes + lights),
     ]
 
-lattice_masts = rule(
-    implementation = _surveyed_meshes_impl,
-    attrs = {
-        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
-        "_ownership_kind": attr.string(default = "masts"),
-        "survey": attr.label(allow_single_file = True, mandatory = True),
-        "tolerances": attr.string_list(default = ["0.1", "3.2"]),
-        "_mnemonic": attr.string(default = "LatticeMasts"),
-        "_modeller": attr.label(default = "//modeller:modeller_masts", executable = True, cfg = "exec"),
-    },
-)
-rotundas = rule(
-    implementation = _surveyed_meshes_impl,
-    attrs = {
-        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
-        "_ownership_kind": attr.string(default = "survey"),
-        "survey": attr.label(allow_single_file = True, mandatory = True),
-        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
-        "_mnemonic": attr.string(default = "Rotundas"),
-        "_modeller": attr.label(default = "//modeller:modeller_rotundas", executable = True, cfg = "exec"),
-    },
-)
+def _surveyed_meshes(mnemonic, modeller, ownership_kind = "survey", tolerances = ["0.5", "3.2", "12.8"], attrs = {}):
+    """The rule of a landmark that `modeller` makes from a survey alone."""
+    return rule(
+        implementation = _surveyed_meshes_impl,
+        attrs = {
+            "survey": attr.label(allow_single_file = True, mandatory = True),
+            "tolerances": attr.string_list(default = tolerances),
+            "_mnemonic": attr.string(default = mnemonic),
+            "_modeller": attr.label(default = modeller, executable = True, cfg = "exec"),
+            "_ownership_kind": attr.string(default = ownership_kind),
+            "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
+        } | attrs,
+    )
 
-stadium = rule(
-    implementation = _surveyed_meshes_impl,
-    attrs = {
-        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
-        "_ownership_kind": attr.string(default = "survey"),
-        "survey": attr.label(allow_single_file = True, mandatory = True),
-        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
-        "_mnemonic": attr.string(default = "Stadium"),
-        "_modeller": attr.label(default = "//landmark/stadium:modeller_stadiums", executable = True, cfg = "exec"),
-    },
-)
-roof_surfaces = rule(
-    implementation = _surveyed_meshes_impl,
-    attrs = {
-        "light_set": attr.label(allow_single_file = [".json"]),
-        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
-        "_ownership_kind": attr.string(default = "survey"),
-        "survey": attr.label(allow_single_file = True, mandatory = True),
-        "tolerances": attr.string_list(default = ["0.65", "3.2", "12.8", "32"]),
-        "_mnemonic": attr.string(default = "RoofSurfaces"),
-        "_modeller": attr.label(default = "//landmark/roofs:modeller_roofs", executable = True, cfg = "exec"),
-    },
-)
-radome = rule(
-    implementation = _surveyed_meshes_impl,
-    attrs = {
-        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
-        "_ownership_kind": attr.string(default = "survey"),
-        "survey": attr.label(allow_single_file = True, mandatory = True),
-        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
-        "_mnemonic": attr.string(default = "Radome"),
-        "_modeller": attr.label(default = "//landmark/radome:modeller_radomes", executable = True, cfg = "exec"),
-    },
-)
-
-cantina = rule(
-    implementation = _surveyed_meshes_impl,
-    attrs = {
-        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
-        "_ownership_kind": attr.string(default = "survey"),
-        "survey": attr.label(allow_single_file = True, mandatory = True),
-        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
-        "_mnemonic": attr.string(default = "Cantina"),
-        "_modeller": attr.label(default = "//landmark/cantina:modeller_cantina", executable = True, cfg = "exec"),
-    },
-)
-
-berkeley = rule(
-    implementation = _surveyed_meshes_impl,
-    attrs = {
-        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
-        "_ownership_kind": attr.string(default = "survey"),
-        "survey": attr.label(allow_single_file = True, mandatory = True),
-        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
-        "_mnemonic": attr.string(default = "Berkeley"),
-        "_modeller": attr.label(default = "//landmark/berkeley:modeller_berkeley", executable = True, cfg = "exec"),
-    },
-)
-
-airship_hangar = rule(
-    implementation = _surveyed_meshes_impl,
-    attrs = {
-        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
-        "_ownership_kind": attr.string(default = "survey"),
-        "survey": attr.label(allow_single_file = True, mandatory = True),
-        "tolerances": attr.string_list(default = ["0.4", "1.6", "6.4"]),
-        "_mnemonic": attr.string(default = "AirshipHangar"),
-        "_modeller": attr.label(default = "//landmark/airship:modeller_airship", executable = True, cfg = "exec"),
-    },
-)
-
-full_scale_tunnel = rule(
-    implementation = _surveyed_meshes_impl,
-    attrs = {
-        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
-        "_ownership_kind": attr.string(default = "survey"),
-        "survey": attr.label(allow_single_file = True, mandatory = True),
-        "tolerances": attr.string_list(default = ["0.4", "1.6", "6.4"]),
-        "_mnemonic": attr.string(default = "FullScaleTunnel"),
-        "_modeller": attr.label(default = "//landmark/nfac:modeller_nfac", executable = True, cfg = "exec"),
-    },
-)
-
-highrises = rule(
-    implementation = _surveyed_meshes_impl,
-    attrs = {
-        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
-        "_ownership_kind": attr.string(default = "survey"),
-        "survey": attr.label(allow_single_file = True, mandatory = True),
-        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
-        "_mnemonic": attr.string(default = "Highrises"),
-        "_modeller": attr.label(default = "//modeller:modeller_highrises", executable = True, cfg = "exec"),
-    },
-)
-
-halls = rule(
-    implementation = _surveyed_meshes_impl,
-    attrs = {
-        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
-        "_ownership_kind": attr.string(default = "survey"),
-        "survey": attr.label(allow_single_file = True, mandatory = True),
-        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
-        "_mnemonic": attr.string(default = "Halls"),
-        "_modeller": attr.label(default = "//modeller:modeller_halls", executable = True, cfg = "exec"),
-    },
-)
+lattice_masts = _surveyed_meshes("LatticeMasts", "//modeller:modeller_masts", ownership_kind = "masts", tolerances = ["0.1", "3.2"])
+rotundas = _surveyed_meshes("Rotundas", "//modeller:modeller_rotundas")
+roof_surfaces = _surveyed_meshes("RoofSurfaces", "//landmark/roofs:modeller_roofs", tolerances = ["0.65", "3.2", "12.8", "32"], attrs = {
+    "light_set": attr.label(allow_single_file = [".json"]),
+})
+stadium = _surveyed_meshes("Stadium", "//landmark/stadium:modeller_stadiums")
+radome = _surveyed_meshes("Radome", "//landmark/radome:modeller_radomes")
+cantina = _surveyed_meshes("Cantina", "//landmark/cantina:modeller_cantina")
+berkeley = _surveyed_meshes("Berkeley", "//landmark/berkeley:modeller_berkeley")
+airship_hangar = _surveyed_meshes("AirshipHangar", "//landmark/airship:modeller_airship", tolerances = ["0.4", "1.6", "6.4"])
+full_scale_tunnel = _surveyed_meshes("FullScaleTunnel", "//landmark/nfac:modeller_nfac", tolerances = ["0.4", "1.6", "6.4"])
+highrises = _surveyed_meshes("Highrises", "//modeller:modeller_highrises")
+halls = _surveyed_meshes("Halls", "//modeller:modeller_halls")
+port_terminal = _surveyed_meshes("PortTerminal", "//modeller:modeller_ports")
+quay_group = _surveyed_meshes("QuayGroup", "//modeller:modeller_quays", attrs = {
+    "kind": attr.string(mandatory = True, values = ["frames", "booms", "wharves", "containers"]),
+    "storage_yard": attr.int(default = 0),
+})
+through_trusses = _surveyed_meshes("ThroughTrusses", "//landmark/truss:modeller_trusses")
+windmill = _surveyed_meshes("Windmill", "//landmark/windmill:modeller_windmills")
+temple = _surveyed_meshes("Temple", "//landmark/temple:modeller_temple")
 
 def _tunnel_impl(ctx):
     name = ctx.label.name
@@ -1108,32 +996,6 @@ tunnel = rule(
     },
 )
 
-port_terminal = rule(
-    implementation = _surveyed_meshes_impl,
-    attrs = {
-        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
-        "_ownership_kind": attr.string(default = "survey"),
-        "survey": attr.label(allow_single_file = True, mandatory = True),
-        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
-        "_mnemonic": attr.string(default = "PortTerminal"),
-        "_modeller": attr.label(default = "//modeller:modeller_ports", executable = True, cfg = "exec"),
-    },
-)
-
-quay_group = rule(
-    implementation = _surveyed_meshes_impl,
-    attrs = {
-        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
-        "_ownership_kind": attr.string(default = "survey"),
-        "kind": attr.string(mandatory = True, values = ["frames", "booms", "wharves", "containers"]),
-        "storage_yard": attr.int(default = 0),
-        "survey": attr.label(allow_single_file = True, mandatory = True),
-        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
-        "_mnemonic": attr.string(default = "QuayGroup"),
-        "_modeller": attr.label(default = "//modeller:modeller_quays", executable = True, cfg = "exec"),
-    },
-)
-
 def _suspension_impl(ctx):
     name = ctx.label.name
     entry = ctx.actions.declare_file(name + ".landmark.json")
@@ -1182,38 +1044,3 @@ suspension_bridge = rule(
     },
 )
 
-through_trusses = rule(
-    implementation = _surveyed_meshes_impl,
-    attrs = {
-        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
-        "_ownership_kind": attr.string(default = "survey"),
-        "survey": attr.label(allow_single_file = True, mandatory = True),
-        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
-        "_mnemonic": attr.string(default = "ThroughTrusses"),
-        "_modeller": attr.label(default = "//landmark/truss:modeller_trusses", executable = True, cfg = "exec"),
-    },
-)
-
-windmill = rule(
-    implementation = _surveyed_meshes_impl,
-    attrs = {
-        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
-        "_ownership_kind": attr.string(default = "survey"),
-        "survey": attr.label(allow_single_file = True, mandatory = True),
-        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
-        "_mnemonic": attr.string(default = "Windmill"),
-        "_modeller": attr.label(default = "//landmark/windmill:modeller_windmills", executable = True, cfg = "exec"),
-    },
-)
-
-temple = rule(
-    implementation = _surveyed_meshes_impl,
-    attrs = {
-        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
-        "_ownership_kind": attr.string(default = "survey"),
-        "survey": attr.label(allow_single_file = True, mandatory = True),
-        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
-        "_mnemonic": attr.string(default = "Temple"),
-        "_modeller": attr.label(default = "//landmark/temple:modeller_temple", executable = True, cfg = "exec"),
-    },
-)

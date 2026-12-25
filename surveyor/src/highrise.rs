@@ -41,20 +41,16 @@ struct Args {
 
 fn main() -> Result<(), String> {
     let args = Args::parse();
-    let map = Extract::from_json(&fs::read_to_string(args.map).map_err(|e| e.to_string())?)?;
+    let map = Extract::read(&args.map)?;
     let way = map.way(args.way).ok_or("missing building")?;
-    let mut boundary = map.line(way).ok_or("incomplete building")?;
-    if boundary.first() != boundary.last() || boundary.len() < 4 {
-        return Err("open building footprint".into());
-    }
-    boundary.pop();
+    let boundary = map.outline(args.way)?;
     let mean = boundary
         .iter()
         .map(|&(x, y)| DVec2::new(x, y))
         .sum::<DVec2>()
         / boundary.len() as f64;
     let plan = Plan::at(Geodetic::from_degrees(mean.x, mean.y, 0.));
-    let project = |g| plan.of(geodesy::to_ecef(g));
+    let project = |g| plan.of_geodetic(g);
     let polygon: Vec<_> = boundary
         .iter()
         .map(|&(x, y)| {
@@ -98,11 +94,7 @@ fn main() -> Result<(), String> {
     let mut ground = Vec::new();
     let mut building = Vec::new();
     for r in &survey.returns {
-        let p = project(Geodetic {
-            lat: r.lat,
-            lon: r.lon,
-            height: r.height,
-        });
+        let p = project(r.geodetic());
         if r.class == lidar::class::GROUND {
             ground.push(p.z);
         } else if !matches!(r.class, 7 | 9 | 18) && inside(&polygon, p.truncate()) {

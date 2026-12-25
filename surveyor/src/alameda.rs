@@ -94,7 +94,7 @@ pub struct Sample {
 }
 
 fn flat(plan: &Plan, lat: f64, lon: f64) -> DVec2 {
-    plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.))).truncate()
+    plan.flat(lat, lon).truncate()
 }
 fn line(map: &Extract, plan: &Plan, id: i64) -> Result<Vec<DVec2>, String> {
     let way = map.way(id).ok_or_else(|| format!("no way {id}"))?;
@@ -108,12 +108,12 @@ fn footprint(map: &Extract, plan: &Plan, id: i64) -> Result<Vec<[f64; 2]>, Strin
     Ok(ring)
 }
 fn bounds(points: impl IntoIterator<Item = DVec2>, margin: f64) -> [f64; 4] {
-    let (lo, hi) = points.into_iter().fold((DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)), |(lo, hi), p| (lo.min(p), hi.max(p)));
+    let (lo, hi) = lidar::extent(points);
     [lo.x - margin, lo.y - margin, hi.x + margin, hi.y + margin]
 }
 fn survey(files: &[PathBuf], plan: &Plan, bounds: [f64; 4], geoid18: &std::path::Path, keep: impl Fn(&Sample) -> bool + Sync) -> Result<Vec<Sample>, String> {
     let survey = lidar::covering(files, plan, bounds, geoid18, &|r| {
-        let at = plan.of(geodesy::to_ecef(Geodetic { lat: r.lat, lon: r.lon, height: r.height }));
+        let at = plan.of_geodetic(r.geodetic());
         let sample = Sample { class: r.class, at, intensity: r.intensity as f64, single: r.single };
         (!matches!(r.class, 7 | 18) && at.x >= bounds[0] && at.y >= bounds[1] && at.x <= bounds[2] && at.y <= bounds[3] && keep(&sample)).then_some(sample)
     })?;
@@ -242,7 +242,7 @@ fn base(site: &Site, map: &Extract, plan: &Plan, geoid18: &std::path::Path, file
         }
         shells.extend(parts.iter().map(|t| t.shell(&frame, 66, building.roof)));
         // The walls' reach along and across the longest of them.
-        let span = |axis: usize| parts.iter().flat_map(|t| t.rings.iter().flatten()).map(|p| p[axis]).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(x), b.max(x)));
+        let span = |axis: usize| lidar::range(parts.iter().flat_map(|t| t.rings.iter().flatten()).map(|p| p[axis]));
         let size = [0, 1].map(|axis| { let (a, b) = span(axis); b - a });
         Ok((shells, json!({"way": building.way, "ground_ellipsoid_m": ground, "size_m": size, "area_m2": covered, "shed": shed, "doors": doors_drawn, "windows": windows, "roofs": roofs})))
     }).into_iter().collect::<Result<Vec<_>, _>>()?;
@@ -393,7 +393,7 @@ fn main() -> Result<(), String> {
     let args = Args::parse();
     let read = |p: &PathBuf| fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()));
     let site: Site = serde_json::from_str(&read(&args.site)?).map_err(|e| e.to_string())?;
-    let map = Extract::from_json(&read(&args.map)?)?;
+    let map = Extract::read(&args.map)?;
     let made = match &args.of {
         Of::Base { lidar } => {
             let plan = Plan::at(Geodetic::from_degrees(site.origin[0], site.origin[1], 0.));

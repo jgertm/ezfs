@@ -8,6 +8,7 @@ use clap::Parser;
 use geodesy::Geodetic;
 use glam::DVec2;
 use landmark::{osm::Extract, plan::Plan};
+use lidar::quantile;
 use serde_json::{Value, json};
 use std::{f64::consts::TAU, fs, path::PathBuf};
 
@@ -62,26 +63,17 @@ fn atrium(s: &str) -> Result<(i64, f64), String> {
     ))
 }
 
-fn q(v: &mut [f64], fraction: f64) -> Option<f64> {
-    let i = (v.len().checked_sub(1)? as f64 * fraction).round() as usize;
-    Some(*v.select_nth_unstable_by(i, f64::total_cmp).1)
-}
-
 const N: usize = 96;
 fn median_neighbours(v: &[f64], i: usize) -> f64 {
     let mut window = [v[(i + N - 1) % N], v[i], v[(i + 1) % N]];
-    q(&mut window, 0.5).unwrap()
+    quantile(&mut window, 0.5).unwrap()
 }
 
 fn main() -> Result<(), String> {
     let a = Args::parse();
-    let map = Extract::from_json(&fs::read_to_string(a.map).map_err(|e| e.to_string())?)?;
-    let way = map.way(a.way).ok_or("missing arena way")?;
-    let mut polygon = map.line(way).ok_or("missing arena footprint")?;
-    if polygon.len() < 5 || polygon.pop() != polygon.first().copied() {
-        return Err("arena footprint must close".into());
-    }
-    let ll: Vec<_> = polygon
+    let map = Extract::read(&a.map)?;
+    let ll: Vec<_> = map
+        .outline(a.way)?
         .iter()
         .map(|&(lat, lon)| DVec2::new(lat, lon))
         .collect();
@@ -89,13 +81,7 @@ fn main() -> Result<(), String> {
         + ll.iter().copied().reduce(DVec2::max).unwrap())
         * 0.5;
     let plan = Plan::at(Geodetic::from_degrees(middle.x, middle.y, 0.));
-    let ring: Vec<_> = ll
-        .iter()
-        .map(|p| {
-            plan.of(geodesy::to_ecef(Geodetic::from_degrees(p.x, p.y, 0.)))
-                .truncate()
-        })
-        .collect();
+    let ring: Vec<_> = ll.iter().map(|p| plan.flat(p.x, p.y).truncate()).collect();
     let radius = ring.iter().map(|p| p.length()).fold(0., f64::max) + 10.;
     let cloud = local_cloud::measured(
         &a.lidar,
@@ -138,8 +124,8 @@ fn main() -> Result<(), String> {
     // The promenades are raised above street level. The lower decile of
     // classified exterior ground measures the approach at the foot of the
     // facade without picking an isolated low return.
-    let ground = q(&mut grade, 0.1).ok_or("no classified exterior ground")?;
-    let centre_height = q(
+    let ground = quantile(&mut grade, 0.1).ok_or("no classified exterior ground")?;
+    let centre_height = quantile(
         &mut sectors
             .iter()
             .flatten()
@@ -165,12 +151,12 @@ fn main() -> Result<(), String> {
                 // Stop at the first metre of the lower terrace. Roof rails
                 // beyond it must not extend the main canopy to the outer wall.
                 if let Some(j) = (outline[i] as usize / 2..strips.len())
-                    .find(|&j| q(&mut strips[j], 0.5).is_none_or(|z| z < cutoff))
+                    .find(|&j| quantile(&mut strips[j], 0.5).is_none_or(|z| z < cutoff))
                 {
                     return Ok(j as f64);
                 }
             }
-            q(
+            quantile(
                 &mut s
                     .iter()
                     .filter(|p| p.1 > cutoff)
@@ -181,7 +167,7 @@ fn main() -> Result<(), String> {
             .ok_or("missing roof edge")
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let radius = q(&mut radii.clone(), 0.5).unwrap();
+    let radius = quantile(&mut radii.clone(), 0.5).unwrap();
     let rim: Vec<_> = (0..N)
         .map(|i| {
             if round {
@@ -208,7 +194,7 @@ fn main() -> Result<(), String> {
     let mut eave = Vec::new();
     let mut roof_heights = Vec::new();
     for j in 0..=STRIPS {
-        let global = q(
+        let global = quantile(
             &mut bins
                 .iter()
                 .flat_map(|b| b[j].iter().copied())
@@ -221,7 +207,7 @@ fn main() -> Result<(), String> {
                 if round || j == 0 {
                     return global;
                 }
-                q(
+                quantile(
                     &mut [(i + N - 1) % N, i, (i + 1) % N]
                         .into_iter()
                         .flat_map(|k| bins[k][j].iter().copied())
@@ -240,7 +226,7 @@ fn main() -> Result<(), String> {
             eave = z
         }
     }
-    let top = q(&mut eave.clone(), 0.5).unwrap();
+    let top = quantile(&mut eave.clone(), 0.5).unwrap();
     let mut braces = Value::Null;
     if let (Some(count), Some(height)) = (a.brace_count, a.brace_height) {
         // The newer lid drops onto the original concrete dish. Its steepest
@@ -283,9 +269,9 @@ fn main() -> Result<(), String> {
                 ((*angle - phase + period * 0.5).rem_euclid(period) - period * 0.5) * radius
             })
             .collect();
-        let width = q(&mut offsets, 0.75).unwrap() - q(&mut offsets, 0.25).unwrap();
-        let outer = q(&mut crossing.iter().map(|p| p.1).collect::<Vec<_>>(), 0.8).unwrap();
-        let glass = q(&mut crossing.iter().map(|p| p.1).collect::<Vec<_>>(), 0.1).unwrap();
+        let width = quantile(&mut offsets, 0.75).unwrap() - quantile(&mut offsets, 0.25).unwrap();
+        let outer = quantile(&mut crossing.iter().map(|p| p.1).collect::<Vec<_>>(), 0.8).unwrap();
+        let glass = quantile(&mut crossing.iter().map(|p| p.1).collect::<Vec<_>>(), 0.1).unwrap();
         for (r, z, mat) in [
             (glass, top, "concrete"),
             (glass, top - height, "glass"),
@@ -315,7 +301,7 @@ fn main() -> Result<(), String> {
                     .map(|p| p.1)
             })
             .collect::<Vec<_>>();
-        let top = q(&mut terrace_returns, 0.5).unwrap_or(top);
+        let top = quantile(&mut terrace_returns, 0.5).unwrap_or(top);
         rows.push(
             json!({"profile":rim.iter().map(|r|[*r,top]).collect::<Vec<_>>(),"finish":"metal"}),
         );
@@ -335,7 +321,7 @@ fn main() -> Result<(), String> {
                     if sample.len() < 5 {
                         outline[i]
                     } else {
-                        q(&mut sample, 0.95).unwrap()
+                        quantile(&mut sample, 0.95).unwrap()
                     }
                 })
                 .collect();
@@ -371,9 +357,7 @@ fn main() -> Result<(), String> {
         let heights: f64 = a.atrium.iter().map(|p| p.1).sum();
         for (id, height) in a.atrium {
             let node = map.node(id).ok_or("missing atrium reference point")?;
-            let p = plan.of(geodesy::to_ecef(Geodetic::from_degrees(
-                node.lat, node.lon, 0.,
-            )));
+            let p = plan.flat(node.lat, node.lon);
             // Equal arc lengths partition the published total glazed area.
             // Exact facade panel boundaries are absent from the map.
             atria.push(json!({"angle":p.y.atan2(p.x),"width":area/heights,"top":ground+height}));
@@ -382,7 +366,7 @@ fn main() -> Result<(), String> {
     let mut out = json!({"name":a.name,"attribution":[a.attribution,map.attribution],"plan":plan,"osm_ways":[a.way],"osm_relations":[],
                     "ground":ground,"roof_edge_radius_median":radius,"shell":{"rows":rows,"braces":braces,"atria":atria}});
     if a.steel_wall {
-        out["street_grade"] = json!([q(&mut grade, 0.1), q(&mut grade, 0.9)]);
+        out["street_grade"] = json!([quantile(&mut grade, 0.1), quantile(&mut grade, 0.9)]);
     }
     laps::lap("measure roof and facade sections");
     fs::write(a.out, serde_json::to_vec(&out).map_err(|e| e.to_string())?)

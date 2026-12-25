@@ -1,16 +1,10 @@
 //! The built terminal against the Port's published covered-storage areas.
-use landmark::{index::Index, mesh::Model, pavement::Pavement};
+use landmark::{mesh::Model, pavement::Pavement};
 use std::fs;
 
 #[test]
 fn both_sheds_four_cranes_and_the_marshalling_apron_are_built() {
-    let index =
-        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    let entry = index
-        .landmarks
-        .iter()
-        .find(|v| v.name == "Pier 80")
-        .unwrap();
+    let entry = delivered::landmark("Pier 80");
     // Port of San Francisco, Cargo & Shipping, Pier 80 Break-Bulk Terminal.
     // Shed A is 224,000 square feet and shed D is 170,000 square feet.
     // https://www.sfport.com/maritime/cargo-shipping
@@ -29,8 +23,7 @@ fn both_sheds_four_cranes_and_the_marshalling_apron_are_built() {
             );
         }
     }
-    let survey: serde_json::Value =
-        serde_json::from_slice(&fs::read("assets/landmarks/pier80.survey.json").unwrap()).unwrap();
+    let survey: serde_json::Value = delivered::json("pier80.survey.json");
     let cranes = survey["cranes"].as_array().unwrap();
     assert_eq!(cranes.len(), 4);
     assert!(

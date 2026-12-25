@@ -1,28 +1,15 @@
 //! The exterior seen on the ridge, at every delivered level.
-use landmark::{
-    index::Index,
-    mesh::Model,
-    plan::Plan,
-};
-use std::fs;
+use landmark::plan::Plan;
 
 #[test]
 fn mapped_shell_matches_the_published_size_class() {
-    let index =
-        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    let dome = index
-        .landmarks
-        .iter()
-        .find(|e| e.name == "Mount Tamalpais West Peak")
-        .unwrap();
+    let dome = delivered::landmark("Mount Tamalpais West Peak");
     let plan = Plan::at(geodesy::from_ecef(dome.centre.into()));
     // Exterior diameter of an S57-73 shell from Canada W8485-226456/A,
     // Annex B. The map's roof outline has metre-scale digitising uncertainty.
     let published = 56.5 * 0.3048;
     for level in &dome.levels {
-        let mesh = Model::decode(&fs::read(&level.path).unwrap())
-            .unwrap()
-            .mesh();
+        let mesh = delivered::mesh(level);
         let points = mesh
             .vertices
             .iter()

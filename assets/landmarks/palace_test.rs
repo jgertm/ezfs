@@ -1,19 +1,12 @@
 //! The delivered Palace against the National Register nomination, section 7.
 //! https://npgallery.nps.gov/GetAsset/51817f34-fdb5-4b0f-b8cd-f7561356cc1e
-use landmark::{index::Index, mesh::PlacedLevel, plan::Plan};
+use landmark::{mesh::PlacedLevel, plan::Plan};
 use std::fs;
 use terrain::Surface as _;
 #[test]
 fn the_open_rotunda_and_its_lagoon() {
-    let index =
-        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    let palace = index
-        .landmarks
-        .iter()
-        .find(|e| e.name == "Palace of Fine Arts")
-        .unwrap();
-    let survey: serde_json::Value =
-        serde_json::from_slice(&fs::read("assets/landmarks/palace.survey.json").unwrap()).unwrap();
+    let palace = delivered::landmark("Palace of Fine Arts");
+    let survey: serde_json::Value = delivered::json("palace.survey.json");
     let plan: Plan = serde_json::from_value(survey["plan"].clone()).unwrap();
     let centre = survey["towers"][0]["base"].as_array().unwrap();
     let (x, y) = (centre[0].as_f64().unwrap(), centre[1].as_f64().unwrap());
@@ -29,15 +22,8 @@ fn the_open_rotunda_and_its_lagoon() {
         "pier circle {diameter} m"
     );
     for level in &palace.levels {
-        let mesh = PlacedLevel::decode(&fs::read(&level.path).unwrap())
-            .unwrap()
-            .model
-            .mesh();
-        let pts: Vec<_> = mesh
-            .vertices
-            .iter()
-            .map(|v| plan.of(mesh.origin + v.position.as_dvec3()))
-            .collect();
+        let mesh = delivered::mesh(level);
+        let pts: Vec<_> = delivered::points(&mesh, &plan).collect();
         let cap = pts.iter().max_by(|a, b| a.z.total_cmp(&b.z)).unwrap();
         assert!(
             (cap.z - floor - 162. * 0.3048).abs() < 1.5,
@@ -53,11 +39,7 @@ fn the_open_rotunda_and_its_lagoon() {
             "solid wall in open central court"
         );
     }
-    let columns = index
-        .landmarks
-        .iter()
-        .find(|e| e.name == "Palace of Fine Arts columns")
-        .unwrap();
+    let columns = delivered::landmark("Palace of Fine Arts columns");
     for level in &columns.levels {
         let group = PlacedLevel::decode(&fs::read(&level.path).unwrap()).unwrap();
         assert_eq!(

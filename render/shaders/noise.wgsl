@@ -286,24 +286,10 @@ fn noise_gradient4(key: u32, cell: vec4i, frac: vec4f) -> f32 {
     );
 }
 
-// Fractal sums, `noise::fractal`: `octaves` terms, each on a lattice
+// A fractal sum, `noise::fractal`: `octaves` terms, each on a lattice
 // twice as fine with a key of its own and `gain` times the amplitude,
 // over the sum of the amplitudes. A finer lattice's cell is whole-number
 // arithmetic on the first's, and its fraction exact. Up to 16 octaves.
-fn noise_fractal_value2(key: u32, cell: vec2i, frac: vec2f, octaves: u32, gain: f32) -> f32 {
-    var sum = 0.0;
-    var total = 0.0;
-    var amplitude = 1.0;
-    for (var octave = 0u; octave < octaves; octave++) {
-        let along = frac * f32(1u << octave);
-        let finer = bitcast<vec2i>((bitcast<vec2u>(cell) << vec2u(octave)) + bitcast<vec2u>(vec2i(floor(along))));
-        sum += amplitude * noise_value2(noise_octave(key, octave), finer, fract(along));
-        total += amplitude;
-        amplitude *= gain;
-    }
-    return sum / total;
-}
-
 fn noise_fractal_value3(key: u32, cell: vec3i, frac: vec3f, octaves: u32, gain: f32) -> f32 {
     var sum = 0.0;
     var total = 0.0;
@@ -312,62 +298,6 @@ fn noise_fractal_value3(key: u32, cell: vec3i, frac: vec3f, octaves: u32, gain: 
         let along = frac * f32(1u << octave);
         let finer = bitcast<vec3i>((bitcast<vec3u>(cell) << vec3u(octave)) + bitcast<vec3u>(vec3i(floor(along))));
         sum += amplitude * noise_value3(noise_octave(key, octave), finer, fract(along));
-        total += amplitude;
-        amplitude *= gain;
-    }
-    return sum / total;
-}
-
-fn noise_fractal_value4(key: u32, cell: vec4i, frac: vec4f, octaves: u32, gain: f32) -> f32 {
-    var sum = 0.0;
-    var total = 0.0;
-    var amplitude = 1.0;
-    for (var octave = 0u; octave < octaves; octave++) {
-        let along = frac * f32(1u << octave);
-        let finer = bitcast<vec4i>((bitcast<vec4u>(cell) << vec4u(octave)) + bitcast<vec4u>(vec4i(floor(along))));
-        sum += amplitude * noise_value4(noise_octave(key, octave), finer, fract(along));
-        total += amplitude;
-        amplitude *= gain;
-    }
-    return sum / total;
-}
-
-fn noise_fractal_gradient2(key: u32, cell: vec2i, frac: vec2f, octaves: u32, gain: f32) -> f32 {
-    var sum = 0.0;
-    var total = 0.0;
-    var amplitude = 1.0;
-    for (var octave = 0u; octave < octaves; octave++) {
-        let along = frac * f32(1u << octave);
-        let finer = bitcast<vec2i>((bitcast<vec2u>(cell) << vec2u(octave)) + bitcast<vec2u>(vec2i(floor(along))));
-        sum += amplitude * noise_gradient2(noise_octave(key, octave), finer, fract(along));
-        total += amplitude;
-        amplitude *= gain;
-    }
-    return sum / total;
-}
-
-fn noise_fractal_gradient3(key: u32, cell: vec3i, frac: vec3f, octaves: u32, gain: f32) -> f32 {
-    var sum = 0.0;
-    var total = 0.0;
-    var amplitude = 1.0;
-    for (var octave = 0u; octave < octaves; octave++) {
-        let along = frac * f32(1u << octave);
-        let finer = bitcast<vec3i>((bitcast<vec3u>(cell) << vec3u(octave)) + bitcast<vec3u>(vec3i(floor(along))));
-        sum += amplitude * noise_gradient3(noise_octave(key, octave), finer, fract(along));
-        total += amplitude;
-        amplitude *= gain;
-    }
-    return sum / total;
-}
-
-fn noise_fractal_gradient4(key: u32, cell: vec4i, frac: vec4f, octaves: u32, gain: f32) -> f32 {
-    var sum = 0.0;
-    var total = 0.0;
-    var amplitude = 1.0;
-    for (var octave = 0u; octave < octaves; octave++) {
-        let along = frac * f32(1u << octave);
-        let finer = bitcast<vec4i>((bitcast<vec4u>(cell) << vec4u(octave)) + bitcast<vec4u>(vec4i(floor(along))));
-        sum += amplitude * noise_gradient4(noise_octave(key, octave), finer, fract(along));
         total += amplitude;
         amplitude *= gain;
     }

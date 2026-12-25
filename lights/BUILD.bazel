@@ -5,7 +5,6 @@ rust_library(
     name = "lights",
     srcs = glob(["src/**/*.rs"]),
     aliases = {"//lights/records": "light_records"},
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//lights/records",
@@ -20,5 +19,4 @@ rust_test(
     size = "small",
     compile_data = ["//render:shaders"],
     crate = ":lights",
-    edition = "2024",
 )

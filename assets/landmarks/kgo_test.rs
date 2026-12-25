@@ -3,7 +3,7 @@
 //! 315 ft self-supporting towers. https://www.fybush.com/sites/2005/site-051014.html
 use geodesy::Geodetic;
 use glam::DVec3;
-use landmark::{index::Index, mesh::Model, plan::Plan};
+use landmark::{mesh::Model, plan::Plan};
 use std::fs;
 
 #[test]
@@ -16,8 +16,7 @@ fn three_lit_towers_stand_at_the_faa_sites() {
         ("06-000111", 34.16, 5.78, 317., 100., 20.),
         ("06-238314", 39.00, 8.00, 314., 250., 50.),
     ];
-    let index = Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    let entry = index.landmarks.iter().find(|e| e.name == "KGO towers").unwrap();
+    let entry = delivered::landmark("KGO towers");
     let levels: Vec<_> = entry
         .levels
         .iter()

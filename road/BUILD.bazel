@@ -20,7 +20,6 @@ rust_library(
     # The format alone: what cuts tiles links nothing that reads
     # the ground (//terrain).
     aliases = {"//terrain:format": "terrain"},
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "@crates//:serde",
@@ -35,7 +34,6 @@ rust_test(
     name = "road_test",
     size = "small",
     crate = ":road",
-    edition = "2024",
 )
 
 # render/shaders/traffic.wgsl against `traffic`: a compute pass in the
@@ -46,14 +44,11 @@ browser_test(
     compile_data = ["//render:wgsl"],
     data = ["//server:shaders"],
     rustc_env = {"SHADERS": "$${pwd}/$(BINDIR)/render/wgsl"},
-    edition = "2024",
     env = {"SERVER": "$(rootpath //server:shaders)"},
     deps = [
         ":road",
-        "//browser",
-        "//gallery",
         "//noise",
-        "@crates//:serde_json",
+        "//render:compute",
     ],
 )
 
@@ -64,7 +59,6 @@ exports_files(["defs.bzl"])
 rust_binary(
     name = "load_timing",
     srcs = ["tools/load_timing.rs"],
-    edition = "2024",
     tags = ["manual"],
     deps = [
         ":road",

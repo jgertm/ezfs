@@ -77,10 +77,7 @@ fn footprint(map: &Extract, plan: Plan, id: i64) -> Result<Foot, String> {
         .line(map.way(id).ok_or("missing bridge outline")?)
         .ok_or("missing bridge node")?
         .into_iter()
-        .map(|(a, b)| {
-            plan.of(geodesy::to_ecef(Geodetic::from_degrees(a, b, 0.)))
-                .truncate()
-        })
+        .map(|(a, b)| plan.flat(a, b).truncate())
         .collect();
     let edge = points
         .windows(2)
@@ -126,8 +123,7 @@ fn main() -> Result<(), String> {
         .chain(&s.profile)
         .map(|&[a, b, h]| {
             (
-                plan.of(geodesy::to_ecef(Geodetic::from_degrees(a, b, h)))
-                    .truncate(),
+                plan.of_geodetic(Geodetic::from_degrees(a, b, h)).truncate(),
                 h,
             )
         })
@@ -152,9 +148,7 @@ fn main() -> Result<(), String> {
                 .line(map.way(way).ok_or("missing approach")?)
                 .ok_or("missing end")?;
             let (a, b) = axis[0];
-            let end = plan
-                .of(geodesy::to_ecef(Geodetic::from_degrees(a, b, 0.)))
-                .truncate();
+            let end = plan.flat(a, b).truncate();
             let sign = (end - f.mid).dot(f.axis).signum();
             let fixed = f.mid - f.axis * sign * f.length / 2.;
             f.length = fixed.distance(end);
@@ -253,13 +247,7 @@ fn main() -> Result<(), String> {
     for (i, line) in fenders.iter().enumerate() {
         let points: Vec<_> = line
             .iter()
-            .map(|&[lon, lat]| {
-                plan.of(geodesy::to_ecef(Geodetic::from_degrees(
-                    lat,
-                    lon,
-                    deck - 4.5,
-                )))
-            })
+            .map(|&[lon, lat]| plan.of_geodetic(Geodetic::from_degrees(lat, lon, deck - 4.5)))
             .collect();
         for pair in points.windows(2) {
             pieces.push(json!({"a":pair[0],"b":pair[1],"width":0.65,"depth":1.0,"material":5}));
@@ -282,10 +270,7 @@ fn main() -> Result<(), String> {
         if !first {
             outline.reverse();
         }
-        let at = |ll: (f64, f64)| {
-            plan.of(geodesy::to_ecef(Geodetic::from_degrees(ll.0, ll.1, 0.)))
-                .truncate()
-        };
+        let at = |ll: (f64, f64)| plan.flat(ll.0, ll.1).truncate();
         let p = at(outline[0]);
         let u = (at(outline[1]) - p).normalize();
         // One hundred metres inland from each interface; farther on the mapped
@@ -296,12 +281,8 @@ fn main() -> Result<(), String> {
         let cloud = lidar::near(&a.lidar, &probes, 9., &a.geoid18)?;
         let mut bins = vec![Vec::new(); 21];
         for r in cloud.returns.iter().filter(|r| r.class == 2) {
-            let g = Geodetic {
-                lat: r.lat,
-                lon: r.lon,
-                height: r.height,
-            };
-            let offset = plan.of(geodesy::to_ecef(g)).truncate() - p;
+            let g = r.geodetic();
+            let offset = plan.of_geodetic(g).truncate() - p;
             let station = (offset.dot(u) / 5.).round() as i32;
             if (0..21).contains(&station) && offset.dot(u.perp()).abs() < 2. {
                 bins[station as usize].push(r.height);
@@ -335,10 +316,7 @@ fn main() -> Result<(), String> {
         let line = map
             .line(map.way(id).ok_or("missing burned alignment")?)
             .ok_or("missing alignment nodes")?;
-        let xy = |&(a, b): &(f64, f64)| {
-            plan.of(geodesy::to_ecef(Geodetic::from_degrees(a, b, 0.)))
-                .truncate()
-        };
+        let xy = |&(a, b): &(f64, f64)| plan.flat(a, b).truncate();
         let start = xy(line.first().unwrap());
         let end = xy(line.last().unwrap());
         let axis = (end - start).normalize();
@@ -356,12 +334,8 @@ fn main() -> Result<(), String> {
         let mut returns = vec![];
         let mut flats = vec![Vec::new(); count + 1];
         for r in &cloud.returns {
-            let g = Geodetic {
-                lat: r.lat,
-                lon: r.lon,
-                height: r.height,
-            };
-            let p = plan.of(geodesy::to_ecef(g));
+            let g = r.geodetic();
+            let p = plan.of_geodetic(g);
             let offset = p.truncate() - start;
             let s = offset.dot(axis);
             let cross = offset.dot(axis.perp()).abs();

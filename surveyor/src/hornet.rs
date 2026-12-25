@@ -148,7 +148,7 @@ pub fn measure(samples: &[Sample], frame: Frame, paint: &[Line]) -> Result<(Vec<
             size(a).total_cmp(&size(b))
         })
         .ok_or("no flight deck")?;
-    let (aft, fore) = outline.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p.x), b.max(p.x)));
+    let (aft, fore) = crate::lidar::range(outline.iter().map(|p| p.x));
     // The forward deck lies evenly over the hull.
     let forward: Vec<f64> = points.iter().filter(|p| (90.0..120.).contains(&p.x) && (p.z - deck(p.x)).abs() < 0.4).map(|p| p.y).collect();
     let end = |q: f64| { let mut v = forward.clone(); let n = ((v.len() - 1) as f64 * q) as usize; *v.select_nth_unstable_by(n, f64::total_cmp).1 };
@@ -273,7 +273,7 @@ pub fn measure(samples: &[Sample], frame: Frame, paint: &[Line]) -> Result<(Vec<
     let mut radars = Vec::new();
     if lattice.len() > 30 {
         let (middle, along, reach) = line(&lattice);
-        let (low, high) = lattice.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p.z), b.max(p.z)));
+        let (low, high) = crate::lidar::range(lattice.iter().map(|p| p.z));
         for n in 0..4 {
             let z = low + (high - low) * n as f64 / 3.;
             ship.bar((middle.truncate() - along * reach).extend(z), (middle.truncate() + along * reach).extend(z), [0.22; 2], BLACK, 1.);

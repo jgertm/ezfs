@@ -3,14 +3,12 @@ load("//tools/rust:defs.bzl", "rust_binary", "rust_library")
 rust_library(
     name = "habitat",
     srcs = ["lib.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
 )
 
 rust_binary(
     name = "bake",
     srcs = ["bake.rs"],
-    edition = "2024",
     rustc_flags = ["-Copt-level=3"],
     visibility = ["//visibility:public"],
     deps = [
@@ -30,7 +28,6 @@ rust_binary(
 rust_binary(
     name = "clumps",
     srcs = ["clumps.rs"],
-    edition = "2024",
     rustc_flags = ["-Copt-level=3"],
     visibility = ["//visibility:public"],
     deps = [

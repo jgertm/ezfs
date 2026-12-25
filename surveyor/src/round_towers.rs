@@ -39,12 +39,8 @@ struct Args {
 // The edge of a horizontal return cluster and its centre. A pair of tail
 // quantiles suppress single outliers while retaining the cylinder's full width.
 fn quantile(iter: impl Iterator<Item = f64>, q: f64) -> Result<f64, String> {
-    let mut a: Vec<_> = iter.collect();
-    if a.is_empty() {
-        return Err("no lidar returns in tower section".into());
-    }
-    a.sort_unstable_by(f64::total_cmp);
-    Ok(a[((a.len() - 1) as f64 * q).round() as usize])
+    let mut iter: Vec<_> = iter.collect();
+    lidar::quantile(&mut iter, q).ok_or("no lidar returns in tower section".into())
 }
 fn middle(points: &[DVec3]) -> Result<DVec2, String> {
     let xy = |i| -> Result<f64, String> {
@@ -53,15 +49,6 @@ fn middle(points: &[DVec3]) -> Result<DVec2, String> {
             / 2.)
     };
     Ok(DVec2::new(xy(0usize)?, xy(1usize)?))
-}
-fn outline(map: &Extract, id: i64) -> Result<Vec<(f64, f64)>, String> {
-    let mut outline = map
-        .line(map.way(id).ok_or("tower footprint missing")?)
-        .ok_or("incomplete footprint")?;
-    if outline.len() < 4 || outline.pop() != outline.first().copied() {
-        return Err("tower needs closed footprint".into());
-    }
-    Ok(outline)
 }
 struct Measurement {
     centre: DVec2,
@@ -75,7 +62,7 @@ fn measure(args: &Args, plan: &Plan, outline: &[(f64, f64)]) -> Result<Measureme
     let polygon: Vec<_> = outline
         .iter()
         .map(|&(a, b)| {
-            plan.of(geodesy::to_ecef(Geodetic::from_degrees(a, b, 0.)))
+            plan.flat(a, b)
                 .truncate()
         })
         .collect();
@@ -155,9 +142,9 @@ impl Measurement {
 }
 fn main() -> Result<(), String> {
     let a = Args::parse();
-    let map = Extract::from_json(&fs::read_to_string(&a.map).map_err(|e| e.to_string())?)?;
-    let l = outline(&map, a.lighthouse)?;
-    let w = outline(&map, a.tank)?;
+    let map = Extract::read(&a.map)?;
+    let l = map.outline(a.lighthouse)?;
+    let w = map.outline(a.tank)?;
     let plan = Plan::at(Geodetic::from_degrees(l[0].0, l[0].1, 0.));
     let lamp = measure(&a, &plan, &l)?;
     let tank = measure(&a, &plan, &w)?;

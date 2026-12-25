@@ -59,7 +59,7 @@ pub fn field_plane(
                 .height(ll.y, ll.x)
                 .ok_or("stadium field outside terrain")?;
             let z = plan
-                .of(geodesy::to_ecef(Geodetic::from_degrees(ll.y, ll.x, h)))
+                .of_geodetic(Geodetic::from_degrees(ll.y, ll.x, h))
                 .z;
             // Half the step the terrain's heights are held to there.
             let half = ground.finest(ll.y, ll.x).map_or(0.0, |tile| 0.5 * tile.step_metres());
@@ -84,7 +84,7 @@ pub fn terrain_error(
         let height = ground
             .height(ll.lat.to_degrees(), ll.lon.to_degrees())
             .ok_or("playing field outside terrain")?;
-        let terrain_z = plan.of(geodesy::to_ecef(Geodetic { height, ..ll })).z;
+        let terrain_z = plan.of_geodetic(Geodetic { height, ..ll }).z;
         cells.entry(key).or_default().push(terrain_z - p.z);
     }
     let mut errors = cells

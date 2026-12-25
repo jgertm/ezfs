@@ -3,7 +3,6 @@ load("//tools/rust:defs.bzl", "rust_binary")
 rust_binary(
     name = "modeller_airship",
     srcs = ["main.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = ["//landmark/format", "//landmark/solid", "@crates//:clap", "@crates//:glam"],
 )

@@ -45,29 +45,18 @@ struct Args {
     lidar: Vec<PathBuf>,
 }
 fn q(sample: impl Iterator<Item = f64>, f: f64) -> Result<f64, String> {
-    let mut v: Vec<_> = sample.collect();
-    if v.len() < 3 {
+    let mut sample: Vec<_> = sample.collect();
+    if sample.len() < 3 {
         return Err("insufficient returns for building section".into());
     }
-    let k = ((v.len() - 1) as f64 * f).round() as usize;
-    Ok(*v.select_nth_unstable_by(k, f64::total_cmp).1)
-}
-fn footprint(map: &Extract, id: i64) -> Result<Vec<(f64, f64)>, String> {
-    let mut ring = map
-        .way(id)
-        .and_then(|w| map.line(w))
-        .ok_or_else(|| format!("missing outline {id}"))?;
-    if ring.len() < 4 || ring.pop() != ring.first().copied() {
-        return Err(format!("open building {id}"));
-    }
-    Ok(ring)
+    lidar::quantile(&mut sample, f).ok_or("insufficient returns for building section".into())
 }
 fn save(path: &PathBuf, data: Value) -> Result<(), String> {
     fs::write(path, data.to_string()).map_err(|e| format!("{}: {e}", path.display()))
 }
 fn main() -> Result<(), String> {
     let a = Args::parse();
-    let map = Extract::from_json(&fs::read_to_string(a.map).map_err(|e| e.to_string())?)?;
+    let map = Extract::read(&a.map)?;
     let ways: Vec<_> = a
         .hall
         .iter()
@@ -76,17 +65,17 @@ fn main() -> Result<(), String> {
         .chain(&a.pedestal)
         .copied()
         .collect();
-    let (lat, lon) = footprint(&map, *ways.first().ok_or("no buildings")?)?[0];
+    let (lat, lon) = map.outline(*ways.first().ok_or("no buildings")?)?[0];
     let plan = Plan::at(Geodetic::from_degrees(lat, lon, 0.));
     let mut courses = vec![];
     let mut towers = vec![];
     let mut measured = vec![];
     let mut thickness = 0f64;
     for &id in &ways {
-        let ring: Vec<_> = footprint(&map, id)?
+        let ring: Vec<_> = map.outline(id)?
             .into_iter()
             .map(|(lat, lon)| {
-                plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.)))
+                plan.flat(lat, lon)
                     .truncate()
             })
             .collect();
@@ -104,11 +93,7 @@ fn main() -> Result<(), String> {
             return Err(format!("unsupported horizontal datum in {}", cloud.crs));
         }
         let local = |r: &lidar::Return| {
-            plan.of(geodesy::to_ecef(Geodetic {
-                lat: r.lat,
-                lon: r.lon,
-                height: r.height,
-            }))
+            plan.of_geodetic(r.geodetic())
         };
         let ground: Vec<_> = cloud
             .returns
@@ -139,10 +124,10 @@ fn main() -> Result<(), String> {
             a.dome
                 .iter()
                 .map(|&d| -> Result<Vec<_>, String> {
-                    Ok(footprint(&map, d)?
+                    Ok(map.outline(d)?
                         .into_iter()
                         .map(|(lat, lon)| {
-                            plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.)))
+                            plan.flat(lat, lon)
                                 .truncate()
                                 .to_array()
                         })

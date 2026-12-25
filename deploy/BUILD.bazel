@@ -26,8 +26,8 @@ rust_library(
     ],
     crate_name = "deploy",
     crate_root = "src/lib.rs",
-    edition = "2024",
     deps = [
+        "//civil",
         "//laps",
         "//site",
         "//telemetry",
@@ -53,7 +53,6 @@ rust_test(
     name = "lib_test",
     size = "small",
     crate = ":lib",
-    edition = "2024",
 )
 
 # The tool alone: what lays the release out (release.bzl).
@@ -62,7 +61,6 @@ rust_binary(
     visibility = ["//deploy:__subpackages__"],
     srcs = ["src/main.rs"],
     crate_root = "src/main.rs",
-    edition = "2024",
     deps = [
         ":lib",
         "@crates//:clap",
@@ -110,7 +108,6 @@ rust_binary(
         "//app:asked_addresses",
         "//server:opt",
     ],
-    edition = "2024",
     env = {
         "ASKED": "app/asked_addresses.txt",
         "RELEASE": "deploy/release/release.json",
@@ -129,7 +126,6 @@ rust_binary(
     name = "serve",
     visibility = ["//deploy:__subpackages__"],
     srcs = ["src/serve.rs"],
-    edition = "2024",
     deps = [
         ":lib",
         "//site",
@@ -144,7 +140,6 @@ rust_test(
     name = "serve_test",
     size = "small",
     crate = ":serve",
-    edition = "2024",
 )
 
 # Publishing, end to end, against the stand-in: a small site laid out,
@@ -155,7 +150,6 @@ rust_test(
     size = "small",
     srcs = ["tests/publish.rs"],
     data = [":lay_out"],
-    edition = "2024",
     env = {
         "LAY_OUT": "$(rootpath :lay_out)",
     },
@@ -178,7 +172,6 @@ browser_test(
         ":serve",
         "//server:opt",
     ],
-    edition = "2024",
     env = {
         # The release's two outputs: its apex/ is beside release.json.
         "RELEASE": "deploy/release_loopback/release.json",
@@ -205,7 +198,6 @@ browser_test(
     name = "worker_test",
     srcs = ["tests/worker.rs"],
     data = ["worker/worker.js"],
-    edition = "2024",
     env = {"WORKER": "$(rootpath worker/worker.js)"},
     deps = [
         "//browser",
@@ -225,7 +217,6 @@ browser_test(
     size = "large",
     srcs = ["tests/live_start.rs"],
     crate_root = "tests/live_start.rs",
-    edition = "2024",
     env = {},
     tags = ["manual"],
     deps = [
@@ -243,7 +234,6 @@ browser_test(
     srcs = ["tests/first_load.rs"],
     crate_root = "tests/first_load.rs",
     data = ["//server:opt"],
-    edition = "2024",
     env = {"SERVER": "$(rootpath //server:opt)"},
     tags = ["manual"],
     deps = [
@@ -260,7 +250,6 @@ browser_test(
     apart = 2,
     crate_root = "tests/fetches.rs",
     data = ["//server:opt"],
-    edition = "2024",
     env = {"SERVER": "$(rootpath //server:opt)"},
     tags = ["manual"],
     deps = [

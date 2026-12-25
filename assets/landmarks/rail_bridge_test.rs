@@ -1,12 +1,10 @@
 //! Verify the meshes served to the page. Each through span has a single wide
 //! horizontal deck sweep; measure those independently of the survey summary.
 use geodesy::Geodetic;
-use landmark_format::{index::Index, mesh::Model, plan::Plan};
+use landmark_format::{mesh::Model, plan::Plan};
 use std::fs;
 #[test]
 fn surviving_decks_match_the_engineering_elevation_and_open_draws() {
-    let index =
-        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
     // Schneider, ASCE Proceedings 39, fig. 2: 180 ft bearing to bearing,
     // six times, plus a 310 ft draw. Go et al., AREMA 2009: Newark 182 ft.
     // Bearings (within two degrees) measured along the independent orthophotos.
@@ -30,7 +28,7 @@ fn surviving_decks_match_the_engineering_elevation_and_open_draws() {
             -27.85,
         ),
     ] {
-        let entry = index.landmarks.iter().find(|e| e.name == name).unwrap();
+        let entry = delivered::landmark(name);
         let plan = Plan::at(Geodetic::from_degrees(lat, lon, 0.));
         for level in &entry.levels {
             let bytes = fs::read(&level.path).unwrap();
@@ -79,19 +77,10 @@ fn surviving_decks_match_the_engineering_elevation_and_open_draws() {
 /// Compare its 5 m deck medians to the actual top surface in the nearest mesh.
 #[test]
 fn west_approach_matches_the_independent_usgs_survey() {
-    let index =
-        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    let bridge = index
-        .landmarks
-        .iter()
-        .find(|e| e.name == "Dumbarton Rail Bridge")
-        .unwrap();
+    let bridge = delivered::landmark("Dumbarton Rail Bridge");
     let model = Model::decode(&fs::read(&bridge.levels[0].path).unwrap()).unwrap();
     let plan = Plan::at(Geodetic::from_degrees(37.4904, -122.1204, 0.));
-    let sections: serde_json::Value = serde_json::from_slice(
-        &fs::read("assets/landmarks/rail_independent.section.json").unwrap(),
-    )
-    .unwrap();
+    let sections: serde_json::Value = delivered::json("rail_independent.section.json");
     let mut errors = Vec::new();
     for row in sections["profile"].as_array().unwrap() {
         let at = plan.of(geodesy::to_ecef(Geodetic::from_degrees(
@@ -133,13 +122,7 @@ fn west_approach_matches_the_independent_usgs_survey() {
 /// shows isolated pile heads between the bank and the surviving approach.
 #[test]
 fn burned_crossing_has_pile_heads_and_open_water() {
-    let index =
-        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    let entry = index
-        .landmarks
-        .iter()
-        .find(|e| e.name == "Dumbarton Rail Bridge")
-        .unwrap();
+    let entry = delivered::landmark("Dumbarton Rail Bridge");
     let shore = Geodetic::from_degrees(37.4872327, -122.1252719, 0.);
     let plan = Plan::at(shore);
     let end = plan

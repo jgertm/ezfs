@@ -10,12 +10,9 @@ pub(super) fn site(
     owned: &mut Vec<i64>,
     file: &Path,
 ) -> Result<Value, String> {
-    let point = |(lat, lon)| {
-        plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.)))
-            .truncate()
-    };
+    let point = |(lat, lon)| plan.flat(lat, lon).truncate();
     let polygon =
-        |id| -> Result<Vec<DVec2>, String> { Ok(ring(map, id)?.into_iter().map(point).collect()) };
+        |id| -> Result<Vec<DVec2>, String> { Ok(map.outline(id)?.into_iter().map(point).collect()) };
     let line = |id| -> Result<Vec<DVec2>, String> {
         Ok(map
             .way(id)

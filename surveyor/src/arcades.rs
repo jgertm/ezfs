@@ -33,73 +33,33 @@ struct Args {
     lidar: Vec<PathBuf>,
 }
 fn q(values: impl Iterator<Item = f64>, fraction: f64) -> Result<f64, String> {
-    let mut v: Vec<_> = values.collect();
-    if v.is_empty() {
-        return Err("empty architectural section".into());
-    }
-    let i = ((v.len() - 1) as f64 * fraction).round() as usize;
-    Ok(*v.select_nth_unstable_by(i, f64::total_cmp).1)
+    let mut values: Vec<_> = values.collect();
+    lidar::quantile(&mut values, fraction).ok_or("empty architectural section".into())
 }
 // Contiguous occupied square-metre cells in a horizontal slice of the cloud.
 fn groups(points: impl Iterator<Item = DVec2>) -> Vec<Vec<DVec2>> {
-    let mut cells = BTreeMap::<(i32, i32), Vec<DVec2>>::new();
-    for p in points {
-        cells
-            .entry((p.x.floor() as i32, p.y.floor() as i32))
-            .or_default()
-            .push(p);
-    }
-    let mut groups = Vec::new();
-    while let Some(&key) = cells.keys().next() {
-        let mut todo = vec![key];
-        let mut part = Vec::new();
-        while let Some((x, y)) = todo.pop() {
-            if let Some(mut ps) = cells.remove(&(x, y)) {
-                part.append(&mut ps);
-                for dx in -1..=1 {
-                    for dy in -1..=1 {
-                        todo.push((x + dx, y + dy));
-                    }
-                }
-            }
-        }
-        groups.push(part);
-    }
+    let mut groups = lidar::clusters(points, 1., |p| *p);
     groups.sort_by_key(|p| std::cmp::Reverse(p.len()));
     groups
-}
-fn box_for(points: &[DVec2]) -> (DVec2, DVec2) {
-    points.iter().fold(
-        (DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)),
-        |(a, b), &p| (a.min(p), b.max(p)),
-    )
 }
 fn course(ring: &[DVec2], bottom: f64, top: f64, mat: u8) -> Value {
     json!({"outline":ring,"bottom":bottom,"top":top,"material":mat})
 }
 fn main() -> Result<(), String> {
     let a = Args::parse();
-    let map = Extract::from_json(&fs::read_to_string(a.map).map_err(|e| e.to_string())?)?;
-    let outline = |id| {
-        map.way(id)
-            .and_then(|w| map.line(w))
-            .ok_or(format!("incomplete way {id}"))
-    };
-    let mut shell = outline(a.dome)?;
-    shell.pop();
+    let map = Extract::read(&a.map)?;
+    let shell = map.outline(a.dome)?;
     let mean = shell
         .iter()
         .fold(DVec2::ZERO, |s, &(x, y)| s + DVec2::new(x, y))
         / shell.len() as f64;
     let plan = Plan::at(Geodetic::from_degrees(mean.x, mean.y, 0.));
     let ring = |id| -> Result<Vec<DVec2>, String> {
-        let mut r = outline(id)?;
-        if r.pop() != r.first().copied() {
-            return Err(format!("open way {id}"));
-        }
-        Ok(r.into_iter()
+        Ok(map
+            .outline(id)?
+            .into_iter()
             .map(|(x, y)| {
-                plan.of(geodesy::to_ecef(Geodetic::from_degrees(x, y, 0.)))
+                plan.flat(x, y)
                     .truncate()
             })
             .collect())
@@ -110,7 +70,7 @@ fn main() -> Result<(), String> {
         .iter()
         .map(|&id| ring(id))
         .collect::<Result<Vec<_>, _>>()?;
-    let (lo, hi) = box_for(&rings.iter().flatten().copied().collect::<Vec<_>>());
+    let (lo, hi) = lidar::extent(rings.iter().flatten().copied());
     let cloud = lidar::within(
         &a.lidar,
         &plan,
@@ -121,11 +81,7 @@ fn main() -> Result<(), String> {
         return Err("expected NAD83(2011)".into());
     }
     let xyz = |r: &lidar::Return| {
-        plan.of(geodesy::to_ecef(Geodetic {
-            lat: r.lat,
-            lon: r.lon,
-            height: r.height,
-        }))
+        plan.of_geodetic(r.geodetic())
     };
     let ground = q(
         cloud
@@ -144,7 +100,7 @@ fn main() -> Result<(), String> {
         .map(xyz)
         .collect();
     let select = |r: &[DVec2]| {
-        let (lo, hi) = box_for(r);
+        let (lo, hi) = lidar::extent(r.iter().copied());
         let poly: Vec<_> = r.iter().map(|p| p.to_array()).collect();
         buildings
             .iter()
@@ -186,7 +142,7 @@ fn main() -> Result<(), String> {
     let clusters = groups(band(0.14, 0.29));
     let mut piers = Vec::new();
     for part in clusters.iter().take(8) {
-        let (l, h) = box_for(part);
+        let (l, h) = lidar::extent(part.iter().copied());
         let p = (l + h) / 2.;
         piers.push((p, (h - l).max_element()));
     }
@@ -297,7 +253,7 @@ fn main() -> Result<(), String> {
         let largest = sites[0].len();
         sites.retain(|s| s.len() >= largest / 12 && s.len() > 15);
         for site in sites {
-            let (lo, hi) = box_for(&site);
+            let (lo, hi) = lidar::extent(site.iter().copied());
             let centre = (lo + hi) / 2.;
             // Fit the axes of the box from the covariance of its returns.
             let mut xx = 0.;
@@ -314,7 +270,7 @@ fn main() -> Result<(), String> {
                 .iter()
                 .map(|p| DVec2::new((*p - centre).dot(axis), (*p - centre).dot(axis.perp())))
                 .collect();
-            let (lo, hi) = box_for(&uv);
+            let (lo, hi) = lidar::extent(uv.iter().copied());
             let half = (hi - lo) / 2.;
             let radius = half.min_element() / 3.;
             let mut outline = Vec::new();

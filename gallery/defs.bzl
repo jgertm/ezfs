@@ -70,14 +70,14 @@ TIME = "17:30"
 # The comparisons with main that a scene can be in: //comparisons.
 COMPARISONS = ["landmarks", "scenes", "weather"]
 
-def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, bank = None, sway = None, speed = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None, device = None, gear = None, chase = None, airport = None, runway = None, fight = None, compared = "scenes"):
+def scene(name, title, about, camera = "cockpit", lat = None, lon = None, agl = None, heading = None, pitch = None, bank = None, sway = None, speed = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None, device = None, gear = None, chase = None, airport = None, runway = None, fight = None, compared = "scenes"):
     """Describes a scene, for `gallery`.
 
     Args:
       name: the picture's file name, without `.png`.
       title: what the scene is called on the gallery page.
       about: what the scene is there to show.
-      camera: "chase" or "cockpit".
+      camera: "cockpit" or "chase".
       lat: latitude, degrees. Without lat and lon, the default start.
       lon: longitude, degrees.
       agl: height above the ground, m.
@@ -636,7 +636,6 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
             srcs = ["compare_test.rs"],
             crate_name = "compare_test",
             data = [picture + ".png", picture + ".json", "//render:devices"] + reference,
-            edition = "2024",
             env = {
                 "PICTURE": "$(rootpath %s.png)" % picture,
                 "RECORD": "$(rootpath %s.json)" % picture,
@@ -783,7 +782,6 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
                 crate_root = "src/switched.rs",
                 args = ["--switch", "tested" + step, "--against", "tested" + against, "$(rootpaths :hybrid_tested_%s)" % against, "$(rootpaths :hybrid_tested_%s)" % step],
                 data = [":hybrid_tested_" + against, ":hybrid_tested_" + step],
-                edition = "2024",
                 tags = ["manual"],
                 deps = [
                     ":gallery",
@@ -841,7 +839,6 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
             srcs = ["held_test.rs"],
             crate_root = "held_test.rs",
             data = [s.name + ".clipheld", s.name + ".clipheldtruth"],
-            edition = "2024",
             env = {
                 "PLAIN": "$(rootpaths %s.clipheld)" % s.name,
                 "TRUTH": "$(rootpaths %s.clipheldtruth)" % s.name,
@@ -875,7 +872,6 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
             "--clip-frames=%d" % (CLIP_SECONDS * CLIP_RATE),
             "--rate=%d" % CLIP_RATE,
         ] + ["--scene=" + s.name for s in scenes],
-        edition = "2024",
         deps = [
             ":gallery",
             "@crates//:clap",
@@ -906,7 +902,6 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
         srcs = ["src/accept.rs"],
         args = ["$(rootpaths :%s_pictures)" % name],
         data = [":%s_pictures" % name],
-        edition = "2024",
         tags = ["manual"],
         deps = [
             ":gallery",
@@ -919,7 +914,6 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
         srcs = ["src/compare.rs"],
         args = ["$(rootpaths :%s_pictures)" % name],
         data = [":%s_pictures" % name],
-        edition = "2024",
         tags = ["manual"],
         deps = [
             ":gallery",
@@ -977,7 +971,6 @@ def switched(views, switches, prefix = "switched"):
                 crate_root = "src/switched.rs",
                 args = ["--switch", way, "$(rootpaths :%s_off%s_drawn)" % (prefix, suffix), "$(rootpaths :%s_%s%s_drawn)" % (prefix, way, suffix)] + (["$(rootpaths :%s_control%s_drawn)" % (prefix, suffix)] if "control" in switches and way != "control" else []),
                 data = [":%s_off%s_drawn" % (prefix, suffix), ":%s_%s%s_drawn" % (prefix, way, suffix)] + ([":%s_control%s_drawn" % (prefix, suffix)] if "control" in switches and way != "control" else []),
-                edition = "2024",
                 tags = ["manual"],
                 deps = [
                     ":gallery",

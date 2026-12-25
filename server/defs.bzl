@@ -26,7 +26,6 @@ def server(name, data, tars = True, page = None, **kwargs):
         crate_root = "//server:src/main.rs",
         compile_data = ["//web:terrain_tars_index"] if tars else [],
         data = data + (["//web:terrain_tars_index"] if tars else []),
-        edition = "2024",
         rustc_env = ({"SITE_TARS_INDEX": "$(rootpath //web:terrain_tars_index)"} if tars else {}) |
                     ({"SITE_PAGE": page} if page else {}),
         deps = DEPS,

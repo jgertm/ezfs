@@ -27,7 +27,6 @@ rust_library(
     srcs = ["src/lib.rs"],
     # What films a clip, in the page.
     compile_data = ["src/film.js"],
-    edition = "2024",
     # The app's browser tests start the server and read the page the same way.
     visibility = [
         "//app:__pkg__",
@@ -61,14 +60,12 @@ rust_test(
     name = "gallery_test",
     size = "small",
     crate = ":gallery",
-    edition = "2024",
 )
 
 # Writes a scene's record from its counts and the benchmarks in //perf.
 rust_binary(
     name = "record",
     srcs = ["src/record.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         ":gallery",
@@ -86,7 +83,6 @@ browser_test(
     tags = NEEDS_GPU,
     srcs = ["bench_test.rs"],
     data = ["//server:stage_bench"],
-    edition = "2024",
     env = {"SERVER": "$(rootpath //server:stage_bench)"},
     deps = [
         ":gallery",
@@ -101,7 +97,6 @@ browser_test(
     name = "sf_trees_view_test",
     srcs = ["sf_trees_view_test.rs"],
     data = ["//server"],
-    edition = "2024",
     env = {"SERVER": "$(rootpath //server)"},
     size = "large",
     tags = ["cpu:4", "manual"],
@@ -113,7 +108,6 @@ browser_test(
     srcs = ["habitat_view_test.rs"],
     data = ["//server:stage"],
     env = {"SERVER": "$(rootpath //server:stage)"},
-    edition = "2024",
     size = "large",
     tags = ["cpu:4", "manual"],
     deps = [":gallery", "//browser"],
@@ -129,7 +123,6 @@ browser_test(
         ":gallery_scenes",
         "//server:stage",
     ],
-    edition = "2024",
     env = {
         "SCENES": "kpao-runway,bay-low-sunset,dumbarton-low,kpao-final-night,pacific-edge-of-space,roads-page-mill",
         "SCENES_JSON": "$(rootpath :gallery_scenes)",
@@ -154,7 +147,6 @@ browser_test(
         "scoreboard.json",
         "//server:stage",
     ],
-    edition = "2024",
     env = {
         "BOARD": "$(rootpath scoreboard.json)",
         "SERVER": "$(rootpath //server:stage)",
@@ -235,7 +227,6 @@ exports_files(
 rust_binary(
     name = "draw",
     srcs = ["src/draw.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         ":gallery",
@@ -251,7 +242,6 @@ rust_binary(
 rust_binary(
     name = "difference",
     srcs = ["src/difference.rs"],
-    edition = "2024",
     tags = ["manual"],
     deps = [
         ":gallery",
@@ -272,7 +262,6 @@ clip_frames_flag(
 rust_binary(
     name = "sheet",
     srcs = ["src/sheet.rs"],
-    edition = "2024",
     deps = [
         ":gallery",
         "@crates//:clap",
@@ -285,7 +274,6 @@ rust_binary(
 rust_binary(
     name = "film",
     srcs = ["src/film.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         ":gallery",
@@ -445,7 +433,6 @@ gallery(
             name = "pc21-cockpit",
             title = "Through the PC-21's propeller",
             about = "From the PC-21's front seat, lined up on Palo Alto's 31 with the propeller at its governed speed: the runway seen through the disc.",
-            camera = "cockpit",
             aircraft = "pc21",
             draw_aircraft = True,
             rpm = 1995,
@@ -456,7 +443,6 @@ gallery(
             about = "From the PC-21's front seat 600 m over Palo Alto, the nose 60 degrees up: the pitch ladder on the attitude display, 40 to 80 in view, labelled each ten, and the zenith's ring above.",
             agl = 600,
             pitch = 60,
-            camera = "cockpit",
             aircraft = "pc21",
             draw_aircraft = True,
         ),
@@ -466,7 +452,6 @@ gallery(
             about = "The same, the nose 85 degrees up: the ladder's last rungs, 70 and 80, and the zenith's ring just above the aircraft symbol.",
             agl = 600,
             pitch = 85,
-            camera = "cockpit",
             aircraft = "pc21",
             draw_aircraft = True,
         ),
@@ -474,7 +459,6 @@ gallery(
             name = "kpao-cockpit",
             title = "Palo Alto, from the cockpit",
             about = "Eye height of a parked light single: the ground at its closest.",
-            camera = "cockpit",
         ),
         scene(
             name = "kpao-final",
@@ -484,7 +468,6 @@ gallery(
             lon = -122.0762,
             agl = 300,
             heading = 318,
-            camera = "cockpit",
         ),
         scene(
             name = "bay-north",
@@ -494,7 +477,6 @@ gallery(
             lon = -122.12,
             agl = 900,
             heading = 320,
-            camera = "cockpit",
         ),
         scene(
             name = "golden-gate",
@@ -525,7 +507,6 @@ gallery(
             lon = -122.02,
             agl = 900,
             heading = 62,
-            camera = "cockpit",
         ),
         scene(
             name = "half-moon-bay",
@@ -545,7 +526,6 @@ gallery(
             lon = -121.9,
             agl = 12000,
             heading = 340,
-            camera = "cockpit",
         ),
         scene(
             name = "lake-tahoe",
@@ -555,7 +535,6 @@ gallery(
             lon = -120.03,
             agl = 2000,
             heading = 180,
-            camera = "cockpit",
         ),
         scene(
             name = "bay-sunset",
@@ -565,7 +544,6 @@ gallery(
             lon = -122.25,
             agl = 900,
             heading = 300,
-            camera = "cockpit",
             date = "2026-06-21",
             time = "03:25",
         ),
@@ -577,7 +555,6 @@ gallery(
             lon = -122.3,
             agl = 1500,
             heading = 180,
-            camera = "cockpit",
             date = "2026-06-21",
             time = "20:08",
         ),
@@ -589,7 +566,6 @@ gallery(
             lon = -122.25,
             agl = 900,
             heading = 300,
-            camera = "cockpit",
             date = "2026-06-21",
             time = "04:30",
         ),
@@ -601,7 +577,6 @@ gallery(
             lon = -122.12,
             agl = 900,
             heading = 305,
-            camera = "cockpit",
             date = "2026-06-21",
             time = "03:22",
         ),
@@ -614,7 +589,6 @@ gallery(
             lon = -122.12,
             agl = 900,
             heading = 305,
-            camera = "cockpit",
             date = "2026-06-21",
             time = "03:22",
             visibility = 10,
@@ -629,7 +603,6 @@ gallery(
             lon = -122.12,
             agl = 900,
             heading = 305,
-            camera = "cockpit",
             date = "2026-06-21",
             time = "03:54",
         ),
@@ -642,7 +615,6 @@ gallery(
             agl = 150,
             heading = 300,
             pitch = -8,
-            camera = "cockpit",
             date = "2026-12-23",
             time = "01:10",
         ),
@@ -654,7 +626,6 @@ gallery(
             lon = -122.12,
             agl = 900,
             heading = 140,
-            camera = "cockpit",
             date = "2026-06-30",
             time = "07:00",
         ),
@@ -666,7 +637,6 @@ gallery(
             lon = -120.03,
             agl = 2000,
             heading = 0,
-            camera = "cockpit",
             date = "2026-06-15",
             time = "07:30",
         ),
@@ -678,7 +648,6 @@ gallery(
             lon = -125.0,
             agl = 80000,
             heading = 0,
-            camera = "cockpit",
         ),
         scene(
             name = "tahoe-dawn",
@@ -688,7 +657,6 @@ gallery(
             lon = -120.1,
             agl = 1200,
             heading = 270,
-            camera = "cockpit",
             date = "2026-06-21",
             time = "12:55",
         ),
@@ -700,7 +668,6 @@ gallery(
             lon = -122.19,
             agl = 600,
             heading = 312,
-            camera = "cockpit",
             date = "2026-06-21",
             time = "03:00",
             wind = "290,10",
@@ -714,7 +681,6 @@ gallery(
             lon = -122.19,
             agl = 600,
             heading = 312,
-            camera = "cockpit",
             date = "2026-06-21",
             time = "03:00",
             wind = "0,0",
@@ -728,7 +694,6 @@ gallery(
             lon = -122.19,
             agl = 600,
             heading = 312,
-            camera = "cockpit",
             date = "2026-06-21",
             time = "03:00",
             wind = "290,25",
@@ -741,7 +706,6 @@ gallery(
             lon = -122.6,
             agl = 900,
             heading = 312,
-            camera = "cockpit",
             date = "2026-06-21",
             time = "03:00",
             wind = "300,12",
@@ -754,7 +718,6 @@ gallery(
             lon = -122.28,
             agl = 450,
             heading = 135,
-            camera = "cockpit",
             date = "2026-06-30",
             time = "07:00",
             wind = "300,8",
@@ -767,7 +730,6 @@ gallery(
             lon = -122.19,
             agl = 15,
             heading = 312,
-            camera = "cockpit",
             date = "2026-06-21",
             time = "03:00",
         ),
@@ -779,7 +741,6 @@ gallery(
             lon = -122.19,
             agl = 15,
             heading = 180,
-            camera = "cockpit",
             date = "2026-06-21",
             time = "20:08",
         ),
@@ -791,7 +752,6 @@ gallery(
             lon = -122.28,
             agl = 15,
             heading = 135,
-            camera = "cockpit",
             date = "2026-06-30",
             time = "07:00",
         ),
@@ -804,7 +764,6 @@ gallery(
             lon = -122.6,
             agl = 15,
             heading = 312,
-            camera = "cockpit",
             date = "2026-06-21",
             time = "03:00",
             wind = "300,25",
@@ -818,7 +777,6 @@ gallery(
             lon = -122.19,
             agl = 15,
             heading = 312,
-            camera = "cockpit",
             date = "2026-06-21",
             time = "03:00",
             wind = "0,0",
@@ -832,7 +790,6 @@ gallery(
             lon = -122.6,
             agl = 600,
             heading = 0,
-            camera = "cockpit",
             date = "2026-06-21",
             time = "20:08",
             wind = "300,25",
@@ -846,7 +803,6 @@ gallery(
             lon = -122.1255,
             agl = 300,
             heading = 335,
-            camera = "cockpit",
         ),
         scene(
             name = "bay-dusk-chase",
@@ -889,7 +845,6 @@ gallery(
             agl = 300,
             heading = 300,
             pitch = -90,
-            camera = "cockpit",
             date = "2026-11-29",
             time = "20:00",
         ),
@@ -902,7 +857,6 @@ gallery(
             agl = 1500,
             heading = 300,
             pitch = -90,
-            camera = "cockpit",
             date = "2026-11-29",
             time = "20:00",
         ),
@@ -915,7 +869,6 @@ gallery(
             agl = 300,
             heading = 180,
             pitch = -35,
-            camera = "cockpit",
             date = "2026-11-29",
             time = "20:00",
         ),
@@ -928,7 +881,6 @@ gallery(
             agl = 600,
             heading = 300,
             pitch = -90,
-            camera = "cockpit",
             date = "2026-11-29",
             time = "20:00",
             wind = "300,20",
@@ -943,7 +895,6 @@ gallery(
             agl = 150,
             heading = 137,
             pitch = -90,
-            camera = "cockpit",
         ),
         scene(
             name = "dumbarton-low",
@@ -955,7 +906,6 @@ gallery(
             agl = 12,
             heading = 25,
             pitch = 6,
-            camera = "cockpit",
         ),
         scene(
             name = "nas-alameda",
@@ -967,7 +917,6 @@ gallery(
             agl = 305,
             heading = 35,
             pitch = -10,
-            camera = "cockpit",
         ),
         scene(
             name = "uss-hornet",
@@ -979,7 +928,6 @@ gallery(
             agl = 76,
             heading = 137,
             pitch = -9,
-            camera = "cockpit",
         ),
         scene(
             name = "nas-alameda-hangars",
@@ -991,7 +939,6 @@ gallery(
             agl = 61,
             heading = 325,
             pitch = -5,
-            camera = "cockpit",
         ),
         scene(
             name = "nas-alameda-field",
@@ -1003,7 +950,6 @@ gallery(
             agl = 760,
             heading = 5,
             pitch = -28,
-            camera = "cockpit",
         ),
         scene(
             name = "dumbarton-south",
@@ -1015,7 +961,6 @@ gallery(
             agl = 200,
             heading = 0,
             pitch = -8,
-            camera = "cockpit",
         ),
         scene(
             name = "dumbarton-winter-noon",
@@ -1027,7 +972,6 @@ gallery(
             agl = 150,
             heading = 180,
             pitch = -10,
-            camera = "cockpit",
             date = "2026-12-21",
             time = "20:10",
         ),
@@ -1040,7 +984,6 @@ gallery(
             agl = 244,
             heading = 232,
             pitch = -20,
-            camera = "cockpit",
         ),
         scene(
             name = "kpao-short-final-31",
@@ -1051,7 +994,6 @@ gallery(
             agl = 30,
             heading = 322,
             pitch = -7,
-            camera = "cockpit",
         ),
         scene(
             name = "khaf-short-final-30",
@@ -1062,7 +1004,6 @@ gallery(
             agl = 30,
             heading = 317,
             pitch = -8,
-            camera = "cockpit",
         ),
         scene(
             name = "kpao-short-final-13",
@@ -1073,7 +1014,6 @@ gallery(
             agl = 30,
             heading = 142,
             pitch = -7,
-            camera = "cockpit",
         ),
         scene(
             name = "kpao-ramp",
@@ -1084,7 +1024,6 @@ gallery(
             agl = 1.7,
             heading = 300,
             pitch = 2,
-            camera = "cockpit",
         ),
         scene(
             name = "kpao-ramp-evening",
@@ -1095,7 +1034,6 @@ gallery(
             agl = 1.7,
             heading = 300,
             pitch = 2,
-            camera = "cockpit",
             time = "02:00",
         ),
         scene(
@@ -1107,7 +1045,6 @@ gallery(
             agl = 75,
             heading = 322,
             pitch = -5,
-            camera = "cockpit",
             date = "2026-06-15",
             time = "07:00",
         ),
@@ -1122,7 +1059,6 @@ gallery(
             pitch = -4,
             date = "2026-06-15",
             time = "07:00",
-            camera = "cockpit",
             native = True,
         ),
         scene(
@@ -1143,7 +1079,6 @@ gallery(
             agl = 30,
             heading = 322,
             pitch = -7,
-            camera = "cockpit",
             date = "2026-06-15",
             time = "07:00",
         ),
@@ -1157,7 +1092,6 @@ gallery(
             agl = 150,
             heading = 0,
             pitch = -6,
-            camera = "cockpit",
             date = "2026-06-21",
             time = "04:15",
         ),
@@ -1170,7 +1104,6 @@ gallery(
             agl = 6000,
             heading = 320,
             pitch = -12,
-            camera = "cockpit",
             date = "2026-06-15",
             time = "07:00",
         ),
@@ -1183,7 +1116,6 @@ gallery(
             agl = 610,
             heading = 52,
             pitch = -90,
-            camera = "cockpit",
         ),
         scene(
             name = "dumbarton-far",
@@ -1194,7 +1126,6 @@ gallery(
             lon = -122.279,
             agl = 600,
             heading = 150,
-            camera = "cockpit",
         ),
         scene(
             name = "roads-101-pattern",
@@ -1205,7 +1136,6 @@ gallery(
             agl = 245,
             heading = 221,
             pitch = -28,
-            camera = "cockpit",
         ),
         scene(
             name = "roads-interchange",
@@ -1216,7 +1146,6 @@ gallery(
             agl = 914,
             heading = 0,
             pitch = -55,
-            camera = "cockpit",
         ),
         scene(
             name = "roads-residential",
@@ -1227,7 +1156,6 @@ gallery(
             agl = 457,
             heading = 215,
             pitch = -30,
-            camera = "cockpit",
         ),
         scene(
             name = "roads-page-mill",
@@ -1238,7 +1166,6 @@ gallery(
             agl = 457,
             heading = 205,
             pitch = -24,
-            camera = "cockpit",
         ),
         scene(
             name = "bridges-101-embarcadero",
@@ -1249,7 +1176,6 @@ gallery(
             agl = 60,
             heading = 306,
             pitch = -7,
-            camera = "cockpit",
         ),
         scene(
             name = "bridges-creek",
@@ -1260,7 +1186,6 @@ gallery(
             agl = 15,
             heading = 243,
             pitch = -6,
-            camera = "cockpit",
         ),
         scene(
             name = "roads-dumbarton-west",
@@ -1271,7 +1196,6 @@ gallery(
             agl = 60,
             heading = 40,
             pitch = -12,
-            camera = "cockpit",
         ),
         scene(
             name = "golden-gate-marine",
@@ -1283,7 +1207,6 @@ gallery(
             agl = 1500,
             heading = 78,
             pitch = -14,
-            camera = "cockpit",
             date = "2026-07-15",
             time = "23:30",
             wind = "285,15",
@@ -1299,7 +1222,6 @@ gallery(
             agl = 3050,
             heading = 70,
             pitch = -14,
-            camera = "cockpit",
             wind = "300,10",
             clouds = "BKN040CU/090",
         ),
@@ -1313,7 +1235,6 @@ gallery(
             agl = 450,
             heading = 110,
             pitch = 15,
-            camera = "cockpit",
             wind = "300,10",
             clouds = "BKN040CU/090",
         ),
@@ -1327,7 +1248,6 @@ gallery(
             agl = 4000,
             heading = 300,
             pitch = -5,
-            camera = "cockpit",
             wind = "300,10",
             clouds = "BKN040CU/090",
         ),
@@ -1341,7 +1261,6 @@ gallery(
             agl = 1000,
             heading = 350,
             pitch = 3,
-            camera = "cockpit",
             wind = "300,10",
             clouds = "BKN040CU/090",
             turn = 20,
@@ -1356,7 +1275,6 @@ gallery(
             agl = 200,
             heading = 318,
             pitch = -3,
-            camera = "cockpit",
             clouds = "OVC009ST/016",
         ),
         scene(
@@ -1368,7 +1286,6 @@ gallery(
             lon = -122.0985,
             agl = 420,
             heading = 318,
-            camera = "cockpit",
             clouds = "OVC009ST/016",
             # The cockpit in grey is what the scene is about.
             draw_aircraft = True,
@@ -1386,7 +1303,6 @@ gallery(
             pitch = 18,
             clouds = "BKN250CI",
             wind = "270,20",
-            camera = "cockpit",
         ),
         scene(
             name = "bay-cirrus-dusk",
@@ -1401,7 +1317,6 @@ gallery(
             clouds = "SCT250CI",
             date = "2026-06-21",
             time = "03:43",
-            camera = "cockpit",
         ),
         scene(
             name = "south-bay-stratocumulus",
@@ -1415,7 +1330,6 @@ gallery(
             pitch = -12,
             clouds = "BKN035SC/050",
             wind = "300,10",
-            camera = "cockpit",
         ),
         scene(
             name = "diablo-range-overcast",
@@ -1428,7 +1342,6 @@ gallery(
             heading = 100,
             pitch = -3,
             clouds = "OVC015ST/025",
-            camera = "cockpit",
         ),
         scene(
             name = "bay-few-cumulus",
@@ -1443,7 +1356,6 @@ gallery(
             clouds = "FEW035CU/050",
             time = "21:00",
             wind = "300,10",
-            camera = "cockpit",
         ),
         scene(
             name = "bay-three-layers",
@@ -1457,7 +1369,6 @@ gallery(
             pitch = 0,
             clouds = "SCT025CU/045+BKN090SC/105+BKN250CI",
             wind = "300,15",
-            camera = "cockpit",
         ),
         scene(
             name = "bay-cumulus-sunset",
@@ -1473,7 +1384,6 @@ gallery(
             date = "2026-06-21",
             time = "03:15",
             wind = "300,10",
-            camera = "cockpit",
         ),
         scene(
             name = "san-francisco-overcast-night",
@@ -1488,7 +1398,6 @@ gallery(
             clouds = "OVC015ST/025",
             date = "2026-06-15",
             time = "07:00",
-            camera = "cockpit",
         ),
         scene(
             name = "bay-moonlit-clouds",
@@ -1503,7 +1412,6 @@ gallery(
             clouds = "BKN035SC/050",
             date = "2026-12-24",
             time = "08:00",
-            camera = "cockpit",
         ),
         scene(
             name = "golden-gate-fog",
@@ -1519,7 +1427,6 @@ gallery(
             date = "2026-07-15",
             time = "16:30",
             wind = "270,10",
-            camera = "cockpit",
         ),
         scene(
             name = "marine-layer-sunset",
@@ -1535,7 +1442,6 @@ gallery(
             date = "2026-07-16",
             time = "03:12",
             wind = "285,15",
-            camera = "cockpit",
         ),
         scene(
             name = "kpao-mist",
@@ -1550,7 +1456,6 @@ gallery(
             visibility = 3,
             aerosol = "maritime-polluted",
             haze_height = 400,
-            camera = "cockpit",
         ),
         scene(
             name = "kpao-final-mist-night",
@@ -1567,7 +1472,6 @@ gallery(
             haze_height = 400,
             date = "2026-06-15",
             time = "07:00",
-            camera = "cockpit",
         ),
         scene(
             name = "bay-clear-air",
@@ -1581,7 +1485,6 @@ gallery(
             pitch = -3,
             visibility = 150,
             aerosol = "continental-clean",
-            camera = "cockpit",
         ),
         scene(
             name = "bay-dust",
@@ -1596,7 +1499,6 @@ gallery(
             visibility = 20,
             aerosol = "desert",
             haze_height = 2000,
-            camera = "cockpit",
         ),
         scene(
             name = "ksfo-above",
@@ -1607,7 +1509,6 @@ gallery(
             agl = 900,
             heading = 0,
             pitch = -90,
-            camera = "cockpit",
         ),
         scene(
             name = "ksfo-final",
@@ -1619,7 +1520,6 @@ gallery(
             heading = 298,
             pitch = -3,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "ksfo-final-night",
@@ -1630,7 +1530,6 @@ gallery(
             agl = 36,
             heading = 298,
             pitch = -3,
-            camera = "cockpit",
             date = "2026-06-15",
             time = "07:00",
         ),
@@ -1643,7 +1542,6 @@ gallery(
             agl = 45,
             heading = 298,
             pitch = -3,
-            camera = "cockpit",
             date = "2026-04-20",
             time = "19:00",
             compared = "landmarks",
@@ -1657,7 +1555,6 @@ gallery(
             agl = 40,
             heading = 10,
             pitch = -2,
-            camera = "cockpit",
             date = "2026-04-20",
             time = "19:00",
             compared = "landmarks",
@@ -1671,7 +1568,6 @@ gallery(
             agl = 60,
             heading = 318,
             pitch = -4,
-            camera = "cockpit",
             date = "2026-04-20",
             time = "19:00",
             compared = "landmarks",
@@ -1685,7 +1581,6 @@ gallery(
             agl = 457,
             heading = 290,
             pitch = -18,
-            camera = "cockpit",
             date = "2026-04-20",
             time = "19:00",
             compared = "landmarks",
@@ -1699,7 +1594,6 @@ gallery(
             agl = 2,
             heading = 335,
             pitch = 3,
-            camera = "cockpit",
             date = "2026-04-20",
             time = "19:00",
             compared = "landmarks",
@@ -1713,7 +1607,6 @@ gallery(
             agl = 457,
             heading = 290,
             pitch = -18,
-            camera = "cockpit",
             date = "2026-04-21",
             time = "02:55",
             compared = "landmarks",
@@ -1727,7 +1620,6 @@ gallery(
             agl = 457,
             heading = 290,
             pitch = -18,
-            camera = "cockpit",
             date = "2026-06-15",
             time = "07:00",
             compared = "landmarks",
@@ -1741,7 +1633,6 @@ gallery(
             agl = 2,
             heading = 335,
             pitch = 3,
-            camera = "cockpit",
             date = "2026-06-15",
             time = "07:00",
             compared = "landmarks",
@@ -1755,7 +1646,6 @@ gallery(
             agl = 14,
             heading = 20,
             pitch = -4,
-            camera = "cockpit",
             date = "2026-04-20",
             time = "19:00",
             compared = "landmarks",
@@ -1769,7 +1659,6 @@ gallery(
             agl = 14,
             heading = 20,
             pitch = -4,
-            camera = "cockpit",
             date = "2026-06-15",
             time = "07:00",
             compared = "landmarks",
@@ -1783,7 +1672,6 @@ gallery(
             agl = 60,
             heading = 20,
             pitch = -10,
-            camera = "cockpit",
             date = "2026-04-20",
             time = "19:00",
             compared = "landmarks",
@@ -1798,7 +1686,6 @@ gallery(
             heading = 318,
             pitch = -4,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "port-of-oakland",
@@ -1811,7 +1698,6 @@ gallery(
             heading = 62,
             pitch = -7,
             time = "00:00",
-            camera = "cockpit",
         ),
         scene(
             name = "pier-80",
@@ -1824,7 +1710,6 @@ gallery(
             heading = 298,
             pitch = -11,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "cow-palace",
@@ -1837,7 +1722,6 @@ gallery(
             heading = 72,
             pitch = -14,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "downtown-san-francisco",
@@ -1850,7 +1734,6 @@ gallery(
             heading = 285,
             pitch = -5,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "downtown-from-treasure-island",
@@ -1864,7 +1747,6 @@ gallery(
             pitch = 1,
             date = "2023-07-18",
             time = "21:15",
-            camera = "cockpit",
         ),
         scene(
             name = "downtown-san-francisco-night",
@@ -1878,7 +1760,6 @@ gallery(
             pitch = -5,
             date = "2026-06-15",
             time = "07:00",
-            camera = "cockpit",
         ),
         scene(
             name = "ucsf-helipad",
@@ -1890,7 +1771,6 @@ gallery(
             agl = 76,
             heading = 265,
             pitch = -18,
-            camera = "cockpit",
         ),
         scene(
             name = "ucsf-helipad-night",
@@ -1904,7 +1784,6 @@ gallery(
             pitch = -18,
             date = "2026-06-15",
             time = "07:00",
-            camera = "cockpit",
         ),
         scene(
             name = "apple-park",
@@ -1917,7 +1796,6 @@ gallery(
             heading = 298,
             pitch = -31,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "kgo-towers",
@@ -1930,7 +1808,6 @@ gallery(
             heading = 283,
             pitch = -15,
             time = "17:00",
-            camera = "cockpit",
         ),
         scene(
             name = "san-mateo-hayward",
@@ -1943,7 +1820,6 @@ gallery(
             heading = 22,
             pitch = -8,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "san-mateo-power-line",
@@ -1956,7 +1832,6 @@ gallery(
             heading = 12,
             pitch = -2,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "mount-tamalpais",
@@ -1968,7 +1843,6 @@ gallery(
             heading = 310,
             pitch = -4,
             time = "18:00",
-            camera = "cockpit",
         ),
         scene(
             name = "palace-of-fine-arts",
@@ -1980,7 +1854,6 @@ gallery(
             agl = 94,
             heading = 252,
             pitch = -10,
-            camera = "cockpit",
         ),
         scene(
             name = "alcatraz",
@@ -1993,7 +1866,6 @@ gallery(
             heading = 208,
             pitch = -9,
             time = "15:30",
-            camera = "cockpit",
         ),
         scene(
             name = "sutro-tower",
@@ -2006,7 +1878,6 @@ gallery(
             heading = 145,
             pitch = -4,
             time = "20:00:00.23",
-            camera = "cockpit",
         ),
         scene(
             name = "richmond-san-rafael",
@@ -2019,7 +1890,6 @@ gallery(
             heading = 6,
             pitch = 1,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "moffett-field",
@@ -2032,7 +1902,6 @@ gallery(
             heading = 284,
             pitch = -9,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "stanford",
@@ -2045,7 +1914,6 @@ gallery(
             heading = 279,
             pitch = -12,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "linear-accelerator",
@@ -2058,7 +1926,6 @@ gallery(
             heading = 76,
             pitch = -10,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "oracle-park",
@@ -2071,7 +1938,6 @@ gallery(
             heading = 122,
             pitch = -43,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "levis-stadium",
@@ -2084,7 +1950,6 @@ gallery(
             heading = 224,
             pitch = -33,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "oakland-coliseum",
@@ -2097,7 +1962,6 @@ gallery(
             heading = 311,
             pitch = -32,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "chase-center",
@@ -2110,7 +1974,6 @@ gallery(
             heading = 275,
             pitch = -24,
             time = "20:00",
-            camera = "cockpit",
         ),
         scene(
             name = "sap-center",
@@ -2123,7 +1986,6 @@ gallery(
             heading = 305,
             pitch = -33,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "stanford-stadium",
@@ -2136,7 +1998,6 @@ gallery(
             heading = 225,
             pitch = -29,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "california-memorial-stadium",
@@ -2149,7 +2010,6 @@ gallery(
             heading = 65,
             pitch = -35,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "paypal-park",
@@ -2162,7 +2022,6 @@ gallery(
             heading = 211,
             pitch = -31,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "cefcu-stadium",
@@ -2175,7 +2034,6 @@ gallery(
             heading = 310,
             pitch = -33,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "kezar-stadium",
@@ -2188,7 +2046,6 @@ gallery(
             heading = 140,
             pitch = -53,
             time = "20:00",
-            camera = "cockpit",
         ),
         scene(
             name = "candlestick-point",
@@ -2201,7 +2058,6 @@ gallery(
             heading = 288,
             pitch = -18,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "diablo-summit-beacon",
@@ -2214,7 +2070,6 @@ gallery(
             heading = 304,
             pitch = -19,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "lick-observatory",
@@ -2227,7 +2082,6 @@ gallery(
             heading = 248,
             pitch = -14,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "mount-umunhum",
@@ -2240,7 +2094,6 @@ gallery(
             heading = 310,
             pitch = -14,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "nvidia-headquarters",
@@ -2253,7 +2106,6 @@ gallery(
             heading = 327,
             pitch = -25,
             time = "00:30",
-            camera = "cockpit",
         ),
         scene(
             name = "meta-roof-parks",
@@ -2266,7 +2118,6 @@ gallery(
             heading = 53,
             pitch = -23,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "meta-low-pass",
@@ -2279,7 +2130,6 @@ gallery(
             heading = 66,
             pitch = -7,
             time = "20:30",
-            camera = "cockpit",
         ),
         scene(
             name = "meta-classic",
@@ -2292,7 +2142,6 @@ gallery(
             heading = 24,
             pitch = -29,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "meta-west-night",
@@ -2305,7 +2154,6 @@ gallery(
             heading = 65,
             pitch = -18,
             time = "05:30",
-            camera = "cockpit",
         ),
         scene(
             name = "googleplex",
@@ -2318,7 +2166,6 @@ gallery(
             heading = 34,
             pitch = -32,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "google-charleston",
@@ -2331,7 +2178,6 @@ gallery(
             heading = 44,
             pitch = -30,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "google-bay-view",
@@ -2344,7 +2190,6 @@ gallery(
             heading = 318,
             pitch = -29,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "google-caribbean",
@@ -2357,7 +2202,6 @@ gallery(
             heading = 197,
             pitch = -29,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "google-low-pass",
@@ -2370,7 +2214,6 @@ gallery(
             heading = 17,
             pitch = -10,
             time = "20:30",
-            camera = "cockpit",
         ),
         scene(
             name = "google-night",
@@ -2383,7 +2226,6 @@ gallery(
             heading = 53,
             pitch = -16,
             time = "05:30",
-            camera = "cockpit",
         ),
         scene(
             name = "shoreline-amphitheatre",
@@ -2396,7 +2238,6 @@ gallery(
             heading = 112,
             pitch = -20,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "ames-wind-tunnel",
@@ -2409,7 +2250,6 @@ gallery(
             heading = 101,
             pitch = -20,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "stanford-dish",
@@ -2422,7 +2262,6 @@ gallery(
             heading = 225,
             pitch = -19,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "palo-alto-towers",
@@ -2435,7 +2274,6 @@ gallery(
             heading = 250,
             pitch = -20,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "marin-civic-center",
@@ -2448,7 +2286,6 @@ gallery(
             heading = 302,
             pitch = -19,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "ferry-building",
@@ -2461,7 +2298,6 @@ gallery(
             heading = 250,
             pitch = -17,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "music-concourse",
@@ -2474,7 +2310,6 @@ gallery(
             heading = 233,
             pitch = -24,
             time = "23:30",
-            camera = "cockpit",
         ),
         scene(
             name = "fourth-and-king",
@@ -2487,7 +2322,6 @@ gallery(
             heading = 221,
             pitch = -26,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "san-jose-diridon",
@@ -2500,7 +2334,6 @@ gallery(
             heading = 153,
             pitch = -30,
             time = "18:30",
-            camera = "cockpit",
         ),
         scene(
             name = "oracle-redwood-shores",
@@ -2513,7 +2346,6 @@ gallery(
             heading = 355,
             pitch = -10,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "oracle-redwood-shores-night",
@@ -2527,7 +2359,6 @@ gallery(
             pitch = -10,
             date = "2026-06-15",
             time = "07:00",
-            camera = "cockpit",
         ),
         scene(
             name = "pillar-point-harbour",
@@ -2540,7 +2371,6 @@ gallery(
             heading = 296,
             pitch = -7,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "dumbarton-rail",
@@ -2553,7 +2383,6 @@ gallery(
             heading = 351,
             pitch = -7,
             time = "20:00",
-            camera = "cockpit",
         ),
         scene(
             name = "pacifica-south",
@@ -2565,7 +2394,6 @@ gallery(
             heading = 33,
             pitch = -16,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "pacifica-north",
@@ -2577,7 +2405,6 @@ gallery(
             heading = 151,
             pitch = -16,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "tomales-point",
@@ -2589,7 +2416,6 @@ gallery(
             heading = 145,
             pitch = -22,
             time = "20:00",
-            camera = "cockpit",
         ),
         scene(
             name = "berkeley-campanile",
@@ -2602,7 +2428,6 @@ gallery(
             heading = 52,
             pitch = -12,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "berkeley-east",
@@ -2615,7 +2440,6 @@ gallery(
             heading = 269,
             pitch = -12,
             time = "17:30",
-            camera = "cockpit",
         ),
         scene(
             name = "colma-cemeteries",
@@ -2628,7 +2452,6 @@ gallery(
             heading = 350,
             pitch = -32,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "oakland-temple-day",
@@ -2636,7 +2459,7 @@ gallery(
             title = "Oakland Temple from the Bay",
             about = "Five spires above the Oakland hillside; north and west facades, roads and neighboring buildings.",
             lat = 37.8086, lon = -122.2005, agl = 80,
-            heading = 127, pitch = -18, time = "19:00", camera = "cockpit",
+            heading = 127, pitch = -18, time = "19:00",
         ),
         scene(
             name = "oakland-temple-night",
@@ -2644,7 +2467,7 @@ gallery(
             title = "Oakland Temple illuminated",
             about = "Golden floodlighting and internally illuminated gold and blue lattice spires on Temple Hill.",
             lat = 37.8086, lon = -122.2005, agl = 80,
-            heading = 127, pitch = -18, time = "05:00", camera = "cockpit",
+            heading = 127, pitch = -18, time = "05:00",
         ),
         scene(
             name = "oakland-temple-bay-approach",
@@ -2652,7 +2475,7 @@ gallery(
             title = "Temple Hill on approach from the Bay",
             about = "Distant five-spire landmark on the Oakland hillside from the southwest.",
             lat = 37.791, lon = -122.230, agl = 420,
-            heading = 56, pitch = -4, time = "19:00", camera = "cockpit",
+            heading = 56, pitch = -4, time = "19:00",
         ),
         scene(
             name = "mountain-view-cemetery",
@@ -2665,7 +2488,6 @@ gallery(
             heading = 20,
             pitch = -32,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "costco-richmond",
@@ -2678,7 +2500,6 @@ gallery(
             heading = 190,
             pitch = -23,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "costco-newark",
@@ -2691,7 +2512,6 @@ gallery(
             heading = 200,
             pitch = -22,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "costco-business",
@@ -2704,7 +2524,6 @@ gallery(
             heading = 190,
             pitch = -22,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "costco-vallejo",
@@ -2717,7 +2536,6 @@ gallery(
             heading = 45,
             pitch = -26,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "costco-logo",
@@ -2730,7 +2548,6 @@ gallery(
             heading = 180,
             pitch = -18,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "ocean-beach",
@@ -2742,7 +2559,6 @@ gallery(
             heading = 90,
             pitch = -28,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "stinson-beach",
@@ -2754,7 +2570,6 @@ gallery(
             heading = 30,
             pitch = -28,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "rocky-coast",
@@ -2766,7 +2581,6 @@ gallery(
             heading = 45,
             pitch = -28,
             time = "19:00",
-            camera = "cockpit",
         ),
         scene(
             name = "dutch-windmill",
@@ -2774,7 +2588,7 @@ gallery(
             title = "Dutch Windmill",
             about = "Golden Gate Park windmills: terrain placement, open sails and distinct tower profiles from Ocean Beach.",
             lat = 37.77025, lon = -122.51065, agl = 30, heading = 78, pitch = -8,
-            time = "20:00", camera = "cockpit",
+            time = "20:00",
         ),
         scene(
             name = "murphy-windmill",
@@ -2782,7 +2596,7 @@ gallery(
             title = "Murphy Windmill",
             about = "Golden Gate Park windmills: terrain placement, open sails and distinct tower profiles from Ocean Beach.",
             lat = 37.76465, lon = -122.5101, agl = 37, heading = 72, pitch = -9,
-            time = "20:00", camera = "cockpit",
+            time = "20:00",
         ),
         scene(
             name = "windmills-offshore",
@@ -2790,7 +2604,7 @@ gallery(
             title = "Windmills Offshore",
             about = "Golden Gate Park windmills: terrain placement, open sails and distinct tower profiles from Ocean Beach.",
             lat = 37.7678, lon = -122.5185, agl = 110, heading = 88, pitch = -10,
-            time = "20:00", camera = "cockpit",
+            time = "20:00",
         ),
         scene(
             name = "oakland-containers-aerial",
@@ -2803,7 +2617,6 @@ gallery(
             heading = 65,
             pitch = -50,
             time = "00:00",
-            camera = "cockpit",
         ),
         scene(
             name = "oakland-low-sun",
@@ -2817,7 +2630,6 @@ gallery(
             pitch = -8,
             date = "2026-12-23",
             time = "00:35",
-            camera = "cockpit",
         ),
         scene(
             name = "oakland-containers-low",
@@ -2830,27 +2642,26 @@ gallery(
             heading = 35,
             pitch = -8,
             time = "00:00",
-            camera = "cockpit",
         ),
         scene(
             name = "byron-wind-farm-day",
             compared = "landmarks", title = "Vasco Road wind farm by day",
             about = "Turning Mitsubishi and Siemens rotors on the ridges southwest of Byron.",
             lat = 37.7977, lon = -121.6494, agl = 110, heading = 107, pitch = -7,
-            time = "20:00", wind = "290,18", camera = "cockpit",
+            time = "20:00", wind = "290,18",
         ),
         scene(
             name = "byron-wind-farm-night",
             compared = "landmarks", title = "Vasco Road wind farm by night",
             about = "The red nacelle lights across the Vasco Road projects, seen from the north.",
             lat = 37.825, lon = -121.659, agl = 350, heading = 161, pitch = -5,
-            time = "07:00", wind = "290,18", camera = "cockpit",
+            time = "07:00", wind = "290,18",
         ),
         scene(
             name = "kpao-east-night", title = "East from above Palo Alto by night",
             about = "The far wind farms past the East Bay hills, 50 to 60 km off: their red lights are below what the eye sees.",
             lat = 37.461, lon = -122.115, agl = 1000, heading = 52, pitch = -3,
-            time = "07:00", wind = "290,18", camera = "cockpit",
+            time = "07:00", wind = "290,18",
         ),
         scene(
             name = "slac-tunnel-entrance",
@@ -2862,7 +2673,6 @@ gallery(
             agl = 13.4,
             heading = 81.5,
             pitch = 0,
-            camera = "cockpit",
         ),
         scene(
             name = "slac-tunnel-inside",
@@ -2874,7 +2684,6 @@ gallery(
             agl = 3.6,
             heading = 81.5,
             pitch = 0,
-            camera = "cockpit",
         ),
         scene(
             name = "slac-tunnel-entrance-night",
@@ -2886,7 +2695,6 @@ gallery(
             agl = 13.4,
             heading = 81.5,
             pitch = 0,
-            camera = "cockpit",
             date = "2026-06-15",
             time = "07:00",
         ),
@@ -2900,7 +2708,6 @@ gallery(
             agl = 3.6,
             heading = 81.5,
             pitch = 0,
-            camera = "cockpit",
             date = "2026-06-15",
             time = "07:00",
         ),
@@ -2917,7 +2724,6 @@ gallery(
             sway = "6.67,20",
             date = "2026-04-21",
             time = "02:40",
-            camera = "cockpit",
         ),
         scene(
             name = "sf-civic-center",
@@ -2931,7 +2737,6 @@ gallery(
             agl = 138,
             heading = 277,
             pitch = -15,
-            camera = "cockpit",
         ),
         scene(
             name = "refinery-low",
@@ -2943,7 +2748,6 @@ gallery(
             agl = 300,
             heading = 48,
             pitch = -13,
-            camera = "cockpit",
         ),
         scene(
             name = "refinery-low-night",
@@ -2957,7 +2761,6 @@ gallery(
             pitch = -13,
             date = "2026-06-15",
             time = "07:00",
-            camera = "cockpit",
         ),
         scene(
             name = "refinery-5km-night",
@@ -2971,7 +2774,6 @@ gallery(
             pitch = -7,
             date = "2026-06-15",
             time = "07:00",
-            camera = "cockpit",
         ),
         scene(
             name = "refinery-15km-night",
@@ -2985,7 +2787,6 @@ gallery(
             pitch = -5,
             date = "2026-06-15",
             time = "07:00",
-            camera = "cockpit",
         ),
         scene(
             name = "soma-noon",
@@ -2999,7 +2800,6 @@ gallery(
             speed = 300,
             date = "2026-12-10",
             time = "20:02",
-            camera = "cockpit",
         ),
         scene(
             name = "traffic-101-day",
@@ -3011,7 +2811,6 @@ gallery(
             heading = 306,
             pitch = -8,
             speed = 0,
-            camera = "cockpit",
         ),
         scene(
             name = "traffic-101-night",
@@ -3023,7 +2822,6 @@ gallery(
             heading = 306,
             pitch = -8,
             speed = 0,
-            camera = "cockpit",
             date = "2026-06-15",
             time = "05:00",
         ),
@@ -3036,7 +2834,6 @@ gallery(
             agl = 300,
             heading = 0,
             pitch = -40,
-            camera = "cockpit",
         ),
         scene(
             name = "downtown-from-bay-bridge",
@@ -3048,7 +2845,6 @@ gallery(
             agl = 300,
             heading = 288,
             pitch = -7,
-            camera = "cockpit",
         ),
         scene(
             name = "downtown-from-twin-peaks",
@@ -3060,7 +2856,6 @@ gallery(
             agl = 35,
             heading = 47,
             pitch = -2,
-            camera = "cockpit",
         ),
         scene(
             name = "downtown-from-overhead",
@@ -3072,7 +2867,6 @@ gallery(
             agl = 1500,
             heading = 0,
             pitch = -90,
-            camera = "cockpit",
         ),
         scene(
             name = "combat-balloon",
@@ -3086,7 +2880,6 @@ gallery(
             agl = 525,
             heading = 321.8,
             aircraft = "f4u",
-            camera = "cockpit",
         ),
         scene(
             name = "combat-zeppelin",
@@ -3100,7 +2893,6 @@ gallery(
             agl = 450,
             heading = 278,
             aircraft = "f4u",
-            camera = "cockpit",
         ),
         scene(
             name = "combat-guns",
@@ -3262,7 +3054,6 @@ rust_test(
     size = "small",
     srcs = ["sequence_test.rs"],
     data = [":sequence_batch7_night"],
-    edition = "2024",
     env = {"PICTURES": "$(rootpaths :sequence_batch7_night)"},
     # Drawing the pictures is minutes of the CPU.
     tags = ["manual"],
@@ -3286,7 +3077,6 @@ rust_test(
     size = "small",
     srcs = ["sea_spectrum_test.rs"],
     data = [":%s.png" % s for s in SEA_PATCHES],
-    edition = "2024",
     env = {"PICTURES": ";".join(["$(rootpath :%s.png)@%s" % (s, p) for s, ps in SEA_PATCHES.items() for p in ps])},
     rustc_flags = ["-Copt-level=3"],
     # Drawing the pictures is minutes of the CPU.
@@ -3299,7 +3089,6 @@ rust_test(
     size = "small",
     srcs = ["hybrid_test.rs"],
     data = [":tested%s/%s.%s" % (samples, s, kind) for s in HYBRID_TESTED for samples in ["4", "farthin", "hybrid"] for kind in ["png", "counts.json"]],
-    edition = "2024",
     env = {"SCENES": ",".join(HYBRID_TESTED)},
     # Drawing the pictures is minutes of the CPU.
     tags = ["manual"],
@@ -3317,7 +3106,6 @@ rust_binary(
     name = "accept_alone",
     srcs = ["src/accept.rs"],
     crate_name = "accept",
-    edition = "2024",
     deps = [
         ":gallery",
         "@crates//:clap",
@@ -3336,7 +3124,6 @@ rust_test(
         "testdata/bay-noon.json",
         "testdata/bay-noon.png",
     ],
-    edition = "2024",
     env = {
         "ACCEPT": "$(rootpath :accept_alone)",
         "PICTURES": "$(rootpaths testdata/alcatraz.json) $(rootpaths testdata/alcatraz.png) $(rootpaths testdata/bay-noon.json) $(rootpaths testdata/bay-noon.png)",
@@ -3352,7 +3139,6 @@ browser_test(
         "SERVER": "$(rootpath //server:stage)",
         "CAMPUSES": "$(rootpath //assets/landmarks:hospital_footprints)",
     },
-    edition = "2024",
     size = "large",
     tags = ["cpu:4", "manual"],
     deps = [":gallery", "//browser", "//building", "//geodesy", "@crates//:serde", "@crates//:serde_json"],
@@ -3366,7 +3152,6 @@ browser_test(
     srcs = ["hospital_windows.rs"],
     data = ["//server:stage"],
     env = {"SERVER": "$(rootpath //server:stage)"},
-    edition = "2024",
     tags = ["manual"],
     deps = [":gallery", "//browser", "@crates//:serde_json"],
 )

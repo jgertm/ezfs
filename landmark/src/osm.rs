@@ -31,7 +31,7 @@
 //! the Open Database License, and says so in `attribution`. README,
 //! "Landmarks", says what that asks for.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fs, path::Path};
 
 use serde::{Deserialize, Serialize};
 
@@ -110,6 +110,11 @@ impl Extract {
         serde_json::from_str(json).map_err(|e| e.to_string())
     }
 
+    pub fn read(path: &Path) -> Result<Extract, String> {
+        let json = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Extract::from_json(&json).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
     /// The node of an id. Nodes are sorted by id.
     pub fn node(&self, id: i64) -> Option<&Node> {
         self.nodes.binary_search_by_key(&id, |n| n.id).ok().map(|i| &self.nodes[i])
@@ -124,6 +129,15 @@ impl Extract {
     /// nodes, degrees. `None` if a node is missing from the file.
     pub fn line(&self, way: &Way) -> Option<Vec<(f64, f64)>> {
         way.nodes.iter().map(|&id| self.node(id).map(|n| (n.lat, n.lon))).collect()
+    }
+
+    /// The corners of the closed way of an id, degrees, each once.
+    pub fn outline(&self, id: i64) -> Result<Vec<(f64, f64)>, String> {
+        let mut corners = self.way(id).and_then(|w| self.line(w)).ok_or_else(|| format!("way {id} or a node of it is not in the map"))?;
+        if corners.len() < 4 || corners.pop() != corners.first().copied() {
+            return Err(format!("way {id} is not a closed outline"));
+        }
+        Ok(corners)
     }
 }
 

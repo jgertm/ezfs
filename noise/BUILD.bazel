@@ -6,7 +6,6 @@ load("//gallery:browser.bzl", "browser_test")
 rust_library(
     name = "noise",
     srcs = glob(["src/**/*.rs"]),
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//geodesy",
@@ -21,7 +20,6 @@ rust_test(
     size = "small",
     compile_data = ["//render:shaders"],
     crate = ":noise",
-    edition = "2024",
     deps = ["@crates//:xxhash-rust"],
 )
 
@@ -31,7 +29,6 @@ rust_test(
         name = name + "_test",
         size = "small",
         srcs = ["tests/{}.rs".format(name)],
-        edition = "2024",
         deps = [":noise"] + deps,
     )
     for name, deps in {
@@ -51,12 +48,9 @@ browser_test(
     compile_data = ["//render:wgsl"],
     data = ["//server:shaders"],
     rustc_env = {"SHADERS": "$${pwd}/$(BINDIR)/render/wgsl"},
-    edition = "2024",
     env = {"SERVER": "$(rootpath //server:shaders)"},
     deps = [
         ":noise",
-        "//browser",
-        "//gallery",
-        "@crates//:serde_json",
+        "//render:compute",
     ],
 )

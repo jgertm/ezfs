@@ -5,11 +5,7 @@ use landmark::{mesh::material, osm::Extract, plan::{Plan, inside}};
 use serde_json::{Value, json};
 
 fn percentile(mut values: Vec<f64>, p: f64) -> Result<f64, String> {
-    if values.is_empty() {
-        return Err("empty campanile section".into());
-    }
-    values.sort_unstable_by(f64::total_cmp);
-    Ok(values[((values.len() - 1) as f64 * p).round() as usize])
+    super::lidar::quantile(&mut values, p).ok_or("empty campanile section".into())
 }
 
 pub fn survey(
@@ -32,14 +28,11 @@ pub fn survey(
             .get("height")
             .and_then(|v| v.parse::<f64>().ok())
             .ok_or("mapped tier needs height")?;
-        let mut line = map.line(w).ok_or("open tower part")?;
-        line.pop();
-        let poly: Vec<_> = line
+        let poly: Vec<_> = map
+            .outline(*id)?
             .into_iter()
             .map(|(lat, lon)| {
-                plan.of(geodesy::to_ecef(geodesy::Geodetic::from_degrees(
-                    lat, lon, 0.,
-                )))
+                plan.flat(lat, lon)
                 .truncate()
                 .to_array()
             })

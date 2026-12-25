@@ -12,7 +12,6 @@ rust_library(
         "@chrome//:libs",
         "@chrome//:libs_root",
     ],
-    edition = "2024",
     rustc_env = {
         "CHROME": "$(rlocationpath @chrome//:headless_shell)",
         "LIBS_ROOT": "$(rlocationpath @chrome//:libs_root)",
@@ -37,7 +36,6 @@ rust_library(
 rust_binary(
     name = "capture",
     srcs = ["src/main.rs"],
-    edition = "2024",
     deps = [
         ":browser",
         "@crates//:clap",
@@ -49,7 +47,6 @@ browser_test(
     size = "small",
     srcs = ["tests/ends.rs"],
     data = [":capture"],
-    edition = "2024",
     env = {"CAPTURE": "$(rootpath :capture)"},
     deps = ["@crates//:libc"],
 )

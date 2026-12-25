@@ -114,13 +114,7 @@ struct Survey<'a> {
     measurements: Value,
 }
 fn q(mut heights: Vec<f64>, fraction: f64) -> Result<f64, String> {
-    let n = heights
-        .len()
-        .checked_sub(1)
-        .ok_or("no lidar in measurement")?;
-    Ok(*heights
-        .select_nth_unstable_by((n as f64 * fraction).round() as usize, f64::total_cmp)
-        .1)
+    lidar::quantile(&mut heights, fraction).ok_or("no lidar in measurement".into())
 }
 impl Survey<'_> {
     fn ring(&self, nodes: &[i64], outer: bool) -> Result<Ring, String> {
@@ -133,7 +127,7 @@ impl Survey<'_> {
                 let n = self.map.node(*id).ok_or("missing vertex")?;
                 Ok(self
                     .plan
-                    .of(geodesy::to_ecef(Geodetic::from_degrees(n.lat, n.lon, 0.)))
+                    .flat(n.lat, n.lon)
                     .truncate()
                     .to_array())
             })
@@ -200,13 +194,7 @@ impl Survey<'_> {
         rings: &[Ring],
         sample: impl Fn(u8, DVec3, u16) -> T,
     ) -> Result<Vec<T>, String> {
-        let mut lo = DVec2::splat(f64::INFINITY);
-        let mut hi = -lo;
-        for a in rings.iter().flatten() {
-            let p = DVec2::from_array(*a);
-            lo = lo.min(p);
-            hi = hi.max(p);
-        }
+        let (lo, hi) = lidar::extent(rings.iter().flatten().map(|p| DVec2::from_array(*p)));
         local_cloud::samples(
             &self.args.lidar,
             &self.plan,
@@ -278,7 +266,7 @@ fn roof_grid(ring: &Ring, pts: &[DVec3], base: f64, kind: &str, pitch: f64, cell
 }
 fn main() -> Result<(), String> {
     let a = Args::parse();
-    let map = Extract::from_json(&fs::read_to_string(&a.map).map_err(|e| e.to_string())?)?;
+    let map = Extract::read(&a.map)?;
     let (origin, name) = match a.site {
         Site::Station { area, .. } => {
             let r = map

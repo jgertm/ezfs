@@ -66,7 +66,6 @@ TOOL_DEPS = {
         name = "modeller_" + tool,
         srcs = ["src/main.rs"] + ["src/" + file for file in files],
         crate_root = "src/main.rs",
-        edition = "2024",
         rustc_flags = CHECKED + ["--cfg=tool_" + tool],
         aliases = {LANDMARK[tool]: "landmark"} | {dep: alias for dep, alias in TOOL_ALIASES.items() if dep in TOOL_DEPS[tool]},
         visibility = ["//visibility:public"],
@@ -81,7 +80,6 @@ TOOL_DEPS = {
 rust_binary(
     name = "modeller",
     srcs = glob(["src/**/*.rs"]),
-    edition = "2024",
     rustc_flags = CHECKED + ["--cfg=tool_" + tool for tool in TOOLS],
     aliases = {"//terrain:format": "terrain"},
     visibility = ["//visibility:public"],
@@ -94,52 +92,44 @@ rust_binary(
     name = "modeller_masts",
     srcs = ["masts.rs"],
     crate_root = "masts.rs",
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//landmark/format",
+        "//landmark/levels",
         "//landmark/mast",
         "//landmark/mast/description",
-        "//laps",
         "@crates//:clap",
-        "@crates//:glam",
         "@crates//:serde",
-        "@crates//:serde_json",
     ],
 )
 rust_binary(
     name = "modeller_rotundas",
     srcs = ["rotundas.rs", "terraces.rs"],
     crate_root = "rotundas.rs",
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//landmark/format",
+        "//landmark/levels",
         "//landmark/rotunda",
         "//building",
         "//geodesy",
         "//landmark/gantry",
         "@crates//:serde",
-        "//laps",
         "@crates//:clap",
         "@crates//:glam",
-        "@crates//:serde_json",
     ],
 )
 rust_binary(
     name = "modeller_highrises",
     srcs = ["highrises.rs"],
     crate_root = "highrises.rs",
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//landmark/format",
+        "//landmark/levels",
         "//landmark/highrise",
         "@crates//:serde",
-        "//laps",
         "@crates//:clap",
-        "@crates//:glam",
-        "@crates//:serde_json",
     ],
 )
 
@@ -148,16 +138,14 @@ rust_binary(
     srcs = ["halls.rs"],
     crate_root = "halls.rs",
     rustc_flags = ["--check-cfg=cfg(port_terminal)"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//landmark/format",
+        "//landmark/levels",
         "//landmark/hall",
         "@crates//:serde",
-        "//laps",
         "@crates//:clap",
         "@crates//:glam",
-        "@crates//:serde_json",
     ],
 )
 
@@ -166,17 +154,15 @@ rust_binary(
     srcs = ["halls.rs"],
     crate_root = "halls.rs",
     rustc_flags = ["--cfg=port_terminal", "--check-cfg=cfg(port_terminal)"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//landmark/format",
+        "//landmark/levels",
         "//landmark/hall",
         "//landmark/gantry",
         "@crates//:serde",
-        "//laps",
         "@crates//:clap",
         "@crates//:glam",
-        "@crates//:serde_json",
     ],
 )
 
@@ -184,7 +170,6 @@ rust_binary(
     name = "modeller_quays",
     crate_root = "quays.rs",
     srcs = ["quays.rs", "containers.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
-    deps = ["//noise", "//geodesy", "//landmark/gantry", "//landmark/format", "//laps", "@crates//:clap", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
+    deps = ["//noise", "//geodesy", "//landmark/gantry", "//landmark/format", "//landmark/levels", "@crates//:clap", "@crates//:glam", "@crates//:serde"],
 )

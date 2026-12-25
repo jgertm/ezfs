@@ -24,7 +24,6 @@ rust_library(
     rustc_flags = DEVELOPMENT,
     srcs = glob(["src/**/*.rs"]),
     compile_data = [":devices"],
-    edition = "2024",
     rustc_env = {"EZFS_DEVICES": "$(execpath :devices)"},
     visibility = ["//visibility:public"],
     deps = [
@@ -39,7 +38,6 @@ rust_test(
     size = "small",
     compile_data = [":devices"],
     crate = ":input",
-    edition = "2024",
     rustc_env = {"EZFS_DEVICES": "$(execpath :devices)"},
 )
 

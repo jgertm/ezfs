@@ -4,7 +4,6 @@ rust_library(
     name = "rotunda",
     crate_name = "rotunda",
     srcs = ["lib.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = ["//landmark/format", "@crates//:glam"],
 )

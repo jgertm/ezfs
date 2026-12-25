@@ -657,34 +657,24 @@ pub fn set_hash(keys: impl Iterator<Item = u64>) -> u64 {
     .fold(0u64, u64::wrapping_add)
 }
 
-/// POSIX ms as ISO 8601 UTC with ms, `2026-12-13T10:15:00.250Z`. The
-/// civil date is Howard Hinnant's `civil_from_days`
-/// (https://howardhinnant.github.io/date_algorithms.html).
+/// POSIX ms as ISO 8601 UTC with ms, `2026-12-13T10:15:00.250Z`.
 pub fn iso(ms: f64) -> String {
-    let (date, rest) = civil(ms);
+    let (date, rest) = date(ms);
     let ms_of_day = rest;
     format!("{date}T{:02}:{:02}:{:02}.{:03}Z", ms_of_day / 3_600_000, ms_of_day / 60_000 % 60, ms_of_day / 1000 % 60, ms_of_day % 1000)
 }
 
 /// POSIX ms as a compact UTC stamp, `20261213T101500Z`.
 pub fn stamp(ms: f64) -> String {
-    let (date, rest) = civil(ms);
+    let (date, rest) = date(ms);
     format!("{}T{:02}{:02}{:02}Z", date.replace('-', ""), rest / 3_600_000, rest / 60_000 % 60, rest / 1000 % 60)
 }
 
-fn civil(ms: f64) -> (String, i64) {
+fn date(ms: f64) -> (String, i64) {
     let ms = ms.floor() as i64;
     let days = ms.div_euclid(86_400_000);
     let rest = ms.rem_euclid(86_400_000);
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
+    let (year, month, day) = civil::civil_from_days(days);
     (format!("{year:04}-{month:02}-{day:02}"), rest)
 }
 
@@ -699,7 +689,7 @@ pub fn parse_time(text: &str, local: i64) -> Option<f64> {
     }
     let (date, time) = text.split_once(['T', ' '])?;
     let mut d = date.split('-');
-    let (year, month, day): (i64, i64, i64) = (d.next()?.parse().ok()?, d.next()?.parse().ok()?, d.next()?.parse().ok()?);
+    let (year, month, day): (i64, u32, u32) = (d.next()?.parse().ok()?, d.next()?.parse().ok()?, d.next()?.parse().ok()?);
     let (clock, offset) = if let Some(clock) = time.strip_suffix('Z') {
         (clock, 0)
     } else if let Some(at) = time.rfind(['+', '-']) {
@@ -714,14 +704,7 @@ pub fn parse_time(text: &str, local: i64) -> Option<f64> {
     let hours: i64 = c.next()?.parse().ok()?;
     let minutes: i64 = c.next().unwrap_or("0").parse().ok()?;
     let seconds: f64 = c.next().unwrap_or("0").parse().ok()?;
-    // Days from civil: Hinnant's `days_from_civil`.
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (month + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
+    let days = civil::days_from_civil(year, month, day);
     let minutes_utc = days * 1440 + hours * 60 + minutes - offset;
     Some(minutes_utc as f64 * 60_000.0 + seconds * 1000.0)
 }

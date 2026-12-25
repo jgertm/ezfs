@@ -98,37 +98,14 @@ pub fn divide(cell: &Cell, n: usize) -> Vec<Cell> {
         .collect()
 }
 
-/// Days since 1970-01-01 of a civil date (Howard Hinnant's algorithm).
-fn days(y: i64, m: i64, d: i64) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-/// The civil date of days since 1970-01-01.
-pub fn civil(z: i64) -> (i64, i64, i64) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + i64::from(m <= 2), m, d)
-}
-
 /// The UTC date and time, as the address writes them, of a local mean
 /// solar time, hours, on `date` at longitude `lon`, degrees east.
 pub fn utc(date: &str, solar: f64, lon: f64) -> Result<(String, String), String> {
-    let parts: Vec<i64> = date.split('-').map(|p| p.parse::<i64>().map_err(|_| format!("{date}: YYYY-MM-DD"))).collect::<Result<_, _>>()?;
+    let parts: Vec<u32> = date.split('-').map(|p| p.parse::<u32>().map_err(|_| format!("{date}: YYYY-MM-DD"))).collect::<Result<_, _>>()?;
     let [y, m, d] = parts[..] else { return Err(format!("{date}: YYYY-MM-DD")) };
     let minutes = ((solar - lon / 15.0) * 60.0).round() as i64;
-    let day = days(y, m, d) + minutes.div_euclid(24 * 60);
-    let (y, m, d) = civil(day);
+    let day = civil::days_from_civil(y.into(), m, d) + minutes.div_euclid(24 * 60);
+    let (y, m, d) = civil::civil_from_days(day);
     let minutes = minutes.rem_euclid(24 * 60);
     Ok((format!("{y:04}-{m:02}-{d:02}"), format!("{:02}:{:02}", minutes / 60, minutes % 60)))
 }

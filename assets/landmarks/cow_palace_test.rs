@@ -1,29 +1,19 @@
 //! Check the delivered meshes against the operator's 2020 aerial property
 //! map, the historic arena height, and the mapped federal place name.
 use geodesy::Geodetic;
-use landmark::{index::Index, mesh::Model, plan::Plan};
+use landmark::{mesh::Model, plan::Plan};
 use std::fs;
 
 #[test]
 fn the_three_halls_cover_the_surveyed_arena() {
-    let index =
-        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    let arena = index
-        .landmarks
-        .iter()
-        .find(|a| a.name == "Cow Palace")
-        .unwrap();
+    let arena = delivered::landmark("Cow Palace");
     // US Board on Geographic Names, Cow Palace (GNIS 221708). This
     // point identifies the building and lies in its northern half.
     let site = Plan::at(Geodetic::from_degrees(37.707222, -122.419167, 0.));
     for level in &arena.levels {
         let model = Model::decode(&fs::read(&level.path).unwrap()).unwrap();
         let mesh = model.mesh();
-        let points: Vec<_> = mesh
-            .vertices
-            .iter()
-            .map(|v| site.of(mesh.origin + v.position.as_dvec3()))
-            .collect();
+        let points: Vec<_> = delivered::points(&mesh, &site).collect();
         let extremes = |values: Vec<f64>| {
             values
                 .into_iter()

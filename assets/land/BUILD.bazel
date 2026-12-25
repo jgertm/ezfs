@@ -100,7 +100,6 @@ rust_test(
         ":reports",
         ":windows",
     ],
-    edition = "2024",
     deps = [
         "//land",
         "//terrain",

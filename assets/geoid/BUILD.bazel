@@ -36,6 +36,5 @@ rust_test(
     size = "small",
     srcs = ["tiles_test.rs"],
     data = [":shipped"],
-    edition = "2024",
     deps = ["//terrain:geoid"],
 )

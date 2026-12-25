@@ -1,21 +1,12 @@
 //! The delivered pyramid against the surveyed station and architectural heights.
 use geodesy::Geodetic;
-use landmark::{
-    index::Index,
-    mesh::{Model, material},
-    plan::Plan,
-};
+use landmark::{mesh::material, plan::Plan};
 use std::fs;
 
 #[test]
 fn spire_and_both_wings_stand_above_the_four_sided_facade() {
     let read = |file| fs::read_to_string(file).unwrap();
-    let index = Index::from_json(&read("assets/landmarks/landmarks.json")).unwrap();
-    let entry = index
-        .landmarks
-        .iter()
-        .find(|e| e.name == "Transamerica Pyramid")
-        .unwrap();
+    let entry = delivered::landmark("Transamerica Pyramid");
     // USGS NSMP structural station 1239. The published position is rounded
     // to 0.0001 degree, about 7 m to the farthest corner of its rounding cell.
     // https://earthquake.usgs.gov/monitoring/nsmp/arrays/
@@ -34,9 +25,7 @@ fn spire_and_both_wings_stand_above_the_four_sided_facade() {
         .unwrap();
     assert!(beacon.truncate().length() < 7.2, "USGS to cap {beacon:?}");
     for level in &entry.levels {
-        let mesh = Model::decode(&fs::read(&level.path).unwrap())
-            .unwrap()
-            .mesh();
+        let mesh = delivered::mesh(level);
         let pts: Vec<_> = mesh
             .vertices
             .iter()

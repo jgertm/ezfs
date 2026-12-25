@@ -1009,7 +1009,7 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
             let scale = road::dimensions::metres_per_degree(lat0);
             let plane = |(lat, lon): (f64, f64)| DVec2::new((lon - lon0) * scale[0], (lat - lat0) * scale[1]);
             let line: Vec<DVec2> = full.iter().map(|&p| plane(p)).collect();
-            let (low, high) = line.iter().fold((DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)), |(l, h), p| (l.min(*p), h.max(*p)));
+            let (low, high) = lidar::extent(line.iter().copied());
             let (low, high) = (low - DVec2::splat(BESIDE), high + DVec2::splat(BESIDE));
             let near_axis = |q: DVec2| {
                 q.cmpge(low).all()

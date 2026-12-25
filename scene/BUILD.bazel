@@ -6,7 +6,6 @@ load("//tools/rust:defs.bzl", "rust_library", "rust_test")
 rust_library(
     name = "scene",
     srcs = glob(["src/**/*.rs"]),
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//geodesy",
@@ -18,5 +17,4 @@ rust_test(
     name = "scene_test",
     size = "small",
     crate = ":scene",
-    edition = "2024",
 )

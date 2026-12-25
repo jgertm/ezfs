@@ -2,11 +2,7 @@
 //! venues (occasionally a gate or a sideline), rather than marking midfield.
 use geodesy::{Geodetic, to_ecef};
 use glam::{DVec2, DVec3};
-use landmark::{
-    index::Index,
-    mesh::{Model, material},
-    plan::Plan,
-};
+use landmark::{index::Index, mesh::material, plan::Plan};
 use serde_json::Value;
 use std::fs;
 
@@ -34,9 +30,7 @@ fn built_venues_agree_with_the_gazetteer_and_the_sporting_records() {
             .find(|x| Some(x.name.as_str()) == v["name"].as_str())
             .unwrap();
         let level = &entry.levels[0];
-        let mesh = Model::decode(&fs::read(&level.path).unwrap())
-            .unwrap()
-            .mesh();
+        let mesh = delivered::mesh(level);
         let points: Vec<_> = mesh
             .vertices
             .iter()

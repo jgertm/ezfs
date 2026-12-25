@@ -1,6 +1,5 @@
 //! The standing walls of a roofless building, along its mapped perimeter.
 use crate::{Args, lidar, local_cloud, quantile};
-use geodesy::Geodetic;
 use glam::DVec2;
 use landmark::{osm::Extract, plan::{Plan, inside}};
 use serde_json::{Value, json};
@@ -12,17 +11,14 @@ pub fn walls(args: &Args, map: &Extract, id: i64, plan: &Plan) -> Result<Vec<Val
         .ok_or("incomplete ruin")?
         .into_iter()
         .map(|(lat, lon)| {
-            plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.)))
+            plan.flat(lat, lon)
                 .truncate()
         })
         .collect();
     if ring.len() < 4 || ring.first() != ring.last() {
         return Err("open ruin footprint".into());
     }
-    let (low, high) = ring.iter().fold(
-        (DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)),
-        |(a, b), &p| (a.min(p), b.max(p)),
-    );
+    let (low, high) = lidar::extent(ring.iter().copied());
     let cloud = local_cloud::measured(
         &args.lidar,
         plan,

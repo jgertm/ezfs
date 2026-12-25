@@ -13,11 +13,12 @@ use clap::Parser;
 use geodesy::Geodetic;
 use glam::{DVec3, Vec2};
 use landmark_format::{
-    index::{self, Entry, Level},
+    index::{self, Entry},
     mesh::{EMBED, Model, Ring, Sweep, Template, TemplateVertex, material},
     plan::Plan,
 };
 use landmark_ground::Ground;
+use landmark_levels::{self as levels, Extent, alone};
 use landmark_records::osm::Extract;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::PathBuf};
@@ -495,8 +496,8 @@ fn group(args: &Args, line: &Description, attribution: &str, towers: &[Tower], f
     let own = &towers[first..(first + GROUP).min(towers.len())];
     let middle = own.iter().map(|t| t.frame.foot).sum::<DVec3>() / own.len() as f64;
     let plan = Plan::at(geodesy::from_ecef(middle));
-    let (mut lo, mut hi) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
-    let mut levels = Vec::new();
+    let mut extent = Extent::EMPTY;
+    let mut written = Vec::new();
     for (k, tolerance) in TOLERANCES.into_iter().enumerate() {
         let mut maker = Maker::new(line, middle, tolerance);
         for (i, t) in own.iter().enumerate() {
@@ -506,39 +507,17 @@ fn group(args: &Args, line: &Description, attribution: &str, towers: &[Tower], f
             }
         }
         outward(&maker.model)?;
-        let bytes = maker.model.encode();
         let file = format!("{n}.{k}.lmk");
-        fs::write(args.out.join(&file), &bytes).map_err(|e| e.to_string())?;
-        let mesh = maker.model.mesh();
-        for v in &mesh.vertices {
-            let p = plan.of(middle + v.position.as_dvec3());
-            lo = lo.min(p);
-            hi = hi.max(p);
-        }
-        levels.push(Level {
-            tolerance,
-            path: format!("{}/{file}", args.path),
-            bytes: bytes.len() as u64,
-            inflated: maker.model.inflated_size() as u64,
-            digest: index::digest(&bytes),
-            triangles: mesh.indices.len() as u64 / 3,
-            pavement: None,
-        });
+        let path = format!("{}/{file}", args.path);
+        let (level, own) = levels::write(&alone(maker.model), &plan, tolerance, &args.out.join(file), path)?;
+        extent = extent.and(own);
+        written.push(level);
     }
-    let half = (hi - lo) / 2.0;
-    let centre = plan.position((lo + hi) / 2.0);
-    let tile = index::owner(centre, half.length());
+    let name = format!("{} {}", line.name, n + 1);
     Ok(Entry {
-        name: format!("{} {}", line.name, n + 1),
-        attribution: vec![attribution.to_string()],
-        centre: centre.to_array(),
-        half: [plan.east() * half.x, plan.north() * half.y, plan.up() * half.z].map(|v| v.to_array()),
-        radius: half.length(),
         // The far level's one post.
         thickness: 4.0 * line.leg_width,
-        tile: [u32::from(tile.level), tile.x, tile.y],
-        levels,
-        lights: None,
+        ..levels::entry(name, vec![attribution.to_string()], &plan, extent.middle(), extent.half(), written)
     })
 }
 

@@ -1,12 +1,9 @@
 //! Delivered landmark silhouette, placement, bounds and narrow replacement ownership.
 use glam::DVec3;
-use landmark::{index::Index, mesh::Model, plan::Plan};
-use std::fs;
+use landmark::plan::Plan;
 #[test]
 fn temple_delivered_at_all_levels() {
-    let s: serde_json::Value =
-        serde_json::from_slice(&fs::read("assets/landmarks/oakland_temple.survey.json").unwrap())
-            .unwrap();
+    let s: serde_json::Value = delivered::json("oakland_temple.survey.json");
     let plan: Plan = serde_json::from_value(s["plan"].clone()).unwrap();
     let ground: DVec3 = serde_json::from_value(s["ground"].clone()).unwrap();
     let at = geodesy::from_ecef(plan.position(ground));
@@ -18,18 +15,10 @@ fn temple_delivered_at_all_levels() {
         "ellipsoid height {}",
         at.height
     );
-    let index =
-        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    let entry = index
-        .landmarks
-        .iter()
-        .find(|e| e.name == "Oakland California Temple")
-        .unwrap();
+    let entry = delivered::landmark("Oakland California Temple");
     assert_eq!(entry.levels.len(), 3);
     for level in &entry.levels {
-        let mesh = Model::decode(&fs::read(&level.path).unwrap())
-            .unwrap()
-            .mesh();
+        let mesh = delivered::mesh(level);
         assert!(level.triangles < 5000);
         let points: Vec<_> = mesh
             .vertices
@@ -65,10 +54,7 @@ fn temple_delivered_at_all_levels() {
             "mapped north wings retained"
         );
     }
-    let owned: serde_json::Value = serde_json::from_slice(
-        &fs::read("assets/landmarks/oakland_temple.ownership.json").unwrap(),
-    )
-    .unwrap();
+    let owned: serde_json::Value = delivered::json("oakland_temple.ownership.json");
     assert_eq!(owned["osm_ways"], serde_json::json!([52391545, 894014037]));
     assert!(
         !owned["osm_ways"]

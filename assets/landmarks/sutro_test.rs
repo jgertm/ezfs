@@ -4,20 +4,14 @@
 //! https://www.sutrotower.com/s/Winter-2021-Sutro-Tower-newsletter.pdf
 use geodesy::Geodetic;
 use glam::DVec3;
-use landmark::{index::Index, mesh::Model, plan::Plan};
+use landmark::{mesh::Model, plan::Plan};
 use lights::{Fixture, Set};
 use std::fs;
 use terrain::Geoid;
 
 #[test]
 fn the_three_antenna_tips_and_their_day_and_night_lights() {
-    let index =
-        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    let entry = index
-        .landmarks
-        .iter()
-        .find(|e| e.name == "Sutro Tower")
-        .unwrap();
+    let entry = delivered::landmark("Sutro Tower");
     let set =
         Set::from_json(&fs::read_to_string("assets/landmarks/obstacles.lights.json").unwrap())
             .unwrap();
@@ -69,11 +63,7 @@ fn the_three_antenna_tips_and_their_day_and_night_lights() {
         let bytes = fs::read(&l.path).unwrap();
         let mesh = Model::decode(&bytes).unwrap().mesh();
         assert_eq!(mesh.indices.len() as u64 / 3, l.triangles);
-        let points: Vec<_> = mesh
-            .vertices
-            .iter()
-            .map(|v| faa.of(mesh.origin + v.position.as_dvec3()))
-            .collect();
+        let points: Vec<_> = delivered::points(&mesh, &faa).collect();
         let base = points.iter().map(|p| p.z).fold(f64::INFINITY, f64::min);
         assert!(
             (highest - base - 977. * 0.3048).abs() < 2.,

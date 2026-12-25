@@ -13,6 +13,7 @@ use landmark::{
     osm::Extract,
     plan::{Plan, inside},
 };
+use lidar::quantile;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
@@ -61,23 +62,6 @@ struct Args {
     #[arg(required = true)]
     lidar: Vec<PathBuf>,
 }
-fn ring(map: &Extract, id: i64) -> Result<Vec<(f64, f64)>, String> {
-    let mut p = map
-        .way(id)
-        .and_then(|w| map.line(w))
-        .ok_or_else(|| format!("missing way {id}"))?;
-    if p.len() < 4 || p.pop() != p.first().copied() {
-        return Err(format!("open way {id}"));
-    }
-    Ok(p)
-}
-fn quantile(v: &mut [f64], q: f64) -> Option<f64> {
-    if v.is_empty() {
-        return None;
-    }
-    let k = ((v.len() - 1) as f64 * q).round() as usize;
-    Some(*v.select_nth_unstable_by(k, f64::total_cmp).1)
-}
 const CELL: f64 = 2.;
 #[derive(Default)]
 struct Samples {
@@ -89,13 +73,10 @@ fn measure(a: &Args, plan: Plan, map: &Extract, index: usize) -> Result<Value, S
     let id = a.way[index];
     let kind = a.kind[if a.kind.len() == 1 { 0 } else { index }];
     let outline = |id| -> Result<Vec<[f64; 2]>, String> {
-        Ok(ring(map, id)?
+        Ok(map
+            .outline(id)?
             .into_iter()
-            .map(|(lat, lon)| {
-                plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.)))
-                    .truncate()
-                    .to_array()
-            })
+            .map(|(lat, lon)| plan.flat(lat, lon).truncate().to_array())
             .collect())
     };
     let boundary = outline(id)?;
@@ -146,11 +127,7 @@ fn measure(a: &Args, plan: Plan, map: &Extract, index: usize) -> Result<Value, S
     let mut ground = vec![];
     let mut cells = BTreeMap::<(i32, i32), Samples>::new();
     for r in cloud.returns {
-        let p = plan.of(geodesy::to_ecef(Geodetic {
-            lat: r.lat,
-            lon: r.lon,
-            height: r.height,
-        }));
+        let p = plan.of_geodetic(r.geodetic());
         if r.class == 2 {
             for (i, ring) in seats.iter().enumerate() {
                 if inside(ring, p.truncate()) {
@@ -309,8 +286,8 @@ fn main() -> Result<(), String> {
     {
         return Err("the Meta site needs MPK 20, 21, 22, the garage and MPK 10 in order".into());
     }
-    let m = Extract::from_json(&fs::read_to_string(&a.map).map_err(|e| e.to_string())?)?;
-    let points = ring(&m, a.way[0])?;
+    let m = Extract::read(&a.map)?;
+    let points = m.outline(a.way[0])?;
     let c = points
         .iter()
         .map(|&(lat, lon)| DVec2::new(lat, lon))

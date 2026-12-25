@@ -13,9 +13,9 @@ rust_library(
     # Where tiles are, alone: a change to the terrain's format makes no
     # tile of the land again.
     aliases = {"//terrain:address": "terrain"},
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
+        "//civil",
         "//terrain:address",
         "@crates//:miniz_oxide",
     ],
@@ -25,7 +25,6 @@ rust_test(
     name = "land_test",
     size = "small",
     crate = ":land",
-    edition = "2024",
 )
 
 # Makes the tiles from the Blue Marble: run by //assets/land.
@@ -33,7 +32,6 @@ rust_binary(
     name = "convert",
     srcs = ["src/main.rs", "src/beaches.rs", "src/habitats.rs"],
     aliases = {"//terrain:format": "terrain"},
-    edition = "2024",
     rustc_flags = ["-Copt-level=3"],
     visibility = ["//visibility:public"],
     deps = [
@@ -54,5 +52,4 @@ rust_test(
     name = "convert_test",
     size = "small",
     crate = ":convert",
-    edition = "2024",
 )

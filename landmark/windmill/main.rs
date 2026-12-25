@@ -2,28 +2,9 @@
 use clap::Parser;
 use glam::DVec3;
 use landmark_format::mesh::{Model, Ring, Sweep, Template, TemplateVertex};
-use landmark_format::{
-    index::{self, Entry, Level},
-    occlusion,
-    plan::Plan,
-};
+use landmark_format::plan::Plan;
+use landmark_levels::{Args, cuboid, entry, load, turned};
 use serde::Deserialize;
-use std::{fs, path::PathBuf};
-
-#[derive(Parser)]
-#[command(about = "Bake a Golden Gate Park windmill")]
-struct Args {
-    #[arg(long)]
-    survey: PathBuf,
-    #[arg(long)]
-    entry: PathBuf,
-    #[arg(long, value_delimiter = ',', required = true)]
-    tolerances: Vec<f64>,
-    #[arg(long, value_delimiter = ',', required = true)]
-    out: Vec<PathBuf>,
-    #[arg(long, value_delimiter = ',', required = true)]
-    path: Vec<String>,
-}
 
 #[derive(Deserialize)]
 struct Survey {
@@ -37,53 +18,22 @@ struct Survey {
 
 fn main() -> Result<(), String> {
     let args = Args::parse();
-    let s: Survey = serde_json::from_slice(&fs::read(&args.survey).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
-    if args.out.len() != args.tolerances.len()
-        || args.path.len() != args.out.len()
-        || !args.tolerances.windows(2).all(|w| w[0] < w[1])
-    {
-        return Err("windmill levels need matching paths and increasing tolerances".into());
-    }
-    let levels = laps::parallel::map(&args.tolerances, |i, &tolerance| -> Result<_, String> {
-        let model = occlusion::bake(&model(&s, tolerance));
-        let bytes = model.encode();
-        fs::write(&args.out[i], &bytes).map_err(|e| e.to_string())?;
-        Ok(Level {
-            tolerance,
-            path: args.path[i].clone(),
-            bytes: bytes.len() as u64,
-            inflated: model.inflated_size() as u64,
-            digest: index::digest(&bytes),
-            triangles: model.mesh().indices.len() as u64 / 3,
-            pavement: None,
-        })
-    })
-    .into_iter()
-    .collect::<Result<Vec<_>, _>>()?;
-    laps::lap("tessellate and bake windmill levels");
+    let s: Survey = load(&args.survey)?;
+    let written = args
+        .outputs
+        .bake(&s.plan, |tolerance| Ok(model(&s, tolerance)))?;
     // Covers the tower, tail fan and full diagonal sail sweep, including skirt.
     let h = 24.;
     let r = 23.;
-    let centre = s.plan.position(s.ground + DVec3::Z * 23.);
-    let radius = DVec3::new(r, r, h).length();
-    let tile = index::owner(centre, radius);
-    let entry = Entry {
-        name: s.name,
-        attribution: s.attribution,
-        centre: centre.to_array(),
-        half: [s.plan.east() * r, s.plan.north() * r, s.plan.up() * h].map(|v| v.to_array()),
-        radius,
-        thickness: h * 2.,
-        tile: [tile.level as u32, tile.x, tile.y],
-        levels,
-        lights: None,
-    };
-    fs::write(
-        &args.entry,
-        serde_json::to_vec_pretty(&entry).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())
+    let middle = s.ground + DVec3::Z * 23.;
+    args.outputs.finish(&entry(
+        s.name,
+        s.attribution,
+        &s.plan,
+        middle,
+        DVec3::new(r, r, h),
+        written.levels,
+    ))
 }
 
 // Local x faces the Pacific; local y spans the rotor. The cap is posed
@@ -96,15 +46,9 @@ fn model(s: &Survey, tolerance: f64) -> Model {
         templates: vec![],
         sweeps: vec![],
     };
-    let angle = s.rotation_degrees.to_radians();
-    let point = |p: [f64; 3]| {
-        let (sn, cs) = angle.sin_cos();
-        s.plan.east() * (p[0] * cs - p[1] * sn)
-            + s.plan.north() * (p[0] * sn + p[1] * cs)
-            + s.plan.up() * p[2]
-    };
+    let point = turned(s.plan, s.rotation_degrees);
     let mut face = |corners: [[f64; 3]; 4], mat: u8| {
-        let [a, b, c, d] = corners.map(point);
+        let [a, b, c, d] = corners.map(&point);
         let normal = (b - a).cross(c - a).normalize();
         let template = m.templates.len() as u16;
         m.templates.push(Template {
@@ -201,7 +145,7 @@ fn model(s: &Survey, tolerance: f64) -> Model {
     for i in 0..n {
         let a = std::f64::consts::TAU * (i as f64) / (n as f64);
         let (y, x) = a.sin_cos();
-        box_faces(
+        cuboid(
             &mut face,
             [x * gallery - 0.055, y * gallery - 0.055, deck],
             [x * gallery + 0.055, y * gallery + 0.055, deck + 1.15],
@@ -233,7 +177,7 @@ fn model(s: &Survey, tolerance: f64) -> Model {
     // Four open lattice sails, no opaque canvas in the restored displays.
     let hub = if murphy { 26.0 } else { 20.1 };
     let length = if murphy { 17.3736 } else { 15.5448 };
-    box_faces(
+    cuboid(
         &mut face,
         [2.5, -0.4, hub - 0.4],
         [5.25, 0.4, hub + 0.4],
@@ -267,7 +211,7 @@ fn model(s: &Survey, tolerance: f64) -> Model {
         }
     }
     // Small rear fantail and its strut, distinct from the main rotor.
-    box_faces(
+    cuboid(
         &mut face,
         [-8., -0.12, shoulder + 1.],
         [-3., 0.12, shoulder + 1.25],
@@ -297,8 +241,8 @@ fn model(s: &Survey, tolerance: f64) -> Model {
     }
     for z in [shoulder - 9., shoulder - 4.] {
         let r = radius + (3.05 - radius) * (z - base) / (shoulder - base);
-        box_faces(&mut face, [r, -0.30, z], [r + 0.10, 0.30, z + 0.95], 54);
-        box_faces(
+        cuboid(&mut face, [r, -0.30, z], [r + 0.10, 0.30, z + 0.95], 54);
+        cuboid(
             &mut face,
             [r + 0.105, -0.21, z + 0.09],
             [r + 0.12, 0.21, z + 0.86],
@@ -306,13 +250,13 @@ fn model(s: &Survey, tolerance: f64) -> Model {
         );
     }
     // Dark entrance on the ocean side of the masonry, with white surround.
-    box_faces(
+    cuboid(
         &mut face,
         [radius - 0.12, -0.65, 0.],
         [radius + 0.06, 0.65, 2.5],
         54,
     );
-    box_faces(
+    cuboid(
         &mut face,
         [radius + 0.065, -0.48, 0.],
         [radius + 0.08, 0.48, 2.3],
@@ -343,19 +287,5 @@ fn shell(
             ],
             mat,
         );
-    }
-}
-fn box_faces(face: &mut impl FnMut([[f64; 3]; 4], u8), lo: [f64; 3], hi: [f64; 3], mat: u8) {
-    let [x, y, z] = lo;
-    let [a, b, c] = hi;
-    for q in [
-        [[x, y, z], [a, y, z], [a, y, c], [x, y, c]],
-        [[a, b, z], [x, b, z], [x, b, c], [a, b, c]],
-        [[x, b, z], [x, y, z], [x, y, c], [x, b, c]],
-        [[a, y, z], [a, b, z], [a, b, c], [a, y, c]],
-        [[x, y, c], [a, y, c], [a, b, c], [x, b, c]],
-        [[x, b, z], [a, b, z], [a, y, z], [x, y, z]],
-    ] {
-        face(q, mat);
     }
 }

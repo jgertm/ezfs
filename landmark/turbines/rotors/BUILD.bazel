@@ -6,7 +6,6 @@ rust_library(
     name = "rotors",
     srcs = ["lib.rs"],
     crate_name = "turbine_rotors",
-    edition = "2024",
     visibility = ["//landmark/turbines:__pkg__", "//render:__pkg__"],
 )
 
@@ -14,5 +13,4 @@ rust_test(
     name = "rotors_test",
     size = "small",
     crate = ":rotors",
-    edition = "2024",
 )

@@ -1,6 +1,6 @@
 //! Published height, mapped footprint and visibility bounds of the delivered tower.
 use glam::DVec3;
-use landmark::{index::Entry, mesh::Model, plan::Plan};
+use landmark::{index::Entry, plan::Plan};
 use landmark_ground::Ground;
 use std::{fs, path::PathBuf};
 
@@ -68,9 +68,7 @@ fn delivered_tower_matches_the_campus_site_and_published_height() {
     let height = terrain.height(37.8720577, -122.2578158).unwrap();
     assert!((height - ground.z).abs() < 0.01);
     for level in &entry.levels {
-        let mesh = Model::decode(&fs::read(&level.path).unwrap())
-            .unwrap()
-            .mesh();
+        let mesh = delivered::mesh(level);
         assert_eq!(mesh.indices.len() as u64 / 3, level.triangles);
         let points: Vec<_> = mesh
             .vertices

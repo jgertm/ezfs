@@ -229,7 +229,6 @@ rust_test(
         # The bay area's terrain alone: the feet are held to it.
         "//assets/terrain:bay_area",
     ],
-    edition = "2024",
     # Its pools have the threads its tag gives it (laps::parallel).
     env = {"EZFS_THREADS": "8"},
     tags = ["cpu:8"],
@@ -250,7 +249,6 @@ rust_test(
     size = "small",
     srcs = ["costco_test.rs"],
     data = [":work", "//assets/landmarks:costco/inventory.json"],
-    edition = "2024",
     env = {"EZFS_THREADS": "8"},
     tags = ["cpu:8"],
     deps = ["//laps", "//building", "//terrain:format", "@crates//:serde_json"],

@@ -32,7 +32,7 @@ pub fn extracts(path: &Path, boxes: &[Bounds]) -> Result<Vec<Extract>, String> {
     }).into_iter().collect::<Result<Vec<_>,_>>()?;
     drop(blobs);
     let timestamp=decoded.iter().find_map(|(stamp,_)| *stamp).ok_or("OSM header lacks snapshot time")?;
-    let snapshot=mapfile::iso8601(timestamp);
+    let snapshot=civil::iso8601(timestamp);
     let blocks:Vec<_>=decoded.into_iter().filter_map(|(_,block)|block).collect();
     laps::lap("read and inflate regional OSM blocks");
 

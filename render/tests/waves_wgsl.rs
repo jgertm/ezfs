@@ -7,9 +7,8 @@
 //! whoever looks.
 
 use std::io;
-use std::path::Path;
 
-use browser::Chrome;
+use compute::Pass;
 use glam::DVec3;
 use noise::Point;
 use render::waves::{self, At, BANDS};
@@ -45,15 +44,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 ";
 
-const RUN: &str = "
-(async () => {
-    const adapter = await navigator.gpu.requestAdapter();
-    const device = await adapter.requestDevice();
-    device.pushErrorScope('validation');
-    const module = device.createShaderModule({code: CODE});
-    const messages = (await module.getCompilationInfo()).messages.filter(m => m.type === 'error');
-    if (messages.length) throw new Error(messages.map(m => `${m.lineNum}: ${m.message}`).join('; '));
-    const pipeline = await device.createComputePipelineAsync({layout: 'auto', compute: {module, entryPoint: 'main'}});
+/// What waves.wgsl reads beside the input: the tiles and their sampler, and
+/// the uniform.
+const BINDINGS: &str = "
+async (device) => {
     // The waves' tiles, as the renderer uploads them (Renderer::set_wave_tiles):
     // the site ships them packed (packed/src/lib.rs), unpacked here
     // apart from the app's code. Each block is one layer deep, so the
@@ -80,38 +74,14 @@ const RUN: &str = "
     const tiles = device.createTexture({size: [TILE_SIDE, TILE_SIDE, TILE_LAYERS], format: 'rgba8snorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST});
     device.queue.writeTexture({texture: tiles}, file.subarray(8), {bytesPerRow: TILE_SIDE * 4, rowsPerImage: TILE_SIDE}, [TILE_SIDE, TILE_SIDE, TILE_LAYERS]);
     const sampler = device.createSampler({addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear'});
-    const input = new Uint32Array(INPUT);
     const uniform = new Uint32Array(UNIFORM_WORDS);
-    const size = input.length / IN_WORDS * OUT_WORDS * 4;
-    const inBuffer = device.createBuffer({size: input.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST});
-    device.queue.writeBuffer(inBuffer, 0, input);
     const uniformBuffer = device.createBuffer({size: uniform.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
     device.queue.writeBuffer(uniformBuffer, 0, uniform);
-    const outBuffer = device.createBuffer({size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC});
-    const read = device.createBuffer({size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
-    const group = device.createBindGroup({layout: pipeline.getBindGroupLayout(0), entries: [
-        {binding: 0, resource: {buffer: inBuffer}},
-        {binding: 1, resource: {buffer: outBuffer}},
-        {binding: 17, resource: {buffer: uniformBuffer}},
-    ]});
-    const tileGroup = device.createBindGroup({layout: pipeline.getBindGroupLayout(1), entries: [
-        {binding: 3, resource: tiles.createView({dimension: '2d-array'})},
-        {binding: 4, resource: sampler},
-    ]});
-    const encoder = device.createCommandEncoder();
-    const pass = encoder.beginComputePass();
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(0, group);
-    pass.setBindGroup(1, tileGroup);
-    pass.dispatchWorkgroups(Math.ceil(input.length / IN_WORDS / 64));
-    pass.end();
-    encoder.copyBufferToBuffer(outBuffer, 0, read, 0, size);
-    device.queue.submit([encoder.finish()]);
-    await read.mapAsync(GPUMapMode.READ);
-    const error = await device.popErrorScope();
-    if (error) throw new Error(error.message);
-    return Array.from(new Float32Array(read.getMappedRange()));
-})()
+    return [
+        [{binding: 17, resource: {buffer: uniformBuffer}}],
+        [{binding: 3, resource: tiles.createView({dimension: '2d-array'})}, {binding: 4, resource: sampler}],
+    ];
+}
 ";
 
 /// A place on the water: the ellipsoid there, 32 m below.
@@ -129,11 +99,7 @@ fn axes(p: DVec3) -> (DVec3, DVec3, DVec3) {
 
 #[test]
 fn the_shader_draws_the_crates_waves_from_any_origin() -> io::Result<()> {
-    let server = std::env::var("SERVER").expect("SERVER is set by the build");
-    let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(320, 240)?;
-    chrome.open(&format!("http://localhost:{}/render/wgsl/waves.wgsl", server.port))?;
-    chrome.wait_for("document.readyState === 'complete' && !!navigator.gpu", std::time::Duration::from_secs(300))?;
+    let (_server, mut chrome) = compute::page("waves.wgsl")?;
 
     let utc = 1_782_010_800.75;
     let mut uniform = waves::uniform(10.0);
@@ -183,16 +149,20 @@ fn the_shader_draws_the_crates_waves_from_any_origin() -> io::Result<()> {
     let waves_wgsl = render::shader::preprocess(include_str!(concat!(env!("SHADERS"), "/waves.wgsl")), &[]).expect("waves.wgsl preprocesses");
     let code = format!("{}{}{MAIN}", include_str!(concat!(env!("SHADERS"), "/noise.wgsl")), waves_wgsl);
     let uniform_words: &[u32] = bytemuck::cast_slice(std::slice::from_ref(&uniform));
-    let script = RUN
+    let bindings = BINDINGS
         .replace("TILE_SIDE", &waves::tiles::SIDE.to_string())
         .replace("TILE_LAYERS", &(BANDS * waves::tiles::LAYERS).to_string())
-        .replace("IN_WORDS", &IN.to_string())
-        .replace("OUT_WORDS", &OUT.to_string())
-        .replace("UNIFORM_WORDS", &serde_json::to_string(uniform_words).unwrap())
-        .replace("INPUT", &serde_json::to_string(&inputs).unwrap())
-        .replace("CODE", &serde_json::to_string(&code).unwrap());
-    let output = chrome.evaluate(&script)?;
-    let output: Vec<f64> = output.as_array().expect("an array").iter().map(|x| x.as_f64().expect("a number")).collect();
+        .replace("UNIFORM_WORDS", &serde_json::to_string(uniform_words).unwrap());
+    let places = inputs.len() / IN;
+    let pass = Pass {
+        code: &code,
+        input: &inputs,
+        output: places * OUT,
+        workgroups: places.div_ceil(64),
+        bindings: &bindings,
+        gather: compute::FLOATS,
+    };
+    let output = compute::run(&mut chrome, &pass)?;
     assert_eq!(output.len(), expected.len() * OUT);
 
     // Each band's size: its root slope variance, and that over its

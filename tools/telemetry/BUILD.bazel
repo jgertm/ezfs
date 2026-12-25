@@ -7,7 +7,6 @@ rust_binary(
     name = "telemetry",
     visibility = ["//gallery:__pkg__"],
     srcs = ["main.rs"],
-    edition = "2024",
     deps = [
         "//telemetry",
         "@crates//:clap",

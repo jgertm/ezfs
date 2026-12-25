@@ -56,7 +56,6 @@ rust_library(
     testonly = True,
     srcs = ["built.rs"],
     data = [":roads"],
-    edition = "2024",
     visibility = [
         "//assets/airports:__pkg__",
         "//assets/bridges:__pkg__",
@@ -80,7 +79,6 @@ rust_test(
         "//assets/landmarks:dumbarton_bridge",
         "@sky_data//:cie_1931",
     ],
-    edition = "2024",
     env = {"CIE": "$(rootpath @sky_data//:cie_1931)"},
     deps = [
         ":built",
@@ -99,7 +97,6 @@ rust_test(
     size = "small",
     srcs = ["traffic_test.rs"],
     data = [":roads"],
-    edition = "2024",
     deps = [
         ":built",
         "//road",

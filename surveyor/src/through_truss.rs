@@ -298,10 +298,10 @@ fn main() -> Result<(), String> {
     }
     let plan = Plan::at(axis.position((west + east) / 2., 0.));
     let local = |s, o, h| {
-        plan.of(geodesy::to_ecef(Geodetic {
+        plan.of_geodetic(Geodetic {
             height: h,
             ..axis.position(s, centre_offset + o)
-        }))
+        })
     };
     let ll = |s| {
         let g = axis.position(s, 0.);

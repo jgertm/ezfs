@@ -6,9 +6,9 @@ load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 rust_library(
     name = "record",
     srcs = glob(["src/**/*.rs"]),
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
+        "//civil",
         "//geodesy",
         "@crates//:flate2",
         "@crates//:glam",
@@ -21,7 +21,6 @@ rust_test(
     name = "record_test",
     size = "small",
     crate = ":record",
-    edition = "2024",
 )
 
 # Finds the session of a window of time, summarises it, and cuts it out
@@ -29,7 +28,6 @@ rust_test(
 rust_binary(
     name = "window",
     srcs = ["window.rs"],
-    edition = "2024",
     tags = ["manual"],
     visibility = ["//deck/flights:__pkg__"],
     deps = [

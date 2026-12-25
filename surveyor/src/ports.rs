@@ -44,12 +44,7 @@ struct CraneSeed {
 }
 
 fn quantile(mut values: Vec<f64>, q: f64) -> Result<f64, String> {
-    if values.is_empty() {
-        return Err("missing survey returns in measurement band".into());
-    }
-    let i = ((values.len() - 1) as f64 * q).round() as usize;
-    values.select_nth_unstable_by(i, f64::total_cmp);
-    Ok(values[i])
+    lidar::quantile(&mut values, q).ok_or("missing survey returns in measurement band".into())
 }
 fn median(v: Vec<f64>) -> Result<f64, String> {
     quantile(v, 0.5)
@@ -58,17 +53,11 @@ fn limits(v: Vec<f64>) -> Result<[f64; 2], String> {
     Ok([quantile(v.clone(), 0.01)?, quantile(v, 0.99)?])
 }
 fn polygon(map: &Extract, plan: Plan, id: i64) -> Result<Vec<[f64; 2]>, String> {
-    let mut line = map
-        .line(map.way(id).ok_or_else(|| format!("missing way {id}"))?)
-        .ok_or("incomplete way")?;
-    if line.len() < 4 || line.first() != line.last() {
-        return Err("expected a closed footprint".into());
-    }
-    line.pop();
-    let mut pts: Vec<_> = line
-        .iter()
-        .map(|&(x, y)| {
-            plan.of(geodesy::to_ecef(Geodetic::from_degrees(x, y, 0.)))
+    let mut pts: Vec<_> = map
+        .outline(id)?
+        .into_iter()
+        .map(|(x, y)| {
+            plan.flat(x, y)
                 .truncate()
                 .to_array()
         })
@@ -96,14 +85,10 @@ fn shed(points: &[DVec3], ring: &[[f64; 2]], base: f64) -> Result<Value, String>
     let axis = long_axis(ring);
     let side = DVec2::new(axis.y, -axis.x);
     let ends = |direction: DVec2| {
-        ring.iter()
-            .map(|p| DVec2::from_array(*p).dot(direction))
-            .fold([f64::INFINITY, f64::NEG_INFINITY], |a, x| {
-                [a[0].min(x), a[1].max(x)]
-            })
+        lidar::range(ring.iter().map(|p| DVec2::from_array(*p).dot(direction)))
     };
-    let [lo, hi] = ends(side);
-    let [start, end] = ends(axis);
+    let (lo, hi) = ends(side);
+    let (start, end) = ends(axis);
     let roof: Vec<_> = points
         .iter()
         .filter(|p| inside(ring, p.truncate()) && p.z > base)
@@ -244,7 +229,7 @@ fn main() -> Result<(), String> {
     let args = Args::parse();
     let read = |p: &PathBuf| fs::read_to_string(p).map_err(|e| e.to_string());
     let data: Terminal = serde_json::from_str(&read(&args.terminal)?).map_err(|e| e.to_string())?;
-    let map = Extract::from_json(&read(&args.map)?)?;
+    let map = Extract::read(&args.map)?;
     let corners = map
         .line(map.way(data.apron).ok_or("missing apron")?)
         .ok_or("incomplete apron")?;
@@ -265,7 +250,7 @@ fn main() -> Result<(), String> {
                 .node(id)
                 .ok_or_else(|| format!("missing apron boundary node {id}"))?;
             Ok::<_, String>(
-                plan.of(geodesy::to_ecef(Geodetic::from_degrees(n.lat, n.lon, 0.)))
+                plan.flat(n.lat, n.lon)
                     .truncate()
                     .to_array(),
             )
@@ -282,12 +267,7 @@ fn main() -> Result<(), String> {
         .iter()
         .map(|&id| polygon(&map, plan, id))
         .collect::<Result<Vec<_>, _>>()?;
-    let mut lo = DVec2::splat(f64::INFINITY);
-    let mut hi = -lo;
-    for p in sheds.iter().flatten().chain(&apron) {
-        lo = lo.min((*p).into());
-        hi = hi.max((*p).into());
-    }
+    let (lo, hi) = lidar::extent(sheds.iter().flatten().chain(&apron).map(|&p| p.into()));
     let margin = data
         .cranes
         .iter()
@@ -305,11 +285,7 @@ fn main() -> Result<(), String> {
     let mut ground = Vec::new();
     let mut structures = Vec::new();
     for r in survey.returns {
-        let p = plan.of(geodesy::to_ecef(Geodetic {
-            lat: r.lat,
-            lon: r.lon,
-            height: r.height,
-        }));
+        let p = plan.of_geodetic(r.geodetic());
         if r.class == 2 && inside(&apron, p.truncate()) {
             ground.push(p.z);
         } else if !matches!(r.class, 2 | 7 | 9 | 18) {
@@ -327,7 +303,7 @@ fn main() -> Result<(), String> {
         .cranes
         .iter()
         .map(|c| {
-            plan.of(geodesy::to_ecef(Geodetic::from_degrees(c.lat, c.lon, 0.)))
+            plan.flat(c.lat, c.lon)
                 .truncate()
         })
         .collect();

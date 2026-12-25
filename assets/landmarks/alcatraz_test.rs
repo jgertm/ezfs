@@ -2,7 +2,7 @@
 use lights::Photometry as _;
 use geodesy::Geodetic;
 use glam::DVec3;
-use landmark::{index::Index, mesh::Model, plan::Plan};
+use landmark::{mesh::Model, plan::Plan};
 use lights::{Fixture, Set, Toward};
 use std::fs;
 
@@ -43,18 +43,8 @@ fn the_light_flashes_in_its_lantern_above_the_crest() {
         let cd = lit.night.dot(lights::colour::LUMINANCE) * light.fixture.glare()[2];
         assert!((cd / 109757. - fraction).abs() < 0.001);
     }
-    let index =
-        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    let towers = index
-        .landmarks
-        .iter()
-        .find(|e| e.name == "Alcatraz lighthouse and water tower")
-        .unwrap();
-    let cellhouse = index
-        .landmarks
-        .iter()
-        .find(|e| e.name == "Main Prison")
-        .unwrap();
+    let towers = delivered::landmark("Alcatraz lighthouse and water tower");
+    let cellhouse = delivered::landmark("Main Prison");
     let crest = chart.of(DVec3::from_array(cellhouse.centre));
     assert!(crest.x < 0. && crest.y > 0. && crest.z < focus.z);
     for level in &towers.levels {
@@ -67,10 +57,7 @@ fn the_light_flashes_in_its_lantern_above_the_crest() {
             landmark::mesh::material::PALE_MASONRY
         );
         let mesh = model.mesh();
-        let positions: Vec<_> = mesh
-            .vertices
-            .iter()
-            .map(|v| chart.of(mesh.origin + v.position.as_dvec3()))
+        let positions: Vec<_> = delivered::points(&mesh, &chart)
             .collect();
         for (near, feet) in [(true, 95.), (false, 94.)] {
             let mut ends = (f64::INFINITY, f64::NEG_INFINITY);

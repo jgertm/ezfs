@@ -99,7 +99,6 @@ rust_test(
         "//assets/terrain",
     ],
     env = {"GEOID18": "$(rootpath @geoids//:geoid18)"},
-    edition = "2024",
     deps = [
         "//assets/roads:built",
         "//assets/terrain:built",
@@ -130,7 +129,6 @@ rust_test(
         "//assets/terrain",
         "//assets/terrain:bay_area_ground",
     ],
-    edition = "2024",
     deps = [
         "//assets/roads:built",
         "//assets/terrain:built",

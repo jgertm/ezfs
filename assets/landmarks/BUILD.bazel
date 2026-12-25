@@ -15,7 +15,7 @@ load(":stadiums.bzl", "surveyed_stadium")
 load(":tomales.bzl", "tomales_point")
 load("//assets/airports:airports.bzl", "AIRPORTS")
 load("@rules_python//python:defs.bzl", "py_test")
-load("//tools/rust:defs.bzl", "rust_test")
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
 load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "roof_surfaces", "radome", "cantina", "windmill", "temple", "berkeley", "airship_hangar", "full_scale_tunnel", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge", "stadium", "through_trusses", "paved", "tunnel")
 
 # Registered boxes share one read of the regional PBF. The output for each
@@ -88,6 +88,15 @@ regional_maps(
         "financial_map": "37.784,-122.413,37.798,-122.389",
     },
     visibility = ["//visibility:public"],
+)
+
+# What the tests of the landmarks read.
+rust_library(
+    name = "delivered",
+    testonly = True,
+    srcs = ["delivered.rs"],
+    aliases = {"//landmark/format": "landmark"},
+    deps = ["//landmark/format", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
 )
 
 # The Dumbarton Bridge: California 84 across the south of San Francisco
@@ -212,7 +221,6 @@ rust_test(
     srcs = ["richmond_refinery_test.rs"],
     data = [":landmarks", ":ownership", ":obstacles", ":richmond_refinery_map", ":richmond_refinery_survey", ":richmond_refinery_lights", "@faa_dof//:california"],
     env = {"DOF": "$(rootpath @faa_dof//:california)"},
-    edition = "2024",
     deps = ["//geodesy", "//landmark", "//lights", "@crates//:glam", "@crates//:serde_json"],
 )
 
@@ -233,7 +241,6 @@ rust_test(
     srcs = ["san_mateo_power_test.rs"],
     data = [":landmarks", ":obstacles", ":san_mateo_power", "@faa_dof//:california"],
     env = {"DOF": "$(rootpath @faa_dof//:california)"},
-    edition = "2024",
     deps = ["//geodesy", "//landmark", "//lights", "@crates//:glam", "@crates//:serde_json"],
 )
 
@@ -426,7 +433,6 @@ rust_test(
         "//assets/geoid:egm2008",
         "//assets/terrain",
     ],
-    edition = "2024",
     deps = [
         "//assets/terrain:built",
         "//geodesy",
@@ -450,7 +456,6 @@ rust_test(
         "//assets/geoid:egm2008",
         "//assets/terrain",
     ],
-    edition = "2024",
     deps = [
         "//assets/terrain:built",
         "//geodesy",
@@ -469,8 +474,7 @@ rust_test(
         ":landmarks",
         ":obstacles",
     ],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark", "//lights", "@crates//:glam"],
+    deps = [":delivered", "//geodesy", "//landmark", "//lights", "@crates//:glam"],
 )
 
 osm_extract(name = "apple_park_map")
@@ -492,8 +496,7 @@ rust_test(
     size = "small",
     srcs = ["apple_park_test.rs"],
     data = [":landmarks", ":apple_park_map"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark"],
+    deps = [":delivered", "//geodesy", "//landmark"],
 )
 
 osm_extract(name = "salesforce_map")
@@ -516,8 +519,7 @@ rust_test(
     size = "small",
     srcs = ["salesforce_test.rs"],
     data = [":landmarks"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark"],
+    deps = [":delivered", "//geodesy", "//landmark"],
 )
 
 osm_extract(name = "cow_palace_map")
@@ -538,8 +540,7 @@ rust_test(
     size = "small",
     srcs = ["cow_palace_test.rs"],
     data = [":landmarks"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark"],
+    deps = [":delivered", "//geodesy", "//landmark"],
 )
 
 # The former Naval Air Station Alameda (nas_alameda.json): its hangars,
@@ -578,8 +579,7 @@ rust_test(
     size = "small",
     srcs = ["nas_alameda_test.rs"],
     data = [":landmarks", ":nas_alameda.pavement.json", ":nas_alameda.survey.json", ":uss_hornet.survey.json"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
 
 # Terminal dimensions in pier80.json: Port of San Francisco, Cargo & Shipping,
@@ -616,8 +616,7 @@ rust_test(
     size = "small",
     srcs = ["pier80_test.rs"],
     data = [":landmarks", ":pier80.survey.json", ":pier80.pavement.json"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
 
 suspension_bridge(
@@ -639,8 +638,7 @@ rust_test(
     srcs = ["golden_gate_test.rs"],
     # The region's lights whole, as the index's cells cut them up.
     data = [":landmarks", ":obstacles", "//assets/bridges:golden_gate_profile"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark", "//lights", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark", "//lights", "@crates//:glam", "@crates//:serde_json"],
 )
 
 suspension_bridge(
@@ -682,7 +680,6 @@ rust_test(
     size = "small",
     srcs = ["bay_west_test.rs"],
     data = [":landmarks", "//assets/geoid:egm2008"],
-    edition = "2024",
     deps = ["//geodesy", "//landmark", "//lights", "//terrain", "@crates//:glam"],
 )
 
@@ -747,8 +744,7 @@ rust_test(
     size = "small",
     srcs = ["oakland_test.rs"],
     data = [":landmarks", ":oakland.survey.json", ":oakland.pavement.json"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
 
 osm_extract(name = "alcatraz_map")
@@ -783,8 +779,7 @@ rust_test(
     size = "small",
     srcs = ["alcatraz_test.rs"],
     data = [":landmarks", ":alcatraz.lights.json"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark", "//lights", "@crates//:glam"],
+    deps = [":delivered", "//geodesy", "//landmark", "//lights", "@crates//:glam"],
 )
 
 # The named cape (USGS GNIS 234467), rounded to a 0.002-degree grid
@@ -809,7 +804,6 @@ rust_test(
     size = "small",
     srcs = ["pillar_point_test.rs"],
     data = [":landmarks"],
-    edition = "2024",
     deps = ["//geodesy", "//landmark/format"],
 )
 
@@ -832,9 +826,8 @@ rust_test(
     name = "west_peak_test",
     srcs = ["west_peak_test.rs"],
     data = [":landmarks"],
-    edition = "2024",
     size = "small",
-    deps = ["//geodesy", "//landmark"],
+    deps = [":delivered", "//geodesy", "//landmark"],
 )
 
 osm_extract(name = "transamerica_map")
@@ -856,9 +849,8 @@ rust_test(
     name = "transamerica_test",
     srcs = ["transamerica_test.rs"],
     data = [":landmarks", ":obstacles"],
-    edition = "2024",
     size = "small",
-    deps = ["//geodesy", "//landmark", "//lights"],
+    deps = [":delivered", "//geodesy", "//landmark", "//lights"],
 )
 
 osm_extract(name = "palace_map")
@@ -881,8 +873,7 @@ rust_test(
     name = "palace_test",
     srcs = ["palace_test.rs"],
     data = [":landmarks", ":palace.survey.json", "//assets/terrain:bay_area"],
-    deps = ["//geodesy", "//landmark", "//terrain", "@crates//:serde_json"],
-    edition = "2024",
+    deps = [":delivered", "//geodesy", "//landmark", "//terrain", "@crates//:serde_json"],
     size = "small",
 )
 
@@ -911,8 +902,7 @@ rust_test(
     name = "sutro_test",
     srcs = ["sutro_test.rs"],
     data = [":landmarks", ":obstacles", "//assets/geoid:egm2008"],
-    deps = ["//geodesy", "//landmark", "//lights", "//terrain", "@crates//:glam"],
-    edition = "2024",
+    deps = [":delivered", "//geodesy", "//landmark", "//lights", "//terrain", "@crates//:glam"],
     size = "small",
 )
 
@@ -935,8 +925,7 @@ rust_test(
     name = "coit_test",
     srcs = ["coit_test.rs"],
     data = [":landmarks", ":coit.survey.json"],
-    deps = ["//geodesy", "//landmark", "@crates//:serde_json"],
-    edition = "2024",
+    deps = [":delivered", "//geodesy", "//landmark", "@crates//:serde_json"],
     size = "small",
 )
 
@@ -970,7 +959,6 @@ rust_test(
     srcs = ["hangar_one_test.rs", "returns.rs"],
     crate_root = "hangar_one_test.rs",
     data = [":landmarks", ":ownership", ":hangar_one.survey.json"],
-    edition = "2024",
     deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},
 )
@@ -1020,7 +1008,6 @@ rust_test(
         "//assets/geoid:egm2008",
         "//assets/terrain",
     ],
-    edition = "2024",
     deps = [
         "//assets/terrain:built",
         "//flightlab",
@@ -1047,8 +1034,7 @@ rust_test(
     size = "small",
     srcs = ["stanford_test.rs"],
     data = [":landmarks", ":hoover.survey.json", ":hoover.positions.json", ":klystron_gallery_survey"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark", "@crates//:serde_json"],
 )
 
 osm_extract(name = "coliseum_map")
@@ -1087,8 +1073,7 @@ rust_test(
     size = "small",
     srcs = ["oracle_park_test.rs"],
     data = [":landmarks", ":oracle_park_survey"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
 
 rust_test(
@@ -1096,8 +1081,7 @@ rust_test(
     size = "small",
     srcs = ["levis_stadium_test.rs"],
     data = [":landmarks", ":levis_stadium_survey", ":obstacles"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
 
 # August 2025 lidar shows six rectangular light banks, two outside the wall.
@@ -1162,8 +1146,7 @@ rust_test(
     size = "small",
     srcs = ["arena_test.rs"],
     data = [":landmarks", ":obstacles", ":oakland_coliseum_survey", ":oakland_arena_survey", ":chase_center_survey"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
 
 osm_extract(name = "sap_map")
@@ -1257,8 +1240,7 @@ rust_test(
     size = "small",
     srcs = ["college_venues_test.rs"],
     data = [":landmarks", ":obstacles", ":sap_center_survey", ":stanford_stadium_survey", ":california_memorial_stadium_survey", ":paypal_park_survey", ":cefcu_stadium_survey", ":kezar_stadium_survey"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
 
 osm_extract(name = "candlestick_map")
@@ -1317,8 +1299,7 @@ rust_test(
     size = "small",
     srcs = ["coastal_summits_test.rs"],
     data = [":landmarks", ":candlestick.survey.json", ":diablo.survey.json", ":lick.survey.json", ":umunhum.survey.json", ":diablo.lights.json"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
 
 osm_extract(name = "nvidia_map")
@@ -1416,7 +1397,6 @@ rust_test(
     srcs = ["ames_test.rs", "returns.rs"],
     crate_root = "ames_test.rs",
     data = [":landmarks", ":ownership", ":ames.survey.json"],
-    edition = "2024",
     deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},
 )
@@ -1426,8 +1406,7 @@ rust_test(
     size = "small",
     srcs = ["campus_roofs_test.rs"],
     data = [":landmarks", ":ownership", ":nvidia.survey.json", ":meta.survey.json", ":charleston.survey.json", ":bay_view.survey.json", ":googleplex.survey.json", ":caribbean.survey.json", ":shoreline.survey.json"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},
 )
 
@@ -1502,8 +1481,7 @@ rust_test(
     size = "small",
     srcs = ["civic_test.rs"],
     data = [":landmarks", ":ownership", ":dish.survey.json", ":oracle_campus.survey.json", ":pa_towers.survey.json", ":marin_civic.survey.json", ":ferry.survey.json"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},
 )
 
@@ -1552,8 +1530,7 @@ rust_test(
     size = "small",
     srcs = ["concourse_test.rs"],
     data = [":landmarks", ":ownership", ":de_young.survey.json", ":cal_academy.survey.json", ":fourth_king.survey.json"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},
 )
 
@@ -1570,8 +1547,7 @@ rust_test(
     srcs = ["caltrain_test.rs"],
     compile_data = ["caltrain_inventory.csv"],
     data = [":caltrain_surveys", ":landmarks", ":ownership"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},
 )
 
@@ -1617,8 +1593,7 @@ rust_test(
     size = "small",
     srcs = ["rail_bridge_test.rs"],
     data = [":landmarks", ":rail_independent_section"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark/format", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark/format", "@crates//:serde_json"],
 )
 
 osm_extract(name = "pacifica_map")
@@ -1637,8 +1612,7 @@ rust_test(
     size = "small",
     srcs = ["pacifica_test.rs"],
     data = [":landmarks", ":pacifica.survey.json", ":pacifica_map", ":ownership"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
 
 # The northern Point Reyes cape is already in 3DEP: expose its actual cliffs.
@@ -1649,7 +1623,6 @@ rust_test(
     size = "small",
     srcs = ["tomales_point_test.rs"],
     data = [":landmarks", "//assets/terrain:terrain", "//assets/geoid:egm2008"],
-    edition = "2024",
     deps = ["//landmark/format", "//assets/terrain:built", "//terrain", "//geodesy", "@crates//:glam"],
 )
 
@@ -1671,8 +1644,7 @@ rust_test(
     size = "small",
     srcs = ["berkeley_test.rs"],
     data = [":berkeley", ":berkeley_entry", ":berkeley_ownership", ":berkeley_exterior", ":berkeley_map", "//assets/terrain:berkeley_ground"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark", "//landmark:ground", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark", "//landmark:ground", "@crates//:glam", "@crates//:serde_json"],
 )
 
 osm_extract(name = "colma_cemeteries_map")
@@ -1688,7 +1660,6 @@ rust_test(
     name = "cemeteries_test",
     size = "small",
     srcs = ["cemeteries_test.rs"],
-    edition = "2024",
     data = [":cemetery_entries", ":cemetery_coverage", ":cemetery_ownership", ":colma_cemeteries", ":mountain_view_cemetery", ":colma_cemeteries_map", ":mountain_view_cemetery_map"],
     deps = ["//landmark/format", "//landmark/records", "//geodesy", "@crates//:glam", "@crates//:serde_json"],
 )
@@ -1712,7 +1683,6 @@ rust_test(
     srcs = ["costco_test.rs"],
     compile_data = ["costco/inventory.json"],
     data = [":costco_entries", ":costco_ownership"] + [":costco_" + id for id in COSTCO_IDS] + ["costco_" + id + ".survey.json" for id in COSTCO_IDS],
-    edition = "2024",
     deps = ["//geodesy", "//landmark/format", "@crates//:serde_json"],
 )
 
@@ -1743,8 +1713,7 @@ rust_test(
     size = "small",
     srcs = ["windmills_test.rs"],
     data = [":landmarks", ":dutch_windmill_exterior", ":murphy_windmill_exterior", ":windmills_map", ":ownership", "//assets/terrain:peninsula_coast_ground"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark", "//landmark:ground", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark", "//landmark:ground", "@crates//:glam", "@crates//:serde_json"],
 )
 
 osm_extract(name = "oakland_temple_map")
@@ -1763,8 +1732,7 @@ rust_test(
     size = "small",
     srcs = ["oakland_temple_test.rs"],
     data = [":landmarks", ":oakland_temple.survey.json", ":ownership"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
 
 py_test(
@@ -1779,7 +1747,6 @@ rust_test(
     size = "small",
     srcs = ["airliners_test.rs"],
     data = [":" + name + "_airliners" for name in ["ksfo", "koak", "ksjc"]] + [":maps/" + name + "_map.osm.json" for name in ["ksfo", "koak", "ksjc"]],
-    edition = "2024",
     deps = ["//geodesy", "//landmark/format", "//landmark/records", "@crates//:glam", "@crates//:serde_json"],
 )
 
@@ -1789,8 +1756,7 @@ rust_test(
     srcs = ["wind_turbines_test.rs"],
     data = [":wind_turbines", ":obstacles"],
     env = {"OBSTACLES": "$(rootpath :obstacles)"},
-    edition = "2024",
-    deps = ["//geodesy", "//landmark/format", "//lights", "@crates//:glam", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark/format", "//lights", "@crates//:glam", "@crates//:serde_json"],
 )
 
 hospitals()
@@ -1801,7 +1767,6 @@ rust_test(
     srcs = ["hospitals_test.rs"],
     data = [":hospital_candidates.json", ":hospital_footprints", ":landmarks", "@faa_nasr//:apt"] + [":" + site + "_survey" for site in HOSPITALS],
     env = {"APT": "$(rootpaths @faa_nasr//:apt)"},
-    edition = "2024",
     deps = ["//building", "//geodesy", "//landmark", "//lights", "@crates//:csv", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
 )
 
@@ -1828,6 +1793,5 @@ rust_test(
     size = "small",
     srcs = ["financial_test.rs"],
     data = [":financial_map", ":financial_survey", ":landmarks"],
-    edition = "2024",
-    deps = ["//geodesy", "//landmark", "//landmark/highrise", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
+    deps = [":delivered", "//geodesy", "//landmark", "//landmark/highrise", "@crates//:glam", "@crates//:serde"],
 )

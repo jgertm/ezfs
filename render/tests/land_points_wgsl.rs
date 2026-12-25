@@ -12,9 +12,8 @@
 //! same from either origin.
 
 use std::io;
-use std::path::Path;
 
-use browser::Chrome;
+use compute::Pass;
 use glam::DVec3;
 use noise::Point;
 
@@ -91,41 +90,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 ";
 
-const RUN: &str = "
-(async () => {
-    const adapter = await navigator.gpu.requestAdapter();
-    const device = await adapter.requestDevice();
-    device.pushErrorScope('validation');
-    const module = device.createShaderModule({code: CODE});
-    const messages = (await module.getCompilationInfo()).messages.filter(m => m.type === 'error');
-    if (messages.length) throw new Error(messages.map(m => `${m.lineNum}: ${m.message}`).join('; '));
-    const pipeline = await device.createComputePipelineAsync({layout: 'auto', compute: {module, entryPoint: 'main'}});
-    const input = new Uint32Array(INPUT);
-    const size = input.length / IN_WORDS * PLACES * 4;
-    const inBuffer = device.createBuffer({size: input.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST});
-    device.queue.writeBuffer(inBuffer, 0, input);
-    const outBuffer = device.createBuffer({size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC});
-    const read = device.createBuffer({size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
-    const group = device.createBindGroup({layout: pipeline.getBindGroupLayout(0), entries: [
-        {binding: 0, resource: {buffer: inBuffer}},
-        {binding: 1, resource: {buffer: outBuffer}},
-    ]});
-    const encoder = device.createCommandEncoder();
-    const pass = encoder.beginComputePass();
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(0, group);
-    pass.dispatchWorkgroups(Math.ceil(input.length / IN_WORDS * PLACES / 256));
-    pass.end();
-    encoder.copyBufferToBuffer(outBuffer, 0, read, 0, size);
-    device.queue.submit([encoder.finish()]);
-    await read.mapAsync(GPUMapMode.READ);
-    const error = await device.popErrorScope();
-    if (error) throw new Error(error.message);
-    // For each job its places' sum and their squares' sum (the whole
-    // output is more than a message to the page may carry); and for each
-    // pair of origins the most a place differs, relative.
-    const out = new Float32Array(read.getMappedRange());
-    const jobs = input.length / IN_WORDS;
+/// For each job its places' sum and their squares' sum (the whole output
+/// is more than a message to the page may carry); and for each pair of
+/// origins the most a place differs, relative.
+const GATHER: &str = "
+bytes => {
+    const out = new Float32Array(bytes);
+    const jobs = out.length / PLACES;
     const result = [];
     for (let j = 0; j < jobs; j++) {
         let [s, ss, worst] = [0, 0, 0];
@@ -140,7 +111,7 @@ const RUN: &str = "
         result.push(s, ss, worst);
     }
     return result;
-})()
+}
 ";
 
 /// The ellipsoid's up, east and north at a place.
@@ -153,11 +124,7 @@ fn axes(lat: f64, lon: f64) -> (DVec3, DVec3, DVec3) {
 
 #[test]
 fn the_lands_points_keep_its_light_everywhere() -> io::Result<()> {
-    let server = std::env::var("SERVER").expect("SERVER is set by the build");
-    let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(320, 240)?;
-    chrome.open(&format!("http://localhost:{}/render/wgsl/waves.wgsl", server.port))?;
-    chrome.wait_for("document.readyState === 'complete' && !!navigator.gpu", std::time::Duration::from_secs(300))?;
+    let (_server, mut chrome) = compute::page("waves.wgsl")?;
 
     // Palo Alto; Sydney; either side of the antimeridian; near either
     // pole, the vertical along an axis; at 45 N on the prime meridian,
@@ -197,14 +164,17 @@ fn the_lands_points_keep_its_light_everywhere() -> io::Result<()> {
         &roads[start..end],
         MAIN.replace("IN_WORDS", &IN.to_string()).replace("PLACES", &PLACES.to_string())
     );
-    let script = RUN
-        .replace("IN_WORDS", &IN.to_string())
-        .replace("PLACES", &PLACES.to_string())
-        .replace("INPUT", &serde_json::to_string(&inputs).unwrap())
-        .replace("CODE", &serde_json::to_string(&code).unwrap());
-    let output = chrome.evaluate(&script)?;
-    let output: Vec<f64> = output.as_array().expect("an array").iter().map(|x| x.as_f64().expect("a number")).collect();
-    assert_eq!(output.len(), inputs.len() / IN * 3);
+    let jobs = inputs.len() / IN;
+    let pass = Pass {
+        code: &code,
+        input: &inputs,
+        output: jobs * PLACES,
+        workgroups: (jobs * PLACES).div_ceil(256),
+        bindings: compute::NO_BINDINGS,
+        gather: &GATHER.replace("PLACES", &PLACES.to_string()),
+    };
+    let output = compute::run(&mut chrome, &pass)?;
+    assert_eq!(output.len(), jobs * 3);
 
     let n = PLACES as f64;
     let mut worst_origin: f64 = 0.0;

@@ -115,7 +115,6 @@ rust_binary(
     name = "portable",
     srcs = ["src/main.rs"],
     crate_root = "src/main.rs",
-    edition = "2024",
     deps = DEPS,
 )
 
@@ -123,5 +122,4 @@ rust_test(
     name = "server_test",
     size = "small",
     crate = ":portable",
-    edition = "2024",
 )

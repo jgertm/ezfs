@@ -8,7 +8,6 @@ rust_library(
     name = "chart",
     rustc_flags = DEVELOPMENT,
     srcs = glob(["src/**/*.rs"]),
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//geodesy",
@@ -23,7 +22,6 @@ rust_test(
     name = "chart_test",
     size = "small",
     crate = ":chart",
-    edition = "2024",
 )
 
 # Writes the map's tiles: //assets/chart. Run by the build, not by hand.
@@ -31,7 +29,6 @@ rust_binary(
     name = "tool",
     srcs = ["tool/main.rs"],
     crate_root = "tool/main.rs",
-    edition = "2024",
     visibility = ["//assets/chart:__pkg__"],
     deps = [
         ":chart",

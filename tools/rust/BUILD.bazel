@@ -7,7 +7,6 @@ load(":defs.bzl", "rust_binary", "rust_library", "rust_test")
 rust_library(
     name = "hermetic_math",
     srcs = ["hermetic_math.rs"],
-    edition = "2024",
     visibility = ["//visibility:public"],
     deps = ["@crates//:libm"],
 )
@@ -43,7 +42,6 @@ cc_library(
 rust_binary(
     name = "math_probe",
     srcs = ["math_probe.rs"],
-    edition = "2024",
 )
 
 # The program defines the functions itself and agrees with `libm`.
@@ -52,7 +50,6 @@ rust_test(
     size = "small",
     srcs = ["hermetic_math_test.rs"],
     data = [":math_probe"],
-    edition = "2024",
     env = {"PROBE": "$(rootpath :math_probe)"},
     deps = ["@crates//:libm"],
 )

@@ -1,7 +1,7 @@
 //! The former Naval Air Station Alameda and USS Hornet as built, held to
 //! their published dimensions.
 use glam::DVec3;
-use landmark::{index::Index, mesh::Model, pavement::{Pavement, kind}};
+use landmark::{mesh::Model, pavement::{Pavement, kind}};
 use serde_json::Value;
 use std::fs;
 
@@ -55,14 +55,13 @@ fn uss_hornet_has_her_published_size() {
 
 #[test]
 fn both_are_in_the_index_and_stand_where_they_are_charted() {
-    let index = Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
     for (name, survey, lat, lon) in [
         ("Naval Air Station Alameda", "nas_alameda.survey.json", 37.783, -122.308),
         // The National Register's place for the ship, by the City of
         // Alameda's Pier 3.
         ("USS Hornet", "uss_hornet.survey.json", 37.7727, -122.3028),
     ] {
-        let entry = index.landmarks.iter().find(|v| v.name == name).unwrap();
+        let entry = delivered::landmark(name);
         let place = geodesy::to_ecef(geodesy::Geodetic::from_degrees(lat, lon, 0.));
         let away = place.distance(DVec3::from_array(entry.centre));
         assert!(away < if name == "USS Hornet" { 60. } else { 1200. }, "{name} is {away:.0} m away");

@@ -2,11 +2,7 @@
 //! inventory, USGS GNIS and San Francisco's permit address point respectively.
 use geodesy::{Geodetic, to_ecef};
 use glam::{DVec2, DVec3};
-use landmark::{
-    index::Index,
-    mesh::{Model, material},
-    plan::Plan,
-};
+use landmark::{mesh::material, plan::Plan};
 use serde_json::Value;
 use std::fs;
 
@@ -15,9 +11,7 @@ fn venue(id: &str, name: &str, reference: [f64; 2]) -> (Value, Vec<(u8, DVec3)>)
         serde_json::from_slice(&fs::read(format!("assets/landmarks/{id}.survey.json")).unwrap())
             .unwrap();
     let plan: Plan = serde_json::from_value(survey["plan"].clone()).unwrap();
-    let index =
-        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    let entry = index.landmarks.iter().find(|e| e.name == name).unwrap();
+    let entry = delivered::landmark(name);
     let offset = plan
         .of(to_ecef(Geodetic::from_degrees(
             reference[0],
@@ -31,9 +25,7 @@ fn venue(id: &str, name: &str, reference: [f64; 2]) -> (Value, Vec<(u8, DVec3)>)
         offset < 30.,
         "{name}: catalogue position is {offset:.1} m from centre"
     );
-    let mesh = Model::decode(&fs::read(&entry.levels[0].path).unwrap())
-        .unwrap()
-        .mesh();
+    let mesh = delivered::mesh(&entry.levels[0]);
     // A roof panel needs both a width and a longitudinal reach. The GPU
     // fades line-like parts by projected size. A zero-length roof sweep
     // made full-size pieces disappear when sighted across its long axis.
@@ -116,9 +108,7 @@ fn coliseum_has_the_roots_pitch_and_the_two_grandstands() {
         );
     }
     assert_eq!(s["banks"].as_array().unwrap().len(), 6);
-    let regional: Value =
-        serde_json::from_slice(&fs::read("assets/landmarks/obstacles.lights.json").unwrap())
-            .unwrap();
+    let regional: Value = delivered::json("obstacles.lights.json");
     for (id, feet) in [("06-026311", 167.), ("06-000371", 188.)] {
         let name = format!("obstruction, {id} POLE");
         let fixtures: Vec<_> = regional["lights"]

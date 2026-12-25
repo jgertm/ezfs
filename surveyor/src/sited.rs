@@ -51,7 +51,7 @@ const CELL: f64 = 2.;
 
 fn main() -> Result<(), String> {
     let args = Args::parse();
-    let map = Extract::from_json(&fs::read_to_string(&args.map).map_err(|e| e.to_string())?)?;
+    let map = Extract::read(&args.map)?;
     let grid = TransverseMercator {
         ellipsoid: GRS80,
         central_meridian: (f64::from(args.zone) * 6. - 183.).to_radians(),
@@ -65,7 +65,7 @@ fn main() -> Result<(), String> {
     };
     let origin = place(&args.origin);
     let plan = Plan::at(Geodetic { height: 0., ..origin });
-    let north = plan.of(geodesy::to_ecef(place(&args.axis))).truncate().normalize();
+    let north = plan.of_geodetic(place(&args.axis)).truncate().normalize();
     let outlines = args
         .way
         .iter()
@@ -73,7 +73,7 @@ fn main() -> Result<(), String> {
             let line = map.way(id).and_then(|w| map.line(w)).ok_or_else(|| format!("missing way {id}"))?;
             Ok(line
                 .iter()
-                .map(|&(lat, lon)| plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.))).truncate().to_array())
+                .map(|&(lat, lon)| plan.flat(lat, lon).truncate().to_array())
                 .collect())
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -87,7 +87,7 @@ fn main() -> Result<(), String> {
     let mut ground = Vec::new();
     let mut cells = BTreeMap::<(i32, i32), DVec3>::new();
     for r in &survey.returns {
-        let p = plan.of(geodesy::to_ecef(Geodetic { lat: r.lat, lon: r.lon, height: r.height }));
+        let p = plan.of_geodetic(r.geodetic());
         match r.class {
             2 => ground.push(p.z),
             // The classes split a steel exterior among building, other,

@@ -4,12 +4,13 @@ use clap::Parser;
 use geodesy::Geodetic;
 use glam::DVec3;
 use landmark_format::{
-    index::{self, Entry, Level},
+    index::Entry,
     mesh::{Model, Ring, Sweep, Template, TemplateVertex, material},
     plan::Plan,
 };
 use landmark_ground::Ground;
-use std::{fs, path::PathBuf};
+use landmark_levels::{Extent, alone, entry, save, write};
+use std::path::PathBuf;
 
 const PANEL_DEPTH: f64 = 0.7;
 const BACK: u8 = material::METAL_ROOF;
@@ -217,46 +218,28 @@ fn main() -> Result<(), String> {
         }
     }
 
-    let (mut lo, mut hi) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
+    let mut extent = Extent::EMPTY;
     let mut levels = Vec::new();
     for (i, model) in [fine, body].into_iter().take(level_count).enumerate() {
-        let bytes = model.encode();
-        fs::write(&args.out[i], &bytes).map_err(|e| e.to_string())?;
-        let mesh = model.rounded().mesh();
-        for vertex in &mesh.vertices {
-            let p = plan.of(model.origin + vertex.position.as_dvec3());
-            lo = lo.min(p);
-            hi = hi.max(p);
-        }
-        levels.push(Level {
-            tolerance: model.tolerance as f64,
-            path: args.path[i].clone(),
-            bytes: bytes.len() as u64,
-            inflated: model.inflated_size() as u64,
-            digest: index::digest(&bytes),
-            triangles: mesh.indices.len() as u64 / 3,
-            pavement: None,
-        });
+        let tolerance = model.tolerance as f64;
+        let path = args.path[i].clone();
+        let (level, own) = write(&alone(model.rounded()), &plan, tolerance, &args.out[i], path)?;
+        extent = extent.and(own);
+        levels.push(level);
     }
-    let half = (hi - lo) * 0.5;
-    let centre = plan.position((lo + hi) * 0.5);
-    let tile = index::owner(centre, half.length());
-    let entry = Entry {
-        name: args.name,
-        attribution: vec![landmark_records::osm::ATTRIBUTION.into()],
-        centre: centre.to_array(),
-        half: [
-            plan.east() * half.x,
-            plan.north() * half.y,
-            plan.up() * half.z,
-        ]
-        .map(|v| v.to_array()),
-        radius: half.length(),
-        thickness: args.height.min(args.width),
-        tile: [tile.level as u32, tile.x, tile.y],
-        levels,
-        lights: None,
-    };
-    let json = serde_json::to_vec_pretty(&entry).map_err(|e| e.to_string())?;
-    fs::write(args.entry, json).map_err(|e| e.to_string())
+    let attribution = vec![landmark_records::osm::ATTRIBUTION.into()];
+    save(
+        &args.entry,
+        &Entry {
+            thickness: args.height.min(args.width),
+            ..entry(
+                args.name,
+                attribution,
+                &plan,
+                extent.middle(),
+                extent.half(),
+                levels,
+            )
+        },
+    )
 }

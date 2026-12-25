@@ -1,46 +1,13 @@
 //! Writes the indexed mesh levels of a campus of circular buildings.
 mod terraces;
 use clap::Parser;
-use landmark_format::index::{self, Entry, Level};
-use std::{fs, path::PathBuf};
-
-#[derive(Parser)]
-#[command(about = "Makes circular building meshes from a lidar survey")]
-struct Cli {
-    #[arg(long)]
-    survey: PathBuf,
-    #[arg(long)]
-    entry: PathBuf,
-    #[arg(long, value_delimiter = ',', required = true)]
-    tolerances: Vec<f64>,
-    #[arg(long, value_delimiter = ',', required = true)]
-    out: Vec<PathBuf>,
-    #[arg(long, value_delimiter = ',', required = true)]
-    path: Vec<String>,
-}
+use landmark_format::index::Entry;
+use landmark_levels::{Args, load};
 
 fn main() -> Result<(), String> {
-    let Cli {
-        survey,
-        entry,
-        tolerances,
-        out,
-        path,
-    } = Cli::parse();
-    let array: Campus = serde_json::from_slice(
-        &fs::read(&survey).map_err(|e| format!("{}: {e}", survey.display()))?,
-    )
-    .map_err(|e| e.to_string())?;
-    if tolerances.len() != out.len()
-        || out.len() != path.len()
-        || tolerances[0] <= 0.0
-        || tolerances.windows(2).any(|w| w[1] <= w[0])
-    {
-        return Err(
-            "building levels need increasing positive tolerances and matching output paths".into(),
-        );
-    }
-    let results = laps::parallel::map(&tolerances, |i, &tolerance| -> Result<_, String> {
+    let args = Args::parse();
+    let array: Campus = load(&args.survey)?;
+    let written = args.outputs.write(&array.plan, |_, tolerance| {
         let mut m = model(&array, tolerance);
         for course in &array.courses {
             terraces::add(&mut m, array.plan, course)?;
@@ -75,51 +42,11 @@ fn main() -> Result<(), String> {
             }
         }
         model.origin = array.plan.origin();
-        let group = landmark_format::mesh::PlacedLevel {
+        Ok(landmark_format::mesh::PlacedLevel {
             model,
             placements: placement_list,
-        };
-        let bytes = group.encode()?;
-        fs::write(&out[i], &bytes).map_err(|e| e.to_string())?;
-        let mesh = group.model.mesh();
-        let level = Level {
-            tolerance,
-            path: path[i].clone(),
-            bytes: bytes.len() as u64,
-            inflated: u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as u64 + 8,
-            digest: index::digest(&bytes),
-            triangles: mesh.indices.len() as u64 / 3 * group.placements.len().max(1) as u64,
-            pavement: None,
-        };
-        Ok((level, mesh, group.placements))
-    })
-    .into_iter()
-    .collect::<Result<Vec<_>, _>>()?;
-    laps::lap("model and bake circular buildings");
-    let (mut low, mut high) = (
-        glam::DVec3::splat(f64::INFINITY),
-        glam::DVec3::splat(f64::NEG_INFINITY),
-    );
-    for (_, mesh, placements) in &results {
-        for v in &mesh.vertices {
-            let mut include = |p| {
-                let local = array.plan.of(mesh.origin + p);
-                low = low.min(local);
-                high = high.max(local);
-            };
-            if placements.is_empty() {
-                include(v.position.as_dvec3());
-            } else {
-                for placement in placements {
-                    include(placement.point(v.position).as_dvec3());
-                }
-            }
-        }
-    }
-    let centre = array.plan.position((low + high) / 2.0);
-    let extent = (high - low) / 2.0;
-    let radius = extent.length();
-    let tile = index::owner(centre, radius);
+        })
+    })?;
     let thickness = array
         .roofs
         .iter()
@@ -128,25 +55,11 @@ fn main() -> Result<(), String> {
         // Individual shafts disappear when their diameter falls below a pixel.
         .chain(array.columns.iter().map(|c| 2. * c[3]))
         .fold(array.thickness, f64::max);
-    let entry_data = Entry {
-        name: array.name,
-        attribution: vec![array.attribution, array.map_credit],
-        centre: centre.to_array(),
-        half: [
-            array.plan.east() * extent.x,
-            array.plan.north() * extent.y,
-            array.plan.up() * extent.z,
-        ]
-        .map(|v| v.to_array()),
-        radius,
+    let attribution = vec![array.attribution, array.map_credit];
+    args.outputs.finish(&Entry {
         thickness,
-        tile: [tile.level as u32, tile.x, tile.y],
-        levels: results.into_iter().map(|(level, _, _)| level).collect(),
-        lights: None,
-    };
-    let mut json = serde_json::to_string_pretty(&entry_data).map_err(|e| e.to_string())?;
-    json.push('\n');
-    fs::write(&entry, json).map_err(|e| format!("{}: {e}", entry.display()))
+        ..written.entry(array.name, attribution, &array.plan)
+    })
 }
 
 use glam::{DVec2, DVec3};
