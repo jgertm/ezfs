@@ -19,8 +19,9 @@ const THERE: f64 = 50.0;
 const RADIUS: f32 = 14.0;
 const PITCH: f32 = 1.2;
 
-const SKY: [f32; 4] = [0.02, 0.04, 0.07, 0.6];
-const GROUND: [f32; 4] = [0.62, 0.71, 0.79, 0.45];
+/// The sky is blue and the ground brown, as on the panels' attitude faces.
+const SKY: [f32; 4] = [0.16, 0.48, 0.78, 0.8];
+const GROUND: [f32; 4] = [0.33, 0.20, 0.09, 0.85];
 
 /// How much of the mark is there, 0 to 1, and which way the nose is in the
 /// picture, right and down.
