@@ -642,7 +642,7 @@ pub fn apply(
         },
         // The help panel, the menus, the gamepad setup and the round of Air
         // Combat belong to the page.
-        Command::NextTarget | Command::NewRound | Command::ToggleHelp | Command::SetUpPad | Command::ToggleSound | Command::Menu(_) | Command::ToggleFullscreen => *flight,
+        Command::NextTarget | Command::NewRound | Command::ToggleLockedView | Command::ToggleHelp | Command::SetUpPad | Command::ToggleSound | Command::Menu(_) | Command::ToggleFullscreen => *flight,
         Command::Look { yaw, pitch } => {
             let mut next = *flight;
             next.look.turn(next.camera, yaw, pitch);

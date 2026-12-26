@@ -436,3 +436,49 @@ fn the_trigger_fires() {
     rig.frames(30);
     assert_eq!(fired(&rig.sim), n, "let go, it stops");
 }
+
+/// The throttle's pinky button locks the view on the target from any
+/// camera, and lets it go: the head turns ahead and is then free. Free
+/// flight has no such view.
+#[test]
+fn the_pinky_button_locks_the_view_and_lets_it_go() {
+    let mut rig = Rig::new("?aircraft=f4u&mode=combat&camera=chase&enemy-fire=off&turbulence=off");
+    for _ in 0..900 {
+        rig.frame();
+        if json(&rig.sim, "data-combat")["ready"] == true { break; }
+    }
+    rig.plug(STICK);
+    rig.plug(THROTTLE);
+    let press = |rig: &mut Rig| {
+        for event in ["K 297 1", "K 297 0"] {
+            rig.devices[1].take(event);
+            rig.frames(3);
+        }
+    };
+    let view = |rig: &Rig| {
+        let f = json(&rig.sim, "data-flight");
+        (f["camera"].as_str().unwrap().to_string(), f["lock"].clone())
+    };
+    assert_eq!(view(&rig).0, "Chase");
+    press(&mut rig);
+    let (camera, lock) = view(&rig);
+    assert!(camera == "Cockpit" && !lock.is_null(), "{camera} {lock}");
+    // To another target, well off the nose, and back ahead, without a jump.
+    rig.sim.key_down("Tab", "Tab", false);
+    rig.frames(150);
+    rig.sim.key_up("Tab");
+    press(&mut rig);
+    let mut gaze = Vec::new();
+    for _ in 0..300 {
+        rig.frame();
+        let lock = view(&rig).1;
+        if lock.is_null() { break; }
+        gaze.push(lock[0].as_f64().unwrap().hypot(lock[1].as_f64().unwrap()));
+    }
+    let (camera, lock) = view(&rig);
+    assert!(camera == "Cockpit" && lock.is_null(), "{camera} {lock}");
+    assert!(gaze.last().is_some_and(|&a| a < 0.02) && gaze.windows(2).all(|w| (w[1] - w[0]).abs() < 0.12), "{gaze:?}");
+    // Again, on.
+    press(&mut rig);
+    assert!(!view(&rig).1.is_null());
+}

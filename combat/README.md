@@ -155,6 +155,7 @@ An enemy leaves thin smoke, then thick smoke, and then flames as it takes hits. 
 
 ## The locked view
 
+The pinky button of a VKB STECS throttle turns the view on from each camera, and turns it off. The head then turns ahead.
 The head of the pilot turns to the selected target and stays on it ([head.rs](../session/src/head.rs)).
 
 - The head turns 150° to each side, up to straight overhead, and 15° to 40° down.

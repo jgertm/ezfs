@@ -18,6 +18,9 @@ pub enum Command {
     /// new round (`combat`).
     NextTarget,
     NewRound,
+    /// Air Combat: locks the cockpit's view on the target, from any
+    /// camera, or lets it go.
+    ToggleLockedView,
     ToggleCamera,
     RecenterLook,
     /// Opens or closes the Aircraft Actions list: a short press of its
@@ -166,6 +169,7 @@ pub enum Function {
     Fire,
     NextTarget,
     NewRound,
+    LockedView,
 
     // In the menus and the Aircraft Actions list.
     Select,
@@ -188,7 +192,7 @@ impl Function {
     }
 
     pub fn is_combat(self) -> bool {
-        matches!(self, Function::Fire | Function::NextTarget | Function::NewRound)
+        matches!(self, Function::Fire | Function::NextTarget | Function::NewRound | Function::LockedView)
     }
 
     /// The command it gives when its control goes down, if it gives one.
@@ -223,6 +227,7 @@ impl Function {
             Function::FullScreen => Command::ToggleFullscreen,
             Function::NextTarget => Command::NextTarget,
             Function::NewRound => Command::NewRound,
+            Function::LockedView => Command::ToggleLockedView,
             _ => return None,
         })
     }

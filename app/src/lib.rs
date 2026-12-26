@@ -3129,6 +3129,7 @@ fn obey(app: &mut App, command: Command) {
         Command::SetUpPad => return set_up_pad(app),
         Command::ToggleSound => return toggle_sound(app),
         Command::NextTarget => return air_combat::next(app),
+        Command::ToggleLockedView => return air_combat::toggle_lock(app),
         Command::StartOnRunway | Command::StartInAir | Command::NewRound if lesson::runs(app) => return lesson::again(app),
         Command::ToggleCamera if air_combat::locks_next(app) => {
             app.flight.look = app.flight.look.locked();
