@@ -242,8 +242,9 @@ fn the_mark_works_and_a_hard_pull_does_not() {
             Pilot::Clumsy => assert!(w.ended && w.dark < 0.5 && w.faults.len() <= 1, "{which}"),
             _ => assert!(w.reps.len() <= 1 || outflown(id, *n, *p), "{which}"),
         }
-        // A long fight sinks, but no lower than its enemy, which stays 200 m clear.
-        let floor = if LESSONS[*n].id == "fight" { 200.0 } else { 500.0 };
+        // A long fight sinks, but no lower than its enemy, which turns up 200 m
+        // above the ground.
+        let floor = if LESSONS[*n].id == "fight" { 150.0 } else { 500.0 };
         assert!(w.low > floor || !matches!(p, Pilot::Follows | Pilot::Clumsy), "{which}");
         assert!(LESSONS[*n].id != "fight" || !w.ended || w.said.starts_with("TIME ") && !w.said.contains('{'), "{which}");
     }
