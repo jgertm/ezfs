@@ -288,10 +288,14 @@ pub const ALERT: f64 = 3.0;
 pub const LIMITED: f64 = 1.0;
 
 /// Whether a deliberate input of the pilot's on the stick (pitch or
-/// roll beyond what was held when it engaged) or on the pitch trim
+/// roll beyond what was held when it engaged, by `BREAKOUT`) or on the trim
 /// disconnects it, as a real autopilot's control wheel and trim switch
 /// do. Off, those inputs are ignored while it flies.
 pub const DISCONNECT_ON_INPUT: bool = true;
+/// How far the stick has to go past what was held to be such an input,
+/// of its travel: a hand that rests on a joystick or presses a button on
+/// it moves it a little. The value is chosen, not published.
+pub const BREAKOUT: f64 = 0.2;
 
 /// How it leaves an altitude.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -330,7 +334,8 @@ pub(crate) fn yes() -> bool {
 pub struct Autopilot {
     pub engaged: bool,
     /// How far from centre the pilot's pitch and roll were when it
-    /// engaged, or have come back towards it since: further is an input.
+    /// engaged, or have come back towards it since: further by more than
+    /// `BREAKOUT` is an input.
     pub held: [f64; 2],
     /// The forces it holds, pitch, roll and yaw, of the pilot's whole
     /// force (`Controls::pitch`, `roll`, `yaw`).
@@ -685,14 +690,17 @@ fn levelling(lacks: f64, most: f64) -> f64 {
 /// What the pilot's hands did this frame, against what it holds: the
 /// autopilot as it goes on, and the pilot's controls with the trims it
 /// holds. The throttle is the pilot's, and moving it does not disconnect
-/// it. `pilot` are the pilot's controls as the inputs left them.
-pub fn hands(ap: &Autopilot, time: f64, pilot: Controls) -> (Autopilot, Controls) {
+/// it. `pilot` are the pilot's controls as the inputs left them; `keys`
+/// says of pitch and of roll whether the keys give them, which nobody
+/// presses by accident: they need no `BREAKOUT`.
+pub fn hands(ap: &Autopilot, time: f64, pilot: Controls, keys: [bool; 2]) -> (Autopilot, Controls) {
     if !ap.engaged {
         return (*ap, pilot);
     }
     let held = [ap.held[0].min(pilot.pitch.abs()), ap.held[1].min(pilot.roll.abs())];
     let trimmed = pilot.trim != ap.trim || pilot.roll_trim != ap.roll_trim || pilot.yaw_trim != ap.yaw_trim;
-    let moved = pilot.pitch.abs() > ap.held[0] || pilot.roll.abs() > ap.held[1] || trimmed;
+    let past = |axis: usize, now: f64| now.abs() > ap.held[axis] + if keys[axis] { 0.0 } else { BREAKOUT };
+    let moved = past(0, pilot.pitch) || past(1, pilot.roll) || trimmed;
     if DISCONNECT_ON_INPUT && moved {
         return (Autopilot::off(time), pilot);
     }

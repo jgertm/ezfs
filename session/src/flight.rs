@@ -798,7 +798,7 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
     (controls, next.idle_released) = reverse(ac, earth, flight, controls, input::held(input::function::THROTTLE, inputs), dt);
     // The pilot's hands against the autopilot's: a deliberate input
     // disconnects it; the throttle stays the pilot's.
-    let (autopilot, controls) = crate::autopilot::hands(&next.autopilot, next.state.time, controls);
+    let (autopilot, controls) = crate::autopilot::hands(&next.autopilot, next.state.time, controls, [input::function::PITCH, input::function::ROLL].map(|pair| input::keys_give(pair, inputs)));
     let autothrottle = crate::autothrottle::hands(&next.autothrottle, next.state.time, throttle_before, controls.throttle);
     // Of the FMS, what the pilot has not taken goes on.
     let (fms, autopilot, autothrottle) = if next.fms.engaged && !autopilot.engaged { crate::fms::let_go(&next.fms, &autopilot, &autothrottle, &next.state) } else { (next.fms, autopilot, autothrottle) };

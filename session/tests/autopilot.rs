@@ -758,9 +758,8 @@ fn a_long_press_of_the_actions_button_toggles_it_and_a_short_one_opens_the_list(
     }
 }
 
-/// A pilot's input disconnects it: the stick beyond its deadzone, a
-/// key, the trim; within the deadzone and the 7-degree snap to an axis
-/// nothing does.
+/// A pilot's input disconnects it: the stick pushed well off centre, a
+/// key, the trim; a thumb or a hand that only rests on the stick does not.
 #[test]
 fn the_pilot_s_input_disconnects_it() {
     let ac = aircraft("c172sp");
@@ -779,9 +778,14 @@ fn the_pilot_s_input_disconnects_it() {
         f = frame(&ac, f, &mut tracking, &none, pad(&[], &[(0, 0.05), (1, 0.08)]));
     }
     assert!(f.autopilot.engaged, "the deadzone disconnected it");
-    // Past it, it disconnects at once.
-    f = frame(&ac, f, &mut tracking, &none, pad(&[], &[(0, 0.3)]));
-    assert!(!f.autopilot.engaged, "a roll input past the deadzone");
+    // A little past it, it flies on, and the stick does nothing.
+    for _ in 0..120 {
+        f = frame(&ac, f, &mut tracking, &none, pad(&[], &[(0, 0.25)]));
+    }
+    assert!(f.autopilot.engaged && sim::telemetry(&ac, &Earth::SMOOTH, &f.state).roll.to_degrees().abs() < 2.0, "a resting thumb");
+    // Pushed, it disconnects at once.
+    f = frame(&ac, f, &mut tracking, &none, pad(&[], &[(0, 0.6)]));
+    assert!(!f.autopilot.engaged, "a roll input");
     assert!(f.autopilot.amber(f.state.time));
 
     let mut tracking = Tracking::default();

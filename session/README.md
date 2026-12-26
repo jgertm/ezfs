@@ -105,8 +105,9 @@ A long press engages or disconnects the autopilot at 0.5 s, while the button is 
 
 These pilot inputs disconnect the autopilot:
 
-- Pitch or roll input beyond the input that the pilot held at engagement. A gamepad stick inside its dead zone and its 7-degree axis snap gives no input.
-- Pitch trim input from any device.
+- A pitch key or a roll key.
+- A stick that moves by more than 20 % of its travel beyond the position that the pilot held at engagement. `BREAKOUT` in `src/autopilot.rs` sets this value. The autopilot ignores a smaller movement, so a hand can rest on a joystick.
+- Trim input from any device.
 
 `DISCONNECT_ON_INPUT` in `src/autopilot.rs` turns this off. Then the autopilot ignores these inputs.
 Rudder input from the pilot replaces the rudder of the autopilot. Rudder input does not disconnect it.
