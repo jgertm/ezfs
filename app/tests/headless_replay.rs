@@ -143,6 +143,17 @@ fn a_recorded_flight_replays_exactly() {
     assert_eq!(replayed, recorded, "the flight at the end");
 }
 
+/// A helicopter's rotors, inflow and tilt go on from a key item as they were.
+#[test]
+fn a_recorded_helicopter_replays_exactly() {
+    let (bytes, recorded) = fly_and_record(&query().replace("?", "?aircraft=r22&"), 300);
+    let (items, clean) = record::decode(&bytes);
+    assert!(clean);
+    let (replayed, distance, _, _) = replay(&items);
+    assert_eq!(distance, 0.0);
+    assert_eq!(replayed, recorded, "the flight at the end");
+}
+
 /// A round of Air Combat replays with its flight: the same rounds in the
 /// air, the same hits, the same score, with another armament from its
 /// middle on.
