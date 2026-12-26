@@ -172,6 +172,51 @@ fn who_breaks_away_lives() {
     assert!(shot(false) >= 10 && shot(true) <= 6);
 }
 
+/// A player comes at an enemy head on, holds its nose on it, and does not
+/// turn off: the enemy does, in time, whatever its skill and its aircraft.
+#[test]
+fn an_enemy_turns_off_before_it_is_rammed() {
+    let fleet = [aircraft("f4u"), aircraft("t38a"), aircraft("bf109")];
+    let games: Vec<_> = (0..3).flat_map(|a| [0.0, 0.3, 0.6, 1.0].into_iter().flat_map(move |skill| (0..8).map(move |n| (a, skill, n)))).collect();
+    let ended = laps::parallel::map_singly(&games, |_, &(a, skill, n)| {
+        let (ac, earth) = (&fleet[a], Earth { loads_break: true, ..Earth::SMOOTH });
+        let place = Place { lat: 0.65 + 0.001 * f64::from(n), lon: -2.13, heading: 0.8 * f64::from(n) };
+        let mut c = combat::begin(ac, &earth, &place);
+        let start = combat::field::start(ac, &earth, &place);
+        let speed = start.speed;
+        c.enemies.truncate(1);
+        c.enemies[0] = enemy::start(ac, c.enemies[0].target, start.at, start.heading, speed, c.enemies[0].post, skill);
+        c.enemies[0].mind = Mind::Attack;
+        let own = c.enemies[0].target;
+        c.targets.iter_mut().enumerate().filter(|(i, _)| *i != own).for_each(|(_, t)| (t.down, t.gone) = (Some(0.0), true));
+        let foe = c.enemies[0].state;
+        (c.targets[own].pos, c.targets[own].vel, c.targets[own].att) = (foe.pos, foe.vel, foe.att);
+        // From ahead, and up to 200 m to one side.
+        let side = foe.att * DVec3::Y * (f64::from(n) - 3.5) * 57.0;
+        let from = foe.pos + foe.vel.normalize() * 1500.0 + side;
+        let mut s = pointed(from, foe.pos, speed);
+        let mut nearest = f64::INFINITY;
+        while c.time() < 12.0 && c.over.is_none() {
+            let foe = c.enemies[0].state;
+            let to = foe.pos - s.pos;
+            nearest = nearest.min(to.length());
+            // Its nose goes to the enemy by no more than 3 g.
+            let ahead = s.vel.normalize();
+            let turn = ahead.angle_between(to).min(3.0 * 9.81 / speed * FRAME as f64 * DT);
+            let on = if to.dot(ahead) > 0.0 { glam::DQuat::from_axis_angle(ahead.cross(to).normalize_or(DVec3::Z), turn) * ahead } else { ahead };
+            let pos = s.pos + on * speed * (FRAME as f64 * DT);
+            let next = pointed(pos, pos + on, speed);
+            c = combat::tick(c, ac, &earth, Flown { before: &s, after: &next }, false, FRAME);
+            s = next;
+        }
+        println!("{}, skill {skill}, {n}: {nearest:.0} m, rammed {}", ac.name, c.struck && c.hurt < 1.0);
+        (c.struck && c.hurt < 1.0, nearest)
+    });
+    let rammed = ended.iter().filter(|e| e.0).count();
+    println!("rammed: {rammed} of {}", ended.len());
+    assert!(rammed == 0 && ended.iter().all(|e| e.1 > 20.0));
+}
+
 /// A player flies on straight and level by an enemy for five minutes: a
 /// good one shoots it down, a beginner hits it now and then and
 /// seldom shoots it down, and in peace it is not shot at.
