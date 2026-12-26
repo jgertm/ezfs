@@ -182,10 +182,6 @@ pub struct Mesh {
     pub indices: Vec<u32>,
     /// At most `MAX_LINES`.
     pub lines: Vec<Line>,
-    /// The same placed thing with fewer triangles, each coarser than the
-    /// one before: what a group of `placements` small in the picture is
-    /// drawn with (`gpu::Renderer::prepare_placed`). None for most.
-    pub coarser: Vec<Coarser>,
     /// Whether it is an airport's: its thick parts are closed bodies that
     /// stand on the ground (`gpu::Draw::LandmarkLarge`).
     pub airport: bool,
@@ -207,14 +203,46 @@ pub struct TreesSeen {
     pub error: f32,
 }
 
-/// A coarser shape of a placed thing.
-#[derive(Clone)]
-pub struct Coarser {
+/// What the crown of a near tree looks like (`foliage`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Leaves {
+    /// Lumps, as of a broad tree.
+    Lumps,
+    /// So many layers of branches that droop, as of a fir.
+    Layers(u8),
+    /// As the finest shape has them.
+    Fronds,
+}
+
+/// A shape of a kind of tree 1 m high, whose crown is 1 m in radius.
+pub struct TreeShape {
     pub vertices: Vec<Vertex>,
+    /// The crown's, then the trunk's.
     pub indices: Vec<u32>,
-    /// How far it is from the true shape, as a share of a placement's
-    /// `scale` across.
+    /// How far it is from the finest, as a share of a placement's `scale`
+    /// across.
     pub error: f32,
+}
+
+/// A kind of tree (`gpu::Renderer::upload_trees`).
+pub struct TreeKind {
+    /// The finest first.
+    pub shapes: Vec<TreeShape>,
+    pub leaves: Leaves,
+}
+
+/// A tile of trees.
+pub struct Trees {
+    pub origin: DVec3,
+    pub placements: Vec<Placement>,
+    /// Which kind the placements are of, and how many after each other.
+    pub stands: Vec<(usize, u32)>,
+    /// How many times the trees were halved in number for this level: which
+    /// are left is `thin`'s order.
+    pub halved: u8,
+    /// Whether they stand as a closed wood, whose trees far off are fewer
+    /// and wider (`thin::CLOSED_CROWN`).
+    pub closed: bool,
 }
 
 /// Mirrors `Landmark` in landmark.wgsl.

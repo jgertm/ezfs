@@ -1,5 +1,6 @@
 //! Survey-calibrated street infill. Work in world coordinates before partitioning
 //! into streaming cells, so the same trunk cannot be generated on both sides of a seam.
+//! `Obstacles` then says where another tree has room.
 use super::regional::{Root, Source};
 use glam::DVec2;
 use osmpbf::Element;
@@ -8,7 +9,8 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::Path;
 
-const BOUNDS: [f64; 4] = [37.0, -123.0, 38.65, -121.55];
+/// The box of the terrain, degrees: south, west, north, east.
+const BOUNDS: [f64; 4] = [36.55, -123.05, 38.68, -120.93];
 const GRID: f64 = 64.;
 const SEPARATION: f64 = 6.5;
 const TARGET_STEP: f64 = 5.;
@@ -86,7 +88,7 @@ impl Projection {
         .then(|| self.xy(lat, lon))
     }
 
-    fn xy(&self, lat: f64, lon: f64) -> DVec2 {
+    pub fn xy(&self, lat: f64, lon: f64) -> DVec2 {
         DVec2::new(lon + 122., lat - 38.) * self.0
     }
 
@@ -170,29 +172,32 @@ struct Block {
 enum Feature {
     Road(Road),
     Mask(Vec<DVec2>),
+    /// The two ends of a runway.
+    Runway(DVec2, DVec2),
 }
 
-pub fn exclusion<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> bool {
-    tags.into_iter().any(|(k, v)| {
-        matches!(
-            (k, v),
+/// The classes of the areas that `infer` takes, beside those of the woods,
+/// which are lower: no street tree stands on `BUILT`, and nothing at all on
+/// `BARE`.
+pub const BUILT: u8 = 10;
+pub const BARE: u8 = 11;
+
+/// The class of an area where no street tree stands.
+pub fn exclusion<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> Option<u8> {
+    tags.into_iter()
+        .filter_map(|(k, v)| match (k, v) {
             ("natural", "water" | "wetland" | "beach")
-                | ("waterway", "riverbank")
-                | (
-                    "landuse",
-                    "cemetery" | "industrial" | "railway" | "port" | "military" | "construction"
-                )
-                | ("amenity", "parking" | "grave_yard")
-                | ("leisure", "pitch" | "swimming_pool" | "track")
-                | (
-                    "aeroway",
-                    "aerodrome" | "apron" | "runway" | "taxiway" | "helipad"
-                )
-                | ("highway", "traffic_island")
-                | ("area:highway", _)
-                | ("man_made", "pier")
-        )
-    })
+            | ("waterway", "riverbank")
+            | ("amenity", "parking")
+            | ("leisure", "pitch" | "swimming_pool" | "track")
+            | ("aeroway", "aerodrome" | "apron" | "runway" | "taxiway" | "helipad")
+            | ("highway", "traffic_island")
+            | ("area:highway", _)
+            | ("man_made", "pier") => Some(BARE),
+            ("landuse", "cemetery" | "industrial" | "railway" | "port" | "military" | "construction") | ("amenity", "grave_yard") => Some(BUILT),
+            _ => None,
+        })
+        .max()
 }
 
 /// The roads and building outlines among `nodes`, which are those
@@ -227,6 +232,12 @@ fn geometry(map: &mapfile::Map, mut nodes: Vec<(i64, DVec2)>) -> Result<Vec<Feat
                 .collect::<Option<Vec<_>>>()
         {
             out.push(Feature::Mask(points));
+        }
+        if tag("aeroway") == Some("runway")
+            && !closed
+            && let (Some(a), Some(b)) = (w.refs().next().and_then(place), w.refs().last().and_then(place))
+        {
+            out.push(Feature::Runway(a, b));
         }
         if let Some(d) = road {
             let eligible = d.surface != Surface::Unpaved
@@ -276,6 +287,7 @@ fn footprint_bounds(points: &[DVec2]) -> (DVec2, DVec2) {
 }
 
 struct AreaMask {
+    class: u8,
     first_row: i32,
     strips: Vec<Vec<[DVec2; 2]>>,
     lo: DVec2,
@@ -302,6 +314,7 @@ impl AreaMask {
             }
         }
         Self {
+            class: area.class,
             first_row,
             strips,
             lo,
@@ -454,8 +467,57 @@ fn hash(words: &[u32]) -> u32 {
     noise::xxh32(noise::VEGETATION.key().0 ^ 0x6572_7563, words)
 }
 
-fn corridor_halo(lat: f64, lon: f64) -> bool {
-    (37.75491..=37.80509).contains(&lat) && (-122.47712..=-122.46588).contains(&lon)
+/// What keeps a tree from a place, over the whole region.
+pub struct Obstacles {
+    projection: Projection,
+    roads: Vec<Road>,
+    segments: Vec<Segment>,
+    pavement: Grid<usize>,
+    masks: Vec<Vec<DVec2>>,
+    footprint_bounds: Vec<(DVec2, DVec2)>,
+    footprints: Grid<usize>,
+    areas: Vec<AreaMask>,
+    exclusions: Grid<usize>,
+    /// The trees that are there.
+    occupied: Grid<DVec2>,
+    /// The two ends of each runway.
+    pub runways: Vec<(DVec2, DVec2)>,
+}
+
+impl Obstacles {
+    pub fn xy(&self, lat: f64, lon: f64) -> DVec2 {
+        self.projection.xy(lat, lon)
+    }
+
+    pub fn degrees(&self, p: DVec2) -> (f64, f64) {
+        self.projection.degrees(p)
+    }
+
+    /// Whether a tree has room at a place: `open`, and not at another tree's
+    /// trunk.
+    pub fn free(&self, p: DVec2, radius: f64) -> bool {
+        self.open(p, radius + 2.2) && !self.occupied.at(p).any(|q| q.distance_squared(p) < SEPARATION * SEPARATION)
+    }
+
+    /// Whether a place is off the roads by some of a crown's `radius`, m, and
+    /// outside the buildings, the water and the other bare ground.
+    pub fn open(&self, p: DVec2, radius: f64) -> bool {
+        !self.exclusions.at(p).any(|k| self.areas[k].class == BARE && self.areas[k].contains(p))
+            && !self.pavement.at(p).any(|s| self.segments[s].edge.nearest(p).1 < self.roads[self.segments[s].road].width + 0.45 * radius)
+            && !self.built(p)
+    }
+
+    fn built(&self, p: DVec2) -> bool {
+        self.footprints.at(p).any(|k| {
+            let (lo, hi) = self.footprint_bounds[k];
+            p.cmpge(lo).all() && p.cmple(hi).all() && footprint_contains(&self.masks[k], p)
+        })
+    }
+
+    /// The class of the map's wood at a place.
+    pub fn wood(&self, p: DVec2) -> Option<u8> {
+        self.exclusions.at(p).filter(|&k| self.areas[k].class < BUILT && self.areas[k].contains(p)).map(|k| self.areas[k].class).max()
+    }
 }
 
 pub fn infer(
@@ -464,31 +526,32 @@ pub fn infer(
     areas: &[map_areas::Area],
     nodes: Vec<(i64, DVec2)>,
     roots: &mut Vec<Root>,
-) -> Result<usize, String> {
+) -> Result<Obstacles, String> {
     let density: Density =
         serde_json::from_slice(&std::fs::read(density_path).map_err(|e| e.to_string())?)
             .map_err(|e| format!("{}: {e}", density_path.display()))?;
     let projection = Projection::new();
     laps::lap("street trees: begin");
-    let (mut roads, mut masks) = (Vec::new(), Vec::new());
+    let (mut roads, mut masks, mut runways) = (Vec::new(), Vec::new(), Vec::new());
     for feature in geometry(map, nodes)? {
         match feature {
             Feature::Road(road) => roads.push(road),
             Feature::Mask(points) => masks.push(points),
+            Feature::Runway(a, b) => runways.push((a, b)),
         }
     }
     laps::lap("street trees: read roads and building footprints");
-    Ok(place(density, &projection, roads, masks, areas, roots))
+    Ok(Obstacles { runways, ..place(density, projection, roads, masks, areas, roots) })
 }
 
 fn place(
     density: Density,
-    projection: &Projection,
+    projection: Projection,
     mut roads: Vec<Road>,
     masks: Vec<Vec<DVec2>>,
     areas: &[map_areas::Area],
     roots: &mut Vec<Root>,
-) -> usize {
+) -> Obstacles {
     roads.sort_by_key(|road| road.id);
     let footprint_bounds: Vec<_> = masks.iter().map(|line| footprint_bounds(line)).collect();
     let near: Vec<_> = areas
@@ -496,7 +559,7 @@ fn place(
         .filter(|a| a.reaches(BOUNDS[0], BOUNDS[1], BOUNDS[2], BOUNDS[3]))
         .collect();
     laps::lap("street trees: roads in order");
-    let areas = laps::parallel::map(&near, |_, area| AreaMask::new(area, projection));
+    let areas = laps::parallel::map(&near, |_, area| AreaMask::new(area, &projection));
     laps::lap("street trees: exclusions in strips");
     // The indices do not need one another: each is filled on one core,
     // so each has its own.
@@ -529,7 +592,7 @@ fn place(
     laps::lap("street trees: index curbs and exclusions");
     let mut occupied = Grid::new();
     let mut existing = vec![[0usize; 2]; runs.len()];
-    for &(lat, lon, _, _) in roots.iter().filter(|root| within(root.0, root.1)) {
+    for &Root { lat, lon, .. } in roots.iter().filter(|root| within(root.lat, root.lon)) {
         let p = projection.xy(lat, lon);
         occupied.insert(p - SEPARATION, p + SEPARATION, p);
         let closest = pavement
@@ -615,7 +678,6 @@ fn place(
                 let p = center + sign * edge.left * (road.width + offset);
                 let (lat, lon) = projection.degrees(p);
                 if !within(lat, lon)
-                    || corridor_halo(lat, lon)
                     || exclusions.at(p).any(|k| areas[k].contains(p))
                     || bare.get(&road.id).is_some_and(|spans| {
                         spans.iter().any(|&(q, r)| q.distance_squared(p) < r * r)
@@ -688,16 +750,13 @@ fn place(
             }
             occupied.insert(p - SEPARATION, p + SEPARATION, p);
             let (lat, lon) = projection.degrees(p);
-            roots.push((lat, lon, String::new(), Source::Street));
+            roots.push(Root { lat, lon, source: Source::Street });
             placed += 1;
         }
     }
     laps::lap("street trees: accept planting sites");
-    // Millions of small lists to free, which another core does while
-    // this one goes on.
-    let held = (roads, masks, segments, runs, pavement, residential, footprints, exclusions, occupied, areas, footprint_bounds);
-    std::thread::spawn(move || drop(held));
-    roots.len() - start
+    eprintln!("Street tree density: {} roots before terrain clipping", roots.len() - start);
+    Obstacles { projection, roads, segments, pavement, masks, footprint_bounds, footprints, areas, exclusions, occupied, runways: Vec::new() }
 }
 
 #[cfg(test)]
@@ -712,7 +771,7 @@ mod tests {
         let xy = |x, y| origin + DVec2::new(x, y);
         let mapped = projection.degrees(xy(80., 6.));
         let vacant = projection.degrees(xy(40., 7.));
-        let surveyed = (mapped.0, mapped.1, "Acer".to_owned(), Source::Mapped);
+        let surveyed = Root { lat: mapped.0, lon: mapped.1, source: Source::Mapped(None) };
         let way = |id, y, reverse, class, target| Road {
             id,
             name: "Test Street".into(),
@@ -737,8 +796,11 @@ mod tests {
             if reverse_input {
                 roads.reverse();
             }
-            let mut roots = vec![surveyed.clone()];
-            place(density, &projection, roads, Vec::new(), &[], &mut roots);
+            let mut roots = vec![surveyed];
+            let obstacles = place(density, Projection::new(), roads, Vec::new(), &[], &mut roots);
+            // A redwood has no room on the road, beside its edge or at a tree.
+            assert!(!obstacles.free(xy(0., 3.), 4.) && !obstacles.free(xy(0., -7.5), 4.) && obstacles.free(xy(0., 40.), 4.));
+            assert!(!obstacles.free(xy(80., 7.), 1.));
             roots
         };
         let roots = scenario(false);
@@ -747,7 +809,7 @@ mod tests {
         assert!(roots.len() > 35);
         let points: Vec<_> = roots
             .iter()
-            .map(|r| projection.xy(r.0, r.1) - origin)
+            .map(|r| projection.xy(r.lat, r.lon) - origin)
             .collect();
         assert!(points.iter().filter(|p| p.y > 0.).any(|p| p.x < 0.));
         assert!(points.iter().filter(|p| p.y > 0.).any(|p| p.x > 0.));

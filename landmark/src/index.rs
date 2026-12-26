@@ -135,7 +135,16 @@ pub use scene::{FLAT_ENOUGH, GONE};
 /// The crown of a tree, in pixels, at which the renderer has shrunk it to
 /// nothing (render/src/thin.rs): a tile of trees is drawn until its
 /// widest crown is as small.
-pub const FAR_CROWN: f64 = 0.5;
+pub const FAR_CROWN: f64 = 1.5;
+
+/// The crowns, in pixels, under which the renderer thins trees and the trees
+/// of a closed wood (render/src/thin.rs). A coarser level of a tile of trees
+/// is drawn from where that leaves as few.
+pub const NEAR_CROWN: f64 = 6.0;
+pub const CLOSED_CROWN: f64 = 13.5;
+
+/// `FAR_CROWN` of a closed wood.
+pub const CLOSED_FAR: f64 = 3.0;
 
 /// How many pixels across a landmark's sphere must come to at its
 /// nearest point for it to be drawn at all: one, a choice. Smaller, it
@@ -544,8 +553,7 @@ impl Entry {
 
     pub fn is_vegetation(&self) -> bool {
         self.is_ground_vegetation() || self.levels.first().is_some_and(|level|
-            level.path.starts_with("assets/landmarks/sf_street_trees_")
-                || level.path.starts_with("assets/landmarks/regional_trees/"))
+            level.path.starts_with("assets/landmarks/regional_trees/"))
     }
 
     pub fn is_wind_farm(&self) -> bool {

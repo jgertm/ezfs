@@ -1,10 +1,10 @@
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
 rust_binary(
     name = "vegetation",
-    srcs = ["clear.rs", "main.rs", "regional.rs", "street.rs"],
+    srcs = ["clear.rs", "corridor.rs", "floor.rs", "kinds.rs", "main.rs", "regional.rs", "street.rs"],
     rustc_flags = ["-Copt-level=3"],
     visibility = ["//visibility:public"],
-    deps = ["//mapfile", "//mapfile:areas", "@crates//:osmpbf", "@crates//:csv", "//geodesy", "//landmark/format", "//landmark/levels", "//landmark/records", "//landmark/vegetation/surveyed", "//landmark:ground", "//laps", "//noise", "//road/design", "@crates//:serde", "@crates//:clap", "@crates//:glam", "@crates//:serde_json"],
+    deps = ["//mapfile", "//mapfile:areas", "@crates//:osmpbf", "@crates//:csv", "//landmark/format", "//landmark/levels", "//landmark/vegetation/surveyed", "//landmark:ground", "//laps", "//noise", "//road/design", "@crates//:serde", "@crates//:clap", "@crates//:glam", "@crates//:serde_json", "@crates//:tiff"],
 )
 
 rust_test(

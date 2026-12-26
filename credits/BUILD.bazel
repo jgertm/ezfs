@@ -28,6 +28,7 @@ SOURCES = [
     "@sky_data//:credits.toml",
     "@three//:credits.toml",
     "@usgs_3dep//:credits.toml",
+    "@landfire//:credits.toml",
     "@uswtdb//:credits.toml",
 ]
 

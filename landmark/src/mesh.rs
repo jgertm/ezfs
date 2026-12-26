@@ -157,7 +157,7 @@ pub mod material {
     /// A generator can assign a reserved row without changing this crate or
     /// either wire layout. IDs at and above COUNT are outside this format
     /// (the regional building draw uses 200).
-    pub const COUNT: u8 = LAWN + 1;
+    pub const COUNT: u8 = CYPRESS + 1;
     /// Quarry-faced buff sandstone of Stanford University, and the same
     /// stone with windows and with painted arches (`landmark/stanford`).
     pub const QUAD_STONE: u8 = AIRLINER_TEAL + 1;
@@ -205,6 +205,22 @@ pub mod material {
     pub const LIMESTONE_WINDOWS: u8 = AIRCRAFT_METAL + 5;
     /// Watered lawn in a court.
     pub const LAWN: u8 = AIRCRAFT_METAL + 6;
+    /// The leaves of trees (`trees`): broad ones, those of evergreen oaks
+    /// and palms, of firs and of eucalypts, then of the oaks that lose
+    /// theirs, of redwoods, cedars, pines and cypresses.
+    pub const LEAVES: u8 = 84;
+    pub const LIVE_OAK: u8 = 85;
+    pub const FIR: u8 = 86;
+    pub const EUCALYPTUS: u8 = 87;
+    pub const PALE_OAK: u8 = LAWN + 1;
+    pub const REDWOOD: u8 = LAWN + 2;
+    pub const CEDAR: u8 = LAWN + 3;
+    pub const PINE: u8 = LAWN + 4;
+    pub const CYPRESS: u8 = LAWN + 5;
+    /// Whether a finish is a tree's leaves.
+    pub const fn leaves(finish: u8) -> bool {
+        matches!(finish, LEAVES..=EUCALYPTUS | PALE_OAK..=CYPRESS)
+    }
     /// An airport terminal's wall: closed below the texture's zero, its
     /// first storey a hall lit all night, offices above.
     pub const TERMINAL_WALL: u8 = FLIGHT_DECK + 1;
@@ -643,84 +659,6 @@ impl PlacedLevel {
     }
 }
 
-/// The finishes of trees' crowns (`render/shaders/materials.wgsl`).
-const CROWNS: std::ops::RangeInclusive<u8> = 84..=87;
-
-/// How a crown's surface faces at a ring, and the share of the sky's light
-/// that its other leaves let reach it there: `out` from the middle and `up`.
-/// The leaves of a crown face every way, and the light on them is that on a
-/// round crown and not on its few flat sides: an ellipsoid's above the widest
-/// ring, and one's below it. Without it the top of a tree is lit as its sides.
-/// The light at the foot is an ESTIMATE.
-fn crown_facing(rings: &[Ring], ring: &Ring) -> (f32, f32, f32) {
-    let widest = rings.iter().max_by(|a, b| a.half[0].total_cmp(&b.half[0])).unwrap_or(ring).anchor.z;
-    let (foot, top) = (rings[0].anchor.z, rings[rings.len() - 1].anchor.z);
-    let height = (if ring.anchor.z >= widest { top - widest } else { widest - foot }).max(1e-3);
-    let t = ((ring.anchor.z - widest) / height).clamp(-1.0, 1.0);
-    let light = CROWN_FOOT + (1.0 - CROWN_FOOT) * ((ring.anchor.z - foot) / (top - foot).max(1e-3)).clamp(0.0, 1.0);
-    ((1.0 - t * t).sqrt(), t / height, light)
-}
-
-/// The share of the sky's light at the foot of a crown. ESTIMATE.
-const CROWN_FOOT: f32 = 0.5;
-
-/// The sides of a crown in a tile's finest level.
-const FINEST: f32 = 8.0;
-
-/// The error of each crown of `Model::crowns`, as a share of the crown's
-/// radius: the most its outline is from the finest's at one height.
-const FIVE_SIDED: f32 = 0.16;
-const FOUR_SIDED: f32 = 0.51;
-
-impl Model {
-    /// The crown of a tree with fewer triangles, for trees that are small
-    /// in the picture: each with its error, a share of the crown's radius.
-    /// None where the model is not a tree, or is as coarse already.
-    ///
-    /// The first has five sides and no trunk. The second is two cones base
-    /// to base, on four sides, of the profile's area and middle. Each is as
-    /// wide in the mean from all round as the finest level's eight sides,
-    /// so that a wood of them covers as much ground and sky.
-    pub fn crowns(&self) -> Vec<(Model, f32)> {
-        let Some((sweep, template)) = self.sweeps.first().map(|sweep| (sweep, &self.templates[sweep.template as usize])) else { return Vec::new() };
-        let sides = template.vertices.len();
-        let crown = template.vertices.iter().all(|v| CROWNS.contains(&v.material)) && sweep.rings.len() == 4;
-        if !crown || sides < 5 {
-            return Vec::new();
-        }
-        let polygon = |sides: u16| {
-            let vertices = (0..sides).map(|k| {
-                let (v, u) = (std::f32::consts::TAU * f32::from(k) / f32::from(sides)).sin_cos();
-                TemplateVertex { u, v, normal: [u, v, template.vertices[0].normal[2]], ..template.vertices[0] }
-            });
-            Template { vertices: vertices.collect(), edges: (0..sides).map(|k| [k, (k + 1) % sides]).collect() }
-        };
-        let with = |sides, rings| Model { templates: vec![polygon(sides)], sweeps: vec![Sweep { template: 0, rings, ..*sweep }], lines: Vec::new(), ..*self };
-        // The profile: its area, and the height of its middle.
-        let (area, moment) = sweep.rings.windows(2).fold((0.0, 0.0), |(area, moment), pair| {
-            let (z, r) = ([pair[0].anchor.z, pair[1].anchor.z], [pair[0].half[0], pair[1].half[0]]);
-            let step = z[1] - z[0];
-            (area + step * (r[0] + r[1]) / 2.0, moment + step * (z[0] * (2.0 * r[0] + r[1]) + z[1] * (r[0] + 2.0 * r[1])) / 6.0)
-        });
-        let (foot, top) = (&sweep.rings[0], &sweep.rings[3]);
-        let height = top.anchor.z - foot.anchor.z;
-        // A triangle's middle is the mean of its corners' heights.
-        let middle = (3.0 * moment / area - foot.anchor.z - top.anchor.z).clamp(foot.anchor.z + 0.05 * height, top.anchor.z - 0.05 * height);
-        // The mean width of a regular polygon is its perimeter over pi.
-        let width = |sides: f32| sides * (std::f32::consts::PI / sides).sin();
-        let radius = 2.0 * area / height * width(FINEST) / width(4.0);
-        let ring = |anchor, half: f32| Ring { anchor, half: [half; 2], ..foot.clone() };
-        let four = with(4, vec![foot.clone(), ring(Vec3::new(sweep.rings[2].anchor.x / 2.0, 0.0, middle), radius), top.clone()]);
-        let mut out = Vec::new();
-        if sides > 5 {
-            let wider = sweep.rings.iter().map(|ring| Ring { half: ring.half.map(|half| half * width(FINEST) / width(5.0)), ..ring.clone() });
-            out.push((with(5, wider.collect()), FIVE_SIDED));
-        }
-        out.push((four, FOUR_SIDED));
-        out
-    }
-}
-
 /// A corner of a triangle, as the renderer takes it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vertex {
@@ -829,7 +767,7 @@ fn unorm8(value: f32) -> u8 {
     (value.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
-fn inflated(bytes: &[u8]) -> Result<Vec<u8>, String> {
+pub(crate) fn inflated(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let length = u32::from_le_bytes(bytes.get(4..8).ok_or("short landmark header")?.try_into().unwrap()) as usize;
     let body = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes[8..], length)
         .map_err(|e| format!("inflating: {e}"))?;
@@ -1008,7 +946,6 @@ impl Model {
             let template = &self.templates[sweep.template as usize];
             let count = template.vertices.len() as u32;
             let first = vertices.len() as u32;
-            let crown = template.vertices.iter().all(|v| CROWNS.contains(&v.material));
             for (r, ring) in sweep.rings.iter().enumerate() {
                 let axis = ring.up.cross(ring.right);
                 // A ring that is a point is part of the cross-section it
@@ -1020,12 +957,8 @@ impl Model {
                 for (n, vertex) in template.vertices.iter().enumerate() {
                     let uv = if point { [0.0, 0.0] } else { ring.shape.get(n).copied().unwrap_or([vertex.u, vertex.v]) };
                     let [nr, nu, na] = vertex.normal;
-                    let (normal, light) = if crown {
-                        let (out, up, light) = crown_facing(&sweep.rings, ring);
-                        ((ring.right * vertex.u + ring.up * vertex.v) * out + Vec3::Z * up, light * vertex.light)
-                    } else {
-                        (ring.right * nr + ring.up * nu + axis * na, vertex.light * ring.light)
-                    };
+                    let normal = ring.right * nr + ring.up * nu + axis * na;
+                    let light = vertex.light * ring.light;
                     vertices.push(Vertex {
                         position: ring.anchor + reach_right * uv[0] + reach_up * uv[1],
                         uv,
@@ -1193,117 +1126,6 @@ mod tests {
         let vertex = mesh.vertices[1];
         assert_eq!(vertex.position, Vec3::new(1.0, 1.0, 0.0));
         assert_eq!((vertex.reach_right, vertex.reach_up, vertex.reach), (Vec3::Y, Vec3::X, 5.0));
-    }
-
-    /// The crowns of `landmark/vegetation/main.rs`, by the crown's base, its
-    /// widest ring, and its shoulder's width and lean.
-    const TREES: [(f32, f32, f32, f32); 6] = [
-        (0.33, 0.35, 0.78, 0.13), // broadleaf
-        (0.77, 0.55, 0.60, 0.13), // palm
-        (0.14, 0.12, 0.38, 0.02), // redwood
-        (0.47, 0.35, 0.78, 0.30), // eucalyptus
-        (0.36, 0.55, 0.94, 0.30), // cypress
-        (0.24, 0.35, 0.94, 0.13), // oak
-    ];
-
-    fn tree(sides: u16, (base, widest, shoulder, lean): (f32, f32, f32, f32)) -> Model {
-        let polygon = |sides: u16, material| Template {
-            vertices: (0..sides).map(|k| {
-                let (v, u) = (std::f32::consts::TAU * f32::from(k) / f32::from(sides)).sin_cos();
-                TemplateVertex { u, v, normal: [u, v, -0.4], material, light: 1.0, across: 0.0 }
-            }).collect(),
-            edges: (0..sides).map(|k| [k, (k + 1) % sides]).collect(),
-        };
-        let ring = |x: f32, z: f32, half: f32| Ring { anchor: Vec3::new(x, 0.0, z), right: Vec3::X, up: Vec3::Y, half: [half; 2], along: 0.0, light: 1.0, shape: vec![], sky: vec![] };
-        let crown = vec![ring(0.0, base, 0.0), ring(0.0, base + (1.0 - base) * widest, 1.0), ring(lean, base + (1.0 - base) * 0.76, shoulder), ring(0.0, 1.0, 0.0)];
-        Model {
-            templates: vec![polygon(sides, 84), polygon(4, material::BALLAST)],
-            sweeps: vec![Sweep { template: 0, reach: 0.5, rings: crown }, Sweep { template: 1, reach: 0.05, rings: vec![ring(0.0, -0.02, 0.05), ring(0.0, base + 0.1, 0.035)] }],
-            lines: Vec::new(),
-            ..column()
-        }
-    }
-
-    /// The crown alone, as the first sweep.
-    fn crown_of(model: &Model) -> Model {
-        Model { sweeps: model.sweeps[..1].to_vec(), ..model.clone() }
-    }
-
-    /// How much of the picture a crown covers from the side, the mean over
-    /// the headings: half of what its triangles cover, front and back.
-    fn covers(model: &Model) -> f32 {
-        let mesh = model.mesh();
-        let headings = 90;
-        (0..headings).map(|h| {
-            let (y, x) = (std::f32::consts::TAU * h as f32 / headings as f32).sin_cos();
-            mesh.indices.chunks(3).map(|t| {
-                let [a, b, c] = [0, 1, 2].map(|n| mesh.vertices[t[n] as usize].position);
-                (b - a).cross(c - a).dot(Vec3::new(x, y, 0.0)).abs() / 4.0
-            }).sum::<f32>()
-        }).sum::<f32>() / headings as f32
-    }
-
-    /// Where the outline of a crown is at height `z`, towards `heading`.
-    fn outline(model: &Model, z: f32, heading: f32) -> f32 {
-        let sweep = &model.sweeps[0];
-        let (y, x) = heading.sin_cos();
-        let pair = sweep.rings.windows(2).find(|pair| z <= pair[1].anchor.z).unwrap();
-        let t = (z - pair[0].anchor.z) / (pair[1].anchor.z - pair[0].anchor.z);
-        let (half, lean) = (pair[0].half[0] + t * (pair[1].half[0] - pair[0].half[0]), pair[0].anchor.x + t * (pair[1].anchor.x - pair[0].anchor.x));
-        lean * x + half * model.templates[0].vertices.iter().map(|v| v.u * x + v.v * y).fold(f32::MIN, f32::max)
-    }
-
-    /// The top of a crown faces the sky and its widest ring faces out, at
-    /// each level and as tall as a tree stands: a tree 10 m tall and 3 m
-    /// in radius, as `placed_vertex` in parts.wgsl stretches its normals.
-    #[test]
-    fn the_top_of_a_crown_faces_the_sky() {
-        let scale = Vec3::new(3.0, 3.0, 10.0);
-        for shape in TREES {
-            let finest = crown_of(&tree(8, shape));
-            let coarser = finest.crowns().into_iter().map(|(crown, _)| crown);
-            for crown in std::iter::once(finest.clone()).chain(coarser) {
-                let widest = crown.sweeps[0].rings.iter().max_by(|a, b| a.half[0].total_cmp(&b.half[0])).unwrap().anchor.z;
-                for vertex in crown.mesh().vertices {
-                    let up = (vertex.normal / scale).normalize().z;
-                    let z = vertex.position.z;
-                    if z == 1.0 {
-                        assert!(up > 0.99 && vertex.light == 1.0, "{up} at the top");
-                    } else if z == widest {
-                        assert!(up.abs() < 0.01, "{up} at the widest ring");
-                    } else {
-                        assert_eq!(up > 0.0, z > widest, "{up} at {z}");
-                    }
-                }
-            }
-        }
-    }
-
-    /// Each coarser crown covers as much of the picture as the finest, has
-    /// its outline within the error it states, and has fewer triangles.
-    #[test]
-    fn coarser_crowns_cover_as_much() {
-        let mut bad = false;
-        for shape in TREES {
-            let finest = tree(8, shape);
-            let crowns = finest.crowns();
-            let triangles: Vec<usize> = crowns.iter().map(|(crown, _)| crown.mesh().indices.len() / 3).collect();
-            assert_eq!(triangles, [20, 8]);
-            for (crown, error) in &crowns {
-                let share = covers(crown) / covers(&crown_of(&finest));
-                let base = shape.0;
-                let off = (0..=100).flat_map(|i| (0..72).map(move |h| (base + (1.0 - base) * i as f32 / 100.0, h as f32 * std::f32::consts::TAU / 72.0)))
-                    .map(|(z, heading)| (outline(crown, z.min(1.0), heading) - outline(&finest, z.min(1.0), heading)).abs())
-                    .fold(0.0, f32::max);
-                println!("{shape:?}: {} triangles cover {share:.3} of the finest, outline off by {off:.3}, stated {error}", crown.mesh().indices.len() / 3);
-                bad |= !(0.95..1.05).contains(&share) || off > *error;
-            }
-        }
-        assert!(!bad, "a crown covers too much or too little, or is farther off than it states");
-        // The middle level has its own crown, and the far level is as coarse.
-        assert_eq!(tree(5, TREES[0]).crowns().len(), 1);
-        assert!(tree(3, TREES[0]).crowns().is_empty());
-        assert!(column().crowns().is_empty());
     }
 
     #[test]

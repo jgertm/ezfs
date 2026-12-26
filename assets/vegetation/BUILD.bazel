@@ -1,7 +1,7 @@
 load("@rules_python//python:defs.bzl", "py_binary")
 load(":areas.bzl", "SURVEYED_AREAS")
 
-exports_files(["sf_corridor.csv", "street_density.json"])
+exports_files(["planted.json", "sf_corridor.csv", "street_density.json", "woods.json"])
 
 py_binary(name = "rasterize", srcs = ["canopy.py"], main = "canopy.py")
 
@@ -22,6 +22,18 @@ genrule(
     cmd = "EZFS_THREADS=8 $(location //habitat:bake) --map $(location @openstreetmap//:norcal) " +
           "--survey $(location san_mateo_habitats.json.gz) --cover $(location habitat_cover.bin) " +
           "--roots $(location habitat_roots.json) --report $(location habitat_coverage.json)",
+    visibility = ["//visibility:public"],
+)
+
+# How much of the ground is the floor of a wood, for the land's colour.
+genrule(
+    name = "floor",
+    srcs = ["woods.json", "@landfire//:type", "@landfire//:cover", "@landfire//:height"],
+    outs = ["floor.bin"],
+    cmd = "EZFS_THREADS=4 $(location //landmark/vegetation) floor --woods $(location woods.json) " +
+          "--landfire $(location @landfire//:type),$(location @landfire//:cover),$(location @landfire//:height) --out $@",
+    tags = ["cpu:4"],
+    tools = ["//landmark/vegetation"],
     visibility = ["//visibility:public"],
 )
 

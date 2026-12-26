@@ -73,7 +73,7 @@ exports_files(["defs.bzl"])
 # Each crate's modules, for the crate's package.
 filegroup(
     name = "geometry_sources",
-    srcs = ["src/basis.rs", "src/bridges.rs", "src/mesh.rs", "src/occlusion.rs", "src/paving_file.rs", "src/paving_far_file.rs", "src/plan.rs"],
+    srcs = ["src/basis.rs", "src/bridges.rs", "src/mesh.rs", "src/occlusion.rs", "src/paving_file.rs", "src/paving_far_file.rs", "src/plan.rs", "src/trees.rs"],
     visibility = ["//landmark/geometry:__pkg__"],
 )
 

@@ -17,6 +17,7 @@
 
 mod beaches;
 mod habitats;
+mod woods;
 
 use std::collections::HashMap;
 use std::fs;
@@ -84,6 +85,9 @@ enum Command {
         /// Baked polygon coverage for scrub, grass and wetland reflectance
         #[arg(long)]
         habitat: Option<PathBuf>,
+        /// How much of the ground is the floor of a wood
+        #[arg(long)]
+        woods: Option<PathBuf>,
         /// What was made, JSON
         #[arg(long)]
         report: PathBuf,
@@ -527,7 +531,8 @@ fn background(plane: &[[f64; 3]], id: TileId, lat: f64, lon: f64) -> [f64; 3] {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn tiles(window: &Path, cmf: &Path, d65: &Path, root_level: u8, leaf_level: u8, page_levels: &[u8], mask_levels: Vec<u8>, terrain_dirs: &[PathBuf], report: &Path, dirs: &[PathBuf], beaches_path: Option<&Path>, habitat_path: Option<&Path>, background_level: u8) -> Result<(), String> {
+fn tiles(window: &Path, cmf: &Path, d65: &Path, root_level: u8, leaf_level: u8, page_levels: &[u8], mask_levels: Vec<u8>, terrain_dirs: &[PathBuf], report: &Path, dirs: &[PathBuf], beaches_path: Option<&Path>, habitat_path: Option<&Path>, woods_path: Option<&Path>, background_level: u8) -> Result<(), String> {
+    let woods = woods_path.map(woods::read).transpose()?.unwrap_or_default();
     let beaches = beaches_path.map(beaches::read).transpose()?.unwrap_or_default();
     let habitat = habitat_path.map(habitat::Cover::read).transpose()?.unwrap_or_default();
     laps::lap("mapped cover");
@@ -572,6 +577,7 @@ fn tiles(window: &Path, cmf: &Path, d65: &Path, root_level: u8, leaf_level: u8, 
 
     let covers = laps::parallel::map(&ids, |_, id| beaches.tile_cover(*id));
     let habitats = laps::parallel::map(&ids, |_, id| habitats::tile_cover(&habitat, *id));
+    let floors = laps::parallel::map(&ids, |_, id| woods.tile_cover(*id));
     laps::lap("cover samples");
     let mut bytes = vec![vec![0u8; MONTHS * MONTH_BYTES]; ids.len()];
     let mut shadings = Vec::new();
@@ -598,6 +604,8 @@ fn tiles(window: &Path, cmf: &Path, d65: &Path, root_level: u8, leaf_level: u8, 
                         let parent = id.ancestor(background_level);
                         background(&coarse[&parent], parent, lat, lon)
                     };
+                    let floor = floors[n][j * SIDE + i];
+                    let base = std::array::from_fn(|c| base[c] * (1.0 - floor) + woods::FLOOR[c] * floor);
                     let base = habitats[n].get(j * SIDE + i)
                         .map_or(base, |mix| habitats::blend(base, mix, &habitat_palette));
                     let sand = covers[n][j * SIDE + i];
@@ -651,8 +659,8 @@ fn main() {
     let args = Args::parse();
     let result = match args.command {
         Command::Crop { extent, window, out, images } => crop(&extent, &window, &out, &images),
-        Command::Tiles { window, cmf, d65, root_level, leaf_level, background_level, page_levels, mask_levels, terrain, beaches, habitat, report, dirs } => {
-            tiles(&window, &cmf, &d65, root_level, leaf_level, &page_levels, mask_levels, &terrain, &report, &dirs, beaches.as_deref(), habitat.as_deref(), background_level)
+        Command::Tiles { window, cmf, d65, root_level, leaf_level, background_level, page_levels, mask_levels, terrain, beaches, habitat, woods, report, dirs } => {
+            tiles(&window, &cmf, &d65, root_level, leaf_level, &page_levels, mask_levels, &terrain, &report, &dirs, beaches.as_deref(), habitat.as_deref(), woods.as_deref(), background_level)
         }
         Command::Index { layout, out, dirs } => fs::read_to_string(&layout)
             .map_err(|e| format!("{}: {e}", layout.display()))

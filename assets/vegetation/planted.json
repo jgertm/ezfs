@@ -1,0 +1,34 @@
+{
+  "climates": [
+    {
+      "name": "foggy mediterranean coast",
+      "box": [37.70, -122.53, 37.84, -122.365],
+      "garden": {"broadleaf": 40, "cypress": 17, "pine": 17, "live_oak": 9, "eucalyptus": 8, "palm": 5, "redwood": 4},
+      "street": {"broadleaf": 66, "live_oak": 8, "eucalyptus": 6, "pine": 6, "palm": 6, "cypress": 8}
+    },
+    {
+      "name": "mediterranean",
+      "latitudes": [30, 43],
+      "garden": {"broadleaf": 44, "live_oak": 20, "redwood": 15, "pine": 6, "cedar": 5, "cypress": 2, "palm": 5, "eucalyptus": 3},
+      "street": {"broadleaf": 62, "live_oak": 14, "redwood": 9, "cedar": 5, "pine": 4, "palm": 4, "eucalyptus": 2}
+    },
+    {
+      "name": "temperate",
+      "latitudes": [43, 58],
+      "garden": {"broadleaf": 66, "fir": 14, "pine": 8, "cedar": 7, "cypress": 5},
+      "street": {"broadleaf": 94, "pine": 3, "cedar": 3}
+    },
+    {
+      "name": "boreal",
+      "latitudes": [58, 90],
+      "garden": {"broadleaf": 45, "fir": 35, "pine": 20},
+      "street": {"broadleaf": 75, "fir": 15, "pine": 10}
+    },
+    {
+      "name": "tropical",
+      "latitudes": [0, 30],
+      "garden": {"broadleaf": 62, "palm": 38},
+      "street": {"broadleaf": 60, "palm": 40}
+    }
+  ]
+}

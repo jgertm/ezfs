@@ -210,6 +210,9 @@ const COVER_GARDEN = vec3f(0.058, 0.078, 0.036);
 const COVER_ASPHALT = vec3f(0.118, 0.115, 0.109);
 const COVER_CONCRETE = vec3f(0.28, 0.27, 0.25);
 
+// How far apart the lumps of a closed wood are, m. ESTIMATE.
+const CROWN: f32 = 14.0;
+
 // The land's reflectance here: its tile of the land's colour, one
 // filtered read between its points (500 m apart at the finest), mottled
 // at three scales so that there is texture at every altitude. The tiles
@@ -244,8 +247,18 @@ fn land(grid: vec2f, g: vec2f, grain: f32, cover: f32) -> vec3f {
             mottle += 0.35 * (noise(g * 2.5) - 0.5) * visible(0.4, grain);
         }
     }
+    // A closed wood, whose own trees are drawn only near (`thin.rs`), is
+    // dark and green: it has lumps as wide as crowns, light on the sun's
+    // side, and as light between the trees as they are. ESTIMATE.
+    let wood = (1.0 - smoothstep(0.035, 0.05, color.g)) * smoothstep(1.0, 1.15, color.g / max(color.r, 1e-4)) * (1.0 - saturate(at));
+    if wood > 0.0 && grain < 1.2 * CROWN {
+        let sunward = vec2f(dot(frame.sun_dir.xyz, frame.ground_east.xyz), dot(frame.sun_dir.xyz, frame.ground_north.xyz));
+        let top = noise(g / CROWN);
+        let lumps = 0.5 * (top - 0.5) + 1.2 * (top - noise(g / CROWN + 0.35 * sunward));
+        mottle += wood * lumps * visible(CROWN, grain);
+    }
     // Soil and gardens are mottled. Asphalt and concrete are laid even.
-    return color * (1.0 + mottle - mottle * paved);
+    return color * (1.0 + 0.35 * wood) * (1.0 + mottle - mottle * paved);
 }
 
 @fragment

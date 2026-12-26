@@ -263,6 +263,12 @@ local_path_override(
     path = "third_party/buildbuddy_executor",
 )
 
+bazel_dep(name = "landfire")
+local_path_override(
+    module_name = "landfire",
+    path = "third_party/landfire",
+)
+
 bazel_dep(name = "uswtdb")
 local_path_override(
     module_name = "uswtdb",
