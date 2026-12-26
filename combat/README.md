@@ -15,6 +15,7 @@ The crate `combat` holds the rules, the targets, the enemy pilots, and the round
 | Tracer | A shell with a light that shows its path |
 | Sight | The ring on the display that shows where the shells go |
 | Radar | The small map of the targets around the aircraft |
+| Locked view | The cockpit view that keeps the selected target in the middle |
 
 ## Rules
 
@@ -135,6 +136,7 @@ The model uses the drag that the Ballistic Research Laboratories published in 19
 | Fire | Space | Left button | A | FIRE |
 | Select the next target | Tab | | B | Tap the radar |
 | Select a target | | | | Tap its box |
+| Select the locked view: the next camera after the cockpit | C | | Y | VIEW |
 | Start a new round after the result | Enter | | View | Tap the result |
 
 On the ground, Space and A apply the brakes.
@@ -150,6 +152,19 @@ Chevrons above or below the dart show the same. Two chevrons show a difference o
 The HEALTH bar is empty when the aircraft is lost. It is red at each hit and when little is left. It is gold while the aircraft heals.
 The edges of the picture turn red at each hit on the aircraft.
 An enemy leaves thin smoke, then thick smoke, and then flames as it takes hits. The player hears each hit on a target.
+
+## The locked view
+
+The head of the pilot turns to the selected target and stays on it ([head.rs](../session/src/head.rs)).
+
+- The head turns 150° to each side, up to straight overhead, and 15° to 40° down.
+- At a limit, the head waits at the edge. When the target comes in on the other side, the head turns there past the nose.
+- The head looks ahead when there is no target, or when the target is 2.5 s below the limit.
+- The mouse, the right stick, or a finger moves the view aside. The view goes back to the target when the player releases it.
+- In this view, the next target goes through all targets before one comes again.
+
+A small attitude indicator shows when the view is more than 35° from the nose. The arrow on its edge points to the nose.
+The speed is on its left and the altitude is on its right.
 
 ## Limits
 

@@ -1,5 +1,6 @@
 //! Persistent, independent camera offsets. Angles in radians.
 use crate::flight::Camera;
+use crate::head::Head;
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Offset {
@@ -27,8 +28,13 @@ impl Offset {
         )
     }
 }
+/// How fast the player's own look goes back to the locked view, 1/s.
+const RETURNS: f64 = 5.0;
+
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Look {
+    /// The pilot's own look from the cockpit: from straight ahead or, with
+    /// `lock`, from where that has the head.
     pub cockpit: Offset,
     pub chase: Offset,
     /// The chase camera's distance from the aircraft, m, and its lens,
@@ -40,8 +46,22 @@ pub struct Look {
     /// aircraft fills the picture (`chase=yaw,pitch,fit,lens`).
     #[serde(default)]
     pub chase_fit: Option<f64>,
+    /// The cockpit camera keeps a target in view.
+    #[serde(default)]
+    pub lock: Option<Head>,
+    /// A mouse or a finger holds the view.
+    #[serde(skip)]
+    pub held: bool,
 }
 impl Look {
+    /// The cockpit camera's attitude in the model's axes.
+    pub fn from_cockpit(&self) -> glam::DQuat {
+        self.lock.map_or(glam::DQuat::IDENTITY, |head| head.att) * self.cockpit.rotation()
+    }
+    /// The cockpit camera locked on a target, from where it now looks.
+    pub fn locked(self) -> Look {
+        Look { lock: Some(Head::turned(self.cockpit)), cockpit: Offset::default(), ..self }
+    }
     pub fn current(&self, camera: Camera) -> Offset {
         match camera {
             Camera::Cockpit => self.cockpit,
@@ -69,6 +89,12 @@ impl Look {
         // The pad's look speed (`input::tuning`), 1 unless set.
         let speed = inputs.pad.map_or(1.0, |pad| pad.tuning.look);
         self.turn(camera, x * 1.8 * speed * dt, y * 1.4 * speed * dt);
+        // Let go, the locked view goes back to its target.
+        if self.lock.is_some() && !self.held && (x, y) == (0.0, 0.0) {
+            let left = (-RETURNS * dt).exp();
+            let back = |v: f64| if v.abs() < 1e-3 { 0.0 } else { v * left };
+            self.cockpit = Offset { yaw: back(self.cockpit.yaw), pitch: back(self.cockpit.pitch) };
+        }
     }
 
     /// Turns the view by an angle, radians: yaw to the right and pitch

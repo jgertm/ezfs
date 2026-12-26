@@ -10,29 +10,32 @@
 //!  "chosen": 1, "firing": true, "fighting": true,
 //!  "ready": true, "reticle": [0.01, -0.2],
 //!  "targets": [{"kind": "Balloon", "up": false, "damage": 1.0,
-//!               "distance": 850.0, "off": 12.5, "at": [0.1, 0.3]}]}
+//!               "distance": 850.0, "off": 12.5, "at": [0.1, 0.3],
+//!               "nose": [2.1, 9.8]}], "aim": [0.2, -1.1]}
 //! ```
 //!
 //! `taken` and `fired_at` count the hits on the aircraft and the shots at
 //! it, `hurt` is 1 when it is lost, and `heals` whether that goes down now. `over` is null, "cleared" or "lost". `ready` is whether the ground the
 //! round is placed on has come. `at` and `reticle` are places in the
 //! picture, right and up, -1 to 1 at its edges; null where behind. `off`
-//! is the angle from the middle of the view, degrees.
+//! is the angle from the middle of the view, degrees. `nose` and `aim` are
+//! the angles to the right of the nose and up from it, degrees, of the
+//! target and of where the rounds go.
 
 use ::combat::{self as round, Combat, Flown, Happened, Kind, Over, Puff, Smoke, Target, field, radar, sight};
 use glam::{DVec3, Vec3};
 use input::Duty;
 use render::combat::{Fight, Look, Sprite};
 use render::ui::{Font, Frame};
-use session::flight::{Beginning, Flight};
+use session::flight::{Beginning, Camera, Flight};
 use sim::Earth;
 use sim::armament::Guns;
 
 use crate::App;
 use crate::settings::Mode;
 
-const INK: [f32; 4] = [0.91, 0.94, 0.97, 1.0];
-const DIM: [f32; 4] = [0.62, 0.71, 0.79, 1.0];
+pub(crate) const INK: [f32; 4] = [0.91, 0.94, 0.97, 1.0];
+pub(crate) const DIM: [f32; 4] = [0.62, 0.71, 0.79, 1.0];
 /// The target chosen, the sight in range of it, and points.
 const GOLD: [f32; 4] = [1.0, 0.73, 0.34, 1.0];
 /// A hit, and an aircraft lost.
@@ -41,7 +44,7 @@ const RED: [f32; 4] = [1.0, 0.36, 0.25, 1.0];
 const HIGHER: [f32; 4] = [0.45, 0.80, 1.0, 1.0];
 const LOWER: [f32; 4] = [0.98, 0.55, 0.30, 1.0];
 /// Under every line and letter, for a light sky.
-const SHADE: [f32; 4] = [0.01, 0.02, 0.03, 0.6];
+pub(crate) const SHADE: [f32; 4] = [0.01, 0.02, 0.03, 0.6];
 const PANEL: [f32; 4] = [0.035, 0.055, 0.078, 0.8];
 
 /// How far from the aircraft the radar's rim is, m.
@@ -213,7 +216,26 @@ fn sight_at(ac: &sim::Aircraft, guns: &Guns, earth: &Earth, combat: &Combat, fli
 pub(crate) fn next(app: &mut App) {
     let state = app.flight.state;
     let (eye, gaze) = app.gaze.unwrap_or((state.pos, state.att * DVec3::X));
-    app.combat = app.combat.take().map(|c| round::outward(c, eye, gaze));
+    let locked = app.flight.camera == Camera::Cockpit && app.flight.look.lock.is_some();
+    app.combat = app.combat.take().map(|c| round::outward(c, eye, gaze, locked));
+}
+
+/// Whether the next camera is the cockpit's locked on the target: in a
+/// round, after the cockpit's own.
+pub(crate) fn locks_next(app: &App) -> bool {
+    app.combat.is_some() && app.flight.camera == Camera::Cockpit && app.flight.look.lock.is_none()
+}
+
+/// `flight` with the pilot's head turned to the target chosen, after a
+/// frame that `before` began, if the view is locked on it. Without a round
+/// there is no such view.
+pub(crate) fn watch(visual: &crate::scene::Visual, combat: Option<&Combat>, before: &Flight, flight: Flight) -> Flight {
+    let lock = flight.look.lock.zip(combat).map(|(head, c)| {
+        let target = c.chosen.map(|i| &c.targets[i]).filter(|t| t.up());
+        let seen = target.map(|t| session::head::seen(&flight.state, crate::scene::pilot(visual), t.pos, t.vel));
+        head.advance(seen, flight.utc - before.utc)
+    });
+    Flight { look: session::look::Look { lock, ..flight.look }, ..flight }
 }
 
 /// What a pointer can hit of the display.
@@ -272,6 +294,12 @@ pub(crate) fn shown(app: &App, view: &render::View) -> Option<String> {
     let c = app.combat.as_ref()?;
     let aspect = app.renderer.size().0 as f32 / app.renderer.size().1 as f32;
     let place = |at: DVec3| projected(view, at).map(|[x, y]| [(x / aspect * 1e3).round() / 1e3, (y * 1e3).round() / 1e3]);
+    // As the pilot has it whichever way the view is turned.
+    let state = &app.flight.state;
+    let from_nose = |at: DVec3| {
+        let (yaw, pitch) = session::head::angles(session::head::seen(state, crate::scene::pilot(&app.visual), at, state.vel).to);
+        [yaw, pitch].map(|v| (v.to_degrees() * 1e2).round() / 1e2)
+    };
     let round1 = |v: f64| (v * 10.0).round() / 10.0;
     let targets: Vec<_> = c
         .targets
@@ -285,6 +313,7 @@ pub(crate) fn shown(app: &App, view: &render::View) -> Option<String> {
                 "distance": round1(t.pos.distance(app.flight.state.pos)),
                 "off": round1(f64::from(seen(view, t.pos).angle_between(Vec3::Z)).to_degrees()),
                 "at": place(t.pos),
+                "nose": from_nose(t.pos),
             })
         })
         .collect();
@@ -308,6 +337,7 @@ pub(crate) fn shown(app: &App, view: &render::View) -> Option<String> {
             "fighting": duty(app) == Duty::Combat,
             "ready": app.placing.is_none(),
             "reticle": app.sight.and_then(|s| place(s.at)),
+            "aim": app.sight.map(|s| from_nose(s.at)),
             "targets": targets,
         })
         .to_string(),
@@ -742,7 +772,7 @@ pub(crate) fn heard(ac: &sim::Aircraft, earth: &Earth, combat: Option<&Combat>, 
 /// How fast the camera moves over the earth: the ground observer stands
 /// still, the others ride with the aircraft.
 fn moves(flight: &Flight) -> DVec3 {
-    if flight.camera == session::flight::Camera::Observer { DVec3::ZERO } else { flight.state.vel }
+    if flight.camera == Camera::Observer { DVec3::ZERO } else { flight.state.vel }
 }
 
 /// The aircraft of the nearest enemy, as it sounds where the camera is, and

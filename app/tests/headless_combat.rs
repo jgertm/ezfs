@@ -62,11 +62,19 @@ fn fight(sim: &mut Sim, seconds: f64, done: impl Fn(&Value) -> bool) -> Value {
         let bank = f["bank"].as_f64().unwrap();
         let target = &c["targets"][c["chosen"].as_u64().unwrap() as usize];
         let distance = target["distance"].as_f64().unwrap();
-        let at = |v: &Value| Some((v[0].as_f64()? * 6.4, v[1].as_f64()?));
+        // In the picture or, with the view locked, where the picture ahead
+        // would have it.
+        let f35 = 1.0 / 35f64.to_radians().tan();
+        let ahead = |v: &Value| {
+            let (yaw, pitch) = (v[0].as_f64()?.to_radians(), v[1].as_f64()?.to_radians());
+            (yaw.cos() > 0.1).then(|| (yaw.tan() * f35, pitch.tan() / yaw.cos() * f35))
+        };
+        let locked = !f["lock"].is_null();
+        let at = |v: &Value, nose: &Value| if locked { ahead(nose) } else { Some((v[0].as_f64()? * 6.4, v[1].as_f64()?)) };
         let chosen = c["chosen"].as_u64();
         past = if distance < 260.0 { chosen } else { past.filter(|_| past == chosen && distance < 1900.0) };
         let level = 0.1 - f["pitch"].as_f64().unwrap() * 0.05;
-        let (across, up) = match (at(&target["at"]), at(&c["reticle"])) {
+        let (across, up) = match (at(&target["at"], &target["nose"]), at(&c["reticle"], &c["aim"])) {
             _ if past.is_some() => (0.0, if distance < 260.0 { 0.7 } else { level }),
             (Some(t), Some(r)) => (t.0 - r.0, t.1 - r.1),
             // Behind: round to the right, level.
@@ -531,4 +539,132 @@ fn the_aircraft_heals_after_hits() {
     let most = hurt(&sim);
     (0..30).for_each(|_| step(&mut sim));
     assert!(hurt(&sim) < most || combat(&sim)["heals"] == false, "{}", combat(&sim));
+}
+
+/// The camera's steps, by a press of C each: in a round, the view locked on
+/// the target comes after the cockpit's. The pad's button and the address
+/// give the same.
+#[test]
+fn the_camera_locks_on_the_target_in_a_round_only() {
+    let mut sim = round();
+    let camera = |sim: &Sim| (flight(sim)["camera"].as_str().unwrap().to_string(), !flight(sim)["lock"].is_null());
+    let press_c = |sim: &mut Sim| {
+        press(sim, "KeyC", "c");
+        step(sim);
+        camera(sim)
+    };
+    let of = |name: &str, locked| (name.to_string(), locked);
+    assert_eq!(camera(&sim), of("Cockpit", false));
+    for want in [of("Cockpit", true), of("Observer", false), of("Chase", false), of("Cockpit", false), of("Cockpit", true)] {
+        assert_eq!(press_c(&mut sim), want);
+    }
+    // It is kept for the next round, and gone in free flight.
+    key(&mut sim, "Escape");
+    choose(&mut sim, "New round");
+    until(&mut sim, 900, "the new round", |sim| combat(sim)["ready"] == true);
+    assert_eq!(camera(&sim), of("Cockpit", true));
+    key(&mut sim, "Escape");
+    choose(&mut sim, "Mode");
+    resume(&mut sim);
+    frames(&mut sim, 3);
+    assert_eq!(camera(&sim), of("Cockpit", false));
+    assert_eq!(press_c(&mut sim), of("Observer", false));
+}
+
+/// A round with the view locked on the target. The enemies do not shoot.
+fn locked() -> Sim {
+    let mut sim = loaded(&query("&mode=combat&camera=locked&turbulence=off&enemy-fire=off"), headless::SMALL);
+    until(&mut sim, 600, "the round on its ground", |sim| combat(sim)["ready"] == true);
+    sim
+}
+
+/// How far the target chosen is from the middle of the view, degrees, and
+/// where it is from the nose.
+fn chosen_off(sim: &Sim) -> (f64, f64, f64) {
+    let c = combat(sim);
+    let t = &c["targets"][c["chosen"].as_u64().unwrap() as usize];
+    (t["off"].as_f64().unwrap(), t["nose"][0].as_f64().unwrap(), t["nose"][1].as_f64().unwrap())
+}
+
+/// In a hard turn the target stays in the middle while the neck reaches it,
+/// and the view does not go farther than that; a look aside comes back.
+#[test]
+fn the_locked_view_keeps_the_target_in_the_middle_of_a_turn() {
+    let mut sim = locked();
+    let mut stick = pad("stick", "standard");
+    let (mut held, mut most, mut side) = (0, 0f64, 1.0);
+    for n in 0..1500 {
+        // Past the target, then hard round to its side.
+        let bank = flight(&sim)["bank"].as_f64().unwrap();
+        let turns = n > 500;
+        let wanted = if turns { 65.0 * side } else { side = f64::signum(chosen_off(&sim).1); 0.0 };
+        stick.axes[0] = ((wanted - bank) * 0.04).clamp(-1.0, 1.0);
+        stick.axes[1] = if turns { 0.5 } else { 0.0 };
+        stick.timestamp += 1.0;
+        sim.set_pads(vec![stick.clone()]);
+        step(&mut sim);
+        let (off, yaw, pitch) = chosen_off(&sim);
+        let lock = flight(&sim)["lock"].clone();
+        let (at, up) = (lock[0].as_f64().unwrap().to_degrees(), lock[1].as_f64().unwrap().to_degrees());
+        assert!(at.abs() < 151.0 || up > 45.0, "{at}, {up}");
+        most = most.max(yaw.abs());
+        if n > 90 && yaw.abs() < 130.0 && pitch > -10.0 {
+            held += 1;
+            assert!(off < 45.0, "{off} degrees off at {yaw}, {pitch}, looking to {at}, {up}, frame {n}");
+            held -= i32::from(off > 3.0);
+        }
+    }
+    eprintln!("in the middle for {held} frames of 1500, to {most} degrees");
+    assert!(held > 500 && most > 150.0, "{held}, {most}");
+
+    stick.axes = vec![0.0, 0.0, 1.0, 0.0];
+    sim.set_pads(vec![stick.clone()]);
+    (0..30).for_each(|_| step(&mut sim));
+    assert!(flight(&sim)["look"][0].as_f64().unwrap() > 0.5);
+    stick.axes[2] = 0.0;
+    sim.set_pads(vec![stick]);
+    (0..120).for_each(|_| step(&mut sim));
+    assert_eq!(flight(&sim)["look"], json!([0.0, 0.0]));
+}
+
+/// Tab goes through all of the targets with the view locked, however slowly
+/// it is pressed, and each comes to the middle if the neck reaches it.
+#[test]
+fn the_locked_view_goes_through_all_targets() {
+    let mut sim = locked();
+    let up = combat(&sim)["targets"].as_array().unwrap().iter().filter(|t| t["up"] == true).count();
+    let mut been = std::collections::BTreeSet::from([combat(&sim)["chosen"].as_u64().unwrap()]);
+    // In a gentle turn at its height.
+    let mut stick = pad("stick", "standard");
+    let mut fly = |sim: &mut Sim, steps: usize| (0..steps).for_each(|_| {
+        let f = flight(sim);
+        let of = |name: &str| f[name].as_f64().unwrap();
+        stick.axes[0] = ((25.0 - of("bank")) * 0.04).clamp(-1.0, 1.0);
+        stick.axes[1] = ((4.0 - of("pitch")) * 0.06).clamp(-0.5, 0.5);
+        stick.timestamp += 1.0;
+        sim.set_pads(vec![stick.clone()]);
+        step(sim);
+    });
+    for _ in 1..up {
+        fly(&mut sim, 200);
+        press(&mut sim, "Tab", "Tab");
+        step(&mut sim);
+        let chosen = combat(&sim)["chosen"].as_u64().unwrap();
+        assert_eq!(flight(&sim)["crashed"], false);
+        assert!(been.insert(chosen), "{chosen} again after {been:?}");
+        fly(&mut sim, 100);
+        let (off, yaw, pitch) = chosen_off(&sim);
+        assert!(off < 2.0 || yaw.abs() > 135.0 || pitch < -10.0, "{off} degrees off at {yaw}, {pitch}");
+    }
+}
+
+/// The scripted pilot shoots targets down in the locked view, and the head
+/// goes on to the next one.
+#[test]
+fn a_pilot_fights_in_the_locked_view() {
+    let mut sim = locked();
+    let end = fight(&mut sim, 120.0, |c| c["left"].as_u64().unwrap() <= 10);
+    assert!(end["left"].as_u64().unwrap() <= 10, "{end}");
+    assert_eq!(flight(&sim)["camera"], "Cockpit");
+    assert!(!flight(&sim)["lock"].is_null());
 }

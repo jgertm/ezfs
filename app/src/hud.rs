@@ -112,6 +112,7 @@ pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: Optio
         ("brake", if c.brake > 0.0 { "BRAKES" } else { "" }.into()),
         ("camera", match flight.camera {
             Camera::Chase => "chase",
+            Camera::Cockpit if flight.look.lock.is_some() => "locked",
             Camera::Cockpit => "cockpit",
             Camera::Observer => "observer",
         }.into()),

@@ -16,6 +16,10 @@ pub(crate) fn after(_: &mut App, _: bool) {}
 
 pub(crate) fn refresh(_: &mut App) {}
 
+pub(crate) fn turns(_: &App) -> bool {
+    false
+}
+
 /// No touch controls: the Aircraft Actions list is never tapped.
 pub(crate) fn layout(_: &App) -> Option<&input::touch::Layout> {
     None

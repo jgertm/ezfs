@@ -11,6 +11,7 @@
 mod air_combat;
 mod assets;
 mod breaking;
+mod nose_mark;
 mod burning;
 mod ending;
 #[cfg(target_arch = "wasm32")]
@@ -1153,6 +1154,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let flying: Vec<input::Pad> = flying.into_iter().chain(touch::pad(app)).chain(mouse::pad(app, now)).collect();
     // With the touch controls shown the Aircraft Actions list is tapped.
     app.flight.actions.tapped = touch::layout(app).is_some();
+    app.flight.look.held = mouse::turns(app) || touch::turns(app);
     for pad in &flying {
         if !app.tunings.contains_key(&pad.id) {
             let tuning = gamepad::saved_tuning(&app.window, &pad.id).unwrap_or_else(|| input::device::tuning_of(&pad.id));
@@ -1230,6 +1232,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let flown = flight.state;
         let combat = lesson::told(&app.lesson, combat, &app.flight.state);
         let (combat, sight) = air_combat::frame(&app.aircraft, earth, combat, &app.flight, &mut flight, sky, app.start.fight.is_some(), !app.start.settings.enemy_fire);
+        flight = air_combat::watch(&app.visual, combat.as_ref(), &app.flight, flight);
         // Nor is a crash shown that the player had no part in: a recording
         // can end just before the real one. A move of the stick lets go of
         // the autopilot, and the flight is the player's.
@@ -1948,6 +1951,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         // How high it is over the ground or the water, m.
         "camera_height": (camera_height * 1e3).round() / 1e3,
         "look": [(look.yaw * 1e4).round() / 1e4, (look.pitch * 1e4).round() / 1e4],
+        // Where the head is that keeps a target in view.
+        "lock": flight.look.lock.map(|head| { let (yaw, pitch) = session::head::angles(head.gaze()); [(yaw * 1e4).round() / 1e4, (pitch * 1e4).round() / 1e4] }),
         // The chase camera's distance, m, and lens, degrees, where a
         // start sets them (`chase`).
         "chase_lens": flight.look.chase_lens.map(|(distance, fov)| [distance, (fov.to_degrees() * 1e4).round() / 1e4]),
@@ -2136,7 +2141,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             let mut frame = render::ui::Frame::new(app.renderer.size(), app.pause.is_some());
             if cockpit && app.pause.is_none() && let Some(panel) = &app.entries[app.entry].panel {
                 instruments::draw(&mut frame, panel, &telemetry, &automatics_shown(&app.flight, &telemetry),
-                    app.flight.state.omega, app.visual.model.aircraft.pilot_eye, view.camera_rot.conjugate() * view.aircraft_rot, view.fov_y,
+                    app.flight.state.omega, app.visual.model.aircraft.pilot_eye + scene::lean(&app.flight).as_vec3(), view.camera_rot.conjugate() * view.aircraft_rot, view.fov_y,
                     &mut |frame, rect| cockpit_map::draw(app, frame, rect, &telemetry, view.sun.direction));
             }
             if !hud_visible { return frame; }
@@ -2144,6 +2149,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             pause::draw(app, &mut frame);
             ending::draw(app, &mut frame);
             air_combat::draw(app, &view, &mut frame);
+            nose_mark::draw(app, &telemetry, &mut frame);
             tutorial::draw(app, &view, &mut frame);
             lesson::draw(app, &view, &mut frame);
             pause::draw_actions(app, &mut frame);
@@ -3124,6 +3130,10 @@ fn obey(app: &mut App, command: Command) {
         Command::ToggleSound => return toggle_sound(app),
         Command::NextTarget => return air_combat::next(app),
         Command::StartOnRunway | Command::StartInAir | Command::NewRound if lesson::runs(app) => return lesson::again(app),
+        Command::ToggleCamera if air_combat::locks_next(app) => {
+            app.flight.look = app.flight.look.locked();
+            return;
+        }
         Command::StartOnRunway | Command::StartInAir | Command::NewRound if air_combat::under_way(app) => return,
         _ => {}
     }

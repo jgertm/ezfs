@@ -342,18 +342,27 @@ fn before_walls(stands: &[std::sync::Arc<sim::solid::Solid>], aim: DVec3, reach:
     best.1
 }
 
+/// The pilot's eye from the centre of gravity, in the model's axes, m.
+pub fn pilot(visual: &Visual) -> DVec3 {
+    (visual.model.aircraft.pilot_eye - visual.cg).as_dvec3()
+}
+
+/// How far a head that looks far round leans, in the model's axes, m.
+pub fn lean(flight: &Flight) -> DVec3 {
+    flight.look.lock.map_or(DVec3::ZERO, |head| head.lean())
+}
+
 /// Where the camera is and which way it faces, in ECEF, for a picture of
 /// `size` of the aircraft with its nodes at `nodes`.
 fn camera(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight, nodes: &[Mat4], size: (u32, u32)) -> (DVec3, DQuat, f32) {
     let state = &flight.state;
-    let aircraft = &visual.model.aircraft;
     let model_axes = state.att * model_to_body();
     match flight.camera {
         // A camera's axes are the model's: it looks along the nose.
         // In a wreck that sinks it stays over the water.
         Camera::Cockpit => (
-            over_ground(earth, state.pos + model_axes * (aircraft.pilot_eye - visual.cg).as_dvec3()),
-            model_axes * flight.look.cockpit.rotation(),
+            over_ground(earth, state.pos + model_axes * (pilot(visual) + lean(flight))),
+            model_axes * flight.look.from_cockpit(),
             70f32.to_radians(),
         ),
         Camera::Observer => {
