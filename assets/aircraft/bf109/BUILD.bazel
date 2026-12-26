@@ -1,0 +1,38 @@
+load("//assets/aircraft:aircraft.bzl", "aircraft_flight", "aircraft_model", "aircraft_reference")
+load("//tools/rust:defs.bzl", "rust_sources")
+
+rust_sources()
+
+exports_files(["airframe.toml"])
+
+aircraft_model(
+    name = "bf109",
+    airframe = "airframe.toml",
+    flight = ":flight",
+    reference = ":reference",
+    model = "model.py",
+    recordings = "recordings.toml",
+    # The videos that recordings.toml names.
+    videos = ["avts3FFUW30"],
+    visibility = ["//visibility:public"],
+)
+
+aircraft_reference(
+    name = "reference",
+    documents = "reference/documents.toml",
+    srcs = ["reference/specifications.toml", "reference/performance.toml", "reference/handling.toml"],
+    visibility = ["//visibility:public"],
+)
+
+aircraft_flight(
+    name = "flight",
+    airframe = "airframe.toml",
+    flight = "flight.toml",
+    rigging = "rigging.rs",
+    fit = "fit.rs",
+    handbook = "handbook.rs",
+    model = ":bf109",
+    reference = ":reference",
+    test_srcs = ["controls_test.rs", "flight_test.rs", "performance_test.rs"],
+    visibility = ["//visibility:public"],
+)

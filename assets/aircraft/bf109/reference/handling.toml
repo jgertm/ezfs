@@ -1,0 +1,52 @@
+[values.controls]
+citation = { document = "rae", page = "table 1", pdf_page = 1 }
+aileron_up_deg = 25
+aileron_down_deg = 13.6
+droop_deg = 11
+flap_deg = 42.6
+elevator_deg = 31.6
+rudder_deg = 33.8
+
+[values.roll]
+citation = { document = "rae", page = "3.4", pdf_page = 1 }
+note = "The most sideways force that the pilots could apply in the narrow cockpit, and what it gives at 400 mph."
+force_lb = 40
+fast_mph = 400
+fast_aileron = 0.2
+fast_seconds_to_45_deg = 4
+
+[values.dive_pull]
+citation = { document = "rae", page = "4.62", pdf_page = 1 }
+note = "At this speed all of a pilot's strength does not give enough load factor to lose sight, which is about 5."
+mph = 400
+most_g = 5
+
+[[table]]
+id = "rudder"
+title = "Rudder for straight flight without sideslip at full throttle"
+citation = { document = "rae", page = "4.22 and fig. 12", pdf_page = 1 }
+conditions = { weight_lb = 5580 }
+notes = ["Degrees to the right. Speeds on the indicator, corrected with fig. 8 to 154, 214 and 287 mph."]
+keys = ["mph"]
+columns = ["mph", "rudder_deg"]
+checks = [{ column = "rudder_deg", decreases_with = "mph" }]
+rows = [[108, 12.4], [126, 9.1], [154, 5], [214, 0], [287, -2]]
+
+[[table]]
+id = "elevator"
+title = "Elevator for straight flight with the tailplane along the thrust line, flaps and gear up"
+citation = { document = "rae", page = "fig. 14a", pdf_page = 1 }
+conditions = { weight_lb = 5580 }
+notes = ["Degrees down, read from the lines to about 0.5 degrees."]
+keys = ["lift"]
+columns = ["lift", "glide_deg", "power_deg"]
+rows = [[0.2, 11.0, 11.6], [0.4, 9.2, 10.4], [0.6, 7.4, 9.5], [0.9, 4.6, 6.9]]
+
+[[table]]
+id = "bank"
+title = "Time to 45 degrees of bank with the force that the pilot used"
+citation = { document = "rae", page = "fig. 15", pdf_page = 1 }
+conditions = { weight_lb = 5580 }
+keys = ["mph"]
+columns = ["mph", "force_lb", "seconds", "aileron"]
+rows = [[200, 8.5, 1.0, 0.333], [300, 21.5, 2.0, 0.25], [390, 36, 4.0, 0.2]]

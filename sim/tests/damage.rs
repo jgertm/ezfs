@@ -7,7 +7,7 @@ use sim::damage::PARTS;
 use sim::{Aircraft, Controls, DT, Damage, Earth, Part, State, rates, step, telemetry};
 
 const EARTH: Earth = Earth::SMOOTH;
-const FLEET: [(&str, f64); 8] = [("b738", 120.0), ("crj7", 120.0), ("c172sp", 55.0), ("pa28", 57.0), ("sr22", 80.0), ("pc21", 110.0), ("f4u", 110.0), ("t38a", 200.0)];
+const FLEET: [(&str, f64); 9] = [("b738", 120.0), ("crj7", 120.0), ("c172sp", 55.0), ("pa28", 57.0), ("sr22", 80.0), ("pc21", 110.0), ("f4u", 110.0), ("bf109", 100.0), ("t38a", 200.0)];
 
 fn aircraft(id: &str) -> Aircraft {
     flightlab::load(&format!("assets/aircraft/{id}/flight.json"))
@@ -164,8 +164,9 @@ fn a_line_through_the_airframe_meets_the_part_that_is_there() {
         let [x, y, z, _] = body.profile[0];
         let nose = ac.met(DVec3::new(x + 5.0, y, z), DVec3::new(x - 3.0, y, z)).unwrap_or_else(|| panic!("{id}")).1;
         assert!(nose == if ac.rotor.present() { Part::Propeller } else { Part::Fuselage }, "{id}: {nose:?}");
-        // The fin from the left.
-        let fin = ac.strips.iter().filter(|s| s.part == Part::Fin).min_by(|a, b| a.at.z.total_cmp(&b.at.z)).unwrap();
+        // The fin from the left, at the highest strip that is not almost all rudder.
+        let fixed = |s: &&sim::aircraft::Strip| s.part == Part::Fin && s.controls.iter().flatten().all(|c| c.chord_fraction < 0.7);
+        let fin = ac.strips.iter().filter(fixed).min_by(|a, b| a.at.z.total_cmp(&b.at.z)).unwrap();
         assert_eq!(ac.met(fin.at - DVec3::Y * 4.0, fin.at + DVec3::Y * 4.0).unwrap().1, Part::Fin, "{id}");
         println!("{id}: hull {:?}\n tanks {:?}\n legs {:?}\n masses {:?}", ac.hull_parts, ac.tanks, ac.body_legs,
             Part::ALL.map(|p| (p, ac.part_masses[p as usize].mass.round())).iter().filter(|m| m.1 > 0.0).collect::<Vec<_>>());
@@ -264,7 +265,8 @@ fn hard_flying_within_the_limits_breaks_nothing_and_past_them_a_wing_goes() {
                 for g in [0.93 * up, 0.87 * down] {
                     let (end, most, stopped) = pulled(&ac, start, &c, g, 2.0);
                     // The PA-28's stabilator goes 2 degrees down, too little for its negative limit.
-                    assert!(most / g > 0.8 || (id == "pa28" && g < 0.0 && stopped), "{id}: {most} g, not {g}");
+                    // All of a pilot's strength does not get the Bf 109 there (assets/aircraft/bf109/controls_test.rs).
+                    assert!(most / g > 0.8 || (stopped && (id == "bf109" || (id == "pa28" && g < 0.0))), "{id}: {most} g, not {g}");
                     assert!(end.damage.is_whole() && !end.crashed, "{id} at {most} g: {:?}", end.damage);
                 }
                 // All of the stick bends the wings of a fast aircraft; it

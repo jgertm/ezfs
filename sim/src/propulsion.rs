@@ -219,10 +219,11 @@ impl Engine {
     }
 
     /// The absolute pressure in a piston engine's manifold, Pa, with the
-    /// throttle at an opening; ambient for a turbine, which has none.
-    pub fn manifold_pressure(&self, throttle: f64, speed: f64, air: &Air) -> f64 {
+    /// throttle at an opening and the intake's dynamic pressure `ram`;
+    /// ambient for a turbine, which has none.
+    pub fn manifold_pressure(&self, throttle: f64, speed: f64, air: &Air, ram: f64) -> f64 {
         match self {
-            Engine::Piston(p) => air.pressure * p.manifold(throttle, speed),
+            Engine::Piston(p) => p.boost(speed, air.pressure + p.ram_recovery * ram) * p.manifold(throttle, speed),
             Engine::Turboprop(_) => air.pressure,
         }
     }
@@ -281,7 +282,15 @@ pub struct Supercharger {
     /// speed over `Piston::rated_power`, without the pressure of the
     /// flight speed: straight lines between.
     pub power: [[f64; 2]; 6],
+    /// The absolute pressure that it holds in the manifold at full throttle,
+    /// Pa, and the pressure at the intake down to which it can. For the gauge.
+    #[serde(default)]
+    pub boost: Option<[f64; 2]>,
 }
+
+/// The share of the rated speed above which a supercharger gives its full
+/// pressure: an estimate.
+const BOOSTS: f64 = 0.5;
 
 /// The mixture of an engine at high power.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -350,7 +359,14 @@ impl Piston {
                 - self.pumping * pressure * (1.0 - manifold))
     }
 
-    /// Manifold pressure over ambient.
+    /// The pressure before the throttle, Pa, from that at the intake.
+    fn boost(&self, speed: f64, intake: f64) -> f64 {
+        let Some([held, least]) = self.supercharger.and_then(|s| s.boost) else { return intake };
+        let turning = (speed / (BOOSTS * rad_per_s(self.rated_rpm))).clamp(0.0, 1.0);
+        intake + turning * (held * (intake / least).min(1.0) - intake)
+    }
+
+    /// Manifold pressure over that before the throttle.
     fn manifold(&self, throttle: f64, speed: f64) -> f64 {
         let t = throttle.clamp(0.0, 1.0);
         let relative = speed.max(0.0) / rad_per_s(self.rated_rpm);

@@ -95,12 +95,15 @@ pub struct RotorSeen {
     pub range: [f64; 2],
 }
 
-/// What the cockpit shows of a helicopter's engine and its controls.
+/// What the cockpit shows of a piston engine and what it turns.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Drive {
     /// Absolute pressure in the manifold, Pa.
     pub manifold: f64,
-    /// The rotor is slow: the horn and its light. A switch at the bottom of
+    /// How far the governor has turned the propeller's blades from the fine
+    /// stop, rad.
+    pub blades: f64,
+    /// A helicopter's rotor is slow: the horn and its light. A switch at the bottom of
     /// the collective silences them (R22 handbook, p. 3-10).
     pub low: bool,
     /// The carburettor is open as far as it goes: the governor can do no more.
@@ -119,13 +122,16 @@ const FULL_THROTTLE: f64 = 0.98;
 const RUNS: f64 = 0.15;
 
 pub fn drive(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Option<Drive> {
-    let h = ac.helicopter.as_ref()?;
-    let air = air_at(ac, earth, s, &local(s.pos)).air;
-    let open = h.opening(s.rotors.grip, c.throttle);
-    let stopped = s.engine_speed < RUNS * h.description.throttle.speed;
+    let engine = ac.engine.filter(|e| matches!(e, crate::propulsion::Engine::Piston(_)))?;
+    let air = air_at(ac, earth, s, &local(s.pos));
+    let ram = ac.rotor.ram(&air.air, air.flow(s.omega, ac.rotor.hub), s.induced);
+    let run = crate::aero::drive(ac, &air, s, c, ram);
+    let open = run.throttle;
+    let stopped = s.engine_speed < RUNS * ac.helicopter.as_ref().map_or(engine.rated_speed(), |h| h.description.throttle.speed);
     Some(Drive {
-        manifold: ac.engine.map_or(air.pressure, |e| e.manifold_pressure(open, s.engine_speed, &air)),
-        low: s.rotors.speed < h.description.main.warning && c.throttle > COLLECTIVE_DOWN,
+        manifold: engine.manifold_pressure(open, s.engine_speed, &air.air, ram),
+        blades: s.blade_pitch,
+        low: ac.helicopter.as_ref().is_some_and(|h| s.rotors.speed < h.description.main.warning) && c.throttle > COLLECTIVE_DOWN,
         full: open > FULL_THROTTLE && !stopped,
         ungoverned: c.governor_off,
         starter: stopped && !c.cutoff,

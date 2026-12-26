@@ -1,0 +1,551 @@
+name = "Messerschmitt Bf 109 E-3"
+icao_type = "BF109"
+icao_types_like = ["ME09"]  # the designator of ICAO Doc 8643; icao_type is the name on the menu
+
+[units]
+length = "m"
+length_m = 1.0
+weight = "kg"
+weight_kg = 1.0
+
+[sources.rae]
+title = "Morgan and Morris, Handling Tests on the Messerschmitt Me.109, ARC R&M 2361, September 1940"
+url = "http://kurfurst.org/Tactical_trials/109E_UKtrials/Morgan.html"
+
+[sources.daten]
+title = "Messerschmitt AG, Flugzeug-Daten, Baumuster 109 E"
+url = "http://www.wwiiaircraftperformance.org/me109/Me109e-flugzeug-daten.jpg"
+
+[sources.datenblatt]
+title = "Flugzeugdatenblatt Bf 109 E"
+url = "http://www.wwiiaircraftperformance.org/me109/Me-109e-flugzeugdatenblatt.jpg"
+
+[sources.ladeplan]
+title = "Muster eines Ladeplanes Bf 109 E-3, Anlage 5, Blatt 2"
+url = "http://www.wwiiaircraftperformance.org/me109/Me109e3-ladeplanes.jpg"
+
+[sources.handbuch]
+title = "Bf 109 E Flugzeughandbuch, December 1939, page 18"
+url = "http://www.wwiiaircraftperformance.org/me109/me109e-enginelimits.jpg"
+
+[sources.db601]
+title = "Daimler-Benz, DB 601 A-1 data sheet"
+url = "http://kurfurst.org/Engine/DB60x/DB601_datasheets_A1.html"
+
+[sources.sim]
+title = "Estimates for the clean aircraft at the reference load"
+
+[overall]
+span = 9.87 # daten
+length = 8.80 # datenblatt
+area = 16.35 # daten
+
+# rae, the side view with sections. Station zero is the leading edge of wing rib 1, the
+# datum of the loading plan. Waterline zero is the thrust line. The published length sets
+# the scale of the drawing, 11.52 mm for each pixel. The reading error is about 0.015 m.
+# The canopy is in these outlines; model.py has the shape of its flat panes.
+# [FS, top WL, bottom WL, half width, WL of greatest width, upper exponent]
+[fuselage]
+sections = [
+  [-1.538, 0.318, -0.330, 0.330, 0.00, 2.00],
+  [-1.434, 0.372, -0.392, 0.352, -0.01, 2.00],
+  [-1.273, 0.430, -0.432, 0.374, -0.03, 2.05],
+  [-1.043, 0.474, -0.462, 0.388, -0.07, 2.10],
+  [-0.778, 0.508, -0.482, 0.396, -0.12, 2.15],
+  [-0.351, 0.545, -0.496, 0.412, -0.17, 2.20],
+  [0.029, 0.578, -0.503, 0.426, -0.19, 2.20],
+  [0.501, 0.626, -0.497, 0.435, -0.20, 2.20],
+  [0.893, 0.670, -0.496, 0.435, -0.19, 2.10],
+  [1.066, 0.783, -0.500, 0.434, -0.18, 1.95],
+  [1.238, 0.860, -0.500, 0.431, -0.17, 1.90],
+  [1.600, 0.864, -0.496, 0.422, -0.16, 1.90],
+  [1.964, 0.864, -0.468, 0.406, -0.15, 1.90],
+  [2.390, 0.860, -0.396, 0.383, -0.12, 1.95],
+  [3.105, 0.808, -0.305, 0.345, -0.03, 2.05],
+  [3.796, 0.757, -0.193, 0.304, 0.07, 2.10],
+  [4.487, 0.706, -0.075, 0.254, 0.17, 2.10],
+  [5.132, 0.657, 0.062, 0.200, 0.27, 2.05],
+  [5.570, 0.622, 0.165, 0.150, 0.32, 2.00],
+  [5.870, 0.590, 0.248, 0.105, 0.37, 2.00],
+  [6.195, 0.550, 0.310, 0.048, 0.42, 2.00],
+]
+
+# The glazing, from the same drawing and the photograph of the windscreen (rae, fig. 4).
+# `sill` is the waterline of its lower edge. [FS] of the foot and the head of the
+# windscreen, of the frames of the hood, and of the head of the rear pane.
+[canopy]
+sill = 0.449
+foot = 0.893
+head = 1.238
+hood = 1.964
+rear = 2.390
+top = 0.864
+
+# ladeplan: two MG 17 in the cowling with 1000 rounds each, 59 kg with the empty belts, and two
+# MG FF in the wings with 60 rounds each, 40 kg. The guns: 10.2 kg for an MG 17 and 26.3 kg for
+# an MG FF (German Wikipedia, both guns), and an estimate of 12 kg for the mounts. The place is
+# the centre of these masses, by the places in the drawing of the plan.
+[[armament]]
+id = "guns"
+name = "2 X MG 17, 2 X MG FF"
+mass = 184
+at = [1.24, -0.03, 0.60]
+# The muzzles: rae, the drawing, for the MG 17. The place of an MG FF along the wing is read from
+# photographs and is an estimate.
+muzzles = [[-0.21, -0.215, 2.27]]
+second_muzzles = [[-0.74, 0.497, 0.15]]
+
+# The pilot's eye, through which the sight line runs forward: an estimate.
+[gunsight]
+fs = 1.68
+wl = 0.72
+
+[cabin.pilot_eye]
+basis = "estimated"
+fs = 1.68
+bl = 0.0
+wl = 0.72
+
+[cg]
+# ladeplan: 43.8 to 66.6 cm aft of the leading edge of rib 1.
+normal_forward = [[2000, 0.438], [2665, 0.438]]
+normal_aft = [[2000, 0.666], [2665, 0.666]]
+
+[cg.reference]
+weight = 2424 # datenblatt, 2608 kg, without the armament above
+fs = 0.6155
+wl = -0.06
+
+# ladeplan: 61.6 cm with all loads and 46.0 cm without fuel and oil. These two and the places of
+# the loads in the drawing give the arm of the fuel, 1.77 m, and that of the empty aircraft.
+# The empty weight has the radio, the oil and the ballast, and not the armament.
+# The heights are estimates.
+[loading]
+basis = "published"
+source = "ladeplan"
+categories = ["normal"]
+reference = [100, 304]
+
+[loading.empty]
+weight = 2020
+moment = 775.98
+wl = -0.0797
+
+[[loading.station]]
+name = "Pilot"
+fs = 1.77
+wl = 0.16
+max = 110
+
+[[loading.station]]
+name = "Fuel"
+fs = 1.773
+wl = -0.003
+tank = { low = 40 } # an estimate: the lamp of the gauge
+max = 304 # ladeplan, 400 l
+
+[speeds.rotation]
+basis = "derived"
+source = "sim:1.1 times the stall with 20 degrees of flap"
+keas = 78
+flap = 0.4706
+
+[speeds.best_climb]
+basis = "published"
+source = "handbuch:18"
+kias = 135
+
+[speeds.approach]
+basis = "derived"
+source = "rae:4.12"
+keas = 90
+flap = 1.0
+
+[speeds.cruise]
+basis = "published"
+source = "datenblatt:410 km/h at 1 km with 1.15 ata and 2200 rev/min"
+ktas = 221
+altitude_ft = 3281
+
+[speeds.never_exceed]
+basis = "published"
+source = "handbuch:18"
+kias = 405
+
+# rae, the photograph of the cockpit: the places of the dials. Their size is an estimate. They are
+# larger than the real ones to be legible.
+[panel]
+kind = "metric_fighter"
+size = [432, 380]
+centre = [0.0, 0.437, 1.033]
+scale = 0.00108
+
+# handbuch: the flap limit and the dive limit, km/h; 1.15 ata and 2200 rev/min continuous, 1.30 ata
+# and 2400 rev/min for 5 minutes. db601: the reduction gear. The pitch clock: 12 at the fine stop,
+# and the hours for each radian from the 9:20 of handbuch at 1200 rev/min and 1 km.
+# ladeplan: 304 kg in 400 l. The lamp is an estimate.
+[panel.metric_fighter]
+airspeed = [250, 750]
+boost = [1.15, 1.30]
+rpm = [2200, 2400]
+gear = 1.55
+clock = [12, 7.6]
+tank = [400, 53, 0.76]
+
+# The Swiss Air Force bought the E-3 in 1939. J-347 is in the photographs of its trials
+# (kurfurst.org, Tactical_trials/109E_SwissJ347): one green above, a lighter colour below,
+# white numbers on the fuselage, and the white cross on red on the wings and the tail.
+# The hues are estimates.
+[livery.materials]
+green = { color = [0.040, 0.060, 0.034], metallic = 0.05, roughness = 0.55 }
+blue = { color = [0.27, 0.39, 0.45], metallic = 0.05, roughness = 0.5 }
+red = { color = [0.50, 0.012, 0.014], metallic = 0.0, roughness = 0.5 }
+white = { color = [0.80, 0.80, 0.76], metallic = 0.0, roughness = 0.5 }
+seam = { color = [0.010, 0.013, 0.010], metallic = 0.0, roughness = 0.7 }
+interior = { color = [0.075, 0.085, 0.080], metallic = 0.05, roughness = 0.75 }
+black = { color = [0.012, 0.014, 0.016], metallic = 0.0, roughness = 0.7 }
+blade = { color = [0.018, 0.030, 0.020], metallic = 0.1, roughness = 0.5 }
+steel = { color = [0.44, 0.48, 0.51], metallic = 0.7, roughness = 0.35 }
+metal = { color = [0.17, 0.18, 0.19], metallic = 0.5, roughness = 0.45 }
+exhaust = { color = [0.060, 0.045, 0.036], metallic = 0.4, roughness = 0.65 }
+leather = { color = [0.060, 0.032, 0.018], metallic = 0.0, roughness = 0.7 }
+glass = { color = [0.035, 0.095, 0.14], metallic = 0.0, roughness = 0.12 }
+
+[checks]
+tolerance = 0.015
+
+[checks.ground]
+wl = -1.672
+fs = 0.069
+pitch = 14.67
+resting_on = ["main_wheel_left", "main_wheel_right", "tail_wheel"]
+
+[[checks.dimension]]
+what = "span"
+measure = "extent"
+nodes = "all"
+axis = "bl"
+equals = "overall.span"
+
+[[checks.dimension]]
+what = "overall length"
+measure = "extent"
+nodes = "all"
+axis = "fs"
+equals = "overall.length"
+tolerance = 0.03
+
+[[checks.dimension]]
+what = "propeller diameter"
+measure = "diameter"
+nodes = ["propeller"]
+equals = "aero.propeller.diameter"
+
+[[checks.dimension]]
+what = "tailplane span"
+measure = "extent"
+nodes = ["stabilizer_left", "stabilizer_right"]
+axis = "bl"
+equals = 3.0 # daten
+
+[[checks.dimension]]
+what = "main wheel track"
+measure = "separation"
+from = "main_wheel_left"
+to = "main_wheel_right"
+axis = "bl"
+equals = 1.975 # daten
+
+[[checks.hidden]]
+what = "main gear inside wings"
+pose = { gear = 1 }
+side = "above"
+inner = ["main_wheel_left", "main_wheel_right"]
+outer = ["wing_left", "wing_right"]
+
+[[flight_check]]
+field = "mass"
+equals = "cg.reference.weight"
+tolerance = 0.05
+
+[[flight_check]]
+field = "wing_span"
+equals = "overall.span"
+tolerance = 0.001
+
+[[flight_check]]
+field = "wing_area"
+equals = "overall.area"
+tolerance = 0.01
+
+# daten: a trapezium with chords of 2.2978 m on the centreline and 1.017 m at the tip, 6.53
+# degrees of dihedral, 0.27 degrees of sweep at a quarter of the chord, 1.7 degrees of
+# incidence and no twist. Stations [aft, right, up, chord, incidence]. The height of the root
+# and the round tip are from the drawing. The last strip has the area of the tip.
+# Flaps, ailerons and slats: daten, their spans and chords.
+[[aero.surface]]
+name = "wing"
+section = "wing"
+mirror = true
+span_axis = "bl"
+stations = [
+  [-0.0383, 0, -0.433, 2.2978, 1.7],
+  [0.1349, 2.53, -0.1433, 1.6412, 1.7],
+  [0.1739, 3.10, -0.0780, 1.4933, 1.7],
+  [0.2782, 4.62, 0.0960, 1.0988, 1.7],
+  [0.50, 4.935, 0.1320, 0.45, 1.7],
+]
+strips = [3, 1, 3, 1]
+controls = [
+  {part="slat_right", mirror_part="slat_left", from=2.53, to=4.78, chord_fraction=[0.12,0.12]},
+  {part="flap_right", mirror_part="flap_left", from=0.55, to=3.07, chord_fraction=[0.244,0.244]},
+  {part="aileron_right", mirror_part="aileron_left", from=3.10, to=4.78, chord_fraction=[0.19,0.19]},
+]
+
+# The outline is rae's, and has its area, 24.46 square feet. The mean setting, 0.7 degrees less
+# than the wing's, is from daten. The complete tailplane turns for trim: rae, table 1.
+[[aero.surface]]
+name = "stabilizer"
+section = "tail"
+mirror = true
+span_axis = "bl"
+stations = [[5.49, 0, 0.795, 1.0, 1.0], [5.714, 1.28, 0.795, 0.63, 1.0], [5.95, 1.50, 0.795, 0.20, 1.0]]
+strips = [2, 1]
+controls = [
+  {part="stabilizer_right", mirror_part="stabilizer_left", from=0, to=1.50, chord_fraction=[1.0,1.0]},
+  {part="elevator_right", mirror_part="elevator_left", from=0.06, to=1.28, chord_fraction=[0.40,0.403]},
+  {part="elevator_right", mirror_part="elevator_left", from=1.28, to=1.50, chord_fraction=[0.45,0.6]},
+]
+
+# The leading edge of the fin is 1.7 degrees to the left (daten), and its section is cambered.
+[[aero.surface]]
+name = "fin"
+section = "fin"
+span_axis = "wl"
+aspect_factor = 1.55
+stations = [[5.15, 0, 0.45, 1.595, 1.7], [5.50, 0, 1.00, 1.267, 1.7], [5.835, 0, 1.50, 0.334, 1.7]]
+strips = [1, 1]
+controls = [
+  {part="rudder", from=0.45, to=1.22, chord_fraction=[0.335,0.41]},
+  {part="rudder", from=1.22, to=1.50, chord_fraction=[0.75,0.80]},
+]
+
+[[aero.body]]
+name = "fuselage"
+sections = "fuselage.sections"
+fullness = 0.80 # an ellipse is 0.785; the sides are flatter
+
+[[aero.body]]
+name = "radiator"
+mirror_name = "left radiator"
+at = [1.37, 0.88, -0.52]
+areas = [0.085, 0.11, 0.40]
+
+[[aero.body]]
+name = "gear"
+mirror_name = "left gear"
+at = [0.069, 0.90, -1.20]
+areas = [0.16, 0.42, 0.12]
+retracts = true
+
+[aero.propeller]
+source = "db601"
+basis = "derived"
+hub = [-1.768, 0, 0]
+diameter = 3.10 # datenblatt
+blades = 3
+# Twisted for the pitch of the climb and turned from there to the low stop: estimates.
+pitch = 4.0
+turn = -11.0
+rotation = "clockwise" # handbuch: "Drehrichtung Luftschraube: rechts"
+blade = [[0.17,0.090],[0.3,0.130],[0.5,0.150],[0.7,0.142],[0.85,0.120],[0.95,0.085],[1.0,0.040]]
+
+[controls]
+aileron = { positive = "roll right", range = [-1, 1] }
+aileron_droop = { positive = "extend", range = [0, 1] }
+flap = { positive = "extend", range = [0, 1] }
+slat = { positive = "extend", range = [0, 1] }
+rudder = { positive = "trailing edge left", range = [-1, 1] }
+elevator = { positive = "trailing edge down", range = [-1, 1] }
+elevator_trim = { positive = "aircraft nose up", range = [-1, 1] }
+gear = { positive = "retract", range = [0, 1] }
+propeller = { positive = "clockwise from behind", unit = "rad" }
+wheel = { positive = "roll forward", unit = "rad" }
+
+[parts.flap_left]
+kind = "hinge"
+control = "flap"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "published"
+source = "rae:table 1"
+travel = [0, 42.5]
+
+[parts.slat_left]
+kind = "slide"
+control = "slat"
+sense = 1
+positive = "forward down"
+moves = ["forward", "down"]
+basis = "estimated"
+travel = [0, 0.075]
+
+[parts.aileron_droop_left]
+kind = "hinge"
+control = "aileron_droop"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "published"
+source = "rae:from the droop of 1.2 degrees to 11"
+travel = [0, 9.8]
+
+[parts.aileron_left]
+kind = "hinge"
+control = "aileron"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "published"
+source = "rae:table 1"
+travel = [-25.0, 13.6]
+
+[parts.stabilizer_left]
+kind = "hinge"
+control = "elevator_trim"
+sense = -1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "published"
+source = "rae:table 1"
+travel = [-9.4, 2.4]
+
+[parts.elevator_left]
+kind = "hinge"
+control = "elevator"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "published"
+source = "rae:table 1"
+travel = [-31.6, 31.6]
+
+[parts.main_gear_left]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "down outboard"
+moves = ["down", "left"]
+basis = "estimated"
+travel = [0, 69.4]
+
+[parts.main_wheel_left]
+kind = "spin"
+control = "wheel"
+sense = 1
+positive = "up forward"
+moves = ["up", "forward"]
+basis = "estimated"
+
+[parts.flap_right]
+kind = "hinge"
+control = "flap"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "published"
+source = "rae:table 1"
+travel = [0, 42.5]
+
+[parts.slat_right]
+kind = "slide"
+control = "slat"
+sense = 1
+positive = "forward down"
+moves = ["forward", "down"]
+basis = "estimated"
+travel = [0, 0.075]
+
+[parts.aileron_droop_right]
+kind = "hinge"
+control = "aileron_droop"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "published"
+source = "rae:from the droop of 1.2 degrees to 11"
+travel = [0, 9.8]
+
+[parts.aileron_right]
+kind = "hinge"
+control = "aileron"
+sense = -1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "published"
+source = "rae:table 1"
+travel = [-25.0, 13.6]
+
+[parts.stabilizer_right]
+kind = "hinge"
+control = "elevator_trim"
+sense = -1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "published"
+source = "rae:table 1"
+travel = [-9.4, 2.4]
+
+[parts.elevator_right]
+kind = "hinge"
+control = "elevator"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "published"
+source = "rae:table 1"
+travel = [-31.6, 31.6]
+
+[parts.main_gear_right]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "down outboard"
+moves = ["down", "right"]
+basis = "estimated"
+travel = [0, 69.4]
+
+[parts.main_wheel_right]
+kind = "spin"
+control = "wheel"
+sense = 1
+positive = "up forward"
+moves = ["up", "forward"]
+basis = "estimated"
+
+[parts.rudder]
+kind = "hinge"
+control = "rudder"
+sense = 1
+positive = "aft left"
+moves = ["aft", "left"]
+basis = "published"
+source = "rae:table 1"
+travel = [-33.8, 33.8]
+
+[parts.tail_wheel]
+kind = "spin"
+control = "wheel"
+sense = 1
+positive = "up forward"
+moves = ["up", "forward"]
+basis = "estimated"
+
+[parts.propeller]
+kind = "spin"
+control = "propeller"
+sense = 1
+positive = "up right"
+moves = ["up", "right"]
+basis = "estimated"

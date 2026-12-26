@@ -14,7 +14,7 @@ use lessons::run::{self, Fault, Run};
 use lessons::situation::Situation;
 use sim::{Aircraft, DT, Earth, State, geodesy};
 
-const ARMED: [&str; 2] = ["f4u", "t38a"];
+const ARMED: [&str; 3] = ["f4u", "t38a", "bf109"];
 
 /// Steps in a frame, and the longest that a lesson is flown for, s.
 const STEPS: usize = 5;

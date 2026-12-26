@@ -83,7 +83,7 @@ impl Search {
         let tail = ac.strips.iter().map(|strip| -strip.at.x).fold(0.0, f64::max);
         let lift = (r.acceleration - gravity).dot(self.state.pos.normalize()) + r.evaluation.loads.moment.y.min(0.0) / tail / ac.mass;
         let most = self.most.max(lift);
-        if self.degrees < if ac.slats(self.flaps) > 0.0 { MOST_SLATS } else { MOST } {
+        if self.degrees < if ac.slats(&self.state) != [0.0; 2] || ac.description.free_slats.is_some() { MOST_SLATS } else { MOST } {
             Next::On(Search::at(ac, self.flaps, self.degrees + 1, most))
         } else {
             Next::Found(coefficient(ac, most))

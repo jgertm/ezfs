@@ -168,10 +168,16 @@ def airspeed_marks(table, most, where):
     return {"white": white, "green": green, "red": red}
 
 
+# The records of the kinds without an attitude indicator, and how many numbers each field has.
+MARKS = {
+    "helicopter": {"airspeed": 2, "avoid": 2, "turns": 2, "limits": 2, "manifold": 2, "tanks": 2},
+    "metric_fighter": {"airspeed": 2, "boost": 2, "rpm": 2, "gear": None, "clock": 2, "tank": 3},
+}
+
+
 def panel(table, where):
     """An airframe file's `[panel]` as `instruments::Panel` reads it (app/src/instruments.rs); raises ValueError if it is not well formed."""
-    # A helicopter's has no attitude indicator.
-    level = table.get("kind") != "helicopter"
+    level = table.get("kind") not in MARKS
     missing = [k for k in ("kind", "size", "centre", "scale") + (("attitude",) if level else ()) if k not in table]
     if missing:
         raise ValueError("{}: {} are missing".format(where, missing))
@@ -183,7 +189,7 @@ def panel(table, where):
     if not isinstance(table["scale"], float) or table["scale"] <= 0:
         raise ValueError("{}.scale: metres for each panel pixel, not {!r}".format(where, table["scale"]))
     if not level and face is not None:
-        raise ValueError("{}: the kind 'helicopter' has no attitude indicator".format(where))
+        raise ValueError("{}: the kind {!r} has no attitude indicator".format(where, kind))
     if level and (not isinstance(face.get("radius"), (int, float)) or face["radius"] <= 0):
         raise ValueError("{}.attitude.radius: panel pixels, not {!r}".format(where, face.get("radius")))
     marks = table.get("transport")
@@ -193,11 +199,14 @@ def panel(table, where):
         fields = ("airspeed", "mach", "fan", "fan_limit")
         numbers([marks.get(k) for k in fields], len(fields), where + ".transport")
         marks = {**{k: marks[k] for k in fields}, "tanks": numbers(marks.get("tanks"), 3, where + ".transport.tanks")}
-    turns = table.get("helicopter")
-    if level != (turns is None):
-        raise ValueError("{}: the kind 'helicopter', and no other, needs the record 'helicopter'".format(where))
-    if turns is not None:
-        turns = {k: numbers(turns.get(k), 2, where + ".helicopter." + k) for k in ("airspeed", "avoid", "turns", "limits", "manifold", "tanks")}
+    dials = {}
+    for record, fields in MARKS.items():
+        given = table.get(record)
+        if (kind == record) != (given is not None):
+            raise ValueError("{}: the kind {!r}, and no other, needs the record of that name".format(where, record))
+        dials[record] = None if given is None else {
+            k: numbers([given.get(k)], 1, "{}.{}.{}".format(where, record, k))[0] if count is None else numbers(given.get(k), count, "{}.{}.{}".format(where, record, k))
+            for k, count in fields.items()}
     arcs = table.get("airspeed")
     if (arcs is not None) != (kind in AIRSPEED_SCALES):
         raise ValueError("{}.airspeed: the kinds {} need it, and no other".format(where, list(AIRSPEED_SCALES)))
@@ -211,7 +220,7 @@ def panel(table, where):
             "centre": numbers(face.get("centre"), 2, where + ".attitude.centre"),
             "radius": face["radius"],
         },
-        "helicopter": turns,
+        **dials,
         "transport": marks,
         "airspeed": airspeed_marks(arcs, AIRSPEED_SCALES[kind], where + ".airspeed") if arcs else None,
     }

@@ -199,7 +199,7 @@ pub struct Flap {
     #[serde(default)]
     pub stall_delay: f64,
     /// The chord that the part adds as it moves out, over the section's, and
-    /// the deflection, rad, where all of it is out: a slat, or a flap that
+    /// the deflection, rad, or m of a slide, where all of it is out: a slat, or a flap that
     /// moves aft before it turns (Fowler's). It grows in a straight line.
     #[serde(default)]
     pub area: Option<[f64; 2]>,
@@ -231,6 +231,10 @@ pub struct FlapEffect {
     pub stall_shift: f64,
     /// Shift of the stall angle upwards alone, rad.
     pub stall_delay: f64,
+    /// The angle of attack, rad, that would load the nose as much: a flap
+    /// turns the flow up ahead of it. The first Fourier coefficient of the
+    /// same theory, delta (1 - theta / pi).
+    pub nose: f64,
     /// The chord added, over the section's.
     pub area: f64,
     /// Added moment coefficient about the quarter chord.
@@ -266,6 +270,7 @@ pub fn flap_effect(d: &Deflected) -> FlapEffect {
         zero_lift_shift: shift,
         stall_shift: f.stall_shift * shift,
         stall_delay: f.stall_delay * d.deflection,
+        nose: effective * (1.0 - (2.0 * d.chord_fraction - 1.0).clamp(-1.0, 1.0).acos() / std::f64::consts::PI),
         area: f.area.map_or(0.0, |[most, at]| most * (d.deflection / at).clamp(0.0, 1.0)),
         moment: moment * effective,
         drag: f.drag * d.chord_fraction.powf(1.38) * d.deflection.sin().powi(2),
@@ -283,6 +288,7 @@ impl std::ops::Add for FlapEffect {
             zero_lift_shift: self.zero_lift_shift + o.zero_lift_shift,
             stall_shift: self.stall_shift + o.stall_shift,
             stall_delay: self.stall_delay + o.stall_delay,
+            nose: self.nose + o.nose,
             area: self.area + o.area,
             moment: self.moment + o.moment,
             drag: self.drag + o.drag,
@@ -300,6 +306,7 @@ impl std::ops::Mul<f64> for FlapEffect {
             zero_lift_shift: self.zero_lift_shift * k,
             stall_shift: self.stall_shift * k,
             stall_delay: self.stall_delay * k,
+            nose: self.nose * k,
             area: self.area * k,
             moment: self.moment * k,
             drag: self.drag * k,

@@ -1,0 +1,71 @@
+[rae]
+title = "Handling Tests on the Messerschmitt Me.109, R&M 2361, by M. B. Morgan and D. E. Morris"
+publisher = "Aeronautical Research Council"
+revision = "September 1940, as copied to a web page"
+retrieved_from = "http://kurfurst.org/Tactical_trials/109E_UKtrials/Morgan.html"
+retrieved_on = "2026-12-26"
+sha256 = "9e4507d90c3994c544ce75d116824d2c679210cdde8412218f5367d5efe9e05d"
+
+[daten]
+title = "Flugzeug-Daten, Baumuster 109 E"
+publisher = "Messerschmitt AG"
+revision = "Scan of one sheet"
+retrieved_from = "http://www.wwiiaircraftperformance.org/me109/Me109e-flugzeug-daten.jpg"
+retrieved_on = "2026-12-26"
+sha256 = "3700829316d1ee97d11bf2128ee72f8f8b8d6a3d4513aa1984ae1b19cc31c581"
+
+[datenblatt]
+title = "Flugzeugdatenblatt Bf 109 E"
+publisher = "Reichsluftfahrtministerium"
+revision = "Scan of one sheet"
+retrieved_from = "http://www.wwiiaircraftperformance.org/me109/Me-109e-flugzeugdatenblatt.jpg"
+retrieved_on = "2026-12-26"
+sha256 = "d11541eb5e2523566824352ad694f4e3923e3b1dacdac92028a016b2d1465158"
+
+[handbuch]
+title = "Bf 109 E Flugzeughandbuch, the performance curves"
+publisher = "Reichsluftfahrtministerium"
+revision = "December 1939"
+retrieved_from = "http://www.wwiiaircraftperformance.org/me109/me109e-handbookcurve.jpg"
+retrieved_on = "2026-12-26"
+sha256 = "c8774f25909f55c6410a3b2d15adcbecbb0dfb7539b5dc52510d24b2d2793edd"
+
+[grenzen]
+title = "Bf 109 E Flugzeughandbuch, page 18, the limits"
+publisher = "Reichsluftfahrtministerium"
+revision = "December 1939"
+retrieved_from = "http://www.wwiiaircraftperformance.org/me109/me109e-enginelimits.jpg"
+retrieved_on = "2026-12-26"
+sha256 = "95c46c03b78560e11db806e77047b927acb532b7e3464523eeaab1cbb1b6d881"
+
+[bau]
+title = "Bf 109 E-3 Baubeschreibung"
+publisher = "Messerschmitt AG"
+revision = "As copied to a web page"
+retrieved_from = "http://kurfurst.org/Performance_tests/109E_Baubeschreibung/109E3_Baubeschreibung.html"
+retrieved_on = "2026-12-26"
+sha256 = "5abbd2a2a5cfbe8fb6495453b716465869db6fc783f076f958477d07dfe03302"
+
+[french]
+title = "Trials of a captured Bf 109 E-3, performance"
+publisher = "Centre d'Essais du Materiel Aerien"
+revision = "1940, as copied to a web page"
+retrieved_from = "http://kurfurst.org/Performance_tests/109E_French_trials/french_109e_performanceT.html"
+retrieved_on = "2026-12-26"
+sha256 = "55d17e23e2d537d68a851c722b1021e7c0e60baf9d81cb7b1ed525ffea10e3f2"
+
+[swiss]
+title = "Bf 109 E-3 J-347, performance"
+publisher = "Kriegstechnische Abteilung"
+revision = "As copied to a web page"
+retrieved_from = "http://kurfurst.org/Performance_tests/109E_SwissJ347/109E_J347.html"
+retrieved_on = "2026-12-26"
+sha256 = "d21d8c22c55bd689326759c1fa4611f6827a021cfa4195f2dd802cdf104524c9"
+
+[db601]
+title = "DB 601 A-1 data sheet"
+publisher = "Daimler-Benz AG"
+revision = "As copied to a web page"
+retrieved_from = "http://kurfurst.org/Engine/DB60x/DB601_datasheets_A1.html"
+retrieved_on = "2026-12-26"
+sha256 = "0f5ad343bfa1b5e4b080b75895d388cd1ebe09051f736e22699494aa73b4119a"

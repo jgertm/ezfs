@@ -176,9 +176,12 @@ pub struct Shot {
     /// Steps since it was fired.
     pub age: u32,
     pub tracer: bool,
-    /// Which of the aircraft's armaments fired it.
+    /// Which of the aircraft's armaments fired it, and which of that
+    /// one's kinds of guns.
     #[serde(default)]
     pub armament: usize,
+    #[serde(default)]
+    pub battery: usize,
     /// It is an enemy's.
     #[serde(default)]
     pub theirs: bool,
@@ -314,6 +317,13 @@ pub struct Event {
     pub pos: DVec3,
 }
 
+/// Shots of one kind of guns: how many, and the last instants, the newest last.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Volley {
+    pub fired: u32,
+    pub recent: Vec<f64>,
+}
+
 /// How a round ended.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Over {
@@ -403,6 +413,11 @@ pub struct Combat {
     /// When the last `RECENT` rounds left, the newest last.
     #[serde(default)]
     pub recent: Vec<f64>,
+    /// The shots of the guns of a second kind, which `fired` and `fired_at`
+    /// count too and `recent` and `recent_at` do not: the player's and the
+    /// enemies'.
+    #[serde(default)]
+    pub second: [Volley; 2],
     /// The target the player has chosen, by its place in `targets`.
     pub chosen: Option<usize>,
     /// The player's way through the targets (`outward`).
@@ -414,6 +429,13 @@ pub struct Combat {
     /// When the aircraft was wrecked, on the round's clock.
     #[serde(default)]
     pub wrecked: Option<f64>,
+}
+
+impl Volley {
+    fn add(&mut self, time: f64) {
+        self.fired += 1;
+        self.recent.push(time);
+    }
 }
 
 impl Combat {
@@ -449,7 +471,7 @@ pub fn bonus(time: f64) -> u32 {
 
 /// The guns of the armament the aircraft carries, none of them fired.
 fn armed(ac: &Aircraft) -> Vec<Gun> {
-    vec![Gun::default(); ac.guns().map_or(0, |g| g.muzzles.len())]
+    vec![Gun::default(); ac.batteries().map(|g| g.muzzles.len()).sum()]
 }
 
 /// A target as it is at first.
@@ -510,6 +532,7 @@ fn of(ac: &Aircraft, place: [u32; 3], targets: Vec<Target>, enemies: Vec<Enemy>)
         hits: 0,
         recent: Vec::new(),
         sweep: Sweep::default(),
+        second: Default::default(),
         over: None,
         struck: false,
         wrecked: None,
@@ -648,6 +671,7 @@ pub fn tick(c: Combat, ac: &Aircraft, earth: &Earth, flown: Flown, trigger: bool
         recent
     };
     let (recent, recent_at) = (latest(c.recent), latest(c.recent_at));
+    let second = c.second.map(|v| Volley { recent: latest(v.recent), ..v });
     let mut puffs = c.puffs;
     puffs.retain(|p| now - p.born < p.what.life());
     let extra = puffs.len().saturating_sub(PUFFS);
@@ -659,7 +683,7 @@ pub fn tick(c: Combat, ac: &Aircraft, earth: &Earth, flown: Flown, trigger: bool
         Some(i) if c.targets[i].up() => Some(i),
         _ => next_target(&c.targets, None, flown.after),
     };
-    Combat { hurt, puffs, events, chosen, recent, recent_at, ..c }
+    Combat { hurt, puffs, events, chosen, recent, recent_at, second, ..c }
 }
 
 /// A round as it is once the aircraft has flown `seconds` straight to
@@ -704,11 +728,23 @@ struct Mount<'a> {
     theirs: bool,
 }
 
+/// The guns of an armament over a step, each kind by `fire`; `left` has the
+/// kind and the time of each shot.
+#[allow(clippy::too_many_arguments)]
+fn salvo(ac: &Aircraft, firing: &mut [Gun], held: bool, mount: &Mount, when: ([u32; 3], f64, DVec3), air: &dyn Fn(DVec3) -> Air, shots: &mut Vec<Shot>, mut left: impl FnMut(usize, f64)) {
+    let (armament, mut rest, mut number) = (ac.description.fitted.unwrap_or(0), firing, mount.number);
+    for (battery, guns) in ac.batteries().enumerate() {
+        let (own, others) = std::mem::take(&mut rest).split_at_mut(guns.muzzles.len());
+        fire(guns, (armament, battery), own, held, &Mount { number, ..*mount }, when, air, shots, |ready| left(battery, ready));
+        (rest, number) = (others, number + guns.muzzles.len());
+    }
+}
+
 /// The guns over a step from `now`: each shot from where its muzzle is at
 /// its own instant. They begin almost together, and then each keeps its
 /// own time.
 #[allow(clippy::too_many_arguments)]
-fn fire(guns: &Guns, armament: usize, firing: &mut [Gun], held: bool, mount: &Mount, (place, now, wind): ([u32; 3], f64, DVec3), air: &dyn Fn(DVec3) -> Air, shots: &mut Vec<Shot>, mut left: impl FnMut(f64)) {
+fn fire(guns: &Guns, (armament, battery): (usize, usize), firing: &mut [Gun], held: bool, mount: &Mount, (place, now, wind): ([u32; 3], f64, DVec3), air: &dyn Fn(DVec3) -> Air, shots: &mut Vec<Shot>, mut left: impl FnMut(f64)) {
     let then = now + DT;
     for (i, slot) in firing.iter_mut().enumerate().take(guns.muzzles.len()) {
         let gun = *slot;
@@ -728,7 +764,7 @@ fn fire(guns: &Guns, armament: usize, firing: &mut [Gun], held: bool, mount: &Mo
         let from = pos + att * muzzle;
         let vel = own + att * way * guns.round.muzzle_velocity;
         let (to, vel) = guns.round.fly(from, vel, &air(from), wind, then - ready);
-        shots.push(Shot { pos: to, vel, age: 0, tracer: gun.shots % guns.tracer == i as u32 % guns.tracer, armament, theirs: mount.theirs });
+        shots.push(Shot { pos: to, vel, age: 0, tracer: gun.shots % guns.tracer == i as u32 % guns.tracer, armament, battery, theirs: mount.theirs });
         *slot = Gun { next: ready + interval(guns, place, number, gun.shots), last: ready, shots: gun.shots + 1, held };
         left(ready);
     }
@@ -736,7 +772,7 @@ fn fire(guns: &Guns, armament: usize, firing: &mut [Gun], held: bool, mount: &Mo
 
 /// What a shot is.
 fn fired<'a>(ac: &'a Aircraft, shot: &Shot) -> Option<&'a Round> {
-    Some(&ac.description.armaments.get(shot.armament)?.guns.as_ref()?.round)
+    Some(&ac.description.armaments.get(shot.armament)?.batteries().nth(shot.battery)?.round)
 }
 
 fn one(mut c: Combat, ac: &Aircraft, earth: &Earth, flown: Flown, trigger: bool, share: (f64, f64)) -> Combat {
@@ -794,25 +830,25 @@ fn one(mut c: Combat, ac: &Aircraft, earth: &Earth, flown: Flown, trigger: bool,
     }
 
     // The guns, the player's and the enemies'.
-    if let Some(guns) = ac.guns() {
-        let armament = c.armament.unwrap_or(0);
+    if ac.guns().is_some() {
         let from = |p: DVec3| earth.weather.air(mean(p).1);
         let held = trigger && !after.crashed && !matches!(c.over, Some(Over::Lost { .. }));
         let own = Mount { pose: &|t| pose(share.0 + (share.1 - share.0) * t), vel: after.vel, omega: after.omega, number: 0, theirs: false };
         let (mut firing, mut shots, mut recent) = (std::mem::take(&mut c.guns), std::mem::take(&mut c.shots), std::mem::take(&mut c.recent));
+        let [mut second, mut second_at] = std::mem::take(&mut c.second);
         let before = shots.len();
-        fire(guns, armament, &mut firing, held, &own, (c.place, now, wind), &from, &mut shots, |ready| recent.push(ready));
+        salvo(ac, &mut firing, held, &own, (c.place, now, wind), &from, &mut shots, |battery, ready| if battery == 0 { recent.push(ready) } else { second.add(ready) });
         c.fired += (shots.len() - before) as u32;
         for (n, e) in c.enemies.iter_mut().enumerate().filter(|(_, e)| e.fires || e.guns[0].held) {
             let s = e.state;
             let mount = Mount { pose: &|t| (s.pos + s.vel * ((t - 1.0) * DT), s.att), vel: s.vel, omega: s.omega, number: 16 * (n + 1), theirs: true };
-            fire(guns, armament, &mut e.guns, e.fires, &mount, (c.place, now, wind), &from, &mut shots, |ready| {
-                c.recent_at.push(ready);
+            salvo(ac, &mut e.guns, e.fires, &mount, (c.place, now, wind), &from, &mut shots, |battery, ready| {
+                if battery == 0 { c.recent_at.push(ready) } else { second_at.add(ready) }
                 c.fired_at += 1;
                 c.shooter = n;
             });
         }
-        (c.guns, c.shots, c.recent) = (firing, shots, recent);
+        (c.guns, c.shots, c.recent, c.second) = (firing, shots, recent, [second, second_at]);
     }
 
     // The targets that go down.

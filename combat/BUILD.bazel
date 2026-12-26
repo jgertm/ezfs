@@ -27,6 +27,7 @@ rust_test(
     size = "small",
     srcs = ["tests/combat.rs"],
     data = [
+        "//assets/aircraft/bf109:flight",
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/t38a:flight",
     ],
@@ -59,6 +60,7 @@ rust_test(
     ],
     crate_root = "tests/enemies.rs",
     data = [
+        "//assets/aircraft/bf109:flight",
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/t38a:flight",
         "//assets/clouds:noise",
@@ -94,6 +96,7 @@ rust_test(
     args = ["--skip=talons"],
     crate_root = "tests/waves.rs",
     data = [
+        "//assets/aircraft/bf109:flight",
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/t38a:flight",
     ],
@@ -146,6 +149,7 @@ rust_test(
     ],
     crate_root = "tests/health.rs",
     data = [
+        "//assets/aircraft/bf109:flight",
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/t38a:flight",
     ],

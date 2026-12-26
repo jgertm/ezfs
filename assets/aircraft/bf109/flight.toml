@@ -1,0 +1,513 @@
+# SI and body axes at the reference load. Fitted values are listed in fit.record.
+# rae, daten, handbuch, db601 and the other names of sources are those of airframe.toml.
+name = "Messerschmitt Bf 109 E-3"
+mass = 2424
+wing_area = 16.35
+wing_span = 9.87
+chord = 1.740 # daten, l_ae
+flap_time = 10 # a handwheel beside the seat; an estimate
+gear_time = 8 # an estimate
+# rae, table 1: 1.2 degrees, and 11 with the flaps down.
+aileron_droop = [0.0209, 0.1920]
+
+# The scale of the flaps' handwheel, degrees.
+[[flap_positions]]
+name = "up"
+at = 0.0
+[[flap_positions]]
+name = "10"
+at = 0.2353
+[[flap_positions]]
+name = "20"
+at = 0.4706
+[[flap_positions]]
+name = "30"
+at = 0.7059
+[[flap_positions]]
+name = "42"
+at = 1.0
+
+# A pilot of 1940 without a g-suit, who strains: the same as in the F4U, by DOT/FAA/AM-23/6.
+[pilot]
+bears = 1.0
+
+# What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
+# handbuch, page 18: 750 km/h, 250 with the flaps and 350 with the gear.
+# No source for the load factors was found. An estimate: German fighters of the group H 5
+# (ladeplan) broke at 10.8 g, which is 1.5 times 7.2. Half of that down.
+# The Mach number is an estimate: 750 km/h indicated at 3 km.
+[structure]
+load_factor = [7.2, -3.6]
+mass = 2665 # daten
+never_exceed = 208.3
+never_exceed_mach = 0.75
+flaps = [[1.0, 69.4]]
+gear = 97.2
+
+# Radii of gyration of 11.5% of the span, 17% of the length, and both together; estimated.
+[inertia]
+xx = 3120
+yy = 5420
+zz = 8100
+xz = 0
+
+# The slats: rae, both on their rollers, out when the wing's nose asks for it. The two angles
+# are fitted to the speed at which they open with the flaps up (controls_test.rs).
+# The time and the least pressure are estimates.
+[free_slats]
+leaves = 0.085
+out = 0.135
+time = 0.15
+least_pressure = 150.0
+
+# 2R1 14.2 at the root to 2R1 11 at the tip (daten): the thickness of the NACA four-digit
+# sections with a camber of 2%, for which NACA Report 824 has the slope, the zero lift and the
+# least drag of the 2412 and 2415.
+[sections.wing]
+model = "subsonic"
+lift_slope = 6.0
+zero_lift_alpha = -0.0349 # -2.0 degrees
+stall_alpha = 0.2514
+negative_stall_alpha = -0.24
+stall_sharpness = 45.0
+separation_lag = 3.0
+drag_min = 0.0068
+drag_min_lift = 0.2
+drag_rise = 0.01077
+moment = -0.030
+drag_broadside = 1.4
+critical_mach = 0.7
+
+[sections.tail]
+model = "subsonic"
+lift_slope = 6.0
+zero_lift_alpha = 0.0
+stall_alpha = 0.26
+negative_stall_alpha = -0.26
+stall_sharpness = 45.0
+separation_lag = 3.0
+drag_min = 0.0065
+drag_min_lift = 0.0
+drag_rise = 0.008
+moment = 0.0
+drag_broadside = 1.4
+critical_mach = 0.7
+
+# NACA 2409 (daten), with its hollow side to the right.
+[sections.fin]
+model = "subsonic"
+lift_slope = 6.0
+zero_lift_alpha = -0.005 # thin-aerofoil theory gives -0.035; fitted to the rudder angles of rae, figure 12
+stall_alpha = 0.26
+negative_stall_alpha = -0.26
+stall_sharpness = 45.0
+separation_lag = 3.0
+drag_min = 0.0065
+drag_min_lift = 0.2
+drag_rise = 0.008
+moment = -0.045
+drag_broadside = 1.4
+critical_mach = 0.7
+
+[sections.propeller]
+model = "subsonic"
+lift_slope = 5.9
+zero_lift_alpha = 0.0
+stall_alpha = 0.3
+negative_stall_alpha = -0.16
+stall_sharpness = 45.0
+separation_lag = 3.0
+drag_min = 0.016
+drag_min_lift = 0.4
+drag_rise = 0.012
+moment = -0.07
+drag_broadside = 1.6
+critical_mach = 0.7
+
+[flaps.flap]
+effectiveness = 0.9629
+saturation = 0.6
+stall_shift = 0.1 # as fitted for the 172S and the PC-21
+drag = 1.162 # slotted flaps, McCormick
+
+# The slat holds the flow of its part of the wing. What it adds is fitted to the lift with
+# the slats open (rae, table 6). The chord it adds is an estimate.
+[flaps.slat]
+effectiveness = 0.0
+saturation = 1.0
+stall_shift = 0.0
+stall_delay = 0.1406
+area = [0.03, 0.075]
+drag = 0.0
+
+[flaps.aileron]
+effectiveness = 0.85
+saturation = 0.5
+stall_shift = 0.5
+drag = 1.7
+reversal = 3.0e4 # the wing twists: fitted to the times to 45 degrees of bank of rae, figure 15
+
+[flaps.elevator]
+effectiveness = 0.60
+saturation = 0.6
+stall_shift = 0.5
+drag = 1.7
+
+[flaps.rudder]
+effectiveness = 0.60
+saturation = 1.0
+stall_shift = 0.5
+drag = 1.7
+
+# The complete tailplane turns: thin-aerofoil theory with a chord fraction of one.
+[flaps.elevator_trim]
+effectiveness = 1.0
+saturation = 10.0
+stall_shift = 1.0
+drag = 0.0
+
+[aero]
+circulation_lag = 3.0
+parasite_scale = 1.071
+profile_scale = 1.1
+
+[bodies.fuselage]
+# A fuselage with a cooled engine has 0.10 to 0.15 on its frontal area (Hoerner,
+# "Fluid-Dynamic Drag", 1965).
+drag = [0.13, 1.0, 1.0]
+munk_factor = 0.88 # daten, k2 - k1
+side_interference = 1.25 # NASA TN D-6946, fig. 4.1.2-1, a low wing
+
+[bodies.radiator]
+drag = [0.35, 1.0, 1.0] # a duct with a core and its flap shut; estimated
+
+# The pilot opens the flaps in the climb: the French trial had them open up to 4 km. Fully open
+# at the rated power and 190 km/h, and a quarter open with the flap shut: estimates.
+[bodies.radiator.cooling]
+pressure = 1710.0
+shut = 0.25
+drag = 6.0
+
+[bodies.gear]
+drag = [0.7, 1.0, 1.0]
+
+[propeller]
+section = "propeller"
+pitch_offset = 0.0873 # 5 degrees from the flat face, where pitch is quoted, to the zero-lift line; estimated
+chord_scale = 1
+inertia = 28 # estimated, metal blades and the crankshaft through the gear
+thickness = [[0.2, 0.3], [0.5, 0.11], [0.75, 0.08], [1.0, 0.06]] # estimated, a solid metal blade
+fin_swirl = 1
+
+# One lever sets the boost and the engine speed together, and an electric motor turns the
+# blades. handbuch, page 18: 2400, 2300 and 2200 rev/min go with 1.30, 1.23 and 1.15 ata.
+# Speeds are the propeller's: the gear is 1:1.55 (db601).
+[propeller.governor]
+rpm = 1548.4
+travel = 0.9 # an estimate: enough for the dive
+gain = 4
+rate = 0.12 # estimated
+cruise = [839, 0.3]
+
+# db601, 5 minutes: 990 PS at sea level with 2400 rev/min and 1.30 ata.
+[engine]
+model = "piston"
+rated_power = 728150.0
+rated_rpm = 1548.4
+continuous_power = 595750.0 # db601: 810 PS at 2200 rev/min
+friction = 0.1
+temperature_exponent = 0.5
+closed_throttle = 0.05
+ram_recovery = 0.6 # estimated: full boost to 5 to 5.5 km in level flight (french trials) and 4.5 km without ram
+pumping = 0.06
+indicated_fuel = 0.0000000668 # gives the 210 g for each PS and hour of db601 at 2200 rev/min
+
+# db601, the curve at 2400 rev/min without ram: the hydraulic coupling holds 1.30 ata up to
+# 4.5 km, and the power falls with the pressure from there.
+[engine.supercharger]
+power = [[0, 1.0], [2100, 1.071], [4500, 1.025], [5000, 0.955], [6900, 0.758], [11000, 0.43]]
+boost = [127486.0, 57728.0] # 1.30 ata; the standard pressure at 4.5 km
+
+[engine.enrichment]
+above = 0.55
+fuel = 0.0000000748 # gives 220 g, 5 minutes, of db601
+
+[controls.pitch]
+controller = "stick"
+trim_slows_above = 72.0 # m/s, 140 KEAS; estimated
+travel = [0.142, 0.142] # rae, table 1: 31.6 degrees at 5.64 degrees to the inch
+
+# Fitted to the stick force of rae (controls_test.rs). The tailplane turns under the elevator,
+# which feels that as an angle of attack: `tab` is `alpha`.
+[controls.pitch.hinge]
+alpha = -0.12
+delta = -0.42
+tab = -0.12
+
+[controls.roll]
+controller = "stick"
+travel = [0.1016, 0.1016] # rae: 4 inches each way
+strength = 178 # N, 40 lbf: rae, the most the pilots could apply to the side
+
+[controls.roll.hinge]
+alpha = -0.05
+delta = -0.17 # rae has -0.145 with the response of the wing in it; fitted to its forces, figure 15
+
+[controls.yaw]
+controller = "pedals"
+travel = [0.152, 0.152] # rae, table 1: 33.8 degrees at 5.63 degrees to the inch
+
+[controls.yaw.hinge]
+alpha = -0.12
+delta = -0.28
+
+# No trim of the ailerons and the rudder in the cockpit: rae. A plate on each trailing edge is bent
+# on the ground. The gearings and travels are estimates.
+[lateral_trim.rudder]
+gearing = 0.5
+rig = -0.0316114
+travel = [-0.26, 0.26]
+
+[lateral_trim.aileron]
+gearing = 0.5
+rig = 0.0338346
+travel = [-0.26, 0.26]
+
+# rae: flaps at 20 degrees for the take-off. The trim is computed by //session:takeoff_trim_test.
+[takeoff_trim]
+flaps = "20"
+pitch = 0.16
+
+# The tail wheel turns. Its steering has the opposite sign to a nose wheel's.
+[[contacts]]
+name = "tail"
+pos = [-5.289, 0, 0.14]
+stiffness = 40000
+damping = 2900
+mu_roll = 0.02
+mu_side = 0.8
+mu_brake = 0
+steer_max = -0.35
+max_compression = 0.3
+retracts = false
+
+[[contacts]]
+name = "left main"
+pos = [0.5465, -0.9875, 1.69]
+stiffness = 150000
+damping = 11000
+mu_roll = 0.02
+mu_side = 0.8
+mu_brake = 0.40
+steer_max = 0
+max_compression = 0.36
+retracts = true
+
+[[contacts]]
+name = "right main"
+pos = [0.5465, 0.9875, 1.69]
+stiffness = 150000
+damping = 11000
+mu_roll = 0.02
+mu_side = 0.8
+mu_brake = 0.40
+steer_max = 0
+max_compression = 0.36
+retracts = true
+
+# Two MG FF in the wings, one trigger with the MG 17 here. The rate, 520 to 540 rounds a minute, the
+# 134 g high explosive tracer shell and its 600 m/s: Wikipedia, "MG FF cannon", with the Luftwaffe's
+# regulations of 1944 as its source. The drag is that of the American 20 mm shell of the Corsair.
+# The damage lies between the ratios of the muzzle energy, 0.53, and of the explosive, 0.33, to that
+# shell's. The burst is that of 3.7 g of nitropenta and the cap. `jitter`, `delay` and `dispersion`
+# are the Corsair's. All rounds have a tracer. The guns meet at 200 m. Estimates.
+[guns.guns]
+rate = [8.667, 9.0]
+jitter = 0.02
+delay = 0.035
+dispersion = 0.0012
+converge = 200
+range = 600
+tracer = 1
+
+[guns.guns.round]
+mass = 0.134
+calibre = 0.02
+muzzle_velocity = 600
+damage = 0.45
+burst = 25000
+drag = [
+  [0.7, 0.2134], [0.8, 0.2061], [0.85, 0.2122], [0.9, 0.2333], [0.95, 0.2836], [0.975, 0.3271], [1.0, 0.38],
+  [1.025, 0.426], [1.05, 0.4581], [1.1, 0.4935], [1.15, 0.5088], [1.2, 0.5142], [1.3, 0.5119], [1.4, 0.5029],
+  [1.6, 0.4812], [1.8, 0.4604], [2.0, 0.441], [2.2, 0.4221], [2.4, 0.4032], [2.6, 0.384], [2.8, 0.3643],
+]
+
+# Two MG 17 over the engine. 1000 rounds a minute through the propeller and 2800 ft/s: U.S. Army,
+# Chief of Ordnance, "Catalogue of Enemy Ordnance Materiel", 1945 (lonesentry.com/ordnance, "M.G. 17").
+# The spread of the rate is an estimate. The 11.5 g steel core bullet: Wikipedia, "MG 17 machine gun".
+# The drag is that of the 7.62 mm bullet of the T-38A. The damage is in proportion to that bullet's by
+# the muzzle energy. The burst and the tracers, one in five, are that aircraft's too. Estimates.
+[second_guns.guns]
+rate = [16.2, 16.9]
+jitter = 0.02
+delay = 0.035
+dispersion = 0.0012
+converge = 200
+range = 600
+tracer = 5
+
+[second_guns.guns.round]
+mass = 0.0115
+calibre = 0.00792
+muzzle_velocity = 853.4
+damage = 0.187
+burst = 200
+drag = [
+  [0.65, 0.13], [0.85, 0.13], [0.95, 0.25], [1.05, 0.46], [1.5, 0.40], [2.0, 0.34], [2.5, 0.295], [2.8, 0.28],
+]
+
+[hull]
+points = [
+  [2.533, 0, -0.06], [2.05, 0, 0.33], [0.5, 0, 0.55],
+  [0.3, -1.5, 0.21], [0.3, 1.5, 0.21], [0.1, -4.935, -0.19], [0.1, 4.935, -0.19],
+  [-1.0, 0, -0.924], [-5.2, 0, -1.56], [-6.27, 0, -0.80], [-5.58, 0, -0.37],
+  [-5.5, -1.5, -0.855], [-5.5, 1.5, -0.855],
+]
+
+# DB 601 A: 12 cylinders in an inverted V, a stub for each one.
+# Not fitted yet: the shape is that of a V-12 with even firing.
+[sound]
+thickness = [0.14, 0.06]
+ingestion = 0.002
+canopy_density = 6.0
+canopy_run = 1.8
+canopy_area = 3.0
+structure_transfer = 0.008
+engine_transfer = 0.1
+resonances = []
+wall_transfer = 0.545
+recording_level = [-7, -6] # dB, outside and in the cockpit: as loud at full power as the F4U (session::sound::Table::gains)
+
+[sound.exhaust]
+position = [-1.05, 0.42, 0.10]
+
+[sound.exhaust.piston]
+cylinders = 12
+gearing = 1.55 # db601
+displacement = 0.03393 # db601
+exhaust_temperature = 1000.0
+decay = 14.0 # degrees of the crankshaft
+# dB, orders 1 to 48 of the cycle: the mean of three clips of one E-3 that flies past, avts3FFUW30 at 18, 26
+# and 96 s, less the spectrum of the pulse. Orders 6, 9, 12 and 15 make its note.
+orders = [
+    -24, -28, -22, -19, -14, -3, -8, -15, 0, -13, -11, -3,
+    -10, -8, 0, -4, -12, -12, -12, -6, -6, -5, -9, -9,
+    -10, -7, -9, -10, -9, -12, -8, -9, -13, -7, -9, -14,
+    -9, -7, -11, -9, -9, -11, -9, -7, -12, -9, -9, -12,
+]
+noise = [0.6, 0.5] # at idle and at full power
+roughness = 0.2
+clatter = 30.0
+muffler = 2.0 # dB, short open stubs
+
+# The same E-3, avts3FFUW30 at 203 s, by //sound:rhythm. No recording from a cockpit was found.
+[[sound.exhaust.piston.idle]]
+orders = [
+    [-80, 0], [-80, 0], [-80, 0], [-80, 0], [-56.7, 37], [-48.4, 53],
+    [-48.4, -8], [-56.7, 137], [-80, 0], [-56.7, -140], [-56.4, -116], [-4.1, -85],
+    [-46.7, -22], [-10.8, -152], [-35.6, 154], [-80, 0], [-18.4, -168], [-3.8, -37],
+    [-19.1, 134], [-80, 0], [-1.5, -42], [-2.7, 44], [-8.3, 30], [-10.7, 3],
+    [-13.3, 68], [-8.8, -12], [-2.7, -175], [0.6, 23], [-27.9, 59], [-16.2, -162],
+    [-11.5, -139], [3.0, 3], [6.4, -25], [-6.9, -18], [-24.1, 85], [-11.5, 1],
+    [-3.1, 157], [-2.5, 69], [-6.7, 158], [6.7, -65], [-0.4, 44], [-5.6, -35],
+    [-5.3, 66], [7.3, 14], [1.3, -68], [-12.7, -100], [-9.2, 56], [-13.3, 22],
+]
+swells = [
+    [-24.9, -95], [-26.3, 39], [-22.6, -70], [-26.9, 172], [-23.6, -38], [-13.7, -133],
+    [-26.7, 109], [-80, 0], [-24.5, 126], [-32.8, 23], [-32.5, 175], [-21.3, 96],
+]
+
+[[fit.parameter]]
+path = "sections.wing.stall_alpha"
+start = 0.256
+range = [0.22, 0.32]
+
+[[fit.parameter]]
+path = "flaps.slat.stall_delay"
+start = 0.04
+range = [0.02, 0.25]     # the lift with the slats out is only 1.4 (rae): they add little
+
+[[fit.parameter]]
+path = "flaps.flap.effectiveness"
+start = 0.68
+range = [0.6, 1.2]       # rae calls the gain of 0.5 less than that of a good slotted flap
+
+[[fit.parameter]]
+path = "flaps.flap.drag"
+start = 0.9
+range = [0.5, 1.4]
+
+[[fit.parameter]]
+path = "aero.parasite_scale"
+start = 1.1
+range = [0.6, 2.4]
+
+[[fit.parameter]]
+path = "sections.wing.drag_rise"
+start = 0.008
+range = [0.005, 0.040]
+
+[fit.record]
+sum_of_squares_start = 3.652
+sum_of_squares_fitted = 1.442
+checks_fitted = 8
+checks_outside_tolerance = 2
+parameters = [
+  { path = "sections.wing.stall_alpha", start = 0.256, fitted = 0.2514 },
+  { path = "flaps.slat.stall_delay", start = 0.04, fitted = 0.1406 },
+  { path = "flaps.flap.effectiveness", start = 0.68, fitted = 0.9629 },
+  { path = "flaps.flap.drag", start = 0.9, fitted = 1.162 },
+  { path = "aero.parasite_scale", start = 1.1, fitted = 1.071 },
+  { path = "sections.wing.drag_rise", start = 0.008, fitted = 0.01077 },
+]
+checks = [
+  { check = "stall, clean [km/h]", handbook = 153.7, simulated = 151.3, tolerance = 7.685 },
+  { check = "stall, flaps 42 deg [km/h]", handbook = 130.4, simulated = 129.0, tolerance = 6.518 },
+  { check = "level, 0 km [km/h]", handbook = 460.0, simulated = 472.5, tolerance = 13.8 },
+  { check = "level, 1 km [km/h]", handbook = 480.0, simulated = 487.1, tolerance = 14.4 },
+  { check = "level, 2 km [km/h]", handbook = 500.0, simulated = 502.8, tolerance = 15.0 },
+  { check = "level, 3 km [km/h]", handbook = 520.0, simulated = 517.6, tolerance = 15.6 },
+  { check = "level, 4 km [km/h]", handbook = 540.0, simulated = 530.1, tolerance = 16.2 },
+  { check = "level, 5 km [km/h]", handbook = 555.0, simulated = 543.8, tolerance = 16.65 },
+  { check = "level, 6 km [km/h]", handbook = 555.0, simulated = 545.9, tolerance = 16.65 },
+  { check = "level, 7 km [km/h]", handbook = 550.0, simulated = 545.6, tolerance = 16.5 },
+  { check = "level, sea level, J-347 as flown [km/h]", handbook = 464.0, simulated = 471.2, tolerance = 13.92 },
+  { check = "climb, sea level [m/s]", handbook = 14.5, simulated = 14.36, tolerance = 1.45 },
+  { check = "climb to 4 km [min]", handbook = 4.5, simulated = 4.667, tolerance = 0.45 },
+  { check = "climb to 6 km [min]", handbook = 7.1, simulated = 7.376, tolerance = 0.71 },
+  { check = "climb to 8 km [min]", handbook = 11.2, simulated = 11.3, tolerance = 1.12 },
+  { check = "climb at 1.30 ata to 1 km [min]", handbook = 1.135, simulated = 0.9919, tolerance = 0.215 },
+  { check = "climb at 1.30 ata to 2 km [min]", handbook = 2.21, simulated = 1.962, tolerance = 0.462 },
+  { check = "climb at 1.30 ata to 3 km [min]", handbook = 3.415, simulated = 2.929, tolerance = 0.655 },
+  { check = "climb at 1.30 ata to 4 km [min]", handbook = 4.425, simulated = 3.937, tolerance = 0.929 },
+  { check = "climb at 1.30 ata to 5 km [min]", handbook = 5.615, simulated = 4.994, tolerance = 1.107 },
+  { check = "climb at 1.30 ata to 6 km [min]", handbook = 7.16, simulated = 6.209, tolerance = 1.364 },
+  { check = "ceiling, 0.5 m/s [m]", handbook = 10400.0, simulated = 10980.0, tolerance = 832.0 },
+  { check = "tightest level turn, 12 000 ft [s]", handbook = 25.0, simulated = 21.94, tolerance = 3.75 },
+  { check = "tightest level turn, sea level [s]", handbook = 18.92, simulated = 16.72, tolerance = 2.838 },
+  { check = "glide, flaps and gear down, 138 km/h [m/s]", handbook = 6.858, simulated = 8.317, tolerance = 1.029 },
+  { check = "glide, flaps and gear down, 150 km/h [m/s]", handbook = 7.102, simulated = 7.145, tolerance = 1.065 },
+  { check = "glide, flaps and gear down, 161 km/h [m/s]", handbook = 7.468, simulated = 7.849, tolerance = 1.12 },
+  { check = "glide, flaps and gear down, 174 km/h [m/s]", handbook = 8.9, simulated = 8.683, tolerance = 1.335 },
+  { check = "take-off run [m]", handbook = 260.0, simulated = 231.7, tolerance = 39.0 },
+  { check = "take-off to 20 m [m]", handbook = 470.0, simulated = 393.6, tolerance = 70.5 },
+  { check = "engine, 0.0 km [PS]", handbook = 985.0, simulated = 990.0, tolerance = 49.25 },
+  { check = "engine, 2.1 km [PS]", handbook = 1060.0, simulated = 1060.0, tolerance = 53.0 },
+  { check = "engine, 3.2 km [PS]", handbook = 1025.0, simulated = 1039.0, tolerance = 51.25 },
+  { check = "engine, 4.5 km [PS]", handbook = 1015.0, simulated = 1014.0, tolerance = 50.75 },
+  { check = "engine, 5.0 km [PS]", handbook = 945.0, simulated = 945.5, tolerance = 47.25 },
+  { check = "engine, 6.9 km [PS]", handbook = 750.0, simulated = 750.4, tolerance = 37.5 },
+  { check = "engine, 11.0 km [PS]", handbook = 425.0, simulated = 425.8, tolerance = 21.25 },
+  { check = "fuel, 2200 rev/min [g/PSh]", handbook = 210.0, simulated = 214.0, tolerance = 14.7 },
+  { check = "fuel, 2400 rev/min [g/PSh]", handbook = 220.0, simulated = 220.1, tolerance = 15.4 },
+]

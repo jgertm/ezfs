@@ -10,7 +10,7 @@ use sim::{Aircraft, Earth};
 
 const KNOT: f64 = 0.514444;
 
-const FLEET: [&str; 8] = ["b738", "crj7", "c172sp", "pa28", "sr22", "pc21", "f4u", "t38a"];
+const FLEET: [&str; 9] = ["b738", "crj7", "c172sp", "pa28", "sr22", "pc21", "f4u", "bf109", "t38a"];
 
 const STILL: Earth = Earth { loads_break: true, ..Earth::SMOOTH };
 

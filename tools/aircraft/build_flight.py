@@ -121,12 +121,14 @@ def strip_controls(airframe, surface, axis, lo, hi, chord, normal, mirrored):
         slat = part["control"] == "slat"
         if part["moves"][0] != ("forward" if slat else "aft") or abs(towards) < 0.5:
             raise ValueError("{}: `moves` must take the trailing edge, or a slat's nose, along the surface's lift direction".format(name))
+        # A hinge turns by degrees. A slide goes by metres.
+        travel = math.radians if part["kind"] == "hinge" else float
         out.append({
             "input": part["control"],
             "sense": float(part["sense"]),
             "sign": -math.copysign(1.0, towards),
-            "min": math.radians(part["travel"][0]),
-            "max": math.radians(part["travel"][1]),
+            "min": travel(part["travel"][0]),
+            "max": travel(part["travel"][1]),
             "chord_fraction": fraction,
             "span_fraction": overlap / (hi - lo),
         })
@@ -406,23 +408,21 @@ def loading(airframe):
 
 def armament(airframe, flight, spec):
     """One of the airframe's armaments: its name, its mass on the two sides, and its
-    guns, if it has them: what `flight.toml` says of them, their muzzles where the
-    airframe has them, a pair for each entry, and the sight line."""
+    guns, if it has them, with those of a second kind: what `flight.toml` says of them,
+    their muzzles where the airframe has them, a pair for each entry, and the sight line."""
     kg = airframe["units"]["weight_kg"]
     # A point on the centre line is one point.
     sides = lambda p: [body(airframe, (p[2], side * p[0], p[1])) for side in ((-1, 1) if p[0] else (1,))]
-    guns = flight.get("guns", {}).get(spec["id"])
-    if ("muzzles" in spec) != (guns is not None):
+    kinds = [("guns", spec.get("muzzles"), flight.get("guns", {}).get(spec["id"])),
+             ("second", spec.get("second_muzzles"), flight.get("second_guns", {}).get(spec["id"]))]
+    if any((muzzles is None) != (guns is None) for _, muzzles, guns in kinds):
         raise ValueError("armament {}: the airframe's muzzles and the flight file's guns go together".format(spec["id"]))
     out = {"id": spec["id"], "name": spec["name"], "mass": spec["mass"] * kg, "at": sides(spec["at"]) if "at" in spec else []}
-    if guns is None:
-        return out
-    sight = airframe["gunsight"]
-    return {**out, "guns": {
-        **guns,
-        "muzzles": [m for p in spec["muzzles"] for m in sides(p)],
-        "sight": body(airframe, (sight["fs"], 0.0, sight["wl"])),
-    }}
+    for name, muzzles, guns in kinds:
+        if guns is not None:
+            sight = airframe["gunsight"]
+            out[name] = {**guns, "muzzles": [m for p in muzzles for m in sides(p)], "sight": body(airframe, (sight["fs"], 0.0, sight["wl"]))}
+    return out
 
 
 def pilot_eye(airframe, datum):
@@ -436,7 +436,7 @@ def pilot_eye(airframe, datum):
 
 def build(airframe, flight):
     """The flight model file's contents."""
-    out = {k: v for k, v in flight.items() if k not in ("bodies", "fit", "guns", "jet", "turbofan")}
+    out = {k: v for k, v in flight.items() if k not in ("bodies", "fit", "guns", "second_guns", "jet", "turbofan")}
     out["strips"] = [s for surface in airframe["aero"]["surface"] for s in surface_strips(airframe, surface)]
     out["bodies"] = bodies(airframe, flight)
     if "propeller" in airframe["aero"]:

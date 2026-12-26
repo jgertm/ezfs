@@ -114,13 +114,15 @@ The player hears the engine of the nearest enemy from 1200 m. The level and the 
 An aircraft can have more than one [armament](../assets/aircraft/README.md#armaments). The player selects one in the Aircraft menu.
 A change during a round keeps the round. Shells in flight stay the shells that the old guns fired.
 
-Nothing synchronises the guns. Each gun has its own rate between the published limits, and small changes between its shots.
+Nothing synchronises the guns with each other. The guns of the Bf 109 have two kinds of rounds and one trigger. Each gun has its own rate between the published limits, and small changes between its shots.
 The guns thus start almost together, and then go in and out of step. The world seed gives the rates and the changes.
 
 | Armament | Rate of each gun | Source |
 |---|---|---|
 | F4U-1: six 0.50-inch AN/M2 machine guns | 750 to 850 rounds per minute | Aircrewman's Gunnery Manual, U.S. Navy, 1944 |
 | F4U-1: four 20 mm AN-M2 cannon | 600 to 700 rounds per minute | TM 9-227, 1943 |
+| Bf 109 E-3: two 20 mm MG FF | 520 to 540 rounds per minute | Wikipedia, MG FF cannon |
+| Bf 109 E-3: two 7.92 mm MG 17 through the propeller | 970 to 1015 rounds per minute | U.S. Army, Catalogue of Enemy Ordnance Materiel, 1945: 1000 |
 | T-38A: a 7.62 mm minigun in a pod | 3920 to 4080 rounds per minute | U.S. Army FM 1-40, 1973 |
 
 Each shell has the speed of the aircraft, drag, gravity, wind, and dispersion ([armament.rs](../sim/src/armament.rs)).
@@ -144,7 +146,7 @@ The model uses the drag that the Ballistic Research Laboratories published in 19
 On the ground, Space and A apply the brakes.
 Before the result, Enter and View do nothing. New round in the pause menu starts a new round at any time.
 The sight shows where the shells go at the distance of the selected target. It includes drop, drag, wind, and the speed of the aircraft. For an enemy, it also includes the movement of the target.
-The sight is a small cross when the target is out of range, which is 914 m for the machine guns and 1000 m for the cannon. It is gold when the shells will hit.
+The sight is a small cross when the target is out of range, which is 914 m for the machine guns, 1000 m for the cannon, and 600 m for the Bf 109. It is gold when the shells will hit.
 An arrow points to the selected target when the target is not in the picture.
 The name and the distance of the target are beside the arrow.
 The next target is the target nearest to the centre of the view. If you select again in less than 3 s, the selection moves outwards from there.

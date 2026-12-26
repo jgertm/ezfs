@@ -348,6 +348,27 @@ fn the_talons_pod_fires_as_the_army_says() {
     assert!(errors[..5].iter().all(|e| e.abs() < 0.05) && errors.iter().all(|e| e.abs() < 0.08), "{errors:.3?}");
 }
 
+/// Two kinds of guns on one trigger, those of the Bf 109: each kind at its own rate and speed, and heard
+/// by itself.
+#[test]
+fn two_kinds_of_guns_fire_together() {
+    let earth = Earth::SMOOTH;
+    let path = "assets/aircraft/bf109/flight.json";
+    let ac = Aircraft::from_json(&std::fs::read_to_string(path).expect(path)).expect("the flight model").armed(Some(0));
+    let s = pointed(place_high(), place_high() + DVec3::X, 100.0);
+    let c = (0..300).fold(begin(&ac, &earth), |c, _| fly(c, &ac, &earth, &s, &s, true));
+    let seconds = c.time();
+    let rates: Vec<f64> = ac.batteries().map(|g| g.muzzles.len() as f64 * 0.5 * (g.rate[0] + g.rate[1])).collect();
+    let (all, second) = (f64::from(c.fired) / seconds, f64::from(c.second[0].fired) / seconds);
+    println!("{seconds} s: {all:.1} rounds a second, {second:.1} of the second kind, for {rates:?}");
+    assert_eq!((c.guns.len(), rates.len()), (4, 2));
+    assert!((second / rates[1] - 1.0).abs() < 0.1 && ((all - second) / rates[0] - 1.0).abs() < 0.1);
+    assert!([0, 1].iter().all(|k| c.shots.iter().any(|shot| shot.battery == *k)));
+    let heard = combat::heard(&c, &ac, &earth, &s, &combat::Listener { at: s.pos, moves: s.vel, speed_of_sound: 340.0 });
+    assert_eq!((heard.guns.fired + heard.second.fired, heard.second.fired), (f64::from(c.fired), f64::from(c.second[0].fired)));
+    assert!(heard.second.ways[0].peak > 0.0 && heard.second.ways[0].peak < heard.guns.ways[0].peak);
+}
+
 /// The armament is changed with rounds in the air: they fly on as what
 /// they are, the round of combat goes on, and the new guns fire.
 #[test]

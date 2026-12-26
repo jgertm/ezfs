@@ -8,7 +8,7 @@ use sim::mass::properties;
 use sim::{Aircraft, Controls, DT, Earth, Part, State, powerplant, rates, step, telemetry};
 
 const EARTH: Earth = Earth::SMOOTH;
-const FLEET: [(&str, f64); 8] = [("b738", 120.0), ("crj7", 120.0), ("c172sp", 55.0), ("pa28", 57.0), ("sr22", 80.0), ("pc21", 110.0), ("f4u", 110.0), ("t38a", 200.0)];
+const FLEET: [(&str, f64); 9] = [("b738", 120.0), ("crj7", 120.0), ("c172sp", 55.0), ("pa28", 57.0), ("sr22", 80.0), ("pc21", 110.0), ("f4u", 110.0), ("bf109", 100.0), ("t38a", 200.0)];
 const POUND: f64 = 0.453_592_37;
 
 fn aircraft(id: &str) -> Aircraft {
@@ -85,7 +85,9 @@ fn an_aircraft_with_burnt_fuel_is_one_loaded_with_less() {
         let (a, b) = (flown(&ac, s, &c, 3.0), flown(&less, other, &c, 3.0));
         let (a, b) = (a.last().unwrap(), b.last().unwrap());
         let apart = (a.pos + a.att * less.cg - b.pos).length();
-        assert!(apart < 0.1 && a.att.angle_between(b.att) < 5e-3, "{id}: {apart} m, {} rad", a.att.angle_between(b.att));
+        // The more the centre moves, the more the steps of the two differ.
+        let wide = (less.cg.length() / 0.1).max(1.0);
+        assert!(apart < 0.1 * wide && a.att.angle_between(b.att) < 5e-3 * wide, "{id}: {apart} m, {} rad", a.att.angle_between(b.att));
     }
 }
 

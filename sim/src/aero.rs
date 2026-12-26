@@ -243,6 +243,9 @@ pub struct Evaluation {
     pub wake_rate: f64,
     /// Area-weighted attached fraction of the main wing.
     pub wing_attached: f64,
+    /// Where the air moves the slats of the left and the right wing to
+    /// (`aircraft::FreeSlats`).
+    pub slats: [f64; 2],
 }
 
 /// A jet at an instant: what it does, what its state heads for and how
@@ -302,15 +305,22 @@ const BENT: f64 = 0.95;
 /// its propeller, stops its shaft: an estimate.
 const SEIZE_TIME: f64 = 0.5;
 
-/// The flap effects of a strip's controls together.
-fn flaps(ac: &Aircraft, strip: &Strip, inputs: &Inputs, qbar: f64, damage: &Damage) -> FlapEffect {
+/// The flap effects of a strip's controls together, with the slats of the
+/// left and the right wing at `slats`.
+fn flaps(ac: &Aircraft, strip: &Strip, inputs: &Inputs, slats: [f64; 2], qbar: f64, damage: &Damage) -> FlapEffect {
+    let mut own = *inputs;
+    own[Input::Slat as usize] = slats[side(strip)];
+    let droop = ac.aileron_droop(inputs[Input::Flap as usize]);
     strip.controls.iter().flatten().fold(FlapEffect::default(), |sum, c| {
         let flap = ac.flaps[c.input as usize];
-        let stiff = flap_effect(&Deflected { chord_fraction: c.chord_fraction, deflection: c.deflection(inputs), flap });
+        let deflection = c.deflection(&own) + if c.input == Input::Aileron { droop } else { 0.0 };
+        let stiff = flap_effect(&Deflected { chord_fraction: c.chord_fraction, deflection, flap });
         let left = flap.reversal.map_or(1.0, |q| 1.0 - qbar / q);
         let e = FlapEffect {
             zero_lift_shift: stiff.zero_lift_shift * left,
             supersonic_shift: stiff.supersonic_shift * left,
+            // A slat is what the nose's suction moves, not a part of it.
+            nose: if c.input == Input::Slat { 0.0 } else { stiff.nose },
             ..stiff
         };
         sum + e * (c.span_fraction * damage.left(Part::control(c.input, strip.at.y)))
@@ -468,7 +478,6 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     // surfaces.
     let mut inputs: Inputs = [0.0; INPUTS];
     inputs[Input::Flap as usize] = s.flap.clamp(0.0, 1.0);
-    inputs[Input::Slat as usize] = ac.slats(s.flap);
     inputs[Input::ElevatorTrim as usize] = c.trim.clamp(-1.0, 1.0);
     let trims = lateral_trims(ac, a, s, c, engine_torque, on_ground);
     let mut stick = DVec3::ZERO;
@@ -533,10 +542,14 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
         attached_rate: [0.0; MAX_STRIPS],
         wake_rate: a.tas / ac.wake_length.max(1e-3),
         wing_attached: 1.0,
+        slats: s.slats,
     };
     let (mut wing_area, mut wing_attached) = (0.0, 0.0);
+    // The angle at the nose, over the length of each slat.
+    let mut noses = [glam::DVec2::ZERO; 2];
+    let slats = ac.slats(s);
     for (i, strip) in ac.strips.iter().enumerate() {
-        let flap = flaps(ac, strip, &inputs, a.qbar, &s.damage);
+        let flap = flaps(ac, strip, &inputs, slats, a.qbar, &s.damage);
         let f = strip.in_slipstream;
         let (mut force, mut moment, mut circulation, mut steady) =
             strip_loads(strip, air, flows[i], s.attached[i], &flap);
@@ -558,6 +571,11 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
             circulation *= 1.0 - worn;
         }
         e.loads = e.loads + Loads { force, moment: strip.at.cross(force) + moment };
+        if ac.description.free_slats.is_some() && strip.controls.iter().flatten().any(|c| c.input == Input::Slat) {
+            let flow = flows[i] * (1.0 - f) + washed[i] * f;
+            let alpha = flow.dot(strip.normal).atan2(flow.dot(strip.chord_dir));
+            noses[side(strip)] += glam::DVec2::new(alpha + flap.nose, 1.0) * strip.area;
+        }
         e.circulation[i] = circulation;
         e.attached[i] = steady;
         e.circulation_rate[i] = speed / (ac.aero.circulation_lag * strip.chord);
@@ -569,6 +587,10 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     }
     if wing_area > 0.0 {
         e.wing_attached = wing_attached / wing_area;
+    }
+
+    if let Some(free) = ac.description.free_slats.filter(|free| a.qbar > free.least_pressure) {
+        e.slats = std::array::from_fn(|k| if noses[k].y > 0.0 { free.target(noses[k].x / noses[k].y) } else { 0.0 });
     }
 
     // The bodies.
@@ -586,7 +608,10 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
         // almost no cross force and one broadside on has a bluff body's.
         let across = flow.y.hypot(flow.z);
         let out = if body.retracts { 1.0 - s.gear } else { 1.0 } * if body.airbrake { s.airbrake } else { 1.0 };
-        let out = out * standing(&s.damage, legs);
+        let out = out * standing(&s.damage, legs) * body.cooling.map_or(1.0, |c| {
+            let rated = ac.engine.map_or(f64::INFINITY, |e| e.rated_power());
+            1.0 + c.drag * c.opening(engine_torque * s.engine_speed / rated, a.qbar)
+        });
         let friction = body.wave.map_or(1.0, |w| {
             crate::section::friction(a.mach, air.density * flow.length() * w.length / air.viscosity)
         });
@@ -630,6 +655,11 @@ pub fn drive<'a>(ac: &Aircraft, a: &'a AirData, s: &State, c: &Controls, ram: f6
         core: s.core,
         on_ground: false,
     }
+}
+
+/// 0 for a strip on the left, 1 on the right.
+fn side(strip: &Strip) -> usize {
+    (strip.at.y > 0.0) as usize
 }
 
 /// The input that moves each axis's surfaces.

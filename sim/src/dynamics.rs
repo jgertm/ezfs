@@ -187,6 +187,9 @@ pub fn relaxed(ac: &Aircraft, s: &State, e: &Evaluation, dt: f64) -> State {
             let (now, run) = (s.jets[i], &e.jets[i]);
             now.towards(&run.target, run.rate, dt)
         }),
+        slats: ac.description.free_slats.map_or(s.slats, |free| {
+            std::array::from_fn(|k| s.slats[k] + (e.slats[k] - s.slats[k]).clamp(-dt / free.time, dt / free.time))
+        }),
         elevator: e.elevator,
         stick: e.stick,
         aileron: e.inputs[crate::aircraft::Input::Aileron as usize],

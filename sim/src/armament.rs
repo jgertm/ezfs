@@ -26,6 +26,9 @@ pub struct Armament {
     pub at: Vec<DVec3>,
     #[serde(default)]
     pub guns: Option<Guns>,
+    /// Guns of a second kind on the same trigger. The sight is for `guns`.
+    #[serde(default)]
+    pub second: Option<Guns>,
 }
 
 /// Fixed guns of one kind, on one trigger. Each fires by itself: at a
@@ -107,6 +110,11 @@ impl Round {
 }
 
 impl Armament {
+    /// Its guns by their kind, the sight's first.
+    pub fn batteries(&self) -> impl Iterator<Item = &Guns> {
+        self.guns.iter().chain(&self.second)
+    }
+
     /// The mass as points.
     pub(crate) fn points(&self) -> impl Iterator<Item = PointMass> + '_ {
         self.at.iter().map(|&at| PointMass { mass: self.mass / self.at.len() as f64, at })
@@ -116,13 +124,16 @@ impl Armament {
         if !(self.mass >= 0.0) || (self.mass > 0.0 && self.at.is_empty()) {
             return Err(format!("the armament {:?} needs a mass, and a place for it", self.id));
         }
-        self.guns.as_ref().map_or(Ok(()), Guns::check)
+        if self.second.is_some() && self.guns.is_none() {
+            return Err(format!("the armament {:?} has a second kind of guns, and no first", self.id));
+        }
+        self.batteries().try_for_each(Guns::check)
     }
 
     /// The same armament seen from a centre of gravity moved by `-shift`.
     pub(crate) fn shift(&mut self, shift: DVec3) {
         self.at.iter_mut().for_each(|p| *p += shift);
-        if let Some(guns) = &mut self.guns {
+        for guns in self.guns.iter_mut().chain(&mut self.second) {
             guns.sight += shift;
             guns.muzzles.iter_mut().for_each(|m| *m += shift);
         }

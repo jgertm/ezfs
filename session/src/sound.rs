@@ -124,9 +124,10 @@ pub struct PistonTable {
     /// As many as the cylinders, or all (`sound::exhaust::every_order`), dB.
     pub orders: Vec<f64>,
     pub noise: [f64; 2],
-    /// `sound::exhaust::Piston::idle`: outside, and in the cockpit.
+    /// `sound::exhaust::Piston::idle`: outside, and in the cockpit. One
+    /// alone is for both.
     #[serde(default)]
-    pub idle: Option<[RhythmTable; 2]>,
+    pub idle: Vec<RhythmTable>,
     pub roughness: f64,
     pub muffler: f64,
     /// 0 if not given.
@@ -364,7 +365,7 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
                 decay: p.decay,
                 orders: sound::exhaust::every_order(&p.orders.iter().map(|db| 10f64.powf(db / 20.0)).collect::<Vec<_>>()),
                 noise: p.noise,
-                idle: p.idle.as_ref().map(|places| std::array::from_fn(|i| places[i].rhythm())),
+                idle: p.idle.last().map(|last| std::array::from_fn(|i| p.idle.get(i).unwrap_or(last).rhythm())),
                 roughness: p.roughness,
                 muffler: p.muffler,
                 clatter: p.clatter,

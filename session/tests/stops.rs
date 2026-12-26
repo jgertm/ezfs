@@ -8,7 +8,7 @@ use session::flight::{self, Flight};
 use session::stops::{Hand, SOFT};
 use sim::{Aircraft, Earth};
 
-const FLEET: [&str; 8] = ["b738", "crj7", "c172sp", "pa28", "sr22", "pc21", "f4u", "t38a"];
+const FLEET: [&str; 9] = ["b738", "crj7", "c172sp", "pa28", "sr22", "pc21", "f4u", "bf109", "t38a"];
 
 fn aircraft(id: &str) -> Aircraft {
     Aircraft::from_json(&std::fs::read_to_string(format!("assets/aircraft/{id}/flight.json")).unwrap()).unwrap()

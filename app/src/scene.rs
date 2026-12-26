@@ -132,7 +132,9 @@ fn pose(visual: &Visual, ac: &Aircraft, state: &State, c: &Controls, rolled: f64
             // Doors that open while the gear moves, and are shut down and up.
             "gear_door" => (4.0 * state.gear.min(1.0 - state.gear)).clamp(0.0, 1.0),
             "airbrake" => state.airbrake,
-            "slat" => ac.slats(state.flap),
+            "slat" => ac.slats(state)[(visual.rest[node].w_axis.x > 0.0) as usize],
+            // What an aileron hangs from, where it goes down with the flaps.
+            "aileron_droop" => state.flap,
             // Panels that rise with the airbrake's lever on both sides, and with the ailerons on one.
             "flight_spoiler" => {
                 let lever = (state.airbrake / ac.description.airbrake_flight).min(1.0);

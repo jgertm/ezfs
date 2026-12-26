@@ -55,8 +55,8 @@ const PLACES: [(f64, f64, f64, f64); 6] = [(47.26, 11.34, 580.0, 1800.0), (-45.0
 
 #[test]
 fn no_enemy_flies_into_the_ground() {
-    let fleet = [aircraft("f4u"), aircraft("t38a")];
-    let rounds: Vec<(usize, usize, f64)> = (0..2).flat_map(|a| (0..PLACES.len()).flat_map(move |p| [0.4, 2.5, 4.6].map(|heading| (a, p, heading)))).collect();
+    let fleet = [aircraft("f4u"), aircraft("t38a"), aircraft("bf109")];
+    let rounds: Vec<(usize, usize, f64)> = (0..3).flat_map(|a| (0..PLACES.len()).flat_map(move |p| [0.4, 2.5, 4.6].map(|heading| (a, p, heading)))).collect();
     let ended = laps::parallel::map_singly(&rounds, |_, &(a, p, heading)| {
         let (lat, lon, base, relief) = PLACES[p];
         let ground = mountains(base, relief);
