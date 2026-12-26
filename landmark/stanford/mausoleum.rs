@@ -12,7 +12,7 @@ use clap::Parser;
 use glam::DVec2;
 use landmark_format::mesh::{EMBED, material};
 use solid::Solid;
-use stanford::{Rect, Works};
+use stanford::{Rect, SANDSTONE, Works};
 
 const GRANITE: u8 = material::CIVIC_GRANITE;
 const MARBLE: u8 = material::WHITE_QUARTZ;
@@ -86,7 +86,7 @@ fn sphinx(w: &mut Works, end: End, x: f64) {
 }
 
 fn mausoleum(out: &mut Solid) {
-    let mut w = Works { out, datum: 0. };
+    let mut w = Works { out, datum: 0., finish: SANDSTONE };
     let (front, back) = (End { out: 1., face: FRONT }, End { out: -1., face: BACK });
     let relief = w.relief();
     // The podium, with the arms at both ends.

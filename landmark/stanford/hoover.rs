@@ -11,7 +11,7 @@ use clap::Parser;
 use glam::{DVec2, DVec3};
 use landmark_format::mesh::{EMBED, material};
 use solid::Solid;
-use stanford::{Rect, SQUARE, TILE, Works};
+use stanford::{Rect, SANDSTONE, SQUARE, TILE, Works};
 
 const CONCRETE: u8 = material::TOWER_CONCRETE;
 const LIT: u8 = material::TOWER_FLOODLIT;
@@ -36,7 +36,7 @@ fn square(half: f64) -> Rect {
 }
 
 fn tower(out: &mut Solid) {
-    let mut w = Works { out, datum: DATUM };
+    let mut w = Works { out, datum: DATUM, finish: SANDSTONE };
     let ground = DATUM - EMBED;
     // The base: two storeys of small windows, and a clerestory.
     let base = |storeys: f64, pitch: f64| move |l: f64| (SLITS, [(l / pitch).round(), storeys]);

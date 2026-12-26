@@ -157,7 +157,7 @@ pub mod material {
     /// A generator can assign a reserved row without changing this crate or
     /// either wire layout. IDs at and above COUNT are outside this format
     /// (the regional building draw uses 200).
-    pub const COUNT: u8 = AIRCRAFT_METAL + 1;
+    pub const COUNT: u8 = LAWN + 1;
     /// Quarry-faced buff sandstone of Stanford University, and the same
     /// stone with windows and with painted arches (`landmark/stanford`).
     pub const QUAD_STONE: u8 = AIRLINER_TEAL + 1;
@@ -195,6 +195,16 @@ pub mod material {
     /// bare metal of a leading edge (`landmark/parked`).
     pub const REGIONAL_CABIN: u8 = TOWER_SLITS + 1;
     pub const AIRCRAFT_METAL: u8 = TOWER_SLITS + 3;
+    /// Buff stucco of Stanford University, plain, with windows and with
+    /// painted arches, and the limestone of its engineering buildings
+    /// (`landmark/stanford`).
+    pub const CAMPUS_STUCCO: u8 = AIRCRAFT_METAL + 1;
+    pub const STUCCO_WINDOWS: u8 = AIRCRAFT_METAL + 2;
+    pub const STUCCO_ARCADE: u8 = AIRCRAFT_METAL + 3;
+    pub const LIMESTONE: u8 = AIRCRAFT_METAL + 4;
+    pub const LIMESTONE_WINDOWS: u8 = AIRCRAFT_METAL + 5;
+    /// Watered lawn in a court.
+    pub const LAWN: u8 = AIRCRAFT_METAL + 6;
     /// An airport terminal's wall: closed below the texture's zero, its
     /// first storey a hall lit all night, offices above.
     pub const TERMINAL_WALL: u8 = FLIGHT_DECK + 1;
