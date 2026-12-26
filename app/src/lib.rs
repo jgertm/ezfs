@@ -1232,8 +1232,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         };
         let sky = matches!(app.noise, Noise::There).then_some(app.flight.utc);
         let flown = flight.state;
-        let combat = lesson::told(&app.lesson, combat, &app.flight.state);
-        let (combat, sight) = air_combat::frame(&app.aircraft, earth, combat, &app.flight, &mut flight, sky, app.start.fight.is_some(), !app.start.settings.enemy_fire);
+        let combat = lesson::told(&app.lesson, &app.aircraft, combat, &app.flight.state);
+        let (combat, sight) = air_combat::frame(&app.aircraft, earth, combat, &app.flight, &mut flight, sky, app.start.fight.is_some(), lesson::peace(&app.lesson, !app.start.settings.enemy_fire));
         flight = air_combat::watch(&app.visual, combat.as_ref(), &app.flight, flight);
         // Nor is a crash shown that the player had no part in: a recording
         // can end just before the real one. A move of the stick lets go of

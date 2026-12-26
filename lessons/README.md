@@ -21,6 +21,9 @@ The crate `lessons` holds the lessons as data, the script of the enemy, and the 
 | Lesson | Enemy | The player must | A mistake |
 |---|---|---|---|
 | Guns (`guns`) | Turns wide and level, then harder and to the other side | Come near, hold the sight on, and shoot it down | Overshoot |
+| Pursuit (`pursuit`) | Turns hard and level. The player comes from behind, too fast. | Aim ahead of it to come nearer, then behind it to stay there for 6 s | Overshoot |
+| Turn well (`turn`) | Turns on the other side of the circle | Pull hard at full power, without a stall, until the enemy stays before the nose for 1.5 s | Stall |
+| Break turn (`break`) | Comes fast from behind, and shoots | Turn hard toward it at once, until it does not point at the player for 1.5 s | Two hits |
 | High yo-yo (`high-yo-yo`) | Turns hard and level. The player comes from behind, much too fast. | Go up over the turn, then come down behind the enemy and stay there for 2 s | Overshoot |
 
 A crash and a stall of 4 s are mistakes in each lesson. After a mistake, the same repetition starts again in 1 s.
@@ -46,7 +49,10 @@ A lesson starts over the selected runway. The ground within 5 km decides its hei
 ## The enemy
 
 The enemy uses the same flight model and the same controls as in [Air Combat](../combat/README.md#the-enemies).
-[script.rs](src/script.rs) tells it where to fly (`Role::Told`). It waits in a wide and slow turn while the player is far behind.
+[script.rs](src/script.rs) tells it where to fly (`Role::Told`).
+In the break turn, it aims ahead of the player, and pulls less than the player can. Thus only a hard turn escapes it.
+It flies as fast as the player when it is near. Thus it does not fly past a player who does not turn.
+It then shoots, also when Enemies shoot is off in the menu. It waits in a wide and slow turn while the player is far behind.
 
 ## The mark
 
@@ -58,10 +64,20 @@ A test pilot flies each lesson to the mark, in the full flight model. The test t
 
 | Pilot | Function | Must |
 |---|---|---|
-| Follows | Flies to the mark | Complete all five repetitions without a mistake |
+| Follows | Flies to the mark. Pulls less when the view becomes dark. | Complete all five repetitions without a mistake |
 | Clumsy | Looks at the mark once each second, and pulls less | Complete all five repetitions, with one mistake at most |
 | Pulls | Uses full power and pulls directly to the enemy. Shoots without lead. | Not complete a second repetition in 4 minutes |
 | Brakes | The same, but as slow as the enemy | Not complete a second repetition in 4 minutes |
+
+Two other pilots replace the last two in some lessons. In Pursuit, only Pulls must fail, because a pilot who controls the speed can also succeed.
+
+| Lesson | Pilot | Function |
+|---|---|---|
+| Turn well | Hauls | Holds the stick fully back. The wing stalls. |
+| Turn well, break turn | Gentle | Flies to the mark, but pulls 1.6 g at most |
+| Break turn | Runs | Flies straight at full power |
+
+The view of the two good pilots must not become [dark](../session/README.md#the-pilots-eyes).
 
 ## Change the words
 
@@ -71,8 +87,11 @@ A test pilot flies each lesson to the mark, in the full flight model. The test t
 ## Limits
 
 - In the high yo-yo, a pilot who closes the throttle early and adds power at the correct time can also stay behind the enemy. This pilot has less speed and height after it. The free try accepts this.
+- In the flight model, a turn at the stall limit is almost as quick as the best turn, if the wing does not stall. The Corsair turns at 0.251 rad/s and 0.255 rad/s.
+  Thus Turn well teaches full power and a pull without a stall, not a best speed.
 - The lessons do not use the wind. The air is calm, at noon.
 
 ## Source
 
-The manoeuvres follow the public flight training instruction CNATRA P-821 (T-2C), chapters 9 and 10: [guns envelope](https://navyflightmanuals.tpub.com/P-821/), pursuit curves, and high yo-yo (page 10-32).
+The manoeuvres follow the public flight training instruction CNATRA P-821 (T-2C), chapters 9 and 10: [guns envelope](https://navyflightmanuals.tpub.com/P-821/), pursuit curves (figures 9-10 to 9-13), turn rate (figure 9-8), and high yo-yo (page 10-32).
+The break turn follows section 1014, Flight Path Overshoot.

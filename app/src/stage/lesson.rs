@@ -31,8 +31,12 @@ pub(crate) fn begin(_: &App, _: &Earth) -> Option<Combat> {
     None
 }
 
-pub(crate) fn told(_: &State, combat: Option<Combat>, _: &sim::State) -> Option<Combat> {
+pub(crate) fn told(_: &State, _: &sim::Aircraft, combat: Option<Combat>, _: &sim::State) -> Option<Combat> {
     combat
+}
+
+pub(crate) fn peace(_: &State, setting: bool) -> bool {
+    setting
 }
 
 pub(crate) fn advance(_: &State, _: &sim::Aircraft, _: &Flight, _: bool, _: Option<&Combat>, _: f64) {}

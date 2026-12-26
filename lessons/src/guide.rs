@@ -7,7 +7,7 @@ use glam::{DVec3, Vec2, Vec3};
 use sim::State;
 use sim::armament::Guns;
 
-use crate::limits::Limits;
+use crate::limits::{Limits, Turn};
 use crate::plan::Guide;
 use crate::script::Script;
 use crate::situation::Situation;
@@ -37,6 +37,21 @@ const HIGHER: f64 = 2.0;
 /// How much more a metre that is too few along the enemy's path slows the
 /// player than a metre of range: one that is over the enemy must fall back.
 const FALLS: f64 = 2.0;
+
+/// How much of the way to the enemy its path is led by, in the time that
+/// the player needs for it.
+const AHEADS: f64 = 0.3;
+
+/// How much harder to pull for each part that the speed is over that of the
+/// best turn, and less under it.
+const HARDER: f64 = 2.0;
+
+/// How far ahead of the player the mark on the enemy's path is at least, s.
+const AHEAD_OF: f64 = 1.6;
+
+/// How far on round a turn its mark is, s: far enough to
+/// ask for all of the turn from one who looks at it once a second.
+const CARROT: f64 = 3.5;
 
 /// The points of a line that is drawn.
 const POINTS: usize = 24;
@@ -82,14 +97,33 @@ pub fn goal(guide: Guide, script: Script, limits: &Limits, guns: &Guns, (enemy, 
     // Faster while it is far, and as fast as the enemy once there.
     let speed = s.enemy_speed + 0.1 * (s.range - back).max(-150.0);
     let trail = |back: f64| along(enemy, rate, -back / s.enemy_speed.max(1.0));
+    let up = enemy.pos.normalize();
     match guide {
-        Guide::Trail => Some(Goal { at: trail(back), speed }),
+        // As far ahead as it is off, but not across its nose.
+        Guide::Lead => Some(Goal { at: along(enemy, rate, (AHEADS * (s.range - back).max(0.0) / s.speed).min(2.0)), speed: 1.2 * s.enemy_speed }),
+        Guide::Round => {
+            let best = limits.sustained;
+            let load = (best.load * (1.0 + HARDER * (s.speed / best.speed - 1.0))).clamp(1.2, limits.load);
+            let round = Turn { speed: s.speed, load }.rate() * rate.signum();
+            Some(Goal { at: along(player, round, CARROT), speed: 2.0 * limits.fast })
+        }
+        Guide::Break => {
+            // Level, to the side the enemy is on.
+            let right = player.vel.cross(up).dot(enemy.pos - player.pos);
+            let round = Turn { speed: s.speed, load: limits.load }.rate() * if right < 0.0 { -1.0 } else { 1.0 };
+            Some(Goal { at: along(player, round, CARROT), speed: 2.0 * limits.fast })
+        }
+        Guide::Lag => {
+            let back = (0.65 * guns.range).min(0.9 * script.turn(limits).radius());
+            Some(Goal { at: trail(back.min(s.range - AHEAD_OF * s.speed)), speed: s.enemy_speed + 0.1 * (s.range - back).max(-400.0) })
+        }
+        Guide::Trail => Some(Goal { at: trail(back.min(s.range - AHEAD_OF * s.speed)), speed }),
         Guide::Down => {
             let spare = (s.speed.powi(2) - s.enemy_speed.powi(2)).max(0.0) / (2.0 * sim::atmosphere::G0);
             let short = (s.closure.max(0.0).powi(2) / (2.0 * SLOWS) - (s.range - back)).clamp(0.0, 300.0);
-            Some(Goal { at: trail(back + LEADS * s.closure.max(0.0)) + enemy.pos.normalize() * (KEEPS * spare + HIGHER * short), speed: s.enemy_speed + 0.06 * (s.range - back).max(-300.0).min(FALLS * (s.range * s.off_tail.cos() - back)) })
+            Some(Goal { at: trail(back + LEADS * s.closure.max(0.0)) + up * (KEEPS * spare + HIGHER * short), speed: s.enemy_speed + 0.06 * (s.range - back).max(-300.0).min(FALLS * (s.range * s.off_tail.cos() - back)) })
         }
-        Guide::High => Some(Goal { at: trail(0.5 * script.turn(limits).radius()) + enemy.pos.normalize() * 1.25 * height(limits, script), speed: s.speed }),
+        Guide::High => Some(Goal { at: trail(0.5 * script.turn(limits).radius()) + up * 1.25 * height(limits, script), speed: s.speed }),
         Guide::Aim => Some(Goal { at: enemy.pos, speed: s.enemy_speed + 0.1 * (s.range - 0.8 * back).max(-150.0) }),
         Guide::None => None,
     }
@@ -113,8 +147,9 @@ pub fn aid(guide: Guide, script: Script, limits: &Limits, guns: &Guns, (enemy, r
     }
     // A cubic that leaves along the player's way and arrives along the enemy's.
     let far = goal.at.distance(player.pos);
+    let ends = if matches!(guide, Guide::Round | Guide::Break) { (goal.at - player.pos).normalize() } else { enemy.vel.normalize() };
     let (from, to) = (player.pos, goal.at);
-    let (out, back) = (from + player.vel.normalize() * 0.4 * far, to - enemy.vel.normalize() * 0.3 * far);
+    let (out, back) = (from + player.vel.normalize() * 0.4 * far, to - ends * 0.3 * far);
     let at = |t: f64| {
         let u = 1.0 - t;
         from * (u * u * u) + out * (3.0 * u * u * t) + back * (3.0 * u * t * t) + to * (t * t * t)

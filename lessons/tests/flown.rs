@@ -9,12 +9,16 @@ use combat::{Combat, Flown};
 use glam::DVec3;
 use lessons::guide;
 use lessons::limits::Limits;
-use lessons::plan::{Done, Guide, LESSONS};
+use lessons::plan::{Guide, LESSONS};
+use sim::armament::Guns;
 use lessons::run::{self, Fault, Run};
 use lessons::situation::Situation;
 use sim::{Aircraft, DT, Earth, State, geodesy};
 
 const ARMED: [&str; 3] = ["f4u", "t38a", "bf109"];
+
+/// How much less a pilot pulls whose view is all dark.
+const EASES: f64 = 0.6;
 
 /// Steps in a frame, and the longest that a lesson is flown for, s.
 const STEPS: usize = 5;
@@ -43,6 +47,22 @@ enum Pilot {
     Pulls,
     /// The same with the throttle closed until it is as slow as the enemy.
     Brakes,
+    /// Pulls the stick all the way back, banked to the enemy.
+    Hauls,
+    /// Flies straight on, at full power.
+    Runs,
+    /// Flies to the mark, but turns gently.
+    Gentle,
+}
+
+/// Those who must not do a lesson.
+fn bad(lesson: usize) -> [Pilot; 2] {
+    match LESSONS[lesson].id {
+        "break" => [Pilot::Runs, Pilot::Gentle],
+        "turn" => [Pilot::Hauls, Pilot::Gentle],
+        "pursuit" => [Pilot::Pulls, Pilot::Pulls],
+        _ => [Pilot::Pulls, Pilot::Brakes],
+    }
 }
 
 /// How a lesson went: how long each repetition took, s flown, and the mistakes.
@@ -54,6 +74,8 @@ struct Went {
     fired: u32,
     /// The least height over the ground, m.
     low: f64,
+    /// The most that the pilot's view narrowed, 0 to 1.
+    dark: f64,
     hints: Vec<String>,
 }
 
@@ -61,25 +83,32 @@ fn sees(s: &State) -> Player {
     Player { pos: s.pos, vel: s.vel, acc: DVec3::ZERO, att: s.att, flies: true, game: true, hunted: false, utc: None, air: None, light: Light::default() }
 }
 
+/// The step whose mark the pilot flies by: in a free try, the guided ones
+/// in turn, as each before is done.
+fn shown(run: &Run, before: usize, l: &Limits, guns: &Guns, s: &Situation) -> usize {
+    let steps = run.lesson().steps;
+    if run.step + 1 < steps.len() {
+        return run.step;
+    }
+    if before + 2 < steps.len() && run::met(&steps[before], l, guns, run, s, 0.0) { before + 1 } else { before }
+}
+
 /// What the pilot does now, and whether it holds the trigger.
-fn flies(pilot: Pilot, run: &Run, ac: &Aircraft, earth: &Earth, l: &Limits, me: &State, c: &Combat) -> (Order, bool) {
+fn flies(pilot: Pilot, run: &Run, shown: usize, ac: &Aircraft, earth: &Earth, l: &Limits, me: &State, c: &Combat) -> (Order, bool) {
     let e = &c.enemies[0].state;
     let s = Situation::of(me, e);
     let guns = ac.guns().expect("guns");
-    let step = run.step();
+    let (step, last) = (&run.lesson().steps[shown], shown + 1 == run.lesson().steps.len());
+    assert!(!last, "a free try has no mark");
     let near = s.range < 1.6 * guns.converge;
-    let guide = match (step.guide, step.done) {
-        (Guide::None, Done::Down) if near => Guide::Aim,
-        (Guide::None, Done::Down) => Guide::Trail,
-        // As in the guided steps: up, and then down behind it.
-        (Guide::None, _) if run.top < guide::height(l, step.script) && s.closure > 0.08 * s.speed => Guide::High,
-        (Guide::None, _) => Guide::Down,
-        (guide, _) => guide,
-    };
+    let guide = step.guide;
     let to = (e.pos - me.pos).normalize();
-    if matches!(pilot, Pilot::Pulls | Pilot::Brakes) {
+    if matches!(pilot, Pilot::Pulls | Pilot::Brakes | Pilot::Hauls) {
         let speed = if pilot == Pilot::Brakes { 0.9 * s.enemy_speed } else { 2.0 * l.fast };
         return (Order { way: to, pull: l.load, speed }, near && s.off_nose < 0.1);
+    }
+    if pilot == Pilot::Runs {
+        return (Order { way: me.vel.normalize(), pull: l.load, speed: 2.0 * l.fast }, false);
     }
     let goal = guide::goal(guide, step.script, l, guns, (e, run.rate), me).expect("a mark");
     if guide != Guide::Aim {
@@ -99,15 +128,19 @@ fn fly(ac: &Aircraft, lesson: usize, pilot: Pilot, place: &Place) -> Went {
     let mut went = Went { low: f64::INFINITY, ..Went::default() };
     let mut known = None;
     let (mut flown, mut frame) = (0.0, 0u64);
+    let mut at = 0;
+    let mut eyes = session::eyes::Eyes::default();
     let mut acts: Option<(Order, bool)> = None;
     let mut now: Option<(Limits, Enemy, Combat)> = None;
-    while !run.ended && flown < if matches!(pilot, Pilot::Pulls | Pilot::Brakes) && went.reps.is_empty() { TRIES } else { LONGEST } {
+    while !run.ended && flown < if bad(lesson).contains(&pilot) && went.reps.is_empty() { TRIES } else { LONGEST } {
         if run.place || now.is_none() {
             let b = run::begin(&run, ac, &earth, place, known);
             let post = Post { at: geodesy::to_ecef(b.at), radius: 1000.0, right: true };
             known = Some(b.known);
             now = Some((b.known.limits, enemy::start(ac, 0, b.at, b.heading, b.speed, post, 1.0), b.combat));
             run.place = false;
+            at = 0;
+            eyes = Default::default();
         }
         let (l, mut me, c) = now.take().expect("placed");
         if run.stands() {
@@ -116,18 +149,29 @@ fn fly(ac: &Aircraft, lesson: usize, pilot: Pilot, place: &Place) -> Went {
             continue;
         }
         let before = me.state;
+        at = shown(&run, at, &l, ac.guns().expect("guns"), &Situation::of(&before, &c.enemies[0].state));
         if pilot != Pilot::Clumsy || frame.is_multiple_of(if c.targets[0].after(0.0).distance(before.pos) < 1.6 * ac.guns().expect("guns").converge { 15 } else { 50 }) || acts.is_none() {
-            acts = Some(flies(pilot, &run, ac, &earth, &l, &before, &c));
+            acts = Some(flies(pilot, &run, at, ac, &earth, &l, &before, &c));
         }
         let (order, trigger) = acts.expect("an order");
-        let order = if pilot == Pilot::Clumsy { Order { pull: 0.75 * order.pull, ..order } } else { order };
-        let c = run::told(&run, &l, &before, c);
+        let order = if pilot == Pilot::Clumsy { Order { pull: 0.75 * order.pull, ..order } } else if pilot == Pilot::Gentle { Order { pull: 1.6, ..order } } else { order };
+        // One who sees the view narrow lets the stick go a little.
+        let order = if matches!(pilot, Pilot::Follows | Pilot::Clumsy) { Order { pull: order.pull * (1.0 - EASES * eyes.sight().tunnel), ..order } } else { order };
+        let c = run::told(&run, &l, ac.guns().expect("guns"), &before, c);
         me.role = Role::Told { order, fires: false };
         for i in 0..STEPS as u64 {
+            let was = me;
             me = me.advance(ac, &earth, &sees(&c.enemies[0].state), &[], [0; 3], frame * STEPS as u64 + i);
+            if pilot == Pilot::Hauls {
+                me.controls.pitch = 1.0;
+                me.state = sim::step(ac, &earth, &was.state, &me.controls, DT);
+            }
+            eyes = eyes.flown(ac, &me.state, DT);
         }
+        went.dark = went.dark.max(eyes.sight().tunnel);
+        let stalled = sim::telemetry(ac, &earth, &me.state).stalled;
         let c = combat::tick(c, ac, &earth, Flown { before: &before, after: &me.state }, trigger, STEPS);
-        let next = run::advance(run, ac, &l, &me.state, false, &c, STEPS as f64 * DT);
+        let next = run::advance(run, ac, &l, &me.state, stalled, &c, STEPS as f64 * DT);
         flown += STEPS as f64 * DT;
         frame += 1;
         went.low = went.low.min(geodesy::from_ecef(me.state.pos).height);
@@ -145,7 +189,7 @@ fn fly(ac: &Aircraft, lesson: usize, pilot: Pilot, place: &Place) -> Went {
         went.fired = went.fired.max(c.fired);
         run = next;
         now = Some((l, me, c));
-        if went.faults.len() > 5 || matches!(pilot, Pilot::Pulls | Pilot::Brakes) && flown > 2.0 * TRIES {
+        if went.faults.len() > 5 || bad(lesson).contains(&pilot) && flown > 2.0 * TRIES {
             break;
         }
     }
@@ -165,17 +209,17 @@ fn mine() -> impl Iterator<Item = usize> + Clone {
 
 #[test]
 fn the_mark_works_and_a_hard_pull_does_not() {
-    let cases: Vec<_> = ARMED.iter().flat_map(|&id| mine().flat_map(move |n| [Pilot::Follows, Pilot::Clumsy, Pilot::Pulls, Pilot::Brakes].into_iter().flat_map(move |p| (0..PLACES.len()).map(move |at| (id, n, p, at))))).collect();
+    let cases: Vec<_> = ARMED.iter().flat_map(|&id| mine().flat_map(move |n| [Pilot::Follows, Pilot::Clumsy].into_iter().chain(bad(n)).flat_map(move |p| (0..PLACES.len()).map(move |at| (id, n, p, at))))).collect();
     let rows = laps::parallel::map_singly(&cases, |_, &(id, n, p, at)| fly(&aircraft(id), n, p, &PLACES[at]));
     for ((id, n, p, at), w) in cases.iter().zip(&rows) {
-        println!("{id:5} {:12} {p:?} {at}: ended {} reps {:.0?} faults {:?} fired {} low {:.0} hints {:?}", LESSONS[*n].id, w.ended, w.reps, w.faults, w.fired, w.low, w.hints);
+        println!("{id:5} {:12} {p:?} {at}: ended {} reps {:.0?} faults {:?} fired {} dark {:.1} low {:.0} hints {:?}", LESSONS[*n].id, w.ended, w.reps, w.faults, w.fired, w.dark, w.low, w.hints);
     }
     for ((id, n, p, at), w) in cases.iter().zip(&rows) {
         let which = format!("{id} {} {p:?} {at}: {w:.0?}", LESSONS[*n].id);
         match p {
-            Pilot::Follows => assert!(w.ended && w.faults.is_empty(), "{which}"),
-            Pilot::Clumsy => assert!(w.ended && w.faults.len() <= 1, "{which}"),
-            Pilot::Pulls | Pilot::Brakes => assert!(w.reps.len() <= 1, "{which}"),
+            Pilot::Follows => assert!(w.ended && w.dark < 0.5 && w.faults.is_empty(), "{which}"),
+            Pilot::Clumsy => assert!(w.ended && w.dark < 0.5 && w.faults.len() <= 1, "{which}"),
+            _ => assert!(w.reps.len() <= 1, "{which}"),
         }
         assert!(w.low > 500.0, "{which}");
     }

@@ -83,11 +83,17 @@ pub(crate) fn begin(app: &App, earth: &Earth) -> Option<Combat> {
 }
 
 /// The round with its enemy told what to do in the frame to come.
-pub(crate) fn told(lesson: &State, combat: Option<Combat>, player: &sim::State) -> Option<Combat> {
-    match (combat, lesson.run, lesson.known.get()) {
-        (Some(c), Some(run), Some(known)) => Some(lessons::told(&run, &known.limits, player, c)),
+pub(crate) fn told(lesson: &State, aircraft: &sim::Aircraft, combat: Option<Combat>, player: &sim::State) -> Option<Combat> {
+    match (combat, lesson.run, lesson.known.get().zip(aircraft.guns())) {
+        (Some(c), Some(run), Some((known, guns))) => Some(lessons::told(&run, &known.limits, guns, player, c)),
         (combat, ..) => combat,
     }
+}
+
+/// Whether the enemies hold their fire: a lesson says so itself, whatever
+/// the setting.
+pub(crate) fn peace(lesson: &State, setting: bool) -> bool {
+    lesson.run.map_or(setting, |r| r.peaceful())
 }
 
 /// The lesson after a frame of `dt` s.

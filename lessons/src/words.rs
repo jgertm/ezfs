@@ -29,6 +29,8 @@ pub fn hint(hint: Hint) -> &'static str {
         Hint::Fast => "hint-fast",
         Hint::Far => "hint-far",
         Hint::Fire => "hint-fire",
+        Hint::Slow => "hint-slow",
+        Hint::Harder => "hint-harder",
     }
 }
 
@@ -36,6 +38,7 @@ pub fn hint(hint: Hint) -> &'static str {
 fn fault(fault: Fault) -> &'static str {
     match fault {
         Fault::Overshot => "again-overshot",
+        Fault::Hit => "again-hit",
         Fault::Crashed => "again-crashed",
         Fault::Stalled => "again-stalled",
         Fault::Lost => "again-lost",
@@ -69,7 +72,7 @@ mod tests {
     #[test]
     fn every_string_there_is_has_words_that_name_controls_the_game_has() {
         let hints = LESSONS.iter().flat_map(|l| l.steps).flat_map(|s| s.hints).map(|&h| hint(h));
-        let faults = [Fault::Overshot, Fault::Crashed, Fault::Stalled, Fault::Lost].map(fault);
+        let faults = [Fault::Overshot, Fault::Hit, Fault::Crashed, Fault::Stalled, Fault::Lost].map(fault);
         let steps = LESSONS.iter().flat_map(|l| l.steps.iter().map(|s| s.id).chain([l.id]));
         let used: Vec<&str> = steps.chain(hints).chain(faults).chain(["end", "good"]).collect();
         for family in FAMILIES {

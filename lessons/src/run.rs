@@ -6,17 +6,21 @@ use combat::enemy::{self, Post};
 use combat::field::Place;
 use combat::{Combat, Over};
 use serde::{Deserialize, Serialize};
+use sim::armament::Guns;
 use sim::geodesy::{self, Geodetic};
 use sim::{Aircraft, Earth, State};
 
 use crate::guide;
 use crate::limits::{Limits, beside};
 use crate::plan::{Done, GUIDED, Hint, LESSONS, Lesson, REPS, Step};
-use crate::script;
+use crate::script::{self, Script};
 use crate::situation::Situation;
 
-/// How long the player is behind the enemy for it to count, s.
-pub const HOLDS: f64 = 2.0;
+/// How long an attacker must not point at the player, how far off, rad, and
+/// how many hits are a mistake.
+const SHAKES: f64 = 1.5;
+const OFF: f64 = 0.8;
+const HITS: u32 = 2;
 
 /// How long the picture holds on a mistake, and how long at the start of a
 /// step so that its words are read, s.
@@ -35,6 +39,9 @@ const FASTER: f64 = 0.04;
 /// How long a hint stays, s, and how long it must be so before it shows.
 const HINTED: f64 = 2.5;
 const MEANT: f64 = 0.7;
+
+/// How long to roll into a turn before it counts as too gentle, s.
+const ROLLS: f64 = 2.5;
 
 /// How soon, s, one that comes too near is warned of its speed.
 const SOON: f64 = 4.0;
@@ -89,6 +96,8 @@ pub struct Run {
 pub enum Fault {
     /// Flew out ahead of the enemy.
     Overshot,
+    /// Hit by the enemy.
+    Hit,
     Crashed,
     Stalled,
     /// No fault of the player's: the enemy is lost.
@@ -119,6 +128,11 @@ impl Run {
     /// Whether the words of the step are said: not each time again.
     pub fn says(&self) -> bool {
         self.won <= 0.0 && (self.rep == 0 || self.rep == GUIDED || self.erred)
+    }
+
+    /// Whether the enemy holds its fire.
+    pub fn peaceful(&self) -> bool {
+        self.step().script != Script::Attacks
     }
 
     /// Whether the enemy turns right.
@@ -198,35 +212,73 @@ pub fn begin(run: &Run, ac: &Aircraft, earth: &Earth, place: &Place, before: Opt
     let Known { at, limits, .. } = known;
     let step = &run.lesson().steps[run.from()];
     let turn = step.script.turn(&limits);
-    let start = step.start.unwrap_or(crate::plan::Start { ranges: 2.0, radii: 0.0, speed: 1.0 });
+    let start = step.start.unwrap_or(crate::plan::Start { ranges: 2.0, ..crate::plan::BEHIND });
     let varied = |value, by: f64| 1.0 + by * (2.0 * chance(place, run, value) - 1.0);
     let back = (start.ranges * ac.guns().map_or(300.0, |g| g.converge) + start.radii * turn.radius()) * varied(1, NEARER);
     let post = Post { at: geodesy::to_ecef(at), radius: turn.radius(), right: run.right(place) };
     let enemy = enemy::start(ac, 0, at, place.heading, turn.speed, post, 1.0);
-    let combat = Combat { peace: true, ..combat::duel(ac, combat::field::seed(place), vec![enemy]) };
-    Beginning { known, at: beside(at, place.heading, [-back, 0.0, 0.0]), heading: place.heading, speed: (start.speed * turn.speed).min(limits.fast) * varied(2, FASTER), combat }
+    let combat = Combat { peace: run.peaceful(), ..combat::duel(ac, combat::field::seed(place), vec![enemy]) };
+    let side = if run.right(place) { 1.0 } else { -1.0 };
+    let (sin, cos) = start.round.sin_cos();
+    // Round the circle, then straight back along the way there.
+    let ahead = -turn.radius() * sin - back * cos;
+    let aside = turn.radius() * (1.0 - cos + start.aside) + back * sin;
+    let heading = place.heading + side * (start.turned - start.round);
+    Beginning { known, at: beside(at, place.heading, [ahead, side * aside, 0.0]), heading, speed: (start.speed * turn.speed).min(limits.fast) * varied(2, FASTER), combat }
 }
 
 /// The round with the enemy told what to do next.
-pub fn told(run: &Run, limits: &Limits, player: &State, mut combat: Combat) -> Combat {
+pub fn told(run: &Run, limits: &Limits, guns: &Guns, player: &State, mut combat: Combat) -> Combat {
+    let time = combat.time();
     for e in &mut combat.enemies {
-        e.role = script::role(run.step().script, limits, e, player);
+        e.role = script::role(run.step().script, limits, guns, e, player, time);
     }
     combat
 }
 
 /// Whether the player sits behind the enemy, where the guns reach.
 pub fn saddled(s: &Situation, reach: f64) -> bool {
-    s.off_tail < 40f64.to_radians() && s.off_nose < 35f64.to_radians() && s.range > 50.0 && s.range < reach && s.closure.abs() < 0.15 * s.speed
+    s.off_tail < 40f64.to_radians() && s.range > 50.0 && s.range < reach && s.closure.abs() < 0.15 * s.speed
+}
+
+/// Whether what a step holds for a while is so.
+fn holds(done: Done, s: &Situation, guns: &Guns) -> bool {
+    match done {
+        Done::Behind(_, nose) => saddled(s, guns.range) && s.off_nose < nose,
+        Done::Shaken => s.threat > OFF,
+        Done::Turned => s.off_nose < 0.35 && s.off_tail < 1.5,
+        _ => false,
+    }
+}
+
+/// Whether a step is done, short of a kill.
+pub fn met(step: &Step, limits: &Limits, guns: &Guns, run: &Run, s: &Situation, dt: f64) -> bool {
+    let high = guide::height(limits, step.script);
+    match step.done {
+        Done::Near(ranges) => s.range < ranges * guns.converge && s.off_tail < 1.0,
+        Done::Closed(share) => {
+            let start = run.lesson().steps[run.from()].start.unwrap_or(crate::plan::BEHIND);
+            s.range < share * (start.ranges * guns.converge + start.radii * step.script.turn(limits).radius())
+        }
+        Done::Down => false,
+        Done::Risen => run.top > high || (run.top > 0.3 * high && s.closure < 0.08 * s.speed),
+        Done::Turned => holds(step.done, s, guns) && run.held + dt >= SHAKES,
+        Done::Behind(time, _) => holds(step.done, s, guns) && run.held + dt >= time,
+        Done::Shaken => holds(step.done, s, guns) && run.held + dt >= SHAKES,
+    }
 }
 
 /// The hint that the situation calls for.
-fn hint(step: &Step, s: &Situation, stalled: bool, firing: bool, (near, reach): (f64, f64)) -> Option<Hint> {
+fn hint(run: &Run, limits: &Limits, player: &State, s: &Situation, stalled: bool, firing: bool, (near, reach): (f64, f64)) -> Option<Hint> {
+    let step = run.step();
+    let (best, hard) = (limits.sustained.speed, limits.sustained.load);
     step.hints.iter().copied().find(|h| match h {
         Hint::Stall => stalled,
         Hint::Close => s.range < 0.35 * near && s.closure > 0.0,
         Hint::Fast => s.range - 0.5 * near < SOON * s.closure && s.closure > 0.15 * s.enemy_speed,
         Hint::Far => s.range > 1.3 * reach && s.closure < 0.05 * s.speed,
+        Hint::Slow => run.since > ROLLS && s.speed < 0.82 * best,
+        Hint::Harder => run.since > ROLLS && run.held <= 0.0 && player.load_factor < 0.6 * (hard * (s.speed / best).powi(2)).min(hard),
         Hint::Fire => s.range < 1.3 * near && s.off_nose < 0.12 && !firing,
     })
 }
@@ -263,21 +315,17 @@ pub fn advance(run: Run, ac: &Aircraft, limits: &Limits, player: &State, stalled
     let up = combat.targets.iter().all(|t| t.up());
     let shot = !up && combat.hits > 0 && !combat.struck;
 
-    let behind = saddled(&s, guns.range);
-    let done = shot
-        || match step.done {
-            Done::Near(ranges) => s.range < ranges * guns.converge && s.off_tail < 1.0,
-            Done::Down => false,
-            Done::Risen => run.top > guide::height(limits, step.script) || (run.top > 0.3 * guide::height(limits, step.script) && s.closure < 0.08 * s.speed),
-            Done::Behind => behind && run.held + dt >= HOLDS,
-        };
+    let holds = holds(step.done, &s, guns);
+    let done = shot || met(step, limits, guns, &run, &s, dt);
     let fault = if matches!(combat.over, Some(Over::Lost { .. })) || player.crashed {
         Some(Fault::Crashed)
+    } else if combat.taken >= HITS {
+        Some(Fault::Hit)
     } else if !up && !shot {
         Some(Fault::Lost)
     } else if run.stalled > STALLED {
         Some(Fault::Stalled)
-    } else if up && run.since > SETTLED && s.off_tail > 95f64.to_radians() && s.range < guns.range {
+    } else if up && !matches!(step.done, Done::Shaken | Done::Turned) && run.since > SETTLED && s.off_tail > 95f64.to_radians() && s.range < guns.range {
         Some(Fault::Overshot)
     } else {
         None
@@ -291,7 +339,7 @@ pub fn advance(run: Run, ac: &Aircraft, limits: &Limits, player: &State, stalled
         return if last { Run { won: WON, hint: None, ..run } } else { Run { step: run.step + 1, since: 0.0, held: 0.0, hint: None, hinted: 0.0, ..run } };
     }
     // A hint comes when it has been meant for a while, and then stays a while.
-    let meant = hint(step, &s, stalled, combat.firing(), (guns.converge, guns.range));
+    let meant = hint(&run, limits, player, &s, stalled, combat.firing(), (guns.converge, guns.range));
     let (hint, hinted) = match (run.hint, meant) {
         (Some(h), m) if run.hinted < HINTED || m == Some(h) => (Some(h), run.hinted + dt),
         (_, None) => (None, 0.0),
@@ -299,5 +347,5 @@ pub fn advance(run: Run, ac: &Aircraft, limits: &Limits, player: &State, stalled
         (None, Some(_)) if run.hinted < MEANT => (None, run.hinted + dt),
         (None, Some(m)) => (Some(m), 0.0),
     };
-    Run { hint, hinted, held: if behind { run.held + dt } else { 0.0 }, ..run }
+    Run { hint, hinted, held: if holds { run.held + dt } else { 0.0 }, ..run }
 }
