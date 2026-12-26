@@ -9,6 +9,7 @@
 //! - `enemy`: an enemy aircraft and the pilot who flies it.
 //! - `heard`: what a listener hears of it.
 //! - `look`: what one aircraft sees of another.
+//! - `radar`: where a target is from the aircraft, and which way it goes.
 //! - `sight`: where the rounds would go if they were fired now.
 //!
 //! Plain data and pure functions, in simulation time. Nothing here
@@ -18,6 +19,7 @@ pub mod enemy;
 pub mod field;
 pub mod heard;
 pub mod look;
+pub mod radar;
 pub mod round;
 pub mod sight;
 
