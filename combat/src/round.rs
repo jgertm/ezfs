@@ -301,6 +301,14 @@ pub enum Over {
     Lost { time: f64 },
 }
 
+/// The targets the player has gone through from the middle of the view
+/// outwards, and when the last one was chosen, on the round's clock.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Sweep {
+    pub been: Vec<usize>,
+    pub at: f64,
+}
+
 /// A round of Air Combat.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Combat {
@@ -370,6 +378,9 @@ pub struct Combat {
     pub recent: Vec<f64>,
     /// The target the player has chosen, by its place in `targets`.
     pub chosen: Option<usize>,
+    /// The player's way through the targets (`outward`).
+    #[serde(default)]
+    pub sweep: Sweep,
     pub over: Option<Over>,
     /// The aircraft flew into a target.
     pub struck: bool,
@@ -459,6 +470,7 @@ pub fn begin(ac: &Aircraft, earth: &Earth, place: &Place) -> Combat {
         fired: 0,
         hits: 0,
         recent: Vec::new(),
+        sweep: Sweep::default(),
         over: None,
         struck: false,
         wrecked: None,
@@ -529,6 +541,34 @@ pub fn next_target(targets: &[Target], chosen: Option<usize>, state: &State) -> 
     up.sort_by(|&a, &b| way(a).total_cmp(&way(b)));
     let now = up.iter().position(|&i| Some(i) == chosen);
     now.map_or(up.first(), |n| up.get((n + 1) % up.len())).copied()
+}
+
+/// How long after a choice the next one still goes on outwards, s: a
+/// choice. After it the view's middle counts again.
+const SWEEP: f64 = 3.0;
+
+/// The round with the next target the player asks for: the nearest to the
+/// middle of the view, by the angle seen from `eye` along `gaze`, and with
+/// each choice that follows soon the next one outwards, then the middle
+/// again. Never the one already chosen, while another is up.
+pub fn outward(c: Combat, eye: DVec3, gaze: DVec3) -> Combat {
+    let now = c.time();
+    let off = |i: usize| (c.targets[i].pos - eye).angle_between(gaze);
+    let nearest = |been: &[usize]| (0..c.targets.len()).filter(|i| c.targets[*i].up() && !been.contains(i)).min_by(|&a, &b| off(a).total_cmp(&off(b)));
+    let goes_on = !c.sweep.been.is_empty() && (0.0..SWEEP).contains(&(now - c.sweep.at));
+    let next = nearest(if goes_on { &c.sweep.been } else { &[] });
+    let sweep = match next {
+        Some(i) if goes_on => Some((i, [&c.sweep.been[..], &[i]].concat())),
+        // From the middle: past the one there, if it is chosen already.
+        _ => nearest(&[]).map(|first| {
+            let second = if c.chosen == Some(first) { nearest(&[first]) } else { None };
+            second.map_or((first, vec![first]), |i| (i, vec![first, i]))
+        }),
+    };
+    match sweep {
+        Some((i, been)) => Combat { chosen: Some(i), sweep: Sweep { been, at: now }, ..c },
+        None => c,
+    }
 }
 
 /// The aircraft over a frame, from `before` to `after`.

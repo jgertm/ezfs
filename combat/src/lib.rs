@@ -22,4 +22,4 @@ pub mod round;
 pub mod sight;
 
 pub use heard::{Listener, heard, passing};
-pub use round::{BONUS, Combat, Event, Flown, Happened, Kind, Over, PAR, Puff, Shot, Smoke, Target, Wound, begin, fights, next_target, rehearse, suffered, tick};
+pub use round::{BONUS, Combat, Event, Flown, Happened, Kind, Over, PAR, Puff, Shot, Smoke, Sweep, Target, Wound, begin, fights, next_target, outward, rehearse, suffered, tick};

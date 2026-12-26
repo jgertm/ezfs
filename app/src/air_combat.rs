@@ -10,13 +10,14 @@
 //!  "chosen": 1, "firing": true, "fighting": true,
 //!  "ready": true, "reticle": [0.01, -0.2],
 //!  "targets": [{"kind": "Balloon", "up": false, "damage": 1.0,
-//!               "distance": 850.0, "at": [0.1, 0.3]}]}
+//!               "distance": 850.0, "off": 12.5, "at": [0.1, 0.3]}]}
 //! ```
 //!
 //! `taken` and `fired_at` count the hits on the aircraft and the shots at
 //! it, and `hurt` is 1 when it is lost. `over` is null, "cleared" or "lost". `ready` is whether the ground the
 //! round is placed on has come. `at` and `reticle` are places in the
-//! picture, right and up, -1 to 1 at its edges; null where behind.
+//! picture, right and up, -1 to 1 at its edges; null where behind. `off`
+//! is the angle from the middle of the view, degrees.
 
 use ::combat::{self as round, Combat, Flown, Happened, Kind, Over, Puff, Smoke, Target, field, sight};
 use glam::{DVec3, Vec3};
@@ -194,12 +195,12 @@ fn sight_at(ac: &sim::Aircraft, guns: &Guns, earth: &Earth, combat: &Combat, fli
     Sight { at, in_range: distance.is_some(), on }
 }
 
-/// Makes the next target the one chosen.
+/// Chooses the target nearest to the middle of the view, and the next one
+/// outwards with each press that follows.
 pub(crate) fn next(app: &mut App) {
     let state = app.flight.state;
-    if let Some(c) = app.combat.as_mut() {
-        c.chosen = round::next_target(&c.targets, c.chosen, &state);
-    }
+    let (eye, gaze) = app.gaze.unwrap_or((state.pos, state.att * DVec3::X));
+    app.combat = app.combat.take().map(|c| round::outward(c, eye, gaze));
 }
 
 /// What a pointer can hit of the display.
@@ -269,6 +270,7 @@ pub(crate) fn shown(app: &App, view: &render::View) -> Option<String> {
                 "gone": t.gone,
                 "damage": (t.damage * 1e3).round() / 1e3,
                 "distance": round1(t.pos.distance(app.flight.state.pos)),
+                "off": round1(f64::from(seen(view, t.pos).angle_between(Vec3::Z)).to_degrees()),
                 "at": place(t.pos),
             })
         })

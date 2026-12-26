@@ -824,6 +824,9 @@ fn screen_rows(app: &App) -> Vec<Row> {
             let apart = !panel(app).touch;
             let gap = |rows: &mut Vec<Row>| if apart { rows.push(row("", Action::None)) };
             let mut rows = vec![row(if staged == 0 { "Resume".to_string() } else { format!("Apply {staged} and resume") }, Action::Resume)];
+            if d.mode == Mode::Combat {
+                rows.push(row("New round", Action::Restart(true)));
+            }
             gap(&mut rows);
             // Each with what it holds, marked where it is staged.
             let screens = staged_screens(app, d);
@@ -849,9 +852,9 @@ fn screen_rows(app: &App) -> Vec<Row> {
             gap(&mut rows);
             // Actions, not settings: each starts the flight again at once,
             // with what is staged, and resumes.
-            match d.mode {
-                Mode::Free => rows.extend([row("Restart on runway", Action::Restart(false)), row("Restart on final", Action::Restart(true))]),
-                Mode::Combat => rows.push(row("New round", Action::Restart(true))),
+            // Air Combat's is under Resume.
+            if d.mode == Mode::Free {
+                rows.extend([row("Restart on runway", Action::Restart(false)), row("Restart on final", Action::Restart(true))]);
             }
             for (label, r) in crate::tutorial::rows(app) {
                 rows.push(row(label, Action::Tutorial(r)));
@@ -1473,6 +1476,10 @@ fn turn_mode(app: &mut App) {
     let p = app.pause.as_mut().unwrap();
     let at = Mode::ALL.iter().position(|&m| m == p.draft.mode).unwrap_or(0);
     p.draft.mode = Mode::ALL[(at + 1) % Mode::ALL.len()];
+    // New round comes or goes above the row in use, which stays in use.
+    if let Some(at) = p.focus.get_mut(&Screen::Root).filter(|at| **at > 0) {
+        *at = if p.draft.mode == Mode::Combat { *at + 1 } else { *at - 1 };
+    }
     p.note.clear();
     if p.draft.mode == Mode::Combat && !app.entries[p.draft.entry].has_guns() {
         return unarmed(app);

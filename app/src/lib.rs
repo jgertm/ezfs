@@ -310,6 +310,8 @@ struct App {
     /// where its display was last drawn, for a pointer (`air_combat`).
     combat: Option<::combat::Combat>,
     sight: Option<air_combat::Sight>,
+    /// Where the last frame's camera was, and which way it looked, ECEF.
+    gaze: Option<(glam::DVec3, glam::DVec3)>,
     /// The smoke and the bangs of an aircraft that breaks.
     burning: burning::Burning,
     combat_hits: RefCell<Vec<([f32; 4], air_combat::Hit)>>,
@@ -1297,6 +1299,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let held = app.placing.is_some() || telemetry.height < TERRAIN_NEEDED_BELOW;
     let lost = if waiting && held && app.pause.is_none() { ground_lost(app, &cache, &telemetry) } else { None };
     (app.combat, app.sight, app.burning) = (combat, sight, smoke);
+    app.gaze = Some((view.camera_pos, view.camera_rot.as_dquat() * -glam::DVec3::Z));
     if let Some(why) = lost {
         drop(cache);
         stop(app, &why);
@@ -3754,6 +3757,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         beginning: None,
         combat,
         sight: None,
+        gaze: None,
         burning: Default::default(),
         combat_hits: Default::default(),
         combat_shown: None,

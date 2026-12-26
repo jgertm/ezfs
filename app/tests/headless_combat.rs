@@ -259,6 +259,47 @@ fn every_control_fires_and_chooses() {
     assert_ne!(first, second);
 }
 
+/// Tab goes to the target nearest to the middle of the view, then
+/// outwards, and after a while from the middle again: with the view turned
+/// aside, from where the pilot looks and not from the nose.
+#[test]
+fn the_next_target_goes_outwards_from_the_middle_of_the_view() {
+    let mut sim = round();
+    let by_angle = |sim: &Sim| {
+        let c = combat(sim);
+        let mut up: Vec<(f64, u64)> = c["targets"].as_array().unwrap().iter().zip(0..).filter(|(t, _)| t["up"] == true).map(|(t, i)| (t["off"].as_f64().unwrap(), i)).collect();
+        up.sort_by(|a, b| a.0.total_cmp(&b.0));
+        up.into_iter().map(|(_, i)| i).collect::<Vec<_>>()
+    };
+    let tab = |sim: &mut Sim| {
+        press(sim, "Tab", "Tab");
+        step(sim);
+        combat(sim)["chosen"].as_u64().unwrap()
+    };
+    let turn = |sim: &mut Sim, x: f64| {
+        let mut stick = pad("stick", "standard");
+        stick.axes[2] = x;
+        sim.set_pads(vec![stick.clone()]);
+        (0..40).for_each(|_| step(sim));
+        stick.axes[2] = 0.0;
+        sim.set_pads(vec![stick]);
+        step(sim);
+    };
+    let ahead = by_angle(&sim);
+    for x in [0.0, 1.0, -1.0] {
+        turn(&mut sim, x);
+        (0..200).for_each(|_| step(&mut sim));
+        let was = combat(&sim)["chosen"].as_u64().unwrap();
+        let order = by_angle(&sim);
+        assert!(x == 0.0 || order[0] != ahead[0], "the view did not turn: {order:?}");
+        // The one in the middle is not chosen again.
+        let from = usize::from(order[0] == was);
+        for want in &order[from..from + 3] {
+            assert_eq!(tab(&mut sim), *want, "looking to {x}: {order:?}, from {was}");
+        }
+    }
+}
+
 /// Free flight has no targets and no guns; the menu's Mode row begins a
 /// round and ends it.
 #[test]
@@ -274,6 +315,12 @@ fn the_menu_changes_the_mode() {
     let mode = |sim: &Sim| rows(sim).into_iter().find(|r| r.starts_with("Mode")).unwrap();
     assert!(mode(&sim).contains("Free flight"), "{}", mode(&sim));
     choose(&mut sim, "Mode");
+    assert!(mode(&sim).contains("Air Combat"), "{}", mode(&sim));
+    // New round stands under Resume, and the row in use is still Mode.
+    assert_eq!(rows(&sim)[1], "New round");
+    key(&mut sim, "Enter");
+    assert!(mode(&sim).contains("Free flight"), "{}", mode(&sim));
+    key(&mut sim, "Enter");
     assert!(mode(&sim).contains("Air Combat"), "{}", mode(&sim));
     resume(&mut sim);
     // The start in the air is solved a part in each frame: solved at once,
