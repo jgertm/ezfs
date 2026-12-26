@@ -363,27 +363,25 @@ def registration(airframe):
     length = (5.6 * len(spec["text"]) - 1.6) * unit
     pieces = []
     for side in (-1.0, 1.0):
-        def on_cone(u, v):
-            """A point of the text, `u` along it and `v` up from its middle. It reads from the nose on the left and from the tail on the right."""
+        def on_cone(u, v, off):
+            """A point of the text `off` the skin, `u` along it and `v` up from its middle. It reads from the nose on the left and from the tail on the right."""
             fs = spec["middle_fs"] - side * (u - length / 2)
             centre, half, height = tailcone_at(airframe, fs)
             a = v / height
-            return (fs, side * (half + 0.05) * math.cos(a), centre[2] + (height + 0.05) * math.sin(a))
+            return (fs, side * (half + off) * math.cos(a), centre[2] + (height + off) * math.sin(a))
 
-        vertices, faces = [], []
         for k, letter in enumerate(spec["text"]):
             for line in STROKES[letter]:
                 points = [((5.6 * k + x) * unit, (z - 3.0) * unit) for x, z in line]
                 for a, b in zip(points, points[1:]):
                     long = math.dist(a, b)
                     du, dv = weight * (b[0] - a[0]) / long, weight * (b[1] - a[1]) / long
-                    first = len(vertices)
-                    steps = 4
-                    for i in range(steps + 1):
-                        u, v = g.lerp(a[0] - du, b[0] + du, i / steps), g.lerp(a[1] - dv, b[1] + dv, i / steps)
-                        vertices += [on_cone(u + dv, v - du), on_cone(u - dv, v + du)]
-                    faces += [(first + 2 * i, first + 2 * i + 2, first + 2 * i + 3, first + 2 * i + 1) for i in range(steps)]
-        pieces.append(piece("paint_white", {"vertices": vertices, "faces": faces}))
+                    # A closed body, because the build turns each face of an open one its own way.
+                    rings = []
+                    for i in range(5):
+                        u, v = g.lerp(a[0] - du, b[0] + du, i / 4), g.lerp(a[1] - dv, b[1] + dv, i / 4)
+                        rings.append([on_cone(u + dv, v - du, 0.08), on_cone(u - dv, v + du, 0.08), on_cone(u - dv, v + du, -0.2), on_cone(u + dv, v - du, -0.2)])
+                    pieces.append(piece("paint_white", g.loft(rings)))
     return pieces
 
 
