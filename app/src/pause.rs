@@ -3109,9 +3109,9 @@ fn above_strip(app: &App) -> f32 {
     if OVERLAY.touch_at_bottom { b[1] - text_size(app) - 8.0 * pn.k } else { b[1] + b[3] + 22.0 * pn.k }
 }
 
-/// With the touch controls, the line of the notice and the frame rate:
-/// upright under the instruments, in landscape at the column's foot.
-fn notice_y(app: &App, pn: &Panel) -> Option<f32> {
+/// With the touch controls, the line of the frame rate: upright under
+/// the instruments, in landscape at the column's foot.
+fn rate_y(app: &App, pn: &Panel) -> Option<f32> {
     pn.touch.then(|| {
         if pn.portrait && app.pause.is_none() && !OVERLAY.touch_at_bottom {
             let n = shown(app).len();
@@ -3687,7 +3687,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         // With the touch controls, in the panel, clear of them.
         frame.text(
             if pn.touch { pn.left + pn.width - pn.margin - 60.0 * pn.k } else { w - 90.0 * s },
-            notice_y(app, &pn).unwrap_or(22.0 * s),
+            rate_y(app, &pn).unwrap_or(22.0 * s),
             ts,
             &format!("{} FPS", app.hud.text("fps")),
             INK,
@@ -3701,7 +3701,8 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         .collect::<Vec<_>>()
         .join(" / ");
     // On a small panel of its own, so that it reads over any picture.
-    let (x, y) = (lx(20.0 * s), notice_y(app, &pn).unwrap_or(h - 14.0 * s));
+    // At the foot of the screen, also with the touch controls.
+    let (x, y) = (lx(20.0 * s), if pn.touch { h - 12.0 * pn.k } else { h - 14.0 * s });
     if !notice.is_empty() {
         let u = ts / 8.0;
         let width = render::ui::Font::DepartureMono.width(&notice, ts);
