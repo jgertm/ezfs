@@ -31,6 +31,9 @@ pub struct Status {
     pub gear: Option<bool>,
     /// What the pilot is at: in combat BRAKE is FIRE.
     pub duty: Duty,
+    /// The aircraft is a helicopter: POWER is its collective, FLAPS its twist
+    /// grip, and it has no brakes.
+    pub helicopter: bool,
 }
 
 impl Status {
@@ -42,6 +45,7 @@ impl Status {
             Control::Fullscreen => self.fullscreen_available,
             Control::Recenter => self.looking,
             Control::Gear => self.gear.is_some(),
+            Control::Brake => !self.helicopter || self.mode != Mode::Flight,
             _ => true,
         }
     }
@@ -129,6 +133,13 @@ pub fn view(layout: &Layout, touch: &Touch, status: &Status) -> View {
         Role::Pedals { from } => Some(f.at.0 - from.0),
         _ => None,
     });
+    let word = |control: Control| match control {
+        Control::Throttle if status.helicopter => "COLL",
+        Control::Level if status.helicopter => "REST\nHERE",
+        Control::Left if status.helicopter && mode != Mode::Menu => "GRIP\nOPEN",
+        Control::Right if status.helicopter && mode != Mode::Menu => "GRIP\nSHUT",
+        _ => control.label(mode),
+    };
     let setting = (status.throttle * 100.0).round();
     let controls = layout
         .controls
@@ -142,7 +153,7 @@ pub fn view(layout: &Layout, touch: &Touch, status: &Status) -> View {
                 Control::Gear => format!("GEAR\n{}", if status.gear == Some(true) { "UP" } else { "DOWN" }),
                 Control::Brake if status.duty == Duty::Combat && mode == Mode::Flight => "FIRE".to_string(),
                 _ if parking => format!("{}\nPARK", control.label(mode)),
-                _ => control.label(mode).to_string(),
+                _ => word(control).to_string(),
             };
             let slider = match control {
                 Control::Throttle => {
@@ -154,7 +165,7 @@ pub fn view(layout: &Layout, touch: &Touch, status: &Status) -> View {
                     } else {
                         y - 4.0 - LINE
                     };
-                    Some(Slider::Power { setting, value_top, word: control.label(mode) })
+                    Some(Slider::Power { setting, value_top, word: word(control) })
                 }
                 Control::Yaw => {
                     let reach = super::PEDAL_TRAVEL * layout.mm;
@@ -255,6 +266,15 @@ mod tests {
         assert_eq!(menu.get(Side::Right, Control::Pause).unwrap().label, "RESUME");
         let list = view(&layout(Mode::Actions), &Touch::default(), &Status { mode: Mode::Actions, ..Status::default() });
         assert_eq!(list.get(Side::Right, Control::Actions).unwrap().label, "CLOSE");
+    }
+
+    #[test]
+    fn a_helicopter_has_a_collective_and_a_grip() {
+        let v = view(&layout(Mode::Flight), &Touch::default(), &Status { helicopter: true, ..Status::default() });
+        let label = |c| v.get(Side::Right, c).unwrap().label.clone();
+        assert_eq!([Control::Level, Control::Left, Control::Right].map(label), ["REST\nHERE", "GRIP\nOPEN", "GRIP\nSHUT"]);
+        assert!(v.controls.iter().all(|c| c.control != Control::Brake));
+        assert!(v.controls.iter().any(|c| matches!(c.slider, Some(Slider::Power { word: "COLL", .. }))));
     }
 
     #[test]

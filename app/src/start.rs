@@ -921,7 +921,8 @@ pub fn begin(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site) -> Beginn
 
 /// The true airspeed to start with, m/s.
 fn speed(start: &Start, ac: &Aircraft) -> f64 {
-    start.speed.unwrap_or_else(|| session::flight::approach_speed(ac).max(60.0))
+    let least = if ac.helicopter.is_some() { 0.0 } else { 60.0 };
+    start.speed.unwrap_or_else(|| session::flight::approach_speed(ac).max(least))
 }
 
 /// The flight `placed` (`begin`), with all else that the start asks for.
@@ -938,7 +939,9 @@ pub fn finished(start: &Start, ac: &Aircraft, earth: &Earth, placed: Flight, utc
         // The speed is through the air; the picture of a carried aircraft
         // has no wind.
         let wind = if start.carried { glam::DVec3::ZERO } else { earth.wind(placed.state.pos) };
-        Flight { state: State { att, vel: along * glam::DVec3::new(speed(start, ac), 0.0, 0.0) + wind, ..placed.state }, ..placed }
+        // A helicopter does not fly where its nose points.
+        let vel = if ac.helicopter.is_some() { along * level.inverse() * placed.state.vel } else { along * glam::DVec3::new(speed(start, ac), 0.0, 0.0) };
+        Flight { state: State { att, vel: vel + wind, ..placed.state }, ..placed }
     } else {
         placed
     };

@@ -33,7 +33,7 @@ pub fn waits_for(waiting: bool) -> Option<&'static str> {
 fn broken(damage: &sim::Damage) -> Option<&'static str> {
     use sim::Part::*;
     let named = [
-        (LeftWing, "LEFT WING LOST"), (RightWing, "RIGHT WING LOST"), (LeftTail, "LEFT TAIL LOST"), (RightTail, "RIGHT TAIL LOST"),
+        (MainRotor, "MAIN ROTOR LOST"), (TailRotor, "TAIL ROTOR LOST"), (LeftWing, "LEFT WING LOST"), (RightWing, "RIGHT WING LOST"), (LeftTail, "LEFT TAIL LOST"), (RightTail, "RIGHT TAIL LOST"),
         (Fin, "FIN LOST"), (Elevator, "ELEVATOR LOST"), (Propeller, "PROPELLER LOST"), (Engine1, "ENGINE FAILED"),
         (Engine2, "ENGINE 2 FAILED"), (Engine3, "ENGINE 3 FAILED"), (Engine4, "ENGINE 4 FAILED"), (Rudder, "RUDDER LOST"),
         (LeftAileron, "LEFT AILERON LOST"), (RightAileron, "RIGHT AILERON LOST"), (LeftTip, "LEFT WING TIP LOST"),
@@ -62,6 +62,12 @@ pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: Optio
         what
     } else if let Some(broken) = broken(&flight.state.damage) {
         broken
+    } else if t.rotor.is_some_and(|r| r.stalled) {
+        "ROTOR STALL"
+    } else if t.rotor.is_some_and(|r| r.low) && !t.on_ground && flight.controls.throttle > sim::telemetry::COLLECTIVE_DOWN {
+        "LOW ROTOR RPM"
+    } else if t.strain.rotor > 1.0 {
+        "ROTOR OVERSPEED"
     } else if t.stalled && !t.on_ground {
         "STALL"
     } else if t.fuel_out {
@@ -89,14 +95,18 @@ pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: Optio
         ("hdg", format!("{:03.0}", t.heading.to_degrees().round() % 360.0)),
         ("vs", format!("{:+.0}", (t.vertical_speed * FEET_PER_MINUTE / 50.0).round() * 50.0 + 0.0)),
         ("g", format!("{load_factor:.1}")),
-        ("thr", format!("{:.0}", c.throttle * 100.0)),
+        // Empty, and so hidden, for an aircraft without a rotor; one with a
+        // rotor has a collective in place of a throttle, and no flaps.
+        ("thr", if t.rotor.is_none() { format!("{:.0}", c.throttle * 100.0) } else { String::new() }),
+        ("collective", if t.rotor.is_some() { format!("{:.0}", c.throttle * 100.0) } else { String::new() }),
+        ("rotor", t.rotor.map_or(String::new(), |r| format!("{:.0}", r.percent))),
         // To the trim's step, a tenth of a percent (`input::trim::STEP`).
         ("trim", format!("{:+.1}", c.trim * 100.0)),
         // Empty, and so hidden, for an aircraft without them in the cockpit.
         ("aileron_trim", if t.aileron_trim { format!("{:+.1}", c.roll_trim * 100.0) } else { String::new() }),
         ("rudder_trim", if t.rudder_trim { format!("{:+.1}", c.yaw_trim * 100.0) } else { String::new() }),
         ("rpm", rpm(t)),
-        ("flaps", format!("{:.0}", t.flap_angle.to_degrees())),
+        ("flaps", if t.rotor.is_none() { format!("{:.0}", t.flap_angle.to_degrees()) } else { String::new() }),
         // Empty, and so hidden, for an aircraft whose gear does not retract.
         ("gear", match t.gear {
             None => String::new(),

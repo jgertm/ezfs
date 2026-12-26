@@ -73,7 +73,70 @@ pub struct Telemetry {
     pub aileron_trim: bool,
     #[serde(default)]
     pub rudder_trim: bool,
+    /// A helicopter's main rotor.
+    #[serde(default)]
+    pub rotor: Option<RotorSeen>,
 }
+
+/// What the cockpit shows of a helicopter's rotor and what turns it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RotorSeen {
+    /// Its speed and the engine's, over those that the governor holds.
+    pub speed: f64,
+    pub engine: f64,
+    /// Its speed as the instrument is marked, %.
+    pub percent: f64,
+    /// So slow that the horn sounds, with the light; and so slow that the
+    /// blades stall.
+    pub low: bool,
+    pub stalled: bool,
+    /// The speeds between which it is turned without power, over the
+    /// governed one.
+    pub range: [f64; 2],
+}
+
+/// What the cockpit shows of a helicopter's engine and its controls.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Drive {
+    /// Absolute pressure in the manifold, Pa.
+    pub manifold: f64,
+    /// The rotor is slow: the horn and its light. A switch at the bottom of
+    /// the collective silences them (R22 handbook, p. 3-10).
+    pub low: bool,
+    /// The carburettor is open as far as it goes: the governor can do no more.
+    pub full: bool,
+    pub ungoverned: bool,
+    /// The starter turns the engine; and the engine does not turn.
+    pub starter: bool,
+    pub stopped: bool,
+}
+
+/// The collective's switch is made below this.
+pub const COLLECTIVE_DOWN: f64 = 0.02;
+/// The light of a full throttle comes on just before it.
+const FULL_THROTTLE: f64 = 0.98;
+/// An engine below this share of its governed speed does not run.
+const RUNS: f64 = 0.15;
+
+pub fn drive(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Option<Drive> {
+    let h = ac.helicopter.as_ref()?;
+    let air = air_at(ac, earth, s, &local(s.pos)).air;
+    let open = h.opening(s.rotors.grip, c.throttle);
+    let stopped = s.engine_speed < RUNS * h.description.throttle.speed;
+    Some(Drive {
+        manifold: ac.engine.map_or(air.pressure, |e| e.manifold_pressure(open, s.engine_speed, &air)),
+        low: s.rotors.speed < h.description.main.warning && c.throttle > COLLECTIVE_DOWN,
+        full: open > FULL_THROTTLE && !stopped,
+        ungoverned: c.governor_off,
+        starter: stopped && !c.cutoff,
+        stopped,
+    })
+}
+
+/// Below this share of the least speed without power a rotor's blades stall
+/// where they carry the weight: 80 % for the R22, and 1 % more for each
+/// 1000 ft (its handbook, RTR 061, p. 4-9).
+const ROTOR_STALLS: f64 = 0.89;
 
 /// Below this attached fraction the wing counts as stalled.
 const STALLED: f64 = 0.6;
@@ -130,6 +193,17 @@ pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
         strain: crate::structure::strain(ac, s, if on_ground { 0.0 } else { s.load_factor }, air.qbar, air.mach),
         aileron_trim: ac.lateral_trim.aileron.is_some_and(|k| k.cockpit.is_some()),
         rudder_trim: ac.lateral_trim.rudder.is_some_and(|k| k.cockpit.is_some()),
+        rotor: ac.helicopter.as_ref().map(|h| {
+            let (main, now) = (&h.description.main, s.rotors.speed);
+            RotorSeen {
+                speed: now / h.governed(),
+                engine: s.engine_speed / h.description.throttle.speed,
+                percent: 100.0 * now / main.rated,
+                low: now < main.warning,
+                stalled: now < ROTOR_STALLS * main.limits[0] && !on_ground,
+                range: main.limits.map(|limit| limit / h.governed()),
+            }
+        }),
     }
 }
 
@@ -193,9 +267,24 @@ pub struct Heard {
     /// The velocity the propeller induces through its disc, m/s.
     pub induced: f64,
     pub air: crate::atmosphere::Air,
+    /// A helicopter's main and tail rotors, and whether its horn sounds. The
+    /// torque and the speed above are then its engine's.
+    pub rotors: [Turned; 2],
+    pub horn: bool,
 }
 
-pub fn heard(ac: &Aircraft, earth: &Earth, s: &State) -> Heard {
+/// A rotor as it is heard: its speed, rad/s, the thrust, N, the torque that it
+/// takes, N m, and the air's speed through its disc against the thrust, m/s.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Turned {
+    pub speed: f64,
+    pub thrust: f64,
+    pub torque: f64,
+    pub through: f64,
+}
+
+/// `c` tells what a helicopter's blades and its engine do.
+pub fn heard(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Heard {
     let air = air_at(ac, earth, s, &local(s.pos));
     let flow = air.flow(s.omega, ac.rotor.hub);
     let loads = ac.rotor.loads(&air.air, flow, s.engine_speed, s.induced, s.blade_pitch).scaled(s.damage.left(Part::Propeller));
@@ -212,11 +301,20 @@ pub fn heard(ac: &Aircraft, earth: &Earth, s: &State) -> Heard {
     // The state does not tell if a jet has fuel: one below idle has none.
     let shut = std::array::from_fn(|i| ac.jets.get(i).is_some_and(|j| s.jets[i].speed < 0.9 * j.engine.idle_speed()));
     let (runs, _) = crate::aero::jets(ac, &air, s, &Controls { shut, ..Controls::default() });
+    let turning = ac.helicopter.as_ref().and_then(|h| Some((h, crate::dynamics::rates(ac, earth, s, c).evaluation.rotors?)));
+    let rotors = turning.as_ref().map_or_else(Default::default, |(h, t)| {
+        let of = |disc: &crate::helicopter::Disc, work: &crate::helicopter::Work, speed: f64, inflow: f64| {
+            Turned { speed, thrust: work.force.z, torque: work.torque, through: inflow - air.flow(s.omega, disc.hub).dot(disc.up) }
+        };
+        [of(&h.main, &t.main, s.rotors.speed, s.rotors.inflow.x), of(&h.tail, &t.tail, s.rotors.speed * h.description.tail.gear, s.rotors.tail_inflow)]
+    });
     Heard {
+        rotors,
+        horn: drive(ac, earth, s, c).is_some_and(|d| d.low),
         jets: runs.map(|j| j.output),
         shaft_speed: s.propeller_speed(),
         thrust: loads.thrust,
-        torque: loads.torque,
+        torque: turning.map_or(loads.torque, |(_, t)| t.engine_torque),
         core,
         velocity: air.v_body,
         inflow: flow + upwash,

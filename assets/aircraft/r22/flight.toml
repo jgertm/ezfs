@@ -1,0 +1,322 @@
+# Robinson R22 Beta II: what the flight model needs that geometry does not
+# give.
+#
+# The build joins this file with the surfaces, bodies and rotors of
+# airframe.toml into flight.json, which the simulation loads
+# (tools/aircraft/build_flight.py; the schema is sim/src/aircraft.rs,
+# sim/src/helicopter.rs and ../README.md). SI units and radians; body axes
+# FRD (x forward, y right, z down) from the centre of gravity of
+# airframe.toml's reference loading, 1370 lb at FS 98.25.
+#
+# `poh`, `mm` and `ntsb` are the sources of airframe.toml.
+
+name = "Robinson R22 Beta II"
+mass = 621.4215       # kg, 1370 lb; held to airframe.toml
+wing_area = 46.2135   # m^2, the main rotor's disc; reference dimensions
+wing_span = 7.6708    # m, its diameter
+chord = 0.1956        # m, its blade's chord
+flap_time = 1.0       # it has no flaps
+
+[[flap_positions]]
+name = "none"
+at = 0.0
+
+# What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
+# 14 CFR 27.337: 3.5 g and -1 g. poh:2-2 and 5-2: Vne 102 KIAS, 98 KCAS.
+[structure]
+load_factor = [3.5, -1.0]
+mass = 621.42
+never_exceed = 50.4
+flaps = []
+
+# Moments of inertia, kg m^2. No source publishes them. Estimated from the
+# masses of the parts at their stations: the engine 290 lb at FS 122, the
+# rotor, its gearbox and mast 150 lb at WL 88, the tail rotor and fins 35 lb,
+# the tailcone 45 lb, the skids 45 lb, the cabin 200 lb, and the load.
+[inertia]
+xx = 205.0
+yy = 795.0
+zz = 715.0
+xz = 70.0
+
+# ---------------------------------------------------------------------------
+# Aerofoil sections (sim/src/section.rs).
+
+# NACA 63-015 (airframe.toml). Abbott and von Doenhoff, "Theory of Wing
+# Sections", appendix IV, for the 63(2)-015: lift slope 0.117 per degree
+# smooth and 0.110 rough, maximum lift 1.45 at 14.5 degrees smooth at a
+# Reynolds number of 6 million and 1.2 rough, and less at this blade's 1.5 to
+# 2.5 million. The drag of a real blade is worked out as F. J. Bailey does,
+# NACA Report 716 (1941), p. 217: the smooth section's least, 0.0055 at 6
+# million, by the power of 0.11 of the Reynolds number to 2 million, and a
+# third more for the surface: the middle of the 17 per cent that he uses and
+# the 50 that he has for the crudest. It rises from there to the maximum lift
+# as his. Over that range the hover ceiling moves by some 4000 ft.
+[sections.main_blade]
+model = "subsonic"
+lift_slope = 6.1
+zero_lift_alpha = 0.0
+stall_alpha = 0.255
+negative_stall_alpha = -0.255
+stall_sharpness = 45.0
+separation_lag = 3.0
+drag_min = 0.0083
+drag_min_lift = 0.0
+drag_rise = 0.0115
+moment = 0.0
+drag_broadside = 1.8
+critical_mach = 0.72
+
+# The tail rotor's blade: a symmetrical section at a Reynolds number of 0.9
+# million. As the main blade's, with the drag of that number.
+[sections.tail_blade]
+model = "subsonic"
+lift_slope = 5.9
+zero_lift_alpha = 0.0
+stall_alpha = 0.24
+negative_stall_alpha = -0.24
+stall_sharpness = 45.0
+separation_lag = 3.0
+drag_min = 0.0091
+drag_min_lift = 0.0
+drag_rise = 0.0115
+moment = 0.0
+drag_broadside = 1.8
+critical_mach = 0.72
+
+# The stabilizer and the fins: thin sections of little span.
+[sections.tail]
+model = "subsonic"
+lift_slope = 5.8
+zero_lift_alpha = 0.0
+stall_alpha = 0.27
+negative_stall_alpha = -0.27
+stall_sharpness = 35.0
+separation_lag = 3.0
+drag_min = 0.010
+drag_min_lift = 0.0
+drag_rise = 0.012
+moment = 0.0
+drag_broadside = 1.3
+critical_mach = 0.72
+
+[flaps]
+
+[aero]
+circulation_lag = 3.0
+parasite_scale = 1.0
+profile_scale = 1.0
+
+# Drag coefficients of the bodies of airframe.toml, on their areas seen from
+# ahead, from the side and from above. Estimated from Hoerner,
+# "Fluid-Dynamic Drag" (1965): a cabin with an open engine bay behind it,
+# round tubes, and a hub.
+[bodies.fuselage]
+drag = [0.26, 0.6, 0.6]
+munk_factor = 0.6
+
+[bodies.tailcone]
+drag = [0.2, 0.7, 0.7]
+
+[bodies.skid_right]
+drag = [0.9, 1.0, 1.0]
+
+[bodies.mast]
+drag = [0.55, 0.8, 1.0]
+
+# ---------------------------------------------------------------------------
+# The engine: Lycoming O-360-J2A, 180 HP at full throttle and 2700 RPM as the
+# other O-360s with a compression ratio of 8.5, and limited in the R22 by
+# manifold pressure to 131 HP for five minutes and 124 HP without a limit
+# (poh:1-5, poh:2-8). The numbers are the PA-28-181's (../pa28/flight.toml).
+[engine]
+model = "piston"
+rated_power = 134226.0
+rated_rpm = 2700.0
+continuous_power = 92467.0
+friction = 0.1458
+temperature_exponent = 0.672
+closed_throttle = 0.045
+ram_recovery = 0.0
+pumping = 0.055
+indicated_fuel = 0.00000006585
+
+# ---------------------------------------------------------------------------
+# The rotors (sim/src/helicopter.rs).
+
+[helicopter.main]
+section = "main_blade"
+thickness = 0.15
+# The uneven inflow of a real rotor over the ideal one, 1.15: W. Johnson,
+# "Helicopter Theory" (1980), section 2-4.2, gives 1.1 to 1.2. And the tail
+# rotor's stream beside it: 1.5 % more power in the hover for a tail rotor
+# close behind and 1.6 of its radii below (NASA CR-166477 (1982), figure 3),
+# of which 70 % is induced.
+induced_factor = 1.175
+# About 26 lb a blade (ntsb:3): 11.8 kg spread evenly along 3.84 m, with the
+# tip's weight for the root's fittings. The Lock number is then 5.
+inertia = 58.0
+rated = 53.41                 # 510 RPM, poh:2-2
+limits = [48.07, 58.75]       # rad/s: 90 and 110 % of 510 RPM without power, poh:2-2
+warning = 51.8                # 97 %, poh:3-9
+
+[helicopter.tail]
+section = "tail_blade"
+thickness = 0.12
+induced_factor = 1.2
+inertia = 0.085               # kg m^2 a blade of about 2 lb; estimated
+# NASA CR-166477, figure 16, for a fin on the side that the air comes from:
+# those of airframe.toml cover 19 % of the disc.
+fin = 0.035
+
+[helicopter.transmission]
+inertia = 0.75                # kg m^2: crankshaft, cooling fan, sheaves; estimated
+# V-belts 95 to 98 % efficient (U.S. Department of Energy, DOE/GO-102006-2276,
+# Motor Systems Tip Sheet 5), and a half per cent for a set of bevel gears
+# (NASA TP-2538 (1986), p. 1).
+loss = 0.04
+accessories = 3700.0          # W: a cooling fan of 4 HP and the alternator; estimated
+
+[helicopter.throttle]
+correlator = [[0.0, 0.30], [0.28, 0.50], [0.5, 0.76], [1.0, 1.0]] # set so that the grip hardly moves in the hover, the cruise and the climb of this model
+speed = 277.72                # rad/s: 2652 RPM, 104 %, poh:7-6
+active = 0.8                  # poh:7-6
+gain = 4.0                    # estimated: these settle the rotor in some 3 s without a swing
+ahead = 1.2
+rate = 0.4
+
+[controls.pitch]
+controller = "stick"
+travel = [0.17, 0.15]         # m at the grip; estimated
+[controls.pitch.hinge]
+alpha = 0.0
+delta = 0.0
+
+[controls.roll]
+controller = "stick"
+travel = [0.15, 0.12]
+[controls.roll.hinge]
+alpha = 0.0
+delta = 0.0
+
+[controls.yaw]
+controller = "pedals"
+travel = [0.07, 0.07]
+[controls.yaw.hinge]
+alpha = 0.0
+delta = 0.0
+
+# The cyclic and the pedals rest where a hover holds them.
+[takeoff_trim]
+flaps = "none"
+pitch = 0.24
+roll = 0.09
+yaw = -0.38
+
+# The skids, each a point near either end of its straight part. The cross
+# tubes bend 1.6 in under the weight. Friction is that of steel shoes on a
+# pavement.
+[[contacts]]
+name = "left skid, front"
+pos = [1.25599, -0.93538, 1.22413]
+stiffness = 30000.0
+damping = 1900.0
+mu_roll = 0.4
+mu_side = 0.4
+mu_brake = 0.0
+steer_max = 0.0
+max_compression = 0.30
+skid = true
+
+[[contacts]]
+name = "right skid, front"
+pos = [1.25599, 0.94422, 1.22413]
+stiffness = 30000.0
+damping = 1900.0
+mu_roll = 0.4
+mu_side = 0.4
+mu_brake = 0.0
+steer_max = 0.0
+max_compression = 0.30
+skid = true
+
+[[contacts]]
+name = "left skid, rear"
+pos = [-0.54993, -0.93538, 1.22413]
+stiffness = 40000.0
+damping = 2300.0
+mu_roll = 0.4
+mu_side = 0.4
+mu_brake = 0.0
+steer_max = 0.0
+max_compression = 0.30
+skid = true
+
+[[contacts]]
+name = "right skid, rear"
+pos = [-0.54993, 0.94422, 1.22413]
+stiffness = 40000.0
+damping = 2300.0
+mu_roll = 0.4
+mu_side = 0.4
+mu_brake = 0.0
+steer_max = 0.0
+max_compression = 0.30
+skid = true
+
+[[contacts]]
+name = "tail skid"
+pos = [-4.52, 0.2, 0.15]
+stiffness = 20000.0
+damping = 800.0
+mu_roll = 0.4
+mu_side = 0.4
+mu_brake = 0.0
+steer_max = 0.0
+max_compression = 0.25
+
+# Points that must never touch the ground: nose, belly, cowling, roof, mast.
+[hull]
+points = [
+  [1.514, 0.0, 0.386],
+  [0.84, 0.0, 0.822],
+  [0.0, 0.0, 0.777],
+  [-0.349, 0.4, 0.752],
+  [-0.349, -0.4, 0.752],
+  [0.44, 0.5, -0.4],
+  [0.44, -0.5, -0.4],
+  [-0.044, 0.0, -1.405],
+]
+
+# ---------------------------------------------------------------------------
+# The sound (../../../sound/README.md), fitted to recordings.toml.
+
+[sound]
+canopy_density = 5.0            # kg/m^2: acrylic bubble and doors, and a thin skin; estimated
+canopy_run = 1.2                # m; estimated
+canopy_area = 3.5               # m^2: the bubble and the doors; estimated
+engine_transfer = 0.05
+structure_transfer = 0.016
+resonances = [[88.0, -6.0, 1.0], [190.0, 5.0, 0.6], [5000.0, -6.0, 0.4]]  # of the cabin; fitted to the recordings
+wall_transfer = 6.0
+recording_level = [19, 18.5]    # dB, outside and in the cockpit: as loud at full power as the F4U (session::sound::Table::gains)
+horn = 0.5                      # Pa rms in the cockpit: as loud beside the rest as in the recording 5mzJBUV-tXg, 79 to 83 s; estimated
+rotors = [
+    { unsteady = 0.08, slap = 0.4, noise = 1.0, inside = 0.1 },
+    { unsteady = 0.17, slap = 0.0, noise = 0.0, inside = 0.1 },
+]
+
+# The O-360-J2A's exhaust: a muffler behind the engine, and a pipe out below
+# the right side (airframe.toml).
+[sound.exhaust]
+position = [-0.75, 0.24, 0.52]  # m; airframe.toml
+[sound.exhaust.piston]
+cylinders = 4
+displacement = 0.005916         # m^3: the O-360's 361 in^3
+exhaust_temperature = 1000.0    # K at the pipe; estimated
+decay = 14.3
+orders = [-56, -35, -42, 4, -31, -31, -27, -9, -27, -24, -24, -15, -34, -34, -34, -21, -34, -26, -34, -22, -36, -36, -36, -24]
+noise = [0.16, 0.16]
+roughness = 0.2
+clatter = 1.4
+muffler = 9.0

@@ -53,7 +53,7 @@ const GLANCE: u64 = 600;
 pub(crate) fn style(app: &App) -> Option<&'static chart::Style> {
     match app.entries[app.entry].panel.as_ref()?.kind {
         PanelKind::Glass => Some(&chart::Style::PC21),
-        PanelKind::SixPack | PanelKind::FighterSixPack | PanelKind::Jet | PanelKind::Transport | PanelKind::LightGlass => None,
+        PanelKind::SixPack | PanelKind::FighterSixPack | PanelKind::Jet | PanelKind::Transport | PanelKind::LightGlass | PanelKind::Helicopter => None,
     }
 }
 

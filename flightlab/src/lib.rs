@@ -17,6 +17,7 @@
 //! standard, with no wind.
 
 pub mod fitting;
+pub mod hover;
 pub mod lateral;
 pub mod light;
 pub mod measure;

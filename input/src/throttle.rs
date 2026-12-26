@@ -73,6 +73,36 @@ impl Throttle {
     }
 }
 
+/// A helicopter's collective, by keys and buttons: it moves while one is
+/// held, first slowly and then faster, and stays where it is put. No gesture
+/// sends it to a stop.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Collective {
+    /// Which way it is held, and for how long, s.
+    way: f64,
+    held: f64,
+}
+
+/// How fast the collective moves at first and after `QUICKENS` seconds, of
+/// its travel a second. A tap of a tenth of a second is 0.6 % of its travel:
+/// in a hover, 30 ft/min.
+pub const LIFT_RATES: [f64; 2] = [0.06, 0.45];
+pub const QUICKENS: f64 = 1.2;
+
+impl Collective {
+    /// The collective `dt` seconds on, held `way`, -1 to 1.
+    pub fn advance(self, value: f64, way: f64, dt: f64) -> (Collective, f64) {
+        let dt = if dt.is_finite() { dt.clamp(0.0, 0.25) } else { 0.0 };
+        if way == 0.0 {
+            return (Collective::default(), value);
+        }
+        let held = if self.way * way > 0.0 { self.held } else { 0.0 } + dt;
+        let [slow, fast] = LIFT_RATES;
+        let rate = slow + (fast - slow) * (held / QUICKENS).min(1.0).powi(2);
+        (Collective { way, held }, (value + way * rate * dt).clamp(0.0, 1.0))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -65,6 +65,7 @@ use crate::atmosphere::{Air, SEA_LEVEL_DENSITY, SEA_LEVEL_PRESSURE};
 use crate::controls::{Axis, Balance};
 use crate::damage::{Damage, Part};
 use crate::earth::Earth;
+use crate::helicopter::{Meets, Turning};
 use crate::jet::{Jet, MAX_JETS, Output, RESERVE};
 use crate::propulsion::{RotorLoads, Slipstream};
 use crate::section::{Deflected, FlapEffect, flap_effect};
@@ -208,6 +209,8 @@ pub struct Evaluation {
     /// for the engine's.
     pub loads: Loads,
     pub rotor: RotorLoads,
+    /// A helicopter's rotors, in `loads` too.
+    pub rotors: Option<Turning>,
     /// Torque of the engine on the shaft, N m.
     pub engine_torque: f64,
     /// What a turboprop's gas generator power heads for, W, and how
@@ -359,7 +362,11 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
 pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Option<GroundPlane>, dt: f64) -> Evaluation {
     let n = ac.strips.len();
     let air = &a.air;
-    let flow_at = |p: DVec3| a.flow(s.omega, p);
+    let wake = ac.helicopter.as_ref().map(|h| h.wake(a, s.omega, &s.rotors, s.damage.left(Part::MainRotor)));
+    let flow_at = |p: DVec3| match &wake {
+        Some(wake) => a.flow(s.omega, p) + wake.at(p),
+        None => a.flow(s.omega, p),
+    };
 
     // The propeller and its slipstream.
     let hub_flow = flow_at(ac.rotor.hub);
@@ -370,7 +377,19 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     let on_ground = ground.is_some_and(|g| ac.contacts.iter().any(|k| -k.pos.dot(g.up) >= g.height && !s.damage.gone(k.part())));
     let drive = crate::propulsion::Drive { on_ground, ..drive(ac, a, s, c, ram) };
     let shaft = s.damage.shaft(s.time);
-    let engine_torque = if ac.engine.is_some() && shaft <= 0.0 {
+    let rotors = ac.helicopter.as_ref().map(|h| {
+        // An engine that is stopped for good holds its shaft.
+        let seized = -h.description.transmission.inertia * s.engine_speed / SEIZE_TIME;
+        let engine = |opening: f64| match ac.engine {
+            Some(e) if shaft > 0.0 => e.torque(&crate::propulsion::Drive { throttle: opening, ..drive }) * shaft,
+            _ => seized,
+        };
+        let left = [s.damage.left(Part::MainRotor), s.damage.left(Part::TailRotor)];
+        h.evaluate(&s.rotors, &Meets { air: a, omega: s.omega, ground, engine_speed: s.engine_speed, engine: &engine, left }, c, dt)
+    });
+    let engine_torque = if let Some(t) = rotors {
+        t.engine_torque
+    } else if ac.engine.is_some() && shaft <= 0.0 {
         // What brings the shaft to rest and holds it there.
         rotor.torque - ac.rotor.inertia * s.engine_speed / SEIZE_TIME
     } else {
@@ -456,7 +475,9 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     let mut floats = [0.0; 3];
     let (up_stop, down_stop) = ac.pitch_travel;
     let before = [s.elevator / if s.elevator > 0.0 { down_stop } else { -up_stop }, s.aileron, s.rudder];
-    for (k, axis) in [Axis::Pitch, Axis::Roll, Axis::Yaw].into_iter().enumerate() {
+    // A helicopter's controls move its rotors.
+    let axes = if rotors.is_some() { &[][..] } else { &[Axis::Pitch, Axis::Roll, Axis::Yaw] };
+    for (k, &axis) in axes.iter().enumerate() {
         let input = surface_input(axis);
         let channel = ac.controls.channel(axis);
         let mut balance = hinge_balance(ac, a, &flows, &washed, &inputs, axis, trims[k]);
@@ -495,6 +516,7 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     let mut e = Evaluation {
         loads: Loads::default(),
         rotor,
+        rotors,
         engine_torque,
         core_target,
         core_rate,
@@ -582,6 +604,9 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
         }
     }
 
+    if let Some(t) = rotors {
+        e.loads = e.loads + t.loads;
+    }
     e.loads = e.loads + Loads { force: rotor.force + jet, moment: ac.rotor.hub.cross(rotor.force + jet) + rotor.moment } + jet_loads;
     e
 }
@@ -595,7 +620,7 @@ fn standing(damage: &Damage, legs: &[Part]) -> f64 {
 /// What the engine meets: the controls, the shaft and the air.
 pub fn drive<'a>(ac: &Aircraft, a: &'a AirData, s: &State, c: &Controls, ram: f64) -> crate::propulsion::Drive<'a> {
     crate::propulsion::Drive {
-        throttle: c.throttle,
+        throttle: ac.helicopter.as_ref().map_or(c.throttle, |h| h.opening(s.rotors.grip, c.throttle)),
         speed: s.engine_speed,
         air: &a.air,
         ram,

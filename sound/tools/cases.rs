@@ -40,9 +40,20 @@ pub struct Recording {
     /// The ground's reflection at the camera, which the synthesizer's clip
     /// has too.
     pub ground: Option<Ground>,
+    /// How a helicopter flies past the camera: a table of the recording.
+    pub pass: Option<Pass>,
     /// What stands out in the recording: the page gives the level of each.
     #[serde(default, rename = "band")]
     pub bands: Vec<Stands>,
+}
+
+/// A level pass over the camera, which is `height` m under the rotor's hub: its
+/// speed, m/s, and when in the clip it is nearest, s.
+#[derive(Clone, Copy, Deserialize)]
+pub struct Pass {
+    pub speed: f64,
+    pub height: f64,
+    pub at: f64,
 }
 
 /// `sound::ground::Ground`: a table of the recording.
@@ -86,6 +97,15 @@ impl Recordings {
     }
 }
 
+/// The height over the ground at which a helicopter is heard, m.
+const HOVER: f64 = 10.0;
+
+/// The camera's height over the ground under a pass, m.
+const CAMERA: f64 = 1.5;
+
+/// How long the voices take to settle, s.
+const SETTLED: f64 = 1.0;
+
 pub struct Case {
     pub power: &'static str,
     pub place: &'static str,
@@ -93,56 +113,81 @@ pub struct Case {
 }
 
 /// The aircraft held on its brakes at idle, and climbing at full power at
-/// its speed of best climb or its recording's, each heard from both places.
+/// its speed of best climb or its recording's, each heard from both places. A
+/// helicopter hovers instead, is heard in its cockpit in the cruise as well, and
+/// flies past where it has a recording of that.
 pub fn cases(ac: &sim::Aircraft, listeners: &Listeners, list: &Recordings, seconds: f64) -> Vec<Case> {
     let day = flightlab::Day::STANDARD;
     // Near the speed of best climb: 4 m/s apart, near enough for a sound.
     let speeds: Vec<f64> = (7..100).map(|k| 4.0 * k as f64).collect();
-    let rates = laps::parallel::map(&speeds, |_, v| {
+    let rates = laps::parallel::map(if ac.helicopter.is_some() { &[] } else { &speeds[..] }, |_, v| {
         day.earth(|earth| {
             let t = flightlab::measure::climb(ac, earth, 300.0, *v, 1.0, 0.0);
             if t.converged { flightlab::measure::rate_of_climb(&t) } else { f64::MIN }
         })
     });
-    let climb = speeds[(0..speeds.len()).max_by(|a, b| rates[*a].total_cmp(&rates[*b])).unwrap()];
+    let climb = if ac.helicopter.is_some() { 0.0 } else { speeds[(0..speeds.len()).max_by(|a, b| rates[*a].total_cmp(&rates[*b])).unwrap()] };
     day.earth(|earth| {
         let site = flightlab::site();
         let idle = Controls { brake: 1.0, ..Controls::default() };
         let rest = State::at_rest(ac, earth, site.lat, site.lon, 0.0, &idle);
         let steps = (FRAME / DT).round() as usize;
-        [("idle", "chase"), ("idle", "cockpit"), ("full", "chase"), ("full", "cockpit")].map(|(power, place)| {
+        let all: &[(&str, &str)] = if ac.helicopter.is_none() {
+            &[("idle", "chase"), ("idle", "cockpit"), ("full", "chase"), ("full", "cockpit")]
+        } else if list.of("flyover", "ground").is_some() {
+            &[("idle", "chase"), ("idle", "cockpit"), ("hover", "chase"), ("hover", "cockpit"), ("cruise", "cockpit"), ("flyover", "ground")]
+        } else {
+            &[("idle", "chase"), ("idle", "cockpit"), ("hover", "chase"), ("hover", "cockpit"), ("cruise", "cockpit")]
+        };
+        all.iter().map(|&(power, place)| {
             let mut ac = ac.clone();
             let speed = list.of(power, place).and_then(|r| r.speed);
-            let airspeed = list.of(power, place).and_then(|r| r.airspeed).unwrap_or(climb);
+            let pass = list.of(power, place).and_then(|r| r.pass);
+            let airspeed = pass.map(|p| p.speed).or(list.of(power, place).and_then(|r| r.airspeed)).unwrap_or(climb);
             let governed = power == "full" && ac.rotor.governor.is_some();
             if let (true, Some(speed), Some(g)) = (governed, speed, ac.rotor.governor.as_mut()) {
                 g.rpm = speed;
             }
             let (mut s, controls) = if power == "idle" {
                 (rest, idle)
+            } else if ac.helicopter.is_some() {
+                let (_, s, c) = flightlab::hover::power(&ac, earth, pass.map_or(HOVER, |p| p.height + CAMERA), airspeed, 0.0).expect("steady flight");
+                (s, c)
             } else {
                 let full = flightlab::trim::trim(&ac, earth, &flightlab::trim::Problem::at_throttle(300.0, airspeed, 1.0));
                 assert!(full.converged, "the climb did not trim at {airspeed:.0} m/s");
                 (full.state, full.controls)
             };
+            // The camera on the ground, by the time that the voices take to settle.
+            let camera = pass.map(|p| {
+                let local = sim::geodesy::local(s.pos);
+                let over = local.frame.conjugate() * s.vel;
+                sim::geodesy::to_ecef(local.offset(glam::DVec3::new(over.x, over.y, 0.0) * (p.at + SETTLED) + glam::DVec3::Z * p.height))
+            });
+            let seconds = list.of(power, place).filter(|_| pass.is_some()).map_or(seconds, |r| r.to - r.from + SETTLED);
             let mut frames = Vec::new();
             for i in 0..(seconds / DT) as usize {
                 if i % steps == 0 {
                     let inside = place == "cockpit";
                     let at = if inside { listeners.cockpit(&s) } else { listeners.chase(&s, sim::telemetry(&ac, earth, &s).heading) };
-                    let mut heard = session::sound::inputs(&ac, earth, &s, at, inside);
+                    let mut heard = session::sound::flown(&ac, earth, &s, &controls, camera.unwrap_or(at), inside);
+                    if let Some(camera) = camera {
+                        heard.listener_velocity = (s.att.conjugate() * -s.vel).to_array();
+                        heard.ground = session::sound::below(&ac, earth, &s, camera, &|_, _| sound::ground::GRASS);
+                    }
                     if let (false, Some(speed)) = (governed, speed) {
                         let k = speed * std::f64::consts::TAU / 60.0 / heard.shaft_speed;
                         heard.shaft_speed *= k;
                         heard.thrust *= k * k;
                         heard.torque *= k * k;
+                        heard.rotors = heard.rotors.map(|r| sound::rotor::Spin { speed: r.speed * k, thrust: r.thrust * k * k, torque: r.torque * k * k, through: r.through * k });
                     }
                     frames.push(heard);
                 }
                 s = step(&ac, earth, &s, &controls, DT);
             }
             Case { power, place, frames }
-        }).into()
+        }).collect()
     })
 }
 
@@ -163,8 +208,8 @@ impl Case {
 /// How far from the hub, m: beyond the sources' distances from each other.
 pub const ROUND: f64 = 30.0;
 
-/// The case's sound as the synthesizer makes it, Pa, from the second on, when
-/// the voices have settled.
+/// The case's sound as the synthesizer makes it, Pa, once the voices have
+/// settled.
 pub fn heard(ac: &sound::Aircraft, c: &Case) -> Vec<f32> {
     let mut synth = sound::Synth::new(RATE);
     let per_frame = (RATE * FRAME).round() as usize;
@@ -172,5 +217,5 @@ pub fn heard(ac: &sound::Aircraft, c: &Case) -> Vec<f32> {
     for (inputs, block) in c.frames.iter().zip(pa.chunks_mut(per_frame)) {
         synth.render(&sound::mixed(ac, inputs), block);
     }
-    pa.split_off((RATE as usize).min(pa.len() / 2))
+    pa.split_off(((SETTLED * RATE) as usize).min(pa.len() / 2))
 }

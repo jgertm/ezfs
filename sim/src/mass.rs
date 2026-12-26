@@ -60,7 +60,7 @@ pub fn properties(ac: &Aircraft, s: &State) -> Properties {
 /// 3.3 % of the weight, 85 % of it in the main legs. An aircraft counts as
 /// the second kind above a wing loading of 150 kg/m^2. Control surfaces
 /// are in the mass of what they hang on, and leave without any.
-pub(crate) fn part_masses(mass: f64, wing_area: f64, strips: &[Strip], contacts: &[crate::aircraft::Contact], rotor: &crate::propulsion::Rotor) -> [PointMass; PARTS] {
+pub(crate) fn part_masses(mass: f64, wing_area: f64, strips: &[Strip], contacts: &[crate::aircraft::Contact], rotor: &crate::propulsion::Rotor, helicopter: Option<&crate::helicopter::Helicopter>) -> [PointMass; PARTS] {
     const POUND_PER_SQUARE_FOOT: f64 = 4.882_43;
     let heavy = mass / wing_area > 150.0;
     let [wing, tail, fin, gear] = if heavy { [9.0, 4.0, 5.3, 0.033] } else { [2.5, 2.0, 2.0, 0.057] };
@@ -87,6 +87,10 @@ pub(crate) fn part_masses(mass: f64, wing_area: f64, strips: &[Strip], contacts:
     if rotor.present() {
         // A radius of gyration of 0.45 of the radius, for the propeller.
         add(Part::Propeller, rotor.inertia / (0.45 * rotor.radius).powi(2), rotor.hub);
+    }
+    for (part, disc) in helicopter.into_iter().flat_map(|h| [(Part::MainRotor, &h.main), (Part::TailRotor, &h.tail)]) {
+        // The blades, each an even rod from the hub.
+        add(part, disc.blades * 3.0 * disc.inertia / disc.radius.powi(2), disc.hub);
     }
     masses
 }

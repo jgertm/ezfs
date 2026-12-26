@@ -67,6 +67,9 @@ pub fn parts(model: &Model) -> Vec<Vec<Part>> {
             "fin" => vec![Part::Fin],
             _ if own(&["rudder"]) => vec![Part::Rudder],
             "propeller" => vec![Part::Propeller],
+            _ if own(&["main_rotor"]) => vec![Part::MainRotor],
+            "tail_rotor" => vec![Part::TailRotor],
+            _ if own(&["skid"]) => side(Part::LeftGear, Part::RightGear),
             // Its fairings about both legs' feet stay on the fuselage.
             "main_gear_foot_fairings" => Vec::new(),
             _ if own(&["main_gear", "main_brace", "main_door"]) => side(Part::LeftGear, Part::RightGear),

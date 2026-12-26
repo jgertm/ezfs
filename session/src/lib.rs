@@ -11,6 +11,7 @@
 
 pub use airfield::{airport, index};
 
+pub mod rotorcraft;
 pub mod cause;
 pub mod ending;
 pub mod flight;

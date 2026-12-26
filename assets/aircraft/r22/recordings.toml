@@ -1,0 +1,50 @@
+# Recordings of the aircraft for its sound comparison: sound/README.md.
+
+[[recording]]
+power = "idle"
+place = "chase"
+video = "tVaGHt1rWoY" # BabbittdaWabbitt: an R22's start, seen from beside it, at some 55 %
+from = 70.0
+to = 78.0
+speed = 1410
+low_cut = 60.0
+
+[[recording]]
+power = "hover"
+place = "chase"
+video = "wptFW3bqZfc" # Sound FX: an R22 hovers, then passes overhead
+from = 14.0
+to = 22.0
+speed = 2530
+angle = 90.0
+low_cut = 80.0
+
+[[recording]]
+power = "hover"
+place = "cockpit"
+video = "M6r2RRsblQA" # Jeff Abbott: a lesson in the hover, a camera in the cabin
+from = 20.0
+to = 28.0
+speed = 2624
+
+[[recording]]
+power = "cruise"
+place = "cockpit"
+video = "RlRnIy9K-64" # Adventure Obscura: a flight over Las Vegas, a camera in the cabin
+from = 20.0
+to = 28.0
+speed = 2655
+airspeed = 43.0
+low_cut = 200.0
+
+# Its speed and its height are those of the engine's note, which falls from 86.5
+# to 81.7 Hz, by 2.9 Hz a second at the most.
+[[recording]]
+power = "flyover"
+place = "ground"
+video = "wptFW3bqZfc"
+from = 58.0
+to = 72.0
+speed = 2522
+low_cut = 80.0
+pass = { speed = 9.8, height = 8.0, at = 7.8 }

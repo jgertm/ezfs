@@ -10,7 +10,7 @@ use sim::atmosphere::Weather;
 use sim::{Aircraft, Earth, Geodetic, Telemetry};
 
 const KNOT: f64 = 1852.0 / 3600.0;
-const AIRCRAFT: [&str; 8] = ["c172sp", "pa28", "pc21", "sr22", "f4u", "t38a", "b738", "crj7"];
+const AIRCRAFT: [&str; 9] = ["c172sp", "pa28", "pc21", "sr22", "f4u", "t38a", "b738", "crj7", "r22"];
 
 fn aircraft(id: &str) -> Aircraft {
     Aircraft::from_json(&std::fs::read_to_string(format!("assets/aircraft/{id}/flight.json")).unwrap()).unwrap()
@@ -58,7 +58,7 @@ fn each_aircraft_flies_on_in_trim() {
         for (place, weather) in [([37.8, -122.4], Weather::STANDARD), ([-16.5, 179.999], wind), ([89.97, 20.0], Weather::STANDARD)] {
             let earth = Earth { weather, ..Earth::SMOOTH };
             for height in [1500.0, 6000.0] {
-                if height > 4000.0 && matches!(*id, "c172sp" | "pa28") {
+                if height > 4000.0 && matches!(*id, "c172sp" | "pa28" | "r22") {
                     continue;
                 }
                 let before = cruising(&ac, &earth, height);

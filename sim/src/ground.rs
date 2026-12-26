@@ -287,9 +287,10 @@ fn sink(mass: f64, wing_area: f64) -> f64 {
 /// at rest if that is more (23.499(a)). A skid bears all its travel.
 ///
 /// A transport has a design landing mass, `landing`, and 14 CFR 25.473: 10
-/// ft/s, with a lift of the whole weight.
-pub(crate) fn bears(mass: f64, landing: Option<f64>, wing_area: f64, contacts: &[Contact]) -> Vec<f64> {
-    let (mass, sink, lift) = landing.map_or((mass, sink(mass, wing_area), 2.0 / 3.0), |m| (m, 3.048, 1.0));
+/// ft/s, with a lift of the whole weight. A helicopter has no wing: 14 CFR
+/// 27.725, a drop of 13 inches with the same two thirds.
+pub(crate) fn bears(mass: f64, landing: Option<f64>, wing_area: Option<f64>, contacts: &[Contact]) -> Vec<f64> {
+    let (mass, sink, lift) = landing.map_or((mass, wing_area.map_or((2.0 * G0 * 13.0 * 0.0254).sqrt(), |area| sink(mass, area)), 2.0 / 3.0), |m| (m, 3.048, 1.0));
     const STEP: f64 = 1e-4;
     let hardest = |k: &Contact, mass: f64, sink: f64| {
         let (mut x, mut v, mut most) = (0.0, sink, 0.0f64);

@@ -51,6 +51,7 @@ CITY = ["low_over_the_city"]
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pa28:flight",
         "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/r22:flight",
         "//assets/aircraft/sr22:flight",
         "//assets/aircraft/t38a:flight",
         "//assets/airports",

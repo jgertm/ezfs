@@ -178,7 +178,12 @@ struct Rotor {
     // triangles: 0 at rest, 1 once the blur is wider than a pixel or two
     // at the tip (`render::gpu::rotor_handover`). y: the size of a texel
     // of the aircraft's shadow map, m, which its shadow is softened by.
+    // w: how far the blades rise along the axis for each m from it: the
+    // cone that a helicopter's lift bends them to.
     turn: vec4f,
+    // x: how dense the even disc under the blades' streaks is, in terms
+    // of the blades' mean cover (`View::aircraft_afterimage`).
+    afterimage: vec4f,
     // From the root to the tip, each at its middle: the angle a blade
     // covers seen along the axis, rad; where the first blade's middle
     // is, rad; how far its surface rises along the axis per metre across
@@ -613,6 +618,18 @@ fn rotor_cover(n: u32, r: f32, theta: f32, across: f32, blur: f32) -> f32 {
     let y = c - spacing * floor(c / spacing) + spacing * ceil(h / spacing);
     let second = blades_twice(y + h, width, spacing) - 2.0 * blades_twice(y, width, spacing) + blades_twice(y - h, width, spacing);
     return clamp(second / (h * h), 0.0, 1.0);
+}
+
+// How much the even disc that stays in the eye covers at a radius of rotor
+// `n` (`Rotor::afterimage`): the same at every angle and in every frame.
+fn rotor_afterimage(n: u32, r: f32, across: f32) -> f32 {
+    let rotor = rotors.rotors[n];
+    if rotor.afterimage.x <= 0.0 {
+        return 0.0;
+    }
+    let band = rotor_band(n, r);
+    let mean = min(band.x * abs(1.0 - band.z * across) * rotor.hub.w / 6.2831853, 1.0);
+    return min(rotor.afterimage.x * mean, 0.5);
 }
 
 // How far in front of a point at `at` in cascade `n` anything can be, m, at

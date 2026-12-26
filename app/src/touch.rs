@@ -510,6 +510,7 @@ fn status(app: &App) -> touch::view::Status {
     let look = app.flight.look.current(app.flight.camera);
     touch::view::Status {
         mode: app.touch.mode,
+        helicopter: app.aircraft.helicopter.is_some(),
         throttle: app.flight.controls.throttle,
         parked: app.flight.parking_brake,
         fullscreen_available: crate::fullscreen::available(&app.window),

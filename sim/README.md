@@ -34,6 +34,28 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
   It is 0.5 for the PC-21, from a pilot's report.
 - The slipstream rotation does not push the fuselage to one side.
 
+## Helicopters
+
+[helicopter.rs](src/helicopter.rs) gives the equations and their sources. A helicopter has one main rotor, one tail rotor, and one piston engine.
+
+| Term | Meaning |
+|---|---|
+| Autorotation | The descent of a helicopter without power. The air turns the rotor. |
+| Collective | The control that changes the pitch of all the main blades together. |
+| Cyclic | The control that tilts the disc of the main rotor. |
+
+- The model averages the loads of the blades over one turn. It omits the vibration of each blade passage.
+- The blades hinge at the shaft. The model omits offset hinges, hubs without hinges, and pitch changes from flapping.
+- Induced velocity has a mean and one gradient across the disc. Each has a delay.
+- The model includes ground effect, translational lift, the vortex ring state, and the stall of the retreating blade. It omits dynamic stall.
+- Ground effect uses a flat plane beneath the rotor. A slope or the edge of a roof has the same effect as level ground.
+- The tail rotor has its own inflow and its own vortex ring state, thus wind from the left can start a turn to the right. It omits the vortices of the main rotor.
+- The loss of the tail rotor thrust at the fins is a number in the data.
+- The hub meets the mast at a published angle. A hub that leans on the mast breaks it. The time to break it is an estimate.
+- The gains of the governor and the shape of the correlator are estimates.
+- The wake of the main rotor is a tube. Its speed doubles far below the disc. It meets the stabilizer, the fins, and the fuselage.
+- Twelve points on the edge of each disc strike the ground and solid objects. A main rotor that strikes something ends the flight.
+
 ## Engine and propeller
 
 - The model has a maximum of one engine with a propeller, and four jets: turbojets or turbofans. Induced velocity is uniform across the disc. The propeller inflow has no swirl.

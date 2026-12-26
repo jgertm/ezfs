@@ -12,7 +12,7 @@ the speeds its flight model gives (`flight_speeds.json`, written by
 tools/aircraft/model_speeds.rs). The page reads the output
 (app/src/assets.rs); the first entry is the default aircraft.
 
-Each entry carries the aircraft's five speeds for the pilot, from its
+Each entry carries the aircraft's speeds for the pilot, from its
 airframe file's `[speeds]` (see assets/aircraft/README.md, "Speeds for
 the pilot"), in the order the chooser shows them:
 
@@ -127,14 +127,16 @@ def speed(kind, table, modelled, where):
 
 
 def speeds(airframe, modelled, where):
-    """The five `[speeds]` of an airframe file, with the flight model's where it says so."""
+    """The `[speeds]` of an airframe file, five or a helicopter's four, with the flight model's where it says so."""
     tables = airframe.get("speeds", {})
-    unknown = [k for k in tables if k not in KINDS]
-    missing = [k for k in KINDS if k not in tables]
+    # A helicopter has no wing to rotate for the take-off.
+    kinds = [k for k in KINDS if k != "rotation" or "helicopter" not in airframe.get("aero", {})]
+    unknown = [k for k in tables if k not in kinds]
+    missing = [k for k in kinds if k not in tables]
     if unknown or missing:
         raise ValueError("{}: speeds {} are needed, each published, reported, worked out by rule or from the model; {} are missing, {} unknown".format(
-            where, list(KINDS), missing, unknown))
-    return [speed(kind, tables[kind], modelled, "{}: speeds.{}".format(where, kind)) for kind in KINDS]
+            where, kinds, missing, unknown))
+    return [speed(kind, tables[kind], modelled, "{}: speeds.{}".format(where, kind)) for kind in kinds]
 
 
 def designators(value, where):
@@ -168,17 +170,21 @@ def airspeed_marks(table, most, where):
 
 def panel(table, where):
     """An airframe file's `[panel]` as `instruments::Panel` reads it (app/src/instruments.rs); raises ValueError if it is not well formed."""
-    missing = [k for k in ("kind", "size", "centre", "scale", "attitude") if k not in table]
+    # A helicopter's has no attitude indicator.
+    level = table.get("kind") != "helicopter"
+    missing = [k for k in ("kind", "size", "centre", "scale") + (("attitude",) if level else ()) if k not in table]
     if missing:
         raise ValueError("{}: {} are missing".format(where, missing))
-    kind, size, face = table["kind"], table["size"], table["attitude"]
+    kind, size, face = table["kind"], table["size"], table.get("attitude")
     if not isinstance(kind, str) or not kind.replace("_", "").isalnum():
         raise ValueError("{}.kind: {!r} is not a panel kind".format(where, kind))
     if not isinstance(size, list) or len(size) != 2 or not all(isinstance(v, int) and v > 0 for v in size):
         raise ValueError("{}.size: a width and a height in panel pixels, not {!r}".format(where, size))
     if not isinstance(table["scale"], float) or table["scale"] <= 0:
         raise ValueError("{}.scale: metres for each panel pixel, not {!r}".format(where, table["scale"]))
-    if not isinstance(face.get("radius"), (int, float)) or face["radius"] <= 0:
+    if not level and face is not None:
+        raise ValueError("{}: the kind 'helicopter' has no attitude indicator".format(where))
+    if level and (not isinstance(face.get("radius"), (int, float)) or face["radius"] <= 0):
         raise ValueError("{}.attitude.radius: panel pixels, not {!r}".format(where, face.get("radius")))
     marks = table.get("transport")
     if (kind == "transport") != (marks is not None):
@@ -187,6 +193,11 @@ def panel(table, where):
         fields = ("airspeed", "mach", "fan", "fan_limit")
         numbers([marks.get(k) for k in fields], len(fields), where + ".transport")
         marks = {**{k: marks[k] for k in fields}, "tanks": numbers(marks.get("tanks"), 3, where + ".transport.tanks")}
+    turns = table.get("helicopter")
+    if level != (turns is None):
+        raise ValueError("{}: the kind 'helicopter', and no other, needs the record 'helicopter'".format(where))
+    if turns is not None:
+        turns = {k: numbers(turns.get(k), 2, where + ".helicopter." + k) for k in ("airspeed", "avoid", "turns", "limits", "manifold", "tanks")}
     arcs = table.get("airspeed")
     if (arcs is not None) != (kind in AIRSPEED_SCALES):
         raise ValueError("{}.airspeed: the kinds {} need it, and no other".format(where, list(AIRSPEED_SCALES)))
@@ -195,11 +206,12 @@ def panel(table, where):
         "size": size,
         "centre": numbers(table["centre"], 3, where + ".centre"),
         "scale": table["scale"],
-        "face": {
+        "face": None if face is None else {
             "eye": numbers(face.get("eye"), 3, where + ".attitude.eye"),
             "centre": numbers(face.get("centre"), 2, where + ".attitude.centre"),
             "radius": face["radius"],
         },
+        "helicopter": turns,
         "transport": marks,
         "airspeed": airspeed_marks(arcs, AIRSPEED_SCALES[kind], where + ".airspeed") if arcs else None,
     }

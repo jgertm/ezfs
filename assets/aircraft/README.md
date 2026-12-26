@@ -100,6 +100,7 @@ Add a `PanelKind` and its draw code for a new set of instruments.
 | `[[aero.surface]]` | Section key, span axis, stations, strips, controls, and symmetry |
 | `[[aero.body]]` | Cross-sections or projected areas for a drag body. Identify retractable parts. |
 | `[aero.propeller]` | Hub, diameter, blade count, pitch, rotation, section geometry, and shaft angles. Omit it for a jet. |
+| `[aero.helicopter]` | The records `main` and `tail`: hub, diameter, blade count, blade chords, and twist. Omit the propeller and the jets. |
 | `[[aero.jet]]` | Intake, nozzle, and engine angles. Use `mirror` for a pair. The flight model gives the engine in `[jet]`. |
 
 Give the published limits of the airframe in the `[structure]` record of `flight.toml`. See [`Structure`](../../sim/src/structure.rs).
@@ -138,6 +139,20 @@ Give a turbofan in `[turbofan]` instead. Fit it to the certified thrust and fuel
 - Use `flight_spoiler` for the panels that also roll the aircraft, and `ground_spoiler` for the others. Give `airbrake_flight`.
 - For a stabiliser that moves for trim, use the `elevator_trim` input with a chord fraction of one.
 - Give the decelerations of the autobrake in `autobrake`, the nose wheel's `tiller`, and the `landing_mass` in `[structure]`.
+
+### Helicopters
+
+The simulation reads the records of [helicopter.rs](../../sim/src/helicopter.rs). No code names a type.
+
+- Give the blade angles at the stops of each control in `[rotor.rigging]` and `[tail_rotor]`. Give the angle at which the hub meets the mast in `[rotor.stop]`.
+- Give the gears between the engine and the rotors in `[drive]`.
+- Give the sections, the inertias, the rotor speed limits, the governor, and the correlator in the `[helicopter]` records of `flight.toml`.
+- Give each skid two `[[contacts]]` with `skid = true`.
+- Give the marks of the dials in `[panel.helicopter]`, and use the panel kind `helicopter`.
+- Give each rotor a record in the `rotors` list of `[sound]`.
+- Set `pilot_gaze` in the model record if the pilot must look below the nose to see the panel.
+
+A tandem, a coaxial rotor, a turbine engine, and a hub without a hinge at the shaft need new code.
 
 ### Fast aircraft
 

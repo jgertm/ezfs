@@ -13,6 +13,8 @@
 //! - The flaps bear the pressure of the air at their position's limit
 //!   speed, and a load factor of their own if the handbook gives one.
 //! - The gear bears that of its limit speed while it is not up.
+//! - A main rotor bears its highest speed: the pull on its blades goes with
+//!   the square of it. It bears the limit load factor too.
 //! - Past the dive speed the control surfaces and then the tail flutter,
 //!   and break after some seconds: the faster, the sooner.
 
@@ -110,6 +112,9 @@ pub struct Strain {
     /// speed.
     pub speed: f64,
     pub dive: f64,
+    /// A helicopter's main rotor.
+    #[serde(default)]
+    pub rotor: f64,
 }
 
 /// `load`: the lift over the weight, up; `qbar`: the air's dynamic
@@ -119,14 +124,18 @@ pub fn strain(ac: &Aircraft, s: &State, load: f64, qbar: f64, mach: f64) -> Stra
     let speed = (2.0 * qbar / SEA_LEVEL_DENSITY).sqrt();
     let heavy = (crate::mass::properties(ac, s).mass / limits.mass).max(1.0);
     let whole = load * heavy / limits.load_factor[usize::from(load < 0.0)];
-    let wings = sides(ac, s).map(|side| whole * side);
+    let helicopter = ac.helicopter.as_ref().filter(|_| !s.damage.gone(Part::MainRotor));
+    let rotor = helicopter.map_or(0.0, |h| (s.rotors.speed / h.description.main.limits[1]).powi(2).max(whole));
+    let wings = if ac.helicopter.is_some() { [0.0; 2] } else { sides(ac, s).map(|side| whole * side) };
     let out = s.flap > OUT;
     let flaps = limits.flap_limit(s.flap).map_or(0.0, |v| (speed / v).powi(2)).max(limits.flaps_load_factor.filter(|_| out).map_or(0.0, |n| load / n));
     let gear = limits.gear.filter(|_| ac.gear_time.is_some() && s.gear < 1.0 - OUT).map_or(0.0, |v| (speed / v).powi(2));
     let over = |m: Option<f64>| m.map_or(0.0, |m| mach / m);
     let never = (speed / limits.never_exceed).max(over(limits.never_exceed_mach));
-    let dive = (speed / limits.dive.unwrap_or(limits.never_exceed * DIVE)).max(over(limits.dive_mach.or(limits.never_exceed_mach.map(|m| m * DIVE))));
-    Strain { wings, flaps, gear, speed: never, dive }
+    // A helicopter's speed ends where its blades stall.
+    let flutters = if ac.helicopter.is_some() { 0.0 } else { 1.0 };
+    let dive = flutters * (speed / limits.dive.unwrap_or(limits.never_exceed * DIVE)).max(over(limits.dive_mach.or(limits.never_exceed_mach.map(|m| m * DIVE))));
+    Strain { wings, flaps, gear, speed: never, dive, rotor }
 }
 
 /// How the lift that bends the wings is shared, each side over the mean
@@ -146,7 +155,7 @@ fn sides(ac: &Aircraft, s: &State) -> [f64; 2] {
 
 /// The damage after `dt` seconds under a strain.
 pub fn after_strain(ac: &Aircraft, d: Damage, strain: &Strain, dt: f64) -> Damage {
-    if strain.wings.iter().chain([&strain.flaps, &strain.gear, &strain.dive]).all(|&share| share <= 1.0) {
+    if strain.wings.iter().chain([&strain.flaps, &strain.gear, &strain.dive, &strain.rotor]).all(|&share| share <= 1.0) {
         return d;
     }
     let bears = [
@@ -157,6 +166,7 @@ pub fn after_strain(ac: &Aircraft, d: Damage, strain: &Strain, dt: f64) -> Damag
         (Part::LeftGear, strain.gear, 1.0),
         (Part::RightGear, strain.gear, RIGHT),
         (Part::CentreGear, strain.gear, RIGHT),
+        (Part::MainRotor, strain.rotor, 1.0),
     ];
     let bent = bears.into_iter().filter(|&(part, share, strength)| share > strength && !d.gone(part)).fold(d, |mut d, (part, share, strength)| {
         let share = share / strength;

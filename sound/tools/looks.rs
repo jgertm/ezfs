@@ -56,9 +56,26 @@ pub fn amplified(x: &[f32], gain: f64) -> Vec<f32> {
 
 /// A sound to `END`, at `CLIP`.
 pub fn ended(x: &[f32]) -> Clip {
-    let x = sound::spectrum::between(x, RATE, 0.0, END);
+    let x = sound::spectrum::between(&x[..x.len().min((SHOWN * RATE) as usize)], RATE, 0.0, END);
     let gain = CLIP / spectrum(&x).1.sqrt().max(1e-12);
-    Clip::new(ENDED, &amplified(&x, gain).into_iter().step_by(THIN).collect::<Vec<_>>())
+    thinned(&x, |_| gain)
+}
+
+/// A flight past a camera to `END`, all of it, at `CLIP` from second to second:
+/// a camera follows the level as the aircraft comes and goes.
+pub fn passing(x: &[f32]) -> Clip {
+    let x = sound::spectrum::between(x, RATE, 0.0, END);
+    let gains: Vec<f64> = x.chunks_exact(RATE as usize).map(|x| CLIP / spectrum(x).1.sqrt().max(1e-12)).collect();
+    thinned(&x, |i| {
+        let at = (i as f64 / RATE - 0.5).clamp(0.0, gains.len() as f64 - 1.0);
+        let [a, b] = [at as usize, at.ceil() as usize].map(|k| gains[k].ln());
+        (a + at.fract() * (b - a)).exp()
+    })
+}
+
+fn thinned(x: &[f32], gain: impl Fn(usize) -> f64) -> Clip {
+    let made: Vec<f32> = x.iter().enumerate().step_by(THIN).map(|(i, x)| sound::synth::limit(f64::from(*x) * gain(i)) as f32).collect();
+    Clip::new(ENDED, &made)
 }
 
 /// How far apart two spectra are over 50 Hz to 5 kHz: the root mean

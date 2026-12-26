@@ -257,7 +257,8 @@ pub struct Cabin {
     /// propeller's thrust per unit area of its disc: the blades' wakes in
     /// the slipstream strike the airframe, whose structure carries the
     /// blows in (`BLOWS`). Fitted to published cockpit levels and to
-    /// recordings (the aircraft's flight.toml says which).
+    /// recordings (the aircraft's flight.toml says which). The same of a
+    /// helicopter's main rotor in the hover (`rotor::wash`).
     pub transfer: f64,
     /// The cockpit's broadband over the wall pressure on its canopy (the
     /// net of its patches, `voices`), heard with that pressure's own
@@ -290,15 +291,20 @@ pub struct Aircraft {
     pub exhaust: Option<crate::exhaust::Exhaust>,
     /// Of an aircraft with jets.
     pub roars: [Roar; ROARS],
+    /// Of a helicopter.
+    pub rotors: [crate::rotor::Blades; crate::rotor::ROTORS],
+    /// The horn in its cockpit when the rotor is slow, Pa rms.
+    pub horn: f64,
 }
 
 /// The state heard, at an instant: the simulation's, in body axes
 /// (forward, right, down).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Inputs {
-    /// The propeller's speed, rad/s.
+    /// The propeller's speed, rad/s, or the engine's of a helicopter.
     pub shaft_speed: f64,
-    /// The propeller's thrust, N, and the torque that turns it, N m.
+    /// The propeller's thrust, N, and the torque that turns it, N m, or the
+    /// engine's of a helicopter.
     pub thrust: f64,
     pub torque: f64,
     /// A turbine's gas generator power, as a fraction of the rated power.
@@ -332,6 +338,9 @@ pub struct Inputs {
     pub ground: crate::ground::Below,
     /// How hard it rains at the listener, mm/h.
     pub rain: f64,
+    /// A helicopter's rotors, and whether the horn sounds.
+    pub rotors: [crate::rotor::Spin; crate::rotor::ROTORS],
+    pub horn: bool,
 }
 
 /// A tone, as p(t) = cos_part cos(phase) + sin_part sin(phase), Pa.
@@ -423,6 +432,9 @@ pub struct Voices {
     pub blasts: crate::Blasts,
     /// Outside, what the ground returns of all but the blasts.
     pub ground: crate::ground::Echo,
+    /// A helicopter's rotors, and its horn, Pa rms.
+    pub rotors: [crate::rotor::Beat; crate::rotor::ROTORS],
+    pub horn: f64,
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -792,27 +804,20 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
             }
         }
 
-        // Vortex noise, eq. (3): in their units, with the lift coefficient
-        // the thrust asks of the blades at 0.7 radius.
+        // In their units, with the blades at 0.7 radius.
         let area: f64 = b * blade_area(stations, r);
         let v07 = (0.7 * omega * r).hypot(along);
         if area > 0.0 && v07 > 1.0 && rho > 0.0 {
-            let lift = s.thrust.abs() / (0.5 * rho * v07 * v07 * area);
-            let (area_ft, v_ft) = (area / (FOOT * FOOT), v07 / FOOT);
-            let p300 = REFERENCE_PRESSURE * (VORTEX_K * area_ft * v_ft.powi(6) / 1e-16).sqrt() * (lift / VORTEX_LIFT);
-            let rms = p300 * (300.0 * FOOT) / g.distance;
-            // The projected thickness h = t cos(alpha) + c sin(alpha) at
-            // 0.7 radius, alpha from the lift coefficient by thin-aerofoil
-            // theory (2 pi a radian).
             let st = at(0.7);
-            let alpha = lift / std::f64::consts::TAU;
-            let projected = st.thickness * st.chord * alpha.cos() + st.chord * alpha.sin().abs();
-            let peak = VORTEX_STROUHAL * v07 / projected.max(1e-3) * heard;
-            // Fig. 10a's octaves fall about 5 dB an octave above the peak
-            // and are about flat in density below it: low-passed at the
-            // peak and at three times it, and high-passed two octaves below.
-            v.bands[VORTEX] = Band { low: peak / 4.0, high: peak, end: 3.0 * peak, rms };
+            v.bands[VORTEX] = vortex(area, v07, s.thrust, [st.chord, st.thickness], rho, g.distance, heard);
         }
+    }
+
+    for ((beat, blades), spin) in v.rotors.iter_mut().zip(&ac.rotors).zip(&s.rotors) {
+        *beat = crate::rotor::heard(blades, spin, s);
+    }
+    if s.inside && s.horn {
+        v.horn = ac.horn;
     }
 
     // From the level ahead to that behind evenly in decibels.
@@ -935,6 +940,20 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
             hold(tone, (i + 1) as f64 * v.blade_passing, STIFFNESS);
             hold(inside, (i + 1) as f64 * v.blade_passing, STIFFNESS);
         }
+        for (beat, blades) in v.rotors.iter_mut().zip(&ac.rotors) {
+            beat.inside = blades.inside;
+            for (i, tone) in beat.harmonics.iter_mut().enumerate() {
+                let open = *tone;
+                hold(tone, (i + 1) as f64 * beat.passing, STIFFNESS);
+                (tone.cos, tone.sin) = (tone.cos + blades.inside * (open.cos - tone.cos), tone.sin + blades.inside * (open.sin - tone.sin));
+            }
+        }
+        // The main rotor's wake beats on the cabin under it as each blade goes
+        // over the nose.
+        let wash = ac.cabin.transfer * crate::rotor::wash(&ac.rotors[0], &s.rotors[0], s);
+        for (i, tone) in v.rotors[0].harmonics.iter_mut().enumerate() {
+            tone.cos += wash * ((i + 1) as f64).powf(crate::rotor::WASHES);
+        }
         for (i, tone) in v.exhaust.0.iter_mut().enumerate() {
             hold(tone, (i + 1) as f64 * v.cycle, MOUNTS);
         }
@@ -942,6 +961,26 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
         v.bands[WING] = wing(&ac.airframe, s, rho, c, speed);
     }
     v
+}
+
+/// Vortex noise, eq. (3): of blades of an `area`, m^2, at a speed at 0.7
+/// radius, with the lift coefficient that the thrust asks of them there, and
+/// the chord, m, and the thickness of the section.
+pub(crate) fn vortex(area: f64, v07: f64, thrust: f64, [chord, thickness]: [f64; 2], rho: f64, distance: f64, heard: f64) -> Band {
+    let lift = thrust.abs() / (0.5 * rho * v07 * v07 * area);
+    let (area_ft, v_ft) = (area / (FOOT * FOOT), v07 / FOOT);
+    let p300 = REFERENCE_PRESSURE * (VORTEX_K * area_ft * v_ft.powi(6) / 1e-16).sqrt() * (lift / VORTEX_LIFT);
+    let rms = p300 * (300.0 * FOOT) / distance;
+    // The projected thickness h = t cos(alpha) + c sin(alpha) at
+    // 0.7 radius, alpha from the lift coefficient by thin-aerofoil
+    // theory (2 pi a radian).
+    let alpha = lift / std::f64::consts::TAU;
+    let projected = thickness * chord * alpha.cos() + chord * alpha.sin().abs();
+    let peak = VORTEX_STROUHAL * v07 / projected.max(1e-3) * heard;
+    // Fig. 10a's octaves fall about 5 dB an octave above the peak
+    // and are about flat in density below it: low-passed at the
+    // peak and at three times it, and high-passed two octaves below.
+    Band { low: peak / 4.0, high: peak, end: 3.0 * peak, rms }
 }
 
 /// The disc's axes: e1 the body's up across the shaft, e2 a quarter turn

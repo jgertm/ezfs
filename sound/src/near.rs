@@ -78,6 +78,10 @@ pub struct Rotor {
 /// for the propeller's 16 harmonics of the blade-passing frequency, which
 /// are the blade's harmonics m B of the shaft's.
 const SAMPLES_PER_BLADE: usize = 36;
+/// How far a blow on a blade pushes along its path, over what it pushes across
+/// the disc. An estimate: an R22 that comes on, whose tail rotor is seen from its
+/// edge, has that rotor's tones as loud as its engine's (wptFW3bqZfc, 60 s).
+const LEANS: f64 = 0.4;
 const MOST_SAMPLES: usize = 36 * 8;
 
 /// Harmonic m's complex amplitude, Pa, as p(t) = Re{P exp(-i m B Omega t)}
@@ -88,14 +92,25 @@ const MOST_SAMPLES: usize = 36 * 8;
 /// propeller's harmonic m is B times blade 0's harmonic m B of the
 /// shaft's speed: one blade is worked out, over one revolution.
 pub fn harmonics(rotor: &Rotor, forces: &[Source], listener: [f64; 3], out: &mut [(f64, f64)]) {
+    pass(rotor, forces, |_| [1.0, 0.0], 0.0, SAMPLES_PER_BLADE * rotor.blades as usize, listener, out);
+}
+
+/// The same for blades whose thrust varies round the turn: `load` is a blade's
+/// over its mean at an angle from e1, and its change with the angle. The
+/// blades have a thickness as well: each of their parts pushes aside a `mass`
+/// of air, kg, which is a source of volume. Its pressure is the second
+/// derivative of m / (4 pi r (1 - M_r)) in the listener's time (Farassat, eq.
+/// (55), for a part that is small beside the waves). `samples` a turn.
+pub fn pass(rotor: &Rotor, forces: &[Source], load: impl Fn(f64) -> [f64; 2], mass: f64, samples: usize, listener: [f64; 3], out: &mut [(f64, f64)]) {
     let c = rotor.speed_of_sound;
     let omega = rotor.speed;
     let b = rotor.blades as usize;
-    let samples = (SAMPLES_PER_BLADE * b).min(MOST_SAMPLES);
+    let samples = samples.min(MOST_SAMPLES);
     let revolution = std::f64::consts::TAU / omega;
     let dt = revolution / samples as f64;
     let u = rotor.velocity;
     let mut p = [0.0f64; MOST_SAMPLES];
+    let mut pushed = [0.0f64; MOST_SAMPLES];
     for f in forces {
         let rho = f.z * rotor.radius;
         let thrust = rotor.thrust * f.thrust / b as f64;
@@ -108,7 +123,7 @@ pub fn harmonics(rotor: &Rotor, forces: &[Source], listener: [f64; 3], out: &mut
             (y, radial, path)
         };
         let mut tau = f64::NAN;
-        for (n, sample) in p[..samples].iter_mut().enumerate() {
+        for (n, (sample, pushed)) in p[..samples].iter_mut().zip(&mut pushed).enumerate() {
             let t = dt * n as f64;
             let x = [
                 listener[0] + u[0] * t,
@@ -155,12 +170,17 @@ pub fn harmonics(rotor: &Rotor, forces: &[Source], listener: [f64; 3], out: &mut
             let mach_dot = [-rho * omega * omega * radial[0] / c, -rho * omega * omega * radial[1] / c, -rho * omega * omega * radial[2] / c];
             // The force on the air: the thrust's reaction aft, and the blade
             // pushing the air along its path; its rate as the path turns.
+            let [now, change] = load(omega * tau);
+            // What a blade drags varies with what it lifts.
+            let leans = tangential + LEANS * thrust;
+            let (tangential, drags) = (tangential + leans * (now - 1.0), leans * change * omega);
+            let (thrust, rises) = (thrust * now, thrust * change * omega);
             let l = [
                 -thrust * rotor.axis[0] + tangential * path[0],
                 -thrust * rotor.axis[1] + tangential * path[1],
                 -thrust * rotor.axis[2] + tangential * path[2],
             ];
-            let l_dot = [-tangential * omega * radial[0], -tangential * omega * radial[1], -tangential * omega * radial[2]];
+            let l_dot: [f64; 3] = std::array::from_fn(|i| -tangential * omega * radial[i] - rises * rotor.axis[i] + drags * path[i]);
             let mr = dot(hat, mach);
             let one = 1.0 - mr;
             let lr = dot(l, hat);
@@ -170,6 +190,7 @@ pub fn harmonics(rotor: &Rotor, forces: &[Source], listener: [f64; 3], out: &mut
                 + (lr - dot(l, mach)) / (r * r * one * one)
                 + (mr - m2) * lr / (r * r * one * one * one))
                 / (4.0 * std::f64::consts::PI);
+            *pushed += mass / (4.0 * std::f64::consts::PI * r * one);
         }
     }
     for (i, o) in out.iter_mut().enumerate() {
@@ -178,7 +199,9 @@ pub fn harmonics(rotor: &Rotor, forces: &[Source], listener: [f64; 3], out: &mut
         // cos and sin of the order's angle at each sample, by rotation.
         let (s1, c1) = (std::f64::consts::TAU * order / samples as f64).sin_cos();
         let (mut cs, mut sn) = (1.0, 0.0);
-        for v in &p[..samples] {
+        let square = if mass > 0.0 { (order * omega).powi(2) } else { 0.0 };
+        for (v, pushed) in p[..samples].iter().zip(&pushed) {
+            let v = v - square * pushed;
             a += v * cs;
             bb += v * sn;
             (cs, sn) = (cs * c1 - sn * s1, sn * c1 + cs * s1);

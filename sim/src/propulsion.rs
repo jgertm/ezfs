@@ -218,6 +218,15 @@ impl Engine {
         }
     }
 
+    /// The absolute pressure in a piston engine's manifold, Pa, with the
+    /// throttle at an opening; ambient for a turbine, which has none.
+    pub fn manifold_pressure(&self, throttle: f64, speed: f64, air: &Air) -> f64 {
+        match self {
+            Engine::Piston(p) => air.pressure * p.manifold(throttle, speed),
+            Engine::Turboprop(_) => air.pressure,
+        }
+    }
+
     /// The shaft speed it is rated at, rad/s.
     pub fn rated_speed(&self) -> f64 {
         match self {

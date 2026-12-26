@@ -84,6 +84,10 @@ pub enum Action {
     Flaps,
     PitchTrim,
     LevelTrim,
+    /// A helicopter's governor, and its throttle: its twist grip closed, or
+    /// not.
+    Governor,
+    Throttle,
     /// Opens the autopilot's panel, whose rows are the next ones.
     Panel,
     RollTrim,
@@ -118,7 +122,7 @@ pub struct Row {
 }
 
 /// The list's order.
-const ORDER: [Action; 15] = [
+const ORDER: [Action; 17] = [
     Action::Gear,
     Action::Airbrake,
     Action::Reverse,
@@ -127,6 +131,8 @@ const ORDER: [Action; 15] = [
     Action::LandingLights,
     Action::Fuel,
     Action::MapRange,
+    Action::Throttle,
+    Action::Governor,
     Action::Flaps,
     Action::PitchTrim,
     Action::LevelTrim,
@@ -158,10 +164,12 @@ pub(crate) fn has(ac: &Aircraft, action: Action) -> bool {
         Action::Reverse => ac.jets.iter().any(|j| j.engine.reverses()),
         Action::Autobrake => !ac.description.autobrake.is_empty(),
         Action::Flaps => ac.description.flaps.contains_key(&sim::aircraft::Input::Flap),
-        Action::RollTrim => ac.lateral_trim.aileron.is_some_and(|t| t.cockpit.is_some()),
-        Action::YawTrim => ac.lateral_trim.rudder.is_some_and(|t| t.cockpit.is_some()),
+        Action::RollTrim => ac.helicopter.is_some() || ac.lateral_trim.aileron.is_some_and(|t| t.cockpit.is_some()),
+        Action::YawTrim => ac.helicopter.is_some() || ac.lateral_trim.rudder.is_some_and(|t| t.cockpit.is_some()),
         Action::YawDamper => ac.lateral_trim.rudder.is_some_and(|t| t.damper.is_some()),
-        Action::ExteriorLights | Action::LandingLights | Action::Fuel | Action::PitchTrim | Action::LevelTrim | Action::Panel | Action::MapRange => true,
+        Action::ExteriorLights | Action::LandingLights | Action::Fuel | Action::PitchTrim | Action::MapRange => true,
+        Action::LevelTrim | Action::Panel => crate::autopilot::fitted(ac),
+        Action::Governor | Action::Throttle => ac.helicopter.is_some(),
         a => PANEL.contains(&a),
     }
 }
@@ -216,7 +224,13 @@ fn row(ac: &Aircraft, flight: &Flight, action: Action) -> Row {
     let on = |v| if v { "on" } else { "off" }.to_string();
     // To the step: a tenth of a percent (`input::trim::STEP`).
     let trim = |v: f64| format!("{:+.1}%", v * 100.0);
+    let helicopter = ac.helicopter.is_some();
     let (label, group, value) = match action {
+        Action::Throttle => ("Throttle", 2, if c.grip == Some(crate::rotorcraft::CLOSED) { "idle" } else { "open" }.to_string()),
+        Action::Governor => ("Governor", 2, on(!c.governor_off)),
+        Action::PitchTrim if helicopter => ("Cyclic fore/aft", 2, trim(c.trim)),
+        Action::RollTrim if helicopter => ("Cyclic left/right", 2, trim(c.roll_trim)),
+        Action::YawTrim if helicopter => ("Pedals", 2, trim(c.yaw_trim)),
         Action::Gear => ("Gear", 0, if c.gear > 0.5 { "up" } else { "down" }.to_string()),
         Action::Airbrake => ("Airbrake", 0, if c.airbrake > 0.5 { "out" } else if c.spoilers_armed { "armed" } else { "in" }.to_string()),
         Action::Reverse => ("Reverse", 0, on(c.reverse > 0.0)),
@@ -387,6 +401,8 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
             let (now, all) = (i32::from(flight.map_range), MAP_RANGES.len() as i32);
             flight.map_range = if direction == 0 { (now + 1) % all } else { (now + direction.signum()).clamp(0, all - 1) } as u8;
         }
+        Action::Throttle => c.grip = crate::rotorcraft::turned(toggle(c.grip != Some(crate::rotorcraft::CLOSED))),
+        Action::Governor => c.governor_off = !toggle(!c.governor_off),
         Action::Flaps => c.flaps = flap_lever(ac, c.flaps, if direction < 0 { -1 } else { 1 }),
         Action::PitchTrim => c.trim = (c.trim + step * flight.trim_rate).clamp(-1.0, 1.0),
         Action::LevelTrim => flight.actions.asked |= direction == 0,

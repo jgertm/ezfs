@@ -64,7 +64,8 @@ fn kept_speed(ac: &Aircraft, earth: &Earth, before: &Flight) -> Option<f64> {
 /// in the air there, or a start's.
 fn speed(ac: &Aircraft, earth: &Earth, before: &Flight, at: Geodetic) -> f64 {
     let Some(kept) = kept_speed(ac, earth, before) else {
-        return flight::true_airspeed(earth, at, flight::approach_speed(ac)).max(LEAST_SPEED);
+        let least = if ac.helicopter.is_some() { 0.0 } else { LEAST_SPEED };
+        return flight::true_airspeed(earth, at, flight::approach_speed(ac)).max(least);
     };
     let wanted = flight::true_airspeed(earth, at, kept);
     let state = State::at(at, 0.0, wanted);
@@ -133,6 +134,7 @@ pub fn begin(ac: &Aircraft, earth: &Earth, before: &Flight, lat: f64, lon: f64, 
         cutoff: old.cutoff && !before.state.crashed,
         shut: if before.state.crashed { Default::default() } else { old.shut },
         damper_off: old.damper_off,
+        governor_off: old.governor_off,
         by_position: old.by_position,
         ..Controls::default()
     };

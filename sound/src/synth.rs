@@ -11,6 +11,7 @@
 use crate::blasts::Sounding;
 use crate::exhaust::ORDERS;
 use crate::ground::Return;
+use crate::rotor::{ROTORS, blow};
 use crate::model::{self, BANDS, Band, CORE, HISS, JET, RAIN, RESONANCES, SHOCK, Tone, Voices, WALL, WHINES};
 
 /// How long the voices take to follow a change, s: the time constant.
@@ -67,6 +68,20 @@ const UNEVEN: f64 = 0.4;
 const STRENGTH: f64 = 0.25;
 const PROMPT: f64 = 0.0017;
 
+/// The horn of a Robinson with a slow rotor: its first harmonic, Hz, and the
+/// amplitudes of the first seven. From two recordings in the cockpit, of an R22
+/// (5mzJBUV-tXg, 55 to 59 s and 79 to 83 s) and an R44 (Xip9GtCBi-k, 24 s),
+/// whose cabins and cameras change the levels: a mean.
+const HORN: f64 = 824.7;
+const HORN_HARMONICS: [f64; 7] = [0.14, 0.6, 0.7, 0.13, 0.5, 0.1, 0.02];
+
+/// How far each of a helicopter's rotors' harmonics wanders, rms over the
+/// mean, and over how many blade passings: the air that a blade meets is never
+/// the same twice. In recordings of the R22 the harmonics of the tail rotor
+/// above the second hardly stand out of the noise about them.
+const BUFFETS: f64 = 0.6;
+const BUFFET: f64 = 3.0;
+
 /// The noise of the broadband sources, a stream of its own.
 const KEY: noise::Key = noise::ENGINE_SOUND.key();
 /// Its parts after those of the bands, which share one between two: a new
@@ -119,6 +134,12 @@ pub struct Synth {
     /// Another aircraft's guns.
     theirs: Sounding,
     their_noise: u32,
+    /// A helicopter's rotors: their phases, in passings, the passings since the
+    /// start, their hiss's filters and noise.
+    beats: [(f64, u64); ROTORS],
+    hisses: [[f64; 3]; ROTORS],
+    beat_noise: u32,
+    horn_phase: f64,
     ground: Return,
     follow: f64,
     /// How much of the sound is gone (`Blasts::hush`).
@@ -248,6 +269,10 @@ impl Synth {
             their_noise: noise::xxh32(KEY.0, &[PULSES + 3, 1]),
             blast_noise: noise::xxh32(KEY.0, &[PULSES + 3]),
             ground: Return::new(rate, noise::xxh32(KEY.0, &[PULSES + 4 + model::RINGS.div_ceil(2) as u32])),
+            beats: [(0.0, 0); ROTORS],
+            hisses: [[0.0; 3]; ROTORS],
+            beat_noise: noise::xxh32(KEY.0, &[PULSES + 6 + model::RINGS.div_ceil(2) as u32]),
+            horn_phase: 0.0,
             follow: 1.0 - (-1.0 / (SMOOTHING * rate)).exp(),
             hushed: 0.0,
         }
@@ -296,6 +321,27 @@ impl Synth {
             let w = w / (1.0 + 2.0 * (WANDER * target.unsteady).powi(2)).sqrt();
             *tone = turned((1.0 + at(0)) * w, at(1) * w)(tone);
         }
+        let mut beating = [false; ROTORS];
+        for (r, (aim, now)) in aim.rotors.iter_mut().zip(&mut self.now.rotors).enumerate() {
+            beating[r] = aim.passing > 0.0 || now.hiss.rms > 1e-9;
+            if aim.passing <= 0.0 {
+                // One that is gone dies away as it was.
+                *aim = crate::rotor::Beat { harmonics: [Tone::default(); crate::rotor::HARMONICS], hiss: Band { rms: 0.0, ..now.hiss }, ..*now };
+                continue;
+            }
+            let (phase, passes) = self.beats[r];
+            let t = (passes as f64 + phase) / BUFFET;
+            let even = 1.0 / (1.0 + 2.0 * BUFFETS * BUFFETS).sqrt();
+            for (i, tone) in aim.harmonics.iter_mut().enumerate() {
+                let w = alias((i + 1) as f64 * aim.passing, rate) * even;
+                let at = |part: u32| BUFFETS * now_and_next(self.beat_noise, t, (4 * i + 2 * r) as u32 + part);
+                *tone = turned((1.0 + at(0)) * w, at(1) * w)(tone);
+            }
+            now.hiss = Band { rms: now.hiss.rms, ..aim.hiss };
+            (now.blows, now.inside) = (aim.blows, aim.inside);
+        }
+        let hiss_gains = self.now.rotors.map(|b| [b.hiss.low, b.hiss.high, b.hiss.end].map(|f| gain(f.max(1.0), rate)));
+        let hiss_norms = self.now.rotors.map(|b| if b.hiss.high > 0.0 { 1.0 / band_variance(&b.hiss, rate).sqrt() } else { 0.0 });
         let inside = if target.cabin > 0.0 { 1.0 } else { 0.0 };
         // The canopy's corner is held where it was when the listener steps
         // out, so that the fade out of the cabin is a fade.
@@ -408,6 +454,47 @@ impl Synth {
                 inside.cos += k * (aim_inside.cos - inside.cos);
                 inside.sin += k * (aim_inside.sin - inside.sin);
                 structure += inside.cos * c + inside.sin * s;
+            }
+
+            // A helicopter's rotors, and what of their hiss comes in by the gaps.
+            let mut gaps = 0.0;
+            if beating != [false; ROTORS] {
+                let h = noise::xxh32(self.beat_noise, &[self.sample as u32, (self.sample >> 32) as u32, u32::MAX]);
+                for r in (0..ROTORS).filter(|r| beating[*r]) {
+                    let (now, aim) = (&mut now.rotors[r], &aim.rotors[r]);
+                    now.passing += if now.passing > 0.0 { k * (aim.passing - now.passing) } else { aim.passing };
+                    let (phase, passes) = &mut self.beats[r];
+                    *phase += now.passing / rate;
+                    if *phase >= 1.0 {
+                        *phase -= 1.0;
+                        *passes += 1;
+                    }
+                    let turn = std::f64::consts::TAU * *phase;
+                    let (s1, c1) = turn.sin_cos();
+                    let (mut c, mut s) = (1.0, 0.0);
+                    for (tone, aim) in now.harmonics.iter_mut().zip(&aim.harmonics) {
+                        (c, s) = (c * c1 - s * s1, s * c1 + c * s1);
+                        tone.cos += k * (aim.cos - tone.cos);
+                        tone.sin += k * (aim.sin - tone.sin);
+                        p += tone.cos * c + tone.sin * s;
+                    }
+                    now.hiss.rms += k * (aim.hiss.rms - now.hiss.rms);
+                    let ([low, high, end], state) = (hiss_gains[r], &mut self.hisses[r]);
+                    let x = white(h, r);
+                    let x = x - lowpass(x, &mut state[0], low);
+                    let x = lowpass(lowpass(x, &mut state[1], high), &mut state[2], end);
+                    let hiss = now.hiss.rms * hiss_norms[r] * blow(now, *phase) * x;
+                    p += hiss;
+                    gaps += now.inside * hiss;
+                }
+            }
+            now.horn += k * (aim.horn - now.horn);
+            let mut horn = 0.0;
+            if now.horn > 1e-9 {
+                self.horn_phase = (self.horn_phase + HORN / rate).fract();
+                for (i, level) in HORN_HARMONICS.iter().enumerate() {
+                    horn += now.horn * std::f64::consts::SQRT_2 * level * (std::f64::consts::TAU * (i + 1) as f64 * self.horn_phase).sin();
+                }
             }
 
             // The engine's own sound, apart: the structure carries it in.
@@ -551,7 +638,7 @@ impl Synth {
             // The wall's pressure reaches the cockpit by the cabin's own
             // paths (`Cabin::wall`), with its own spectrum: not through the
             // canopy's mass law.
-            let mut y = p + self.inside * (through - p) + now.engine * e + wall + structure + shaft + back + self.inside * shaken;
+            let mut y = p + self.inside * (through - p) + now.engine * e + wall + structure + shaft + horn + back + self.inside * (shaken + gaps);
             for (state, b) in self.room.iter_mut().zip(bells).filter(|(_, b)| b[0] > 0.0) {
                 y += self.inside * (bell(y, state, b) - y);
             }

@@ -67,7 +67,7 @@ pub struct Rates {
     pub angular_acceleration: DVec3,
     /// Rate of change of the engine's speed, rad/s^2.
     pub shaft_acceleration: f64,
-    /// Rate at which a governor turns the blades, rad/s.
+    /// Rate at which a propeller's governor turns the blades, rad/s.
     pub pitch_rate: f64,
     /// How hard the airframe is loaded.
     pub strain: Strain,
@@ -112,7 +112,8 @@ fn rates_after(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -
 
     // The shaft, and what it does to the airframe.
     let shaft = ac.rotor.axis * ac.rotor.direction;
-    let shaft_acceleration = (e.engine_torque - e.rotor.torque) / ac.rotor.inertia;
+    let shaft_acceleration = e.rotors.map_or((e.engine_torque - e.rotor.torque) / ac.rotor.inertia, |t| t.engine_acceleration);
+    let mast = ac.helicopter.as_ref().zip(e.rotors).map_or(DVec3::ZERO, |(h, t)| h.momentum(t.acceleration));
     let spin = spin(ac, s);
     // The gas turns a jet's spool, and leaves without swirl: what speeds
     // it up is taken from the airframe.
@@ -125,7 +126,7 @@ fn rates_after(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -
             j.axis * j.engine.momentum(&change)
         })
         .sum();
-    let moment = e.loads.moment + ground.moment - shaft * (ac.rotor.inertia * shaft_acceleration) - spools;
+    let moment = e.loads.moment + ground.moment - shaft * (ac.rotor.inertia * shaft_acceleration) - spools - mast;
 
     let earth_rate = s.att.conjugate() * ROTATION;
     let w = s.omega + earth_rate;
@@ -162,7 +163,8 @@ fn rates_after(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -
 }
 
 /// The angular momentum of what spins on board, body axes, N m s: the
-/// propeller and its shaft, and the jets' spools.
+/// propeller and its shaft, and the jets' spools. A helicopter's main rotor
+/// hangs on a hinge, and holds back only a turn about its shaft.
 pub fn spin(ac: &Aircraft, s: &State) -> DVec3 {
     ac.rotor.axis * (ac.rotor.direction * ac.rotor.inertia * s.engine_speed)
         + ac.jets.iter().zip(&s.jets).map(|(j, now)| j.axis * j.engine.momentum(now)).sum::<DVec3>()
@@ -179,6 +181,7 @@ pub fn spooled(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> State {
 pub fn relaxed(ac: &Aircraft, s: &State, e: &Evaluation, dt: f64) -> State {
     let mut next = State {
         induced: relax(s.induced, e.rotor.induced_target, e.rotor.induced_rate, dt, 1.0),
+        rotors: ac.helicopter.as_ref().zip(e.rotors).map_or(s.rotors, |(h, t)| h.settled(&s.rotors, &t, dt)),
         core: relax(s.core, e.core_target, e.core_rate, dt, 1.0),
         jets: std::array::from_fn(|i| {
             let (now, run) = (s.jets[i], &e.jets[i]);
@@ -247,14 +250,29 @@ pub fn step(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -> S
         used: crate::fuel::after(ac, s, &r.evaluation.fuel_flow, dt),
         load_factor: r.load_factor(),
         pitching: r.angular_acceleration.y,
-        damage: if earth.loads_break { after_strain(ac, s.damage.after(ac, c, dt), &r.strain, dt) } else { s.damage.after(ac, c, dt) },
+        damage: damaged(ac, earth, s, c, &r.strain, dt),
         crashed: s.crashed || (r.crashed && !earth.loads_break),
+        rotors: ac.helicopter.as_ref().zip(r.evaluation.rotors).map_or(s.rotors, |(h, t)| h.after(&s.rotors, &t, dt)),
         ..relaxed(ac, s, &r.evaluation, dt)
     };
     let next = if earth.loads_break { after_landing(ac, &r.ground, next) } else { next };
+    let next = if ac.helicopter.is_some() { wreck::after_blades(ac, earth, s, next) } else { next };
     let next = after_strikes(ac, earth.solids, s, next);
     // The airframe itself touches nothing in a flight that goes well.
     if next.crashed || r.crashed { wreck::after_touches(ac, earth, s, next, r.on_ground) } else { next }
+}
+
+/// The damage after `dt`, by its fires and by what the airframe bears.
+fn damaged(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, strain: &Strain, dt: f64) -> crate::damage::Damage {
+    let burnt = s.damage.after(ac, c, dt);
+    if !earth.loads_break {
+        return burnt;
+    }
+    let strained = after_strain(ac, burnt, strain, dt);
+    match ac.helicopter.as_ref().map_or(0.0, |h| h.bumps(&s.rotors)) {
+        0.0 => strained,
+        rate => strained.struck(ac, Part::MainRotor, rate * dt),
+    }
 }
 
 /// With less lever than this the engines idle, for what works by itself

@@ -10,7 +10,7 @@ use audio::Audio;
 use cases::{ROUND, Recording, Recordings, cases, heard};
 use clap::Parser;
 use flights::{Listeners, RATE, wav};
-use looks::{amplified, apart, ended, level, spectrum};
+use looks::{amplified, apart, ended, level, passing, spectrum};
 use page::{Band, Clip, Recorded, Round, Sound};
 use sound::spectrum::level_a;
 use std::path::{Path, PathBuf};
@@ -82,6 +82,7 @@ fn round(ac: &sound::Aircraft, s: &sound::Inputs) -> Round {
         }),
         engine: levels(|v| {
             v.harmonics = Default::default();
+            v.rotors = Default::default();
             for i in [sound::model::WING, sound::model::VORTEX] {
                 v.bands[i].rms = 0.0;
             }
@@ -151,7 +152,8 @@ fn main() {
             for b in &bands {
                 println!("  {:.0} Hz: {:.1} dB, {:.1} in the recording", b.at, b.change, b.recording);
             }
-            Recorded { source: format!("https://www.youtube.com/watch?v={}&t={:.0}s", r.video, r.from), recording: ended(&real), synthesizer: ended(&there), look, there: Some(there_look), bands }
+            let clip = if r.pass.is_some() { passing } else { ended };
+            Recorded { source: format!("https://www.youtube.com/watch?v={}&t={:.0}s", r.video, r.from), recording: clip(&real), synthesizer: clip(&there), look, there: Some(there_look), bands }
         });
         page::Case {
             power: c.power.into(),

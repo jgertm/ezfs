@@ -1185,7 +1185,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // until let go (`Flight::captures`).
     if !pause_input { for command in commands { if !app.flight.captures(command, app.pads.pad.as_ref()) { obey(app, command); } } }
     app.hud.set("pad", &input::gamepad::describe(&app.pads));
-    app.hud.set_html("help-rows", &hud::help_table(&input::help(air_combat::taught(app), flying_pad(app))));
+    app.hud.set_html("help-rows", &hud::help_table(&input::help(air_combat::taught(app), flying_pad(app), app.aircraft.helicopter.is_some())));
     let setup = match &app.setup {
         Some(setup) => input::setup::panel(setup, app.saved.contains_key(&setup.id)),
         None if app.setup_note.is_empty() => app.start.note.as_ref().filter(|(_, until)| app.flight.utc < *until).map_or(String::new(), |(note, _)| note.clone()),
@@ -1209,7 +1209,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let family = tutorial::family(app);
     let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused };
     let water = |lat: f64, lon: f64| map::is_water(&app.map, &app.site, &cache.tiles, lat.to_degrees(), lon.to_degrees());
-    let (flight, mut view, telemetry, load_factor, waiting, datum_height, camera_height, heard, passing, run, lesson, combat, sight, smoke) = with_solids(&app.geoid, &cache.tiles, air(&app.flight), app.marine.as_ref(), &water, &solids, app.start.settings.damage, |earth| {
+    let (flight, mut view, telemetry, drive, load_factor, waiting, datum_height, camera_height, heard, passing, run, lesson, combat, sight, smoke) = with_solids(&app.geoid, &cache.tiles, air(&app.flight), app.marine.as_ref(), &water, &solids, app.start.settings.damage, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
@@ -1310,7 +1310,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let passing = air_combat::passing(&app.aircraft, earth, combat.as_ref(), &flight, view.camera_pos);
         heard.0.blasts = burning::heard(&smoke, heard.0.blasts, view.camera_pos, heard.0.speed_of_sound);
         heard.0.blasts = ending::heard(&flight, app.cause, heard.0.blasts);
-        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, camera_height, heard, passing, run, lesson, combat, sight, smoke)
+        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), sim::telemetry::drive(&app.aircraft, earth, &flight.state, &flight.controls), load_factor, waiting, datum_height, camera_height, heard, passing, run, lesson, combat, sight, smoke)
     });
     let held = app.placing.is_some() || telemetry.height < TERRAIN_NEEDED_BELOW;
     let lost = if waiting && held && app.pause.is_none() { ground_lost(app, &cache, &telemetry) } else { None };
@@ -2140,7 +2140,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let ui = (hud_visible || cockpit).then(|| {
             let mut frame = render::ui::Frame::new(app.renderer.size(), app.pause.is_some());
             if cockpit && app.pause.is_none() && let Some(panel) = &app.entries[app.entry].panel {
-                instruments::draw(&mut frame, panel, &telemetry, &automatics_shown(&app.flight, &telemetry),
+                instruments::draw(&mut frame, panel, &telemetry, &automatics_shown(&app.flight, &telemetry), drive.as_ref(),
                     app.flight.state.omega, app.visual.model.aircraft.pilot_eye + scene::lean(&app.flight).as_vec3(), view.camera_rot.conjugate() * view.aircraft_rot, view.fov_y,
                     &mut |frame, rect| cockpit_map::draw(app, frame, rect, &telemetry, view.sun.direction));
             }

@@ -14,6 +14,8 @@
 //! - `stall_clean`, `stall_full`: the stall flaps up and with full flap,
 //!   flown as a handbook's is, at 3000 ft (`measure::stall_flown`).
 //!
+//! A helicopter's has none of them.
+//!
 //! At these speeds and heights an equivalent airspeed is a calibrated
 //! one to well under a knot.
 
@@ -48,6 +50,10 @@ pub fn stall(ac: &sim::Aircraft, flap: f64) -> f64 {
 fn main() -> Result<(), String> {
     let cli = Cli::parse();
     let ac = flightlab::load(cli.flight.to_str().ok_or("a path that is not text")?);
+    // A helicopter has no stall that sets a speed, and its book gives the rest.
+    if ac.helicopter.is_some() {
+        return std::fs::write(&cli.out, "{}\n").map_err(|e| format!("{}: {e}", cli.out.display()));
+    }
     // The two stalls at once: each is some forty trims, one after another.
     let (stall_clean, stall_full) = std::thread::scope(|scope| {
         let clean = scope.spawn(|| stall(&ac, 0.0));

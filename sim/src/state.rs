@@ -11,6 +11,7 @@ use crate::aircraft::{Aircraft, Contact, MAX_STRIPS};
 use crate::damage::Damage;
 use crate::earth::Earth;
 use crate::fuel::MAX_TANKS;
+use crate::helicopter::Rotors;
 use crate::ground::MAX_CONTACTS;
 use crate::jet::{Jet, MAX_JETS};
 use geodesy::gravity::normal_gravity;
@@ -97,6 +98,9 @@ pub struct State {
     /// The pitch acceleration of the last step, rad/s^2, for the same.
     #[serde(default)]
     pub pitching: f64,
+    /// A helicopter's rotors.
+    #[serde(default)]
+    pub rotors: Rotors,
     /// What has left each tank since the aircraft was loaded, kg: see `fuel`.
     #[serde(default)]
     pub used: [f64; MAX_TANKS],
@@ -170,6 +174,14 @@ pub struct Controls {
     /// The switch of a stability augmenter (`aircraft::Damper`), off.
     #[serde(default)]
     pub damper_off: bool,
+    /// The switch of a helicopter's governor, off; and where the pilot's hand
+    /// turns the twist grip (`helicopter::Rotors::grip`), None for a loose
+    /// hand. The collective is `throttle`, up at 1, and a helicopter's trims
+    /// set where the cyclic and the pedals rest.
+    #[serde(default)]
+    pub governor_off: bool,
+    #[serde(default)]
+    pub grip: Option<f64>,
     /// Interpret pitch, roll, and yaw as position requests for a scripted pilot. See `controls` for the reference positions.
     /// The available pilot force limits the response. For hands-off flight, disable position control and request zero force.
     #[serde(default)]
@@ -224,6 +236,7 @@ impl State {
             stick: DVec3::ZERO,
             load_factor: 1.0,
             pitching: 0.0,
+            rotors: Rotors::default(),
             used: [0.0; MAX_TANKS],
             damage: Damage::default(),
             around: crate::wind::Around::starting(0.0),
@@ -249,7 +262,7 @@ impl State {
         let engine_speed = match ac.rotor.governor {
             Some(g) => g.set(c.throttle),
             None if ac.rotor.present() => self.engine_speed,
-            None => 0.0,
+            None => ac.helicopter.as_ref().map_or(0.0, |h| h.description.throttle.speed),
         };
         let mach = self.vel.length() / air.speed_of_sound;
         State {
@@ -258,6 +271,7 @@ impl State {
                 ac.jets.get(i).map_or(Jet::default(), |j| j.engine.steady(&air, mach, c.throttle, !c.cutoff && !c.shut[i]))
             }),
             engine_speed,
+            rotors: self.rotors.turning(ac),
             blade_pitch: ac.rotor.pitch_along(self.vel.length(), engine_speed),
             gear: if ac.gear_time.is_some() { c.gear.clamp(0.0, 1.0) } else { 0.0 },
             flap: c.flaps.clamp(0.0, 1.0),
@@ -276,7 +290,11 @@ impl State {
         State {
             att: level.att * att,
             // Idling, near enough; the engine settles it.
-            engine_speed: ac.engine.map_or(0.0, |e| crate::propulsion::rad_per_s(700.0).min(0.5 * e.rated_speed())),
+            engine_speed: match (&ac.helicopter, ac.engine) {
+                (Some(h), _) => h.description.throttle.speed,
+                (None, e) => e.map_or(0.0, |e| crate::propulsion::rad_per_s(700.0).min(0.5 * e.rated_speed())),
+            },
+            rotors: Rotors::default().turning(ac),
             jets: std::array::from_fn(|i| {
                 ac.jets.get(i).map_or(Jet::default(), |j| Jet { speed: j.engine.idle_speed(), ..Jet::default() })
             }),
@@ -303,7 +321,8 @@ impl State {
     /// the ground under it, the pitch and roll, the tyres' deflections
     /// (those of a small move of the whole aircraft along the ground
     /// since they were relaxed: along, across and a turn about the
-    /// vertical) and the engine's speed. Where it stands and which way it
+    /// vertical) and the engine's speed, or a helicopter's twist grip, whose
+    /// rotors turn as fast as the governor holds them. Where it stands and which way it
     /// points are as asked. Between solves the states that relax (the
     /// propeller's induced velocity, the circulations, a turbine's gas
     /// generator) are let settle where it stands. A governed propeller's
@@ -370,10 +389,16 @@ impl Rest {
             0.0,
             0.0,
             0.0,
-            parked.engine_speed,
+            if ac.helicopter.is_some() { 0.0 } else { parked.engine_speed },
         ];
         let blade_pitch = ac.rotor.governor.map_or(0.0, |g| g.low_stop(true, c.throttle));
-        let base = State { blade_pitch, flap: c.flaps, ..parked };
+        // A helicopter without fuel has let its rotors run down.
+        let stopped = ac.helicopter.is_some() && c.cutoff;
+        let turning = State { engine_speed: 0.0, rotors: Default::default(), ..parked };
+        let base = State { blade_pitch, flap: c.flaps, ..if stopped { turning } else { parked } };
+        // A rotor's air is moving before its thrust is asked for: without it
+        // the tail rotor pushes three times as hard, and turns the skids.
+        let base = if ac.helicopter.is_some() { breathed(ac, earth, base, c) } else { base };
         let base = crate::dynamics::spooled(ac, earth, &base, c);
         Rest { lat, lon, heading, controls: *c, ground, x, base, rounds: 0, done: None }
     }
@@ -398,8 +423,10 @@ impl Rest {
                 pos: to_ecef(Geodetic { lat, lon, height: ground + x[0] }),
                 att: level * DQuat::from_euler(EulerRot::ZYX, heading, x[1], x[2]),
                 tyres,
-                engine_speed: x[6],
-                ..*base
+                ..match ac.helicopter {
+                    Some(_) => State { rotors: Rotors { grip: GRIP * x[6], ..base.rotors }, ..*base },
+                    None => State { engine_speed: x[6], ..*base },
+                }
             }
         };
         // What is left of the accelerations: body axes, m/s^2 and
@@ -408,7 +435,9 @@ impl Rest {
             let r = crate::dynamics::rates(ac, earth, s, c);
             let a = s.att.conjugate() * r.acceleration;
             let w = r.angular_acceleration;
-            [a.x, a.y, a.z, w.x, w.y, w.z, r.shaft_acceleration]
+            // Rotors that stand still ask nothing of the grip.
+            let shaft = if ac.helicopter.is_some() && s.engine_speed == 0.0 { s.rotors.grip } else { r.shaft_acceleration };
+            [a.x, a.y, a.z, w.x, w.y, w.z, shaft]
         };
         let size = |r: &[f64; N]| r.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
 
@@ -450,10 +479,7 @@ impl Rest {
             }
             // The air's states settle where it stands, a second of them,
             // and the gas generator goes to what the engine asks of it.
-            let settled = (0..SETTLE.0).fold(pose(&x, &base), |s, _| {
-                let e = crate::dynamics::rates(ac, earth, &s, c).evaluation;
-                crate::dynamics::relaxed(ac, &s, &e, SETTLE.1)
-            });
+            let settled = breathed(ac, earth, pose(&x, &base), c);
             return Rest { x, base: crate::dynamics::spooled(ac, earth, &settled, c), rounds: rounds + 1, ..self };
         }
         let s = pose(&x, &base);
@@ -469,12 +495,23 @@ impl Rest {
     }
 }
 
+/// `s` once the air's states have settled where it stands.
+fn breathed(ac: &Aircraft, earth: &Earth, s: State, c: &Controls) -> State {
+    (0..SETTLE.0).fold(s, |s, _| {
+        let e = crate::dynamics::rates(ac, earth, &s, c).evaluation;
+        crate::dynamics::relaxed(ac, &s, &e, SETTLE.1)
+    })
+}
+
 /// What `State::at_rest` solves for, and how far each is nudged to see
 /// what it does: m, rad, m, rad/s.
-const N: usize = 7;
+pub(crate) const N: usize = 7;
 const NUDGE: [f64; N] = [1e-6, 1e-6, 1e-6, 1e-6, 1e-6, 1e-6, 1e-4];
 /// The longest step Newton's method takes in each.
 const STRIDE: [f64; N] = [0.01, 0.01, 0.01, 0.002, 0.002, 0.002, 50.0];
+
+/// The turn of a helicopter's twist grip for each of the last of them.
+const GRIP: f64 = 0.01;
 
 /// Accelerations below which an aircraft counts as at rest, m/s^2 and
 /// rad/s^2.
@@ -490,7 +527,7 @@ const ROUNDS: u32 = 8;
 const SETTLE: (usize, f64) = (50, 0.02);
 
 /// Solves `a x = b` by Gaussian elimination with partial pivoting.
-fn solve(mut a: [[f64; N]; N], mut b: [f64; N]) -> Option<[f64; N]> {
+pub(crate) fn solve(mut a: [[f64; N]; N], mut b: [f64; N]) -> Option<[f64; N]> {
     for col in 0..N {
         let pivot = (col..N).max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs()))?;
         if a[pivot][col].abs() < 1e-12 {

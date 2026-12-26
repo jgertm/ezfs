@@ -247,6 +247,10 @@ pub struct Past {
 
 /// Whether nobody would fly so on purpose.
 fn out_of_control(t: &Telemetry) -> bool {
+    // A main rotor so slow that its blades stall.
+    if t.rotor.is_some_and(|r| r.stalled) {
+        return true;
+    }
     let (bank, down) = (t.roll.to_degrees().abs(), -t.pitch.to_degrees());
     t.stalled || (bank > BANKED && down > DIVES) || down > PLUNGES
 }
@@ -295,7 +299,7 @@ fn gusts(ac: &Aircraft, earth: &Earth, (before, after): (&State, &State), dt: f6
 /// that the aircraft needs to fly. Without power it glides (`powerless`).
 fn lost(before: &State, after: &State, any: bool) -> bool {
     use Part::*;
-    let needs = |p| any || matches!(p, Fuselage | LeftWing | RightWing | LeftTip | RightTip | LeftTail | RightTail | Fin | Elevator | Rudder | LeftAileron | RightAileron);
+    let needs = |p| any || matches!(p, Fuselage | LeftWing | RightWing | LeftTip | RightTip | LeftTail | RightTail | Fin | Elevator | Rudder | LeftAileron | RightAileron | MainRotor | TailRotor);
     Part::ALL.into_iter().any(|p| needs(p) && after.damage.gone(p) && !before.damage.gone(p))
 }
 
@@ -378,17 +382,18 @@ impl Past {
         } else {
             Met::Air
         };
-        self.met(ac, earth, before, &was, met)
+        self.met(ac, earth, before, &was, met, after.damage.gone(Part::MainRotor))
     }
 
-    fn met(&self, ac: &Aircraft, earth: &Earth, before: &State, was: &Telemetry, met: Met) -> End {
+    fn met(&self, ac: &Aircraft, earth: &Earth, before: &State, was: &Telemetry, met: Met, bumped: bool) -> End {
         let height = geodesy::from_ecef(before.pos).height;
         // Or it has just rolled off an edge, and falls.
         let rolls = was.on_ground || self.roll.is_some_and(|r| (r.landed && r.lasted < LANDS && self.aloft < BOUNCES) || r.dropped(self.aloft, height));
         End {
             met,
             at: [was.lat, was.lon],
-            adrift: self.is_adrift(),
+            // Nothing but the way it is flown breaks a main rotor in the air.
+            adrift: self.is_adrift() || (met == Met::Air && bumped),
             powerless: self.powerless.filter(|_| self.silent >= POWERLESS),
             // One that touches down as it breaks has not rolled yet.
             roll: self.roll.filter(|_| rolls),
@@ -403,7 +408,7 @@ impl Past {
         let hit = self.hit || (met == Met::Rounds && before.damage != after.damage);
         let ends = after.crashed && !before.crashed;
         if ends || (self.first.is_none() && lost(before, after, false)) {
-            let end = self.met(ac, earth, before, &sim::telemetry(ac, earth, before), met);
+            let end = self.met(ac, earth, before, &sim::telemetry(ac, earth, before), met, false);
             return Past { hit, first: Some(end), ..self };
         }
         Past { hit, ..self }
@@ -413,7 +418,12 @@ impl Past {
 /// Whether an aircraft that meets the surface lands on it.
 fn lands(ac: &Aircraft, earth: &Earth, s: &State) -> bool {
     let (path, slope) = steepness(earth, s);
-    path < STEEP.to_radians() && slope < SLOPES.to_radians() && sim::telemetry(ac, earth, s).ias < FAST * crate::flight::stall_speed(ac)
+    let slow = sim::telemetry(ac, earth, s).ias < FAST * crate::flight::stall_speed(ac);
+    // A helicopter comes down as steeply as it likes.
+    if ac.helicopter.is_some() {
+        return slow && slope < SLOPES.to_radians();
+    }
+    path < STEEP.to_radians() && slope < SLOPES.to_radians() && slow
 }
 
 /// The angle between the path and the surface under the aircraft, rad: over

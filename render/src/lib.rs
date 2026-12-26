@@ -405,6 +405,13 @@ pub struct View {
     /// their average over it (`model::rotors`). The exposure is the
     /// display's frame time, or a still's shutter.
     pub aircraft_sweep: Vec<f32>,
+    /// How far the blades of a node that is a rotor rise out of its plane,
+    /// m for each m from the axis: a helicopter's cone. 0 for all else.
+    pub aircraft_cone: Vec<f32>,
+    /// How dense the even disc is that stays in the eye when a node's
+    /// blades pass too slowly to blur into one in a frame, in terms of
+    /// their mean cover; 0 for none. It has no phase, so it cannot flicker.
+    pub aircraft_afterimage: Vec<f32>,
     /// Whether the aircraft is drawn at all. If not it casts no shadow
     /// either: the picture is of the world without it.
     pub aircraft_drawn: bool,
