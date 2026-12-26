@@ -20,7 +20,7 @@
 
 use std::sync::Arc;
 
-use glam::{DVec3, Quat, Vec3};
+use glam::{DMat3, DVec3, Quat, Vec3};
 
 use crate::aircraft::Aircraft;
 use crate::damage::{Damage, PARTS, Part};
@@ -324,7 +324,12 @@ impl Solid {
         let (low, high) = around(&[from, to], radius + THICK);
         let mut best: Option<(DVec3, f64)> = None;
         let mut triangle = |[a, b, c]: [DVec3; 3]| {
-            let out = (b - a).cross(c - a).normalize_or_zero();
+            let normal = (b - a).cross(c - a);
+            // Most are seen from behind, and cost no root.
+            if (centre - a).dot(normal) <= 0.0 {
+                return;
+            }
+            let out = normal.normalize_or_zero();
             let (was, is) = ((from - a).dot(out), (to - a).dot(out));
             let depth = radius - is;
             if out == DVec3::ZERO || depth <= 0.0 || (centre - a).dot(out) < BESIDE || (is < -THICK && was < 0.0) || best.is_some_and(|(_, b)| b <= depth) {
@@ -345,9 +350,15 @@ impl Solid {
         } else {
             self.tree.near(low, high, &mut |n| {
                 let p = &self.places[n as usize];
-                let there = |v: DVec3| p.translation.as_dvec3() + p.rotation.as_dquat() * (p.scale.as_dvec3() * v);
-                self.shape.triangles.iter().for_each(|t| triangle(t.map(|n| there(self.shape.corners[n as usize].as_dvec3()))));
-                false
+                let turn = DMat3::from_quat(p.rotation.as_dquat()) * DMat3::from_diagonal(p.scale.as_dvec3());
+                let there = |v: DVec3| p.translation.as_dvec3() + turn * v;
+                let (back, scale) = (p.rotation.as_dquat().conjugate(), p.scale.as_dvec3());
+                let own = |v: DVec3| back * (v - p.translation.as_dvec3()) / scale;
+                let (low, high) = around(&[own(from), own(to)], (radius + THICK) / scale.abs().min_element());
+                self.shape.tree.near(low, high, &mut |n| {
+                    triangle(self.shape.triangles[n as usize].map(|n| there(self.shape.corners[n as usize].as_dvec3())));
+                    false
+                })
             });
         }
         best

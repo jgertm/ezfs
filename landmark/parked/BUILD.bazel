@@ -3,7 +3,7 @@ load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 # The playable aircraft as they stand parked (README.md).
 rust_library(
     name = "parked",
-    srcs = ["foil.rs", "lib.rs", "outline.rs", "rod.rs", "simplify.rs", "soup.rs", "surface.rs"],
+    srcs = ["closed.rs", "foil.rs", "lib.rs", "outline.rs", "rod.rs", "simplify.rs", "soup.rs", "surface.rs"],
     crate_root = "lib.rs",
     visibility = ["//visibility:public"],
     deps = [
@@ -26,6 +26,7 @@ rust_library(
         ":parked",
         "//landmark/format",
         "//landmark/records",
+        "//noise",
         "@crates//:glam",
         "@crates//:serde",
         "@crates//:serde_json",
@@ -51,6 +52,6 @@ rust_test(
     size = "small",
     crate = ":parked",
     # The playable models that the outlines are held against.
-    data = ["//assets/aircraft/%s:%s.glb" % (name, name) for name in ["b738", "c172sp", "crj7", "pa28"]],
+    data = ["//assets/aircraft/%s:%s.glb" % (name, name) for name in ["b738", "c172sp", "crj7", "pa28", "sr22"]],
     tags = ["cpu:4"],
 )

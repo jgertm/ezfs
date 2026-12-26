@@ -1,12 +1,32 @@
 load("//tools/rust:defs.bzl", "rust_library", "rust_test")
 
+# Maps with a quick hash of integers, for the tools and the page.
+rust_library(
+    name = "ids",
+    srcs = ["src/ids.rs"],
+    crate_root = "src/ids.rs",
+    visibility = ["//visibility:public"],
+)
+
+rust_test(
+    name = "ids_test",
+    size = "small",
+    crate = ":ids",
+)
+
 # What the build's tools share for their own speed: phase timings and
 # work spread over the cores.
 rust_library(
     name = "laps",
-    srcs = glob(["src/**/*.rs"]),
+    srcs = glob(
+        ["src/**/*.rs"],
+        exclude = ["src/ids.rs"],
+    ),
     visibility = ["//visibility:public"],
-    deps = ["@crates//:rayon"],
+    deps = [
+        ":ids",
+        "@crates//:rayon",
+    ],
 )
 
 rust_test(

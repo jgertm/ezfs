@@ -35,6 +35,39 @@ pub fn segment(p: DVec2, a: DVec2, b: DVec2) -> f64 {
     p.distance(a + d * t)
 }
 
+/// Whether the line from `a` to `b` crosses that from `c` to `d`.
+pub fn crosses(a: DVec2, b: DVec2, c: DVec2, d: DVec2) -> bool {
+    let side = |p: DVec2, q: DVec2, r: DVec2| (q - p).perp_dot(r - p);
+    side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0
+}
+
+/// Whether a place is in a ring, which may be concave.
+pub fn inside(p: DVec2, ring: &[DVec2]) -> bool {
+    let mut inside = false;
+    for (n, a) in ring.iter().enumerate() {
+        let b = ring[(n + 1) % ring.len()];
+        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+/// Whether two lines, each closed or open, are nearer than `gap`.
+pub fn nearer(a: &[DVec2], b: &[DVec2], gap: f64, closed: [bool; 2]) -> bool {
+    let bounds = |line: &[DVec2]| line.iter().fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(low, high), &p| (low.min(p), high.max(p)));
+    let ((al, ah), (bl, bh)) = (bounds(a), bounds(b));
+    if (al - gap).cmpgt(bh).any() || (bl - gap).cmpgt(ah).any() {
+        return false;
+    }
+    if (closed[1] && inside(a[0], b)) || (closed[0] && inside(b[0], a)) {
+        return true;
+    }
+    let sides = |line: &[DVec2], closed: bool| (0..line.len() - usize::from(!closed)).map(|n| (line[n], line[(n + 1) % line.len()])).collect::<Vec<_>>();
+    let far = sides(b, closed[1]);
+    sides(a, closed[0]).iter().any(|&(p, q)| far.iter().any(|&(r, s)| crosses(p, q, r, s) || segment(p, r, s).min(segment(q, r, s)).min(segment(r, p, q)).min(segment(s, p, q)) < gap))
+}
+
 /// Whether a way has one of a key's values.
 pub fn tagged(way: &Way, key: &str, values: &[&str]) -> bool {
     way.tags.get(key).is_some_and(|v| values.contains(&v.as_str()))

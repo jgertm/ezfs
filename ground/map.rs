@@ -55,6 +55,15 @@ pub const COVERS: [Cover; 10] = [
     Cover::Plaza,
 ];
 
+/// Whether the wiki's value of `surface` is one that is not paved.
+fn soft(surface: &str) -> bool {
+    matches!(surface, "grass" | "dirt" | "earth" | "ground" | "gravel" | "fine_gravel" | "unpaved" | "sand" | "water")
+}
+
+/// How wide a taxiway is where the map does not say, m: 35 ft, taxiway design
+/// group 2 of FAA AC 150/5300-13B, table 4-2.
+const TAXIWAY: f64 = 10.7;
+
 /// The cover an area's tags say, by the wiki's values.
 pub fn cover_of<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> Option<Cover> {
     let tags: HashMap<&str, &str> = tags.collect();
@@ -80,6 +89,7 @@ pub fn cover_of<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> Option<Co
         (_, _, "forest" | "meadow" | "farmland" | "orchard" | "vineyard" | "greenfield" | "quarry" | "landfill" | "construction" | "brownfield" | "salt_pond" | "military", _) => Cover::Land,
         (.., "wood" | "scrub" | "grassland" | "heath" | "wetland" | "beach" | "sand" | "bare_rock" | "scree" | "cliff" | "water" | "bay" | "mud") => Cover::Land,
         _ if tag("place") == "square" || (tag("area") == "yes" && matches!(tag("highway"), "pedestrian" | "footway")) => Cover::Plaza,
+        _ if tag("aeroway") == "apron" && !soft(tag("surface")) => if tag("surface") == "concrete" { Cover::Plaza } else { Cover::Parking },
         _ if tag("aeroway") == "aerodrome" => Cover::Land,
         _ => return None,
     })
@@ -163,10 +173,15 @@ pub fn read(map: &mapfile::Map, within: Bounds, jurisdiction: Jurisdiction) -> R
     let roads = map.gather(mapfile::WAYS, |element, out| {
         let Element::Way(way) = element else { return };
         let tag = |key: &str| way.tags().find(|&(k, _)| k == key).map(|(_, v)| v);
-        let Ok(Some(road)) = rules::describe(&tag, jurisdiction) else { return };
+        let (half, walks) = if matches!(tag("aeroway"), Some("taxiway" | "taxilane")) && !soft(tag("surface").unwrap_or("")) {
+            (tag("width").and_then(|w| w.parse().ok()).filter(|w| (3.0..80.0).contains(w)).unwrap_or(TAXIWAY) * 0.5, false)
+        } else {
+            let Ok(Some(road)) = rules::describe(&tag, jurisdiction) else { return };
+            (road.width * 0.5, walks(road.class))
+        };
         let points: Vec<Option<Point>> = way.refs().map(place).collect();
         out.extend(points.windows(2).filter_map(|pair| {
-            Some(Piece { half: road.width * 0.5, walks: walks(road.class), ends: [pair[0]?, pair[1]?] })
+            Some(Piece { half, walks, ends: [pair[0]?, pair[1]?] })
         }));
     })?;
     laps::lap("ground: roads");
@@ -255,6 +270,8 @@ mod tests {
         assert_eq!(of(&[("amenity", "parking"), ("parking", "underground")]), None);
         assert_eq!(of(&[("amenity", "parking"), ("building", "yes")]), None);
         assert_eq!(of(&[("leisure", "pitch"), ("sport", "tennis")]), Some(Cover::Plaza));
+        assert_eq!(of(&[("aeroway", "apron")]), Some(Cover::Parking));
+        assert_eq!(of(&[("aeroway", "apron"), ("surface", "grass")]), None);
         assert_eq!(of(&[("leisure", "pitch"), ("sport", "soccer")]), Some(Cover::Lawn));
         assert_eq!(of(&[("highway", "residential")]), None);
     }

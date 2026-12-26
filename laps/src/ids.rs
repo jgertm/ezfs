@@ -48,6 +48,11 @@ pub type IdMap<V> = HashMap<i64, V, BuildHasherDefault<IdHasher>>;
 /// read out of one in its own order must be sorted, as with `IdMap`.
 pub type CellMap<V> = HashMap<(i32, i32), V, BuildHasherDefault<IdHasher>>;
 
+/// A map from the keys of what is drawn, which each frame asks for hundreds of
+/// times: integers, or pairs of them.
+pub type KeyMap<K, V> = HashMap<K, V, BuildHasherDefault<IdHasher>>;
+pub type KeySet<K> = HashSet<K, BuildHasherDefault<IdHasher>>;
+
 /// A set of ids.
 pub type IdSet = HashSet<i64, BuildHasherDefault<IdHasher>>;
 

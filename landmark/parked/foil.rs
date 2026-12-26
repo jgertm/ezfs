@@ -95,12 +95,14 @@ impl Foil {
     }
 
     /// The sections with their edges carried across notches narrower than
-    /// about three times `tolerance`: a fin has one under the rudder.
+    /// about three times `tolerance` or a thirtieth of its height: a fin has
+    /// one under the rudder, where a section would open a slit through it.
     fn closed(&self, tolerance: f32) -> Vec<Chord> {
         let all = &self.chords;
         if !matches!(self.way, Way::Up) {
             return all.clone();
         }
+        let tolerance = tolerance.max((all[all.len() - 1].out - all[0].out) / 100.0);
         let ends = all[0].out..all[all.len() - 1].out - 3.0 * tolerance;
         let near = |n: usize| all.iter().filter(move |c| (c.out - all[n].out).abs() <= 1.5 * tolerance);
         let wide: Vec<[f32; 2]> = (0..all.len()).map(|n| [near(n).map(|c| c.lead.x).fold(f32::NEG_INFINITY, f32::max), near(n).map(|c| c.trail.x).fold(f32::INFINITY, f32::min)]).collect();
@@ -177,17 +179,20 @@ impl Foil {
                 [c.lead].into_iter().chain(between).chain([c.trail]).collect()
             })
         }).collect();
-        let vertex = |out: &mut Builder, n: usize, side: usize, k: usize, finish: u8| {
+        let vertex = |out: &mut Builder, piece: usize, n: usize, side: usize, k: usize, finish: u8| {
             let row = &measured[n][side];
             let slope = (row[(k + 1).min(row.len() - 1)] - row[k.saturating_sub(1)]).normalize_or_zero();
             // Square to the outline, out of it.
             let square = if side == 0 { Vec2::new(slope.y, -slope.x) } else { Vec2::new(-slope.y, slope.x) };
             // And to the line of like places from root to tip: a winglet's
-            // is steep.
+            // is steep, and the wing it stands on is flat to its foot.
             let at = |n: usize| self.way.place(chords[n].out, measured[n][side][k].x, measured[n][side][k].y);
             let flat = self.way.place(0.0, square.x, square.y).normalize_or(Vec3::Z);
-            let out_way = (at((n + 1).min(chords.len() - 1)) - at(n.saturating_sub(1))).normalize_or_zero();
-            let normal = (flat - out_way * flat.dot(out_way)).normalize_or(flat);
+            let along = |piece: usize| (at(piece + 1) - at(piece)).normalize_or_zero();
+            let (own, other) = (along(piece), along(if piece == n { n.saturating_sub(1) } else { n.min(chords.len() - 2) }));
+            let out_way = if own.dot(other) > crate::CREASE { (own + other).normalize_or_zero() } else { own };
+            let across = self.way.place(0.0, slope.x, slope.y).cross(out_way).normalize_or(flat);
+            let normal = across * if across.dot(flat) < 0.0 { -1.0 } else { 1.0 };
             let all = measured[n].iter().flatten();
             let [low, high] = all.fold([Vec2::INFINITY, Vec2::NEG_INFINITY], |[a, b], &p| [a.min(p), b.max(p)]);
             let (middle, half) = ((low + high) / 2.0, ((high - low) / 2.0).max(Vec2::splat(1e-3)));
@@ -215,7 +220,7 @@ impl Foil {
                         }
                     }
                     let finish = (0..=255u8).max_by_key(|f| found[usize::from(*f)]).expect("a finish");
-                    let [a, b, c, d] = [(n, k), (n, k + 1), (n + 1, k + 1), (n + 1, k)].map(|(n, k)| vertex(&mut out, n, side, k, finish));
+                    let [a, b, c, d] = [(n, k), (n, k + 1), (n + 1, k + 1), (n + 1, k)].map(|(at, k)| vertex(&mut out, n, at, side, k, finish));
                     for t in [[a, b, c], [a, c, d]] {
                         out.triangle(if turned(side) { [t[0], t[2], t[1]] } else { t });
                     }
@@ -226,7 +231,7 @@ impl Foil {
         let n = chords.len() - 1;
         for k in 0..count {
             let finish = self.slice(chords[n].out).column((chords[n].lead.x + chords[n].trail.x) / 2.0).map_or(crate::finish::GREY, |c| c[0].1);
-            let [a, b, c, d] = [(0, k), (0, k + 1), (1, k + 1), (1, k)].map(|(side, k)| vertex(&mut out, n, side, k, finish));
+            let [a, b, c, d] = [(0, k), (0, k + 1), (1, k + 1), (1, k)].map(|(side, k)| vertex(&mut out, n - 1, n, side, k, finish));
             for t in [[a, b, c], [a, c, d]] {
                 out.triangle(if turned(1) { [t[0], t[2], t[1]] } else { t });
             }

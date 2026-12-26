@@ -108,6 +108,16 @@ enum Command {
         osm: PathBuf,
     },
     #[cfg(tool_map)]
+    /// Cut the map about every airfield of a region: a list of extracts.
+    OsmAirfields {
+        /// South, west, north and east edges, degrees.
+        #[arg(long, value_delimiter = ',', allow_negative_numbers = true)]
+        bounds: Vec<f64>,
+        #[arg(long)]
+        out: PathBuf,
+        osm: PathBuf,
+    },
+    #[cfg(tool_map)]
     /// Count what a region has mapped that could be a landmark.
     OsmCensus {
         /// South, west, north and east edges, degrees; the whole file without.
@@ -534,6 +544,8 @@ fn run(command: Command) -> Result<(), String> {
             laps::lap("write map extracts");
             Ok(())
         },
+        #[cfg(tool_map)]
+        Command::OsmAirfields { bounds: edges, out, osm } => write(&out, &osm::airfields(&osm, bounds(&edges)?)?),
         #[cfg(tool_map)]
         Command::OsmCensus { bounds: edges, out, osm } => {
             let bounds = edges.as_deref().map(bounds).transpose()?;

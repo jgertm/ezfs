@@ -54,6 +54,7 @@ _SHARED_DEPS = [
     "//input",
     "//land",
     "//landmark/format",
+    "//laps:ids",
     "//lessons",
     "//lights",
     "//model",
@@ -1414,6 +1415,7 @@ rust_test(
     crate_root = "src/held.rs",
     edition = "2024",
     size = "small",
+    deps = ["//laps:ids"],
 )
 
 rust_test(

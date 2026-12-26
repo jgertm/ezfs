@@ -219,6 +219,11 @@ pub fn doing<'a>(controls: impl IntoIterator<Item = &'a Control>, function: Func
 }
 
 impl Own {
+    /// What its controls are, wherever they stand: all that the help shows.
+    pub fn controls(&self) -> (Kind, &[&'static Control], &[&'static Control]) {
+        (self.kind, &self.buttons, &self.axes)
+    }
+
     /// What each of the pad's buttons is, a gamepad's too.
     pub fn buttons(&self) -> &[&'static Control] {
         static STANDARD: OnceLock<Vec<&'static Control>> = OnceLock::new();

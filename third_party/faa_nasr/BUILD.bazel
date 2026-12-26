@@ -12,6 +12,12 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+alias(
+    name = "airports",
+    actual = "@apt//:APT_BASE.csv",
+    visibility = ["//visibility:public"],
+)
+
 # The class airspace shapefile and the fixes' table, for the pause
 # menu's map (//assets/chart).
 alias(

@@ -1101,7 +1101,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
         }
         // What each binding does, then its keys and, with a pad that
         // flies, its pad's.
-        Screen::Keys => input::help(crate::air_combat::taught(app), crate::flying_pad(app), app.aircraft.helicopter.is_some())
+        Screen::Keys => input::help(crate::air_combat::taught(app), crate::flying_pad(app).map(|pad| &pad.own), app.aircraft.helicopter.is_some())
             .into_iter()
             .map(|b| {
                 let (what, rest) = b.split_last().expect("a binding does something");

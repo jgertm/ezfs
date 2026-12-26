@@ -33,6 +33,7 @@ These rules give the cover at a location:
 - An area of homes, shops, or works gets the mixture for that land use.
 - Without a map area, the building footprints near the location show the land use and the building density.
 - Streets are asphalt. Their footpaths are concrete.
+- An apron, a taxiway and a taxilane are asphalt, or concrete if the map says so. An unpaved one has no cover.
 - The [`noise`](../noise/README.md) stream `GROUND_COVER` makes one cover of the mixture stronger in each sample.
 
 Two tile levels above the finest level, half of the roof colour is in the cover. All of it is in the coarser levels.

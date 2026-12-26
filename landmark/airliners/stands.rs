@@ -5,12 +5,14 @@
 //! place (`chance`).
 
 use geodesy::Geodetic;
-use glam::{DVec2, DVec3};
+use glam::DVec2;
 use landmark_records::{
     osm::Extract,
     plan::Plan,
-    stands::{self, FACING, LeadIn, segment},
+    stands::{self, FACING, LeadIn, nearer},
 };
+
+use parked_stand::chance;
 
 use crate::kinds::{B738, B77W, B789, CRJ7, Type};
 
@@ -34,13 +36,6 @@ const TAXILANE: f64 = 22.5;
 /// choices.
 const SERVED: f64 = 24.0;
 const WIDE_BRIDGES: usize = 2;
-
-/// A value from 0 to 1 for a stand: the world's `PARKED_AIRCRAFT` stream
-/// at the metre cell of the ellipsoid under it, and what it is for.
-pub fn chance(foot: DVec3, purpose: u32) -> f64 {
-    let [x, y, z] = noise::surface(foot, 1.0).map(|c| c.floor() as i64 as u32);
-    f64::from(noise::xxh32(noise::PARKED_AIRCRAFT.key().0, &[x, y, z, purpose])) / 4_294_967_296.0
-}
 
 /// An airliner on a stand, in the plan's coordinates.
 #[derive(Clone, Debug)]
@@ -71,37 +66,6 @@ impl Parked<'_> {
 struct Around {
     map: stands::Around,
     taxiways: Vec<Vec<DVec2>>,
-}
-
-pub fn crosses(a: DVec2, b: DVec2, c: DVec2, d: DVec2) -> bool {
-    let side = |p: DVec2, q: DVec2, r: DVec2| (q - p).perp_dot(r - p);
-    side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0
-}
-
-pub fn inside(p: DVec2, ring: &[DVec2]) -> bool {
-    let mut inside = false;
-    for (n, a) in ring.iter().enumerate() {
-        let b = ring[(n + 1) % ring.len()];
-        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) {
-            inside = !inside;
-        }
-    }
-    inside
-}
-
-/// Whether two lines, each closed or open, are nearer than `gap`.
-pub fn nearer(a: &[DVec2], b: &[DVec2], gap: f64, closed: [bool; 2]) -> bool {
-    let bounds = |line: &[DVec2]| line.iter().fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(low, high), &p| (low.min(p), high.max(p)));
-    let ((al, ah), (bl, bh)) = (bounds(a), bounds(b));
-    if (al - gap).cmpgt(bh).any() || (bl - gap).cmpgt(ah).any() {
-        return false;
-    }
-    if (closed[1] && inside(a[0], b)) || (closed[0] && inside(b[0], a)) {
-        return true;
-    }
-    let sides = |line: &[DVec2], closed: bool| (0..line.len() - usize::from(!closed)).map(|n| (line[n], line[(n + 1) % line.len()])).collect::<Vec<_>>();
-    let far = sides(b, closed[1]);
-    sides(a, closed[0]).iter().any(|&(p, q)| far.iter().any(|&(r, s)| crosses(p, q, r, s) || segment(p, r, s).min(segment(q, r, s)).min(segment(r, p, q)).min(segment(s, p, q)) < gap))
 }
 
 impl Around {

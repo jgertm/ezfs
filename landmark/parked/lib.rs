@@ -1,5 +1,7 @@
 //! The playable aircraft as they stand parked: README.md.
 
+#[cfg(test)]
+mod closed;
 mod foil;
 #[cfg(test)]
 mod outline;
@@ -45,7 +47,8 @@ const FINEST: f64 = 0.02;
 struct Skin {
     /// How far it is from the playable model, m.
     tolerance: f64,
-    /// The places round an engine and round a thin part.
+    /// The places round an engine, 0 where it is measured (`whole`), and round
+    /// a thin part.
     engine: usize,
     rod: usize,
     /// Those round a wheel, if it has wheels; and whether each has a hub.
@@ -54,6 +57,15 @@ struct Skin {
     /// Those round the fuselage where it is a few rings, without paint finer
     /// than its glass. 0 for its measured surface, with windows and stripes.
     rings: usize,
+    /// How wide paint is that the fuselage shows, of the tolerance, and how
+    /// much its lines count for against the surface: a stripe that is gone
+    /// from one level to the next is seen, also where it is thinner than a
+    /// pixel.
+    paint: f32,
+    lines: f64,
+    /// Whether the engines and the fairings are measured surfaces too, with
+    /// the wheels in the fairings.
+    whole: bool,
     /// Whether an engine has a throat.
     throat: bool,
     /// The places along a wing's chord between its edges: where the slat
@@ -64,11 +76,11 @@ struct Skin {
 /// The levels after the finest: choices, by how many pixels a part has
 /// where the level is drawn.
 const SKINS: [Skin; 5] = [
-    Skin { tolerance: 0.05, engine: 16, rod: 6, wheel: 10, hubs: true, rings: 0, throat: true, chord: &[0.13, 0.5] },
-    Skin { tolerance: 0.12, engine: 12, rod: 4, wheel: 6, hubs: false, rings: 0, throat: true, chord: &[0.13, 0.5] },
-    Skin { tolerance: 0.3, engine: 8, rod: 4, wheel: 4, hubs: false, rings: 0, throat: false, chord: &[0.13] },
-    Skin { tolerance: 0.8, engine: 6, rod: 4, wheel: 4, hubs: false, rings: 8, throat: false, chord: &[0.3] },
-    Skin { tolerance: 2.0, engine: 4, rod: 4, wheel: 0, hubs: false, rings: 6, throat: false, chord: &[0.3] },
+    Skin { tolerance: 0.05, engine: 0, rod: 6, wheel: 8, hubs: true, rings: 0, paint: 0.35, lines: 1.5, whole: true, throat: true, chord: &[0.13, 0.5] },
+    Skin { tolerance: 0.12, engine: 0, rod: 4, wheel: 6, hubs: false, rings: 0, paint: 0.35, lines: 1.5, whole: true, throat: true, chord: &[0.13, 0.5] },
+    Skin { tolerance: 0.3, engine: 0, rod: 4, wheel: 4, hubs: false, rings: 0, paint: 0.35, lines: 1.5, whole: true, throat: false, chord: &[0.13] },
+    Skin { tolerance: 0.8, engine: 6, rod: 4, wheel: 4, hubs: false, rings: 0, paint: 0.2, lines: 3.0, whole: false, throat: false, chord: &[0.3] },
+    Skin { tolerance: 2.0, engine: 4, rod: 4, wheel: 0, hubs: false, rings: 4, paint: 0.8, lines: 0.5, whole: false, throat: false, chord: &[0.3] },
 ];
 const WIDE: f64 = 3.76;
 
@@ -78,9 +90,9 @@ const FINE: f64 = 0.35;
 /// The same for the rings and the wings' sections of the other levels, and
 /// for their fuselage.
 const SMOOTH: f64 = 0.4;
-const BODY: f64 = 0.6;
-/// How wide paint is that a level shows, of its tolerance: a choice.
-const PAINT: f32 = 0.8;
+const BODY: f64 = 0.5;
+/// How much the lines between two finishes count for at the finest level.
+const LINES: f64 = 0.5;
 
 /// What a side sees of the sky, by how much its normal points up: chosen.
 pub fn sky(up: f32) -> f32 {
@@ -220,7 +232,9 @@ struct Parts {
     body: Vec<Painted>,
     engines: Vec<(Vec2, Vec<Painted>)>,
     foils: Vec<Foil>,
-    /// What is long and thin or small: struts, legs, fairings, blades.
+    /// The fairing of each wheel that has one, and its axis.
+    fairings: Vec<(Vec2, Vec<Painted>)>,
+    /// What is long and thin or small: struts, legs, blades.
     rods: Vec<Vec<Painted>>,
     /// The wheels of each leg.
     wheels: Vec<Wheels>,
@@ -254,9 +268,10 @@ fn parts(soup: &Soup) -> Parts {
 
     let mut fans: BTreeMap<String, [Vec3; 2]> = BTreeMap::new();
     let mut wheels: BTreeMap<String, Vec<Island>> = BTreeMap::new();
-    for i in taken(&mut all, &|i| i.node.contains("wheel_left") || i.node.contains("wheel_right") || i.node.ends_with("_wheel")) {
+    let mut fairings: BTreeMap<String, Vec<Island>> = BTreeMap::new();
+    for i in taken(&mut all, &|i| i.node.contains("wheel_left") || i.node.contains("wheel_right") || i.node.ends_with("_wheel") || i.node.contains("wheel_fairing")) {
         if i.node.contains("fairing") {
-            rods.push(i.faces);
+            fairings.entry(i.node.clone()).or_default().push(i);
         } else {
             wheels.entry(i.node.clone()).or_default().push(i);
         }
@@ -267,6 +282,11 @@ fn parts(soup: &Soup) -> Parts {
         *held = [held[0].min(low), held[1].max(high)];
     }
     let wheels = wheels.into_iter().map(|(node, islands)| Wheels { faired: soup.faces.iter().any(|f| soup.node(f) == node.replace("wheel", "wheel_fairing")), islands }).collect();
+    let fairings: Vec<(Vec2, Vec<Painted>)> = fairings.into_values().map(|islands| {
+        let [low, high] = bounds(islands.iter().flat_map(|i| [i.low, i.high]));
+        let middle = (low + high) / 2.0;
+        (Vec2::new(middle.y, middle.z), painted(islands))
+    }).collect();
     let engines: Vec<(Vec2, Vec<Painted>)> = fans.values().map(|[low, high]| {
         let (axis, radius) = ((*low + *high) / 2.0, (high.z - low.z) / 2.0);
         // What is round about the fan: the cowl, the duct and the core.
@@ -326,30 +346,39 @@ fn parts(soup: &Soup) -> Parts {
     let within = |p: Vec3| cowls.iter().any(|(axis, cowl)| {
         cowl.windows(2).any(|w| (w[0].0.min(w[1].0)..=w[0].0.max(w[1].0)).contains(&p.x) && Vec2::new(p.y, p.z).distance(*axis) < w[0].1.min(w[1].1))
     });
-    rods.retain(|rod| !rod.iter().all(|(f, _)| f.at.iter().all(|&p| within(p))));
-    Parts { windows, body, engines, foils, rods, wheels }
+    // Nor is a fork seen that is in a fairing.
+    let covers: Vec<[Vec3; 2]> = fairings.iter().map(|(_, faces)| bounds(faces.iter().flat_map(|(f, _)| f.at))).collect();
+    let covered = |p: Vec3| covers.iter().any(|[low, high]| p.cmpge(*low).all() && p.cmple(*high).all());
+    rods.retain(|rod| !rod.iter().all(|(f, _)| f.at.iter().all(|&p| within(p) || covered(p))));
+    Parts { windows, body, engines, foils, fairings, rods, wheels }
 }
 
 /// A coarser level: a skin over each part.
 fn skin(parts: &Parts, kind: &Skin, tolerance: f64) -> Faces {
     let near = tolerance as f32;
     let smooth = (tolerance * SMOOTH) as f32;
-    let whole = kind.rings == 0;
-    let body = Body::of(&parts.body, None, parts.windows.filter(|_| whole), None, PAINT * near);
-    let body = if whole { body.faces(tolerance * BODY) } else { body.rings(smooth, kind.rings) };
+    let of = |faces, axis, windows, intake| Body::of(faces, axis, windows, intake, kind.paint * near);
+    let measured = |part: Body| part.faces(tolerance * BODY, kind.lines);
+    let body = if kind.rings == 0 { measured(of(&parts.body, None, parts.windows, None)) } else { of(&parts.body, None, None, None).rings(smooth, kind.rings) };
     let intake = if kind.throat { Intake::Deep } else { Intake::Flat };
-    let engines = parts.engines.iter().map(|(axis, faces)| Body::of(faces, Some(*axis), None, Some(intake), PAINT * near).rings(smooth, kind.engine));
-    let foils = parts.foils.iter().map(|foil| foil.faces(&foil.picked(smooth, whole), kind.chord));
+    let engines = parts.engines.iter().map(|(axis, faces)| {
+        let engine = of(faces, Some(*axis), None, Some(intake));
+        if kind.whole { measured(engine) } else { engine.rings(smooth, kind.engine) }
+    });
+    // Coarser, a fairing is a thin part.
+    let fairings = parts.fairings.iter().filter_map(|(axis, faces)| if kind.whole { Some(measured(of(faces, Some(*axis), None, None))) } else { rod::rod(faces, kind.rod, near) });
+    let foils = parts.foils.iter().map(|foil| foil.faces(&foil.picked(smooth, kind.rings == 0), kind.chord));
     let rods = parts.rods.iter().filter_map(|faces| rod::rod(faces, kind.rod, near));
     // Those in a fairing are seen under it where the rest is whole.
-    let wheels = parts.wheels.iter().filter(|w| kind.wheel > 0 && (whole || !w.faired)).map(|leg| {
+    let wheels = parts.wheels.iter().filter(|w| kind.wheel > 0 && (kind.whole || !w.faired)).map(|leg| {
         let places = || leg.islands.iter().filter(|i| i.material == "rubber").flat_map(|i| [i.low, i.high]);
         let [low, high] = bounds(places());
-        // Within its fairing, whose sides are flat here.
-        let inset = Vec3::Y * if leg.faired && !kind.hubs { 0.3 * (high.y - low.y) } else { 0.0 };
-        rod::drum([low + inset, high - inset], kind.wheel, kind.hubs)
+        // Within its fairing is what is less than a third of it wide, and
+        // over its middle nothing of it is seen.
+        let (inset, top) = if leg.faired { (0.3 * (high.y - low.y), (low.z + high.z) / 2.0) } else { (0.0, f32::INFINITY) };
+        rod::drum([low + Vec3::Y * inset, high - Vec3::Y * inset], top, kind.wheel, kind.hubs && !leg.faired)
     });
-    joined([body].into_iter().chain(engines).chain(foils).chain(rods).chain(wheels))
+    joined([body].into_iter().chain(engines).chain(foils).chain(fairings).chain(rods).chain(wheels))
 }
 
 /// The finest level: the model's own triangles, without what is not seen from
@@ -358,7 +387,7 @@ fn fine(soup: &Soup, windows: Option<Windows>, tolerance: f64) -> Faces {
     let all = islands(soup);
     let made = laps::parallel::map_range(all.len(), |n| {
         let island = &all[n];
-        let mesh = simplified(&Mesh::of(island.faces.iter().map(|(f, finish)| (f.at, *finish))), tolerance);
+        let mesh = simplified(&Mesh::of(island.faces.iter().map(|(f, finish)| (f.at, *finish))), tolerance, LINES);
         // A pane of the cabin: all of it is glass, of the window that it is.
         let middle = island.middle();
         let pane = windows.filter(|w| island.material == "glass" && (w.height(middle.x) - middle.z).abs() < 0.1 && (w.last.x - 0.1..w.first.x + 0.1).contains(&middle.x) && island.size().x < w.pitch);

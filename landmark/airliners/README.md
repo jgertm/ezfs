@@ -85,7 +85,7 @@ An airliner casts a shadow only into the shadow maps within 900 m of the camera.
 - The outside sizes of a jet bridge are estimates. The data sheet has only the inside sizes.
 - All jet bridges are of one kind with two tunnels. They have no glass walls.
 - All gates have one floor height.
-- The tool has four types. It has no freighter with four engines and no light aircraft.
+- The tool has four types. It has no freighter with four engines.
 - No playable aircraft has the shape of a 787-9 or a 777-300ER. Those two have simple shapes from tables.
 - The type of an airliner is plausible, not actual.
 - An airliner does not move.

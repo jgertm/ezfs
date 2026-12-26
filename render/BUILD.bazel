@@ -27,6 +27,7 @@ rust_library(
     deps = [
         "//clouds",
         "//land",
+        "//laps:ids",
         "//model",
         "//noise",
         "//road",
@@ -59,6 +60,7 @@ rust_library(
     deps = [
         "//clouds",
         "//land",
+        "//laps:ids",
         "//model",
         "//noise",
         "//road",

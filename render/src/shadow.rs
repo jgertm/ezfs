@@ -128,6 +128,8 @@ impl Bounds {
 #[derive(Clone, Debug)]
 pub struct Heights<'a> {
     held: Vec<f32>,
+    /// The highest of each row of squares.
+    rows: Vec<f32>,
     cascades: &'a [Cascade; CASCADES],
     /// The camera's vertical, and how much of it is along each of the two
     /// axes of the maps, which the cascades share.
@@ -141,7 +143,7 @@ pub struct Heights<'a> {
 impl<'a> Heights<'a> {
     /// Without casters, over ground `below` m under the camera.
     pub fn new(cascades: &'a [Cascade; CASCADES], up: Vec3, below: f32) -> Heights<'a> {
-        let mut heights = Heights { held: vec![NO_TOP; CASCADES * HEIGHTS * HEIGHTS], cascades, up, lean: [0.0; 2], range: [[-below; 2]; CASCADES] };
+        let mut heights = Heights { held: vec![NO_TOP; CASCADES * HEIGHTS * HEIGHTS], rows: vec![NO_TOP; CASCADES * HEIGHTS], cascades, up, lean: [0.0; 2], range: [[-below; 2]; CASCADES] };
         heights.lean = heights.across(up);
         heights
     }
@@ -172,6 +174,8 @@ impl<'a> Heights<'a> {
             let [low, high] = &mut self.range[n];
             (*low, *high) = (low.min(caster.low), high.max(caster.high));
             for y in squares(y, r[1]) {
+                let row = &mut self.rows[n * HEIGHTS + y];
+                *row = row.max(caster.high);
                 for held in &mut self.held[(n * HEIGHTS + y) * HEIGHTS..][squares(x, r[0])] {
                     *held = held.max(caster.high);
                 }
@@ -186,17 +190,24 @@ impl<'a> Heights<'a> {
         x.abs() - r[0] > 1.0 || y.abs() - r[1] > 1.0
     }
 
-    /// The highest within `half` m along each axis of `at` across the
-    /// sunlight: by the finest place, from cascade `n`'s on, that holds all
-    /// of that.
-    fn about(&self, n: usize, at: [f32; 2], half: [f32; 2]) -> f32 {
+    /// The most of `shadows`, which gives no less for more height, over the
+    /// highest within `half` m along each axis of `at` across the sunlight,
+    /// and `worst`: by the finest place, from cascade `n`'s on, that holds
+    /// all of that. It reads no row that cannot make it more.
+    fn worst(&self, n: usize, at: [f32; 2], half: [f32; 2], worst: Shadows, shadows: impl Fn(f32) -> Shadows) -> Shadows {
         let holds = |&n: &usize| {
             let ([x, y], r) = self.place(n, at, half);
             x.abs() + r[0] < 1.0 && y.abs() + r[1] < 1.0
         };
         let n = (n..CASCADES - 1).find(holds).unwrap_or(CASCADES - 1);
         let ([x, y], r) = self.place(n, at, half);
-        squares(y, r[1]).flat_map(|y| &self.held[(n * HEIGHTS + y) * HEIGHTS..][squares(x, r[0])]).fold(NO_TOP, |a, b| a.max(*b))
+        let across = squares(x, r[0]);
+        squares(y, r[1]).map(|y| n * HEIGHTS + y).fold(worst, |worst, row| {
+            if worst == Shadows::Soft || shadows(self.rows[row]) <= worst {
+                return worst;
+            }
+            worst.max(shadows(self.held[row * HEIGHTS..][across.clone()].iter().fold(NO_TOP, |a, b| if *b > a { *b } else { a })))
+        })
     }
 }
 
@@ -287,19 +298,21 @@ impl<'a> Lit<'a> {
         }
         let middle = self.heights.across(ground.centre);
         let half = lean.map(|lean| ground.along(up, lean));
-        let in_map = |n: usize| {
+        let in_map = |n: usize, worst: Shadows| {
             // The highest thing in what is read of any of the maps to the
             // one searched, above the lowest point, and how far in front
             // that is.
             let reach = READ * cascades[self.searched[n]].texel as f32;
-            let above = self.heights.about(n, middle, half.map(|half| half + reach)) - ground.low + reach * (lean[0].abs() + lean[1].abs());
-            if above <= 0.0 {
-                Shadows::None
-            } else if 1.001 * above / sin_e + 0.1 < 0.5 * cascades[n].texel as f32 / self.tan_r {
-                Shadows::Sharp
-            } else {
-                Shadows::Soft
-            }
+            self.heights.worst(n, middle, half.map(|half| half + reach), worst, |highest| {
+                let above = highest - ground.low + reach * (lean[0].abs() + lean[1].abs());
+                if above <= 0.0 {
+                    Shadows::None
+                } else if 1.001 * above / sin_e + 0.1 < 0.5 * cascades[n].texel as f32 / self.tan_r {
+                    Shadows::Sharp
+                } else {
+                    Shadows::Soft
+                }
+            })
         };
         let mut worst = Shadows::None;
         for k in 0..CASCADES {
@@ -309,11 +322,11 @@ impl<'a> Lit<'a> {
             if at.x.abs() - x > 1.0 || at.y.abs() - y > 1.0 || at.z + r < 0.0 || at.z - r > 1.0 {
                 continue;
             }
-            worst = worst.max(in_map(k));
+            worst = in_map(k, worst);
             let edge = (at.x.abs() + x).max(at.y.abs() + y);
             // Blended into the next map from 0.8 of the way to its edge.
             if edge > 0.79 && k + 1 < CASCADES {
-                worst = worst.max(in_map(k + 1));
+                worst = in_map(k + 1, worst);
             }
             // No point of it is left to the coarser maps.
             if worst == Shadows::Soft || (edge < 0.99 && at.z - r > 0.0 && at.z + r < 1.0) {

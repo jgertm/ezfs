@@ -9,7 +9,7 @@ use std::sync::Arc;
 use flightlab::trim::{Problem, Trimmed, trim};
 use flightlab::Straight;
 use glam::{DQuat, DVec3};
-use landmark::index::{Index, Page};
+use landmark::index::{Entry, Index, Page};
 use sim::geodesy::{Geodetic, ned_frame, to_ecef};
 use sim::solid::{HARD, Solid};
 use sim::{Aircraft, Controls, DT, Earth, State, step, telemetry};
@@ -40,6 +40,8 @@ struct Site {
     index: Index,
     world: World,
     read: u64,
+    /// Which landmarks it has.
+    has: fn(&Entry) -> bool,
 }
 
 impl Site {
@@ -53,7 +55,7 @@ impl Site {
             building::tile::Root::from_json(&text("assets/buildings/buildings.json")).unwrap(),
         );
         let index = Index::from_root_json(&text("assets/landmarks/index.json")).unwrap();
-        Site { files, index, world, read: 0 }
+        Site { files, index, world, read: 0, has: |_| true }
     }
 
     /// Everything a flight asks for, at once.
@@ -71,7 +73,7 @@ impl Site {
             for cell in wanted.pages {
                 let path = self.index.cells[cell as usize].page.as_ref().unwrap().path.clone();
                 let page = Page::from_json(&String::from_utf8(self.files.read(&path).unwrap()).unwrap()).unwrap();
-                self.index.merge(cell as usize, page, |_| true);
+                self.index.merge(cell as usize, page, self.has);
             }
             let read = laps::parallel::map(&wanted.files, |_, file| {
                 let bytes = self.files.read(&file.path).unwrap_or_else(|e| panic!("{}: {e}", file.path));
@@ -501,6 +503,47 @@ fn numbers<const N: usize>(value: &serde_json::Value) -> [f64; N] {
     std::array::from_fn(|n| value[n].as_f64().unwrap())
 }
 
+/// Each parked light aircraft is solid, and nothing else that the game holds
+/// there is in it: no building of any source, no tree, no fence.
+#[test]
+fn light_aircraft_stand_in_nothing() {
+    let _alone = alone();
+    let survey = json("assets/landmarks/light_aircraft.survey.json");
+    let aircraft = survey.as_array().unwrap();
+    // A solid meets no more than eight points at once: each part of an outline
+    // is prisms of three of eight of its corners or fewer.
+    let parts = laps::parallel::map(aircraft, |_, one| {
+        let ground = one["ground"].as_f64().unwrap();
+        one["outline"].as_array().unwrap().iter().flat_map(|part| {
+            let part = part.as_array().unwrap();
+            let at = |n: usize, height: f64| { let [lat, lon] = numbers(&part[n]); to_ecef(Geodetic::from_degrees(lat, lon, ground + height)) };
+            let corners: Vec<usize> = (0..part.len().min(8)).map(|n| n * part.len() / part.len().min(8)).collect();
+            corners[1..].windows(2).map(|n| [corners[0], n[0], n[1]].iter().flat_map(|&n| [at(n, 0.7), at(n, 2.0)]).collect()).collect::<Vec<Vec<DVec3>>>()
+        }).collect::<Vec<_>>()
+    });
+    // Those of an airfield follow one another.
+    let mut fields: Vec<std::ops::Range<usize>> = Vec::new();
+    for (n, one) in aircraft.iter().enumerate() {
+        match fields.last_mut() {
+            Some(field) if aircraft[field.start]["airfield"] == one["airfield"] => field.end = n + 1,
+            _ => fields.push(n..n + 1),
+        }
+    }
+    let met = |has: fn(&Entry) -> bool| -> Vec<bool> {
+        let mut site = Site { has, ..Site::open() };
+        fields.iter().flat_map(|field| {
+            let courses: Vec<Course> = parts[field.clone()].iter().map(|p| Course::at(p[0][0])).collect();
+            let solids = site.all(&courses);
+            laps::parallel::map(&parts[field.clone()], |_, prisms| solids.iter().any(|s| prisms.iter().any(|prism| s.meets(prism, 0.0))))
+        }).collect()
+    };
+    let (others, own) = (met(|e| e.copies.is_none()), met(|e| e.copies.is_some()));
+    let struck: Vec<String> = aircraft.iter().zip(&others).filter(|a| *a.1).map(|(one, _)| format!("{} {} {}", one["kind"], one["lat"], one["lon"])).collect();
+    println!("{} aircraft at {} airfields; {} in something: {struck:#?}", aircraft.len(), fields.len(), struck.len());
+    assert!(own.iter().all(|met| *met), "an aircraft that is not solid");
+    assert!(struck.is_empty());
+}
+
 /// At the gates of the airports with jet bridges: each terminal and each
 /// jet bridge is among the solids that the game holds there, a flight into a
 /// jet bridge strikes it, and a start on the wheels at the stop of any stand,
@@ -685,6 +728,48 @@ fn the_solids_cost_little() {
             println!("  {above} m: a step takes {:.1} µs, and {:.1} µs without solids", best(&solids), best(&[]));
         }
     }
+}
+
+/// A wreck slides on among the parked aircraft of a small airport, with the
+/// chase camera behind it.
+#[test]
+fn a_wreck_among_parked_aircraft_costs_little() {
+    let _alone = alone();
+    let ac = flightlab::load("assets/aircraft/pc21/flight.json");
+    let mut site = Site::open();
+    let survey = json("assets/landmarks/light_aircraft.survey.json");
+    let parked: Vec<&serde_json::Value> = survey.as_array().unwrap().iter().filter(|a| (a["lat"].as_f64().unwrap() - 37.461).abs() < 0.01 && (a["lon"].as_f64().unwrap() + 122.115).abs() < 0.01).collect();
+    assert!(parked.len() > 100);
+    let t = trim(&ac, &Earth::SMOOTH, &Problem::level(100.0, 60.0));
+    let mut costs = Vec::new();
+    for one in parked.iter().step_by(parked.len() / 8) {
+        let [lat, lon, ground] = ["lat", "lon", "ground"].map(|key| one[key].as_f64().unwrap());
+        let level = |_: f64, _: f64| ground;
+        let start = placed(&t, to_ecef(Geodetic::from_degrees(lat, lon, ground + 2.0)), 4.7);
+        let start = State { pos: start.pos - start.vel * 0.3, vel: start.vel * 0.8, gear: 1.0, ..start };
+        let solids = site.near(&Course::of(&start));
+        let run = |solids: &[Arc<Solid>]| {
+            let earth = Earth { ground: &level, sea_level: &level, solids, ..Earth::SMOOTH };
+            let (mut s, mut steps) = (start, Vec::new());
+            for _ in 0..(3.0 / DT) as usize {
+                let began = std::time::Instant::now();
+                s = step(&ac, &earth, &s, &t.controls, DT);
+                steps.push(began.elapsed().as_secs_f64() * 1e6);
+            }
+            let back = s.pos + s.att * DVec3::new(-14.0, 0.0, -3.0);
+            let began = std::time::Instant::now();
+            let room: f64 = (0..200).map(|_| std::hint::black_box(sim::sight::room(solids, s.pos, back))).sum();
+            (steps.iter().sum::<f64>() / steps.len() as f64, began.elapsed().as_secs_f64() / 200.0 * 1e6, room / 200.0, s)
+        };
+        let ((mean, camera, room, end), (free, ..)) = (run(&solids), run(&[]));
+        let triangles: usize = solids.iter().map(|s| s.shape.triangles()).sum();
+        println!("{} solids, {triangles} triangles: a step takes {mean:.1} µs, {free:.1} µs without them; the camera {camera:.1} µs ({room:.1} m); crashed {}", solids.len(), end.crashed);
+        costs.push(mean - free);
+    }
+    let worst = costs.iter().copied().fold(0.0, f64::max);
+    println!("the worst is {worst:.1} µs a step");
+    // Four steps a frame: all of the shape for each point takes 30 ms a step.
+    assert!(worst < 5000.0, "{worst} µs");
 }
 
 /// The files of a building come while an aircraft is inside it, as they can

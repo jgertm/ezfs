@@ -5,7 +5,6 @@
 
 use crate::device::{Control, Device, At, Kind, Own, doing, gamepad, keyboard, mouse};
 use crate::function::{Duty, Function, active};
-use crate::gamepad::Pad;
 
 /// What a row is about, and the functions that do it: in groups, the one
 /// that says most first. The first group a device has is named.
@@ -161,8 +160,8 @@ fn on_pad(own: &Own, row: &Row) -> String {
 /// The help panel's rows, a cell at a time: keys, what they do, and
 /// between the two the control of the pad that flies, if one does. In the
 /// words of a `helicopter`, or of an aeroplane.
-pub fn help(duty: Duty, pad: Option<&Pad>, helicopter: bool) -> Vec<Vec<String>> {
-    let device = rows(duty).map(|r| (label(keyboard(), r), pad.map(|pad| on_pad(&pad.own, r)), r.what.to_string()));
+pub fn help(duty: Duty, pad: Option<&Own>, helicopter: bool) -> Vec<Vec<String>> {
+    let device = rows(duty).map(|r| (label(keyboard(), r), pad.map(|pad| on_pad(pad, r)), r.what.to_string()));
     let mouse = with_mouse(duty).into_iter().map(|(control, what)| (control, pad.map(|_| String::new()), what.to_string()));
     let said = |(keys, pad, what): (String, Option<String>, String)| {
         let other = HELICOPTER.iter().find(|(of, _)| helicopter && *of == what);
@@ -206,7 +205,7 @@ mod tests {
     #[test]
     fn help_has_a_gamepad_column_only_with_a_pad() {
         let without = help(Duty::Flight, None, false);
-        let with = help(Duty::Flight, Some(&Pad::default()), false);
+        let with = help(Duty::Flight, Some(&Own::default()), false);
         assert!(ROWS.iter().all(|r| !label(gamepad(), r).is_empty()), "every action needs a Deck button or menu route");
         assert_eq!(without.len(), ROWS.len() + with_mouse(Duty::Flight).len());
         assert!(without.iter().all(|row| row.len() == 2));
@@ -226,8 +225,8 @@ mod tests {
 
     #[test]
     fn a_helicopter_has_a_collective_and_no_flaps() {
-        let aeroplane = help(Duty::Flight, Some(&Pad::default()), false);
-        let helicopter = help(Duty::Flight, Some(&Pad::default()), true);
+        let aeroplane = help(Duty::Flight, Some(&Own::default()), false);
+        let helicopter = help(Duty::Flight, Some(&Own::default()), true);
         for (of, says) in HELICOPTER {
             let has = |rows: &[Vec<String>], what: &str| rows.iter().any(|row| row.last().unwrap() == what);
             assert!(has(&aeroplane, of) && !has(&helicopter, of), "{of}");
@@ -242,11 +241,11 @@ mod tests {
         let gone: Vec<&str> = ROWS.iter().map(|r| r.what).filter(|what| !in_force.contains(what)).collect();
         assert_eq!(gone, ["close Aircraft Actions", "brakes", "camera: chase / cockpit / ground observer", "start afresh on runway"]);
         assert_eq!(rows(Duty::Flight).count(), ROWS.len());
-        let rows = help(Duty::Combat, Some(&Pad::default()), false);
+        let rows = help(Duty::Combat, Some(&Own::default()), false);
         assert!(rows.contains(&cells(&["Space", "A", "fire (on the ground: brakes)"])));
         assert!(rows.contains(&cells(&["wheel click", "", "centre the stick"])), "{rows:?}");
         assert!(!rows.iter().any(|row| row.iter().any(|cell| cell == "brakes")), "{rows:?}");
-        assert!(!help(Duty::Flight, Some(&Pad::default()), false).iter().flatten().any(|cell| cell.contains("fire")));
+        assert!(!help(Duty::Flight, Some(&Own::default()), false).iter().flatten().any(|cell| cell.contains("fire")));
     }
 
     /// Nothing that a file can bind is missing from the help, but for what

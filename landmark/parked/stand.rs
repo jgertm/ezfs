@@ -16,12 +16,17 @@ use serde::Serialize;
 /// the cascades to 900 m (`render/src/shadow.rs`).
 pub const SHADOW_TEXEL: f64 = 1.0;
 
-/// An entry with the widest shadow texel, which `modeller index` reads.
+/// The finest level that casts a shadow. With it each cascade takes the level
+/// that its texel shows (`app/src/landmarks.rs`), and not the one in sight.
+pub const SHADOW_LEVEL: usize = 0;
+
+/// An entry with its shadow's settings, which `modeller index` reads.
 #[derive(Serialize)]
 pub struct Listed {
     #[serde(flatten)]
     pub entry: Entry,
     pub shadow_max_texel: f64,
+    pub shadow_level: usize,
 }
 
 /// An aircraft at rest: ECEF, m, of the ground between its main wheels, and
@@ -113,8 +118,15 @@ impl Files {
             lights: None,
             copies: Some(Copies { origin: origin.to_array(), at, paint }),
         };
-        Listed { entry, shadow_max_texel: SHADOW_TEXEL }
+        Listed { entry, shadow_max_texel: SHADOW_TEXEL, shadow_level: SHADOW_LEVEL }
     }
+}
+
+/// A value from 0 to 1 for a place: the world's `PARKED_AIRCRAFT` stream
+/// at the metre cell of the ellipsoid under it, and what it is for.
+pub fn chance(foot: DVec3, purpose: u32) -> f64 {
+    let [x, y, z] = noise::surface(foot, 1.0).map(|c| c.floor() as i64 as u32);
+    f64::from(noise::xxh32(noise::PARKED_AIRCRAFT.key().0, &[x, y, z, purpose])) / 4_294_967_296.0
 }
 
 /// How an aircraft stands on the ground under its nose wheel and its left and

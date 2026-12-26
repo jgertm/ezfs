@@ -1,0 +1,23 @@
+load("//tools/rust:defs.bzl", "rust_binary")
+
+# The light aircraft on the aprons of a region's airfields (README.md).
+rust_binary(
+    name = "tiedowns",
+    srcs = ["kinds.rs", "main.rs", "places.rs"],
+    crate_root = "main.rs",
+    visibility = ["//assets/landmarks:__pkg__"],
+    deps = [
+        "//geodesy",
+        "//landmark/format",
+        "//landmark/parked",
+        "//landmark/parked:stand",
+        "//landmark/records",
+        "//landmark:ground",
+        "//laps",
+        "@crates//:clap",
+        "@crates//:csv",
+        "@crates//:glam",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)

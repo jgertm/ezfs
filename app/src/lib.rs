@@ -414,6 +414,9 @@ struct App {
     /// In a box: the start moves an `App` on the stack.
     renderer: Box<Renderer>,
     hud: Hud,
+    /// What the help table shown was made for, and whether for a helicopter:
+    /// only another makes it anew.
+    helped: Option<(input::Duty, Option<input::device::Own>, bool)>,
     last_frame: Option<f64>,
     /// Whether the frame rate shown counts the frames the GPU has
     /// finished (`animate`), not the frames drawn (`frame`).
@@ -1187,7 +1190,13 @@ fn frame(app: &mut App, now: f64) -> bool {
     // until let go (`Flight::captures`).
     if !pause_input { for command in commands { if !app.flight.captures(command, app.pads.pad.as_ref()) { obey(app, command); } } }
     app.hud.set("pad", &input::gamepad::describe(&app.pads));
-    app.hud.set_html("help-rows", &hud::help_table(&input::help(air_combat::taught(app), flying_pad(app), app.aircraft.helicopter.is_some())));
+    let (taught, own, helicopter) = (air_combat::taught(app), flying_pad(app).map(|pad| &pad.own), app.aircraft.helicopter.is_some());
+    let same = |(duty, was, rotors): &(input::Duty, Option<input::device::Own>, bool)| *duty == taught && *rotors == helicopter && was.as_ref().map(input::device::Own::controls) == own.map(input::device::Own::controls);
+    if !app.helped.as_ref().is_some_and(same) {
+        let own = own.cloned();
+        app.hud.set_html("help-rows", &hud::help_table(&input::help(taught, own.as_ref(), helicopter)));
+        app.helped = Some((taught, own, helicopter));
+    }
     let setup = match &app.setup {
         Some(setup) => input::setup::panel(setup, app.saved.contains_key(&setup.id)),
         None if app.setup_note.is_empty() => app.start.note.as_ref().filter(|(_, until)| app.flight.utc < *until).map_or(String::new(), |(note, _)| note.clone()),
@@ -3817,6 +3826,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         controls_shown: None,
         renderer,
         hud,
+        helped: None,
         last_frame: None,
         counts_drawn: false,
         frames: hud::FrameCounter::default(),

@@ -12,11 +12,11 @@
 
 use glam::{DVec2, DVec3, Vec3};
 use landmark_format::mesh::{Model, material};
-use landmark_records::{osm::Extract, plan::Plan, stands};
+use landmark_records::{osm::Extract, plan::Plan, stands::{self, crosses, inside, nearer}};
 
 use crate::{
     shape::{self, LEVELS, TYRE},
-    stands::{Parked, crosses, flat, inside, nearer},
+    stands::{Parked, flat},
 };
 
 /// From the rotunda's centre to the end of the cab, m: the least of the

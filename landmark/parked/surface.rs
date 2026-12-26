@@ -203,6 +203,7 @@ impl Body {
         });
         let mut made: Vec<Vec<Corner>> = made.into_iter().filter(|row| !row.is_empty()).collect();
         widened(&mut made, narrow);
+        smoothed(&mut made, narrow);
         let count = made[0].len();
         let belted = |r: usize, k: usize| windows.filter(|w| {
             let [back, front] = w.ends();
@@ -218,7 +219,9 @@ impl Body {
         }).collect::<Vec<_>>());
         let mut cells: Vec<([Vec3; 3], u8)> = split.into_iter().flatten().collect();
         let mut rows: Vec<Vec<Vec3>> = made.iter().map(|row| row.iter().map(|c| c.1).collect()).collect();
-        let centre = |row: &[Vec3]| row.iter().sum::<Vec3>() / count as f32;
+        // The place that its lines start from: from there an end is seen whole,
+        // so that no triangle of the end lies over another.
+        let centre = |row: &[Vec3]| { let (_, from) = round.slice(row[0].x); Vec3::new(row[0].x, from.x, from.y) };
         // It is closed at each end; an engine's front by its dark throat.
         let mut shut = |from: &[Vec3], to: &[Vec3], finish: u8| {
             for k in 0..count {
@@ -262,9 +265,10 @@ impl Body {
         self.rows.iter().map(|row| (row[0].x, row.iter().fold([f32::INFINITY, f32::NEG_INFINITY], |[a, b], p| [a.min(p.y), b.max(p.y)])))
     }
 
-    /// Its triangles at a tolerance, m.
-    pub fn faces(&self, tolerance: f64) -> Faces {
-        self.finished(&simplified(&Mesh::of(self.cells.iter().copied()), tolerance))
+    /// Its triangles at a tolerance, m, the lines of its paint counting for
+    /// `lines` of it (`simplified`).
+    pub fn faces(&self, tolerance: f64, lines: f64) -> Faces {
+        self.finished(&simplified(&Mesh::of(self.cells.iter().copied()), tolerance, lines))
     }
 
     /// The same as a few rings of `sides` places each: for what is round, or
@@ -353,13 +357,17 @@ impl Body {
         });
         let reach = (self.rows[self.rows.len() - 1][0].x - self.rows[0][0].x) / 2.0;
         let normals = mesh.normals(ROUNDED);
+        let size = |row: &[Vec3], centre: Vec3| row.iter().fold(Vec3::splat(1e-3), |half, p| half.max((*p - centre).abs()));
+        // A tip is as thick as half of the body at least: its triangles reach far
+        // from it, and are not to fade towards it.
+        let least = self.rows.iter().zip(&self.centres).map(|(row, centre)| size(row, *centre)).fold(Vec3::ZERO, Vec3::max) / 2.0;
         let mut out = Builder::default();
         for (&(t, finish), normals) in mesh.triangles.iter().zip(&normals) {
             let corners = [0, 1, 2].map(|c| {
                 let r = nearest[t[c] as usize];
                 let (at, normal) = (mesh.places[t[c] as usize], normals[c]);
                 let (centre, row) = (self.centres[r], &self.rows[r]);
-                let half = row.iter().fold(Vec3::splat(1e-3), |half, p| half.max((*p - centre).abs()));
+                let half = size(row, centre).max(least);
                 let section = out.section(Section { right: Vec3::Y * half.y, up: Vec3::Z * half.z, reach });
                 let off = at - centre;
                 let texture = self.windows.filter(|w| w.finish == finish).map_or([0.0; 2], |w| w.texture(at));
@@ -436,6 +444,37 @@ fn widened(rows: &mut [Vec<Corner>], narrow: f32) {
     }
 }
 
+/// Gives each place the finish of most of what is within `narrow` of it: an
+/// edge of the paint is then as smooth as the level shows, and takes few
+/// triangles.
+fn smoothed(rows: &mut [Vec<Corner>], narrow: f32) {
+    let count = rows[0].len();
+    let old: Vec<Vec<(Vec3, u8)>> = rows.iter().map(|row| row.iter().map(|c| (c.1, c.2)).collect()).collect();
+    // What a place stands for of the surface.
+    let long = |r: usize| (old[(r + 1).min(old.len() - 1)][0].0.x - old[r.saturating_sub(1)][0].0.x).abs() / 2.0;
+    let made = laps::parallel::map_range(rows.len(), |r| (0..count).map(|k| {
+        let at = old[r][k].0;
+        let mut found = [0.0f32; 256];
+        let near = |q: usize| (old[q][0].0.x - at.x).abs() <= narrow;
+        for q in (0..r).rev().take_while(|&q| near(q)).chain((r..old.len()).take_while(|&q| near(q))) {
+            for way in [1, count - 1] {
+                for m in usize::from(way > 1)..count / 2 {
+                    let j = (k + m * way) % count;
+                    let (p, finish) = old[q][j];
+                    if p.distance(at) > narrow { break }
+                    found[usize::from(finish)] += long(q) * p.distance(old[q][(j + 1) % count].0);
+                }
+            }
+        }
+        // Its own where two have as much.
+        let own = old[r][k].1;
+        (0..=255u8).filter(|&f| found[usize::from(f)] > 1.001 * found[usize::from(own)]).max_by(|&a, &b| found[usize::from(a)].total_cmp(&found[usize::from(b)])).unwrap_or(own)
+    }).collect::<Vec<u8>>());
+    for (row, made) in rows.iter_mut().zip(made) {
+        row.iter_mut().zip(made).for_each(|(c, finish)| c.2 = finish);
+    }
+}
+
 /// How many times as long as `narrow` a gap is that the paint goes over: it
 /// is less of an outline than a stripe's edge. A choice.
 const GAP: f32 = 4.0;
@@ -454,6 +493,12 @@ fn parted(round: &Round, t: [Corner; 3]) -> Vec<([Vec3; 3], u8)> {
     let edge = |a: &Corner, b: &Corner| {
         let (mut from, mut to) = if (a.0[0], a.0[1]) < (b.0[0], b.0[1]) { (*a, *b) } else { (*b, *a) };
         let own = from.2;
+        // Where the paint is not the model's own any more, half way.
+        let real = |c: &Corner| round.at(c.0[0], &round.slice(c.0[0]), c.0[1]).is_some_and(|(_, finish)| finish == c.2);
+        if !real(&from) || !real(&to) {
+            let [x, angle] = [0, 1].map(|k| (from.0[k] + to.0[k]) / 2.0);
+            return round.at(x, &round.slice(x), angle).map_or((from.1 + to.1) / 2.0, |(at, _)| at);
+        }
         for _ in 0..HALVES {
             let [x, angle] = [0, 1].map(|k| (from.0[k] + to.0[k]) / 2.0);
             let Some((at, finish)) = round.at(x, &round.slice(x), angle) else { break };
