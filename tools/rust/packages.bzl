@@ -80,6 +80,7 @@ RUST_PACKAGES = [
     "landmark/tomales",
     "landmark/truss",
     "landmark/tunnel",
+    "landmark/tiedowns",
     "landmark/turbines",
     "landmark/turbines/rotors",
     "landmark/vegetation",

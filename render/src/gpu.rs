@@ -6130,7 +6130,10 @@ impl PreparedLandmark {
                 }
             }
             let vertical = origin.normalize().as_vec3();
-            merged.extend(placements.chunks(PLACED_RUN).map(|run| merged_groups(&placed_groups(run, &prototype_groups, vertical))));
+            merged.extend(placements.chunks(PLACED_RUN).map(|run| match run.len() {
+                ..=FEW => run.iter().flat_map(|p| placed_caster_groups(std::slice::from_ref(p), &prototype_groups, vertical)).collect(),
+                _ => merged_groups(&placed_groups(run, &prototype_groups, vertical)),
+            }));
             placed_caster_groups(&placements, &prototype_groups, vertical)
         };
         // A cascade can draw a coarser level in place of the level in
@@ -6307,6 +6310,11 @@ struct PlacedBatch {
     placed: Vec<PlacedDraw>,
     instances: Option<wgpu::Buffer>,
 }
+
+/// `Renderer::placed`: the trees and low plants, which are chosen anew as the
+/// camera moves, and the rest, which are not.
+const VEGETATION: usize = 0;
+const OTHERS: usize = 1;
 
 /// Placements of a landmark one after another, and which of them are drawn:
 /// a bit for each of a run of trees thinned out (`thin`), else all.
@@ -6499,6 +6507,11 @@ fn enclosing(held: &[CasterGroup]) -> CasterGroup {
 /// The side of the bins that `merged_groups` merges a landmark's groups in,
 /// m: about a square of `shadow::Heights` in the third cascade. Chosen.
 const MERGED: f32 = 100.0;
+
+/// The most copies in a run whose groups are merged into one for each copy: a few
+/// aircraft on an apron, whose sphere together covers most of a finer
+/// cascade's squares. Chosen.
+const FEW: usize = 8;
 
 /// Fewer groups that hold the same: how high a landmark reaches is asked
 /// every frame of every group, and downtown has thousands of
@@ -7156,7 +7169,7 @@ fn bridges(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, room: [u64; 5]
         tiles,
         bind_group,
         ranges: std::array::from_fn(|n| crate::bridges::Ranges::limited(limit(n)).with(room(n))),
-        held: HashMap::new(),
+        held: Default::default(),
         refused: Default::default(),
     }
 }
@@ -7202,7 +7215,7 @@ pub struct Renderer {
     tiles: HashMap<u64, Tile>,
     /// The uniforms of the tiles and of the pavement's chunks.
     slots: Slots,
-    landmarks: HashMap<u64, Landmark>,
+    landmarks: ids::KeyMap<u64, Landmark>,
     billboard_art: wgpu::TextureView,
     billboard_sampler: wgpu::Sampler,
     landmark_arena: crate::bridges::Bridges,
@@ -7217,7 +7230,7 @@ pub struct Renderer {
     /// nothing drawn into them. A cascade with nothing to draw again is
     /// not cleared again (`cascade_empty`).
     cleared_cascades: [bool; shadow::CASCADES],
-    placed: PlacedBatch,
+    placed: [PlacedBatch; 2],
     /// The map's bridges: `bridges`.
     bridges: crate::bridges::Bridges,
     /// The frame's copies of what its draws read together (`copy_runs`),
@@ -8243,7 +8256,7 @@ impl Renderer {
             layouts,
             tiles: HashMap::new(),
             slots: Slots::default(),
-            landmarks: HashMap::new(),
+            landmarks: Default::default(),
             billboard_art,
             billboard_sampler,
             roads: HashMap::new(),
@@ -9677,19 +9690,20 @@ impl Renderer {
     /// test that none is missing (app/tests/headless_trees.rs).
     pub fn trees_seen(&self) -> crate::landmark::TreesSeen {
         let mut seen = crate::landmark::TreesSeen::default();
-        let Some((camera, turn, tan_y)) = self.placed.seen else { return seen };
+        let plants = &self.placed[VEGETATION];
+        let Some((camera, turn, tan_y)) = plants.seen else { return seen };
         let (tan_x, pixel) = (tan_y * self.picture.0 as f32 / self.picture.1 as f32, 2.0 * tan_y / self.picture.1 as f32);
         for (key, landmark) in &self.landmarks {
             let Some(placed) = &landmark.placed else { continue };
             seen.held += u64::from(placed.count);
-            if !self.placed.keys.contains(key) || !placed.prototypes[0].plants {
+            if !plants.keys.contains(key) || !placed.prototypes[0].plants {
                 continue;
             }
             // The shape each is drawn in, if any.
             let mut drawn = vec![None; placed.count as usize];
             let mut at = 0;
-            for run in &self.placed.runs {
-                let draw = self.placed.placed.iter().find(|draw| (draw.at..draw.at + draw.instances).contains(&at)).unwrap();
+            for run in &plants.runs {
+                let draw = plants.placed.iter().find(|draw| (draw.at..draw.at + draw.instances).contains(&at)).unwrap();
                 at += run.drawn.map_or(run.range.end - run.range.start, u32::count_ones);
                 if run.key == *key {
                     let shape = draw.shape;
@@ -9925,7 +9939,7 @@ impl Renderer {
     /// height, `Held::thinnest`), and none has begun to fade, by the
     /// pixel's size on the ground as the shader takes it, for a line of
     /// sight as shallow as any to the tile can be (`landmark_fade`).
-    fn opaque_buildings(held: &HashMap<u64, crate::bridges::Held>, keys: &[u64], camera: glam::DVec3, pixel: f32, detail: f32, large: Option<f32>, cheap: bool, far_pixel: Option<f32>) -> HashMap<u64, Vec<(u32, u32)>> {
+    fn opaque_buildings(held: &ids::KeyMap<u64, crate::bridges::Held>, keys: &[u64], camera: glam::DVec3, pixel: f32, detail: f32, large: Option<f32>, cheap: bool, far_pixel: Option<f32>) -> HashMap<u64, Vec<(u32, u32)>> {
         keys.iter()
             .filter_map(|&key| {
                 let h = held.get(&key).filter(|h| h.buildings)?;
@@ -9987,7 +10001,7 @@ impl Renderer {
     /// the farthest first, if the set has changed. Rebuilt when the set
     /// changes, not as it is ordered: the order is the farthest first as
     /// it was then.
-    fn pack(device: &wgpu::Device, copying: &mut Option<wgpu::CommandEncoder>, held: &HashMap<u64, crate::bridges::Held>, indices: &wgpu::Buffer, run: &mut crate::bridges::Run, mut keys: Vec<u64>, camera: glam::DVec3) {
+    fn pack(device: &wgpu::Device, copying: &mut Option<wgpu::CommandEncoder>, held: &ids::KeyMap<u64, crate::bridges::Held>, indices: &wgpu::Buffer, run: &mut crate::bridges::Run, mut keys: Vec<u64>, camera: glam::DVec3) {
         let mut set = keys.clone();
         set.sort_unstable();
         let mut was = run.keys.clone();
@@ -10021,11 +10035,11 @@ impl Renderer {
         }
         self.drop_pavement(key);
         Self::drop_parts(&mut self.landmark_arena, key);
-        if self.placed.keys.contains(&key) {
-            self.placed.keys.clear();
-            self.placed.runs.clear();
-            self.placed.chosen = None;
-            self.placed.placed.clear();
+        for batch in self.placed.iter_mut().filter(|batch| batch.keys.contains(&key)) {
+            batch.keys.clear();
+            batch.runs.clear();
+            batch.chosen = None;
+            batch.placed.clear();
         }
         for batch in self.caster_batches.iter_mut().flatten().filter(|batch| batch.keys.contains(&key)) {
             batch.keys.clear();
@@ -10713,7 +10727,7 @@ impl Renderer {
         let cascades = shadow::cascades_of(view.camera_pos, view.sun.direction, self.tuning.cascade_size);
         self.cascades = Some(cascades);
         let mut turn_turbines = false;
-        let mut placed = std::collections::HashSet::new();
+        let mut placed = ids::KeySet::default();
         let mut offsets = Vec::with_capacity(view.landmarks.len() + view.casters.len());
         for (n, key) in view.landmarks.iter().chain(&view.casters).enumerate() {
             let Some(landmark) = self.landmarks.get(key).filter(|_| placed.insert(*key)) else { continue };
@@ -10776,7 +10790,7 @@ impl Renderer {
         stats.drawn_bytes += self.caster_batches.iter().flatten().filter(|batch| batch.keys.len() > 1).map(|batch| u64::from(batch.count) * 4).sum::<u64>();
         // And the placed landmarks' instances copied together for them.
         stats.drawn_bytes += self.caster_batches.iter().flatten().flat_map(|batch| &batch.placed).map(|(_, _, _, n)| u64::from(*n) * INSTANCE_BYTES).sum::<u64>();
-        stats.drawn_bytes += self.placed.placed.iter().map(|draw| u64::from(draw.instances) * INSTANCE_BYTES).sum::<u64>();
+        stats.drawn_bytes += self.placed.iter().flat_map(|batch| &batch.placed).map(|draw| u64::from(draw.instances) * INSTANCE_BYTES).sum::<u64>();
 
         // The latest that the GPU has sent back since the last frame,
         // and whether there is room to measure this one. A trial's
@@ -11733,14 +11747,19 @@ impl Renderer {
     /// those with nothing of their own to draw them by, their uniform's
     /// offset the same as their tile's in the arena.
     fn prepare_placed(&mut self, view: &View) {
-        let keys: Vec<u64> = view.landmarks.iter().copied().filter(|key| self.landmarks.get(key).is_some_and(|l| self.is_batched(*key, l))).collect();
-        self.placed.seen = Some((view.camera_pos, view.camera_rot, (view.fov_y * 0.5).tan()));
+        let (plants, others) = view.landmarks.iter().filter(|key| self.landmarks.get(key).is_some_and(|l| self.is_batched(**key, l))).partition(|key| self.landmarks[key].placed.as_ref().unwrap().prototypes[0].plants);
+        self.placed[VEGETATION].seen = Some((view.camera_pos, view.camera_rot, (view.fov_y * 0.5).tan()));
+        self.prepare_batch(view, plants, VEGETATION);
+        self.prepare_batch(view, others, OTHERS);
+    }
+
+    fn prepare_batch(&mut self, view: &View, keys: Vec<u64>, which: usize) {
         let eye = crate::cull::Eye::new(view.camera_pos, view.camera_rot, view.fov_y, self.picture);
         // The angle of a pixel of the detail that levels are chosen for.
         let judged = eye.pixel / self.landmarks_detail;
         let hybrid = hybrid();
-        let chosen = Some((eye, self.landmarks_detail, hybrid));
-        if keys == self.placed.keys && chosen == self.placed.chosen {
+        let chosen = (which == VEGETATION).then_some((eye, self.landmarks_detail, hybrid));
+        if keys == self.placed[which].keys && chosen == self.placed[which].chosen {
             return;
         }
         // Each prototype in each of its shapes, in each again for its large
@@ -11765,7 +11784,7 @@ impl Renderer {
                     })
                 })
             };
-            if !placed.prototypes[0].plants {
+            if which == OTHERS {
                 let n = place(0, &mut prototypes);
                 prototypes[n].1[0].whole(*key, 0..placed.count, &placed.records);
                 continue;
@@ -11843,7 +11862,7 @@ impl Renderer {
         }
         let mut drawn: Vec<(usize, std::sync::Arc<Prototype>, PlacedShape)> = prototypes.into_iter().flat_map(|(prototype, shapes)| shapes.into_iter().enumerate().map(move |(n, drawn)| (n, prototype.clone(), drawn))).filter(|(_, _, drawn)| !drawn.records.is_empty()).collect();
         drawn.sort_by_key(|(n, prototype, _)| (*n != 2 * prototype.shapes.len(), *n));
-        let batch = &mut self.placed;
+        let batch = &mut self.placed[which];
         let bytes = drawn.iter().map(|(_, _, drawn)| drawn.records.len() as u64).sum::<u64>() * INSTANCE_BYTES;
         if bytes > 0 && batch.instances.as_ref().is_none_or(|b| b.size() < bytes) {
             if let Some(instances) = &batch.instances {
@@ -11865,8 +11884,8 @@ impl Renderer {
             let shapes = &prototype.shapes;
             let bumpy = prototype.near.as_ref().filter(|_| n == 2 * shapes.len());
             let far = n == 2 * shapes.len() + 1;
-            let which = if bumpy.is_some() { 0 } else if far { shapes.len() - 1 } else { n % shapes.len() };
-            let shape = &shapes[which];
+            let level = if bumpy.is_some() { 0 } else if far { shapes.len() - 1 } else { n % shapes.len() };
+            let shape = &shapes[level];
             let draw = if far {
                 Draw::PlantsFar
             } else if n >= shapes.len() {
@@ -11882,9 +11901,9 @@ impl Renderer {
             // A trunk is too thin for one sample.
             let end = if draw == Draw::PlantsLarge { shape.trunk } else { shape.indices.end };
             let crown = bumpy.cloned().unwrap_or(shape.indices.start..end);
-            batch.placed.push(PlacedDraw { indices: first + crown.start..first + crown.end, at, instances, draw, shape: which });
+            batch.placed.push(PlacedDraw { indices: first + crown.start..first + crown.end, at, instances, draw, shape: level });
             if end < shape.indices.end {
-                batch.placed.push(PlacedDraw { indices: first + end..first + shape.indices.end, at, instances, draw: Draw::Plants, shape: which });
+                batch.placed.push(PlacedDraw { indices: first + end..first + shape.indices.end, at, instances, draw: Draw::Plants, shape: level });
             }
             batch.runs.extend(drawn.runs);
             at += instances;
@@ -11892,16 +11911,15 @@ impl Renderer {
     }
 
     fn draw_placed(&self, pass: &mut wgpu::RenderPass, wanted: Draw) -> Drawn {
-        let batch = &self.placed;
         let mut drawn = Drawn::default();
-        if !batch.placed.iter().any(|draw| draw.draw == wanted) {
+        if !self.placed.iter().flat_map(|batch| &batch.placed).any(|draw| draw.draw == wanted) {
             return drawn;
         }
         let arena = &self.landmark_arena;
         pass.set_bind_group(1, &arena.bind_group, &[]);
         pass.set_vertex_buffer(0, arena.vertices.slice(..));
         pass.set_index_buffer(arena.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for draw in batch.placed.iter().filter(|draw| draw.draw == wanted) {
+        for (batch, draw) in self.placed.iter().flat_map(|batch| batch.placed.iter().map(move |draw| (batch, draw))).filter(|(_, draw)| draw.draw == wanted) {
             pass.set_vertex_buffer(1, batch.instances.as_ref().unwrap().slice(u64::from(draw.at) * INSTANCE_BYTES..));
             pass.draw_indexed(draw.indices.clone(), 0, 0..draw.instances);
             drawn.draw_calls += 1;
@@ -11947,29 +11965,29 @@ impl Renderer {
     fn prepare_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES], sunlit_from: f32) {
         let pixel = crate::cull::Eye::new(view.camera_pos, view.camera_rot, view.fov_y, self.picture).pixel / self.landmarks_detail;
         for (layer, cascade) in cascades.iter().enumerate() {
+            // With the sun down where the cascade shades, nothing casts.
+            let lit = f64::from(sunlit_from) <= shadow::shaded_to(cascade) && shadow::sunlit(cascade, view.ground.up, view.ground.altitude, view.ground.radius + view.ground.height.max(MIN_HEIGHT), view.sun.direction, view.sun.radius);
+            let texel = cascade.texel as f32;
+            let reaches = |centre: Vec3, radius: f32| {
+                shadow::casts_into(cascade, centre, radius + 4.0 * texel)
+                    && shadow::shadow_in_view(
+                        cascade, centre, radius, view.sun.direction,
+                        view.camera_rot, (view.fov_y * 0.5).tan(),
+                        self.picture.0 as f32 / self.picture.1 as f32,
+                    )
+            };
+            // Those that either pass can draw, and where each is.
+            let cast: Vec<(&u64, &Landmark, Vec3)> = view.cascaded[layer].iter().filter(|_| lit).filter_map(|key| {
+                let landmark = self.landmarks.get(key)?;
+                let offset = (landmark.origin - view.camera_pos).as_vec3();
+                reaches(offset + landmark.bounds.0, landmark.bounds.1).then_some((key, landmark, offset))
+            }).collect();
             for (mode, batch) in self.caster_batches[layer].iter_mut().enumerate() {
                 let faint = mode == 1;
                 // With the shape that each run casts with.
                 let mut placed: Vec<(u64, usize, usize, std::ops::Range<u32>)> = Vec::new();
                 let mut keys = Vec::new();
-                // With the sun down where the cascade shades, nothing casts.
-                let lit = f64::from(sunlit_from) <= shadow::shaded_to(cascade) && shadow::sunlit(cascade, view.ground.up, view.ground.altitude, view.ground.radius + view.ground.height.max(MIN_HEIGHT), view.sun.direction, view.sun.radius);
-                for key in view.cascaded[layer].iter().filter(|_| lit) {
-                    let Some(landmark) = self.landmarks.get(key) else { continue };
-                    let offset = (landmark.origin - view.camera_pos).as_vec3();
-                    let texel = cascade.texel as f32;
-                    let reaches = |centre: Vec3, radius: f32| {
-                        shadow::casts_into(cascade, centre, radius + 4.0 * texel)
-                            && shadow::shadow_in_view(
-                                cascade, centre, radius, view.sun.direction,
-                                view.camera_rot, (view.fov_y * 0.5).tan(),
-                                self.picture.0 as f32 / self.picture.1 as f32,
-                            )
-                    };
-                    let (middle, radius) = landmark.bounds;
-                    if !reaches(offset + middle, radius) {
-                        continue;
-                    }
+                for &(key, landmark, offset) in &cast {
                     let visible = |group: &CasterGroup| {
                         let centre = offset + group.centre;
                         // GONE in parts.wgsl and WHOLE in landmark_shadow.wgsl.

@@ -33,7 +33,7 @@ pub fn idle<K: Eq + Hash>(last_used: &mut HashMap<K, u64>, id: K, frame: u64) ->
 /// Whether a pavement that has come by itself has a use: its level's mesh
 /// is `held` still, or it is the far one of an airport of `levels`
 /// levels, which has no mesh.
-pub fn wants_pavement(held: &HashMap<(usize, usize), u64>, level: (usize, usize), levels: usize) -> bool {
+pub fn wants_pavement(held: &ids::KeyMap<(usize, usize), u64>, level: (usize, usize), levels: usize) -> bool {
     level.1 == levels || held.contains_key(&level)
 }
 
@@ -59,7 +59,7 @@ mod tests {
     /// would be drawn without the airport's buildings.
     #[test]
     fn a_late_pavement_does_not_hold_a_level_without_its_mesh() {
-        let held = HashMap::from([((7, 0), 1)]);
+        let held = ids::KeyMap::from_iter([((7, 0), 1)]);
         assert!(wants_pavement(&held, (7, 0), 3) && wants_pavement(&held, (7, 3), 3));
         assert!(!wants_pavement(&held, (7, 1), 3));
     }

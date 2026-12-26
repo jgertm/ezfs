@@ -42,10 +42,6 @@ impl Quadric {
     }
 }
 
-/// How much a line between two finishes counts for against the surface: a
-/// choice.
-const EDGE: f64 = 0.5;
-
 /// A triangle mesh with a finish for each triangle.
 #[derive(Clone, Default)]
 pub struct Mesh {
@@ -90,8 +86,9 @@ impl Mesh {
     }
 }
 
-/// The surface with as few triangles as stay within `tolerance` of it, m.
-pub fn simplified(mesh: &Mesh, tolerance: f64) -> Mesh {
+/// The surface with as few triangles as stay within `tolerance` of it, m; how
+/// far a line between two finishes moves counts for `lines` of that.
+pub fn simplified(mesh: &Mesh, tolerance: f64, lines: f64) -> Mesh {
     let mut places: Vec<DVec3> = mesh.places.iter().map(|p| p.as_dvec3()).collect();
     let mut triangles: Vec<Option<([u32; 3], u8)>> = mesh.triangles.iter().copied().map(Some).collect();
     let mut around: Vec<HashSet<u32>> = vec![HashSet::new(); places.len()];
@@ -144,7 +141,7 @@ pub fn simplified(mesh: &Mesh, tolerance: f64) -> Mesh {
         let (p, r) = (places[a as usize], places[b as usize]);
         // Not a place far off that the planes happen to meet at.
         let least = q[0].and(q[1]).least().filter(|at| at.distance((p + r) / 2.0) < p.distance(r).max(1e-6) && at.cmpge(low).all() && at.cmple(high).all());
-        [Some(p), Some(r), Some((p + r) / 2.0), least].into_iter().flatten().map(|at| (q[0].error(at).max(q[1].error(at) * EDGE), at)).min_by(|a, b| a.0.total_cmp(&b.0)).expect("a choice of places")
+        [Some(p), Some(r), Some((p + r) / 2.0), least].into_iter().flatten().map(|at| (q[0].error(at).max(q[1].error(at) * lines), at)).min_by(|a, b| a.0.total_cmp(&b.0)).expect("a choice of places")
     };
     // The order of a collapse: its cost in micrometres, then the edge itself.
     let mut heap = BinaryHeap::new();
@@ -168,14 +165,16 @@ pub fn simplified(mesh: &Mesh, tolerance: f64) -> Mesh {
         }
         let (_, at) = cost(&places, &quadrics, edge);
         let shared: Vec<u32> = around[a as usize].intersection(&around[b as usize]).copied().collect();
-        // No triangle that stays turns over or closes to a line.
+        // No triangle that stays turns over or closes to a line, but one that is
+        // almost a line already.
         let turns = edge.iter().any(|&end| around[end as usize].iter().filter(|n| !shared.contains(n)).any(|&n| {
             let (t, _) = triangles[n as usize].expect("a triangle about a corner");
             let before = normal(&places, t);
+            // How wide it is for its length.
+            let wide = |square: DVec3, [p, q, r]: [DVec3; 3]| square.length() / (q - p).length_squared().max((r - q).length_squared()).max((p - r).length_squared()).max(1e-30);
             let [p, q, r] = t.map(|c| if c == end { at } else { places[c as usize] });
             let after = (q - p).cross(r - p);
-            let longest = (q - p).length().max((r - q).length()).max((p - r).length());
-            after.dot(before) < 0.3 * after.length() * before.length() || after.dot(first[n as usize]) < 0.2 * after.length() || after.length() < 0.02 * longest * longest
+            after.dot(before) < 0.3 * after.length() * before.length() || after.dot(first[n as usize]) < 0.2 * after.length() || wide(after, [p, q, r]) < wide(before, t.map(|c| places[c as usize])).min(0.02)
         }));
         let beside = |n: u32| -> HashSet<u32> { around[n as usize].iter().flat_map(|&t| triangles[t as usize].expect("a triangle about a corner").0).filter(|&c| c != a && c != b).collect() };
         if turns || beside(a).intersection(&beside(b)).count() > shared.len() {
@@ -224,7 +223,7 @@ mod tests {
         }));
         let mesh = Mesh::of(cells);
         for tolerance in [0.02, 0.1, 0.3] {
-            let out = simplified(&mesh, tolerance);
+            let out = simplified(&mesh, tolerance, 0.5);
             let off = out.places.iter().map(|p| (p.y.hypot(p.z) - 1.9).abs()).fold(0.0, f32::max);
             println!("{tolerance}: {} triangles of {}, off by {off}", out.triangles.len(), mesh.triangles.len());
             assert!(out.triangles.len() < 200 && f64::from(off) < 2.0 * tolerance);
@@ -245,7 +244,7 @@ mod tests {
             [([a, b, c], 0), ([a, c, d], 0)]
         })));
         for tolerance in [0.05, 0.2] {
-            let end = simplified(&mesh, tolerance).places.iter().map(|p| p.x).fold(0.0, f32::max);
+            let end = simplified(&mesh, tolerance, 0.5).places.iter().map(|p| p.x).fold(0.0, f32::max);
             assert!((f64::from(end) - 3.0).abs() <= tolerance, "{tolerance}: the tip is at {end}");
         }
     }

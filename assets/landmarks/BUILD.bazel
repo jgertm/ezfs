@@ -5,6 +5,7 @@ load(":power_line.bzl", "power_line")
 load(":refinery.bzl", "industrial_site")
 load("//landmark/parked:defs.bzl", "parked_shape")
 load(":airliners.bzl", "parked_airliners")
+load(":light_aircraft.bzl", "light_aircraft")
 load(":billboards.bzl", "BILLBOARDS", "highway_billboards")
 load(":habitat.bzl", "habitat_clumps")
 load("//assets/vegetation:areas.bzl", "SURVEYED_AREAS")
@@ -15,7 +16,7 @@ load(":costco.bzl", "COSTCO_IDS", "costco_warehouses")
 load(":caltrain.bzl", "STATIONS", "STATION_BOXES", "caltrain_stations")
 load(":stadiums.bzl", "surveyed_stadium")
 load(":tomales.bzl", "tomales_point")
-load("//assets/airports:airports.bzl", "AIRPORTS")
+load("//assets/airports:airports.bzl", "AIRPORTS", "surveyed")
 load("@rules_python//python:defs.bzl", "py_test")
 load("//tools/rust:defs.bzl", "rust_library", "rust_test")
 load("//landmark:defs.bzl", "airship_hangar", "berkeley", "bing_concert_hall", "bridge", "bridge_profile", "cantina", "cantor_arts_center", "encina_hall", "full_scale_tunnel", "girder_bridge", "green_library", "halls", "highrises", "hoover_tower", "huang_center", "landmark_index", "lattice_masts", "main_quad", "mast_survey", "memorial_auditorium", "memorial_church", "nbi_record", "obstacle_lights", "old_union", "osm_census", "osm_extract", "paved", "port_terminal", "quay_group", "radome", "regional_maps", "roof_surfaces", "rotundas", "stadium", "stanford_mausoleum", "suspension_bridge", "temple", "through_trusses", "tunnel", "windmill")
@@ -205,7 +206,7 @@ BAY_AREA_BOX = ["36.5625", "-123.046875", "38.671875", "-120.9375"]
 # parked have these files.
 [
     parked_shape(name = "parked/" + name, model = "//assets/aircraft/%s:%s.glb" % (name, name), visibility = ["//visibility:public"])
-    for name in ["b738", "crj7"]
+    for name in ["b738", "c172sp", "crj7", "pa28", "sr22"]
 ]
 
 # An airliner on most stands of each airport whose lead-in lines are mapped
@@ -214,6 +215,19 @@ BAY_AREA_BOX = ["36.5625", "-123.046875", "38.671875", "-120.9375"]
     parked_airliners(name = name + "_airliners", title = title + " airliners", map = ":maps/" + name + "_map.osm.json", terrain = "//assets/terrain:bay_area", visibility = ["//visibility:public"])
     for name, title in [("ksfo", "SAN FRANCISCO INTL"), ("koak", "OAKLAND SAN FRANCISCO BAY"), ("ksjc", "SAN JOSE MINETA INTL")]
 ]
+
+# Light aircraft at the tie-downs and on the aprons of every airfield in the
+# box (landmark/tiedowns).
+light_aircraft(
+    name = "light_aircraft",
+    title = "Light aircraft",
+    bounds = BAY_AREA_BOX,
+    osm = "@openstreetmap//:norcal",
+    shapes = [":parked/c172sp", ":parked/pa28", ":parked/sr22"],
+    surveys = ["//assets/airports:%s_airport" % name for name, airport in AIRPORTS.items() if surveyed(airport)],
+    terrain = "//assets/terrain:bay_area",
+    visibility = ["//visibility:public"],
+)
 
 # Every wind turbine of the inventory in the box, and where the lit ones
 # carry their lights (landmark/turbines).
@@ -393,6 +407,7 @@ landmark_index(
         ":ksfo_airliners",
         ":koak_airliners",
         ":ksjc_airliners",
+        ":light_aircraft",
         # The airports, surveyed or from their records alone: what
         # stands on them, and their pavement (assets/airports/airports.bzl).
     ] + ["//assets/airports:" + name for name in AIRPORTS] + [":" + site for site in HOSPITALS],
@@ -1839,6 +1854,21 @@ rust_test(
     srcs = ["airliners_test.rs"],
     data = [":" + name + "_airliners" for name in ["ksfo", "koak", "ksjc"]] + [":maps/" + name + "_map.osm.json" for name in ["ksfo", "koak", "ksjc"]],
     deps = ["//geodesy", "//landmark/format", "//landmark/records", "@crates//:glam", "@crates//:serde_json"],
+)
+
+filegroup(
+    name = "airfields",
+    srcs = [":light_aircraft"],
+    output_group = "airfields",
+)
+
+rust_test(
+    name = "light_aircraft_test",
+    size = "small",
+    srcs = ["light_aircraft_test.rs"],
+    data = [":airfields", ":light_aircraft", "@faa_nasr//:airports"],
+    env = {"APT_BASE": "$(rootpath @faa_nasr//:airports)"},
+    deps = ["//geodesy", "//landmark/format", "//landmark/records", "@crates//:csv", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
 )
 
 rust_test(

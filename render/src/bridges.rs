@@ -20,7 +20,6 @@
 //! the tables.
 
 use crate::shadow::Bounds;
-use std::collections::HashMap;
 
 use bytemuck::{Pod, Zeroable};
 use glam::DVec3;
@@ -708,7 +707,7 @@ pub(crate) struct Bridges {
     pub casters: [Casters; crate::shadow::CASCADES],
     pub bind_group: wgpu::BindGroup,
     pub ranges: [Ranges; 5],
-    pub held: HashMap<u64, Held>,
+    pub held: ids::KeyMap<u64, Held>,
     /// Tiles not put on the GPU because the arenas are as large as the
     /// device allows (`Ranges::most`), and not dropped since: wanted, and
     /// not drawn.

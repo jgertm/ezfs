@@ -55,6 +55,8 @@
 //!   same files, and this says where each one's copies stand and their paint.
 //! - Optional `grids`: landmarks made alike, written as rows (`Grid`).
 //!   Each row has the landmark's number in `landmarks` as read whole.
+//! - Optional `shapes`: landmarks that are copies of one shape, written as
+//!   the shape's levels and a row for each landmark (`Copied`).
 //! - `lights`: sets of lights that belong to no landmark, a region's,
 //!   each cut into the tiles of `LIGHT_LEVEL` and served as a set of its
 //!   own, `<index>_lights/<set>/<level>/<x>/<y>.lights.json`.
@@ -65,7 +67,7 @@
 //! them: the page fetches a set once it comes within reach.
 //!
 //! The build keeps each box and sphere to the millimetre (`Entry::rounded`),
-//! so that a number takes few digits. A page has the same `grids`.
+//! so that a number takes few digits. A page has the same `grids` and `shapes`.
 //!
 //! # The pages
 //!
@@ -349,6 +351,8 @@ pub struct Index {
     pub landmarks: Vec<Entry>,
     /// Optional minimum shadow LOD, keyed by the finest mesh's served path.
     /// A generator may nominate an aggregate caster while preserving visible detail.
+    /// With 0, each cascade takes the level its texel asks for, also of a
+    /// landmark in sight.
     /// Its outer hull must agree with the visible surface to avoid self-shadow artifacts.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub shadow_levels: std::collections::BTreeMap<String, usize>,
@@ -942,13 +946,16 @@ fn rounded_sphere(centre: DVec3, radius: f64) -> ([f64; 3], f64) {
 
 /// A list of landmarks as its file has it, the whole list's or a page's:
 /// as `Index` or `Page`, but the landmarks of each grid (`Grid`) are
-/// written as its rows, and the others in `landmarks`.
+/// written as its rows, those of each shape as its copies (`Copied`), and
+/// the others in `landmarks`.
 #[derive(Serialize, Deserialize)]
 struct Listed {
     format: u32,
     landmarks: Vec<Entry>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     grids: Vec<Grid>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    shapes: Vec<Copied>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     shadow_levels: std::collections::BTreeMap<String, usize>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -995,6 +1002,28 @@ fn alike(entry: &Entry, shadow_levels: &std::collections::BTreeMap<String, usize
     })
 }
 
+/// Landmarks that are copies of one shape (`Copies`), such as the parked
+/// aircraft of one type. `levels` are the shape's, each with the triangles of
+/// one copy. A row has the landmark's number in the list, its name, its box,
+/// radius and tile, and its copies.
+#[derive(Serialize, Deserialize)]
+struct Copied {
+    attribution: Vec<String>,
+    thickness: f64,
+    levels: Vec<Level>,
+    rows: Vec<CopiedRow>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct CopiedRow(u32, String, [f64; 3], [[f64; 3]; 3], f64, [u32; 3], Copies);
+
+/// The shape that `entry` is copies of, without rows, if it can be a row of it.
+fn copied(entry: &Entry) -> Option<Copied> {
+    let count = entry.copies.as_ref()?.at.len() as u64;
+    let levels = entry.levels.iter().map(|level| (level.triangles % count.max(1) == 0 && count > 0).then(|| Level { triangles: level.triangles / count, ..level.clone() })).collect::<Option<Vec<Level>>>()?;
+    entry.lights.is_none().then(|| Copied { attribution: entry.attribution.clone(), thickness: entry.thickness, levels, rows: Vec::new() })
+}
+
 /// The fewest landmarks alike that are written as a grid.
 const GRID: usize = 2;
 
@@ -1021,15 +1050,26 @@ impl Listed {
                 Row(n, key, e.centre, e.half, e.radius, e.thickness, e.tile, e.levels.iter().map(|l| (l.bytes, l.inflated, l.digest.clone(), l.triangles)).collect())
             }).collect(),
         }).collect();
+        let mut shapes: Vec<Copied> = Vec::new();
+        for (n, e) in landmarks.iter().enumerate() {
+            let Some(shape) = copied(e) else { continue };
+            gridded[n] = true;
+            let same = |s: &&mut Copied| s.levels == shape.levels && s.thickness == shape.thickness && s.attribution == shape.attribution;
+            let row = CopiedRow(n as u32, e.name.clone(), e.centre, e.half, e.radius, e.tile, e.copies.clone().expect("copies"));
+            match shapes.iter_mut().find(same) {
+                Some(shape) => shape.rows.push(row),
+                None => shapes.push(Copied { rows: vec![row], ..shape }),
+            }
+        }
         let landmarks = landmarks.into_iter().zip(gridded).filter(|(_, g)| !g).map(|(e, _)| e).collect();
-        Listed { format, landmarks, grids, shadow_levels, shadow_max_texel, cells, lights }
+        Listed { format, landmarks, grids, shapes, shadow_levels, shadow_max_texel, cells, lights }
     }
 
     /// The landmarks in the order of the list, and the shadow levels with
     /// the grids' own.
     fn landmarks(self) -> Result<(Vec<Entry>, std::collections::BTreeMap<String, usize>, Listed), String> {
         let mut listed = self;
-        let count = listed.landmarks.len() + listed.grids.iter().map(|g| g.rows.len()).sum::<usize>();
+        let count = listed.landmarks.len() + listed.grids.iter().map(|g| g.rows.len()).sum::<usize>() + listed.shapes.iter().map(|s| s.rows.len()).sum::<usize>();
         let mut placed: Vec<Option<Entry>> = vec![None; count];
         let mut shadow_levels = std::mem::take(&mut listed.shadow_levels);
         for grid in std::mem::take(&mut listed.grids) {
@@ -1048,6 +1088,16 @@ impl Listed {
                     return Err(format!("two landmarks numbered {n}"));
                 }
                 *at = Some(Entry { name: format!("{} {key}", grid.name), attribution: grid.attribution.clone(), centre, half, radius, thickness, tile, levels, lights: None, copies: None });
+            }
+        }
+        for shape in std::mem::take(&mut listed.shapes) {
+            for CopiedRow(n, name, centre, half, radius, tile, copies) in shape.rows {
+                let at = placed.get_mut(n as usize).ok_or_else(|| format!("{name}: number {n} of {count}"))?;
+                if at.is_some() {
+                    return Err(format!("two landmarks numbered {n}"));
+                }
+                let levels = shape.levels.iter().map(|level| Level { triangles: level.triangles * copies.at.len() as u64, ..level.clone() }).collect();
+                *at = Some(Entry { name, attribution: shape.attribution.clone(), centre, half, radius, thickness: shape.thickness, tile, levels, lights: None, copies: Some(copies) });
             }
         }
         let mut rest = std::mem::take(&mut listed.landmarks).into_iter();
@@ -1144,6 +1194,30 @@ mod tests {
         let bridge = &index.landmarks[1];
         let moved = (bridge.centre() - original.centre()).length();
         assert!(moved <= 0.001 && bridge.radius >= original.radius + moved);
+    }
+
+    /// Landmarks that are copies of one shape are written as the rows of it,
+    /// each with its own paint and count of copies, and read back as they
+    /// were, in their places.
+    #[test]
+    fn copies_of_a_shape_are_written_once_with_a_row_each_and_read_back_whole() {
+        let parked = |name: &str, shape: &str, count: usize, paint: Vec<[u8; 2]>| {
+            let mut e = entry();
+            e.name = name.into();
+            for (n, level) in e.levels.iter_mut().enumerate() {
+                level.path = format!("assets/landmarks/parked/{shape}/{n}.lmk");
+                level.triangles = (100 - n * count.min(1)) as u64 * count as u64;
+            }
+            e.copies = Some(Copies { origin: e.centre, at: vec![[1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]; count], paint });
+            e.rounded()
+        };
+        let index = Index::new(vec![parked("a", "c172sp", 1, vec![]), entry(), parked("b", "pa28", 2, vec![]), parked("c", "c172sp", 3, vec![[137, 138]])], Vec::new());
+        let json = serde_json::to_string(&index).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(value["landmarks"].as_array().unwrap().len(), 1, "{json}");
+        let rows: Vec<usize> = value["shapes"].as_array().unwrap().iter().map(|s| s["rows"].as_array().unwrap().len()).collect();
+        assert_eq!(rows, [2, 1]);
+        assert_eq!(Index::from_json(&json).unwrap(), index);
     }
 
     /// Landmarks spread over the Bay Area, filed at levels either side of

@@ -57,10 +57,10 @@ pub struct Landmarks {
     /// Where each chunk of each level's pavement in the renderer is.
     paved: HashMap<Level, Vec<Chunk>>,
     /// Levels in the renderer, and the frame each was last drawn in.
-    held: HashMap<Level, u64>,
-    in_flight: HashSet<Level>,
+    held: ids::KeyMap<Level, u64>,
+    in_flight: ids::KeySet<Level>,
     /// Levels that could not be fetched or read; not asked for again.
-    failed: HashSet<Level>,
+    failed: ids::KeySet<Level>,
     /// The cells whose pages are on their way.
     pages_in_flight: HashSet<u32>,
     /// Whether the vegetation is drawn: without it, a page's trees are
@@ -86,9 +86,9 @@ pub async fn open(vegetation: bool) -> Result<Shared, Error> {
         unpaved: HashSet::new(),
         paving_in_flight: HashSet::new(),
         paved: HashMap::new(),
-        held: HashMap::new(),
-        in_flight: HashSet::new(),
-        failed: HashSet::new(),
+        held: Default::default(),
+        in_flight: Default::default(),
+        failed: Default::default(),
         pages_in_flight: HashSet::new(),
         vegetation,
     })))
@@ -108,8 +108,9 @@ struct Casting {
     cascades: usize,
     /// The widest texel, m (`Index::shadow_max_texel`).
     texel: f64,
-    /// The finest level (`Index::shadow_levels`).
-    level: usize,
+    /// The finest level, for one that casts at its cascade's own level also
+    /// where it is in sight (`Index::shadow_levels`).
+    level: Option<usize>,
     wind_farm: bool,
     vegetation: bool,
 }
@@ -125,7 +126,7 @@ impl Casting {
                 false => render::shadow::CASCADES,
             },
             texel: index.shadow_max_texel.get(finest).copied().unwrap_or(f64::INFINITY),
-            level: index.shadow_levels.get(finest).copied().unwrap_or(0),
+            level: index.shadow_levels.get(finest).copied(),
             wind_farm: entry.is_wind_farm(),
             vegetation,
         }
@@ -153,7 +154,8 @@ pub struct Selection {
     /// in common.wgsl, from 0.8 of its reach). A coarser copy of it there
     /// would stand where its surface is not, and shade it. The index may
     /// explicitly nominate an aggregate caster whose outer hull agrees with
-    /// the visible geometry (container tiers collapse their narrow seams).
+    /// the visible geometry (container tiers collapse their narrow seams),
+    /// or give up this rule for the level the texel asks for.
     pub cascaded: [Vec<Level>; render::shadow::CASCADES],
     /// Levels to fetch, most wanted first.
     pub fetch: Vec<Level>,
@@ -361,10 +363,10 @@ impl Landmarks {
                 .map(|&(n, seen)| {
                     let entry = &self.index.landmarks[n];
                     let aggregate = self.casting[n].level;
-                    if aggregate == 0 && draws.binary_search_by_key(&order(&(n, seen)), order).is_ok() && !inside_finer(n) {
+                    if aggregate.is_none() && draws.binary_search_by_key(&order(&(n, seen)), order).is_ok() && !inside_finer(n) {
                         return (n, seen);
                     }
-                    let wanted = entry.level(1.0 / texel).max(seen).max(aggregate);
+                    let wanted = entry.level(1.0 / texel).max(seen).max(aggregate.unwrap_or(0));
                     let held = (seen..=wanted).rev().find(|&level| self.held.contains_key(&(n, level))).unwrap_or(seen);
                     if held != wanted && !self.failed.contains(&(n, wanted)) {
                         complete = false;

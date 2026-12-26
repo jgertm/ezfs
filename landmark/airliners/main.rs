@@ -16,7 +16,7 @@ use landmark_format::{
     mesh::{Faces, PlacedLevel, Placement},
 };
 use landmark_records::{osm::Extract, plan::Plan};
-use parked_stand::{Files, Listed, SHADOW_TEXEL, Shape, Stand, listed, on_legs};
+use parked_stand::{Files, Listed, SHADOW_LEVEL, SHADOW_TEXEL, Shape, Stand, chance, listed, on_legs};
 use serde::Serialize;
 
 use kinds::{NARROW, Type, WIDE};
@@ -117,7 +117,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let [left, right] = [stood(p.at(kind.main_gear, half))?, stood(p.at(kind.main_gear, -half))?];
         let (foot, turn) = on_legs(nose, left, right);
         let at = p.at(kind.main_gear, 0.0);
-        let livery = (stands::chance(foot, 4) * LIVERIES.len() as f64) as usize;
+        let livery = (chance(foot, 4) * LIVERIES.len() as f64) as usize;
         let cell = (at / CELL).floor();
         groups.entry((cell.x as i64, cell.y as i64, p.number, livery)).or_default().push((foot, turn));
         survey.push(record(p, &plan, foot));
@@ -231,5 +231,6 @@ fn jet_bridges(args: &Args, n: usize, plan: &Plan, shapes: Vec<PlacedLevel>) -> 
             copies: None,
         },
         shadow_max_texel: SHADOW_TEXEL,
+        shadow_level: SHADOW_LEVEL,
     })
 }

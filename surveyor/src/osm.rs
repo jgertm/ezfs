@@ -13,6 +13,63 @@ fn tags<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> Tags {
     tags.map(|(k, v)| (k.to_string(), v.to_string())).collect()
 }
 
+/// How far beside an airfield its map goes, degrees of latitude: 200 m,
+/// for the buildings about its aprons.
+const BESIDE: f64 = 0.0018;
+
+/// The map about each airfield of a region: each place that has a runway,
+/// a taxiway, an apron or a stand, with what is near it. Those whose boxes
+/// meet are one.
+pub fn airfields(path: &Path, region: Bounds) -> Result<Vec<Extract>, String> {
+    let map = mapfile::Map::open(path)?;
+    let ways = map.gather(mapfile::WAYS, |element, found: &mut Vec<Vec<i64>>| {
+        if let Element::Way(way) = element
+            && way.tags().any(|(k, v)| k == "aeroway" && ["apron", "parking_position", "runway", "taxilane", "taxiway"].contains(&v))
+        {
+            found.push(way.refs().collect());
+        }
+    })?;
+    let mut wanted = IdSet::default();
+    wanted.extend(ways.iter().flatten().copied());
+    let places: laps::ids::IdMap<(f64, f64)> = map
+        .gather(mapfile::NODES, |element, found| match element {
+            Element::DenseNode(n) if wanted.contains(&n.id()) => found.push((n.id(), (n.lat(), n.lon()))),
+            Element::Node(n) if wanted.contains(&n.id()) => found.push((n.id(), (n.lat(), n.lon()))),
+            _ => {}
+        })?
+        .into_iter()
+        .collect();
+    laps::lap("find the airfields");
+    let mut boxes: Vec<Bounds> = Vec::new();
+    for way in &ways {
+        let corners: Vec<(f64, f64)> = way.iter().filter_map(|id| places.get(id).copied()).collect();
+        if !corners.iter().any(|&(lat, lon)| region.contains(lat, lon)) {
+            continue;
+        }
+        let across = BESIDE / corners[0].0.to_radians().cos();
+        let empty = Bounds { south: f64::INFINITY, west: f64::INFINITY, north: f64::NEG_INFINITY, east: f64::NEG_INFINITY };
+        let mut held = corners.iter().fold(empty, |b, &(lat, lon)| Bounds { south: b.south.min(lat - BESIDE), west: b.west.min(lon - across), north: b.north.max(lat + BESIDE), east: b.east.max(lon + across) });
+        while let Some(n) = boxes.iter().position(|b| b.south <= held.north && held.south <= b.north && b.west <= held.east && held.west <= b.east) {
+            let b = boxes.swap_remove(n);
+            held = Bounds { south: b.south.min(held.south), west: b.west.min(held.west), north: b.north.max(held.north), east: b.east.max(held.east) };
+        }
+        boxes.push(held);
+    }
+    boxes.sort_by(|a, b| (a.south, a.west).partial_cmp(&(b.south, b.west)).expect("finite"));
+    drop(map);
+    let mut extracts = extracts(path, &boxes)?;
+    // A town beside an airfield is most of what is in its box.
+    let kept = |tags: &Tags| ["aeroway", "barrier", "building", "highway", "landuse", "military"].iter().any(|key| tags.contains_key(*key));
+    for e in &mut extracts {
+        e.relations.retain(|r| kept(&r.tags));
+        let members: IdSet = e.relations.iter().flat_map(|r| r.members.iter().map(|m| m.id)).collect();
+        e.ways.retain(|w| kept(&w.tags) || members.contains(&w.id));
+        let used: IdSet = e.ways.iter().flat_map(|w| w.nodes.iter().copied()).collect();
+        e.nodes.retain(|n| used.contains(&n.id) || n.tags.contains_key("aeroway"));
+    }
+    Ok(extracts)
+}
+
 /// Inflate the regional PBF once. Keep the decoded blocks until the ways
 /// identify all the nodes they need, including nodes outside every box.
 /// A node or way can belong to several overlapping extracts.

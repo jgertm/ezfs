@@ -1,7 +1,7 @@
 //! Build tools use this crate to measure elapsed time and distribute work across cores.
 //! Set `EZFS_LAPS` to report the elapsed time for each phase on standard error.
 
-pub mod ids;
+pub use ids;
 pub mod parallel;
 
 use std::sync::Mutex;

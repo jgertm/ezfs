@@ -95,3 +95,6 @@ fn c172sp_has_its_outline() { check("c172sp"); }
 
 #[test]
 fn pa28_has_its_outline() { check("pa28"); }
+
+#[test]
+fn sr22_has_its_outline() { check("sr22"); }
