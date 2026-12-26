@@ -341,6 +341,25 @@
     .then(({ Sound }) => { window.ezfsSound = new Sound(build); })
     .catch(() => {});
 
+  // What stops the app's code without a panic: a full stack, memory
+  // that cannot grow, a trap. The app cannot say these itself, and its
+  // next code says only that something is still borrowed. So the first
+  // is shown, with where it was and, after the first step, the app's memory.
+  let memory;
+  function stopped(error) {
+    const trap = error instanceof WebAssembly.RuntimeError || error instanceof RangeError || error?.name === "InternalError";
+    const status = document.getElementById("status");
+    if (!trap || (status.classList.contains("fatal") && !status.dataset.watchdog)) return;
+    delete status.dataset.watchdog;
+    document.body.classList.remove("loading");
+    const at = String(error.stack ?? "").split("\n").filter((line) => !line.includes(error.message)).slice(0, 3);
+    const used = memory ? [`memory ${Math.round(memory.buffer.byteLength / 2 ** 20)} MB`] : [];
+    status.textContent = [String(error), ...used, ...at.map((line) => line.trim().replace(/https?:\/\/[^/]+/g, ""))].join("\n");
+    status.classList.add("fatal");
+  }
+  window.addEventListener("error", (event) => stopped(event.error));
+  window.addEventListener("unhandledrejection", (event) => stopped(event.reason));
+
   // The app clears the body's loading class once it is ready to draw.
   async function start() {
     // `?opt` loads the page built with -c opt, where the server has it
@@ -350,7 +369,7 @@
     const { default: init } = await import(`${code}.js?build=${build}`);
     const js = sent(`${code}.js`, Infinity);
     show(js);
-    await init({ module_or_path: download(`${code}_bg.wasm?build=${build}`, `${code}_bg.wasm`, js) });
+    ({ memory } = await init({ module_or_path: download(`${code}_bg.wasm?build=${build}`, `${code}_bg.wasm`, js) }));
   }
   start().catch(async (error) => {
     const now = await served();
