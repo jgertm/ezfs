@@ -127,3 +127,23 @@ conditions = { gear_ratio = 1.55 }
 keys = ["rpm"]
 columns = ["rpm", "ps", "g_per_ps_h"]
 rows = [[2200, 810, 210], [2400, 990, 220]]
+
+[[table]]
+id = "climb_angle"
+title = "Angle of climb at full throttle at 12,000 feet, from partial climbs"
+citation = { document = "rae", page = "fig. 17, the curve of straight climb", pdf_page = 1 }
+conditions = { weight_lb = 5600, altitude_ft = 12000 }
+notes = ["True airspeed. Read from the diagram to about 0.2 degrees."]
+keys = ["mph"]
+columns = ["mph", "degrees"]
+rows = [[125, 11.0], [150, 11.9], [175, 11.15], [200, 9.7], [225, 8.0], [250, 6.1], [275, 4.2], [300, 2.45]]
+
+[[table]]
+id = "turn_angle"
+title = "Angle of climb that a turn at a load factor costs at 12,000 feet"
+citation = { document = "rae", page = "fig. 17, the lines of load factor", pdf_page = 1 }
+conditions = { weight_lb = 5600, altitude_ft = 12000 }
+notes = ["Calculated by the RAE from the climbs and the top speed. True airspeed. Read to about 0.2 degrees. The points at its stall are left out: it assumed the stall."]
+keys = ["mph", "load_factor"]
+columns = ["mph", "load_factor", "degrees"]
+rows = [[150, 1.5, 4.8], [200, 2.0, 6.4], [200, 2.5, 11.5], [200, 3.0, 17.1], [250, 3.0, 11.1]]

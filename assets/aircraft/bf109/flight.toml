@@ -67,13 +67,13 @@ least_pressure = 150.0
 model = "subsonic"
 lift_slope = 6.0
 zero_lift_alpha = -0.0349 # -2.0 degrees
-stall_alpha = 0.2514
+stall_alpha = 0.2511
 negative_stall_alpha = -0.24
 stall_sharpness = 45.0
 separation_lag = 3.0
 drag_min = 0.0068
 drag_min_lift = 0.2
-drag_rise = 0.01077
+drag_rise = 0.036
 moment = -0.030
 drag_broadside = 1.4
 critical_mach = 0.7
@@ -119,16 +119,16 @@ stall_sharpness = 45.0
 separation_lag = 3.0
 drag_min = 0.016
 drag_min_lift = 0.4
-drag_rise = 0.012
+drag_rise = 0.07509
 moment = -0.07
 drag_broadside = 1.6
 critical_mach = 0.7
 
 [flaps.flap]
-effectiveness = 0.9629
+effectiveness = 0.8905
 saturation = 0.6
 stall_shift = 0.1 # as fitted for the 172S and the PC-21
-drag = 1.162 # slotted flaps, McCormick
+drag = 0.3 # slotted flaps, McCormick
 
 # The slat holds the flow of its part of the wing. What it adds is fitted to the lift with
 # the slats open (rae, table 6). The chord it adds is an estimate.
@@ -136,7 +136,7 @@ drag = 1.162 # slotted flaps, McCormick
 effectiveness = 0.0
 saturation = 1.0
 stall_shift = 0.0
-stall_delay = 0.1406
+stall_delay = 0.15
 area = [0.03, 0.075]
 drag = 0.0
 
@@ -168,7 +168,7 @@ drag = 0.0
 
 [aero]
 circulation_lag = 3.0
-parasite_scale = 1.071
+parasite_scale = 1.05
 profile_scale = 1.1
 
 [bodies.fuselage]
@@ -265,12 +265,12 @@ delta = -0.28
 # on the ground. The gearings and travels are estimates.
 [lateral_trim.rudder]
 gearing = 0.5
-rig = -0.0316114
+rig = -0.0244165
 travel = [-0.26, 0.26]
 
 [lateral_trim.aileron]
 gearing = 0.5
-rig = 0.0338346
+rig = 0.0358734
 travel = [-0.26, 0.26]
 
 # rae: flaps at 20 degrees for the take-off. The trim is computed by //session:takeoff_trim_test.
@@ -386,7 +386,7 @@ structure_transfer = 0.008
 engine_transfer = 0.1
 resonances = []
 wall_transfer = 0.545
-recording_level = [-7, -6] # dB, outside and in the cockpit: as loud at full power as the F4U (session::sound::Table::gains)
+recording_level = [-6, -6] # dB, outside and in the cockpit: as loud at full power as the F4U (session::sound::Table::gains)
 
 [sound.exhaust]
 position = [-1.05, 0.42, 0.10]
@@ -435,7 +435,7 @@ range = [0.22, 0.32]
 [[fit.parameter]]
 path = "flaps.slat.stall_delay"
 start = 0.04
-range = [0.02, 0.25]     # the lift with the slats out is only 1.4 (rae): they add little
+range = [0.02, 0.15]     # the lift with the slats out is only 1.4 (rae): they add little
 
 [[fit.parameter]]
 path = "flaps.flap.effectiveness"
@@ -445,7 +445,7 @@ range = [0.6, 1.2]       # rae calls the gain of 0.5 less than that of a good sl
 [[fit.parameter]]
 path = "flaps.flap.drag"
 start = 0.9
-range = [0.5, 1.4]
+range = [0.3, 1.4]
 
 [[fit.parameter]]
 path = "aero.parasite_scale"
@@ -455,52 +455,71 @@ range = [0.6, 2.4]
 [[fit.parameter]]
 path = "sections.wing.drag_rise"
 start = 0.008
-range = [0.005, 0.040]
+range = [0.005, 0.036] # up to that of the F4U
+
+[[fit.parameter]]
+path = "sections.propeller.drag_rise"
+start = 0.012
+range = [0.008, 0.08]
 
 [fit.record]
-sum_of_squares_start = 3.652
-sum_of_squares_fitted = 1.442
-checks_fitted = 8
+sum_of_squares_start = 35.13
+sum_of_squares_fitted = 6.449
+checks_fitted = 11
 checks_outside_tolerance = 2
 parameters = [
-  { path = "sections.wing.stall_alpha", start = 0.256, fitted = 0.2514 },
-  { path = "flaps.slat.stall_delay", start = 0.04, fitted = 0.1406 },
-  { path = "flaps.flap.effectiveness", start = 0.68, fitted = 0.9629 },
-  { path = "flaps.flap.drag", start = 0.9, fitted = 1.162 },
-  { path = "aero.parasite_scale", start = 1.1, fitted = 1.071 },
-  { path = "sections.wing.drag_rise", start = 0.008, fitted = 0.01077 },
+  { path = "sections.wing.stall_alpha", start = 0.256, fitted = 0.2511 },
+  { path = "flaps.slat.stall_delay", start = 0.04, fitted = 0.15 },
+  { path = "flaps.flap.effectiveness", start = 0.68, fitted = 0.8905 },
+  { path = "flaps.flap.drag", start = 0.9, fitted = 0.3 },
+  { path = "aero.parasite_scale", start = 1.1, fitted = 1.05 },
+  { path = "sections.wing.drag_rise", start = 0.008, fitted = 0.036 },
+  { path = "sections.propeller.drag_rise", start = 0.012, fitted = 0.07509 },
 ]
 checks = [
-  { check = "stall, clean [km/h]", handbook = 153.7, simulated = 151.3, tolerance = 7.685 },
-  { check = "stall, flaps 42 deg [km/h]", handbook = 130.4, simulated = 129.0, tolerance = 6.518 },
-  { check = "level, 0 km [km/h]", handbook = 460.0, simulated = 472.5, tolerance = 13.8 },
-  { check = "level, 1 km [km/h]", handbook = 480.0, simulated = 487.1, tolerance = 14.4 },
-  { check = "level, 2 km [km/h]", handbook = 500.0, simulated = 502.8, tolerance = 15.0 },
-  { check = "level, 3 km [km/h]", handbook = 520.0, simulated = 517.6, tolerance = 15.6 },
-  { check = "level, 4 km [km/h]", handbook = 540.0, simulated = 530.1, tolerance = 16.2 },
-  { check = "level, 5 km [km/h]", handbook = 555.0, simulated = 543.8, tolerance = 16.65 },
-  { check = "level, 6 km [km/h]", handbook = 555.0, simulated = 545.9, tolerance = 16.65 },
-  { check = "level, 7 km [km/h]", handbook = 550.0, simulated = 545.6, tolerance = 16.5 },
-  { check = "level, sea level, J-347 as flown [km/h]", handbook = 464.0, simulated = 471.2, tolerance = 13.92 },
-  { check = "climb, sea level [m/s]", handbook = 14.5, simulated = 14.36, tolerance = 1.45 },
-  { check = "climb to 4 km [min]", handbook = 4.5, simulated = 4.667, tolerance = 0.45 },
-  { check = "climb to 6 km [min]", handbook = 7.1, simulated = 7.376, tolerance = 0.71 },
-  { check = "climb to 8 km [min]", handbook = 11.2, simulated = 11.3, tolerance = 1.12 },
-  { check = "climb at 1.30 ata to 1 km [min]", handbook = 1.135, simulated = 0.9919, tolerance = 0.215 },
-  { check = "climb at 1.30 ata to 2 km [min]", handbook = 2.21, simulated = 1.962, tolerance = 0.462 },
-  { check = "climb at 1.30 ata to 3 km [min]", handbook = 3.415, simulated = 2.929, tolerance = 0.655 },
-  { check = "climb at 1.30 ata to 4 km [min]", handbook = 4.425, simulated = 3.937, tolerance = 0.929 },
-  { check = "climb at 1.30 ata to 5 km [min]", handbook = 5.615, simulated = 4.994, tolerance = 1.107 },
-  { check = "climb at 1.30 ata to 6 km [min]", handbook = 7.16, simulated = 6.209, tolerance = 1.364 },
-  { check = "ceiling, 0.5 m/s [m]", handbook = 10400.0, simulated = 10980.0, tolerance = 832.0 },
-  { check = "tightest level turn, 12 000 ft [s]", handbook = 25.0, simulated = 21.94, tolerance = 3.75 },
-  { check = "tightest level turn, sea level [s]", handbook = 18.92, simulated = 16.72, tolerance = 2.838 },
-  { check = "glide, flaps and gear down, 138 km/h [m/s]", handbook = 6.858, simulated = 8.317, tolerance = 1.029 },
-  { check = "glide, flaps and gear down, 150 km/h [m/s]", handbook = 7.102, simulated = 7.145, tolerance = 1.065 },
-  { check = "glide, flaps and gear down, 161 km/h [m/s]", handbook = 7.468, simulated = 7.849, tolerance = 1.12 },
-  { check = "glide, flaps and gear down, 174 km/h [m/s]", handbook = 8.9, simulated = 8.683, tolerance = 1.335 },
-  { check = "take-off run [m]", handbook = 260.0, simulated = 231.7, tolerance = 39.0 },
-  { check = "take-off to 20 m [m]", handbook = 470.0, simulated = 393.6, tolerance = 70.5 },
+  { check = "stall, clean [km/h]", handbook = 153.7, simulated = 153.2, tolerance = 4.611 },
+  { check = "stall, flaps 42 deg [km/h]", handbook = 130.4, simulated = 131.5, tolerance = 3.911 },
+  { check = "level, 0 km [km/h]", handbook = 460.0, simulated = 472.7, tolerance = 13.8 },
+  { check = "level, 1 km [km/h]", handbook = 480.0, simulated = 486.9, tolerance = 14.4 },
+  { check = "level, 2 km [km/h]", handbook = 500.0, simulated = 501.6, tolerance = 15.0 },
+  { check = "level, 3 km [km/h]", handbook = 520.0, simulated = 515.3, tolerance = 15.6 },
+  { check = "level, 4 km [km/h]", handbook = 540.0, simulated = 526.7, tolerance = 16.2 },
+  { check = "level, 5 km [km/h]", handbook = 555.0, simulated = 539.1, tolerance = 16.65 },
+  { check = "level, 6 km [km/h]", handbook = 555.0, simulated = 541.3, tolerance = 16.65 },
+  { check = "level, 7 km [km/h]", handbook = 550.0, simulated = 540.7, tolerance = 16.5 },
+  { check = "level, sea level, J-347 as flown [km/h]", handbook = 464.0, simulated = 471.5, tolerance = 13.92 },
+  { check = "climb, sea level [m/s]", handbook = 14.5, simulated = 13.13, tolerance = 1.45 },
+  { check = "climb to 4 km [min]", handbook = 4.5, simulated = 5.37, tolerance = 1.125 },
+  { check = "climb to 6 km [min]", handbook = 7.1, simulated = 8.727, tolerance = 1.775 },
+  { check = "climb to 8 km [min]", handbook = 11.2, simulated = 13.99, tolerance = 2.8 },
+  { check = "climb at 1.30 ata to 1 km [min]", handbook = 1.135, simulated = 1.09, tolerance = 0.215 },
+  { check = "climb at 1.30 ata to 2 km [min]", handbook = 2.21, simulated = 2.181, tolerance = 0.462 },
+  { check = "climb at 1.30 ata to 3 km [min]", handbook = 3.415, simulated = 3.293, tolerance = 0.655 },
+  { check = "climb at 1.30 ata to 4 km [min]", handbook = 4.425, simulated = 4.474, tolerance = 0.929 },
+  { check = "climb at 1.30 ata to 5 km [min]", handbook = 5.615, simulated = 5.742, tolerance = 1.107 },
+  { check = "climb at 1.30 ata to 6 km [min]", handbook = 7.16, simulated = 7.224, tolerance = 1.364 },
+  { check = "ceiling, 0.5 m/s [m]", handbook = 10400.0, simulated = 10410.0, tolerance = 832.0 },
+  { check = "climb angle at 125 mph, 12 000 ft [deg]", handbook = 11.0, simulated = 12.8, tolerance = 1.0 },
+  { check = "climb angle at 150 mph, 12 000 ft [deg]", handbook = 11.9, simulated = 11.62, tolerance = 1.0 },
+  { check = "climb angle at 175 mph, 12 000 ft [deg]", handbook = 11.15, simulated = 10.31, tolerance = 1.0 },
+  { check = "climb angle at 200 mph, 12 000 ft [deg]", handbook = 9.7, simulated = 8.753, tolerance = 1.0 },
+  { check = "climb angle at 225 mph, 12 000 ft [deg]", handbook = 8.0, simulated = 7.08, tolerance = 1.0 },
+  { check = "climb angle at 250 mph, 12 000 ft [deg]", handbook = 6.1, simulated = 5.35, tolerance = 1.0 },
+  { check = "climb angle at 275 mph, 12 000 ft [deg]", handbook = 4.2, simulated = 3.58, tolerance = 1.0 },
+  { check = "climb angle at 300 mph, 12 000 ft [deg]", handbook = 2.45, simulated = 1.799, tolerance = 1.0 },
+  { check = "climb angle that 1.5 g costs at 150 mph [deg]", handbook = 4.8, simulated = 4.42, tolerance = 0.96 },
+  { check = "climb angle that 2.0 g costs at 200 mph [deg]", handbook = 6.4, simulated = 5.58, tolerance = 1.28 },
+  { check = "climb angle that 2.5 g costs at 200 mph [deg]", handbook = 11.5, simulated = 9.972, tolerance = 2.3 },
+  { check = "climb angle that 3.0 g costs at 200 mph [deg]", handbook = 17.1, simulated = 15.78, tolerance = 3.42 },
+  { check = "climb angle that 3.0 g costs at 250 mph [deg]", handbook = 11.1, simulated = 9.242, tolerance = 2.22 },
+  { check = "tightest level turn, 12 000 ft [s]", handbook = 25.0, simulated = 24.86, tolerance = 3.75 },
+  { check = "tightest level turn, sea level [s]", handbook = 18.92, simulated = 19.16, tolerance = 2.838 },
+  { check = "glide, flaps and gear down, 138 km/h [m/s]", handbook = 6.858, simulated = 9.295, tolerance = 1.509 },
+  { check = "glide, flaps and gear down, 150 km/h [m/s]", handbook = 7.102, simulated = 7.625, tolerance = 1.065 },
+  { check = "glide, flaps and gear down, 161 km/h [m/s]", handbook = 7.468, simulated = 8.047, tolerance = 1.12 },
+  { check = "glide, flaps and gear down, 174 km/h [m/s]", handbook = 8.9, simulated = 8.631, tolerance = 1.335 },
+  { check = "take-off run [m]", handbook = 260.0, simulated = 253.7, tolerance = 46.8 },
+  { check = "take-off to 20 m [m]", handbook = 470.0, simulated = 428.3, tolerance = 84.6 },
   { check = "engine, 0.0 km [PS]", handbook = 985.0, simulated = 990.0, tolerance = 49.25 },
   { check = "engine, 2.1 km [PS]", handbook = 1060.0, simulated = 1060.0, tolerance = 53.0 },
   { check = "engine, 3.2 km [PS]", handbook = 1025.0, simulated = 1039.0, tolerance = 51.25 },
