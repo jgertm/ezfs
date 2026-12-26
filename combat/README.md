@@ -41,6 +41,7 @@ An aircraft without guns cannot play. The menu then asks the player to select a 
 
 A balloon takes 6 hits of a 20 mm shell. A zeppelin takes 70 hits.
 An enemy takes 3 hits, or fewer if it loses a part that it needs. The aircraft of the player takes 10 hits.
+Hits take no more than a quarter of the player's health at once, and then a fifth in each second. The first burst is thus a warning.
 Each hit on an aircraft wears the part that it meets, and the aircraft then flies as its [damage](../sim/src/damage.rs) lets it.
 A hit near a tank or on an engine can start a fire.
 A hit of a 0.50-inch bullet counts as 0.35 of a 20 mm shell. This is the ratio of the muzzle energies.
@@ -95,6 +96,9 @@ Two aircraft that meet head-on both turn right. A beginner turns away sooner, an
 A beginner also notices an attack late, and turns less hard in a jet.
 A hard turn makes an enemy tired: a beginner after 12 s, an ace after 36 s. It then rests for 7 s, and turns at 1.6 g or less. It turns harder if the ground is in its way.
 A player who holds on in a turn thus gets a shot. The aircraft of the enemy does not change.
+An enemy that stays behind the player for 7 s is settled. It then turns as hard as an ace, aims better, and shoots long bursts with short pauses.
+An enemy with a skill below 0.5 settles only in part. A beginner does not settle.
+A player who turns away from its guns shakes it off in 1 s.
 An enemy keeps 200 m above the ground ahead of it. This has priority over all other functions.
 It uses no more than 92 % of the load and the speed that its airframe permits.
 

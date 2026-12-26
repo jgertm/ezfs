@@ -60,6 +60,12 @@ const TIMES: u32 = 5;
 /// three times an enemy's (`Kind::strength`), a game's number.
 const HOLDS: f64 = 10.0;
 
+/// The share of that which it can lose at once, and how fast it can lose
+/// more, 1/s. A burst that sits does thirty hits in half a second: it is a
+/// warning, and who then stays there is lost by the next ones.
+const AT_ONCE: f64 = 0.25;
+const REGAINS: f64 = 0.2;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind {
     Balloon,
@@ -382,6 +388,9 @@ pub struct Combat {
     /// What it has taken, of what it can take, as a target's.
     #[serde(default)]
     pub hurt: f64,
+    /// How much of that is so recent that it counts against `AT_ONCE`.
+    #[serde(default)]
+    pub fresh: f64,
     /// How its aircraft heals.
     #[serde(default)]
     pub health: Health,
@@ -517,6 +526,7 @@ fn of(ac: &Aircraft, place: [u32; 3], targets: Vec<Target>, enemies: Vec<Enemy>)
         wounds: Vec::new(),
         taken: 0,
         hurt: 0.0,
+        fresh: 0.0,
         health: Health::default(),
         series: 0,
         fired_at: 0,
@@ -794,6 +804,8 @@ fn one(mut c: Combat, ac: &Aircraft, earth: &Earth, flown: Flown, trigger: bool,
         c = fly(c, ac, earth, &player, wind, then);
     }
 
+    c.fresh = (c.fresh - REGAINS * DT).max(0.0);
+
     // The rounds in flight, each along the line it covers in this step.
     let rounds = std::mem::take(&mut c.shots);
     for shot in rounds {
@@ -806,9 +818,11 @@ fn one(mut c: Combat, ac: &Aircraft, earth: &Earth, flown: Flown, trigger: bool,
             let (a, b) = (turned.conjugate() * (shot.pos - was), att.conjugate() * (to - pos));
             let near = |p: DVec3| p.length_squared() < (ac.wing_span + 10.0).powi(2);
             if let Some((at, part)) = Some((a, b)).filter(|_| !after.crashed && near(a)).and_then(|(a, b)| ac.met(a, b)) {
-                c.wounds.push(Wound::new(ac, part, a.lerp(b, at), round.damage, random(COMBAT_PILOT, c.place, 99, c.taken, 10)));
+                let loses = (round.damage / HOLDS).min(AT_ONCE - c.fresh).max(0.0);
+                // Its parts wear by as much as its health.
+                c.wounds.push(Wound::new(ac, part, a.lerp(b, at), loses * HOLDS, random(COMBAT_PILOT, c.place, 99, c.taken, 10)));
                 c.taken += 1;
-                c.hurt += round.damage / HOLDS;
+                (c.hurt, c.fresh) = (c.hurt + loses, c.fresh + loses);
                 let at = shot.pos.lerp(to, at);
                 c.puffs.push(Puff { what: Smoke::Hit, pos: at, vel: after.vel, born: then, size: 1.6 });
                 c.events.push(Event { what: Happened::Struck, time: then, pos: at });

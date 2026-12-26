@@ -4,7 +4,7 @@
 //! away, one shot down falls to the ground, and a round repeats to the
 //! bit.
 
-use combat::enemy::Mind;
+use combat::enemy::{self, Mind, Order, Player, Role};
 use combat::field::Place;
 use combat::{Combat, Flown, Kind};
 use glam::DVec3;
@@ -124,6 +124,52 @@ fn a_chased_enemy_evades() {
     }
     println!("evades for {evades} of 300 frames, {most:.1} g, turned {turned:.0} degrees");
     assert!(evades > 220 && most > 3.5 && turned > 40.0);
+}
+
+/// An enemy 500 m behind a player: who flies on is lost, but some seconds
+/// after the first hit, and who breaks away at that mostly is not.
+#[test]
+fn who_breaks_away_lives() {
+    let ac = aircraft("f4u");
+    let games: Vec<_> = (0..12).flat_map(|n| [(n, false), (n, true)]).collect();
+    let ended = laps::parallel::map_singly(&games, |_, &(n, breaks)| {
+        let earth = Earth { loads_break: true, ..Earth::SMOOTH };
+        let place = Place { lat: 0.65 + 0.001 * f64::from(n), lon: -2.13, heading: 0.5 * f64::from(n) };
+        let mut c = combat::begin(&ac, &earth, &place);
+        let start = combat::field::start(&ac, &earth, &place);
+        let mut player = enemy::start(&ac, 0, start.at, start.heading, start.speed, c.enemies[0].post, 1.0);
+        // The one enemy of this round.
+        let other = c.enemies[1].target;
+        (c.targets[other].down, c.targets[other].gone) = (Some(0.0), true);
+        let tail = geodesy::from_ecef(player.state.pos - player.state.vel.normalize() * 500.0);
+        c.enemies[0] = enemy::start(&ac, c.enemies[0].target, tail, start.heading, start.speed, c.enemies[0].post, 0.6);
+        c.enemies[0].mind = Mind::Attack;
+        let straight = Role::Told { order: Order { way: player.state.vel.normalize(), pull: 2.0, speed: start.speed }, fires: false };
+        let (mut first, mut worst) = (None, 0.0f64);
+        while c.time() < 60.0 && c.over.is_none() {
+            let before = player.state;
+            let foe = c.targets[c.enemies[0].target];
+            let warned = breaks && first.is_some_and(|t| c.time() - t > 0.5);
+            player.role = if warned { Role::Fight } else { straight };
+            (player.threatened, player.since) = if warned { (Some(c.time()), Some(c.time() - 10.0)) } else { (None, None) };
+            for i in 0..FRAME as u64 {
+                let sees = Player { pos: foe.pos, vel: foe.vel, acc: foe.acc, att: foe.att, flies: true, game: false, hunted: false, utc: None, air: None, light: combat::look::Light::default() };
+                player = player.advance(&ac, &earth, &sees, &[], c.place, c.steps + i);
+            }
+            let hurt = c.hurt;
+            c = combat::tick(c, &ac, &earth, Flown { before: &before, after: &player.state }, false, FRAME);
+            (c, player.state) = combat::suffered(c, &ac, &player.state);
+            first = first.or((c.taken > 0).then(|| c.time()));
+            worst = worst.max(c.hurt - hurt);
+        }
+        let lasts = c.time() - first.unwrap_or(c.time());
+        println!("place {n}, breaks {breaks}: {:?}, hurt {:.2}, {} hits in {lasts:.1} s, at most {worst:.2} at once", c.over, c.hurt, c.taken);
+        (breaks, c.hurt >= 1.0, lasts)
+    });
+    let shot = |breaks: bool| ended.iter().filter(|e| e.0 == breaks && e.1).count();
+    println!("shot down: {} of 12 who fly on, {} of 12 who break", shot(false), shot(true));
+    assert!(ended.iter().all(|e| !e.1 || e.2 > 3.0));
+    assert!(shot(false) >= 10 && shot(true) <= 6);
 }
 
 /// A player flies on straight and level by an enemy for five minutes: a
@@ -304,14 +350,14 @@ fn an_enemy_does_not_see_through_what_hides_the_player() {
     assert_eq!(looks(&Earth::SMOOTH, 1300.0, night, true), (false, true));
 }
 
-/// A round saved before enemies tired resumes with rested ones.
+/// A round saved before enemies tired and settled resumes.
 #[test]
 fn an_enemy_of_an_older_build_resumes() {
     let ac = aircraft("f4u");
     let c = combat::begin(&ac, &Earth::SMOOTH, &Place { lat: 0.65, lon: -2.13, heading: 1.0 });
     let mut saved = serde_json::to_value(&c).unwrap();
     for e in saved["enemies"].as_array_mut().unwrap() {
-        ["tired", "rests"].iter().for_each(|field| assert!(e.as_object_mut().unwrap().remove(*field).is_some(), "{field}"));
+        ["tired", "rests", "settled"].iter().for_each(|field| assert!(e.as_object_mut().unwrap().remove(*field).is_some(), "{field}"));
     }
     assert_eq!(serde_json::from_value::<Combat>(saved).unwrap().enemies, c.enemies);
 }
