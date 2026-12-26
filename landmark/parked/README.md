@@ -30,13 +30,15 @@ The table gives the tolerance for a fuselage of 3.76 m. A narrower aircraft has 
 
 | Level | Tolerance | Triangles of a 737-800 | Contents |
 |---|---|---|---|
-| 0 | 0.02 m | 10 673 | The triangles of the playable model |
+| 0 | 0.02 m | 10 877 | The triangles of the playable model, and bodies that fill the gaps |
 | 1 | 0.05 m | 2 908 | All parts as skins. The windows are a texture. |
 | 2 | 0.12 m | 1 788 | No hubs and no small antennas |
 | 3 | 0.3 m | 986 | No engine intakes. The wheels of a leg are one block. |
 | 4 | 0.8 m | 636 | Simple engines. No wheels in fairings. |
 | 5 | 2 m | 228 | The fuselage, the wings, the tail and the engines. No stripes and no cabin windows. |
 
+Level 0 has closed bodies inside the wings, the tail and the fin. They fill the thin gaps between the panels and about the flaps and the rudder.
+Level 0 has no door lines. The gaps and the door lines are thinner than one pixel, so they made dots that flicker.
 Each vertex carries the thickness of its part. The renderer makes a part that is thinner than one pixel wider, so it does not flicker.
 The stripes and the windows stay to level 4. A stripe that disappears at a change of level is visible, also if it is thinner than one pixel.
 
@@ -63,3 +65,4 @@ The `copies` of a landmark in the [index](../src/index.rs) give the place of eac
 
 - It compares the outline of each level with the playable model from three directions.
 - It draws each level from 15 directions. No level lets the background show through a solid part.
+- It counts the dots of level 0 at the pixel size at which the aircraft is passed.
