@@ -102,6 +102,24 @@ const GOES_ON: f64 = 0.09;
 const ERRS: f64 = 0.045;
 const ERRS_ACE: f64 = 0.003;
 
+/// How near behind the player it settles, m, and within what angle of the
+/// player's tail, rad; how long until it is settled, s, and how long until
+/// that is gone when it is shaken off. One settled turns as hard as an ace,
+/// does not tire, and shoots from as far off. A worse one than `ADEPT`
+/// settles in part only. Who leaves an enemy there is shot down, and who
+/// breaks away seldom is: a game's numbers.
+const BEHIND: f64 = 1200.0;
+const ASTERN: f64 = 1.0;
+const SETTLES: f64 = 7.0;
+const SHAKES: f64 = 1.0;
+const ADEPT: f64 = 0.5;
+
+/// Once settled, how long from one burst to the next, s, how much longer a
+/// burst is, s, and what share of the error of its eye is left.
+const LOOKS: f64 = 0.4;
+const HOLDS_ON: f64 = 1.5;
+const STEADY: f64 = 0.4;
+
 /// How fast it brings the sight to the player, 1/s.
 const TRACKS: f64 = 2.0;
 
@@ -218,6 +236,9 @@ pub struct Enemy {
     pub tired: f64,
     #[serde(default)]
     pub rests: bool,
+    /// How well settled it is behind the player, 0 to 1.
+    #[serde(default)]
+    pub settled: f64,
     /// Its finger is on the trigger.
     pub fires: bool,
     /// When its last burst began.
@@ -293,6 +314,7 @@ pub fn start(ac: &Aircraft, target: usize, at: Geodetic, heading: f64, speed: f6
         role: Role::Fight,
         tired: 0.0,
         rests: false,
+        settled: 0.0,
         mind: Mind::Patrol,
         order: Order { way: state.vel.normalize(), pull: 2.0, speed },
         threatened: None,
@@ -349,7 +371,7 @@ fn think(e: Enemy, ac: &Aircraft, earth: &Earth, player: &Player, hazards: &[Haz
     let up = here.frame * DVec3::NEG_Z;
     let density = earth.weather.air(earth.altitude(g.lat, g.lon, g.height)).density;
     let timid = if ac.jets.is_empty() { TIMID } else { TIMID_JET };
-    let most = timid + (HARD - timid) * e.skill;
+    let most = timid + (HARD - timid) * e.skill.max(e.settled);
     let corner = corner(ac, density, most);
     if let Role::Told { order, fires } = e.role {
         let near = Hazard { pos: player.pos, vel: player.vel, radius: 45.0, look: 2.0 };
@@ -392,14 +414,22 @@ fn think(e: Enemy, ac: &Aircraft, earth: &Earth, player: &Player, hazards: &[Haz
         _ => Mind::Attack,
     };
 
+    let beat = THINKS as f64 * DT;
+    let astern = mind == Mind::Attack && sees && far < BEHIND && sight.angle_between(player.vel.normalize_or_zero()) < ASTERN && sight.dot(ahead) > 0.5;
+    // Left alone behind the player, it settles there.
+    let settled = (e.settled + if astern { beat / SETTLES } else { -beat / SHAKES }).clamp(0.0, (e.skill / ADEPT).min(1.0));
+    let e = Enemy { settled, ..e };
+    let s = &e.state;
+
     let aim = ac.guns().filter(|_| mind == Mind::Attack && far < 1200.0 && sight.dot(ahead) > 0.75).map(|guns| aim(&e, guns, earth, player, place, now));
-    let near = SHOOTS + SHOOTS_ACE * e.skill + SOONER * closes.max(0.0);
+    let near = SHOOTS + SHOOTS_ACE * e.skill.max(settled) + SOONER * closes.max(0.0);
     // A burst of a third of a second to nearly one, as soon as it is on the
     // player, then a while to look.
     let again = 10.0 - 7.5 * e.skill;
+    let again = again + (LOOKS - again) * settled;
     let shoots = |within: f64| player.game && sees && far < near && aim.is_some_and(|(_, off)| off < within);
     let burst = e.burst.filter(|b| now - b < again).or_else(|| shoots(SURE).then_some(now));
-    let fires = burst.is_some_and(|b| now - b < 0.35 + 0.5 * e.skill) && shoots(GOES_ON);
+    let fires = burst.is_some_and(|b| now - b < 0.35 + 0.5 * e.skill + HOLDS_ON * settled) && shoots(GOES_ON);
 
     // One that crosses faster than it can turn is not to be aimed at: it
     // would fly by outside the turn. It goes for the player's tail instead.
@@ -456,10 +486,9 @@ fn think(e: Enemy, ac: &Aircraft, earth: &Earth, player: &Player, hazards: &[Haz
     let way = way.normalize();
     let way = hazards.iter().chain((mind != Mind::Patrol).then_some(&Hazard { pos: real.pos, vel: real.vel, radius: 45.0, look: 2.0 })).fold(way, |way, h| past(way, s, up, h));
     // Tired, it turns less hard, but for the ground.
-    let beat = THINKS as f64 * DT;
-    let hard = mind != Mind::Patrol && !e.rests && s.load_factor > TIRING;
+    let hard = mind != Mind::Patrol && !e.rests && settled < 0.5 && s.load_factor > TIRING;
     let tired = (e.tired + if hard { beat / (TIRES + TIRES_ACE * e.skill) } else { -beat / RESTS }).clamp(0.0, 1.0);
-    let rests = tired >= 1.0 || (e.rests && tired > 0.0);
+    let rests = settled < 0.5 && (tired >= 1.0 || (e.rests && tired > 0.0));
     let (way, pull, near) = clear(way, pull, most, s, earth, &here, e.order.way, corner);
     let pull = if rests && !near { pull.min(RESTING) } else { pull };
     Enemy { tired, rests, mind, threatened, since, saw, fires, burst, order: Order { way, pull, speed }, ..e }
@@ -479,7 +508,7 @@ fn aim(e: &Enemy, guns: &Guns, earth: &Earth, player: &Player, place: [u32; 3], 
         let t = beat.fract();
         at(beat.floor()) + (at(beat.floor() + 1.0) - at(beat.floor())) * t * t * (3.0 - 2.0 * t)
     };
-    let errs = ERRS_ACE + ERRS * (1.0 - e.skill).powf(1.5);
+    let errs = ERRS_ACE + ERRS * (1.0 - e.skill).powf(1.5) * (1.0 - (1.0 - STEADY) * e.settled);
     let sees = to / far + s.att * DVec3::new(0.0, wanders(0), wanders(1)) * errs;
     let off = sees.normalize() - sight.normalize();
     let ahead = s.vel.normalize();
