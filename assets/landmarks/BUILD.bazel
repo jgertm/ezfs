@@ -52,6 +52,7 @@ regional_maps(
         "lick_map": "37.337,-121.649,37.347,-121.633",
         "umunhum_map": "37.157,-121.902,37.163,-121.893",
         "sap_map": "37.33010,-121.90460,37.33550,-121.89780",
+        "stanford_campus_map": "37.4190,-122.1870,37.4430,-122.1500",
         "arboretum_map": "37.4280,-122.1790,37.4460,-122.1550",
         "stanford_stadium_map": "37.43180,-122.16450,37.43720,-122.15770",
         "cal_memorial_map": "37.86850,-122.25420,37.87390,-122.24740",
@@ -957,6 +958,7 @@ through_trusses(
 
 osm_extract(name = "moffett_map")
 osm_extract(name = "stanford_map")
+osm_extract(name = "stanford_campus_map", visibility = ["//assets/vegetation:__pkg__"])
 osm_extract(name = "arboretum_map", visibility = ["//assets/vegetation:__pkg__"])
 
 # The origin is the middle of the hangar and the axis point is 100 m north
