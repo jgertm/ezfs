@@ -12,10 +12,45 @@ use std::f64::consts::PI;
 pub const STONE: u8 = material::QUAD_STONE;
 pub const TILE: u8 = material::QUAD_TILE;
 
+/// The finishes of the walls of a building.
+#[derive(Clone, Copy)]
+pub struct Finish {
+    pub wall: u8,
+    pub windows: u8,
+    /// Arches as the far levels paint them.
+    pub arcade: u8,
+    /// Whether narrow piers are round columns.
+    pub columns: bool,
+}
+
+pub const SANDSTONE: Finish = Finish { wall: STONE, windows: material::QUAD_WINDOWS, arcade: material::QUAD_ARCADE, columns: true };
+pub const STUCCO: Finish = Finish { wall: material::CAMPUS_STUCCO, windows: material::STUCCO_WINDOWS, arcade: material::STUCCO_ARCADE, columns: false };
+
 pub struct Works<'a> {
     pub out: &'a mut Solid,
-    /// Height of the ground of the site, m NAVD 88.
+    /// Height of the ground of the site, in the heights of the builder, m.
     pub datum: f64,
+    pub finish: Finish,
+}
+
+/// Part of a wall: its foot, its top, its finish and the width of a window
+/// bay, m. A plain part has no bay.
+#[derive(Clone, Copy)]
+pub struct Storey(pub f64, pub f64, pub u8, pub f64);
+
+/// The line of a wall. Seen from outside, it goes from left to right.
+#[derive(Clone, Copy)]
+pub struct Line(pub [f64; 2], pub [f64; 2]);
+
+/// A window or a door that shows on a wall: its middle along the wall, half
+/// its width, its sill, the springing of its head and the rise of the head.
+#[derive(Clone, Copy)]
+pub struct Opening {
+    pub middle: f64,
+    pub half: f64,
+    pub sill: f64,
+    pub spring: f64,
+    pub rise: f64,
 }
 
 /// A level rectangle: west, east, south and north sides, m.
@@ -234,7 +269,7 @@ impl Works<'_> {
                 let wall = low[i].lerp(low[j], 0.5).distance(high[i].lerp(high[j], 0.5)) < 1e-6;
                 let corners = [self.up(low[i], heights[0]), self.up(low[j], heights[0]), self.up(high[i], heights[1]), self.up(high[j], heights[1])];
                 let away = DVec3::new(side.y, -side.x, 0.);
-                self.face(corners, away + DVec3::Z * 1e-3, if wall { STONE } else { TILE });
+                self.face(corners, away + DVec3::Z * 1e-3, if wall { self.finish.wall } else { TILE });
             }
         }
         let top = ring(rise);
@@ -243,6 +278,79 @@ impl Works<'_> {
             let inner = outline(roof.plan, inset(rise), SQUARE, 0);
             let z = roof.eave + rise * roof.slope;
             self.face([self.up(inner[0], z), self.up(inner[1], z), self.up(inner[3], z), self.up(inner[2], z)], DVec3::Z, TILE);
+        }
+    }
+
+    /// The storeys that a level shows. The far levels have no narrow bands:
+    /// the windows above or below take their place.
+    fn storeys(&self, storeys: &[Storey]) -> Vec<Storey> {
+        if self.relief() {
+            return storeys.to_vec();
+        }
+        let sill = self.datum + 0.45;
+        let mut shown: Vec<Storey> = Vec::new();
+        for &Storey(foot, top, finish, bay) in storeys {
+            let from = shown.last().map_or(foot, |s| s.1);
+            match shown.last_mut() {
+                None if bay == 0. && top < sill + 1. && storeys.len() > 1 => shown.push(Storey(foot, sill, finish, bay)),
+                Some(below) if bay == 0. && top - foot < 1.8 => below.1 = top,
+                _ => shown.push(Storey(from, top, finish, bay)),
+            }
+        }
+        shown
+    }
+
+    /// The walls and the roof of a building. `back` gives the distance from
+    /// each eave to the wall below it: west, east, south and north.
+    pub fn hall(&mut self, roof: &Roof, back: [f64; 4], storeys: &[Storey]) {
+        let Rect(w, e, s, n) = roof.plan;
+        let plan = Rect(w + back[0], e - back[1], s + back[2], n - back[3]);
+        for Storey(foot, top, finish, bay) in self.storeys(storeys) {
+            self.walls(plan, foot, top, SQUARE, |l| (finish, if bay > 0. { [(l / bay).round().max(1.), 1.] } else { [l, top - foot] }));
+        }
+        self.roof(roof);
+    }
+
+    /// A building with a flat roof behind a parapet.
+    pub fn flat(&mut self, plan: Rect, storeys: &[Storey], deck: f64, roofing: u8) {
+        for Storey(foot, top, finish, bay) in self.storeys(storeys) {
+            self.walls(plan, foot, top, SQUARE, |l| (finish, if bay > 0. { [(l / bay).round().max(1.), 1.] } else { [l, top - foot] }));
+        }
+        let Some(&Storey(_, top, finish, _)) = storeys.last() else { return };
+        let inner = plan.grown(-0.4);
+        if !self.relief() || top - deck < 0.2 {
+            return self.floor(plan, top, roofing);
+        }
+        self.floor(inner, deck, roofing);
+        let corners = |r: Rect| [[r.0, r.2], [r.1, r.2], [r.1, r.3], [r.0, r.3]].map(DVec2::from);
+        let (a, b) = (corners(plan), corners(inner));
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            self.wall(b[j], b[i], deck, top, finish);
+            self.face([self.up(a[i], top), self.up(a[j], top), self.up(b[i], top), self.up(b[j], top)], DVec3::Z, finish);
+        }
+    }
+
+    /// Glass or doors on a wall. They stand a little out of it.
+    pub fn openings(&mut self, Line(from, to): Line, openings: &[Opening], material: u8) {
+        let (from, to) = (DVec2::from(from), DVec2::from(to));
+        let side = (to - from).normalize();
+        let proud = DVec2::new(side.y, -side.x) * 0.06;
+        let steps = if self.finest() { 8 } else { 4 };
+        for o in openings {
+            let row = |half: f64, z: f64| Row {
+                ends: [-half, half].map(|s| self.up(from + side * (o.middle + s) + proud, z)),
+                normal: None,
+                along: z - o.sill,
+            };
+            let mut rows = vec![row(o.half, o.sill), row(o.half, o.spring)];
+            if o.rise > 0. {
+                rows.extend((1..=steps).map(|i| {
+                    let turn = PI / 2. * f64::from(i) / f64::from(steps);
+                    row(o.half * turn.cos(), o.spring + o.rise * turn.sin())
+                }));
+            }
+            self.out.patch(&rows, material, [0., 2. * o.half]);
         }
     }
 
@@ -311,6 +419,8 @@ impl Works<'_> {
         }
         let steps = if self.finest() { 5 } else { 3 };
         let crown = arches.iter().map(Arch::crown).fold(f64::NEG_INFINITY, f64::max);
+        // A wall with a walk on both sides also shows its back.
+        let back = behind.is_none() && !self.finish.columns;
         // The rows of every pier are at the points of the arches beside it.
         for k in 0..=arches.len() {
             let left = (k > 0).then(|| arches[k - 1]);
@@ -323,8 +433,11 @@ impl Works<'_> {
             };
             let [a, b] = edges(foot);
             let low = [left, right].into_iter().flatten().map(|a| a.spring).fold(f64::INFINITY, f64::min);
-            if b - a > 1.7 {
-                self.wall(place(a, 0.), place(b, 0.), ground, low, STONE);
+            if b - a > 1.7 || !self.finish.columns {
+                self.wall(place(a, 0.), place(b, 0.), ground, low, self.finish.wall);
+                if back {
+                    self.wall(place(b, depth), place(a, depth), ground, low, self.finish.wall);
+                }
             } else {
                 self.column(place((a + b) / 2., depth / 2.), foot, low, (b - a).max(0.7));
             }
@@ -338,9 +451,20 @@ impl Works<'_> {
             heights.dedup_by(|a, b| (*a - *b).abs() < 0.02);
             let rows: Vec<_> = heights.iter().map(|&z| Row { ends: edges(z).map(|s| self.up(place(s, 0.), z)), normal: None, along: z - foot }).collect();
             self.out.patch(&rows, upper, [0., b - a]);
+            if back {
+                let far = |z: f64| {
+                    let [a, b] = edges(z);
+                    [b, a].map(|s| self.up(place(s, depth), z))
+                };
+                let rows: Vec<_> = heights.iter().map(|&z| Row { ends: far(z), normal: None, along: z - foot }).collect();
+                self.out.patch(&rows, upper, [0., b - a]);
+            }
         }
         if top > crown + 0.01 {
             self.wall(from, to, crown, top, upper);
+            if back {
+                self.wall(place(length, depth), place(0., depth), crown, top, upper);
+            }
         }
         for arch in arches {
             let ring = |i: usize| {
@@ -351,13 +475,13 @@ impl Works<'_> {
                 let ((a, za), (b, zb)) = (ring(i), ring(i + 1));
                 let corners = [self.up(place(a, 0.), za), self.up(place(a, depth), za), self.up(place(b, 0.), zb), self.up(place(b, depth), zb)];
                 let middle = self.up(place(arch.middle, depth / 2.), arch.spring);
-                self.face(corners, middle - (corners[0] + corners[3]) / 2., STONE);
+                self.face(corners, middle - (corners[0] + corners[3]) / 2., self.finish.wall);
             }
             for (s, toward) in [(arch.middle - arch.half, side), (arch.middle + arch.half, -side)] {
                 let sill = self.datum + 0.45;
                 for (foot, head) in [(ground, sill), (sill, arch.spring)] {
                     let low = [place(s, 0.), place(s, depth)];
-                    self.face([self.up(low[0], foot), self.up(low[1], foot), self.up(low[0], head), self.up(low[1], head)], toward.extend(0.), STONE);
+                    self.face([self.up(low[0], foot), self.up(low[1], foot), self.up(low[0], head), self.up(low[1], head)], toward.extend(0.), self.finish.wall);
                 }
             }
         }
@@ -373,10 +497,10 @@ impl Works<'_> {
     fn column(&mut self, at: DVec2, foot: f64, spring: f64, width: f64) {
         let radius = width * 0.38;
         let square = |half: f64| Rect(at.x - half, at.x + half, at.y - half, at.y + half);
-        self.turned(at, &[[radius, foot], [radius, spring]], [0., 360.], 6, STONE, None);
-        self.plain(square(width / 2.), spring - 0.45, spring, STONE);
+        self.turned(at, &[[radius, foot], [radius, spring]], [0., 360.], 6, self.finish.wall, None);
+        self.plain(square(width / 2.), spring - 0.45, spring, self.finish.wall);
         if self.finest() {
-            self.plain(square(width / 2.), foot - 0.3, foot + 0.35, STONE);
+            self.plain(square(width / 2.), foot - 0.3, foot + 0.35, self.finish.wall);
         }
     }
 
@@ -401,10 +525,10 @@ impl Works<'_> {
             let end = (arches[last].middle + bay / 2.).min(length);
             let head = (foot + (a.crown() - foot) / high).min(top);
             if start > done + 0.05 {
-                self.wall(place(done), place(start), ground, top, STONE);
+                self.wall(place(done), place(start), ground, top, self.finish.wall);
             }
-            self.bays(place(start), place(end), foot, head, material::QUAD_ARCADE, [(last - k + 1) as f64, 1.]);
-            self.wall(place(start), place(end), ground, foot, STONE);
+            self.bays(place(start), place(end), foot, head, self.finish.arcade, [(last - k + 1) as f64, 1.]);
+            self.wall(place(start), place(end), ground, foot, self.finish.wall);
             if top > head + 0.05 {
                 self.wall(place(start), place(end), head, top, upper);
             }
@@ -412,7 +536,7 @@ impl Works<'_> {
             k = last + 1;
         }
         if length > done + 0.05 {
-            self.wall(place(done), place(length), ground, top, STONE);
+            self.wall(place(done), place(length), ground, top, self.finish.wall);
         }
     }
 }

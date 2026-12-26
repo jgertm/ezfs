@@ -47,6 +47,13 @@ Four airports, Naval Air Station Alameda and the region tree tiles have exceptio
 | Stanford Memorial Church | The mosaic is a set of plain fields with its mean colours. It does not show the figures. Window positions on the sides and the back use estimates. The night light uses an estimated output. |
 | Hoover Tower | The model omits the carved ornament and the bells. The top 2 m of the finial use the published height. The night light uses an estimated output. |
 | Stanford Mausoleum | The survey gives the roof, the podium, the steps and the sphinxes. Photographs give the columns and the door. The model omits the carving and the inscription. All four sphinxes have one shape. |
+| Green Library, Bing Wing | The survey gives the roofs. Photographs give the west front. Window positions on the other sides use estimates. The newer east wing uses the regional model. |
+| Memorial Auditorium | The survey gives the roofs. Photographs give the portal. The windows of the wings use estimates. The fountain uses the regional model. |
+| Encina Hall and Encina Commons | Photographs give the porch and the rows of windows on the north front. Other windows repeat these rows. |
+| Old Union | The model includes the cloister, the Clubhouse and the Nitery. Photographs give the front and the tops of the towers. The carved ornament and the belfry urns are absent. |
+| Cantor Arts Center | Photographs give the portico. The model omits the statues, the inscription and the mosaics. Window positions on the wings use estimates. |
+| Bing Concert Hall | An ellipse fits the drum within 0.6 m. The survey gives the height of its rim. The columns of the low roof are absent. |
+| Huang Engineering Center | Photographs give the openings of the pavilion. The model has one level of ground on each side. It omits the railings and the stairs to the lower court. |
 | SLAC | The western 285 m of the accelerator extend beyond the survey. The Klystron Gallery is a fly-through tunnel, a game element ([SLAC tunnel](../../landmark/tunnel/README.md)). |
 | Hangar One | The survey gives the shape. The walls and the roof have the silver cladding of 2025. Photographs give the height of each window band. The doors stay closed, and the model omits their tracks. From a distance, some door ribs show faint dark dashes. The airfield supplies the night light. |
 | Coit Tower | Flutes disappear with distance. The model omits entrance relief, glazing, the interior, and special-event light colours. |
@@ -112,6 +119,9 @@ These values are the reflectance of a surface in linear sRGB. The finishes are i
 | Red clay tile | 0.24 | 0.105 | 0.065 |
 | Paving of the inner court | 0.164 | 0.124 | 0.096 |
 | Concrete of Hoover Tower | 0.42 | 0.345 | 0.265 |
+| Buff stucco | 0.42 | 0.335 | 0.22 |
+| Limestone of the Huang Center | 0.55 | 0.51 | 0.44 |
+| Watered lawn | 0.048 | 0.082 | 0.034 |
 
 1. The paving is the median of six clear Sentinel-2 L2A scenes from May and June of 2023 to 2025.
 2. A [photograph from Hoover Tower](https://commons.wikimedia.org/wiki/File:Stanford_Quad_and_Oval.jpg) (CC BY 2.0) shows the paving, the stone and the tile in one light.
@@ -119,6 +129,13 @@ These values are the reflectance of a surface in linear sRGB. The finishes are i
 4. The tile agrees with the Sentinel-2 value of the roofs, 0.19, 0.11 and 0.07 at the 75th percentile.
 
 A second photograph of the stone differs by 10 percent in green and by 40 percent in blue.
+An [aerial photograph of 2024](https://commons.wikimedia.org/wiki/File:Stanford_University_Aerial_View.jpg) (CC BY 4.0) shows Hoover Tower, the auditorium, Old Union and the concert hall in one light.
+The ratio of each wall to the tower wall with the same direction gives the stucco. The sandstone and the tile of the Quad agree within 10 percent in red and green, and within 20 percent in blue.
+The drum of the concert hall agrees with the tower within 10 percent in red and green. Its blue is 33 percent lower there.
+Other daylight photographs show a paler drum. Thus the drum has the finish of the tower.
+The walls of the Cantor Arts Center agree with the stucco within 15 percent, relative to the marble statues in one [photograph of its front](https://commons.wikimedia.org/wiki/File:Iris_%26_B._Gerald_Cantor_Center_for_Visual_Arts,_Stanford,_California_-_20060728.jpg).
+The hue of the limestone comes from a [photograph in sunlight](https://commons.wikimedia.org/wiki/File:Jen-Hsun_Huang_Engineering_Center_in_2016.jpg). Its brightness is an estimate.
+The lawn is a ratio to the pale path beside it in a [photograph of Old Union](https://commons.wikimedia.org/wiki/File:Stanford_University_(2018)_-_31.jpg). The reflectance of the path, 0.2, is an estimate.
 The hue of the tower comes from three photographs. Its brightness is an estimate.
 The granite of the Mausoleum measures 0.55 to 0.60 of its white marble in the same light, in a [photograph of the front](https://commons.wikimedia.org/wiki/File:Stanford_Mausoleum_front.JPG).
 The mosaic colours are ratios to the stone in one [photograph of the front](https://commons.wikimedia.org/wiki/File:Exterior_of_Stanford_Memorial_Church,_Stanford,_California_01.jpg).
@@ -215,6 +232,7 @@ Levi’s Stadium omits open steel concourses. Its display housings follow the su
 | Marin County Civic Center | [County architectural history](https://www.marincounty.gov/departments/cultural-services/frank-lloyd-wright/history-frank-lloyd-wright-marin), [roof restoration photographs](https://rainbow415.com/projects/marin-county-civic-center/) |
 | The Music Concourse | [architect’s photographs](https://www.herzogdemeuron.com/projects/173-de-young-museum/), [Academy living roof](https://www.calacademy.org/exhibits/living-roof), [engineer’s description](https://www.arup.com/en-us/projects/california-academy-of-sciences/) |
 | Stanford Main Quad, Memorial Church and Hoover Tower | 2020 Santa Clara County lidar, [height of Hoover Tower](https://architectplanning.stanford.edu/hoover-tower), [size of the church](https://orsl.stanford.edu/sites/g/files/sbiybj15891/files/media/file/memchuself-guidedtourfy23.docx.pdf). The [models](../../landmark/stanford/) cite the photographs. |
+| Other buildings of Stanford University | 2020 Santa Clara County lidar. The [models](../../landmark/stanford/) cite the photographs. |
 | Stanford Mausoleum | 2020 Santa Clara County lidar. The [model](../../landmark/stanford/mausoleum.rs) cites the photographs. |
 | Hoover Tower and the Stanford linear accelerator | [Stanford night photographs](https://arts.stanford.edu/artwork/hoover-tower-day-and-night/), [SLAC's length measurement](https://ahro.slac.stanford.edu/resources/slac-history/history-bits), [SLAC archival aerial photograph](https://ahro.slac.stanford.edu/resources/images) |
 | Hangar One at Moffett Field | [NASA restoration photographs](https://www.nasa.gov/centers-and-facilities/ames/hangar-one-restoration-project/), [Historic American Engineering Record, pp. 15–18](https://historicproperties.arc.nasa.gov/downloads/hangar1_haer_ca335.pdf) |

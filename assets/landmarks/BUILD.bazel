@@ -18,7 +18,7 @@ load(":tomales.bzl", "tomales_point")
 load("//assets/airports:airports.bzl", "AIRPORTS")
 load("@rules_python//python:defs.bzl", "py_test")
 load("//tools/rust:defs.bzl", "rust_library", "rust_test")
-load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "roof_surfaces", "radome", "cantina", "windmill", "temple", "berkeley", "airship_hangar", "full_scale_tunnel", "hoover_tower", "main_quad", "memorial_church", "stanford_mausoleum", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge", "stadium", "through_trusses", "paved", "tunnel")
+load("//landmark:defs.bzl", "airship_hangar", "berkeley", "bing_concert_hall", "bridge", "bridge_profile", "cantina", "cantor_arts_center", "encina_hall", "full_scale_tunnel", "girder_bridge", "green_library", "halls", "highrises", "hoover_tower", "huang_center", "landmark_index", "lattice_masts", "main_quad", "mast_survey", "memorial_auditorium", "memorial_church", "nbi_record", "obstacle_lights", "old_union", "osm_census", "osm_extract", "paved", "port_terminal", "quay_group", "radome", "regional_maps", "roof_surfaces", "rotundas", "stadium", "stanford_mausoleum", "suspension_bridge", "temple", "through_trusses", "tunnel", "windmill")
 
 _QUAD_PLACE = "--origin 573413.177 4142619.212 --axis 573438.11 4142716.05"
 
@@ -324,6 +324,13 @@ landmark_index(
         ":main_quad",
         ":memorial_church",
         ":stanford_mausoleum",
+        ":green_library",
+        ":memorial_auditorium",
+        ":encina_hall",
+        ":old_union",
+        ":cantor_arts_center",
+        ":bing_concert_hall",
+        ":huang_center",
         ":berkeley",
         ":cow_palace",
         ":candlestick",
@@ -1059,6 +1066,13 @@ rust_test(
         ("hoover_tower", "Hoover Tower", "--way " + ",".join([str(way) for way in [232805688] + list(range(1346548884, 1346548892))]), "--origin 573702.71 4142636.31 --axis 573727.65 4142733.15 --obstacle 06-000412 --tip 86.268 --positions $(location hoover_tower.positions.json)", ":stanford_map", "@noaa_lidar//:sclara_2020_stanford_campus"),
         ("memorial_church", "Stanford Memorial Church", "--way 836474103", _QUAD_PLACE, ":stanford_map", "@noaa_lidar//:sclara_2020_stanford_campus"),
         ("main_quad", "Stanford Main Quad", "--way 24763782," + ",".join([str(way) for way in range(836474099, 836474108) if way != 836474103]) + " --relation 35820 --without 836474103", _QUAD_PLACE, ":stanford_map", "@noaa_lidar//:sclara_2020_stanford_campus"),
+        ("green_library", "Cecil H. Green Library", "--way 232805680", "--origin 573653 4142568 --axis 573677.94 4142664.84", ":stanford_map", "@noaa_lidar//:sclara_2020_stanford_campus"),
+        ("memorial_auditorium", "Stanford Memorial Auditorium", "--way 232805722", "--origin 573743 4142788 --axis 573767.94 4142884.84", ":stanford_map", "@noaa_lidar//:sclara_2020_stanford_campus"),
+        ("encina_hall", "Encina Hall", "--way 232841906,232841915,232841954,232841883", "--origin 573900 4142600 --axis 573924.94 4142696.84", ":stanford_map", "@noaa_lidar//:sclara_2020_stanford_campus"),
+        ("old_union", "Stanford Old Union", "--way 30775809,30775802,30775803", "--origin 573396 4142367 --axis 573420.94 4142463.84", ":stanford_map", "@noaa_lidar//:sclara_2020_stanford_campus"),
+        ("cantor_arts_center", "Cantor Arts Center", "--way 232841879 --relation 12236339", "--origin 573350 4143215 --axis 573374.94 4143311.84", ":stanford_map", "@noaa_lidar//:sclara_2020_stanford_campus"),
+        ("bing_concert_hall", "Bing Concert Hall", "--way 205182889", "--origin 573770 4143138 --axis 573794.94 4143234.84", ":stanford_map", "@noaa_lidar//:sclara_2020_stanford_campus"),
+        ("huang_center", "Jen-Hsun Huang Engineering Center", "--way 81794792", "--origin 573059 4142674 --axis 573083.94 4142770.84", ":stanford_map", "@noaa_lidar//:sclara_2020_stanford_campus"),
         # The axis is 138.7 degrees east of grid north, out of the front.
         ("stanford_mausoleum", "Stanford Mausoleum", "--way 232715721", "--origin 573433.1 4143620.9 --axis 573499.10 4143545.77 --cell 0.5", ":arboretum_map", "@noaa_lidar//:sclara_2020_arboretum"),
     ]
@@ -1068,6 +1082,13 @@ hoover_tower(name = "hoover_tower", survey = ":hoover_tower.survey.json", tags =
 memorial_church(name = "memorial_church", survey = ":memorial_church.survey.json", tags = ["cpu:8"])
 stanford_mausoleum(name = "stanford_mausoleum", survey = ":stanford_mausoleum.survey.json", tags = ["cpu:8"])
 main_quad(name = "main_quad", survey = ":main_quad.survey.json", tags = ["cpu:8"])
+green_library(name = "green_library", survey = ":green_library.survey.json", tags = ["cpu:8"])
+memorial_auditorium(name = "memorial_auditorium", survey = ":memorial_auditorium.survey.json", tags = ["cpu:8"])
+encina_hall(name = "encina_hall", survey = ":encina_hall.survey.json", tags = ["cpu:8"])
+old_union(name = "old_union", survey = ":old_union.survey.json", tags = ["cpu:8"])
+cantor_arts_center(name = "cantor_arts_center", survey = ":cantor_arts_center.survey.json", tags = ["cpu:8"])
+bing_concert_hall(name = "bing_concert_hall", survey = ":bing_concert_hall.survey.json", tags = ["cpu:8"])
+huang_center(name = "huang_center", survey = ":huang_center.survey.json", tags = ["cpu:8"])
 
 rust_test(
     name = "stanford_test",
@@ -1079,7 +1100,7 @@ rust_test(
         ":klystron_gallery_survey",
         ":landmarks",
         ":ownership",
-    ] + [":%s.survey.json" % name for name in ["hoover_tower", "main_quad", "memorial_church", "stanford_mausoleum"]],
+    ] + [":%s.survey.json" % name for name in ["hoover_tower", "main_quad", "memorial_church", "stanford_mausoleum", "green_library", "memorial_auditorium", "encina_hall", "old_union", "cantor_arts_center", "bing_concert_hall", "huang_center"]],
     deps = [":delivered", "//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
 

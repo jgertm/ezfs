@@ -13,7 +13,7 @@ use clap::Parser;
 use glam::{DVec2, DVec3};
 use landmark_format::mesh::{EMBED, material};
 use solid::Solid;
-use stanford::{Arcade, Arch, GABLE_X, GABLE_Y, HIPPED, Rect, Roof, SQUARE, STONE, Works};
+use stanford::{Arcade, Arch, GABLE_X, GABLE_Y, HIPPED, Rect, Roof, SANDSTONE, SQUARE, STONE, Works};
 
 const WINDOWS: u8 = material::QUAD_WINDOWS;
 const PAVING: u8 = material::QUAD_PAVING;
@@ -320,14 +320,14 @@ fn memorial_court(w: &mut Works) {
                 [at(near, middle - gap), at(near, low), at(far - gap, low), at(far - gap, low)],
             ];
             for face in faces {
-                w.face(face, DVec3::Z, material::FILL);
+                w.face(face, DVec3::Z, material::LAWN);
             }
         }
     }
 }
 
 fn quad(out: &mut Solid) {
-    let mut w = Works { out, datum: DATUM };
+    let mut w = Works { out, datum: DATUM, finish: SANDSTONE };
     for side in [1., -1.] {
         for mass in &PAIRS {
             building(&mut w, mass, side);

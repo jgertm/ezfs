@@ -58,6 +58,14 @@ fn memorial_church_and_the_main_quad_match_the_survey() {
     assert!(painted(2) > 50);
 }
 
+#[test]
+fn the_buildings_around_the_quad_match_the_survey() {
+    for name in ["green_library", "memorial_auditorium", "encina_hall", "old_union", "cantor_arts_center", "bing_concert_hall", "huang_center"] {
+        eprintln!("{name}");
+        close_to_survey(&returns::read(name), 1);
+    }
+}
+
 /// A tall tree stands over the northwest corner of the roof, and its returns
 /// are in the survey. The other returns are the roof, the podium and the
 /// sphinxes.

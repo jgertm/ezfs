@@ -138,6 +138,8 @@ const SHADE = 3.;
 const GLASS_TINTS = array(LOOK_WALLS[22], LOOK_WALLS[24], vec3f(.037,.16,.235), vec3f(.060,.046,.028));
 const QUAD_SANDSTONE = vec3f(.35,.265,.145);
 const TOWER_BUFF = vec3f(.42,.345,.265);
+const STUCCO_BUFF = vec3f(.42,.335,.22);
+const PALE_LIMESTONE = vec3f(.55,.51,.44);
 const STANDARD = vec4f(.70,.58,GREY_GLASS,RECT); // width, height, glass tint, opening
 const QUARTZ = vec3f(.77,.76,.72);
 const OFF = 0u;
@@ -163,7 +165,7 @@ const FLOOD_COLOR = 1024u;
 // generator first uses a finish. Older renderers with this reservation draw
 // an unfamiliar finish as neutral matte grey, including after dusk.
 const UNUSED = Finish(0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, LOOK_WALLS[3]);
-const FINISHES = array<Finish, 141>(
+const FINISHES = array<Finish, 147>(
     Finish(0, .85, .18, PATCHES, vec4f(.085,0,0,0), METRIC, CLOSED, FLOOD_WARM, vec3f(.66,.48,.30)), // 19 Palace travertine
     Finish(0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE, vec3f(.73,.72,.69)), // 20 Floodlit concrete
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.43,.13,.055)), // 21 Terracotta
@@ -324,6 +326,16 @@ const FINISHES = array<Finish, 141>(
     Finish(0, .28, 0, PLAIN, NONE, SURVEY, vec4f(.72,.31,GREY_GLASS,RECT), OFF, vec3f(.80,.81,.82)), // 157 Dark cabin, windows far apart
     Finish(0, .28, 0, PLAIN, NONE, SURVEY, vec4f(.72,.31,GREY_GLASS,RECT), LIT_PANE, vec3f(.80,.81,.82)), // 158 Lit cabin, windows far apart
     Finish(.85, .30, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.56,.57,.58)), // 159 Bare metal
+    // More buildings of Stanford University, with measured reflectances
+    // (assets/landmarks/README.md, "Stanford colours").
+    Finish(0, .9, .14, PATCHES, vec4f(.06,0,0,0), METRIC, CLOSED, OFF, STUCCO_BUFF), // 160 Campus stucco
+    Finish(0, .9, .14, PLAIN, NONE, SURVEY, vec4f(.34,.56,GREY_GLASS,RECT), OCCUPIED | WINDOW_POINTS, STUCCO_BUFF), // 161 Its windows
+    Finish(0, .9, .14, PLAIN, NONE, SURVEY, vec4f(.76,.90,SHADE,ARCH), OCCUPIED | WINDOW_POINTS, STUCCO_BUFF), // 162 Its arcades from afar
+    Finish(0, .88, .16, COURSES, vec4f(.60,1.2,.012,.18), METRIC, CLOSED, OFF, PALE_LIMESTONE), // 163 Limestone cladding
+    Finish(0, .88, .16, PLAIN, NONE, SURVEY, vec4f(.46,.66,GREY_GLASS,RECT), OCCUPIED | WINDOW_POINTS, PALE_LIMESTONE), // 164 Its windows
+    // The lawn of Old Union: 0.24, 0.41 and 0.17 of the pale path beside it,
+    // an estimated 0.2: https://commons.wikimedia.org/wiki/File:Stanford_University_(2018)_-_31.jpg
+    Finish(0, .95, .3, PATCHES, vec4f(.12,0,0,0), SURVEY, CLOSED, OFF, vec3f(.048,.082,.034)), // 165 Watered lawn
 );
 
 fn finish_of(id: u32) -> Finish {

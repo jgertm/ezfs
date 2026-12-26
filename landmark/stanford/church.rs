@@ -10,7 +10,7 @@ use clap::Parser;
 use glam::{DVec2, DVec3};
 use landmark_format::mesh::{EMBED, material};
 use solid::Solid;
-use stanford::{Arcade, GABLE_X, GABLE_Y, HIPPED, Rect, Roof, SQUARE, STONE, TILE, Works, arches};
+use stanford::{Arcade, GABLE_X, GABLE_Y, HIPPED, Rect, Roof, SANDSTONE, SQUARE, STONE, TILE, Works, arches};
 
 const WINDOWS: u8 = material::CHURCH_WINDOWS;
 /// Median height of the ground returns about the church, m NAVD 88.
@@ -120,7 +120,7 @@ fn apse(w: &mut Works, centre: DVec2, radius: f64, facing: f64) {
 }
 
 fn church(out: &mut Solid) {
-    let mut w = Works { out, datum: DATUM };
+    let mut w = Works { out, datum: DATUM, finish: SANDSTONE };
     front(&mut w);
     // The narthex behind the front, and its two stair turrets.
     let narthex = Rect(-HALF, HALF, -48.4, FRONT - 0.7);
