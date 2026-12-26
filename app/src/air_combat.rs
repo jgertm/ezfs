@@ -19,7 +19,7 @@
 //! picture, right and up, -1 to 1 at its edges; null where behind. `off`
 //! is the angle from the middle of the view, degrees.
 
-use ::combat::{self as round, Combat, Flown, Happened, Kind, Over, Puff, Smoke, Target, field, sight};
+use ::combat::{self as round, Combat, Flown, Happened, Kind, Over, Puff, Smoke, Target, field, radar, sight};
 use glam::{DVec3, Vec3};
 use input::Duty;
 use render::combat::{Fight, Look, Sprite};
@@ -37,6 +37,9 @@ const DIM: [f32; 4] = [0.62, 0.71, 0.79, 1.0];
 const GOLD: [f32; 4] = [1.0, 0.73, 0.34, 1.0];
 /// A hit, and an aircraft lost.
 const RED: [f32; 4] = [1.0, 0.36, 0.25, 1.0];
+/// On the radar: higher than the aircraft, and lower.
+const HIGHER: [f32; 4] = [0.45, 0.80, 1.0, 1.0];
+const LOWER: [f32; 4] = [0.98, 0.55, 0.30, 1.0];
 /// Under every line and letter, for a light sky.
 const SHADE: [f32; 4] = [0.01, 0.02, 0.03, 0.6];
 const PANEL: [f32; 4] = [0.035, 0.055, 0.078, 0.8];
@@ -456,7 +459,7 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         b.text(left, y + ts + 3.0 * u, size, value, *color);
         y += ts + size + 11.0 * u;
     }
-    radar(app, &mut b, c, right, top, narrow);
+    round_about(app, &mut b, c, right, top, narrow);
 
     // What was shot down, and for how much.
     let called: Vec<_> = c.events.iter().rev().filter_map(|e| if let Happened::Down { points } = e.what { Some((points, now - e.time)) } else { None }).filter(|&(_, age)| age < CALLED).take(3).collect();
@@ -534,10 +537,15 @@ fn target(app: &App, b: &mut Brush, view: &render::View, c: &Combat, i: usize, a
     let corner = |along: f32, side: f32| [x + way.x * along * u + across[0] * side * u, y + way.y * along * u + across[1] * side * u];
     b.frame.polygon(&[corner(17.0, 0.0), corner(-7.0, 12.0), corner(-7.0, -12.0)], SHADE);
     b.frame.polygon(&[corner(14.0, 0.0), corner(-5.0, 9.0), corner(-5.0, -9.0)], GOLD);
-    // Behind the arrow, by half the text's own width or height.
-    let clear = way.x.abs() * Font::DepartureMono.width(&far, b.ts) / 2.0 + way.y.abs() * b.ts / 2.0;
+    // Behind the arrow, by half the text's own width or height: what it
+    // is, and how far.
+    let name = t.kind.name();
+    let wide = Font::DepartureMono.width(&far, b.ts).max(Font::DepartureMono.width(name, b.ts));
+    let tall = 2.0 * b.ts + 3.0 * u;
+    let clear = (way.x.abs() * wide + way.y.abs() * tall) / 2.0;
     let [x, y] = corner(-13.0 - clear / u, 0.0);
-    b.middle(x, y - b.ts / 2.0, b.ts, &far, GOLD);
+    b.middle(x, y - tall / 2.0, b.ts, name, GOLD);
+    b.middle(x, y + tall / 2.0 - b.ts, b.ts, &far, GOLD);
 }
 
 /// The name over each target's box and the distance under it: the one
@@ -572,43 +580,68 @@ fn names(app: &App, b: &mut Brush, view: &render::View, c: &Combat, (f, _, on_sc
     }
 }
 
-/// The targets round the aircraft, from above, the way it points up.
-fn radar(app: &App, b: &mut Brush, c: &Combat, right: f32, top: f32, narrow: bool) {
+/// The targets round the aircraft, from above, the way it points up. An
+/// enemy is a dart with a line ahead of it, the way it goes; chevrons over
+/// or under it, and its colour, say that it is higher or lower.
+fn round_about(app: &App, b: &mut Brush, c: &Combat, right: f32, top: f32, narrow: bool) {
     let u = b.u;
-    let r = if narrow { 30.0 } else { 46.0 } * u;
+    let r = if narrow { 36.0 } else { 58.0 } * u;
     let at = [right - r, top + r];
-    b.disc(at, r, [0.02, 0.04, 0.07, 0.5]);
+    b.disc(at, r, [0.02, 0.04, 0.07, 0.6]);
     b.circle(at, r, u, DIM);
     b.circle(at, r / 2.0, 0.5 * u, [DIM[0], DIM[1], DIM[2], 0.4]);
-    b.frame.polygon(&[[at[0], at[1] - 5.0 * u], [at[0] + 3.5 * u, at[1] + 4.0 * u], [at[0] - 3.5 * u, at[1] + 4.0 * u]], INK);
     let state = &app.flight.state;
-    let here = sim::geodesy::local(state.pos);
-    let nose = here.frame.conjugate() * (state.att * DVec3::X);
-    let (sin, cos) = nose.y.atan2(nose.x).sin_cos();
-    for (i, t) in c.targets.iter().enumerate().filter(|(_, t)| t.up()) {
-        let to = here.frame.conjugate() * (t.pos - state.pos);
-        let (ahead, across) = (to.x * cos + to.y * sin, to.y * cos - to.x * sin);
+    // The one chosen last, over the others, and the enemies over the rest.
+    let mut up: Vec<usize> = (0..c.targets.len()).filter(|&i| c.targets[i].up()).collect();
+    up.sort_by_key(|&i| (c.chosen == Some(i), c.targets[i].kind == Kind::Enemy));
+    for i in up {
+        let t = &c.targets[i];
+        let blip = radar::blip(state.pos, state.att, t.pos, t.vel);
+        let [ahead, across] = blip.at;
         let flat = ahead.hypot(across).max(1.0);
         let share = (flat / RADAR).min(0.94) * f64::from(r) / flat;
         let [x, y] = [at[0] + (across * share) as f32, at[1] - (ahead * share) as f32];
         let chosen = c.chosen == Some(i);
-        let size = if t.kind == Kind::Zeppelin { 3.5 } else { 2.0 } * u;
+        let n = if t.kind == Kind::Enemy { radar::chevrons(blip.above) } else { 0 };
+        let color = match n {
+            _ if t.kind != Kind::Enemy => if chosen { GOLD } else { DIM },
+            1.. => HIGHER,
+            0 => INK,
+            _ => LOWER,
+        };
+        let size = match t.kind {
+            Kind::Enemy => 6.0,
+            Kind::Zeppelin => 3.5,
+            Kind::Balloon => 2.0,
+        } * u;
         if chosen {
             b.circle([x, y], size + 3.0 * u, u, GOLD);
         }
-        let color = if chosen { GOLD } else { INK };
         if t.kind == Kind::Enemy {
-            // The way it goes.
-            let way = here.frame.conjugate() * t.vel;
-            let (up, side) = (way.x * cos + way.y * sin, way.y * cos - way.x * sin);
-            let l = up.hypot(side).max(1.0);
-            let (up, side) = ((up / l) as f32 * u, (side / l) as f32 * u);
+            let [up, side] = blip.way.map(|v| v as f32 * u);
             let corner = |along: f32, over: f32| [x + side * along + up * over, y - up * along + side * over];
-            b.frame.polygon(&[corner(5.0, 0.0), corner(-3.5, 3.5), corner(-3.5, -3.5)], color);
+            b.lines(&[[corner(6.0, 0.0), corner(15.0, 0.0)]], 1.5 * u, color);
+            // A dart, its tail notched: two halves, each without a hollow.
+            for (grown, color) in [(1.5, SHADE), (0.0, color)] {
+                for side in [-1.0, 1.0] {
+                    b.frame.polygon(&[corner(7.0 + grown, 0.0), corner(-5.0 - grown, side * (4.5 + grown)), corner(-2.5 - grown, 0.0)], color);
+                }
+            }
         } else {
             b.frame.rect(x - size, y - size, 2.0 * size, 2.0 * size, color);
         }
+        // Over it where it is higher, under it where lower.
+        let way = -n.signum() as f32 * u;
+        let off = size / u + if chosen { 7.0 } else { 4.0 };
+        for k in 0..n.abs() {
+            let tip = y + way * (off + 3.0 + 3.5 * k as f32);
+            let foot = tip - way * 3.0;
+            b.lines(&[[[x - 3.5 * u, foot], [x, tip]], [[x, tip], [x + 3.5 * u, foot]]], 1.2 * u, color);
+        }
     }
+    // The aircraft itself, an aeroplane from above, over all of them.
+    let line = |x0: f32, y0: f32, x1: f32, y1: f32| [[at[0] + x0 * u, at[1] + y0 * u], [at[0] + x1 * u, at[1] + y1 * u]];
+    b.lines(&[line(0.0, -5.0, 0.0, 5.0), line(-5.0, -1.0, 5.0, -1.0), line(-2.0, 4.5, 2.0, 4.5)], 1.2 * u, INK);
     app.combat_hits.borrow_mut().push(([at[0] - r, at[1] - r, 2.0 * r, 2.0 * r], Hit::Radar));
 }
 

@@ -473,3 +473,19 @@ fn a_wreck_after_the_sky_is_clear_explodes_once() {
     assert!(c.struck && matches!(c.over, Some(Over::Cleared { .. })), "{:?}", c.over);
     assert_eq!(blasts, 1);
 }
+
+/// Flown east over Palo Alto at 1000 m: an enemy 2 km to the north and
+/// 700 m higher that goes south is to the left and comes across.
+#[test]
+fn the_radar_turns_with_the_nose_and_tells_heights() {
+    use combat::radar::{blip, chevrons};
+    let at = |lat: f64, height: f64| geodesy::to_ecef(Geodetic { lat: lat.to_radians(), lon: (-122.1f64).to_radians(), height });
+    let own = at(37.45, 1000.0);
+    let north = geodesy::local(own).frame;
+    let east = north * glam::DQuat::from_rotation_z(std::f64::consts::FRAC_PI_2);
+    let b = blip(own, east, at(37.468, 1700.0), north * DVec3::new(-120.0, 0.0, 0.0));
+    assert!(b.at[0].abs() < 20.0 && (b.at[1] + 1998.0).abs() < 10.0, "{b:?}");
+    assert!(b.way[0].abs() < 1e-6 && (b.way[1] - 1.0).abs() < 1e-6, "{b:?}");
+    assert!((b.above - 700.0).abs() < 1e-3, "{b:?}");
+    assert_eq!([700.0, 200.0, 50.0, -50.0, -200.0, -700.0].map(chevrons), [2, 1, 0, 0, -1, -2]);
+}
