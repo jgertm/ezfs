@@ -41,7 +41,7 @@ pub fn panel(model: &mut Model, [a, b, c, d]: [DVec3; 4], reach: f64, material: 
         let half = p.distance(q) / (2. * reach);
         Ring {
             anchor: ((p + q) * 0.5).as_vec3(),
-            right: right.as_vec3(),
+            right: (q - p).try_normalize().unwrap_or(right).as_vec3(),
             up: normal.as_vec3(),
             half: [reach as f32; 2],
             along: 0.,
@@ -52,7 +52,7 @@ pub fn panel(model: &mut Model, [a, b, c, d]: [DVec3; 4], reach: f64, material: 
     };
     model.sweeps.push(Sweep {
         template,
-        reach: 0.,
+        reach: reach as f32,
         rings: vec![ring(a, b), ring(d, c)],
     });
 }

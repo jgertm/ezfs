@@ -279,11 +279,14 @@ pub fn model(kind: &Kind, livery: Livery, level: usize) -> Model {
                 _ => &[(exit, 0.6 * r, 0.6 * r, up), (inlet + 0.3 * kind.nacelle, r, r, up), (inlet, 0.86 * r, 0.86 * r, up)],
             };
             b.body(round(sides, |_| livery.accent), left, barrel, 1.0);
-            // The inlet's dark throat, and the exhaust's cone.
+            // The inlet's dark throat, the dark behind the exhaust, and its cone.
             let throat = inlet + 0.02;
             if level < 2 {
                 b.body(round(sides, |_| METAL), left, &[lip, (inlet, 0.86 * r, 0.86 * r, up)], 1.0);
                 b.body(round(sides, |_| TYRE), left, &[(throat, 0.86 * r, 0.86 * r, up), (throat, 0.0, 0.0, up)], 1.0);
+            }
+            if level < 2 {
+                b.body(round(sides, |_| TYRE), left, &[(exit - 0.02, 0.0, 0.0, up), (exit - 0.02, barrel[0].1, barrel[0].1, up)], 1.0);
             }
             if level == 0 {
                 b.body(round(sides / 2, |_| METAL), left, &[(exit + 0.22 * kind.nacelle, 0.0, 0.0, up), (exit - 0.02, 0.5 * r, 0.5 * r, up)], 1.0);

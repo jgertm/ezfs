@@ -401,6 +401,10 @@ impl Roof {
         let cap = self.roof_material.unwrap_or(material::CANOPY_METAL);
         for ([a, b, c], _, _) in panels {
             out.face_with_tip([a, b, c, c], cap, a.distance(b) * 0.5, true);
+            if self.wall_material.is_none() {
+                // A canopy stands on posts: its underside is in sight.
+                out.face_with_tip([b, a, c, c], cap, a.distance(b) * 0.5, true);
+            }
         }
         if let Some(wall) = self.wall_material {
             for (&a, &b) in edges(&corners) {
@@ -677,6 +681,13 @@ impl Roof {
                             surfaces.push(glass);
                         }
                         out.polygon(&surfaces, &z, sheet, extent)?;
+                        // A tent has no walls: its underside is in sight.
+                        if self.kind == Kind::Membrane {
+                            for t in 1..poly.len() - 1 {
+                                let [a, b, c] = [0, t + 1, t].map(|n| poly[n].extend(z(poly[n])));
+                                out.face([a, b, c, c], sheet, extent);
+                            }
+                        }
                     }
                     if self.kind == Kind::Membrane || self.roof_only {
                         continue;

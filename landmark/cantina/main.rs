@@ -91,6 +91,10 @@ fn model(s: &Survey, tolerance: f64) -> Model {
         ],
         70,
     );
+    for [a, b] in [[[-12., -13.], [9., -13.]], [[9., -13.], [9., 13.]], [[9., 13.], [-12., 13.]]] {
+        let at = |p: [f64; 2], z| [p[0], p[1], z];
+        face([at(a, -2.), at(b, -2.), at(b, 1.), at(a, 1.)], 70);
+    }
     // Windows replace wall panels in the visual facade with a small offset.
     for x in [-8.015, 8.015] {
         for (a, b) in [(-10.8, -6.), (-2.8, 2.8), (6., 10.8)] {

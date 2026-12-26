@@ -194,6 +194,10 @@ pub fn measure(samples: &[Sample], frame: Frame, paint: &[Line]) -> Result<(Vec<
     let foot: Vec<_> = edge.iter().map(|&p| hull(p, under)).collect();
     ship.band(&foot, &ring(DECK_EDGE + 1.3), HAZE_GREY, None, None);
     ship.band(&ring(DECK_EDGE + 1.3), &ring(0.), HAZE_GREY, Some(FLIGHT_DECK), None);
+    // Without the deck's edge there is a gap between the hull and the deck.
+    if let Some(edge) = ship.shells.last_mut() {
+        edge["preserve_small_faces"] = true.into();
+    }
 
     // The island, without what stands on its masts.
     let on = |p: &DVec3| p.z - deck(p.x);

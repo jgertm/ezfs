@@ -2,7 +2,7 @@ load("//tools/rust:defs.bzl", "rust_library")
 
 rust_library(
     name = "levels",
-    srcs = ["lib.rs", "panels.rs"],
+    srcs = ["faces.rs", "lib.rs", "panels.rs"],
     crate_name = "landmark_levels",
     visibility = ["//visibility:public"],
     deps = ["//landmark/format", "//laps", "@crates//:clap", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],

@@ -361,25 +361,27 @@ impl Stand {
                 Finish::Roof => material::ROOFING,
                 Finish::Concourse => material::CONCRETE,
             };
+            let roof = matches!(band.kind, Finish::Roof);
             if band.front[0] >= width {
                 let last = line.last().unwrap().0;
                 line.extend([(last, None), (last, Some(mat))]);
+                if roof {
+                    line.extend([(last, None); 2]);
+                }
                 continue;
             }
-            line.push((
-                (dir * st.radii[j]).extend(band.front[1]),
-                if matches!(band.kind, Finish::Roof) {
-                    None
-                } else {
-                    Some(material::CONCRETE)
-                },
-            ));
+            let front = (dir * st.radii[j]).extend(band.front[1]);
             let [x, z] = band.back;
             let fraction = ((width - band.front[0]) / (x - band.front[0])).min(1.);
-            line.push((
-                (dir * st.radii[j + 1]).extend(band.front[1] + fraction * (z - band.front[1])),
-                Some(mat),
-            ));
+            let back = (dir * st.radii[j + 1]).extend(band.front[1] + fraction * (z - band.front[1]));
+            if roof {
+                // Behind the last row are a floor and the inner face of the
+                // rear wall, up to the underside of the roof.
+                let floor = back.truncate().extend(line.last().unwrap().0.z);
+                line.extend([(floor, Some(material::CONCRETE)), (back, Some(material::CONCRETE))]);
+            }
+            line.push((front, Some(if roof { mat } else { material::CONCRETE })));
+            line.push((back, Some(mat)));
         }
         let rear = line.last().unwrap().0;
         let top = if s.against_suite[i] {

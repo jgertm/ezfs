@@ -390,7 +390,7 @@ fn main() -> Result<(), String> {
         levels.push((tolerance, alone(model)));
     }
     let largest = tanks.iter().map(|t| t.diameter).fold(0.0, f64::max);
-    entries.push(level_entry(&args, &format!("{} tanks", args.name), "tanks", &attribution, &levels, largest)?);
+    entries.push(level_entry(&args, &format!("{} tanks", args.name), "tanks", &attribution, levels, largest)?);
 
     // Stacks: copies of a tapered cylinder with a dark crown.
     let stack_copies: Vec<(DVec3, Vec3)> = stacks
@@ -435,7 +435,7 @@ fn main() -> Result<(), String> {
     outward(&deck);
     let perimeter: f64 = (0..pier_ring.len()).map(|k| pier_ring[k].distance(pier_ring[(k + 1) % pier_ring.len()])).sum();
     let pier_name = pier_way.tags.get("name").cloned().unwrap_or(format!("{} wharf", args.name));
-    entries.push(level_entry(&args, &pier_name, "pier", &attribution, &[(0.0, alone(deck))], 2.0 * pier.area / perimeter)?);
+    entries.push(level_entry(&args, &pier_name, "pier", &attribution, vec![(0.0, alone(deck))], 2.0 * pier.area / perimeter)?);
     laps::lap("meshes");
 
     // The lights.
@@ -714,19 +714,18 @@ fn placed(args: &Args, name: &str, file: &str, attribution: &[String], copies: &
             (*tolerance, PlacedLevel { model, faces: Default::default(), placements: placements.clone() })
         })
         .collect();
-    level_entry(args, name, file, attribution, &levels, thickness)
+    level_entry(args, name, file, attribution, levels, thickness)
 }
 
 /// Writes the levels, finest first, and gives their entry.
-fn level_entry(args: &Args, name: &str, file: &str, attribution: &[String], levels: &[(f64, PlacedLevel)], thickness: f64) -> Result<Entry, String> {
-    let first = &levels[0].1;
-    let plan = Plan::at(geodesy::from_ecef(first.model.origin));
+fn level_entry(args: &Args, name: &str, file: &str, attribution: &[String], levels: Vec<(f64, PlacedLevel)>, thickness: f64) -> Result<Entry, String> {
+    let plan = Plan::at(geodesy::from_ecef(levels[0].1.model.origin));
     let mut extent = Extent::EMPTY;
     let mut written = Vec::new();
-    for (n, (tolerance, level)) in levels.iter().enumerate() {
+    for (n, (tolerance, level)) in levels.into_iter().enumerate() {
         let name = format!("{file}.{n}.lmk");
         let path = format!("{}/{name}", args.path);
-        let (level, own) = landmark_levels::write(level, &plan, *tolerance, &args.out.join(&name), path)?;
+        let (level, own) = landmark_levels::write_solid(level, &plan, tolerance, &args.out.join(&name), path)?;
         extent = extent.and(own);
         // This list has always had the size without the file's header.
         written.push(Level { inflated: level.inflated - 8, ..level });

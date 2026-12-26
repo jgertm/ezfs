@@ -1287,6 +1287,17 @@ rust_test(
     deps = [":delivered", "//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
 
+# Every level of every landmark, for faces left out or faded away.
+rust_test(
+    name = "closed_test",
+    size = "small",
+    srcs = ["closed_test.rs"],
+    data = [":landmarks"],
+    tags = ["cpu:8"],
+    aliases = {"//landmark/format": "landmark"},
+    deps = ["//landmark/format", "//laps", "@crates//:glam"],
+)
+
 # Every venue with a screen, a scoreboard or a bank of lamps.
 rust_test(
     name = "screens_test",
