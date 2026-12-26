@@ -154,6 +154,33 @@ fn pose(visual: &Visual, ac: &Aircraft, state: &State, c: &Controls, rolled: f64
     })
 }
 
+/// The parts of the aircraft drawn that grow back (`combat::health`), each
+/// by how much of it is there, from the end that holds it: its nodes are
+/// drawn that much shorter, a wing's along the span, and a leg or a fin
+/// up and down.
+pub fn regrown(visual: &Visual, nodes: &mut [Mat4], grown: impl Fn(Part) -> f64) {
+    for part in Part::ALL {
+        let there = grown(part) as f32;
+        if there >= 1.0 {
+            continue;
+        }
+        let all = &visual.model.nodes;
+        let own = all.iter().enumerate().fold(Vec::new(), |mut own: Vec<bool>, (n, node)| {
+            own.push(node.parent.is_some_and(|p| own[p]) || visual.parts[n].contains(&part));
+            own
+        });
+        let corners = (0..all.len()).filter(|&n| own[n]).flat_map(|n| model::triangles(&visual.model, n).flatten().map(move |p| (n, p)));
+        let (low, high) = corners.map(|(n, p)| visual.rest[n].transform_point3(p)).fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(low, high), p| (low.min(p), high.max(p)));
+        let off = (low + high) / 2.0 - visual.cg;
+        let upright = matches!(part, Part::Fin | Part::Rudder | Part::CentreGear | Part::LeftGear | Part::RightGear);
+        let axis = if upright { Vec3::Y } else { Vec3::X };
+        // The end that is nearer to the middle of the aircraft.
+        let held = if off.dot(axis) < 0.0 { high } else { low } * axis;
+        let shorter = Mat4::from_translation(held) * Mat4::from_scale(Vec3::ONE - axis * (1.0 - there.max(0.01))) * Mat4::from_translation(-held);
+        nodes.iter_mut().zip(&own).filter(|(_, own)| **own).for_each(|(node, _)| *node = shorter * *node);
+    }
+}
+
 /// An aircraft of the same model that others fly, off the ground: how it is drawn, and its
 /// propeller's hub, axis and radius, ECEF, m, where it has one.
 pub fn another(visual: &Visual, ac: &Aircraft, state: &State, controls: &Controls) -> (Flyer, Option<(DVec3, DVec3, f32)>) {

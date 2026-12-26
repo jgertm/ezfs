@@ -10,7 +10,7 @@ mod common;
 use common::{FRAME, aircraft, behind, mountains};
 
 /// With all enemies of a wave down the next one comes, from far off, more
-/// of them and better, and the aircraft is whole again; the round is
+/// of them and better, the aircraft heals; the round is
 /// cleared with the last.
 #[test]
 fn wave_follows_wave() {
@@ -42,12 +42,17 @@ fn wave_follows_wave() {
             c = still(c);
             assert!(c.time() - since < 10.0 && c.over.is_none());
         }
-        assert!(c.mended && c.hurt == 0.0);
-        let worn = State { damage: sim::damage::Damage { fire: [1.0; sim::damage::PARTS], ..s.damage }, used: [50.0; sim::fuel::MAX_TANKS], ..s };
-        let ready = combat::suffered(&c, &ac, &worn);
-        assert!(ready.damage.is_whole() && ready.used == s.used, "whole, and with full tanks");
-        c = still(c);
-        assert!(!c.mended);
+        assert!(c.mended);
+        // All that is broken begins to heal, and the tanks are full.
+        let broken = sim::damage::Damage { worn: [0.5; sim::damage::PARTS], fire: [1.0; sim::damage::PARTS] };
+        let mut ready;
+        (c, ready) = combat::suffered(c, &ac, &State { damage: broken, used: [50.0; sim::fuel::MAX_TANKS], ..s });
+        assert!(ready.used == s.used && !ready.damage.is_whole());
+        while !ready.damage.is_whole() || c.hurt > 0.0 {
+            c = still(c);
+            (c, ready) = combat::suffered(c, &ac, &ready);
+            assert!(!c.mended && c.time() - since < 30.0, "{:?}", ready.damage);
+        }
     }
     // The last one, by the guns.
     let last = c.enemies.last().unwrap().target;
@@ -62,25 +67,45 @@ fn wave_follows_wave() {
     assert!(matches!(c.over, Some(combat::Over::Cleared { .. })), "{:?}", c.over);
 }
 
-/// A pilot of the enemies' own kind in the player's place, at one enemy
-/// after the other. It fires by the sight whenever that is on the enemy,
-/// and not in bursts as they do. When each enemy went down, and the round.
-fn duels(ac: &Aircraft, heading: f64, skill: f64, seconds: f64) -> (Vec<f64>, Combat, f64) {
+/// A pilot in the player's place, of the enemies' own kind: how good it is,
+/// and how old, s, what its sight says of the target is.
+#[derive(Clone, Copy)]
+struct Hand {
+    skill: f64,
+    late: f64,
+}
+
+/// How a round went: when each enemy went down, how long none was within
+/// `REACH` of the pilot, and how long they fired, s; and the round.
+struct Went {
+    downs: Vec<f64>,
+    alone: f64,
+    shot_at: f64,
+    round: Combat,
+}
+
+/// How near an enemy is for the pilot to have something to do, m.
+const REACH: f64 = 2500.0;
+
+/// A round of a pilot at one enemy after the other. It fires by the sight
+/// whenever that is on the enemy, and not in bursts as they do.
+fn duels(ac: &Aircraft, heading: f64, hand: Hand, seconds: f64) -> Went {
     let earth = Earth { loads_break: true, ..Earth::SMOOTH };
     let place = Place { lat: 0.65, lon: -2.13, heading };
     let mut c = combat::begin(ac, &earth, &place);
     let start = combat::field::start(ac, &earth, &place);
-    let mut pilot = combat::enemy::start(ac, 0, start.at, start.heading, start.speed, c.enemies[0].post, skill);
-    let mut downs = Vec::new();
-    let mut shot_at = 0.0;
+    let mut pilot = combat::enemy::start(ac, 0, start.at, start.heading, start.speed, c.enemies[0].post, hand.skill);
+    let (mut downs, mut alone, mut shot_at) = (Vec::new(), 0.0, 0.0);
+    let mut seen: Vec<combat::Target> = Vec::new();
     while c.time() < seconds && c.over.is_none() {
         let before = pilot.state;
         let far = |t: &combat::Target| t.pos.distance(before.pos);
         let up = |c: &Combat| c.enemies.iter().filter(|e| c.targets[e.target].up()).count();
-        let near = c.enemies.iter().map(|e| c.targets[e.target]).filter(|t| t.up()).min_by(|a, b| far(a).total_cmp(&far(b)));
+        let near = c.enemies.iter().filter(|e| c.targets[e.target].up()).min_by(|a, b| far(&c.targets[a.target]).total_cmp(&far(&c.targets[b.target]))).map(|e| (e.target, c.targets[e.target]));
+        alone += if near.is_none_or(|(_, t)| far(&t) > REACH) { FRAME as f64 * DT } else { 0.0 };
         for i in 0..FRAME as u64 {
             // Between the waves, straight on.
-            let t = near.unwrap_or(combat::Target { pos: before.pos + before.vel * 60.0, vel: before.vel, ..c.targets[0] });
+            let t = near.map_or(combat::Target { pos: before.pos + before.vel * 60.0, vel: before.vel, ..c.targets[0] }, |(_, t)| t);
             let prey = combat::enemy::Player { pos: t.pos + t.vel * (i as f64 * DT), vel: t.vel, acc: t.acc, att: t.att, flies: true, game: near.is_some(), hunted: false, utc: None, air: None, light: combat::look::Light::default() };
             // Clear of all but the one it is after, as an enemy keeps.
             let others = c.targets.iter().filter(|o| !o.gone && o.pos != t.pos && far(o) < 2000.0);
@@ -93,48 +118,73 @@ fn duels(ac: &Aircraft, heading: f64, skill: f64, seconds: f64) -> (Vec<f64>, Co
             pilot = pilot.advance(ac, &earth, &prey, &hazards, c.place, c.steps + i);
         }
         let from = pilot.state.pos;
-        let fires = near.filter(|t| far(t) < 800.0).is_some_and(|t| {
-            let sight = combat::sight::lead(ac.guns().unwrap(), &earth, &pilot.state, |time| t.after(time)).at;
+        // The sight leads by how the target flew `late` s ago.
+        let back = (hand.late / (FRAME as f64 * DT)) as usize;
+        seen = if near.is_some_and(|(_, t)| seen.last().is_none_or(|s| s.pos.distance(t.pos) > 100.0)) { Vec::new() } else { seen };
+        seen.extend(near.map(|(_, t)| t));
+        let fires = near.filter(|(_, t)| far(t) < 800.0).is_some_and(|(_, t)| {
+            let was = seen[seen.len().saturating_sub(back + 1)];
+            let sight = combat::sight::lead(ac.guns().unwrap(), &earth, &pilot.state, |time| t.pos + was.vel * time + was.acc * (0.5 * time * time)).at;
             (sight - from).angle_between(t.pos - from) < 5.0 / far(&t) + 0.003
         });
         let were = up(&c);
         c = combat::tick(c, ac, &earth, Flown { before: &before, after: &pilot.state }, fires, FRAME);
         shot_at += c.enemies.iter().filter(|e| e.fires && c.targets[e.target].up()).count() as f64 * FRAME as f64 * DT;
-        pilot.state = combat::suffered(&c, ac, &pilot.state);
+        (c, pilot.state) = combat::suffered(c, ac, &pilot.state);
         downs.extend((up(&c) < were).then(|| c.time()));
         // The balloons are not what this is about.
         if c.wave + 1 == c.waves() && up(&c) == 0 {
             break;
         }
     }
-    println!("{}, skill {skill}, heading {heading:.1}: down at {downs:.0?}, wave {}, {:?} at {:.0} s, {} fired, {} hit, {} taken, enemies fire {shot_at:.1} s", ac.name, c.wave + 1, c.over, c.time(), c.fired, c.hits, c.taken);
-    (downs, c, shot_at)
+    println!("{}, skill {}, {:.1} s late, heading {heading:.1}: down at {downs:.0?}, wave {}, {:?} at {:.0} s, hurt {:.2}, {} fired, {} hit, {} taken, enemies fire {shot_at:.1} s, alone {alone:.0} s", ac.name, hand.skill, hand.late, c.wave + 1, c.over, c.time(), c.hurt, c.fired, c.hits, c.taken);
+    Went { downs, alone, shot_at, round: c }
 }
 
-/// A good pilot gets some way through the waves, and the later ones
-/// stretch it. A duel is not a long one, and not in the Talon either, which
-/// turns wide and has one gun; nor for a pilot who is not that good.
+/// The balance of the game, as a table of pilots, for who changes its
+/// numbers: `--test_arg=--ignored --test_arg=--nocapture`. Five minutes.
+#[test]
+#[ignore]
+fn measured() {
+    let fleet = [aircraft("f4u"), aircraft("t38a")];
+    let hands = [Hand { skill: 0.3, late: 0.5 }, Hand { skill: 0.6, late: 0.5 }, Hand { skill: 0.6, late: 0.0 }, Hand { skill: 1.0, late: 0.5 }, Hand { skill: 1.0, late: 0.0 }];
+    let games: Vec<_> = (0..2).flat_map(|a| hands.into_iter().flat_map(move |hand| (0..12).map(move |n| (a, 0.2 + 0.52 * f64::from(n), hand)))).collect();
+    let ended = laps::parallel::map_singly(&games, |_, &(a, heading, hand)| duels(&fleet[a], heading, hand, 600.0));
+    for (games, went) in games.chunks(12).zip(ended.chunks(12)) {
+        let (a, _, hand) = games[0];
+        let sum = |f: &dyn Fn(&Went) -> f64| went.iter().map(f).sum::<f64>();
+        let time = sum(&|w| w.round.time());
+        let mut lives: Vec<f64> = went.iter().map(|w| w.round.time()).collect();
+        lives.sort_by(f64::total_cmp);
+        println!(
+            "TABLE {} skill {} late {}: a kill each {:.0} s, first kill {:.0} s, lost {} of 12 ({} shot down), median round {:.0} s, alone {:.0} %, waves {:.1}, taken {:.0}/min, enemies fire {:.1} s/min",
+            fleet[a].name, hand.skill, hand.late, time / sum(&|w| w.downs.len() as f64).max(1.0), sum(&|w| w.downs.first().copied().unwrap_or(600.0)) / 12.0,
+            went.iter().filter(|w| matches!(w.round.over, Some(combat::Over::Lost { .. }))).count(), went.iter().filter(|w| w.round.hurt >= 1.0).count(),
+            lives[6], 100.0 * sum(&|w| w.alone) / time, sum(&|w| w.round.wave as f64 + 1.0) / 12.0, 60.0 * sum(&|w| f64::from(w.round.taken)) / time, 60.0 * sum(&|w| w.shot_at) / time
+        );
+    }
+}
+
+/// A good pilot gets some way through the waves of Corsairs, and not
+/// always to the end. In the Talon each enemy takes a minute or two.
 #[test]
 fn waves_stretch_a_good_player() {
     let fleet = [aircraft("f4u"), aircraft("t38a")];
     let corsairs = (0..6).map(|n| (0, 0.5 + f64::from(n), 1.0, 720.0));
     let talons = [1.0, 0.6].into_iter().flat_map(|skill| (0..12).map(move |n| (1, 0.2 + 0.52 * f64::from(n), skill, 400.0)));
     let games: Vec<_> = corsairs.chain(talons).collect();
-    let ended = laps::parallel::map_singly(&games, |_, &(a, heading, skill, seconds)| duels(&fleet[a], heading, skill, seconds));
+    let ended = laps::parallel::map_singly(&games, |_, &(a, heading, skill, seconds)| duels(&fleet[a], heading, Hand { skill, late: 0.0 }, seconds));
     let (corsairs, talons) = ended.split_at(6);
-    let won = |least: usize| corsairs.iter().filter(|(_, c, _)| c.wave >= least).count();
+    let won = |least: usize| corsairs.iter().filter(|w| w.round.wave >= least).count();
     println!("Corsairs: {} won a wave, {} two, {} four", won(1), won(2), won(4));
-    let each = |games: &[(Vec<f64>, Combat, f64)]| {
-        let (time, downs) = games.iter().fold((0.0, 0), |(time, n), (downs, c, _)| (time + c.time(), n + downs.len()));
-        time / f64::from(downs as u32)
-    };
+    let each = |games: &[Went]| games.iter().map(|w| w.round.time()).sum::<f64>() / games.iter().map(|w| w.downs.len() as f64).sum::<f64>();
     let (good, fair) = (each(&talons[..12]), each(&talons[12..]));
     println!("Talons: an enemy each {good:.0} s, and {fair:.0} s for a fair pilot");
-    let cleared = corsairs.iter().filter(|(_, c, _)| c.wave + 1 == c.waves() && c.enemies.iter().all(|e| !c.targets[e.target].up())).count();
+    let cleared = corsairs.iter().filter(|w| w.round.wave + 1 == w.round.waves() && w.round.enemies.iter().all(|e| !w.round.targets[e.target].up())).count();
     assert!(won(1) >= 5 && won(2) >= 3 && cleared < 6);
     assert!(good < 150.0 && fair < 200.0);
     // The enemies shoot at who fights them, not only at who flies straight.
-    let under_fire = |games: &[(Vec<f64>, Combat, f64)]| games.iter().filter(|(.., shot_at)| *shot_at > 0.0).count();
+    let under_fire = |games: &[Went]| games.iter().filter(|w| w.shot_at > 0.0).count();
     println!("Shot at: {} of 6 Corsairs, {} of 24 Talons", under_fire(corsairs), under_fire(talons));
     assert!(under_fire(corsairs) == 6 && under_fire(talons) >= 12);
 }

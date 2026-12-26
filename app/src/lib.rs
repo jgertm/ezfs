@@ -1233,6 +1233,9 @@ fn frame(app: &mut App, now: f64) -> bool {
         let smoke = burning::frame(smoke, (&app.aircraft, &app.visual), earth, (&session::ending::drawn(&app.flight).state, &shown.state), &flight.controls, combat.is_some());
         laps.lap("flight: tick");
         let mut view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &shown, app.sun_illuminance, exposure, app.renderer.picture_size());
+        if let Some(c) = combat.as_ref().filter(|c| !c.health.grows.is_empty()) {
+            scene::regrown(&app.visual, &mut view.aircraft_nodes, |part| c.health.grown(&shown.state.damage, part));
+        }
         laps.lap("flight: view");
         // The aircraft flown is not drawn, and nor are its lights.
         if app.hide_aircraft {

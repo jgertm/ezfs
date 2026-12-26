@@ -6,7 +6,7 @@
 //!
 //! ```json
 //! {"score": 100, "total": 100, "left": 9, "wave": 1, "time": 12.3, "over": null,
-//!  "fired": 40, "hits": 6, "taken": 0, "hurt": 0.0, "fired_at": 0,
+//!  "fired": 40, "hits": 6, "taken": 0, "hurt": 0.0, "heals": false, "fired_at": 0,
 //!  "chosen": 1, "firing": true, "fighting": true,
 //!  "ready": true, "reticle": [0.01, -0.2],
 //!  "targets": [{"kind": "Balloon", "up": false, "damage": 1.0,
@@ -14,7 +14,7 @@
 //! ```
 //!
 //! `taken` and `fired_at` count the hits on the aircraft and the shots at
-//! it, and `hurt` is 1 when it is lost. `over` is null, "cleared" or "lost". `ready` is whether the ground the
+//! it, `hurt` is 1 when it is lost, and `heals` whether that goes down now. `over` is null, "cleared" or "lost". `ready` is whether the ground the
 //! round is placed on has come. `at` and `reticle` are places in the
 //! picture, right and up, -1 to 1 at its edges; null where behind. `off`
 //! is the angle from the middle of the view, degrees.
@@ -54,6 +54,9 @@ const HIT: f64 = 0.18;
 
 /// How long a hit on the aircraft shows, s.
 const STRUCK: f64 = 0.35;
+
+/// How long the gleam takes along the bar of an aircraft that heals, s.
+const GLEAMS: f64 = 1.5;
 
 /// The aircraft's guns, if it has any.
 fn guns(app: &App) -> Option<&Guns> {
@@ -166,7 +169,8 @@ pub(crate) fn frame(ac: &sim::Aircraft, earth: &Earth, combat: Option<Combat>, b
             let (sky, sun) = if combat.enemies.is_empty() { (0.0, 0.0) } else { sky::day::sky_luminance(flight.utc, flight.state.pos) };
             let light = combat::look::Light { sky, sun, lit: flight.lights.exterior || flight.lights.landing };
             let combat = round::tick(Combat { peace, utc, light, ..combat }, ac, earth, Flown { before: &before.state, after: &flight.state }, flight.trigger || fight, steps);
-            flight.state = round::suffered(&combat, ac, &flight.state);
+            let (combat, state) = round::suffered(combat, ac, &flight.state);
+            flight.state = state;
             combat
         }
     };
@@ -291,6 +295,7 @@ pub(crate) fn shown(app: &App, view: &render::View) -> Option<String> {
             "hits": c.hits,
             "taken": c.taken,
             "hurt": (c.hurt * 1e3).round() / 1e3,
+            "heals": c.health.heals(),
             "fired_at": c.fired_at,
             "chosen": c.chosen,
             "firing": c.firing(),
@@ -438,7 +443,7 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         rows.insert(1, ("WAVE", format!("{} / {}", c.wave + 1, c.waves()), INK));
     }
     if !c.peace && !c.enemies.is_empty() {
-        rows.push(("DAMAGE", format!("{:.0}%", 100.0 * c.hurt.min(1.0)), if struck > 0.0 || c.hurt >= 0.7 { RED } else { INK }));
+        rows.push(("HEALTH", String::new(), INK));
     }
     // A hit on the aircraft reddens the picture's edges.
     for n in 0..8 {
@@ -457,12 +462,15 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     for (label, value, color) in &rows {
         b.text(left, y, ts, label, DIM);
         b.text(left, y + ts + 3.0 * u, size, value, *color);
+        if value.is_empty() {
+            health(&mut b, c, app.flight.state.damage.is_whole(), [left, y + ts + 3.0 * u], [6.5 * size, size], struck);
+        }
         y += ts + size + 11.0 * u;
     }
     round_about(app, &mut b, c, right, top, narrow);
 
     // What was shot down, and for how much.
-    let called: Vec<_> = c.events.iter().rev().filter_map(|e| if let Happened::Down { points } = e.what { Some((points, now - e.time)) } else { None }).filter(|&(_, age)| age < CALLED).take(3).collect();
+    let called: Vec<_> = c.events.iter().rev().filter_map(|e| if let Happened::Down { points, times } = e.what { Some(((points, times), now - e.time)) } else { None }).filter(|&(_, age)| age < CALLED).take(3).collect();
     let over = c.over.is_some();
     let come = c.events.iter().rev().find_map(|e| if let Happened::Wave { number } = e.what { Some((number, now - e.time)) } else { None });
     if let Some((number, age)) = come.filter(|&(_, age)| age < CALLED && !over) {
@@ -470,16 +478,32 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         let text = format!("WAVE {number}");
         b.frame.text(w / 2.0 - Font::DepartureMono.width(&text, 3.0 * ts) / 2.0, h * 0.2 - 4.0 * ts, 3.0 * ts, &text, [INK[0], INK[1], INK[2], INK[3] * fade]);
     }
-    for (n, (points, age)) in called.into_iter().enumerate().filter(|_| !over) {
+    for (n, ((points, times), age)) in called.into_iter().enumerate().filter(|_| !over) {
         let fade = ((CALLED - age) / 0.5).clamp(0.0, 1.0) as f32;
-        let name = [Kind::Balloon, Kind::Zeppelin, Kind::Enemy].into_iter().find(|k| k.points() == points).map_or("", Kind::name);
+        let name = [Kind::Balloon, Kind::Zeppelin, Kind::Enemy].into_iter().find(|k| k.points() * times == points).map_or("", Kind::name);
+        let down = if times > 1 { format!("{name} DOWN  X{times}") } else { format!("{name} DOWN") };
         let faint = |c: [f32; 4]| [c[0], c[1], c[2], c[3] * fade];
         let y = h * 0.2 + n as f32 * 34.0 * u;
         b.frame.text(w / 2.0 - Font::DepartureMono.width(&format!("+{points}"), 2.0 * ts) / 2.0, y, 2.0 * ts, &format!("+{points}"), faint(GOLD));
-        b.frame.text(w / 2.0 - Font::DepartureMono.width(&format!("{name} DOWN"), ts) / 2.0, y + 2.0 * ts + 4.0 * u, ts, &format!("{name} DOWN"), faint(INK));
+        b.frame.text(w / 2.0 - Font::DepartureMono.width(&down, ts) / 2.0, y + 2.0 * ts + 4.0 * u, ts, &down, faint(INK));
     }
     if let Some(over) = c.over {
         result(app, &mut b, c, over);
+    }
+}
+
+/// How much more the aircraft can take, as a bar: red when that is little
+/// or it is hit, and gold, with a gleam that runs along it, as it heals.
+fn health(b: &mut Brush, c: &Combat, whole: bool, [x, y]: [f32; 2], [w, h]: [f32; 2], struck: f32) {
+    let left = (1.0 - c.hurt).clamp(0.0, 1.0) as f32;
+    let heals = c.health.heals() && !whole && c.over.is_none();
+    let color = if struck > 0.0 || left <= 0.3 { RED } else if heals { GOLD } else { INK };
+    let edge = 1.5 * b.u;
+    b.frame.rect(x, y, w, h, SHADE);
+    b.frame.rect(x + edge, y + edge, (w - 2.0 * edge) * left, h - 2.0 * edge, color);
+    if heals {
+        let at = (c.time() / GLEAMS).fract() as f32 * (w - 2.0 * edge);
+        b.frame.rect(x + edge + at, y + edge, (8.0 * b.u).min(w - 2.0 * edge - at), h - 2.0 * edge, [1.0, 1.0, 1.0, 0.45]);
     }
 }
 

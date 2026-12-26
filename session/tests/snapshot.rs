@@ -156,7 +156,7 @@ fn a_round_of_format_8_resumes() {
     let mut old: serde_json::Value = serde_json::from_str(&save(&flight, Some(&round), &on).expect("saved")).unwrap();
     old["format"] = 8.into();
     let saved = &mut old["combat"];
-    for field in ["armament", "recent", "enemies", "wave", "next", "gates", "posts", "utc", "peace", "mended", "wounds", "taken", "hurt", "fired_at", "recent_at", "shooter", "wrecked"] {
+    for field in ["armament", "recent", "enemies", "wave", "next", "gates", "posts", "utc", "peace", "mended", "wounds", "taken", "hurt", "health", "series", "fired_at", "recent_at", "shooter", "wrecked"] {
         saved.as_object_mut().unwrap().remove(field).expect(field);
     }
     for (list, fields) in [("guns", &["last", "held"][..]), ("shots", &["armament", "theirs"]), ("targets", &["vel", "acc"])] {

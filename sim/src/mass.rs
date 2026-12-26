@@ -32,7 +32,10 @@ pub fn properties(ac: &Aircraft, s: &State) -> Properties {
     let whole = Properties { mass: ac.mass, centre: DVec3::ZERO, inertia: ac.inertia, inertia_inverse: ac.inertia_inverse };
     let parts = if s.damage.is_whole() { &[] } else { &Part::ALL[..] };
     let lost = || {
-        let parts = parts.iter().filter(|&&p| s.damage.gone(p)).map(|&p| ac.part_masses[p as usize]);
+        let parts = parts.iter().map(|&p| {
+            let part = ac.part_masses[p as usize];
+            PointMass { mass: part.mass * (1.0 - s.damage.there(p)), ..part }
+        });
         parts.chain(ac.tanks.iter().enumerate().map(|(i, tank)| used(i, tank))).filter(|m| m.mass > 0.0)
     };
     let (gone, moment) = lost().fold((0.0, DVec3::ZERO), |(m, at), p| (m + p.mass, at + p.at * p.mass));

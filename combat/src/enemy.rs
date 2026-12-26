@@ -45,9 +45,14 @@ const SEES: f64 = 4500.0;
 const SEES_BEHIND: f64 = 1500.0;
 const BEGINS: f64 = 0.4;
 
-/// How far it sees one that it is after, m, and how long it follows one
-/// that it no longer sees, s: a beginner, and what an ace adds.
+/// How far it sees one that it is after, m.
 pub const KEEPS: f64 = 6300.0;
+
+/// From how far off one on patrol comes to the player, m: a game's number.
+const COMES: f64 = 3000.0;
+
+/// How long it follows one that it no longer sees, s: a beginner, and what
+/// an ace adds.
 const LOSES: f64 = 1.0;
 const LOSES_ACE: f64 = 7.0;
 
@@ -368,6 +373,13 @@ fn think(e: Enemy, ac: &Aircraft, earth: &Earth, player: &Player, hazards: &[Haz
     let follows = crosses < 0.7 * turns;
 
     let (way, pull, speed) = match mind {
+        // It comes to a player who is far off, so that nobody has to
+        // look for it. `seen` says when it attacks.
+        Mind::Patrol if real.flies && real.pos.distance(s.pos) > COMES => {
+            let to = real.pos - s.pos;
+            let flat = to - up * to.dot(up);
+            (flat.normalize_or(ahead) + up * (to.dot(up) / 1200.0).clamp(-0.15, 0.15), 2.5, 1.35 * corner)
+        }
         Mind::Patrol => {
             // Along the circle, and back to it, at its height.
             let out = s.pos - e.post.at;
