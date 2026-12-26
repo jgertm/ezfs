@@ -44,9 +44,25 @@ fn a_browser_without_webgpu_is_told_so() -> io::Result<()> {
     Ok(())
 }
 
-/// The message is wholly on the screen, in letters a phone can be read
-/// at: before, it was written below the canvas, off the screen, and a
-/// phone showed a blank page.
+/// A stack that is full stops the app's code without a panic. The page says
+/// that, and not what the app's next code finds still borrowed.
+#[test]
+fn a_full_stack_is_said() -> io::Result<()> {
+    let server = std::env::var("SERVER").expect("SERVER is set by the build");
+    let server = gallery::serve(Path::new(&server), &[])?;
+    let chrome = &mut Chrome::launch(390, 844)?;
+    chrome.before_every_page(
+        "Object.defineProperty(Navigator.prototype, 'gpu', { get: () => ({ requestAdapter() { throw new RangeError('Maximum call stack size exceeded.'); } }) });",
+    )?;
+    chrome.open(&format!("http://localhost:{}/?still&{}", server.port, page::DAY))?;
+    let said = chrome.wait_for("document.querySelector('#status.fatal')?.textContent", Duration::from_secs(300))?;
+    println!("the page says {said}");
+    let said = said.as_str().unwrap_or("");
+    assert!(said.starts_with("RangeError: Maximum call stack size exceeded.") && said.contains("requestAdapter"), "the page says {said:?}");
+    in_view(chrome)
+}
+
+/// The message is wholly on the screen, in letters a phone can be read at.
 fn in_view(chrome: &mut Chrome) -> io::Result<()> {
     let seen = chrome.evaluate(
         "(() => { const s = document.getElementById('status'); const r = s.getBoundingClientRect(); \
