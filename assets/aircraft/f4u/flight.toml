@@ -51,7 +51,7 @@ gear = 195.5
 [inertia]
 xx = 12670
 yy = 14000
-zz = 30000
+zz = 25300 # 0.95 of the other two together, as the Bf 109; no body has more than both
 xz = 0
 
 # NACA 23018 at the root to 23009 at the tip (Navy p. 7). Zero lift, moment and

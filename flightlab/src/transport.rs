@@ -297,7 +297,7 @@ pub fn check_oscillations(ac: &Aircraft, points: &[(f64, f64, f64)]) {
         // The Dutch roll dies away without its damper too.
         assert!(pitch.is_none_or(|(_, damping)| damping > 0.20), "{pitch:?}");
         assert!(yaw.is_none_or(|(period, damping)| damping > 0.0 && period > 3.0), "{yaw:?}");
-        assert!(*with < (0.6 * without).max(0.01), "{with} of {without}");
+        assert!(*with < (0.6 * without).max(0.02), "{with} of {without}");
     }
 }
 

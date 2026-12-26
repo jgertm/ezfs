@@ -343,8 +343,18 @@ fn strip_loads(strip: &Strip, air: &Air, flow: DVec3, attached: f64, flap: &Flap
     if v2 < STILL * STILL {
         return (DVec3::ZERO, DVec3::ZERO, 0.0, 1.0);
     }
-    let v = v2.sqrt();
-    let alpha = through.atan2(along);
+    let (v, alpha) = (v2.sqrt(), through.atan2(along));
+    let steady = strip.section.steady_attachment(alpha, v / air.speed_of_sound, flap);
+    // Separated flow, which presses on a stubby surface along its span as
+    // along its chord.
+    let spanwise = flow.dot(strip.pitch_axis);
+    let more = strip.stubby * (1.0 - attached.clamp(0.0, 1.0)) * spanwise * spanwise;
+    let (along, v2, v, alpha) = if more > 1e-4 * v2 {
+        let along = (along * along + more).sqrt().copysign(along);
+        (along, v2 + more, (v2 + more).sqrt(), through.atan2(along))
+    } else {
+        (along, v2, v, alpha)
+    };
     let reynolds = air.density * v * strip.chord / air.viscosity;
     let c = strip.section.coefficients(alpha, v / air.speed_of_sound, reynolds, attached, flap);
     let q = 0.5 * air.density * v2 * strip.area;
@@ -354,7 +364,7 @@ fn strip_loads(strip: &Strip, air: &Air, flow: DVec3, attached: f64, flap: &Flap
         (lift_dir * c.lift + drag_dir * c.drag) * q,
         strip.pitch_axis * (c.moment * q * strip.chord),
         0.5 * v * strip.chord * c.lift,
-        strip.section.steady_attachment(alpha, v / air.speed_of_sound, flap),
+        steady,
     )
 }
 
@@ -423,6 +433,9 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     // The flow at each strip, outside and inside the slipstream.
     let mut flows = [DVec3::ZERO; MAX_STRIPS];
     let mut washed = [DVec3::ZERO; MAX_STRIPS];
+    // The part of each strip inside the slipstream.
+    let mut inside = [0.0; MAX_STRIPS];
+    let reach = crate::aircraft::SLIPSTREAM_RADIUS * ac.rotor.radius;
     for (i, strip) in ac.strips.iter().enumerate() {
         let mut free = flow_at(strip.at);
         if strip.behind_wing_upright {
@@ -440,10 +453,14 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
             flow += beside_body(free, strip.at, centre, radius);
         }
         flows[i] = flow;
-        if strip.in_slipstream > 0.0 {
-            let share = if strip.behind_wing_upright { ac.rotor.fin_swirl } else { crate::propulsion::WING_SWIRL };
-            let stream = Slipstream { swirl: slipstream.swirl * share, ..slipstream };
-            washed[i] = flow + stream.velocity(&ac.rotor, strip.behind_disc, strip.off_shaft);
+        if ac.rotor.present() && strip.behind_disc > 0.0 {
+            let off = slipstream.carried(&ac.rotor, strip.behind_disc, hub_flow, flow, reach);
+            inside[i] = crate::aircraft::fraction_inside(strip.horseshoe.a, strip.horseshoe.b, ac.rotor.hub + off, ac.rotor.axis, reach);
+            if inside[i] > 0.0 {
+                let share = if strip.behind_wing_upright { ac.rotor.fin_swirl } else { crate::propulsion::WING_SWIRL };
+                let stream = Slipstream { swirl: slipstream.swirl * share, ..slipstream };
+                washed[i] = flow + stream.velocity(&ac.rotor, strip.behind_disc, strip.off_shaft - off);
+            }
         }
     }
 
@@ -492,16 +509,29 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     let before = [s.elevator / if s.elevator > 0.0 { down_stop } else { -up_stop }, s.aileron, s.rudder];
     // A helicopter's controls move its rotors.
     let axes = if rotors.is_some() { &[][..] } else { &[Axis::Pitch, Axis::Roll, Axis::Yaw] };
+    // The part of the wing that has stalled with the nose up: a push is the
+    // way out of that, and into the other.
+    let (stalled, wing) = ac.strips.iter().enumerate().filter(|(_, strip)| strip.main).fold((0.0, 0.0), |(stalled, wing), (i, strip)| {
+        let up = flows[i].dot(strip.normal) > 0.0;
+        (stalled + if up { strip.area * (1.0 - s.attached[i]) } else { 0.0 }, wing + strip.area)
+    });
+    let stalled = if wing > 0.0 { (stalled / wing).clamp(0.0, 1.0) } else { 0.0 };
     for (k, &axis) in axes.iter().enumerate() {
         let input = surface_input(axis);
         let channel = ac.controls.channel(axis);
-        let mut balance = hinge_balance(ac, a, &flows, &washed, &inputs, axis, trims[k]);
+        let mut balance = hinge_balance(ac, a, &flows, &washed, &inside, &inputs, axis, trims[k]);
         if let crate::controls::Drive::Powered(d) = channel.drive {
             balance.flap = d.flap * inputs[Input::Flap as usize];
             balance.bobweight = d.bobweight * (s.load_factor + s.pitching * d.bobweight_arm / crate::atmosphere::G0 - 1.0);
         }
-        let strength = ac.controls.strength(axis);
         let asked = [c.pitch, c.roll, c.yaw][k].clamp(-1.0, 1.0);
+        let strength = ac.controls.strength(axis);
+        // The pilot gives the most to push the stick and a pedal as the wing
+        // stalls, and pulls no harder.
+        let strength = match axis {
+            Axis::Pitch if asked >= 0.0 => strength,
+            _ => strength + (ac.controls.strength_in_a_spin(axis) - strength) * stalled,
+        };
         let position = |force: f64| channel.stopped(channel.position(&balance, force), s.gear);
         let free = position(0.0);
         let force = if c.by_position {
@@ -558,7 +588,7 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     let slats = ac.slats(s);
     for (i, strip) in ac.strips.iter().enumerate() {
         let flap = flaps(ac, strip, &inputs, slats, a.qbar, &s.damage);
-        let f = strip.in_slipstream;
+        let f = inside[i];
         let (mut force, mut moment, mut circulation, mut steady) =
             strip_loads(strip, air, flows[i], s.attached[i], &flap);
         let mut speed = flows[i].length();
@@ -602,19 +632,22 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
     }
 
     // The bodies.
-    for ((body, &(wash, behind, off)), legs) in ac.bodies.iter().zip(&ac.body_wash).zip(&ac.body_legs) {
+    for (((body, &(wash, behind, off)), legs), pieces) in ac.bodies.iter().zip(&ac.body_wash).zip(&ac.body_legs).zip(&ac.body_pieces) {
         let mut flow = flow_at(body.at);
         if wash > 0.0 {
             // The shaft runs through the fuselage: the slipstream turns one
             // way above it and the other way below, and does not push the
             // body as a whole to one side.
             let stream = crate::propulsion::Slipstream { swirl: 0.0, ..slipstream };
-            flow += stream.velocity(&ac.rotor, behind, off);
+            let away = slipstream.carried(&ac.rotor, behind, hub_flow, flow, reach).length();
+            let half = (body.areas.x / std::f64::consts::PI).sqrt();
+            // The part of the body that the stream still meets.
+            let still = ((reach + half - away) / (2.0 * half)).clamp(0.0, 1.0);
+            flow += stream.velocity(&ac.rotor, behind, off) * still;
         }
         // Along the body the drag goes with the whole speed; across it,
         // with the cross flow alone, so a body at a small angle has
         // almost no cross force and one broadside on has a bluff body's.
-        let across = flow.y.hypot(flow.z);
         let out = if body.retracts { 1.0 - s.gear } else { 1.0 } * if body.airbrake { s.airbrake } else { 1.0 };
         if let Some(c) = body.cooling {
             let rated = ac.engine.map_or(f64::INFINITY, |e| e.rated_power());
@@ -625,10 +658,20 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
         let friction = body.wave.map_or(1.0, |w| {
             crate::section::friction(a.mach, air.density * flow.length() * w.length / air.viscosity)
         });
-        let drag = flow * body.areas * body.drag * DVec3::new(flow.length() * friction, across, across)
+        let drag = flow * body.areas * body.drag * DVec3::X * (flow.length() * friction)
             * (0.5 * air.density * ac.aero.parasite_scale * out)
             + flow * (0.5 * air.density * flow.length() * body.wave.map_or(0.0, |w| w.area(a.mach)));
         e.loads = e.loads + Loads::at(body.at, drag);
+        // Each piece meets its own cross flow, so the body resists a turn.
+        // The wing's strips run through the fuselage. As their flow
+        // separates, from half on (estimated), they have the drag of its area
+        // there from above too.
+        for &(at, share, wing) in pieces {
+            let across = flow_at(at) * DVec3::new(0.0, 1.0, 1.0);
+            let counts = DVec3::new(0.0, 1.0, wing.map_or(1.0, |i| (2.0 * s.attached[i]).clamp(0.0, 1.0)));
+            let drag = across * counts * body.areas * body.drag * (0.5 * air.density * across.length() * ac.aero.parasite_scale * out * share);
+            e.loads = e.loads + Loads::at(at, drag);
+        }
         if body.volume > 0.0 {
             // The body moves through the air at -flow.
             e.loads.moment += flow.cross(DVec3::X) * (flow.x * body.munk_factor * air.density * body.volume);
@@ -729,6 +772,7 @@ fn hinge_balance(
     a: &AirData,
     flows: &[DVec3; MAX_STRIPS],
     washed: &[DVec3; MAX_STRIPS],
+    inside: &[f64; MAX_STRIPS],
     inputs: &Inputs,
     axis: Axis,
     trim: f64,
@@ -749,7 +793,7 @@ fn hinge_balance(
     let mut stiffness = [0.0; 2];
     for (i, strip) in ac.strips.iter().enumerate() {
         let Some(surface) = strip.controls.iter().flatten().find(|k| k.input == input) else { continue };
-        let f = strip.in_slipstream;
+        let f = inside[i];
         let flow = flows[i] * (1.0 - f) + washed[i] * f;
         let v2 = flows[i].length_squared() * (1.0 - f) + washed[i].length_squared() * f;
         let alpha = if v2 > STILL * STILL { flow.dot(strip.normal).atan2(flow.dot(strip.chord_dir)) } else { 0.0 };

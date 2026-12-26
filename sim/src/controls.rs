@@ -262,6 +262,22 @@ impl ControlSystem {
         }
     }
 
+    /// The most force about each axis of a pilot who works against a spin,
+    /// N: more than `strength` where a pilot was measured. Gough and Beard,
+    /// NACA TN 550 (1936): two pilots pushed a stick with 95 to 115 lbf at
+    /// arm's length (figures 10 and 12), and a pedal with 290 to 430 lbf
+    /// (page 9). The least of them count, rounded for the stick. The F4U's
+    /// handbook asks for all of it: opposite controls against the stops
+    /// (AN 01-45HA-1, paragraph 17).
+    pub fn strength_in_a_spin(&self, axis: Axis) -> f64 {
+        let measured = match self.channel(axis).controller {
+            Controller::Stick if axis == Axis::Pitch => 100.0 * POUND_FORCE,
+            Controller::Pedals => 290.0 * POUND_FORCE,
+            _ => 0.0,
+        };
+        self.strength(axis).max(measured)
+    }
+
     /// The most force the pilot applies about each axis, N.
     pub fn strength(&self, axis: Axis) -> f64 {
         let c = self.channel(axis);

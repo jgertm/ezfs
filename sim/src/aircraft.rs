@@ -656,9 +656,15 @@ pub struct Strip {
     /// How much circulation the strip loses to its own downwash, per unit
     /// of its circulation, at the steepest its lift curve gets.
     pub self_gain: f64,
-    /// Fraction of the strip inside the propeller's slipstream, how far
-    /// behind the disc it is, and its offset from the shaft.
-    pub in_slipstream: f64,
+    /// How much of the dynamic pressure of the air along the span adds to
+    /// that along the chord once the flow has separated, 0 to 1. A square
+    /// plate turned by 90 degrees is the same plate, so both count alike at
+    /// an aspect ratio of 1; on a long wing only the flow square to the span
+    /// counts (R. T. Jones, NACA Report 884, 1947). Between them it falls
+    /// with the square of the aspect ratio; estimated.
+    pub stubby: f64,
+    /// How far behind the propeller's disc it is, and its offset from the
+    /// shaft.
     pub behind_disc: f64,
     pub off_shaft: DVec3,
     /// Index of the body whose displaced flow it feels, the body's
@@ -711,6 +717,11 @@ pub struct Aircraft {
     /// Whether each body's centre is in the slipstream, and how far
     /// behind the disc and off the shaft.
     pub body_wash: Vec<(f64, f64, DVec3)>,
+    /// The pieces of each body from front to back for the flow across it:
+    /// where each is, its share of the body's area, and the strip of the
+    /// wing that runs through it. Their middle is the body's `at`. One for a
+    /// body without circles.
+    pub body_pieces: Vec<Vec<(DVec3, f64, Option<usize>)>>,
     /// What the sideslip at an upright surface behind the wing is of the
     /// free stream's: the sidewash of the wing and body and the loss of
     /// dynamic pressure there together, (1 + dσ/dβ) η_v, by the USAF
@@ -806,11 +817,11 @@ const IMAGE_GROUP: usize = 3;
 
 /// Nominal slipstream radius over the propeller's, between the disc
 /// (1) and the fully contracted wake of a static propeller (0.71).
-const SLIPSTREAM_RADIUS: f64 = 0.9;
+pub const SLIPSTREAM_RADIUS: f64 = 0.9;
 
 /// Fraction of the segment a-b that lies within `radius` of a line
 /// through `origin` along `axis`.
-fn fraction_inside(a: DVec3, b: DVec3, origin: DVec3, axis: DVec3, radius: f64) -> f64 {
+pub fn fraction_inside(a: DVec3, b: DVec3, origin: DVec3, axis: DVec3, radius: f64) -> f64 {
     let off = |p: DVec3| {
         let r = p - origin;
         r - axis * r.dot(axis)
@@ -920,11 +931,6 @@ impl Aircraft {
                 let normal = chord_dir.cross(span).normalize();
                 let at = 0.5 * (s.a + s.b);
                 let (behind_disc, off_shaft) = behind(at);
-                let in_slipstream = if behind_disc > 0.0 {
-                    fraction_inside(s.a, s.b, rotor.hub, rotor.axis, SLIPSTREAM_RADIUS * rotor.radius)
-                } else {
-                    0.0
-                };
                 // The body's circle at this station, if the strip is
                 // alongside it.
                 let beside = fuselage.filter(|_| s.beside_body).and_then(|body| {
@@ -958,7 +964,7 @@ impl Aircraft {
                     pitch_axis: normal.cross(chord_dir),
                     controls,
                     self_gain: 0.0,
-                    in_slipstream,
+                    stubby: 0.0,
                     behind_disc,
                     off_shaft,
                     beside,
@@ -1035,6 +1041,7 @@ impl Aircraft {
                     pitch_axis: normal.cross(chord_dir),
                     main,
                     section: strip.section.on_surface(plan, d.aero.profile_scale),
+                    stubby: plan.aspect.max(1.0).powi(-2),
                     ..strip
                 }
             })
@@ -1171,6 +1178,28 @@ impl Aircraft {
         if d.mass <= 0.0 || inertia.determinant() <= 0.0 {
             return Err("mass and inertia must be positive".into());
         }
+        // Each moment is a sum of squares of two of the three distances.
+        let (xx, yy, zz) = (d.inertia.xx, d.inertia.yy, d.inertia.zz);
+        if xx + yy < zz || yy + zz < xx || zz + xx < yy {
+            return Err(format!("no body has the moments of inertia {xx}, {yy}, {zz}: one is more than the other two together"));
+        }
+        let body_pieces = d
+            .bodies
+            .iter()
+            .map(|b| {
+                if b.profile.len() < 2 {
+                    return vec![(b.at, 1.0, None)];
+                }
+                let pieces = b.profile.windows(2).map(|w| (0.5 * (w[0][0] + w[1][0]), (w[0][3] + w[1][3]) * (w[0][0] - w[1][0]).abs()));
+                let whole: f64 = pieces.clone().map(|(_, area)| area).sum();
+                let middle = pieces.clone().map(|(x, area)| x * area / whole).sum::<f64>();
+                let through = |x: f64| {
+                    let innermost = |s: &Strip| s.horseshoe.a.y.abs().min(s.horseshoe.b.y.abs()) < 0.05;
+                    strips.iter().position(|s| s.main && innermost(s) && (x - s.at.x).abs() < 0.5 * s.chord)
+                };
+                pieces.map(|(x, area)| (b.at + DVec3::X * (x - middle), area / whole, through(x))).collect()
+            })
+            .collect();
         let body_wash = d
             .bodies
             .iter()
@@ -1219,6 +1248,7 @@ impl Aircraft {
             image_groups,
             bodies: d.bodies.clone(),
             body_wash,
+            body_pieces,
             sidewash: d.aero.sidewash.unwrap_or(sidewash),
             aero: d.aero,
             flaps,

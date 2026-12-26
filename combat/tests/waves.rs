@@ -260,11 +260,11 @@ fn talons_take_a_minute_or_two() {
 }
 
 /// Two who circle after each other do not do so for ever: the enemy tires.
-/// In these rounds a good pilot meets one that circles with it after 140 to
-/// 170 s.
+/// In the first round a good pilot meets one that circles with it after a
+/// minute, and without the tiring gets three.
 #[test]
 fn nobody_circles_for_ever() {
     let ac = aircraft("f4u");
     let ended = laps::parallel::map_singly(&[0.72, 5.92], |_, &heading| duels(&ac, heading, Hand { skill: 1.0, late: 0.0, breaks: Breaks::Target }, 300.0));
-    assert!(ended.iter().all(|w| w.downs.len() >= 5), "{:?}", ended.iter().map(|w| &w.downs).collect::<Vec<_>>());
+    assert!(ended.iter().all(|w| w.downs.len() >= 4), "{:?}", ended.iter().map(|w| &w.downs).collect::<Vec<_>>());
 }

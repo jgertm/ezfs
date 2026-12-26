@@ -820,13 +820,34 @@ impl Slipstream {
         }
         // Torque = mass flow through the disc x swirl x radius, with the
         // swirl taken at two thirds of the tip radius.
-        let through = (-flow.dot(rotor.axis) + induced).abs().max(5.0);
+        let along = -flow.dot(rotor.axis);
+        let across = flow + rotor.axis * along;
+        let through = across.length().hypot(along + induced).max(5.0);
         let mass_flow = air.density * rotor.disc_area() * through;
         Slipstream {
             induced,
             swirl: rotor.swirl * loads.torque / (mass_flow * rotor.radius * 2.0 / 3.0),
             through,
         }
+    }
+
+    /// How far the air that meets the aircraft from one side has carried the
+    /// stream off the shaft's line at a distance `behind` the disc, m, for
+    /// that air's velocity at the hub and there, body axes. The wing and the
+    /// fuselage hold the stream until it is carried by one and a half times
+    /// its own radius, `reach`: the surfaces' data come from flight up to a
+    /// slow climb's angles, with the stream on the shaft's line. Air from
+    /// behind meets the stream head on and does not carry it either, so it
+    /// stays as an aircraft stands with a tailwind. Both limits estimated.
+    pub fn carried(&self, rotor: &Rotor, behind: f64, hub: DVec3, there: DVec3, reach: f64) -> DVec3 {
+        let mean = 0.5 * (hub + there);
+        let along = -mean.dot(rotor.axis);
+        let faster = self.induced * behind / (behind * behind + rotor.radius * rotor.radius).sqrt();
+        let ahead = (4.0 * along / mean.length().max(1e-6)).clamp(0.0, 1.0);
+        let free = (mean + rotor.axis * along) * (ahead * behind / (along + self.induced + 0.5 * faster).max(1.0));
+        let far = free.length();
+        let held = 1.5 * reach;
+        if far > held { free * (1.0 - held / far) } else { DVec3::ZERO }
     }
 
     /// Velocity added to the air at a point a distance `behind` the disc

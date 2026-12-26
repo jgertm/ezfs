@@ -102,10 +102,22 @@ The [control tests](controls_test.rs) compare the model with the [reference data
 | Force per g, 3 g, 200 mph, 32.0% chord, lbf | 5.2 | 7.9 |
 | Elevator tab at 200 mph, lbf for each inch of mercury and degree | 3.1 | 3.1 |
 | Elevator tab at 300 mph, lbf for each inch of mercury and degree | 3.2 | 3.2 |
-| Roll helix angle pb/2V, 197 mph | 0.064 | 0.068 |
+| Roll helix angle pb/2V, 197 mph | 0.064 | 0.072 |
 | Roll helix angle pb/2V, 305 mph, 30 lbf | 0.035 | 0.034 |
 | Roll helix angle pb/2V, 305 mph, 45 lbf | 0.050 | 0.052 |
 | Time to full aileron, 140 mph, s | 0.22 | 0.26 |
+
+## Spins
+
+The pilot's handbook (AN 01-45HA-1, paragraph 17) prohibits deliberate spins. It gives this recovery:
+
+1. Push the pedal fully against the spin.
+2. Push the stick fully forward, and fully to the side against the spin.
+3. Hold the controls until the rotation stops.
+4. Pull out of the dive slowly.
+
+Close the throttle first. The propeller at full power holds the nose up in a spin to the left. The handbook gives 1½ turns on average after four turns, and does not give the power. The [spin test](../../../session/tests/spin.rs) flies these spins.
+After four turns at idle power, the model needs 1 turn on average. After a spin at full power, nine of ten recoveries need less than 600 m. The longest of 96 needed 9 turns and 1,440 m.
 
 ## Estimates and limits
 
