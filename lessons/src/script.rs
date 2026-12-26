@@ -78,8 +78,9 @@ const COMES: f64 = 1.25;
 const PULLS: f64 = 0.7;
 const TRACKS: f64 = 2.0;
 
-/// How good the enemy of the free fight is, 0 to 1 (`Enemy::skill`).
-pub const SKILL: f64 = 0.15;
+/// How good the enemy of the free fight is, 0 to 1 (`Enemy::skill`): enough
+/// to shoot on the first pass. A worse one sees no chance to.
+pub const SKILL: f64 = 0.35;
 
 /// How near it comes, m, and how much faster than the player it is there for
 /// each metre that it is farther, 1/s.
