@@ -48,6 +48,11 @@ pub(crate) fn looks(app: &App) -> bool {
     input::key_held(input::Duty::Flight, input::Function::Look, &app.keys)
 }
 
+/// Whether the mouse holds the view.
+pub(crate) fn turns(app: &App) -> bool {
+    app.mouse.state.captured && (app.mouse.state.button_look || looks(app))
+}
+
 /// The lock was granted.
 pub(crate) fn captured(app: &mut App, time: f64) {
     app.mouse.state = mouse::captured(&app.mouse.state, time);
@@ -137,11 +142,11 @@ pub(crate) fn pad(app: &mut App, time: f64) -> Option<input::Pad> {
 pub(crate) fn after(app: &mut App) {
     let page = &app.mouse;
     let (x, y) = mouse::deflection(&page.state, &page.tuning);
-    let look = page.state.button_look || looks(app);
+    let look = turns(app);
     let state = serde_json::json!({
         "captured": page.state.captured,
         "stick": [x, y],
-        "look": page.state.captured && look,
+        "look": look,
         "flies": app.pads.pad.as_ref().is_some_and(|p| p.id == mouse::ID),
     })
     .to_string();

@@ -62,6 +62,7 @@ pub const ROWS: &[Row] = {
 pub const COMBAT: &[Row] = &[
     row("fire (on the ground: brakes)", &[&[Function::Fire]]),
     row("next target", &[&[Function::NextTarget]]),
+    row("camera: chase / cockpit / locked on the target / ground observer", &[&[Function::Camera]]),
     row("new round", &[&[Function::NewRound]]),
 ];
 
@@ -71,8 +72,9 @@ impl Row {
     }
 
     /// Whether combat has a control of the row on a keyboard or a
-    /// gamepad: the row is then gone, on both.
+    /// gamepad, or a row of its own: the row is then gone, on both.
     fn gives_way(&self) -> bool {
+        COMBAT.iter().any(|own| own.functions().any(|f| self.functions().any(|g| f == g))) ||
         [keyboard(), gamepad()].iter().flat_map(|d| &d.controls).any(|c| {
             c.does.iter().any(|f| f.is_combat()) && self.functions().any(|f| c.does.contains(&f))
         })
@@ -196,10 +198,10 @@ mod tests {
 
     /// What `COMBAT` takes the place of, and no more.
     #[test]
-    fn combat_takes_the_brakes_the_lists_way_out_and_the_runway() {
+    fn combat_takes_the_brakes_the_lists_way_out_the_camera_and_the_runway() {
         let in_force: Vec<&str> = rows(Duty::Combat).map(|r| r.what).collect();
         let gone: Vec<&str> = ROWS.iter().map(|r| r.what).filter(|what| !in_force.contains(what)).collect();
-        assert_eq!(gone, ["close Aircraft Actions", "brakes", "start afresh on runway"]);
+        assert_eq!(gone, ["close Aircraft Actions", "brakes", "camera: chase / cockpit / ground observer", "start afresh on runway"]);
         assert_eq!(rows(Duty::Flight).count(), ROWS.len());
         let rows = help(Duty::Combat, Some(&Pad::default()));
         assert!(rows.contains(&cells(&["Space", "A", "fire (on the ground: brakes)"])));

@@ -581,6 +581,9 @@ pub fn apply(
         Command::StartInAir => started_again(flight, Flight::in_air(ac, earth, site)),
         Command::ToggleCamera => Flight {
             observer: None,
+            // On from the view locked on a target too, which Air Combat
+            // puts after the cockpit's.
+            look: crate::look::Look { lock: None, cockpit: if flight.look.lock.is_some() { Default::default() } else { flight.look.cockpit }, ..flight.look },
             camera: match flight.camera {
                 Camera::Chase => Camera::Cockpit,
                 Camera::Cockpit => Camera::Observer,

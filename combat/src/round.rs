@@ -590,15 +590,26 @@ const SWEEP: f64 = 3.0;
 /// middle of the view, by the angle seen from `eye` along `gaze`, and with
 /// each choice that follows soon the next one outwards, then the middle
 /// again. Never the one already chosen, while another is up.
-pub fn outward(c: Combat, eye: DVec3, gaze: DVec3) -> Combat {
+///
+/// With the view `locked` on the target chosen, that is always the middle:
+/// however late a choice follows, it goes on to those not chosen yet.
+pub fn outward(c: Combat, eye: DVec3, gaze: DVec3, locked: bool) -> Combat {
     let now = c.time();
     let off = |i: usize| (c.targets[i].pos - eye).angle_between(gaze);
     let nearest = |been: &[usize]| (0..c.targets.len()).filter(|i| c.targets[*i].up() && !been.contains(i)).min_by(|&a, &b| off(a).total_cmp(&off(b)));
-    let goes_on = !c.sweep.been.is_empty() && (0.0..SWEEP).contains(&(now - c.sweep.at));
-    let next = nearest(if goes_on { &c.sweep.been } else { &[] });
+    let goes_on = locked || (!c.sweep.been.is_empty() && (0.0..SWEEP).contains(&(now - c.sweep.at)));
+    // The one chosen when another went down, or by a tap, has had its turn.
+    let been: Vec<usize> = c.sweep.been.iter().copied().chain(c.chosen.filter(|i| goes_on && !c.sweep.been.contains(i))).collect();
+    let next = nearest(if goes_on { &been } else { &[] });
     let sweep = match next {
-        Some(i) if goes_on => Some((i, [&c.sweep.been[..], &[i]].concat())),
+        Some(i) if goes_on => Some((i, [&been[..], &[i]].concat())),
         // From the middle: past the one there, if it is chosen already.
+        // A locked view's middle is the one chosen, though the neck does not
+        // reach it.
+        _ if locked && been.len() > 1 => {
+            let now = Vec::from_iter(c.chosen);
+            nearest(&now).map(|i| (i, [&now[..], &[i]].concat()))
+        }
         _ => nearest(&[]).map(|first| {
             let second = if c.chosen == Some(first) { nearest(&[first]) } else { None };
             second.map_or((first, vec![first]), |i| (i, vec![first, i]))

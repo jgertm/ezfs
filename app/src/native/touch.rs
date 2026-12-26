@@ -20,6 +20,11 @@ pub(crate) fn pad(_: &mut App) -> Option<input::Pad> {
     None
 }
 
+/// No finger holds the view.
+pub(crate) fn turns(_: &App) -> bool {
+    false
+}
+
 /// Lays the controls out for the mode now, as the page does.
 pub(crate) fn after(app: &mut App, _: bool) {
     let mode = view::mode_of(crate::pause::tries_controls(app), app.pause.is_some(), app.flight.actions.open);

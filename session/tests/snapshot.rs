@@ -81,6 +81,8 @@ fn a_flight_resumed_flies_on_as_it_would_have() {
     assert!(flight.state.flap > 0.05 && flight.state.flap < 0.95, "the flaps are not on their way: {}", flight.state.flap);
     assert!(flight.state.gear > 0.05 && flight.state.gear < 0.95, "the gear is not on its way: {}", flight.state.gear);
     assert!(flight.leftover > 0.0, "nothing left over between steps to carry");
+    // The view locked on a target, the head turned.
+    let flight = Flight { look: session::look::Look { cockpit: session::look::Offset { yaw: 1.0, pitch: 0.4 }, ..flight.look }.locked(), ..flight };
     let on = page(&airport, &ac, "aircraft=pc21", "pc21");
     let json = save(&flight, None, &on).expect("saved");
     let resumed = restore(&json, &on).expect("resumed").0;
@@ -190,6 +192,7 @@ fn a_snapshot_of_an_older_build_resumes_and_another_format_does_not() {
     for field in ["lights", "parking_brake", "loads", "turn", "carried", "idle_released", "flaps_up"] {
         older["flight"].as_object_mut().unwrap().remove(field).expect(field);
     }
+    older["flight"]["look"].as_object_mut().unwrap().remove("lock").expect("lock");
     for field in ["aileron", "rudder", "gear", "airbrake", "core", "blade_pitch", "yaw_lasting", "autobrake", "around"] {
         older["flight"]["state"].as_object_mut().unwrap().remove(field).expect(field);
     }

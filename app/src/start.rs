@@ -14,7 +14,7 @@
 //! | `pitch` | pitch when airborne, degrees up: from the cockpit, where the camera looks | 0 |
 //! | `bank` | bank when airborne, degrees right, -180 to 180, after `pitch` | 0 |
 //! | `speed` | true airspeed when airborne, m/s | 60, or more for an aircraft that needs it (`session::flight::approach_speed`) |
-//! | `camera` | `chase`, `cockpit` or `observer` | `chase` |
+//! | `camera` | `chase`, `cockpit`, `locked` (the cockpit's, kept on the target chosen, in Air Combat) or `observer` | `chase` |
 //! | `paused` | present: the flight starts paused | absent |
 //! | `bare` | present: no panels over the picture | absent |
 //! | `opt` | present: `index.html` loads the page's optimised build, `/app/opt/`, which `//server:opt` serves (README, Performance); nothing here | absent |
@@ -118,6 +118,8 @@ pub struct Start {
     pub bank: f64,
     pub speed: Option<f64>,
     pub camera: Camera,
+    /// The cockpit's camera is locked on the target chosen (`camera=locked`).
+    pub locked: bool,
     pub paused: bool,
     pub bare: bool,
     /// Offer the tutorial as on a first visit though the address says
@@ -270,6 +272,7 @@ impl Default for Start {
             bank: 0.0,
             speed: None,
             camera: Camera::Chase,
+            locked: false,
             paused: false,
             bare: false,
             offer: false,
@@ -466,9 +469,11 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 start.camera = match value {
                     "chase" => Camera::Chase,
                     "cockpit" => Camera::Cockpit,
+                    "locked" => Camera::Cockpit,
                     "observer" => Camera::Observer,
-                    _ => return Err(format!("camera={value}: chase, cockpit or observer")),
-                }
+                    _ => return Err(format!("camera={value}: chase, cockpit, locked or observer")),
+                };
+                start.locked = value == "locked";
             }
             "paused" => start.paused = true,
             "autothrottle" => start.autothrottle = true,
@@ -973,6 +978,7 @@ pub fn finished(start: &Start, ac: &Aircraft, earth: &Earth, placed: Flight, utc
             chase: session::look::Offset { yaw: start.look.0.to_radians(), pitch: start.look.1.to_radians() },
             chase_lens: start.lens.map(|(distance, lens)| (distance, lens.to_radians())),
             chase_fit: start.fit.map(f64::to_radians),
+            lock: start.locked.then(|| session::head::Head::turned(Default::default())),
             ..placed.look
         },
         ..placed

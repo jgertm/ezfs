@@ -515,7 +515,8 @@ fn status(app: &App) -> touch::view::Status {
         fullscreen_available: crate::fullscreen::available(&app.window),
         fullscreen: crate::fullscreen::active(&app.window),
         autopilot: app.flight.autopilot.engaged,
-        looking: look.yaw != 0.0 || look.pitch != 0.0,
+        // A locked view goes back by itself.
+        looking: app.flight.look.lock.is_none() && (look.yaw != 0.0 || look.pitch != 0.0),
         duty: crate::air_combat::duty(app),
         gear: app.aircraft.gear_time.map(|_| app.flight.controls.gear > 0.5),
     }
@@ -597,6 +598,11 @@ fn draw(app: &mut App) {
 /// Where the controls are, CSS pixels, while they are shown.
 pub(crate) fn layout(app: &App) -> Option<&input::touch::Layout> {
     app.touch.shown.then_some(&app.touch.layout)
+}
+
+/// Whether a finger holds the view.
+pub(crate) fn turns(app: &App) -> bool {
+    app.touch.shown && app.touch.state.fingers.iter().any(|f| matches!(f.role, Role::Look { .. }))
 }
 
 /// Where the menus, the Aircraft Actions list and the instruments go
