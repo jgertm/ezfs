@@ -92,7 +92,7 @@ At night an enemy sees a dark aircraft from approximately 400 m, and from 2 km b
 It sees the lights and the fire of the guns from as far away as by day. A round thus starts with the lights off.
 It also does not see a player who is more than 1500 m behind its wings. A beginner sees 600 m behind.
 It then follows for 1 s to 8 s to where the player should be, and then goes back to its patrol.
-Two aircraft that meet head-on both turn right. A beginner turns away sooner, and then shows its tail.
+An enemy turns away from a player who comes head-on 3 s before they meet. It goes on with a turn that it is in, or turns right. A beginner turns away sooner, and then shows its tail.
 A beginner also notices an attack late, and turns less hard in a jet.
 A hard turn makes an enemy tired: a beginner after 12 s, an ace after 36 s. It then rests for 7 s, and turns at 1.6 g or less. It turns harder if the ground is in its way.
 A player who holds on in a turn thus gets a shot. The aircraft of the enemy does not change.

@@ -138,6 +138,11 @@ const SPARES: f64 = 0.92;
 /// How long it goes on breaking away after the last threat, s.
 const SHAKEN: f64 = 3.0;
 
+/// How long before they meet it turns off from a player that comes head on,
+/// s: one to roll, and the others to be 50 m aside, whatever the player
+/// does. An estimate.
+const PASSES: f64 = 3.2;
+
 /// The least height it keeps above the ground ahead of it, m.
 const CLEAR: f64 = 200.0;
 
@@ -482,14 +487,15 @@ fn think(e: Enemy, ac: &Aircraft, earth: &Earth, player: &Player, hazards: &[Haz
             let turn = (now / (5.0 + 3.0 * random(place, e.target, 0, 0))) as u32;
             let right = ahead.cross(up).normalize_or(ahead);
             let either = if random(place, e.target, turn, 1) < 0.5 { -1.0 } else { 1.0 };
-            let side = if sight.dot(right).abs() > 0.15 { sight.dot(right).signum() } else { either };
+            // From one that comes head on, as `past`.
+            let side = if heads_on(ahead, player.vel) { passes(s, right) } else if sight.dot(right).abs() > 0.15 { sight.dot(right).signum() } else { either };
             let across = right * side;
             let dip = 0.5 * random(place, e.target, turn, 2) - 0.3;
             ((across + ahead * 0.4 + up * dip).normalize(), most, 1.3 * corner)
         }
     };
     let way = way.normalize();
-    let way = hazards.iter().chain((mind != Mind::Patrol).then_some(&Hazard { pos: real.pos, vel: real.vel, radius: 45.0, look: 2.0 })).fold(way, |way, h| past(way, s, up, h));
+    let way = hazards.iter().chain((mind != Mind::Patrol).then_some(&Hazard { pos: real.pos, vel: real.vel, radius: 45.0, look: if heads_on(ahead, real.vel) { PASSES } else { 2.0 } })).fold(way, |way, h| past(way, s, up, h));
     // Tired, it turns less hard, but for the ground.
     let hard = mind != Mind::Patrol && !e.rests && settled < 0.5 && s.load_factor > TIRING;
     let tired = (e.tired + if hard { beat / (TIRES + TIRES_ACE * e.skill) } else { -beat / RESTS }).clamp(0.0, 1.0);
@@ -530,6 +536,19 @@ fn aim(e: &Enemy, guns: &Guns, earth: &Earth, player: &Player, place: [u32; 3], 
     ((ahead + off * TRACKS + round).normalize(), off.length())
 }
 
+/// Whether one that flies as `vel` comes the other way.
+fn heads_on(ahead: DVec3, vel: DVec3) -> bool {
+    ahead.dot(vel.normalize_or_zero()) < -0.5
+}
+
+/// To which side it passes one that comes head on: 1 for the right. In a
+/// turn it goes on with that, for it would else fly straight on while it
+/// rolls over to the other side.
+fn passes(s: &State, right: DVec3) -> f64 {
+    let turns = s.load_factor * (s.att * DVec3::NEG_Z).dot(right);
+    if turns < -1.0 { -1.0 } else { 1.0 }
+}
+
 /// `way`, turned away from a thing it would come too near to within the
 /// next few seconds.
 fn past(way: DVec3, s: &State, up: DVec3, h: &Hazard) -> DVec3 {
@@ -545,10 +564,15 @@ fn past(way: DVec3, s: &State, up: DVec3, h: &Hazard) -> DVec3 {
     if near > room {
         return way;
     }
-    // To its own right of one that comes head on, as the rules of the air
+    // Of one that comes head on to its own right, as the rules of the air
     // have it (14 CFR 91.113(e)): both turn, and not into each other.
     let ahead = s.vel.normalize();
-    let right = if ahead.dot(h.vel.normalize_or_zero()) < -0.5 { ahead.cross(up) * 30.0 } else { DVec3::ZERO };
+    let right = if heads_on(ahead, h.vel) {
+        let right = ahead.cross(up);
+        right * passes(s, right) * 30.0
+    } else {
+        DVec3::ZERO
+    };
     let out = (miss + right).try_normalize().filter(|_| near > 5.0 || right != DVec3::ZERO).unwrap_or(up);
     (ahead + out * (0.5 + 0.5 * (room - near) / room)).normalize()
 }
