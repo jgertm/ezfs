@@ -1,0 +1,18 @@
+# Recordings of the aircraft for its sound comparison: sound/README.md.
+# No recording from the cockpit in flight of an aircraft with a DB 601 was found.
+
+[[recording]]
+power = "idle"
+place = "chase"
+video = "avts3FFUW30" # Fight to Fly Studio: the E-3 of the Flying Heritage Collection, 970 rev/min
+from = 203.0
+to = 212.0
+speed = 628
+
+[[recording]]
+power = "full"
+place = "chase"
+video = "avts3FFUW30" # the same aircraft flies away, not at full power
+from = 26.5
+to = 31.0
+speed = 1328 # as heard

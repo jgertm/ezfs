@@ -89,11 +89,12 @@ fn all_good(out: Vec<(String, bool)>) {
 /// its usual climb with that climb's throttle, and of its steepest, at full
 /// throttle; and the most height that an idle descent takes to level off, ft:
 /// that of a pull at the firm limits all the way.
-const FLEET: [(&str, f64, f64, (f64, f64), f64, f64); 7] = [
+const FLEET: [(&str, f64, f64, (f64, f64), f64, f64); 8] = [
     ("c172sp", 3000.0, 110.0, (85.0, 0.9), 65.0, 33.0),
     ("pa28", 3000.0, 115.0, (90.0, 0.9), 72.0, 37.0),
     ("pc21", 5000.0, 240.0, (190.0, 0.7), 140.0, 120.0),
     ("f4u", 5000.0, 220.0, (170.0, 0.8), 130.0, 126.0),
+    ("bf109", 5000.0, 220.0, (170.0, 0.8), 130.0, 126.0),
     ("t38a", 5000.0, 420.0, (420.0, 0.7), 500.0, 281.0),
     ("b738", 5000.0, 260.0, (260.0, 0.8), 190.0, 47.0),
     ("crj7", 5000.0, 260.0, (260.0, 0.8), 190.0, 49.0),

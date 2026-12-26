@@ -411,7 +411,8 @@ struct App {
     audio: audio::Audio,
     /// The controls as last written to the page: see `frame`.
     controls_shown: Option<sim::Controls>,
-    renderer: Renderer,
+    /// In a box: the start moves an `App` on the stack.
+    renderer: Box<Renderer>,
     hud: Hud,
     last_frame: Option<f64>,
     /// Whether the frame rate shown counts the frames the GPU has
@@ -3550,7 +3551,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
             let ahead = std::fs::read_to_string("/proc/meminfo").ok().and_then(|text| render::memory::of_meminfo(&text)).map_or(0, |memory| render::memory::ahead(budget, memory));
             Renderer::new_native(target, window.present.get().unwrap_or(wgpu::PresentMode::Fifo), width, height, first_scale, &shaders, late, &said, tuning, ahead).await
         };
-        renderer.map_err(error)
+        renderer.map(Box::new).map_err(error)
     };
     let mut making = Box::pin(futures_util::future::maybe_done(renderer));
     // The files that say where the flight is: the aircraft's, the

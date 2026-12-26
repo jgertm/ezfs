@@ -73,7 +73,8 @@ pub fn passing(c: &Combat, at: DVec3) -> Option<(&State, f64)> {
 
 /// What `who` hears of the round, the aircraft in `state`.
 pub fn heard(c: &Combat, ac: &Aircraft, earth: &Earth, state: &State, who: &Listener) -> Blasts {
-    let Some(guns) = ac.guns() else { return Blasts::default() };
+    let Some(first) = ac.guns() else { return Blasts::default() };
+    let second = ac.batteries().nth(1);
     let speed_of_sound = who.speed_of_sound.max(1.0);
     let moves = who.moves.to_array();
     let place = |p: DVec3| {
@@ -81,7 +82,7 @@ pub fn heard(c: &Combat, ac: &Aircraft, earth: &Earth, state: &State, who: &List
         (g.height - (earth.ground)(g.lat, g.lon), earth.altitude(g.lat, g.lon, g.height))
     };
     let (ear, _) = place(who.at);
-    let firing = |state: &State, fired: u32, recent: &[f64]| {
+    let firing = |guns: &armament::Guns, state: &State, fired: u32, recent: &[f64]| {
         let muzzle = state.pos + state.att * (guns.muzzles.iter().sum::<DVec3>() / guns.muzzles.len() as f64);
         let (above, altitude) = place(muzzle);
         let gun = gun(guns, earth.weather.air(altitude).density, speed_of_sound);
@@ -100,8 +101,8 @@ pub fn heard(c: &Combat, ac: &Aircraft, earth: &Earth, state: &State, who: &List
     // The rounds that hit, the last first, each heard from where it did.
     let struck = c.events.iter().rev().filter(|e| matches!(e.what, Happened::Hit | Happened::Struck | Happened::Down { .. }));
     let hit = |e: &Event| match e.what {
-        Happened::Struck => (guns.round.burst, who.at - e.pos),
-        _ => (guns.round.burst.max(STRIKES), (who.at - e.pos).clamp_length_max(NEAR)),
+        Happened::Struck => (first.round.burst, who.at - e.pos),
+        _ => (first.round.burst.max(STRIKES), (who.at - e.pos).clamp_length_max(NEAR)),
     };
     let struck: Vec<_> = struck.take(HITS).map(|e| (e.time, hit(e))).map(|(time, (burst, to))| (time, gunfire::hit(burst, to.to_array(), moves, speed_of_sound))).collect();
 
@@ -111,10 +112,13 @@ pub fn heard(c: &Combat, ac: &Aircraft, earth: &Earth, state: &State, who: &List
     let come = |burst: &_| since(burst) >= 0.0;
     let bursts: Vec<_> = down.chain(lost).filter(come).collect();
     let last = bursts.iter().max_by(|a, b| a.0.total_cmp(&b.0));
+    let silent = Guns { now: c.time(), ..Guns::default() };
     Blasts {
-        guns: firing(state, c.fired, &c.recent),
+        guns: firing(first, state, c.fired - c.second[0].fired, &c.recent),
+        second: second.map_or(silent, |guns| firing(guns, state, c.second[0].fired, &c.second[0].recent)),
         // The enemies' are all heard from the one that fired last.
-        theirs: c.enemies.get(c.shooter).filter(|_| c.fired_at > 0).map_or(Guns { now: c.time(), ..Guns::default() }, |e| firing(&e.state, c.fired_at, &c.recent_at)),
+        theirs: c.enemies.get(c.shooter).filter(|_| c.fired_at > 0).map_or(silent, |e| firing(first, &e.state, c.fired_at - c.second[1].fired, &c.recent_at)),
+        their_second: c.enemies.get(c.shooter).zip(second).filter(|_| c.fired_at > 0).map_or(silent, |(e, guns)| firing(guns, &e.state, c.second[1].fired, &c.second[1].recent)),
         hits: gunfire::hits(c.hits + c.taken, &struck),
         bursts: bursts.len() as f64,
         burst: last.map_or(Blast::default(), |burst| {

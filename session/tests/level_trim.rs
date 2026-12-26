@@ -211,7 +211,7 @@ fn where_the_power_cannot_hold_level_nothing_is_trimmed() {
 /// level flight, in five times the work.
 #[test]
 fn a_fast_start_in_the_air_is_trimmed() {
-    for (id, speed) in [("f4u", 127.0), ("pc21", 130.0)] {
+    for (id, speed) in [("f4u", 127.0), ("bf109", 127.0), ("pc21", 130.0)] {
         let ac = aircraft(id);
         let controls = Controls { throttle: 0.85, gear: 1.0, ..Controls::default() };
         let at = sim::Geodetic { height: 900.0, ..site().start() };

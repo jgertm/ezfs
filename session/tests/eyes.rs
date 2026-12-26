@@ -9,7 +9,7 @@ use session::pilot::{World, frame};
 use sim::atmosphere::{G0, Turbulence, Weather};
 use sim::{Aircraft, DT, Earth};
 
-const FLEET: [&str; 9] = ["f4u", "t38a", "pc21", "c172sp", "pa28", "sr22", "b738", "crj7", "r22"];
+const FLEET: [&str; 10] = ["f4u", "t38a", "pc21", "c172sp", "pa28", "sr22", "b738", "crj7", "r22", "bf109"];
 
 fn aircraft(id: &str) -> Aircraft {
     let path = format!("assets/aircraft/{id}/flight.json");

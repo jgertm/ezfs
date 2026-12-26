@@ -155,7 +155,8 @@ impl Sim {
         platform::set_body(&window, "data-build", Some(&build));
         // PulseAudio device discovery and stream startup run their own executor.
         let audio = crate::audio::Audio::new(&window, start.settings.sound, start.volume);
-        let app = platform::block_on(crate::begin(window.clone(), (), start, &build, audio, async { Ok(()) }))?;
+        // In a box: the start's future is large for the stack of a thread.
+        let app = platform::block_on(Box::pin(crate::begin(window.clone(), (), start, &build, audio, async { Ok(()) })))?;
         if app.borrow().driven {
             app.borrow_mut().renderer.keep_gpu_frame_times();
         }
@@ -573,7 +574,7 @@ impl Sim {
     }
 
     pub fn renderer(&self) -> std::cell::Ref<'_, render::Renderer> {
-        std::cell::Ref::map(self.app.borrow(), |app| &app.renderer)
+        std::cell::Ref::map(self.app.borrow(), |app| &*app.renderer)
     }
 
     /// The file of a landmark's finest level, by its number in the list
@@ -607,7 +608,7 @@ impl Sim {
     pub const DECK_CASCADES: usize = crate::bridges::DECK_CASCADES;
 
     pub fn renderer_mut(&self) -> std::cell::RefMut<'_, render::Renderer> {
-        std::cell::RefMut::map(self.app.borrow_mut(), |app| &mut app.renderer)
+        std::cell::RefMut::map(self.app.borrow_mut(), |app| &mut *app.renderer)
     }
 }
 

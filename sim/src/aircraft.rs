@@ -97,6 +97,13 @@ pub struct Description {
     /// lines between. Empty for none.
     #[serde(default)]
     pub slats: Vec<[f64; 2]>,
+    /// Slats that the air opens, in place of `slats`.
+    #[serde(default)]
+    pub free_slats: Option<FreeSlats>,
+    /// How far both ailerons hang down with the flaps up and with them all
+    /// the way down, rad: straight between.
+    #[serde(default)]
+    pub aileron_droop: [f64; 2],
     /// The flap lever's detents, from up to full, as the cockpit names
     /// them. Empty: four, evenly spaced.
     #[serde(default)]
@@ -145,6 +152,32 @@ pub struct Pilot {
     /// How many g more than a relaxed person the pilot bears before the sight
     /// goes, by a g-suit and by straining.
     pub bears: f64,
+}
+
+/// Leading-edge slats on rollers, one length to each wing, with nothing
+/// between the two: the suction on the nose of a wing pulls its own slat out
+/// (G. V. Lachmann, "Boundary Layer and Flow Control", 1961, volume 1). That
+/// suction goes with the local angle of attack and with what the flaps
+/// behind add to it (`FlapEffect::nose`), both over the slat's length.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FreeSlats {
+    /// The angle, rad, where a slat leaves the wing, and the one where it is
+    /// all the way out.
+    pub leaves: f64,
+    pub out: f64,
+    /// Seconds for the whole way.
+    pub time: f64,
+    /// The dynamic pressure, Pa, below which the air does not move it: its
+    /// weight and the friction of its rollers hold it.
+    pub least_pressure: f64,
+}
+
+impl FreeSlats {
+    /// Where a slat goes, 0 in to 1 out, for the angle at the nose.
+    pub fn target(&self, nose: f64) -> f64 {
+        ((nose - self.leaves) / (self.out - self.leaves)).clamp(0.0, 1.0)
+    }
 }
 
 /// A detent of the flap lever.
@@ -205,7 +238,7 @@ pub enum Input {
     /// Spoilers that rise on the ground alone (`Airbrake::flight`).
     GroundSpoiler,
     /// Slats and other leading-edge devices: they follow the flaps
-    /// (`Description::slats`).
+    /// (`Description::slats`) or the air (`Description::free_slats`).
     Slat,
 }
 
@@ -339,6 +372,31 @@ pub struct Body {
     /// An airbrake: its drag goes with the airbrake's extension.
     #[serde(default)]
     pub airbrake: bool,
+    /// A radiator with a flap behind it. None for a body without one.
+    #[serde(default)]
+    pub cooling: Option<Cooling>,
+}
+
+/// The flap behind a radiator, set as the engine needs it. The air that has
+/// to go through is as the power, and what drives it through the opening is
+/// the root of the dynamic pressure: open in a climb, and almost shut at a
+/// high speed. Its time to move and the coolant's temperature are left out.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Cooling {
+    /// The dynamic pressure at which the rated power needs it fully open, Pa.
+    pub pressure: f64,
+    /// The opening that is left with the flap shut, over the full one.
+    pub shut: f64,
+    /// What the open flap adds to the drag, over that of the body's own.
+    pub drag: f64,
+}
+
+impl Cooling {
+    /// How far the flap is open, 0 to 1, at a share of the rated power.
+    pub fn opening(&self, power: f64, qbar: f64) -> f64 {
+        let need = power.max(0.0) * (self.pressure / qbar.max(1.0)).sqrt();
+        ((need - self.shut) / (1.0 - self.shut)).clamp(0.0, 1.0)
+    }
 }
 
 /// The drag of the shock waves that an aircraft's volume makes near and
@@ -771,8 +829,19 @@ fn fraction_inside(a: DVec3, b: DVec3, origin: DVec3, axis: DVec3, radius: f64) 
 }
 
 impl Aircraft {
-    /// Where the slats are with the flaps at `flap`.
-    pub fn slats(&self, flap: f64) -> f64 {
+    /// Where the slats of the left and the right wing are.
+    pub fn slats(&self, s: &crate::state::State) -> [f64; 2] {
+        if self.description.free_slats.is_some() { s.slats } else { [self.slats_with_flaps(s.flap); 2] }
+    }
+
+    /// How far the ailerons hang down with the flaps at `flap`, rad.
+    pub fn aileron_droop(&self, flap: f64) -> f64 {
+        let [up, down] = self.description.aileron_droop;
+        up + (down - up) * flap
+    }
+
+    /// Where the slats that the lever works are with the flaps at `flap`.
+    pub fn slats_with_flaps(&self, flap: f64) -> f64 {
         let table = &self.description.slats;
         let after = table.iter().position(|p| p[0] > flap).unwrap_or(table.len());
         match (after.checked_sub(1).map(|i| table[i]), table.get(after)) {
@@ -1217,9 +1286,14 @@ impl Aircraft {
         fitted.moved(whole.mass, Inertia::from_matrix(inertia), whole.at)
     }
 
-    /// The guns it carries.
+    /// The guns it carries that the sight is for.
     pub fn guns(&self) -> Option<&Guns> {
-        self.description.armaments[self.description.fitted?].guns.as_ref()
+        self.batteries().next()
+    }
+
+    /// The guns it carries by their kind (`Armament::batteries`).
+    pub fn batteries(&self) -> impl Iterator<Item = &Guns> {
+        self.description.fitted.into_iter().flat_map(|i| self.description.armaments[i].batteries())
     }
 
     /// The aircraft at its reference loading, with `loads` (kg at each of

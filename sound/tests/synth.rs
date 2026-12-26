@@ -1372,7 +1372,7 @@ fn the_ground_observer_hears_the_pass() {
 #[test]
 fn no_aircraft_is_lost_beside_another() {
     // The climb's and the cruise's speeds, m/s.
-    let levels = [("F4U", 70.0, 110.0), ("PC21", 85.0, 120.0), ("C172", 38.0, 50.0), ("PA28", 40.0, 53.0), ("SR22", 52.0, 80.0), ("T38A", 200.0, 200.0), ("B738", 110.0, 130.0), ("CRJ7", 100.0, 130.0), ("R22", 27.0, 43.0)].map(|(name, climb, cruise)| {
+    let levels = [("F4U", 70.0, 110.0), ("PC21", 85.0, 120.0), ("C172", 38.0, 50.0), ("PA28", 40.0, 53.0), ("SR22", 52.0, 80.0), ("T38A", 200.0, 200.0), ("B738", 110.0, 130.0), ("CRJ7", 100.0, 130.0), ("R22", 27.0, 43.0), ("BF109", 70.0, 110.0)].map(|(name, climb, cruise)| {
         let text = std::fs::read_to_string(std::env::var(name).unwrap()).unwrap();
         let ac = sim::Aircraft::from_json(&text).unwrap();
         let table = session::sound::table(&text).unwrap().unwrap();

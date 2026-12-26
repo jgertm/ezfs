@@ -1,0 +1,18 @@
+[values.bf109]
+citation = { document = "daten", page = "1", pdf_page = 1 }
+span_m = 9.87
+wing_area_m2 = 16.35
+weight_kg = 2665
+
+[values.engine]
+citation = { document = "db601", page = "1", pdf_page = 1 }
+note = "DB 601 A-1, 5 minutes at sea level. 1 PS is 735.5 W."
+power_ps = 990
+rpm = 2400
+gear_ratio = 1.55
+
+[values.limits]
+citation = { document = "grenzen", page = "18", pdf_page = 1 }
+dive_kmh = 750
+flaps_kmh = 250
+gear_kmh = 350

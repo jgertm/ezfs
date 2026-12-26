@@ -7,8 +7,9 @@ use sim::{Aircraft, Earth};
 
 /// What the handbook of each aircraft names, from up to full. An aircraft
 /// without flaps has none.
-const LEVERS: [(&str, &[&str]); 9] = [
+const LEVERS: [(&str, &[&str]); 10] = [
     ("b738", &["up", "1", "2", "5", "10", "15", "25", "30", "40"]),
+    ("bf109", &["up", "10", "20", "30", "42"]),
     ("c172sp", &["up", "10", "20", "30"]),
     ("crj7", &["up", "1", "8", "20", "30", "45"]),
     ("f4u", &["up", "10", "20", "30", "40", "50"]),

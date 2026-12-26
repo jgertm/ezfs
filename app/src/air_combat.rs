@@ -813,7 +813,9 @@ const WRECKS: f64 = 3000.0;
 /// What the renderer draws of the round, seen from the aircraft.
 pub(crate) fn picture(app: &App) -> Option<Fight> {
     use render::combat::{Kind as Shape, Target as Drawn};
-    let (c, guns) = (app.combat.as_ref()?, guns(app)?);
+    guns(app)?;
+    let c = app.combat.as_ref()?;
+    let muzzles: Vec<DVec3> = app.aircraft.batteries().flat_map(|guns| guns.muzzles.iter().copied()).collect();
     let now = c.time();
     let state = &app.flight.state;
     // A balloon folds in five seconds; a zeppelin's skin burns away in
@@ -833,8 +835,8 @@ pub(crate) fn picture(app: &App) -> Option<Fight> {
         let flown = (f64::from(s.age) * sim::DT).min(STREAK);
         Sprite { from: s.pos - (s.vel - state.vel) * flown, to: s.pos, radius: 0.12, glow: Vec3::new(9.0, 3.2, 0.7), ..LIGHT }
     });
-    let own = c.guns.iter().map(|gun| (state, gun)).zip(&guns.muzzles);
-    let theirs = c.enemies.iter().filter(|e| !e.state.crashed).flat_map(|e| e.guns.iter().map(move |gun| (&e.state, gun)).zip(&guns.muzzles));
+    let own = c.guns.iter().map(|gun| (state, gun)).zip(&muzzles);
+    let theirs = c.enemies.iter().filter(|e| !e.state.crashed).flat_map(|e| e.guns.iter().map(move |gun| (&e.state, gun)).zip(&muzzles));
     let flashes = own.chain(theirs).filter_map(|((state, gun), &muzzle)| {
         let since = gun.since(now)?;
         let at = state.pos + state.att * (muzzle + DVec3::X * 0.35);

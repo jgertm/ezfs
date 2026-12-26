@@ -98,6 +98,7 @@ Use published levels for the loudness. Do not add a recording to the repository,
 
 At idle, the cylinders of a piston engine differ, and each cycle repeats the same pattern. The phases of the orders make this rhythm.
 An `[[sound.exhaust.piston.idle]]` table contains the pattern: first for the chase position, then for the cockpit.
+One table without a second one is for both positions.
 
 1. Build `//assets/aircraft/f4u:all` and `//assets/aircraft/f4u:f4u_recordings` with `--config=rbe`.
 2. Run this command.
@@ -254,8 +255,9 @@ In the simulator, the whine is loudest at half speed, because the recordings at 
 The synthesizer estimates piston and turbine exhaust levels. The turbine core spectrum has a fixed 400 Hz peak.
 The jet model uses an estimated peak Strouhal number of 0.2.
 The order levels of a piston engine come from recordings. They do not change with direction.
-The F4U has a second set of levels, with phases, at idle. The other piston engines use one set at all powers.
+The F4U and the Bf 109 have a second set of levels, with phases, at idle. The other piston engines use one set at all powers.
 The idle sets of the F4U come from two aircraft: one for the chase position and one for the cockpit.
+The Bf 109 has only an idle set for the chase position. No recording of its cockpit was found.
 The cockpit set also has a rumble, a different noise spectrum, and a weaker propeller. They come from a helmet camera.
 The camera can have a part in this spectrum.
 The change from the idle set to the full power set is an estimate. It ends at half of the rated torque.

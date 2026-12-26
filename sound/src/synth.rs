@@ -8,7 +8,7 @@
 //! hash of the band's key and n (`noise`, README "Randomness"), so the
 //! same voices give the same samples, run after run.
 
-use crate::blasts::Sounding;
+use crate::blasts::{OTHERS, Sounding};
 use crate::exhaust::ORDERS;
 use crate::ground::Return;
 use crate::rotor::{ROTORS, blow};
@@ -131,9 +131,9 @@ pub struct Synth {
     gusts: u32,
     blasts: Sounding,
     blast_noise: u32,
-    /// Another aircraft's guns.
-    theirs: Sounding,
-    their_noise: u32,
+    /// Other guns, by `Blasts::others`. On the heap: they are large for a stack.
+    others: Vec<Sounding>,
+    other_noise: [u32; OTHERS],
     /// A helicopter's rotors: their phases, in passings, the passings since the
     /// start, their hiss's filters and noise.
     beats: [(f64, u64); ROTORS],
@@ -265,8 +265,8 @@ impl Synth {
             valves: noise::xxh32(KEY.0, &[PULSES + 1]),
             gusts: noise::xxh32(KEY.0, &[PULSES + 2]),
             blasts: Sounding::default(),
-            theirs: Sounding::default(),
-            their_noise: noise::xxh32(KEY.0, &[PULSES + 3, 1]),
+            others: (0..OTHERS).map(|_| Sounding::default()).collect(),
+            other_noise: [2, 1, 3].map(|n| noise::xxh32(KEY.0, &[PULSES + 3, n])),
             blast_noise: noise::xxh32(KEY.0, &[PULSES + 3]),
             ground: Return::new(rate, noise::xxh32(KEY.0, &[PULSES + 4 + model::RINGS.div_ceil(2) as u32])),
             beats: [(0.0, 0); ROTORS],
@@ -418,8 +418,10 @@ impl Synth {
         self.blasts.begin(&target.blasts, rate, self.blast_noise);
         let quiet = self.blasts.silent();
         let others = target.blasts.others();
-        self.theirs.begin(&others, rate, self.their_noise);
-        let peace = self.theirs.silent();
+        for ((sounding, blasts), &key) in self.others.iter_mut().zip(&others).zip(&self.other_noise) {
+            sounding.begin(blasts, rate, key);
+        }
+        let peace: [bool; OTHERS] = std::array::from_fn(|i| self.others[i].silent());
         let returns = self.ground.begin(&target.ground);
 
         let aim_swells = aim.swells;
@@ -628,8 +630,10 @@ impl Synth {
                 p += outside;
                 (shaken, knell) = (inside, low);
             }
-            if !peace {
-                p += self.theirs.next(&others, rate, self.their_noise, self.sample).0;
+            for i in (0..OTHERS).filter(|&i| !peace[i]) {
+                let (outside, inside, _) = self.others[i].next(&others[i], rate, self.other_noise[i], self.sample);
+                p += outside;
+                shaken += inside;
             }
 
             p += outside.get(n).map_or(0.0, |&x| f64::from(x));
@@ -656,8 +660,8 @@ impl Synth {
         if quiet {
             self.blasts.pass(out.len() as f64 / rate);
         }
-        if peace {
-            self.theirs.pass(out.len() as f64 / rate);
+        for (sounding, _) in self.others.iter_mut().zip(peace).filter(|(_, peace)| *peace) {
+            sounding.pass(out.len() as f64 / rate);
         }
     }
 }

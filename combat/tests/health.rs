@@ -59,7 +59,7 @@ fn wound(part: Part, worn: f64) -> Wound {
 /// `HEALS` later the aircraft is whole. Nothing of it upsets the flight.
 #[test]
 fn an_aircraft_heals_and_flies_on() {
-    for id in ["f4u", "t38a"] {
+    for id in ["f4u", "t38a", "bf109"] {
         let ac = aircraft(id);
         let mut f = begin(&ac);
         f.until(8.0);

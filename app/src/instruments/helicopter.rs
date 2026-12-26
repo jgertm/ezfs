@@ -2,7 +2,7 @@
 //! vertical speed, airspeed and both tachometers, and heading, altitude and
 //! manifold pressure under them; then the fuel. The places are those of the
 //! R22's (its handbook, RTR 061, p. 7-21); the faces are our own.
-use super::{Color, FACE, Face, GOLD, WHITE, altimeter, climb_dial, dial, disc, heading_card, instrument_mount, pointer, polar, radial};
+use super::{Color, FACE, Face, GOLD, WHITE, altimeter, arc, climb_dial, dial, disc, heading_card, instrument_mount, pointer, polar, radial};
 use render::ui::Frame;
 use sim::Telemetry;
 use sim::telemetry::Drive;
@@ -27,14 +27,6 @@ pub struct Marks {
     pub manifold: [f32; 2],
     /// What each tank holds, kg, in the order of the loading's.
     pub tanks: [f32; 2],
-}
-
-fn arc(f: &mut Frame, x: f32, y: f32, radius: f32, (from, to): (f32, f32), color: Color) {
-    let n = ((to - from).abs() / 4.).ceil().max(1.) as i32;
-    let at = |i: i32| polar(x, y, radius, from + (to - from) * i as f32 / n as f32);
-    for i in 0..n {
-        f.line(at(i), at(i + 1), 2.6, color);
-    }
 }
 
 /// The engine's speed on the left scale and the rotor's on the right one, %.

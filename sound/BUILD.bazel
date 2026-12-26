@@ -28,6 +28,7 @@ rust_test(
     srcs = ["tests/synth.rs"],
     data = [
         "//assets/aircraft/b738:flight",
+        "//assets/aircraft/bf109:flight",
         "//assets/aircraft/c172sp:flight",
         "//assets/aircraft/crj7:flight",
         "//assets/aircraft/f4u:flight",
@@ -41,6 +42,7 @@ rust_test(
     edition = "2024",
     env = {
         "B738": "$(rootpath //assets/aircraft/b738:flight)",
+        "BF109": "$(rootpath //assets/aircraft/bf109:flight)",
         "C172": "$(rootpath //assets/aircraft/c172sp:flight)",
         "CRJ7": "$(rootpath //assets/aircraft/crj7:flight)",
         "F4U": "$(rootpath //assets/aircraft/f4u:flight)",

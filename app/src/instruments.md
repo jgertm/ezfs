@@ -68,6 +68,18 @@ The green, amber, and red marks come from the handbook. Two gauges show the fuel
 The lamps `STARTER`, `LOW FUEL`, `LOW RPM`, `ALT`, `OIL`, `GOV OFF`, and `FULL` operate. The other lamps stay dark.
 The positions of the instruments follow the handbook. The faces are our own.
 
+## Bf 109 E-3
+
+Seven round instruments show the altitude, the compass, the boost, the airspeed, the turn and slip, the propeller pitch, and the engine speed.
+The units are kilometres per hour, kilometres, and technical atmospheres absolute (ata). There is no attitude indicator and no vertical speed indicator.
+One turn of the altimeter hand is one kilometre. The window shows the full kilometres.
+The pitch indicator is a clock. It shows 12:00 at the fine stop, and an earlier time for a coarser pitch.
+The amber and red marks come from the handbook. The amber arcs end at the limit for five minutes.
+The gauge below shows the fuel in litres. The lamps show low fuel and the gear.
+The positions of the instruments follow a photograph. The faces are our own, and they are larger than the real ones.
+The pressure at the engine is an estimate at part throttle. The scale of the clock agrees with one time in the handbook.
+The panel omits the temperatures, the oil and fuel pressures, and the clock of the cockpit.
+
 ## Boeing 737-800 and CRJ-700
 
 Five displays show the flight, the heading, and the systems. Each pilot has a flight display and a heading display.
@@ -115,5 +127,6 @@ The project supplies its own stroke lettering for the panel and a separate bitma
 - [Skies Magazine on the PC-21](https://oldwww.pilatus-aircraft.com/data/news/Skies-Magazine-Article-PC-21-Pilatus-Aircraft-Ltd.pdf), page 4: the chart over water
 - [Flight test of the PC-21](https://www.flightglobal.com/flight-test-pilatus-pc-21-fast-learner/84147.article): the digital map is on the left display
 - [R22 handbook, pages 2-8 and 7-21](../../assets/aircraft/r22/reference/documents.toml)
+- [Bf 109 E sources](../../assets/aircraft/bf109/reference/documents.toml): the handbook, page 18, and the photograph of the cockpit in R&M 2361
 - [T-38A flight manual, T.O. 1T-38A-1 (1967), figure 1-8](../../assets/aircraft/t38a/reference/documents.toml)
 - [FAA Pilot’s Handbook, chapter 8](https://www.faa.gov/regulationspolicies/handbooksmanuals/aviation/phak/chapter-8-flight-instruments)

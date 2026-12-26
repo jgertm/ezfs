@@ -75,12 +75,13 @@ The build copies these records into the [list of aircraft](../../tools/aircraft/
 | `attitude.eye` | The pilot eye point in the model frame, in metres. The model check compares it with the model. |
 | `attitude.centre`, `attitude.radius` | The attitude indicator face in panel pixels |
 | `transport` | The marks of the kind `transport`: the greatest `airspeed` in knots and `mach`, the `fan` speed in percent at the rated speed, its `fan_limit`, and the capacity of the left, centre, and right `tanks` in kilograms |
+| `helicopter`, `metric_fighter` | The marks of the kind with the same name, by the names in `MARKS` of [manifest.py](../../tools/aircraft/manifest.py) |
 | `airspeed.white`, `airspeed.green` | The flap range and the normal range of a `six_pack` or a `light_glass` in KIAS. The dial of a `six_pack` ends at 200. |
 | `airspeed.red` | The never-exceed speed of the same kinds in KIAS. The yellow arc goes from the green arc to it. |
 
-Each kind has fixed dial ranges. All markings except those of the `airspeed` and `transport` records are also fixed.
+Each kind has fixed dial ranges. All markings except those of the records above are also fixed.
 Use a kind again only if its ranges and markings agree with the aircraft.
-Add a `PanelKind` and its draw code for a new set of instruments.
+Add a `PanelKind` and its draw code for a new set of instruments. A kind without an attitude indicator needs a record in `MARKS`.
 
 ## Airframe records
 
@@ -116,6 +117,7 @@ The reference centre of gravity must match within 1 mm.
 Give envelope points in order of increasing weight. The last point sets the category weight limit.
 
 Use `hinge`, `slide`, or `spin` for the part kind. The rest position must lie between the travel limits.
+Give the travel in degrees for a `hinge` and in metres for a `slide`.
 Describe motion with a point and a direction. For example, `["aft", "down"]` means that the trailing edge moves down.
 Define the pivot and axis in the geometry. Check the resulting motion against the part record.
 
@@ -133,6 +135,19 @@ Fit the `[jet]` record to published thrust at several speeds and temperatures, a
 The thrust of an installed engine is less than its rating on a test bed. Fit the intake loss to the difference.
 
 Give a turbofan in `[turbofan]` instead. Fit it to the certified thrust and fuel flow. See [its cycle](../../sim/src/turbofan.rs).
+
+### Slats that the air opens
+
+- Use the `slat` input as for a transport aircraft. Give `[free_slats]` in place of `slats`.
+- Give the angles at the nose where a slat leaves the wing and where it is fully out. See [`FreeSlats`](../../sim/src/aircraft.rs).
+- Fit these angles to the published speed at which the slats open. Keep a second speed out of the fit, with the flaps down.
+- Give ailerons that go down with the flaps an `aileron_droop`, rad, with the flaps up and down.
+
+### Radiator flaps
+
+- Give a radiator body a `cooling` record. See [`Cooling`](../../sim/src/aircraft.rs).
+- Give the dynamic pressure at which the rated power needs the open flap, the opening when shut, and the drag that the open flap adds.
+- Fit the drag to the climb and to the level speed together.
 
 ### Transport aircraft
 
@@ -179,6 +194,7 @@ An aircraft with no guns in any armament cannot play [Air Combat](../../combat/R
 | `[[armament]]` | `airframe.toml` | `id`, name on the display, mass with ammunition, its position, and the position of each muzzle |
 | `[gunsight]` | `airframe.toml` | A point of the sight line |
 | `[guns.<id>]` | `flight.toml` | Lowest and highest rate of one gun, jitter, delay of the first shot, dispersion, convergence distance, useful range, and tracer ratio |
+| `[second_guns.<id>]`, `second_muzzles` | `flight.toml`, `airframe.toml` | The same for guns of a second kind on the same trigger. The sight is for the first kind. |
 | `[guns.<id>.round]` | `flight.toml` | Mass, calibre, muzzle velocity, damage, burst energy, and drag coefficient by Mach number |
 
 Do not include the mass of an armament in the empty weight. The simulation adds the mass of the armament that the aircraft carries.

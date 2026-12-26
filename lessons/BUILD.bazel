@@ -43,6 +43,7 @@ rust_test(
     timeout = "moderate",
     srcs = ["tests/flown.rs"],
     data = [
+        "//assets/aircraft/bf109:flight",
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/t38a:flight",
     ],

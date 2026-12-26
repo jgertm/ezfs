@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use glam::DVec3;
 use sim::aero::{GroundPlane, air_data, evaluate};
 use sim::controls::{Channel, ControlSystem, Controller, Drive, Hinge};
-use sim::aircraft::{Aero, Body, Description, Hull, Inertia, Input, StripControl, StripDescription};
+use sim::aircraft::{Aero, Body, Description, FreeSlats, Hull, Inertia, Input, StripControl, StripDescription};
 use sim::dynamics::relaxed;
 use sim::section::{Flap, Planform, Section, Subsonic, Transonic};
 use sim::{Aircraft, Controls, Geodetic, State};
@@ -105,6 +105,8 @@ fn wing_of(section: Section, span: f64, chord: impl Fn(f64) -> f64, n: usize) ->
         airbrake_time: None,
         airbrake_flight: 1.0,
         slats: vec![],
+        free_slats: None,
+        aileron_droop: [0.0; 2],
         flap_positions: vec![],
         autobrake: vec![],
         contacts: Vec::new(),
@@ -288,4 +290,82 @@ fn the_airspeed_indicator_reads_calibrated_airspeed() {
         let cas = sim::aero::calibrated_airspeed(&air_data(&s, air, DVec3::ZERO)) / 0.514444;
         assert!((cas / knots - 1.0).abs() < 0.01, "Mach {mach} at {feet} ft: {cas} kt against {knots}");
     }
+}
+
+/// Slats on the outer half of each wing, that the air moves.
+fn slatted() -> Aircraft {
+    let description = wing_of(stalling(), 10.0, |_| 1.6, 16).description;
+    let slat = StripControl { input: Input::Slat, sense: 1.0, sign: 1.0, min: 0.0, max: 1.0, chord_fraction: 0.12, span_fraction: 1.0 };
+    let strips = description
+        .strips
+        .iter()
+        .map(|s| {
+            let outside = 0.5 * (s.a.y + s.b.y).abs() > 2.5;
+            StripDescription { controls: s.controls.iter().copied().chain(outside.then_some(slat)).collect(), ..s.clone() }
+        })
+        .collect();
+    let out = Flap { effectiveness: 0.0, saturation: 1.0, stall_shift: 0.0, drag: 0.0, stall_delay: 0.15, area: None, reversal: None };
+    let flaps = description.flaps.iter().map(|(k, v)| (*k, *v)).chain([(Input::Slat, out)]).collect();
+    let free_slats = Some(FreeSlats { leaves: 0.13, out: 0.17, time: 0.2, least_pressure: 100.0 });
+    Aircraft::new(Description { strips, flaps, free_slats, ..description }).unwrap()
+}
+
+fn stalling() -> Section {
+    let Section::Subsonic(plain) = section(std::f64::consts::TAU) else { unreachable!() };
+    Section::Subsonic(Subsonic { stall_alpha: 0.25, ..plain })
+}
+
+/// The state of a wing after `seconds` in a flow at `alpha`, with a rate of
+/// roll, and its lift coefficient.
+fn settled(ac: &Aircraft, start: Option<State>, v: f64, alpha: f64, roll: f64, seconds: f64) -> (State, f64) {
+    let level = State::at(Geodetic::from_degrees(0.0, 0.0, 1000.0), 0.0, 0.0);
+    let s = State {
+        vel: level.att * DVec3::new(alpha.cos(), 0.0, alpha.sin()) * v,
+        omega: DVec3::new(roll, 0.0, 0.0),
+        engine_speed: 0.0,
+        ..start.unwrap_or(level)
+    };
+    let air = air_data(&s, sim::atmosphere::air(1000.0, 0.0), glam::DVec3::ZERO);
+    let c = Controls::default();
+    let s = (0..(seconds / 0.004) as usize).fold(s, |s, _| relaxed(ac, &s, &evaluate(ac, &air, &s, &c, None), 0.004));
+    let force = evaluate(ac, &air, &s, &c, None).loads.force;
+    let lift = force.x * alpha.sin() - force.z * alpha.cos();
+    (s, lift / (air.qbar * 16.0))
+}
+
+#[test]
+fn the_air_opens_the_slats_and_shuts_them() {
+    let ac = slatted();
+    let at = |start, degrees: f64| settled(&ac, start, 50.0, degrees.to_radians(), 0.0, 4.0);
+    let (slow, _) = at(None, 4.0);
+    assert_eq!(slow.slats, [0.0; 2]);
+    let (high, _) = at(None, 17.0);
+    assert_eq!(high.slats, [1.0; 2]);
+    let (back, _) = at(Some(high), 4.0);
+    assert_eq!(back.slats, [0.0; 2]);
+    // Part of the way out, they rest where the air holds them.
+    let ways: Vec<f64> = (4..=15).map(|d| at(None, f64::from(d)).0.slats[1]).collect();
+    println!("the slats at 4 to 15 degrees: {ways:.2?}");
+    assert!(ways.windows(2).all(|w| w[1] >= w[0]));
+    // With no wind they stay as they are.
+    let (still, _) = settled(&ac, Some(high), 5.0, 0.0, 0.0, 4.0);
+    assert_eq!(still.slats, [1.0; 2]);
+}
+
+#[test]
+fn slats_hold_the_lift_past_the_plain_wings_stall() {
+    let slats = slatted();
+    let most = |ac: &Aircraft| (4..=30).map(|d| settled(ac, None, 50.0, f64::from(d).to_radians(), 0.0, 4.0).1).max_by(f64::total_cmp).unwrap();
+    let shut = Aircraft::new(Description { free_slats: None, ..slats.description.clone() }).unwrap();
+    let (with, without) = (most(&slats), most(&shut));
+    println!("most lift {with:.2} with slats, {without:.2} with them shut");
+    assert!(with > without + 0.08);
+}
+
+#[test]
+fn the_wing_that_goes_down_opens_its_slat_first() {
+    // A roll to the right, the right wing going down, near the slats' angle.
+    let (s, _) = settled(&slatted(), None, 50.0, 11.5f64.to_radians(), 0.6, 4.0);
+    println!("left {:.2}, right {:.2}", s.slats[0], s.slats[1]);
+    assert!(s.slats[1] > 0.5 && s.slats[0] < 0.1);
 }

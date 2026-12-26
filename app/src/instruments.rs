@@ -282,8 +282,9 @@ fn analogue_attitude(f: &mut Frame, t: &Telemetry) {
     Face::Dial.centered(f, x, y + 26., 3.5, "VACUUM", [0.35, 0.37, 0.35, 1.]);
 }
 
-fn slip_glass(f: &mut Frame, beta: f32) {
-    let curve = |u: f32| 193. - u * u * 0.012;
+/// The ball in its glass, centred on (`x`, `y`).
+fn slip_glass(f: &mut Frame, x: f32, y: f32, beta: f32) {
+    let curve = |u: f32| y - u * u * 0.012;
     // The tube and its shadow are each one band: no seam between the
     // pieces of the curve.
     let band = |f: &mut Frame, dy: f32, width: f32, color: Color| {
@@ -291,7 +292,7 @@ fn slip_glass(f: &mut Frame, beta: f32) {
             let u = u as f32;
             let (nx, ny) = (0.024 * u, 1.);
             let k = sign * width * 0.5 / nx.hypot(ny);
-            [60. + u + k * nx, curve(u) + dy + k * ny]
+            [x + u + k * nx, curve(u) + dy + k * ny]
         };
         let corners: Vec<_> = (-24..=24).map(|u| side(-1., u)).chain((-24..=24).rev().map(|u| side(1., u))).collect();
         f.polygon(&corners, color);
@@ -299,13 +300,13 @@ fn slip_glass(f: &mut Frame, beta: f32) {
     band(f, 1., 9., [0., 0., 0., 1.]);
     band(f, 0., 7., [0.40, 0.43, 0.39, 1.]);
     let u = (beta * 100.).clamp(-20., 20.);
-    disc(f, 60. + u, curve(u), 3.5, 0., 0., [FACE; 2]);
+    disc(f, x + u, curve(u), 3.5, 0., 0., [FACE; 2]);
     for u in -24..24 {
         let (a, b) = (u as f32, (u + 1) as f32);
         for (dy, color) in [(-3.5, WHITE), (3.5, [0.22, 0.24, 0.22, 1.])] {
             f.line(
-                [60. + a, curve(a) + dy],
-                [60. + b, curve(b) + dy],
+                [x + a, curve(a) + dy],
+                [x + b, curve(b) + dy],
                 0.7,
                 color,
             );
@@ -313,8 +314,8 @@ fn slip_glass(f: &mut Frame, beta: f32) {
     }
     for u in [-5_f32, 5.] {
         f.line(
-            [60. + u, curve(u) - 4.],
-            [60. + u, curve(u) + 4.],
+            [x + u, curve(u) - 4.],
+            [x + u, curve(u) + 4.],
             0.8,
             WHITE,
         );
@@ -383,6 +384,21 @@ fn heading_card(f: &mut Frame, x: f32, y: f32, heading: f32) {
     f.line([x + 3., y - 42.], [x, y - 47.], 1.4, GOLD);
 }
 
+/// A band along a scale of `radius`, between two angles, degrees.
+fn arc(f: &mut Frame, x: f32, y: f32, radius: f32, (from, to): (f32, f32), color: Color) {
+    let n = ((to - from).abs() / 4.).ceil().max(1.) as i32;
+    let at = |i: i32| polar(x, y, radius, from + (to - from) * i as f32 / n as f32);
+    for i in 0..n {
+        f.line(at(i), at(i + 1), 2.6, color);
+    }
+}
+
+/// Where a turn needle points, degrees: 20 for a turn in two minutes.
+fn turn_needle(t: &Telemetry, omega: glam::DVec3) -> f32 {
+    let rate = (omega.y * t.roll.sin() + omega.z * t.roll.cos()) / t.pitch.cos().abs().max(0.01);
+    (rate.to_degrees() as f32 / 3.).clamp(-2., 2.) * 20.
+}
+
 /// Needle and ball turn indicator and a directional gyro with a horizontal drum.
 fn corsair_gyros(f: &mut Frame, turn: f32, heading: f32) {
     for (angle, mark) in [(-20., "L"), (0., ""), (20., "R")] {
@@ -396,17 +412,24 @@ fn corsair_gyros(f: &mut Frame, turn: f32, heading: f32) {
     Face::Dial.centered(f, 78., 159., 6., "MIN", WHITE);
 
     Face::Dial.centered(f, 168., 139., 6., "DIRECTION", WHITE);
-    f.rect(129., 153., 78., 30., [0.055, 0.055, 0.048, 1.]);
+    drum(f, 168., 168., heading);
+    knob(f, 168., 196.);
+}
+
+/// A heading on a horizontal drum in a window centred on (`x`, `y`).
+fn drum(f: &mut Frame, x: f32, y: f32, heading: f32) {
+    let (middle, top) = (x, y - 15.);
+    f.rect(middle - 39., top, 78., 30., [0.055, 0.055, 0.048, 1.]);
     // Work in unwrapped five-degree divisions to scroll smoothly through north.
     let centre = heading / 5.;
     for i in centre.floor() as i32 - 6..=centre.ceil() as i32 + 6 {
-        let x = 168. + (i as f32 - centre) * 6.;
-        if (x - 168.).abs() > 38. {
+        let x = middle + (i as f32 - centre) * 6.;
+        if (x - middle).abs() > 38. {
             continue;
         }
         let major = i % 6 == 0;
-        f.line([x, 154.], [x, if major { 163. } else { 159. }], 1., WHITE);
-        if major && (x - 168.).abs() < 32. {
+        f.line([x, top + 1.], [x, top + if major { 10. } else { 6. }], 1., WHITE);
+        if major && (x - middle).abs() < 32. {
             let label = match i.rem_euclid(72) {
                 0 => "N".into(),
                 18 => "E".into(),
@@ -414,11 +437,10 @@ fn corsair_gyros(f: &mut Frame, turn: f32, heading: f32) {
                 54 => "W".into(),
                 n => (n / 2).to_string(),
             };
-            Face::Dial.centered(f, x, 166., 10., &label, WHITE);
+            Face::Dial.centered(f, x, top + 13., 10., &label, WHITE);
         }
     }
-    f.polygon(&[[164., 149.], [172., 149.], [168., 158.]], GOLD);
-    knob(f, 168., 196.);
+    f.polygon(&[[middle - 4., top - 4.], [middle + 4., top - 4.], [middle, top + 5.]], GOLD);
 }
 
 /// An altimeter for a height, m, whose window is `window` right of its centre.
@@ -539,8 +561,7 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3, marks: Option<&Air
     }
     analogue_attitude(f, t);
     altimeter(f, 276., 60., t.altitude, if corsair { 8. } else { 17. });
-    let rate = (omega.y * t.roll.sin() + omega.z * t.roll.cos()) / t.pitch.cos().abs().max(0.01);
-    let bank = (rate.to_degrees() as f32 / 3.).clamp(-2., 2.) * 20.;
+    let bank = turn_needle(t, omega);
     if corsair {
         corsair_gyros(f, bank, t.heading.to_degrees() as f32);
     } else {
@@ -554,7 +575,7 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3, marks: Option<&Air
         Face::Dial.centered(f, 60., 173., 7., "2 MIN", WHITE);
         heading_card(f, 168., 168., t.heading.to_degrees() as f32);
     }
-    slip_glass(f, t.beta as f32);
+    slip_glass(f, 60., 193., t.beta as f32);
     // Give the Corsair room for its full-power climb.
     let (limit, increment, unit, full_scale) = if corsair {
         (5_i32, 1, "1000 FPM", 5.)
@@ -579,6 +600,8 @@ mod helicopter;
 mod jet;
 #[path = "instruments/light_glass.rs"]
 mod light_glass;
+#[path = "instruments/metric_fighter.rs"]
+mod metric_fighter;
 #[path = "instruments/pc21.rs"]
 mod pc21;
 #[path = "instruments/transport.rs"]
@@ -611,6 +634,9 @@ pub enum PanelKind {
     /// Six round instruments of a light helicopter with a piston engine, and
     /// its lamps. It has no attitude indicator. The panel's `helicopter` marks.
     Helicopter,
+    /// Seven round instruments of a German fighter of 1940, with metric units.
+    /// It has no attitude indicator. The panel's `metric_fighter` marks.
+    MetricFighter,
 }
 
 /// The attitude indicator's face, for a test of what covers it.
@@ -653,6 +679,8 @@ pub struct Panel {
     pub transport: Option<transport::Marks>,
     /// The marks of `PanelKind::Helicopter`, which has them always.
     pub helicopter: Option<helicopter::Marks>,
+    /// The marks of `PanelKind::MetricFighter`, which has them always.
+    pub metric_fighter: Option<metric_fighter::Marks>,
     /// What the airspeed dial of a `SixPack` and the tape of a `LightGlass` are marked with.
     pub airspeed: Option<AirspeedMarks>,
 }
@@ -684,7 +712,7 @@ impl Panel {
     pub fn map(&self) -> Option<[f32; 4]> {
         match self.kind {
             PanelKind::Glass => Some(pc21::MAP),
-            PanelKind::SixPack | PanelKind::FighterSixPack | PanelKind::Jet | PanelKind::Transport | PanelKind::LightGlass | PanelKind::Helicopter => None,
+            PanelKind::SixPack | PanelKind::FighterSixPack | PanelKind::Jet | PanelKind::Transport | PanelKind::LightGlass | PanelKind::Helicopter | PanelKind::MetricFighter => None,
         }
     }
 }
@@ -776,6 +804,7 @@ pub fn draw(
         PanelKind::Transport => transport::draw(&mut panel, t, automatics, placed.transport.as_ref().expect("a transport's marks")),
         PanelKind::LightGlass => light_glass::draw(&mut panel, t, automatics, placed.airspeed.as_ref().expect("a light glass panel has airspeed marks")),
         PanelKind::Helicopter => helicopter::draw(&mut panel, t, drive.expect("a helicopter's drive"), placed.helicopter.as_ref().expect("a helicopter's marks")),
+        PanelKind::MetricFighter => metric_fighter::draw(&mut panel, t, omega, drive.expect("a piston engine's drive"), placed.metric_fighter.as_ref().expect("a metric fighter's marks")),
     }
     frame.project_panel(panel, origin - eye, rotation, scale, fov);
 }
@@ -808,7 +837,7 @@ mod tests {
                 PanelKind::Glass => [SKY, pc21::GROUND],
                 PanelKind::Jet => jet::SPHERE,
                 PanelKind::Transport | PanelKind::LightGlass => [SKY, transport::GROUND],
-                PanelKind::Helicopter => return None,
+                PanelKind::Helicopter | PanelKind::MetricFighter => return None,
             };
             Some(AttitudeFace { aircraft: aircraft.id, panel, colors })
         };

@@ -72,6 +72,10 @@ pub struct State {
     pub gear: f64,
     #[serde(default)]
     pub airbrake: f64,
+    /// The slats of the left and the right wing that the air moves
+    /// (`aircraft::FreeSlats`), 0 in to 1 out.
+    #[serde(default)]
+    pub slats: [f64; 2],
     /// How hard the autobrake brakes, 0 to 1.
     #[serde(default)]
     pub autobrake: f64,
@@ -229,6 +233,7 @@ impl State {
             blade_pitch: 0.0,
             gear: 0.0,
             airbrake: 0.0,
+            slats: [0.0; 2],
             autobrake: 0.0,
             aileron: 0.0,
             rudder: 0.0,

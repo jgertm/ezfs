@@ -42,6 +42,7 @@ rust_test(
     data = [
         "//assets/aircraft/c172sp:flight",
         "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/bf109:flight",
         "//assets/aircraft/pc21:flight",
     ],
     edition = "2024",
@@ -64,6 +65,7 @@ rust_test(
         "//assets/aircraft/c172sp:flight",
         "//assets/aircraft/crj7:flight",
         "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/bf109:flight",
         "//assets/aircraft/pa28:flight",
         "//assets/aircraft/pc21:flight",
         "//assets/aircraft/sr22:flight",
@@ -87,6 +89,7 @@ rust_test(
         "//assets/aircraft/c172sp:flight",
         "//assets/aircraft/crj7:flight",
         "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/bf109:flight",
         "//assets/aircraft/pa28:flight",
         "//assets/aircraft/pc21:flight",
         "//assets/aircraft/sr22:flight",

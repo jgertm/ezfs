@@ -168,7 +168,7 @@ pub fn checks(r: &Reference) -> Vec<Check> {
                 let middle = 0.5 * (low + high);
                 if piston.torque(middle, speed, &air, 0.0, true) * speed < continuous * HORSEPOWER { low = middle } else { high = middle }
             }
-            Some(engine.manifold_pressure(low, speed, &air) / INHG)
+            Some(engine.manifold_pressure(low, speed, &air, 0.0) / INHG)
         }));
     }
 

@@ -60,6 +60,7 @@ py_test(
     srcs = ["cabin_skin_test.py"],
     data = [
         "//assets/aircraft/b738",
+        "//assets/aircraft/bf109",
         "//assets/aircraft/c172sp",
         "//assets/aircraft/crj7",
         "//assets/aircraft/pa28",

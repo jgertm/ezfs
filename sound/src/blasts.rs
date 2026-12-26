@@ -147,12 +147,18 @@ pub struct Hits {
     pub wave: Wave,
 }
 
+/// How many kinds of guns there are besides `Blasts::guns`.
+pub(crate) const OTHERS: usize = 3;
+
 /// What is heard of guns and explosions.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Blasts {
     pub guns: Guns,
     /// Another aircraft's.
     pub theirs: Guns,
+    /// Those of a second kind that fire with `guns` and with `theirs`.
+    pub second: Guns,
+    pub their_second: Guns,
     pub hits: Hits,
     /// The explosions heard since the start, and the last one's blast.
     pub bursts: f64,
@@ -166,12 +172,12 @@ pub struct Blasts {
 
 /// The number of `Guns::words`, and of `Blasts::words`.
 const GUNS: usize = 2 + SHOTS + 4 * WAVE + 3;
-pub const WORDS: usize = 2 * GUNS + 1 + 2 * HITS + WAVE + 6;
+pub const WORDS: usize = 4 * GUNS + 1 + 2 * HITS + WAVE + 6;
 
 impl Blasts {
     pub fn words(&self) -> [f64; WORDS] {
         let h = &self.hits;
-        let mut all = [&self.guns, &self.theirs]
+        let mut all = [&self.guns, &self.theirs, &self.second, &self.their_second]
             .into_iter()
             .flat_map(Guns::words)
             .chain([h.count])
@@ -188,6 +194,8 @@ impl Blasts {
         Blasts {
             guns: Guns::from_words(&mut one),
             theirs: Guns::from_words(&mut one),
+            second: Guns::from_words(&mut one),
+            their_second: Guns::from_words(&mut one),
             hits: Hits { count: one(), heard: std::array::from_fn(|_| one()), peaks: std::array::from_fn(|_| one()), wave: Wave::from_words(&mut one) },
             bursts: one(),
             burst: Blast { peak: one(), time: one() },
@@ -199,9 +207,11 @@ impl Blasts {
 }
 
 impl Blasts {
-    /// The other aircraft's guns alone, heard through the air only.
-    pub(crate) fn others(&self) -> Blasts {
-        Blasts { guns: Guns { blow: 0.0, metal: 0.0, ..self.theirs }, ..Blasts::default() }
+    /// The guns that `guns` leaves out, each kind alone: the second kind, and
+    /// the other aircraft's two, which are heard through the air only.
+    pub(crate) fn others(&self) -> [Blasts; OTHERS] {
+        let far = |guns: Guns| Guns { blow: 0.0, metal: 0.0, ..guns };
+        [self.second, far(self.theirs), far(self.their_second)].map(|guns| Blasts { guns, ..Blasts::default() })
     }
 }
 
