@@ -425,6 +425,15 @@ def armament(airframe, flight, spec):
     }}
 
 
+def pilot_eye(airframe, datum):
+    """The pilot's eye in body axes: that of the panel, or the station of one without an attitude indicator."""
+    if "attitude" in airframe["panel"]:
+        right, up, aft = airframe["panel"]["attitude"]["eye"]
+        return add(datum, (-aft, right, -up))
+    eye = airframe["cabin"]["pilot_eye"]
+    return body(airframe, (eye["fs"], eye["bl"], eye["wl"]))
+
+
 def build(airframe, flight):
     """The flight model file's contents."""
     out = {k: v for k, v in flight.items() if k not in ("bodies", "fit", "guns", "jet", "turbofan")}
@@ -436,6 +445,7 @@ def build(airframe, flight):
         out["helicopter"] = helicopter(airframe, flight)
     out["jets"] = jets(airframe, flight)
     out["datum"] = body(airframe, (0.0, 0.0, 0.0))
+    out["pilot"] = {"eye": pilot_eye(airframe, out["datum"]), **flight["pilot"]}
     if "loading" in airframe:
         out["loading"] = loading(airframe)
     if "armament" in airframe:

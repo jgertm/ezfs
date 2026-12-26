@@ -106,6 +106,9 @@ Add a `PanelKind` and its draw code for a new set of instruments.
 Give the published limits of the airframe in the `[structure]` record of `flight.toml`. See [`Structure`](../../sim/src/structure.rs).
 Without it, no load breaks the aircraft.
 
+Give in `[pilot] bears` how much more load the pilot bears than a relaxed person, g: for a g-suit and for the straining manoeuvre.
+See [the pilot's eyes](../../session/README.md#the-pilots-eyes). Without it, the pilot is relaxed.
+
 Give each position of the flap lever in `[[flap_positions]]`, with the name from the handbook. [The test](../../session/tests/flaps.rs) lists them for the fleet.
 
 The loading record supports up to eight stations. Its reference mass must match within 0.05 kg.

@@ -30,6 +30,34 @@ For example, a stall gives `LOC-I`, although the aircraft then hits the ground.
 
 `//session:cause_test` flies aircraft to a crash and compares the code of each. Pairs of flights look the same at the end but have different causes.
 
+## The pilot's eyes
+
+A pull drains the blood from the head of the pilot. The colour goes first, then the edge of the view, then its middle.
+A push reddens the view. The pilot stays conscious, and the controls work.
+[eyes.rs](src/eyes.rs) holds the model and its sources. [veil.rs](../app/src/veil.rs) draws it below the displays.
+
+- The model uses the load along the spine, at the seat of the pilot.
+- The eyes have a reserve of some seconds. Thus a gust, a touchdown, or a short pull does nothing.
+- A reflex increases the pressure of the blood in 14 to 20 seconds. Thus a pilot bears more in a slow turn.
+- The pilot of each aircraft bears `[pilot] bears` more than a relaxed person. See the [aircraft data](../assets/aircraft/README.md).
+- The view from the cockpit shows the full effect. A camera outside shows half of it in Air Combat, and none in free flight.
+
+`//session:eyes_test` compares the model with these sources:
+
+| Relaxed pilot | Source | Model |
+|---|---|---|
+| The view dims, load increases by 1 g/s | 4.1 ± 0.7 g (FAA AC 91-61) | 4.1 g |
+| The view is black, load increases by 1 g/s | 4.7 ± 0.8 g (FAA AC 91-61) | 4.8 g |
+| The view is black, load increases by 0.1 g/s | 5.6 g (DOT/FAA/AM-23/6) | 5.4 g |
+| The view reddens | -2 to -3 g (FAA AC 91-61) | from -2 g |
+
+Limits:
+
+- Each pilot is an average person. The straining manoeuvre always has the same effect.
+- A push does not decrease the load that the pilot bears in the next pull.
+- The angle of the seat has no effect.
+- The pilot does not lose consciousness.
+
 ## Autopilot
 
 The autopilot (`src/autopilot.rs`) flies the bank and the climb. The throttle is the pilot's or the [autothrottle's](#autothrottle).

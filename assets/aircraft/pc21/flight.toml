@@ -37,6 +37,11 @@ at = 0.588
 name = "34"
 at = 1.0
 
+# A g-suit gives about 1 g (measured rapid onset, DOT/FAA/AM-23/6, table I), and the
+# straining manoeuvre with some fatigue the rest: an estimate.
+[pilot]
+bears = 2.5
+
 # What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
 # Type certificate data sheet, pages 2 and 3 (reference/limitations.toml),
 # acrobatic category: Vmo 370 KEAS and Mach 0.72, Vd 420 KEAS and Mach 0.77,

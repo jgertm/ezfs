@@ -372,6 +372,7 @@ asked(
             "@crates//:glam",
             "@crates//:serde_json",
         ],
+        "eyes": [],
         "fetches": [
             ":app_native",
         ],

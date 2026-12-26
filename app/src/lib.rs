@@ -124,6 +124,7 @@ mod tutorial_words;
 mod tutorial;
 mod terrain_view;
 mod tiles;
+mod veil;
 mod sea;
 mod solids;
 pub mod turn;
@@ -1934,6 +1935,10 @@ fn frame(app: &mut App, now: f64) -> bool {
         "crashed": flight.state.crashed,
         // Why, once the picture says it.
         "cause": ending::said(app),
+        // The load on the pilot, g, and what it does to the sight in the
+        // view that is shown.
+        "load": (session::eyes::load(&app.aircraft, &flight.state) * 100.0).round() / 100.0,
+        "sight": veil::sight(app),
         // The parts that are not whole.
         "damage": flight.state.damage,
         // The puffs of its smoke and fire.
@@ -2137,13 +2142,15 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, hud::waits_for(waiting), (app.combat.is_none() && app.tutorial.is_none()).then(|| air_combat::again(app))));
         let hud_visible = !app.start.bare && !app.driven;
         let cockpit = app.flight.camera == flight::Camera::Cockpit && !hidden;
-        let ui = (hud_visible || cockpit).then(|| {
+        let sight = veil::sight(app);
+        let ui = (hud_visible || cockpit || !sight.is_clear()).then(|| {
             let mut frame = render::ui::Frame::new(app.renderer.size(), app.pause.is_some());
             if cockpit && app.pause.is_none() && let Some(panel) = &app.entries[app.entry].panel {
                 instruments::draw(&mut frame, panel, &telemetry, &automatics_shown(&app.flight, &telemetry), drive.as_ref(),
                     app.flight.state.omega, app.visual.model.aircraft.pilot_eye + scene::lean(&app.flight).as_vec3(), view.camera_rot.conjugate() * view.aircraft_rot, view.fov_y,
                     &mut |frame, rect| cockpit_map::draw(app, frame, rect, &telemetry, view.sun.direction));
             }
+            veil::draw(&mut frame, &sight);
             if !hud_visible { return frame; }
             frame.text_size = pause::text_size(app);
             pause::draw(app, &mut frame);
@@ -2166,6 +2173,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             bridge_cascaded: std::array::from_fn(|k| spanning.cascaded[k].iter().map(|&id| bridges::key(id)).chain(built.cascaded[k].iter().map(|&id| buildings::cast_key(id, k))).collect()),
             pavement,
             ev100: app.exposure.ev100,
+            pale: view.pale.max(sight.grey as f32),
             aircraft_drawn: !hidden,
             clouds,
             aircraft_cloud_light: cloud_light,

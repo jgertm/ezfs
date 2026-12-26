@@ -58,15 +58,15 @@ const STILL: [f32; 4] = [1.0, 1.0, 0.0, 0.0];
 /// Where a part lies that turns and moves on a panel (`Frame::put_sheet`),
 /// as the shader has it: from the part's clip x and y to the panel's
 /// pixels, and to the frame's clip x, y and w; the rectangle of the panel
-/// (its left, top, right and bottom, pixels) that it is cut to; and how
-/// bright it is.
+/// (its left, top, right and bottom, pixels) that it is cut to; how bright
+/// it is; and how much of its colour is gone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
 struct Sheet {
     /// Two columns and an offset, x and y each.
     panel: [f32; 6],
     light: f32,
-    pad: f32,
+    grey: f32,
     /// Three columns, each clip x, y and w.
     clip: [[f32; 4]; 3],
     within: [f32; 4],
@@ -79,8 +79,15 @@ impl Sheet {
     }
     fn lit(&self, v: &Vertex) -> Vertex {
         let [r, g, b, a] = v.color;
-        Vertex { color: [r * self.light, g * self.light, b * self.light, a], ..*v }
+        Vertex { color: drained([r * self.light, g * self.light, b * self.light, a], self.grey), ..*v }
     }
+}
+
+/// `color` with a share of its colour gone. Rec. 709 luma.
+fn drained([r, g, b, a]: [f32; 4], grey: f32) -> [f32; 4] {
+    let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let to = |c: f32| c + (luma - c) * grey;
+    [to(r), to(g), to(b), a]
 }
 
 /// How a part is put on a panel: turned by `angle` (radians, clockwise) about
@@ -119,6 +126,12 @@ impl Frame {
             paused,
             ..Self::default()
         }
+    }
+    /// Takes a share of its colour, 0 to 1, from all that is drawn so far.
+    pub fn drain(&mut self, grey: f32) {
+        self.inline();
+        self.vertices.iter_mut().for_each(|v| v.color = drained(v.color, grey));
+        self.sheets.iter_mut().for_each(|(.., sheet)| sheet.grey = grey);
     }
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: [f32; 4]) {
         let point = |x, y| Vertex {
@@ -1076,7 +1089,9 @@ struct Laid { @builtin(position) position: vec4f, @location(0) color: vec4f, @lo
 @vertex fn sheet_vertex(@location(0) at: vec3f, @location(1) color: vec4f, @location(2) stroke: vec4f,
     @location(3) turn: vec4f, @location(4) off: vec4f, @location(5) x: vec4f, @location(6) y: vec4f, @location(7) o: vec4f, @location(8) within: vec4f) -> Laid {
     let p = x.xyz * at.x + y.xyz * at.y + o.xyz;
-    return Laid(vec4f(p.xy, 0., p.z), vec4f(color.rgb * off.z, color.a), stroke, turn.xy * at.x + turn.zw * at.y + off.xy, within);
+    let lit = color.rgb * off.z;
+    let ink = mix(lit, vec3f(dot(lit, vec3f(0.2126, 0.7152, 0.0722))), off.w);
+    return Laid(vec4f(p.xy, 0., p.z), vec4f(ink, color.a), stroke, turn.xy * at.x + turn.zw * at.y + off.xy, within);
 }
 @fragment fn sheet_ink(in: Laid) -> @location(0) vec4f {
     let d = length(vec2f(max(abs(in.stroke.x) - in.stroke.z, 0.), in.stroke.y)) - in.stroke.w;

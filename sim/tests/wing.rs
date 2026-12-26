@@ -99,6 +99,7 @@ fn wing_of(section: Section, span: f64, chord: impl Fn(f64) -> f64, n: usize) ->
         lateral_trim: Default::default(),
         takeoff_trim: sim::aircraft::TakeoffTrim { flaps: "0%".into(), pitch: 0.0, roll: None, yaw: None },
         structure: None,
+        pilot: Default::default(),
         flap_time: 1.0,
         gear_time: None,
         airbrake_time: None,
