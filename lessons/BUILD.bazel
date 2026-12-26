@@ -1,0 +1,58 @@
+load("//tools:rust.bzl", "DEVELOPMENT")
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
+
+# The lessons in fighter manoeuvres: what each asks, what the enemy does
+# in it, and how it is seen to be done. Pure functions over plain data.
+rust_library(
+    name = "lessons",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = ["src/lessons.md"],
+    edition = "2024",
+    rustc_flags = DEVELOPMENT,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//combat",
+        "//session",
+        "//sim",
+        "@crates//:glam",
+        "@crates//:serde",
+    ],
+)
+
+# Its sources and its script, whose strings the build checks the menus'
+# font can draw (//render:glyphs_checked).
+filegroup(
+    name = "drawn_strings",
+    srcs = glob(["src/**/*.rs"]) + ["src/lessons.md"],
+    visibility = ["//render:__pkg__"],
+)
+
+# Every string has words for every device.
+rust_test(
+    name = "words_test",
+    size = "small",
+    crate = ":lessons",
+)
+
+# Each lesson flown in the full flight model by a pilot who does what it
+# says and by ones who do not.
+rust_test(
+    name = "flown_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["tests/flown.rs"],
+    data = [
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/t38a:flight",
+    ],
+    edition = "2024",
+    env = {"EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = [
+        ":lessons",
+        "//combat",
+        "//laps",
+        "//sim",
+        "@crates//:glam",
+    ],
+)

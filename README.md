@@ -20,7 +20,7 @@ The programs share the flight model, renderer, and aircraft data.
 3. Open <http://127.0.0.1:8765> in a browser with WebGPU.
 
 Bazel downloads the compilers and source data.
-To serve other devices, omit `--address 127.0.0.1`.
+To serve other devices, omit `--address`.
 For options, run `bazelisk run //server -- --help`.
 
 ## Build and test
@@ -32,11 +32,11 @@ For options, run `bazelisk run //server -- --help`.
 | Run the automated tests | `bazelisk test //...` |
 | Measure the flight model | `bazelisk run -c opt //flightlab:bench` |
 
-The [browser tests](browser/README.md) and the [gallery](gallery/README.md) draw in software. They need no GPU.
+The [browser tests](browser/README.md) and the [gallery](gallery/README.md) draw in software. Neither needs a GPU.
 
 ## Flight controls
 
-Press `?` to show the controls. Open the pause menu to select an aircraft or [Air Combat](combat/README.md), change the weather, or set up a gamepad.
+Press `?` to show the controls. Open the pause menu to select an aircraft, [Air Combat](combat/README.md), or a [fighter lesson](lessons/README.md), change the weather, or set up a gamepad.
 [Flight settings](app/flight-settings.md) share a flight by address.
 
 | Control | Key |
@@ -98,7 +98,7 @@ The [scene data guide](assets/README.md) lists build and test targets.
 | Joysticks | Two devices, on Linux. | [Limits](input/README.md#limits) |
 | Replay | A replay cannot repeat the tile arrival order or the device load. | [Session records](record/README.md#limits) |
 | Build tools | Rust programs get the same maths results on each host. Python tools and Rust constants use the host C library. | [Hermetic maths](tools/rust/README.md#hermetic-maths) |
-| Game elements | The SLAC Klystron Gallery is a fly-through tunnel, about 1.6 times the real section. Air Combat enemies see through buildings and marine cloud. The guns have no recoil. | [SLAC tunnel](landmark/tunnel/README.md), [Air Combat](combat/README.md#limits) |
+| Game elements | The SLAC Klystron Gallery is a fly-through tunnel, about 1.6 times the real section. Air Combat enemies see through buildings and marine cloud. The guns have no recoil. Fighter lessons use calm air. | [SLAC tunnel](landmark/tunnel/README.md), [Air Combat](combat/README.md#limits), [fighter lessons](lessons/README.md#limits) |
 
 ## Glossary
 
@@ -108,10 +108,10 @@ The [scene data guide](assets/README.md) lists build and test targets.
 | Datum | A reference for positions or heights. |
 | FMS | Flight management system. |
 | Geoid | A surface of equal gravity potential that approximates mean sea level. |
-| Lidar | A survey method that measures distance with laser pulses. |
-| Scene | A specified view of a flight at a given place and time. |
-| Session record | The record of the inputs and the clock of one flight of the native program. A replay shows the flight again. |
-| Tile | A unit of geographic data for part of the world. |
+| Lidar | A survey method that measures distance with laser. |
+| Scene | A view of a flight at a given place and time. |
+| Session record | The inputs and the clock of one native flight. A replay shows the flight again. |
+| Tile | Geographic data for one part of the world. |
 
 ## Credits
 

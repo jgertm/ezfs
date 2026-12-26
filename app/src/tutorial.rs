@@ -58,11 +58,17 @@ pub fn sentence(app: &App, run: &Run) -> Option<String> {
     let spec = &STEPS[run.progress.step];
     let id = if run.progress.tapped && spec.done == tutorial::Done::Autopilot { "11b" } else { spec.id };
     let words = tutorial::words(id, run.family).or_else(|| tutorial::words(spec.id, run.family))?;
-    Some(match (run.family, app.pads.pad.as_ref()) {
+    Some(named_as(app, words, run.family))
+}
+
+/// `words` for a family, each control in brackets named as the pad or the
+/// joystick that flies prints it.
+pub(crate) fn named_as(app: &App, words: &str, family: Family) -> String {
+    match (family, app.pads.pad.as_ref()) {
         (Family::Pad, Some(pad)) => tutorial::for_pad(words, input::family::Family::of(&pad.id)),
         (Family::Stick, Some(pad)) => tutorial::for_stick(words, &pad.own),
         _ => words.to_string(),
-    })
+    }
 }
 
 /// Whether the tutorial's autopilot step runs: the HUD then shows AP,
@@ -253,33 +259,14 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
             frame.line([px, py], [tx, ty], u, GOLD);
         }
     }
-    frame.rect(left, top, width, height, PANEL);
-    frame.rect(left, top, u, height, GOLD);
-    let x0 = left + 12.0 * u;
-    let mut y = top + 8.0 * u;
-    // The title, and the count at its right: none on the intro.
-    frame.text(x0, y + 4.0 * u, size, tutorial::text("panel", 0), GOLD);
-    if !intro {
+    let count = if intro {
+        String::new()
+    } else {
         let (n, of) = tutorial::count(step, run.family);
-        let count = tutorial::text("panel", 1).replace("{n}", &n.to_string()).replace("{of}", &of.to_string());
-        let font = render::ui::Font::DepartureMono;
-        frame.text(left + width - 12.0 * u - font.width(&count, size), y + 4.0 * u, size, &count, GOLD);
-    }
-    y += line + gap;
-    let font = render::ui::Font::DepartureMono;
-    for (word, &(x, l)) in words.iter().zip(&places) {
-        let (x, ty) = (x0 + x, y + l as f32 * line + 4.0 * u);
-        if word.cap {
-            let cw = font.width(word.text, size) + 8.0 * u;
-            let (top, bottom) = (ty - 3.0 * u, ty + size + 3.0 * u);
-            for [a, b] in [[[x, top], [x + cw, top]], [[x, bottom], [x + cw, bottom]], [[x + u / 2.0, top], [x + u / 2.0, bottom]], [[x + cw - u / 2.0, top], [x + cw - u / 2.0, bottom]]] {
-                frame.line(a, b, u, CAP);
-            }
-            frame.text(x + 4.0 * u, ty, size, word.text, WHITE);
-        } else {
-            frame.text(x, ty, size, word.text, WHITE);
-        }
-    }
+        tutorial::text("panel", 1).replace("{n}", &n.to_string()).replace("{of}", &of.to_string())
+    };
+    let x0 = left + 12.0 * u;
+    let mut y = said(frame, [left, top, width, height], tutorial::text("panel", 0), &count, &words, &places);
     y += lines as f32 * line;
     if ways {
         y += gap;
@@ -322,12 +309,66 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         }
     }
     if run.again > 0.0 {
-        let again = tutorial::text("again", 0);
-        let aw = font.width(again, size) + 20.0 * u;
-        let (x, y) = ((w - aw) / 2.0, h * 0.46);
-        frame.rect(x, y, aw, size + 8.0 * u, GOLD);
-        frame.text(x + 10.0 * u, y + 4.0 * u, size, again, INK_ON_GOLD);
+        try_again(frame);
     }
+}
+
+/// A panel's title, its count at the right, and its sentence with the
+/// keycaps. Gives where the sentence's lines begin.
+fn said(frame: &mut Frame, [left, top, width, height]: [f32; 4], title: &str, count: &str, words: &[typeset::Word], places: &[(f32, usize)]) -> f32 {
+    let size = frame.text_size;
+    let u = size / 8.0;
+    let font = render::ui::Font::DepartureMono;
+    frame.rect(left, top, width, height, PANEL);
+    frame.rect(left, top, u, height, GOLD);
+    let x0 = left + 12.0 * u;
+    let y = top + 8.0 * u;
+    frame.text(x0, y + 4.0 * u, size, title, GOLD);
+    frame.text(left + width - 12.0 * u - font.width(count, size), y + 4.0 * u, size, count, GOLD);
+    let y = y + 22.0 * u;
+    for (word, &(x, l)) in words.iter().zip(places) {
+        let (x, ty) = (x0 + x, y + l as f32 * 16.0 * u + 4.0 * u);
+        if word.cap {
+            let cw = font.width(word.text, size) + 8.0 * u;
+            let (top, bottom) = (ty - 3.0 * u, ty + size + 3.0 * u);
+            for [a, b] in [[[x, top], [x + cw, top]], [[x, bottom], [x + cw, bottom]], [[x + u / 2.0, top], [x + u / 2.0, bottom]], [[x + cw - u / 2.0, top], [x + cw - u / 2.0, bottom]]] {
+                frame.line(a, b, u, CAP);
+            }
+            frame.text(x + 4.0 * u, ty, size, word.text, WHITE);
+        } else {
+            frame.text(x, ty, size, word.text, WHITE);
+        }
+    }
+    y
+}
+
+/// A fighter lesson's panel (`crate::lesson`), where the tutorial's is, with
+/// a bar at its foot that is this full.
+pub(crate) fn panel(app: &App, frame: &mut Frame, title: &str, count: &str, sentence: &str, bar: Option<f32>) -> f32 {
+    let (left, top, width, u) = place(app, frame, Some(typeset::band(true)));
+    let inner = typeset::inner(width, u);
+    let words = typeset::split(sentence);
+    let (places, lines) = typeset::lay_out(&words, inner, frame.text_size, u);
+    let height = (40.0 + 16.0 * lines as f32) * u;
+    let y = said(frame, [left, top, width, height], title, count, &words, &places);
+    if let Some(full) = bar {
+        let x0 = left + 12.0 * u;
+        let y = y + (16.0 * lines as f32 + 3.0) * u;
+        frame.rect(x0, y, inner, 2.0 * u, TRACK);
+        frame.rect(x0, y, inner * full, 2.0 * u, BAR);
+    }
+    top + height
+}
+
+/// TRY AGAIN in the middle, after a mistake.
+pub(crate) fn try_again(frame: &mut Frame) {
+    let size = frame.text_size;
+    let u = size / 8.0;
+    let again = tutorial::text("again", 0);
+    let aw = render::ui::Font::DepartureMono.width(again, size) + 20.0 * u;
+    let (x, y) = ((frame.size.0 as f32 - aw) / 2.0, frame.size.1 as f32 * 0.46);
+    frame.rect(x, y, aw, size + 8.0 * u, GOLD);
+    frame.text(x + 10.0 * u, y + 4.0 * u, size, again, INK_ON_GOLD);
 }
 
 /// Paused in the last step: a panel beside the menu that says RESUME

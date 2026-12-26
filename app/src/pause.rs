@@ -63,6 +63,8 @@ pub(crate) enum Screen {
     Haze,
     Time,
     Loading,
+    /// The fighter lessons, and which are done.
+    Lessons,
     Help,
     /// The key and pad bindings, a table (Controls).
     Keys,
@@ -86,6 +88,7 @@ impl Screen {
             Self::Haze => "Haze",
             Self::Time => "Time",
             Self::Loading => "Weight & balance",
+            Self::Lessons => "Fighter lessons",
             Self::Help => "Controls",
             Self::Keys => "Keys",
             Self::Pad => "Gamepad",
@@ -151,6 +154,8 @@ struct Draft {
     there: Option<[f64; 2]>,
     utc: f64,
     mode: Mode,
+    /// The fighter lesson to begin.
+    lesson: Option<usize>,
 }
 pub(crate) struct State {
     screen: Screen,
@@ -259,6 +264,9 @@ enum Action {
     /// A recorded flight, by a link to a map.
     RecordingLink,
     Tutorial(crate::tutorial::Row),
+    /// A fighter lesson, and the end of the one that runs.
+    Lesson(usize),
+    EndLesson,
     Char(char),
     Erase,
     Done,
@@ -479,6 +487,7 @@ fn draft(app: &App) -> Draft {
         restart: false,
         aircraft_restart: false,
         there: None,
+        lesson: None,
         utc: app.flight.utc,
         mode: s.mode,
     }
@@ -861,6 +870,8 @@ fn screen_rows(app: &App) -> Vec<Row> {
             for (label, r) in crate::tutorial::rows(app) {
                 rows.push(row(label, Action::Tutorial(r)));
             }
+            let value = crate::lesson::running(app).map_or_else(|| format!("{}/{}", crate::lesson::done(app).len(), lessons::LESSONS.len()), |n| crate::lesson::name(n).to_string());
+            rows.push(row("Fighter lessons", Action::Screen(Screen::Lessons)).with(value, ""));
             if crate::recorded::picks() {
                 if crate::recorded::fetched() {
                     rows.push(row("Fly an ADS-B link", Action::RecordingLink));
@@ -980,6 +991,12 @@ fn screen_rows(app: &App) -> Vec<Row> {
             // One picker: the preset the fields are, if any.
             group(vec![row("Preset", Action::Field(PRESET.into())).with(weather_preset(d).map_or("as set", |p| p.name), "")]);
             r
+        }
+        Screen::Lessons => {
+            let (done, runs) = (crate::lesson::done(app), crate::lesson::running(app));
+            let value = |n: usize| if runs == Some(n) { "flying" } else if done.contains(&n) { "done" } else { "" };
+            let list = (0..lessons::LESSONS.len()).map(|n| row(crate::lesson::name(n), Action::Lesson(n)).with(value(n), ""));
+            list.chain(runs.map(|_| row("End lesson", Action::EndLesson))).collect()
         }
         Screen::Haze => {
             let w = weather(app, d);
@@ -1345,6 +1362,15 @@ fn activate(app: &mut App, action: Action) {
             close(app);
             return;
         }
+        Action::Lesson(n) => {
+            app.pause.as_mut().unwrap().draft.lesson = Some(n);
+            fly(app, Mode::Combat);
+            return resume(app);
+        }
+        Action::EndLesson => {
+            fly(app, Mode::Free);
+            return resume(app);
+        }
         Action::Restart(air) => {
             // At once: with what else is staged, and the flight resumes.
             let p = app.pause.as_mut().unwrap();
@@ -1364,6 +1390,9 @@ fn staged(app: &App, d: &Draft, utc: f64) -> crate::settings::Settings {
     use crate::settings as s;
     let mut out = app.start.settings.clone();
     out.mode = d.mode;
+    if let Some(n) = d.lesson {
+        out.lesson = Some(lessons::LESSONS[n].id.into());
+    }
     let number = |key: &str| field(d, key).trim().parse::<f64>().ok().filter(|v| v.is_finite());
     let changed = d.entry != app.entry;
     if changed || d.aircraft_restart {
@@ -1419,6 +1448,16 @@ pub(crate) fn note(app: &mut App, words: String) {
     if let Some(p) = &mut app.pause {
         p.note = words;
     }
+    publish(app);
+}
+
+/// The fighter lessons, one of them in focus.
+pub(crate) fn open_lessons(app: &mut App, lesson: usize) {
+    open(app, Screen::Lessons);
+    if let Some(p) = &mut app.pause {
+        set_focus(p, lesson);
+    }
+    app.rested = None;
     publish(app);
 }
 
@@ -1482,17 +1521,25 @@ fn stage_home(app: &mut App) {
 fn turn_mode(app: &mut App) {
     let p = app.pause.as_mut().unwrap();
     let at = Mode::ALL.iter().position(|&m| m == p.draft.mode).unwrap_or(0);
-    p.draft.mode = Mode::ALL[(at + 1) % Mode::ALL.len()];
-    // New round comes or goes above the row in use, which stays in use.
-    if let Some(at) = p.focus.get_mut(&Screen::Root).filter(|at| **at > 0) {
-        *at = if p.draft.mode == Mode::Combat { *at + 1 } else { *at - 1 };
-    }
+    let next = Mode::ALL[(at + 1) % Mode::ALL.len()];
+    p.draft.lesson = None;
     p.note.clear();
-    if p.draft.mode == Mode::Combat && !app.entries[p.draft.entry].has_guns() {
-        return unarmed(app);
+    let armed = app.entries[p.draft.entry].has_guns();
+    fly(app, next);
+    if next == Mode::Combat && !armed {
+        unarmed(app);
     }
-    // One whose usual armament has no guns takes them up for Air Combat, and
-    // lays them down after it.
+}
+
+/// Stages a mode. An aircraft whose usual armament has no guns takes them up
+/// for Air Combat, and lays them down after it.
+fn fly(app: &mut App, mode: Mode) {
+    let p = app.pause.as_mut().unwrap();
+    // New round comes or goes above the row in use, which stays in use.
+    if let Some(at) = p.focus.get_mut(&Screen::Root).filter(|at| **at > 0 && p.draft.mode != mode) {
+        *at = if mode == Mode::Combat { *at + 1 } else { *at - 1 };
+    }
+    p.draft.mode = mode;
     let all = &p.draft.base.description.armaments;
     if all.first().is_some_and(|a| a.guns.is_none()) {
         let settings = crate::settings::Settings { mode: p.draft.mode, ..Default::default() };
@@ -1571,7 +1618,10 @@ fn resume(app: &mut App) {
             // In a tutorial the weather is its own unless set here, and
             // another aircraft, airport or mode ends it.
             let leaves = app.tutorial.is_some() && (changed || d.airport.is_some() || settings.mode != before.mode);
-            let w = if leaves || settings.weather() != before.weather() { settings.weather() } else { app.flight.weather };
+            // A lesson chosen begins, and the one that runs starts again in
+            // what is new; another mode ends it.
+            let ends = settings.lesson.is_some() && settings.mode != Mode::Combat;
+            let w = if leaves || ends || settings.weather() != before.weather() { settings.weather() } else { app.flight.weather };
             let armed = d.base.description.fitted != app.base.description.fitted;
             if let Some((text, model)) = replacement {
                 let base = d.base.clone();
@@ -1605,7 +1655,10 @@ fn resume(app: &mut App) {
             if !round && app.combat.take().is_some() {
                 app.flight.lights = session::flight::Switches::default();
             }
-            let reposition = (round && app.combat.is_none()) || d.airport.is_some() || changed || d.restart || d.aircraft_restart || d.there.is_some();
+            if ends {
+                crate::lesson::leave(app);
+            }
+            let reposition = (round && app.combat.is_none()) || d.airport.is_some() || changed || d.restart || d.aircraft_restart || d.there.is_some() || d.lesson.is_some();
             if let Some((code, airport, end)) = d.airport.clone() {
                 app.site = airport.takeoff(&end).unwrap();
                 app.code = code;
@@ -1642,12 +1695,13 @@ fn resume(app: &mut App) {
                 } else {
                     crate::Placing::Runway(session::flight::Runway::LinedUp)
                 };
+                crate::lesson::starting(app);
                 crate::place_for_now(app, placing);
             }
             app.renderer
-                .set_atmosphere(&crate::render_atmosphere(&app.atmosphere, &w));
+                .set_atmosphere(&crate::render_atmosphere(&app.atmosphere, &app.flight.weather));
             app.renderer
-                .set_stars(&crate::render_stars(&app.stars, utc));
+                .set_stars(&crate::render_stars(&app.stars, app.flight.utc));
             // The address says the session (`settings`); a new airport's
             // start is its runway's, not the place the address had.
             let dropped: &[&str] = if (d.airport.is_some() && !stays) || leaves { &crate::tutorial::PLACE } else { &[] };

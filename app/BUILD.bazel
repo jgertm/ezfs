@@ -54,6 +54,7 @@ _SHARED_DEPS = [
     "//input",
     "//land",
     "//landmark/format",
+    "//lessons",
     "//lights",
     "//model",
     "//noise",
@@ -88,6 +89,7 @@ _FULL_DEPS = [
 _UI = [
     "src/cockpit_map.rs",
     "src/editors.rs",
+    "src/lesson.rs",
     "src/pause.rs",
     "src/touch.rs",
     "src/tutorial.rs",
@@ -491,6 +493,10 @@ asked(
             "//input",
             "//session",
             "//sim",
+            "@crates//:serde_json",
+        ],
+        "lesson": [
+            "//input",
             "@crates//:serde_json",
         ],
         "tutorial_menu": [
@@ -1335,7 +1341,7 @@ rust_test(
     crate_root = "src/editors.rs",
     edition = "2024",
     size = "small",
-    deps = ["//clouds", "//input", "//session", "//sim", "//sky"],
+    deps = ["//clouds", "//input", "//lessons", "//session", "//sim", "//sky"],
 )
 
 rust_test(
@@ -1344,7 +1350,7 @@ rust_test(
     crate_root = "src/settings.rs",
     edition = "2024",
     size = "small",
-    deps = ["//clouds", "//input", "//session", "//sim", "//sky"],
+    deps = ["//clouds", "//input", "//lessons", "//session", "//sim", "//sky"],
 )
 
 # The reach's budget, the air's bound on it, its easing and its gauge,
@@ -1381,7 +1387,7 @@ rust_test(
     crate_root = "src/tutorial_words.rs",
     edition = "2024",
     size = "small",
-    deps = ["//input", "//render:render_lean", "//session"],
+    deps = ["//input", "//lessons", "//render:render_lean", "//session"],
 )
 
 # A tile's mesh and bounds on real tiles, against the same worked out

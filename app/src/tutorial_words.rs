@@ -119,6 +119,29 @@ mod tests {
     /// these fits, so that the list only shrinks.
     const LONG: &[(&str, &str)] = &[];
 
+    /// Every sentence of the fighter lessons (`lessons::words`), each
+    /// control named as every pad prints it, in `LINES` lines.
+    #[test]
+    fn every_lesson_s_sentence_fits_in_two_lines_on_every_screen() {
+        let pads = [Pad::Deck, Pad::Xbox, Pad::PlayStation, Pad::Nintendo, Pad::Generic];
+        let touch = reach::devices().into_iter().map(|d| {
+            let r = Layout::on(d.screen, d.width, d.height, d.insets, Mode::Flight).band(band(true) as f64);
+            (d.name, (r.right - r.left) as f32, Family::Touch)
+        });
+        let screens: Vec<_> = SCREENS.into_iter().chain(touch).collect();
+        let mut faults = Vec::new();
+        for (name, column, family) in &screens {
+            for (id, words) in lessons::words::all(*family) {
+                let named = if *family == Family::Pad { pads.iter().map(|&p| for_pad(words, p)).collect() } else { vec![words.to_string()] };
+                let lines = named.iter().map(|w| lay_out(&split(w), inner(width(*column, 1.0), 1.0), 8.0, 1.0).1).max().unwrap_or(0);
+                if lines > LINES {
+                    faults.push(format!("{name}, {family:?}, {id}: {lines} lines: {words}"));
+                }
+            }
+        }
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
+    }
+
     /// The lines of each step's sentence for `family`: the intro in a
     /// column `intro` wide, the others in one `steps` wide, CSS pixels,
     /// one font pixel a CSS pixel.

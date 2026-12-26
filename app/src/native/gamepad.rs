@@ -80,6 +80,18 @@ pub fn save_mouse(window: &Window, tuning: &input::mouse::Tuning) {
     store(window);
 }
 
+/// The fighter lessons done, kept there too.
+pub fn saved_lessons(window: &Window) -> Vec<String> {
+    window.layouts.borrow().get("lessons").and_then(|json| serde_json::from_str(json).ok()).unwrap_or_default()
+}
+
+pub fn save_lessons(window: &Window, done: &[&str]) {
+    if let Ok(json) = serde_json::to_string(done) {
+        window.layouts.borrow_mut().insert("lessons".into(), json);
+        store(window);
+    }
+}
+
 pub fn forget_layout(window: &Window, id: &str) {
     window.layouts.borrow_mut().remove(id);
     store(window);

@@ -82,7 +82,7 @@ const LIFT: f64 = 0.2;
 
 /// The world's random numbers for a place, 0 to 1. A place is told from
 /// another by its position to about 100 m, and by its heading.
-pub(crate) fn seed(place: &Place) -> [u32; 3] {
+pub fn seed(place: &Place) -> [u32; 3] {
     let cell = |rad: f64| (rad.to_degrees() * 1000.0).round() as i32 as u32;
     [cell(place.lat), cell(place.lon), (place.heading.rem_euclid(TAU).to_degrees() / 10.0).round() as u32]
 }

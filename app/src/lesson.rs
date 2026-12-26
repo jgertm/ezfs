@@ -1,0 +1,284 @@
+//! The fighter lessons (the crate `lessons`) in the page and the native
+//! program: what starts one, its panel and what it draws in the world, which
+//! are done, and `data-lesson` for tests. A lesson is a round of Air Combat
+//! against its own enemy.
+//!
+//! `data-lesson` on the body, while a lesson runs, is JSON:
+//!
+//! ```json
+//! {"lesson": "guns", "step": 0, "of": 3, "words": "FOLLOW THE LINE. ...",
+//!  "hint": null, "again": false, "stands": false, "mistakes": 0,
+//!  "mark": [0.1, -0.2]}
+//! ```
+//!
+//! `mark` is the place in the picture of where to fly to, right and up, -1
+//! to 1 at its edges; null where there is none or it is behind. With the
+//! lesson done it is `{"ended": true}` while that is said (`END`).
+//!
+//! The lessons done are kept with the pads' settings (`crate::gamepad`).
+
+use std::cell::Cell;
+
+use ::combat::Combat;
+use glam::DVec3;
+use lessons::guide::{self, Aid};
+use lessons::run::{Known, READS};
+use lessons::{LESSONS, Run};
+use render::ui::Frame;
+use session::flight::{Beginning, Flight};
+use sim::Earth;
+
+use crate::App;
+use crate::settings::Mode;
+
+const GOLD: [f32; 4] = crate::pause::GOLD;
+const INK: [f32; 4] = crate::pause::INK;
+const SHADE: [f32; 4] = [0.0, 0.0, 0.0, 0.45];
+
+/// How long it is said that a lesson is done, s.
+const END: f64 = 2.5;
+
+/// What the page has of the lessons.
+#[derive(Default)]
+pub(crate) struct State {
+    run: Option<Run>,
+    known: Cell<Option<Known>>,
+    /// The one that has just been done, and until when that is said, UTC.
+    ended: Option<(usize, f64)>,
+    /// What `data-lesson` last said.
+    shown: Option<String>,
+}
+
+/// Whether a lesson runs.
+pub(crate) fn runs(app: &App) -> bool {
+    app.lesson.run.is_some()
+}
+
+/// Whether one holds the flight, for its words or after a mistake.
+pub(crate) fn stands(lesson: &State) -> bool {
+    lesson.run.is_some_and(|r| r.stands())
+}
+
+/// The places whose ground a lesson needs, rad, if one runs.
+pub(crate) fn ground_points(app: &App) -> Option<Vec<(f64, f64)>> {
+    app.lesson.run.map(|_| lessons::run::ground_points(&crate::air_combat::place(&app.site)))
+}
+
+fn beginning(app: &App, earth: &Earth) -> Option<lessons::run::Beginning> {
+    let run = app.lesson.run.as_ref()?;
+    let b = lessons::run::begin(run, &app.aircraft, earth, &crate::air_combat::place(&app.site), app.lesson.known.get());
+    app.lesson.known.set(Some(b.known));
+    Some(b)
+}
+
+/// The start of the lesson's step in the air, nothing solved yet.
+pub(crate) fn start(app: &App, earth: &Earth) -> Option<Beginning> {
+    beginning(app, earth).map(|b| session::flight::begin_aloft(&app.aircraft, earth, b.at, b.heading, b.speed))
+}
+
+/// Its round.
+pub(crate) fn begin(app: &App, earth: &Earth) -> Option<Combat> {
+    beginning(app, earth).map(|b| b.combat)
+}
+
+/// The round with its enemy told what to do in the frame to come.
+pub(crate) fn told(lesson: &State, combat: Option<Combat>, player: &sim::State) -> Option<Combat> {
+    match (combat, lesson.run, lesson.known.get()) {
+        (Some(c), Some(run), Some(known)) => Some(lessons::told(&run, &known.limits, player, c)),
+        (combat, ..) => combat,
+    }
+}
+
+/// The lesson after a frame of `dt` s.
+pub(crate) fn advance(lesson: &State, ac: &sim::Aircraft, flight: &Flight, stalled: bool, combat: Option<&Combat>, dt: f64) -> Option<Run> {
+    match (lesson.run, lesson.known.get(), combat) {
+        (Some(run), Some(known), Some(c)) => Some(lessons::advance(run, ac, &known.limits, &flight.state, stalled, c, dt)),
+        (run, ..) => run,
+    }
+}
+
+/// The lesson that the settings name begins, if the aircraft has the guns
+/// for it: at the sun's highest there on the flight's day, calm and clear.
+pub(crate) fn starting(app: &mut App) {
+    let named = app.start.settings.lesson.as_deref().and_then(lessons::plan::named);
+    app.lesson.run = named.filter(|_| app.aircraft.guns().is_some()).map(|n| Run::new(n, 0));
+    app.lesson.ended = None;
+    if app.lesson.run.is_none() {
+        return;
+    }
+    let day = sky::time::DAY;
+    let noon = (0.5 - app.site.start().lon / std::f64::consts::TAU).rem_euclid(1.0) * day;
+    let utc = (app.flight.utc / day).floor() * day + noon;
+    let weather = crate::settings::Settings { wind: (0.0, 0.0), ..Default::default() }.weather();
+    app.flight.weather = weather;
+    app.flight.utc = utc;
+    app.renderer.set_atmosphere(&crate::render_atmosphere(&app.atmosphere, &weather));
+    app.renderer.set_stars(&crate::render_stars(&app.stars, utc));
+}
+
+/// The lesson's step from its start again, as the player asks for it.
+pub(crate) fn again(app: &mut App) {
+    if let Some(run) = app.lesson.run {
+        app.lesson.run = Some(Run { mistakes: run.mistakes, ..Run::new(run.lesson, run.from()) });
+    }
+}
+
+/// After a frame: the lesson as `run` left it. A step that starts is put at
+/// its place, and one done opens the menu's lessons.
+pub(crate) fn follow(app: &mut App, run: Option<Run>) {
+    app.lesson.run = run;
+    if let Some(run) = run.filter(|r| r.place && app.placing.is_none()) {
+        crate::place_for_now(app, crate::Placing::Round);
+        app.lesson.run = Some(Run { place: false, ..run });
+        crate::repicture(app);
+    }
+    let now = crate::platform::utc_ms() / 1000.0;
+    if let Some(run) = app.lesson.run.filter(|r| r.ended) {
+        let mut done = done(app);
+        if !done.contains(&run.lesson) {
+            done.push(run.lesson);
+            let names: Vec<&str> = done.iter().map(|&n| LESSONS[n].id).collect();
+            crate::gamepad::save_lessons(&app.window, &names);
+        }
+        leave(app);
+        app.lesson.ended = Some((run.lesson, now + END));
+        crate::remember(app, &[]);
+    }
+    if let Some((lesson, _)) = app.lesson.ended.filter(|&(_, until)| now > until) {
+        app.lesson.ended = None;
+        if app.pause.is_none() {
+            crate::pause::open_lessons(app, (lesson + 1) % LESSONS.len());
+        }
+    }
+}
+
+/// The lesson is over, and the flight goes on, free.
+pub(crate) fn leave(app: &mut App) {
+    app.lesson.run = None;
+    app.lesson.ended = None;
+    app.start.settings.lesson = None;
+    app.start.settings.mode = Mode::Free;
+    app.combat = None;
+}
+
+/// The lessons done, by their places in `LESSONS`.
+pub(crate) fn done(app: &App) -> Vec<usize> {
+    crate::gamepad::saved_lessons(&app.window).iter().filter_map(|n| lessons::plan::named(n)).collect()
+}
+
+/// The name of a lesson.
+pub(crate) fn name(lesson: usize) -> &'static str {
+    lessons::words::words(LESSONS[lesson].id, session::tutorial::Family::Keys)
+}
+
+/// The one that runs.
+pub(crate) fn running(app: &App) -> Option<usize> {
+    app.lesson.run.map(|r| r.lesson)
+}
+
+fn aid(app: &App) -> Aid {
+    let (Some(run), Some(known), Some(c), Some(guns)) = (app.lesson.run, app.lesson.known.get(), app.combat.as_ref(), app.aircraft.guns()) else { return Aid::default() };
+    match c.enemies.first() {
+        Some(e) if c.targets[e.target].up() && run.again <= 0.0 => guide::aid(run.step().guide, run.step().script, &known.limits, guns, (&e.state, run.rate), &app.flight.state),
+        _ => Aid::default(),
+    }
+}
+
+fn sentence(app: &App, run: &Run) -> String {
+    let family = crate::tutorial::family(app);
+    crate::tutorial::named_as(app, lessons::words::sentence(run, family), family)
+}
+
+/// Says in `data-lesson` where the lesson is: see the module.
+pub(crate) fn publish(app: &mut App, view: &render::View) {
+    let mark = aid(app).mark.and_then(|m| crate::air_combat::projected(view, m));
+    let aspect = app.renderer.size().0 as f32 / app.renderer.size().1 as f32;
+    let shown = match app.lesson.run {
+        Some(run) => Some(serde_json::json!({
+            "lesson": run.lesson().id,
+            "step": run.step,
+            "of": run.lesson().steps.len(),
+            "words": sentence(app, &run),
+            "hint": run.hint.map(|h| format!("{h:?}")),
+            "again": run.again > 0.0,
+            "stands": run.stands(),
+            "mistakes": run.mistakes,
+            "mark": mark.map(|[x, y]| [x / aspect, y]),
+        })),
+        None => app.lesson.ended.map(|_| serde_json::json!({ "ended": true })),
+    }
+    .map(|v| v.to_string());
+    if shown != app.lesson.shown {
+        crate::set_body(&app.window, "data-lesson", shown.as_deref());
+        app.lesson.shown = shown;
+    }
+}
+
+/// The lines in the world and the panel over the flight. Nothing while
+/// paused.
+pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
+    if app.pause.is_some() {
+        return;
+    }
+    if let Some((lesson, _)) = app.lesson.ended {
+        let words = lessons::words::words("end", session::tutorial::Family::Keys);
+        crate::tutorial::panel(app, frame, name(lesson), "", words, None);
+    }
+    let Some(run) = app.lesson.run else { return };
+    let count = format!("{}/{}", run.step + 1, run.lesson().steps.len());
+    // While the flight stands for the words, a bar that runs out.
+    let waits = (run.reads > 0.0).then_some((run.reads / READS) as f32);
+    let foot = crate::tutorial::panel(app, frame, name(run.lesson), &count, &sentence(app, &run), waits);
+    lines(view, frame, &aid(app), foot);
+    if run.again > 0.0 {
+        crate::tutorial::try_again(frame);
+    }
+}
+
+/// The mark and the lines in the world, under the panel, whose lower edge
+/// is `foot`. The lines go out before they reach it. A mark out of the
+/// picture or behind the panel is held at the edge, with a pointer.
+fn lines(view: &render::View, frame: &mut Frame, aid: &Aid, foot: f32) {
+    let u = frame.text_size / 8.0;
+    let (w, h) = (frame.size.0 as f32, frame.size.1 as f32);
+    let f = h / 2.0 / (view.fov_y / 2.0).tan();
+    let seen = |at: &DVec3| view.camera_rot.conjugate() * (*at - view.camera_pos).as_vec3();
+    // Each stretch as far as it is ahead of the camera.
+    let mut curve = |points: &[DVec3], width: f32, color: [f32; 4]| {
+        for (wide, c) in [(width + 2.0 * u, SHADE), (width, color)] {
+            for (i, pair) in points.windows(2).enumerate() {
+                let (a, b) = (seen(&pair[0]), seen(&pair[1]));
+                let near = -1.0f32;
+                if a.z > near && b.z > near {
+                    continue;
+                }
+                let cut = |p: glam::Vec3, q: glam::Vec3| if p.z > near { p + (q - p) * ((near - p.z) / (q.z - p.z)) } else { p };
+                let on = |p: glam::Vec3| [w / 2.0 - p.x / p.z * f, h / 2.0 + p.y / p.z * f];
+                // It comes in softly at its beginning.
+                let (from, to) = (on(cut(a, b)), on(cut(b, a)));
+                let under = (((from[1] + to[1]) / 2.0 - foot) / (24.0 * u)).clamp(0.0, 1.0);
+                let fade = ((i as f32 + 1.0) / 3.0).min(1.0) * under;
+                if fade > 0.0 {
+                    frame.smooth_line(from, to, wide, [c[0], c[1], c[2], c[3] * fade]);
+                }
+            }
+        }
+    };
+    curve(&aid.path, u, [INK[0], INK[1], INK[2], 0.75]);
+    curve(&aid.way, 2.0 * u, GOLD);
+    // The mark: a diamond, open, as large however far it is.
+    let Some(mark) = aid.mark else { return };
+    let ([x, y], out) = lessons::guide::held(seen(&mark), f, [w, h], [24.0 * u, foot + 24.0 * u, w - 24.0 * u, h - 48.0 * u]);
+    let r = 9.0 * u;
+    let corners = [[x, y - r], [x + r, y], [x, y + r], [x - r, y]];
+    for (wide, c) in [(4.0 * u, SHADE), (2.0 * u, GOLD)] {
+        for i in 0..4 {
+            frame.smooth_line(corners[i], corners[(i + 1) % 4], wide, c);
+        }
+    }
+    if let Some([dx, dy]) = out {
+        let corner = |along: f32, side: f32| [x + (dx * along - dy * side) * u, y + (dy * along + dx * side) * u];
+        frame.polygon(&[corner(21.0, 0.0), corner(11.0, 7.0), corner(11.0, -7.0)], SHADE);
+        frame.polygon(&[corner(19.0, 0.0), corner(12.0, 5.0), corner(12.0, -5.0)], GOLD);
+    }
+}

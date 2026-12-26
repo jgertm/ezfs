@@ -348,6 +348,7 @@ genrule(
     srcs = [
         "//app:drawn_strings",
         "//input:drawn_strings",
+        "//lessons:drawn_strings",
         "//session:drawn_strings",
     ] + glob(["src/**/*.rs"]),
     outs = ["glyphs_checked.txt"],

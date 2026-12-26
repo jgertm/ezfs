@@ -56,6 +56,21 @@ pub fn save_tuning(window: &Window, id: &str, tuning: &input::tuning::Tuning) {
     }
 }
 
+/// The fighter lessons done (`crate::lesson`), `ezfs.lessons.v1`: a JSON
+/// list of their names.
+const LESSONS_KEY: &str = "ezfs.lessons.v1";
+
+pub fn saved_lessons(window: &Window) -> Vec<String> {
+    let json = storage(window).and_then(|s| s.get_item(LESSONS_KEY).ok().flatten());
+    json.and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
+}
+
+pub fn save_lessons(window: &Window, done: &[&str]) {
+    if let (Some(storage), Ok(json)) = (storage(window), serde_json::to_string(done)) {
+        let _ = storage.set_item(LESSONS_KEY, &json);
+    }
+}
+
 /// The mouse yoke's tuning, as the address writes it (`settings.rs`):
 /// `ezfs.mouse.v1`; none at the default.
 const MOUSE_KEY: &str = "ezfs.mouse.v1";
