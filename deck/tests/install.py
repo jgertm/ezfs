@@ -14,6 +14,7 @@ import argparse
 import http.server
 import json
 import os
+import shlex
 import struct
 import subprocess
 import sys
@@ -62,7 +63,18 @@ def vdf_write(m):
     return bytes(out) + b"\x08"
 
 
+SITE = "https://ezfs.fly"
+COPY = "/tmp/ezfs-deck.py"
 OTHER = {"appid": -123456, "appname": "Another Game", "exe": '"/home/deck/other/game"', "StartDir": '"/home/deck/other/"', "LastPlayTime": 1700000000, "tags": {"0": "favourite"}}
+
+
+CURL = """#!/usr/bin/env python3
+import sys, urllib.request
+flags, url, o, path = sys.argv[1:]
+assert (flags, o) == ("-fsSL", "-o")
+request = urllib.request.Request(url, headers={"User-Agent": "curl/8"})
+open(path, "wb").write(urllib.request.urlopen(request).read())
+"""
 
 
 class Served:
@@ -75,6 +87,10 @@ class Served:
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         Served.asked.append(self.path)
+        # Cloudflare's Browser Integrity Check refuses Python's own name.
+        if self.headers.get("User-Agent", "").startswith("Python-urllib"):
+            self.send_error(403)
+            return
         parts = self.path.lstrip("/").split("/")
         if parts[0] == "deck":
             path = Served.root / "site" / "/".join(parts[1:])
@@ -123,6 +139,10 @@ def main():
     (bin_ / "python3").symlink_to(sys.executable)
     (bin_ / "pgrep").write_text("#!/bin/sh\nexit 1\n")
     (bin_ / "pgrep").chmod(0o755)
+    # SteamOS has curl; the machines that run this test do not. This one
+    # takes the arguments of install.desktop, and no others.
+    (bin_ / "curl").write_text(CURL)
+    (bin_ / "curl").chmod(0o755)
     env = {
         "HOME": str(home),
         "PATH": f"{bin_}:/bin:/usr/bin:{os.environ.get('PATH', '')}",
@@ -152,10 +172,17 @@ def main():
             check(done.returncode == 0, f"{' '.join(map(str, command[:3]))} … succeeds")
         return done
 
-    # 1. Install.
+    # 1. Install, with the command of the file that the page gives. The
+    # server here stands in for the site. A copy of the installer goes to
+    # a directory of the test's own.
     Served.root = v1
     m1 = json.loads((v1 / "site" / "manifest.json").read_text())
-    run(sys.executable, installer, "install", "--site", origin, "--data", origin, "--steam-restart", "no")
+    entry = (v1 / "site" / "install.desktop").read_text()
+    line = next(l.removeprefix("Exec=") for l in entry.splitlines() if l.startswith("Exec="))
+    check("Terminal=true" in entry and SITE in line and COPY in line, "the page's file runs in a terminal")
+    line = line.replace(SITE, origin).replace(COPY, str(work / "ezfs-deck.py"))
+    line = line.replace(" install;", f" install --site {origin} --data {origin} --steam-restart no;")
+    run(*shlex.split(line), ok=False)
     current = root / "current"
     check(current.is_symlink() and os.readlink(current) == f"versions/{m1['version']}", "current is the version installed")
     names = [name for part in m1["parts"] for name in part["files"]]
