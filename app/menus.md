@@ -112,7 +112,7 @@ Under the bar, it shows the step number of the three steps (download, compile, d
 Without a connection, it shows `No connection` as the step.
 A failed start or a stop of the program shows the message, Reload, and Default start. It shows the first error, because a later error can hide the cause. Default start opens the page without address settings.
 Without WebGPU, the message is three readouts: what the simulator needs, which browsers have it, and the state of this browser.
-The OpenStreetMap notice is on a small panel at the bottom of the picture.
+The OpenStreetMap notice is on a small panel at the bottom of the screen, also with the touch controls.
 The frame rate shows only with `?telemetry`.
 
 ## Lost connection

@@ -247,3 +247,38 @@ fn a_finger_held_resets_the_pad() {
     until(&mut sim, 3000, "the hold", |sim| pause(sim)["rows"].to_string().contains("Dead zone   12 %"));
     sim.touch_up(1);
 }
+
+/// An iPhone in Safari, upright and on its side: each row of the menu that
+/// has a screen opens it, wherever on the row the finger is.
+#[test]
+fn each_row_opens_its_screen_on_a_phone() {
+    let mut sim = start();
+    let mut wrong = Vec::new();
+    for (w, h) in [(390.0, 699.0), (750.0, 365.0)] {
+        sim.resize((w * RATIO) as u32, (h * RATIO) as u32);
+        sim.show_touch(Some((w as f64, h as f64)));
+        frames(&mut sim, 2);
+        for label in ["Aircraft", "Airport", "Weather", "Time", "Weight & balance", "Controls", "Credits"] {
+            for at in [0.1, 0.5, 0.9] {
+                // Closed and opened again, the list is at its top. The flight
+                // goes on once what the menu staged is ready.
+                while sim.body("data-pause").is_some() {
+                    headless::key(&mut sim, "Escape");
+                    until(&mut sim, 600, "the menu idle", |sim| sim.body("data-pause").is_none() || pause(sim)["busy"] == false);
+                }
+                headless::key(&mut sim, "Escape");
+                assert_eq!(menu(&sim), "Paused");
+                reveal(&mut sim, label);
+                let r = row(&sim, label).unwrap_or_else(|| panic!("{w} by {h}: no {label}: {}", sim.touch_drawn()));
+                let (x, y) = point(&r, (at, 0.5));
+                sim.touch_down(1, x, y);
+                sim.touch_up(1);
+                frames(&mut sim, 2);
+                if menu(&sim) != label {
+                    wrong.push(format!("{w} by {h}: {label} at {at}: {:?}", menu(&sim)));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
