@@ -115,6 +115,8 @@ fn duels(ac: &Aircraft, heading: f64, hand: Hand, seconds: f64) -> Went {
                 pilot.mind = Mind::Attack;
             }
             pilot.saw = near.map(|_| Seen { time: c.time(), pos: prey.pos, vel: prey.vel });
+            // A player does not tire.
+            pilot.tired = 0.0;
             pilot = pilot.advance(ac, &earth, &prey, &hazards, c.place, c.steps + i);
         }
         let from = pilot.state.pos;
@@ -142,13 +144,16 @@ fn duels(ac: &Aircraft, heading: f64, hand: Hand, seconds: f64) -> Went {
 }
 
 /// The balance of the game, as a table of pilots, for who changes its
-/// numbers: `--test_arg=--ignored --test_arg=--nocapture`. Five minutes.
+/// numbers: `--test_arg=--ignored --test_arg=--nocapture`. It takes five
+/// minutes, or with `--runs_per_test=10` one, a pilot in each run.
 #[test]
 #[ignore]
 fn measured() {
     let fleet = [aircraft("f4u"), aircraft("t38a")];
     let hands = [Hand { skill: 0.3, late: 0.5 }, Hand { skill: 0.6, late: 0.5 }, Hand { skill: 0.6, late: 0.0 }, Hand { skill: 1.0, late: 0.5 }, Hand { skill: 1.0, late: 0.0 }];
     let games: Vec<_> = (0..2).flat_map(|a| hands.into_iter().flat_map(move |hand| (0..12).map(move |n| (a, 0.2 + 0.52 * f64::from(n), hand)))).collect();
+    let run = std::env::var("TEST_RUN_NUMBER").ok();
+    let games: Vec<_> = games.chunks(12).enumerate().filter(|(n, _)| run.as_ref().is_none_or(|run| run.parse() == Ok(n + 1))).flat_map(|(_, games)| games.to_vec()).collect();
     let ended = laps::parallel::map_singly(&games, |_, &(a, heading, hand)| duels(&fleet[a], heading, hand, 600.0));
     for (games, went) in games.chunks(12).zip(ended.chunks(12)) {
         let (a, _, hand) = games[0];
@@ -157,34 +162,49 @@ fn measured() {
         let mut lives: Vec<f64> = went.iter().map(|w| w.round.time()).collect();
         lives.sort_by(f64::total_cmp);
         println!(
-            "TABLE {} skill {} late {}: a kill each {:.0} s, first kill {:.0} s, lost {} of 12 ({} shot down), median round {:.0} s, alone {:.0} %, waves {:.1}, taken {:.0}/min, enemies fire {:.1} s/min",
+            "TABLE {} skill {} late {}: a kill each {:.0} s, first kill {:.0} s, lost {} of 12 ({} shot down), median round {:.0} s, alone {:.0} %, longest without a kill {:.0} s, waves {:.1}, taken {:.0}/min, enemies fire {:.1} s/min",
             fleet[a].name, hand.skill, hand.late, time / sum(&|w| w.downs.len() as f64).max(1.0), sum(&|w| w.downs.first().copied().unwrap_or(600.0)) / 12.0,
             went.iter().filter(|w| matches!(w.round.over, Some(combat::Over::Lost { .. }))).count(), went.iter().filter(|w| w.round.hurt >= 1.0).count(),
-            lives[6], 100.0 * sum(&|w| w.alone) / time, sum(&|w| w.round.wave as f64 + 1.0) / 12.0, 60.0 * sum(&|w| f64::from(w.round.taken)) / time, 60.0 * sum(&|w| w.shot_at) / time
+            lives[6], 100.0 * sum(&|w| w.alone) / time, sum(&|w| w.downs.iter().copied().chain([w.round.time()]).scan(0.0, |last, d| Some(d - std::mem::replace(last, d))).fold(0.0, f64::max)) / 12.0, sum(&|w| w.round.wave as f64 + 1.0) / 12.0, 60.0 * sum(&|w| f64::from(w.round.taken)) / time, 60.0 * sum(&|w| w.shot_at) / time
         );
     }
 }
 
 /// A good pilot gets some way through the waves of Corsairs, and not
-/// always to the end. In the Talon each enemy takes a minute or two.
+/// always to the end. The enemies shoot at who fights them, not only at
+/// who flies straight.
 #[test]
 fn waves_stretch_a_good_player() {
-    let fleet = [aircraft("f4u"), aircraft("t38a")];
-    let corsairs = (0..6).map(|n| (0, 0.5 + f64::from(n), 1.0, 720.0));
-    let talons = [1.0, 0.6].into_iter().flat_map(|skill| (0..12).map(move |n| (1, 0.2 + 0.52 * f64::from(n), skill, 400.0)));
-    let games: Vec<_> = corsairs.chain(talons).collect();
-    let ended = laps::parallel::map_singly(&games, |_, &(a, heading, skill, seconds)| duels(&fleet[a], heading, Hand { skill, late: 0.0 }, seconds));
-    let (corsairs, talons) = ended.split_at(6);
-    let won = |least: usize| corsairs.iter().filter(|w| w.round.wave >= least).count();
-    println!("Corsairs: {} won a wave, {} two, {} four", won(1), won(2), won(4));
+    let ac = aircraft("f4u");
+    let headings: Vec<f64> = (0..6).map(|n| 0.5 + f64::from(n)).collect();
+    let ended = laps::parallel::map_singly(&headings, |_, &heading| duels(&ac, heading, Hand { skill: 1.0, late: 0.0 }, 540.0));
+    let won = |least: usize| ended.iter().filter(|w| w.round.wave >= least).count();
+    let shot_at = ended.iter().filter(|w| w.shot_at > 0.0).count();
+    println!("{} won a wave, {} two, {} four; {shot_at} of 6 shot at", won(1), won(2), won(4));
+    let cleared = ended.iter().filter(|w| w.round.wave + 1 == w.round.waves() && w.round.enemies.iter().all(|e| !w.round.targets[e.target].up())).count();
+    assert!(won(1) >= 5 && won(2) >= 3 && cleared < 6 && shot_at == 6);
+}
+
+/// In the Talon each enemy takes a minute or two. `//combat:talons_test`
+/// runs this one.
+#[test]
+fn talons_take_a_minute_or_two() {
+    let ac = aircraft("t38a");
+    let games: Vec<_> = [1.0, 0.6].into_iter().flat_map(|skill| (0..12).map(move |n| (0.2 + 0.52 * f64::from(n), skill))).collect();
+    let ended = laps::parallel::map_singly(&games, |_, &(heading, skill)| duels(&ac, heading, Hand { skill, late: 0.0 }, 400.0));
     let each = |games: &[Went]| games.iter().map(|w| w.round.time()).sum::<f64>() / games.iter().map(|w| w.downs.len() as f64).sum::<f64>();
-    let (good, fair) = (each(&talons[..12]), each(&talons[12..]));
-    println!("Talons: an enemy each {good:.0} s, and {fair:.0} s for a fair pilot");
-    let cleared = corsairs.iter().filter(|w| w.round.wave + 1 == w.round.waves() && w.round.enemies.iter().all(|e| !w.round.targets[e.target].up())).count();
-    assert!(won(1) >= 5 && won(2) >= 3 && cleared < 6);
-    assert!(good < 150.0 && fair < 200.0);
-    // The enemies shoot at who fights them, not only at who flies straight.
-    let under_fire = |games: &[Went]| games.iter().filter(|w| w.shot_at > 0.0).count();
-    println!("Shot at: {} of 6 Corsairs, {} of 24 Talons", under_fire(corsairs), under_fire(talons));
-    assert!(under_fire(corsairs) == 6 && under_fire(talons) >= 12);
+    let (good, fair) = (each(&ended[..12]), each(&ended[12..]));
+    let shot_at = ended.iter().filter(|w| w.shot_at > 0.0).count();
+    println!("An enemy each {good:.0} s, and {fair:.0} s for a fair pilot; {shot_at} of 24 shot at");
+    assert!(good < 150.0 && fair < 200.0 && shot_at >= 12);
+}
+
+/// Two who circle after each other do not do so for ever: the enemy tires.
+/// In these rounds a good pilot meets one that circles with it after 140 to
+/// 170 s.
+#[test]
+fn nobody_circles_for_ever() {
+    let ac = aircraft("f4u");
+    let ended = laps::parallel::map_singly(&[0.72, 5.92], |_, &heading| duels(&ac, heading, Hand { skill: 1.0, late: 0.0 }, 300.0));
+    assert!(ended.iter().all(|w| w.downs.len() >= 5), "{:?}", ended.iter().map(|w| &w.downs).collect::<Vec<_>>());
 }

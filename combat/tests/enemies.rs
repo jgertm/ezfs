@@ -64,7 +64,16 @@ fn no_enemy_flies_into_the_ground() {
         let place = Place { lat: lat.to_radians(), lon: lon.to_radians(), heading };
         let (mut least, mut most, mut stalled, mut minds) = (f64::MAX, 0.0f64, 0, [0usize; 3]);
         let mut trail = [Vec::new(), Vec::new()];
+        let (mut crashed, mut bent, mut rammed) = (0, 0, None);
         let c = play(&fleet[a], &earth, &place, 120.0, &mut |c, _| {
+            // The player here flies through whatever is in its way: what it
+            // rams falls, and did not fly into the ground.
+            if c.struck {
+                rammed.get_or_insert(c.time());
+                return;
+            }
+            crashed = c.enemies.iter().filter(|e| e.state.crashed).count();
+            bent = c.enemies.iter().filter(|e| !e.state.damage.is_whole()).count();
             for e in c.enemies.iter().filter(|e| !e.state.crashed) {
                 let t = sim::telemetry(&fleet[a], &earth, &e.state);
                 least = least.min(t.height);
@@ -76,15 +85,14 @@ fn no_enemy_flies_into_the_ground() {
                 }
             }
         });
-        let crashed = c.enemies.iter().filter(|e| e.state.crashed).count();
-        let bent = c.enemies.iter().filter(|e| !e.state.damage.is_whole()).count();
-        println!("{} at {lat} {lon}, {heading}: least height {least:.0} m, most {most:.1} g, stalled {stalled} of {} frames, minds {minds:?}, {crashed} crashed, {bent} bent", fleet[a].name, c.steps as usize / FRAME);
+        println!("{} at {lat} {lon}, {heading}: least height {least:.0} m, most {most:.1} g, stalled {stalled} of {} frames, minds {minds:?}, {crashed} crashed, {bent} bent, rammed {rammed:?}", fleet[a].name, c.steps as usize / FRAME);
         for (trail, _) in trail.iter().zip(&c.enemies).filter(|(_, e)| e.state.crashed) {
             trail.iter().rev().take(30).rev().for_each(|t| println!("    {t}"));
         }
-        (crashed + bent, least)
+        (crashed + bent, least, rammed.is_some())
     });
-    assert!(ended.iter().all(|&(lost, least)| lost == 0 && least > 25.0), "{ended:?}");
+    assert!(ended.iter().filter(|e| e.2).count() <= 3, "{ended:?}");
+    assert!(ended.iter().all(|&(lost, least, _)| lost == 0 && least > 25.0), "{ended:?}");
 }
 
 /// A player settles 500 m behind an enemy, its guns on it: within five
@@ -294,4 +302,16 @@ fn an_enemy_does_not_see_through_what_hides_the_player() {
     assert_eq!(looks(&Earth::SMOOTH, 1300.0, night, false), (false, false));
     assert_eq!(looks(&Earth::SMOOTH, 1300.0, Light { lit: true, ..night }, false), (true, true));
     assert_eq!(looks(&Earth::SMOOTH, 1300.0, night, true), (false, true));
+}
+
+/// A round saved before enemies tired resumes with rested ones.
+#[test]
+fn an_enemy_of_an_older_build_resumes() {
+    let ac = aircraft("f4u");
+    let c = combat::begin(&ac, &Earth::SMOOTH, &Place { lat: 0.65, lon: -2.13, heading: 1.0 });
+    let mut saved = serde_json::to_value(&c).unwrap();
+    for e in saved["enemies"].as_array_mut().unwrap() {
+        ["tired", "rests"].iter().for_each(|field| assert!(e.as_object_mut().unwrap().remove(*field).is_some(), "{field}"));
+    }
+    assert_eq!(serde_json::from_value::<Combat>(saved).unwrap().enemies, c.enemies);
 }

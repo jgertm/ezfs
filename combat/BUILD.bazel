@@ -91,9 +91,37 @@ rust_test(
         "tests/common.rs",
         "tests/waves.rs",
     ],
+    args = ["--skip=talons"],
     crate_root = "tests/waves.rs",
     data = [
         "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/t38a:flight",
+    ],
+    edition = "2024",
+    env = {"EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = [
+        ":combat",
+        "//laps",
+        "//noise",
+        "//sim",
+        "@crates//:glam",
+    ],
+)
+
+# The same in the Talon, beside the others: its rounds are half the work.
+rust_test(
+    name = "talons_test",
+    size = "small",
+    # Up to 150 s on a machine with four cores.
+    timeout = "moderate",
+    srcs = [
+        "tests/common.rs",
+        "tests/waves.rs",
+    ],
+    args = ["talons"],
+    crate_root = "tests/waves.rs",
+    data = [
         "//assets/aircraft/t38a:flight",
     ],
     edition = "2024",
