@@ -7,6 +7,7 @@
 //! - `round`: the round itself, `Combat`, and how a frame advances it
 //!   (`round::tick`): the guns, the rounds in flight, hits, the score.
 //! - `enemy`: an enemy aircraft and the pilot who flies it.
+//! - `health`: what the enemies' rounds do to the player, and how it heals.
 //! - `heard`: what a listener hears of it.
 //! - `look`: what one aircraft sees of another.
 //! - `radar`: where a target is from the aircraft, and which way it goes.
@@ -17,6 +18,7 @@
 
 pub mod enemy;
 pub mod field;
+pub mod health;
 pub mod heard;
 pub mod look;
 pub mod radar;

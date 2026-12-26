@@ -109,7 +109,9 @@ fn a_pilot_shoots_targets_down_and_scores() {
     eprintln!("combat: {} fired, {} hit, {} points, {} left after {} s", end["fired"], end["hits"], end["score"], end["left"], end["time"]);
     assert!(end["left"].as_u64().unwrap() <= 10, "{end}");
     let down: u64 = end["targets"].as_array().unwrap().iter().filter(|t| t["up"] == false).map(|t| match t["kind"].as_str().unwrap() { "Balloon" => 100, "Zeppelin" => 500, _ => 1000 }).sum();
-    assert_eq!(end["score"], down);
+    // The second counts twice if it is soon after the first.
+    let score = end["score"].as_u64().unwrap();
+    assert!((down..=2 * down).contains(&score), "{end}");
     // Enter and the pad's View leave a round under way as it is.
     let stick = &mut pad("stick", "standard");
     restart_does_nothing(&mut sim, stick);
@@ -501,4 +503,32 @@ fn an_aircraft_without_a_choice_shows_no_armament() {
     act(&mut sim, "aircraft", "c172sp");
     until(&mut sim, 900, "the Skyhawk's files", |sim| pause(sim)["busy"] != true);
     assert_eq!(rows(&sim), 0);
+}
+
+/// An aircraft that flies in a wide circle is hit, by what the display says it
+/// can take less, and later it can take more again: it heals.
+#[test]
+fn the_aircraft_heals_after_hits() {
+    let mut sim = round();
+    let hurt = |sim: &Sim| combat(sim)["hurt"].as_f64().unwrap();
+    let mut stick = pad("stick", "standard");
+    let mut wait = |sim: &mut Sim, what: &str, done: &dyn Fn(&Value) -> bool| {
+        let found = (0..(240.0 * RATE) as usize).any(|_| {
+            // Round in a wide circle, near the enemies.
+            let f = flight(sim);
+            stick.axes[0] = (0.03 * (30.0 - f["bank"].as_f64().unwrap())).clamp(-1.0, 1.0);
+            stick.axes[1] = (0.05 * (4.0 - f["pitch"].as_f64().unwrap())).clamp(-0.5, 0.5);
+            stick.timestamp += 1.0;
+            sim.set_pads(vec![stick.clone()]);
+            step(sim);
+            done(&combat(sim))
+        });
+        assert!(found, "{what}: {}", combat(sim));
+    };
+    wait(&mut sim, "a hit", &|c| c["taken"].as_u64() > Some(0));
+    assert!(hurt(&sim) > 0.0 && combat(&sim)["heals"] == false);
+    wait(&mut sim, "healing", &|c| c["heals"] == true);
+    let most = hurt(&sim);
+    (0..30).for_each(|_| step(&mut sim));
+    assert!(hurt(&sim) < most || combat(&sim)["heals"] == false, "{}", combat(&sim));
 }

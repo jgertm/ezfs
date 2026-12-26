@@ -28,7 +28,7 @@ const WAITS: f64 = 4.0;
 pub(crate) fn after(ac: &Aircraft, earth: &Earth, before: &Flight, flown: &sim::State, flight: &Flight, combat: Option<&Combat>) -> Flight {
     let met = combat.filter(|_| flight.wreck.is_none() && !flown.crashed).and_then(|c| match c.struck {
         true if c.hurt < 1.0 => Some(Met::Aircraft),
-        struck => (struck || flown.damage != flight.state.damage).then_some(Met::Rounds),
+        struck => (struck || !c.wounds.is_empty()).then_some(Met::Rounds),
     });
     session::ending::after(ac, earth, before, flown, flight, met)
 }

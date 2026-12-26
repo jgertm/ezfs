@@ -19,6 +19,7 @@ use sim::{Aircraft, DT, Earth, State};
 
 use crate::enemy::{Enemy, Hazard, Mind, Player, Post};
 use crate::field::{self, Place, WAVES};
+use crate::health::{HEALS, Health, WAITS};
 use crate::look::Light;
 
 /// What the time bonus starts from, and when it reaches zero, s.
@@ -42,11 +43,21 @@ pub const RECENT: usize = 16;
 /// The most puffs there are at once.
 const PUFFS: usize = 500;
 
+/// The smoke of an enemy that has taken a share of what it can: from which
+/// share on, and its radius, m; and from which share it is in flames.
+const TRAILS: [(f64, f64); 3] = [(0.2, 0.7), (0.5, 1.5), (0.75, 2.4)];
+const FLAMES: f64 = 0.75;
+
 /// How long after a wave the next one comes, s.
-const PAUSE: f64 = 6.0;
+const PAUSE: f64 = 3.0;
+
+/// How soon after another a target must go down to count for more, s, and
+/// the most times its points it can count.
+const SERIES: f64 = 30.0;
+const TIMES: u32 = 5;
 
 /// The hits of a 20 mm explosive shell that the player's aircraft takes:
-/// twice an enemy's (`Kind::strength`), a game's number.
+/// three times an enemy's (`Kind::strength`), a game's number.
 const HOLDS: f64 = 10.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,7 +105,7 @@ impl Kind {
         match self {
             Kind::Balloon => 6.0,
             Kind::Zeppelin => 70.0,
-            Kind::Enemy => 5.0,
+            Kind::Enemy => 3.0,
         }
     }
 
@@ -191,24 +202,25 @@ impl Wound {
         Wound { part, worn: damage / holds(part), fire: ac.tank_near(at, 0.5).or(engine).filter(|_| luck < 0.25 * damage) }
     }
 
-    fn on(self, ac: &Aircraft, damage: Damage) -> Damage {
+    pub(crate) fn on(self, ac: &Aircraft, damage: Damage) -> Damage {
         let worn = damage.struck(ac, self.part, self.worn);
         self.fire.map_or(worn, |part| worn.lit(part, 0.5))
     }
 }
 
-/// The aircraft after the hits of the last frame: lost, once it has taken
-/// all that it can, and whole again as a new wave comes.
-pub fn suffered(c: &Combat, ac: &Aircraft, s: &State) -> State {
-    let s = if c.mended { serviced(s) } else { *s };
-    let damage = c.wounds.iter().fold(s.damage, |damage, wound| wound.on(ac, damage));
-    State { damage, crashed: s.crashed || c.struck, ..s }
-}
-
-/// The aircraft as a new wave finds it: made ready again in the air, whole
-/// and with its tanks full.
-fn serviced(s: &State) -> State {
-    State { damage: Damage::default(), ..sim::fuel::refilled(*s) }
+/// The round and the aircraft after the hits of the last frame: lost, once
+/// it has taken all that it can, or a little nearer to whole (`health`). A
+/// new wave fills its tanks, and all of its damage begins to heal.
+pub fn suffered(c: Combat, ac: &Aircraft, s: &State) -> (Combat, State) {
+    if s.crashed || c.struck {
+        let damage = c.wounds.iter().fold(s.damage, |damage, wound| wound.on(ac, damage));
+        return (c, State { damage, crashed: true, ..*s });
+    }
+    let s = if c.mended { sim::fuel::refilled(*s) } else { *s };
+    let was = c.health.clone();
+    let was = if c.mended { was.eased(&s.damage) } else { was };
+    let (health, damage) = was.after(ac, &s.damage, &c.wounds, c.time());
+    (Combat { health, ..c }, State { damage, ..s })
 }
 
 /// A gun, by the round's clock.
@@ -278,11 +290,20 @@ pub enum Happened {
     Hit,
     /// The player's aircraft is hit.
     Struck,
-    Down { points: u32 },
+    /// `points` is with all `times` that the target counts.
+    Down {
+        points: u32,
+        #[serde(default = "once")]
+        times: u32,
+    },
     /// A wave has come: 2 for the second.
     Wave { number: u32 },
     Cleared { bonus: u32 },
     Lost,
+}
+
+fn once() -> u32 {
+    1
 }
 
 /// Something that happened, for the callouts and the sound.
@@ -351,6 +372,9 @@ pub struct Combat {
     /// What it has taken, of what it can take, as a target's.
     #[serde(default)]
     pub hurt: f64,
+    /// How its aircraft heals.
+    #[serde(default)]
+    pub health: Health,
     /// The enemies' shots: how many, the last instants, and which of them
     /// fired the last.
     #[serde(default)]
@@ -370,6 +394,9 @@ pub struct Combat {
     pub events: Vec<Event>,
     /// Points for targets, without the time's bonus.
     pub score: u32,
+    /// How many went down, each within `SERIES` of the one before.
+    #[serde(default)]
+    pub series: u32,
     /// Rounds fired, and rounds that hit.
     pub fired: u32,
     pub hits: u32,
@@ -458,6 +485,8 @@ pub fn begin(ac: &Aircraft, earth: &Earth, place: &Place) -> Combat {
         wounds: Vec::new(),
         taken: 0,
         hurt: 0.0,
+        health: Health::default(),
+        series: 0,
         fired_at: 0,
         recent_at: Vec::new(),
         shooter: 0,
@@ -590,6 +619,8 @@ pub fn tick(c: Combat, ac: &Aircraft, earth: &Earth, flown: Flown, trigger: bool
         one(c, ac, earth, flown, trigger, (at(i), at(i + 1)))
     });
     let now = c.time();
+    let rests = c.health.hit.is_none_or(|hit| now - hit >= WAITS);
+    let hurt = if rests && c.wounds.is_empty() && !matches!(c.over, Some(Over::Lost { .. })) { (c.hurt - steps as f64 * DT / HEALS).max(0.0) } else { c.hurt };
     let latest = |mut recent: Vec<f64>| {
         recent.sort_by(f64::total_cmp);
         recent.drain(..recent.len().saturating_sub(RECENT));
@@ -607,7 +638,7 @@ pub fn tick(c: Combat, ac: &Aircraft, earth: &Earth, flown: Flown, trigger: bool
         Some(i) if c.targets[i].up() => Some(i),
         _ => next_target(&c.targets, None, flown.after),
     };
-    Combat { puffs, events, chosen, recent, recent_at, ..c }
+    Combat { hurt, puffs, events, chosen, recent, recent_at, ..c }
 }
 
 /// A round as it is once the aircraft has flown `seconds` straight to
@@ -815,8 +846,7 @@ fn follow(mut c: Combat, ac: &Aircraft, earth: &Earth, player: DVec3, now: f64) 
     c.targets.extend(come.iter().map(target));
     c.events.push(Event { what: Happened::Wave { number: c.wave as u32 + 1 }, time: now, pos: come.first().map_or(player, |e| e.state.pos) });
     c.enemies.extend(come);
-    (c.mended, c.hurt) = (true, 0.0);
-    c.wounds.clear();
+    c.mended = true;
     c
 }
 
@@ -846,8 +876,14 @@ fn fly(mut c: Combat, ac: &Aircraft, earth: &Earth, player: &Player, wind: DVec3
         if !t.up() && every(10) {
             c.puffs.push(Puff { what: Smoke::Fire, pos: tail, vel: e.state.vel * 0.6, born: now, size: 2.6 });
         }
-        if every(if t.up() { 25 } else { 15 }) && (t.damage >= 0.5 || e.state.damage.fire.iter().any(|&f| f > 0.0)) {
-            c.puffs.push(Puff { what: Smoke::Smoke, pos: tail, vel: wind, born: now, size: if t.up() { 1.6 } else { 4.0 } });
+        // The nearer to its end, the thicker the smoke, and at last flames.
+        let worst = t.damage.max(if e.state.damage.fire.iter().any(|&f| f > 0.0) { 0.5 } else { 0.0 });
+        let smoke = if t.up() { TRAILS.iter().rev().find(|s| worst >= s.0).map(|s| (s.1, 20)) } else { Some((4.0, 15)) };
+        if let Some((size, _)) = smoke.filter(|s| every(s.1)) {
+            c.puffs.push(Puff { what: Smoke::Smoke, pos: tail, vel: wind, born: now, size });
+        }
+        if t.up() && worst >= FLAMES && every(10) {
+            c.puffs.push(Puff { what: Smoke::Fire, pos: tail, vel: e.state.vel * 0.8, born: now, size: 1.1 });
         }
         // A fire can do what the rounds did not.
         if t.up() && (e.state.crashed || (!e.state.damage.is_whole() && !fights(ac, &e.state))) {
@@ -885,12 +921,16 @@ fn hit(mut c: Combat, i: usize, ac: &Aircraft, (at, part): (DVec3, Part), damage
 /// A target goes down, for its points.
 fn down(mut c: Combat, i: usize, now: f64, wind: DVec3) -> Combat {
     let t = c.targets[i];
+    let last = c.targets.iter().filter_map(|t| t.down).fold(f64::NEG_INFINITY, f64::max);
+    c.series = if now - last < SERIES { c.series + 1 } else { 1 };
+    let times = c.series.min(TIMES);
+    let points = t.kind.points() * times;
     c.targets[i].down = Some(now);
-    c.score += t.kind.points();
-    c.events.push(Event { what: Happened::Down { points: t.kind.points() }, time: now, pos: t.pos });
+    c.score += points;
+    c.events.push(Event { what: Happened::Down { points, times }, time: now, pos: t.pos });
     match t.kind {
         Kind::Balloon => c.puffs.extend(blast(t.pos, wind, now, 7.0, 3)),
-        Kind::Enemy => c.puffs.extend(blast(t.pos, t.vel * 0.7, now, 5.0, 3)),
+        Kind::Enemy => c.puffs.extend(blast(t.pos, t.vel * 0.7, now, 8.0, 5)),
         // Along its hull.
         Kind::Zeppelin => (-2..=2).for_each(|n| c.puffs.extend(blast(t.pos + t.att * DVec3::new(20.0 * f64::from(n), 0.0, 0.0), wind, now, 16.0, 3))),
     }

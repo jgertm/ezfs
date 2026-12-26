@@ -13,7 +13,8 @@
 //!   of holes; one that is gone has no force. A worn control surface turns
 //!   the flow by that much less. Engines and the propeller lose that share
 //!   of their output. A stopped engine holds its propeller.
-//! - `mass`: a part that is gone takes its mass along.
+//! - `mass`: a part that is gone takes its mass along, and one that is
+//!   nearly gone most of it.
 //! - `ground`: a gear leg that is gone carries nothing, and a hull point
 //!   on a part that is gone touches nothing.
 //!
@@ -157,6 +158,8 @@ const BURN_TIME: f64 = 40.0;
 const SPREAD_TIME: f64 = 80.0;
 /// Time constant with which an engine fire dies without fuel, s.
 const FIRE_DIES: f64 = 5.0;
+/// The share of its work below which a part comes to pieces: a choice.
+const RAGS: f64 = 0.2;
 /// How long a worn engine misses at a time, s, and the share of its power
 /// that it then has. Estimates.
 const MISS: f64 = 0.12;
@@ -188,6 +191,13 @@ impl Damage {
     /// The share of its work that a part still does.
     pub fn left(&self, part: Part) -> f64 {
         1.0 - self.worn(part)
+    }
+
+    /// How much of the part itself is still there, to drag and to weigh:
+    /// all of it until little of its work is left (`RAGS`), and then as
+    /// much less, so that none of its forces ends or begins with a jump.
+    pub fn there(&self, part: Part) -> f64 {
+        (self.left(part) / RAGS).min(1.0)
     }
 
     /// What is left of the power at the propeller's shaft at a time: nothing

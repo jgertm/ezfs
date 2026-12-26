@@ -8,7 +8,7 @@ use sim::{Aircraft, Earth, State, geodesy};
 use sound::blasts::{Blast, Blasts, Guns, HITS};
 use sound::gunfire;
 
-use crate::{Combat, Happened, Kind};
+use crate::{Combat, Event, Happened, Kind};
 
 /// How loud an explosion is at 1 m, Pa, and how long, s (`sound::Blast`):
 /// for the ear, as the guns are.
@@ -22,6 +22,12 @@ const FRESH: f64 = 0.12;
 /// The recoil over the round's own momentum: the gas leaves with the rest.
 /// Estimated.
 const RECOIL: f64 = 1.5;
+
+/// The least that a round of the player's is heard to burst with on a
+/// target, J, and from how far off at most, m: so that each hit is heard. A
+/// game's numbers.
+const STRIKES: f64 = 6000.0;
+const NEAR: f64 = 90.0;
 
 /// How far off an enemy's engine begins to be heard over the player's, and
 /// from where on all of it is, m. Estimates.
@@ -93,7 +99,11 @@ pub fn heard(c: &Combat, ac: &Aircraft, earth: &Earth, state: &State, who: &List
 
     // The rounds that hit, the last first, each heard from where it did.
     let struck = c.events.iter().rev().filter(|e| matches!(e.what, Happened::Hit | Happened::Struck | Happened::Down { .. }));
-    let struck: Vec<_> = struck.take(HITS).map(|e| (e.time, gunfire::hit(guns.round.burst, (who.at - e.pos).to_array(), moves, speed_of_sound))).collect();
+    let hit = |e: &Event| match e.what {
+        Happened::Struck => (guns.round.burst, who.at - e.pos),
+        _ => (guns.round.burst.max(STRIKES), (who.at - e.pos).clamp_length_max(NEAR)),
+    };
+    let struck: Vec<_> = struck.take(HITS).map(|e| (e.time, hit(e))).map(|(time, (burst, to))| (time, gunfire::hit(burst, to.to_array(), moves, speed_of_sound))).collect();
 
     let down = c.targets.iter().filter_map(|t| t.down.map(|time| (time, t.pos, if t.kind == Kind::Balloon { POPS } else { BURNS })));
     let lost = c.wrecked.map(|time| (time, state.pos, BURNS));

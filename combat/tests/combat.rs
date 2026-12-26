@@ -191,7 +191,8 @@ fn a_burst_on_target_brings_it_down_and_scores() {
     assert!(c.time() < 3.0);
     let c = attack(c, &ac, &earth, 2);
     println!("a zeppelin by {:.2} s, {} fired, {} hit", c.time(), c.fired, c.hits);
-    assert_eq!((c.score, c.left(), c.over), (600, 8, None));
+    // The second soon after the first counts twice.
+    assert_eq!((c.score, c.left(), c.over), (100 + 2 * 500, 8, None));
     // The next target is one that is up.
     assert!(c.targets[c.chosen.unwrap()].up());
     // Shot down, it goes down: some seconds later it is far lower.
@@ -403,8 +404,9 @@ fn clearing_the_sky_ends_the_round_with_a_bonus_for_time() {
     let (ac, earth) = (corsair(MACHINE_GUNS), Earth::SMOOTH);
     let c = (0..10).fold(begin(&ac, &earth), |c, i| attack(c, &ac, &earth, i));
     let Some(Over::Cleared { time, bonus: won }) = c.over else { panic!("{} left, over: {:?}", c.left(), c.over) };
-    assert_eq!((c.score, won), (1800, bonus(time)));
-    assert_eq!(c.total(), 1800 + won);
+    // 1800 points, and more for a quick series.
+    assert!(c.score > 1800 && c.score <= 5 * 1800 && c.series == 10);
+    assert_eq!((c.total(), won), (c.score + won, bonus(time)));
     assert!(won > 0);
     // Faster is more, and slow is nothing.
     assert!(bonus(60.0) > bonus(120.0) && bonus(1200.0) == 0 && bonus(2000.0) == 0);

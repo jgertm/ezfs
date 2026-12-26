@@ -530,7 +530,7 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
         let bent = if s.crashed && strip.main { BENT } else { 0.0 };
         let worn = s.damage.worn(strip.part).max(bent);
         if worn > 0.0 {
-            let torn = if worn < 1.0 { TORN * worn } else { 0.0 };
+            let torn = TORN * worn * s.damage.there(strip.part);
             force = force * (1.0 - worn) + flows[i] * (0.5 * a.density * flows[i].length() * strip.area * torn);
             moment *= 1.0 - worn;
             circulation *= 1.0 - worn;

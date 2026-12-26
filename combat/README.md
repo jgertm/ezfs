@@ -19,7 +19,7 @@ The crate `combat` holds the rules, the targets, the enemy pilots, and the round
 ## Rules
 
 A round has eight balloons, two zeppelins, and five waves of enemies. It ends when all of them are down.
-The next wave comes 6 s after the last enemy of a wave goes down. The player's aircraft then has no damage and full tanks.
+The next wave comes 3 s after the last enemy of a wave goes down. The player's aircraft then has full tanks, and all of its damage starts to heal.
 
 | Wave | Enemies | Skill | Enemies that attack at the same time |
 |---|---|---|---|
@@ -39,13 +39,31 @@ An aircraft without guns cannot play. The menu then asks the player to select a 
 | All targets are down | 5000 at time zero. This bonus decreases evenly to zero at 20 minutes. |
 
 A balloon takes 6 hits of a 20 mm shell. A zeppelin takes 70 hits.
-An enemy takes 5 hits, or fewer if it loses a part that it needs. The aircraft of the player takes 10 hits.
+An enemy takes 3 hits, or fewer if it loses a part that it needs. The aircraft of the player takes 10 hits.
 Each hit on an aircraft wears the part that it meets, and the aircraft then flies as its [damage](../sim/src/damage.rs) lets it.
 A hit near a tank or on an engine can start a fire.
 A hit of a 0.50-inch bullet counts as 0.35 of a 20 mm shell. This is the ratio of the muzzle energies.
 A hit of a 7.62 mm bullet counts as 0.16. This is twice the ratio, because the pod has only one gun.
 A crash into the ground or into a target ends the round. The score then has no bonus.
 The ammunition does not end.
+
+A target that goes down less than 30 s after the one before it counts for more: two times its points, then three, to five times.
+
+## Damage and healing
+
+[health.rs](src/health.rs) keeps the damage of the enemies' rounds apart from the damage that the pilot causes.
+
+| After the last hit | The aircraft |
+|---|---|
+| 0 s to 7 s | Stays as it is. A fire burns on. |
+| 7 s | The fires go out in less than 3 s. Each part starts to heal. |
+| 25 s | Is whole |
+
+A new hit stops the healing, and the 7 s start again.
+A part that came off grows back from its inner end in 4 s. Its forces and its mass increase evenly from zero.
+Rounds can take off a wing tip, a control surface, a flap, or a gear leg. They wear all other parts only in part.
+The aircraft is lost when the hits, less what has healed, reach the limit. Only fire in a short time does this.
+Damage from an overload or a collision does not heal before the next wave. Damage does not heal in free flight.
 
 ## The field
 
@@ -62,7 +80,7 @@ The pilot has only the stick, the pedals, the trim, the throttle, and the airbra
 
 | State | The enemy |
 |---|---|
-| Patrol | Flies a circle at a constant height |
+| Patrol | Comes to a player who is more than 3 km away, and then flies a circle at a constant height |
 | Attack | Turns to the player, gets behind, and shoots in bursts from 350 m to 650 m or more |
 | Evade | Turns hard across the line to a player that aims at it from behind |
 
@@ -129,7 +147,9 @@ The next target is the target nearest to the centre of the view. If you select a
 The radar shows an enemy as a dart. The line in front of the dart points in its direction of flight.
 A blue enemy is more than 300 ft higher than the aircraft. An orange enemy is more than 300 ft lower. A white enemy is near the same height.
 Chevrons above or below the dart show the same. Two chevrons show a difference of more than 2000 ft.
-DAMAGE is 100 % when the aircraft is lost. The edges of the picture turn red at each hit.
+The HEALTH bar is empty when the aircraft is lost. It is red at each hit and when little is left. It is gold while the aircraft heals.
+The edges of the picture turn red at each hit on the aircraft.
+An enemy leaves thin smoke, then thick smoke, and then flames as it takes hits. The player hears each hit on a target.
 
 ## Limits
 
