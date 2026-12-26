@@ -105,6 +105,7 @@ It uses no more than 92 % of the load and the speed that its airframe permits.
 The pilot aims with the calculation of the sight of the player, and with an error that changes with time.
 The skill sets the error, the time to react, the hardest turn, the range, and the length of a burst.
 A burst starts when the aim is good. The enemy then looks for 2 s to 10 s before the next one.
+An enemy with weaker guns than the six of the Corsair shoots longer bursts, up to twice as long.
 It opens fire from farther away when the two aircraft come together fast.
 
 A wreck falls by the same flight model, slides, and lies on the ground. The wreck of an enemy is visible to 3 km.

@@ -177,9 +177,9 @@ fn who_breaks_away_lives() {
 /// seldom shoots it down, and in peace it is not shot at.
 #[test]
 fn who_flies_straight_is_shot_down() {
-    let fleet = [(aircraft("f4u"), 110.0), (aircraft("t38a"), 200.0)];
+    let fleet = [(aircraft("f4u"), 110.0), (aircraft("t38a"), 200.0), (aircraft("bf109"), 110.0)];
     let games: Vec<(f64, f64, bool)> = [1.0, 2.0, 3.0, 4.0].into_iter().flat_map(|heading| [(heading, 0.0, false), (heading, 0.6, false)]).chain([(1.0, 1.0, true)]).collect();
-    let games: Vec<_> = games.iter().flat_map(|&g| [(0, g), (1, g)]).collect();
+    let games: Vec<_> = games.iter().flat_map(|&g| [(0, g), (1, g), (2, g)]).collect();
     let ended = laps::parallel::map_singly(&games, |_, &(a, (heading, skill, peace))| {
         let (ac, speed) = (&fleet[a].0, fleet[a].1);
         let earth = Earth { loads_break: true, ..Earth::SMOOTH };
@@ -202,9 +202,9 @@ fn who_flies_straight_is_shot_down() {
     assert!(ended.iter().all(|&(peace, _, taken, _)| !peace || taken == 0), "{ended:?}");
     // The one gun of a Talon can take longer.
     let good = ended.iter().filter(|e| e.1 == 0.6 && e.3).count();
-    assert!(good <= 1, "{good} of 8 good ones do not shoot it down: {ended:?}");
+    assert!(good <= 1, "{good} of 12 good ones do not shoot it down: {ended:?}");
     let lost = ended.iter().filter(|e| !e.0 && e.1 == 0.0 && !e.3).count();
-    assert!(lost <= 2, "beginners shoot down {lost} of 8");
+    assert!(lost <= 2, "beginners shoot down {lost} of 12");
     let beginners: u32 = ended.iter().filter(|e| !e.0 && e.1 == 0.0).map(|e| e.2).sum();
     assert!(beginners > 40, "{beginners} hits by beginners");
 }
