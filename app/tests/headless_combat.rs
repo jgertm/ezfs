@@ -45,20 +45,25 @@ fn fired(sim: &Sim) -> u64 {
 /// The pilot: puts the sight on the target chosen by banking towards it
 /// and pulling, and fires when they are close, until `seconds` are over.
 /// Goes over a target it reaches, and on until there is room to turn back
-/// to it. The display alone says where both are.
-fn fight(sim: &mut Sim, seconds: f64, done: impl Fn(&Value) -> bool) -> Value {
+/// to it. The display alone says where both are. Also how much of the fight
+/// had a view that was less than half, and a dark one: 0 to 1.
+fn fight(sim: &mut Sim, seconds: f64, done: impl Fn(&Value) -> bool) -> (Value, [f64; 2]) {
     let mut stick = pad("stick", "standard");
     let mut was = (0.0, 0.0);
     // What the stick is held aft by to keep the sight on: learned.
     let mut held = 0.0;
     // The target gone past, until there is room to turn back.
     let mut past = None;
-    for _ in 0..(seconds * RATE) as usize {
+    let mut blind = [0.0; 2];
+    for n in 0..(seconds * RATE) as usize {
         let c = combat(sim);
         if done(&c) || !c["over"].is_null() {
-            return c;
+            return (c, blind.map(|steps| steps / n as f64));
         }
         let f = flight(sim);
+        for (steps, part) in blind.iter_mut().zip(["tunnel", "dark"]) {
+            *steps += f64::from(u8::from(f["sight"][part].as_f64().unwrap() > 0.5));
+        }
         let bank = f["bank"].as_f64().unwrap();
         let target = &c["targets"][c["chosen"].as_u64().unwrap() as usize];
         let distance = target["distance"].as_f64().unwrap();
@@ -100,7 +105,7 @@ fn fight(sim: &mut Sim, seconds: f64, done: impl Fn(&Value) -> bool) -> Value {
         sim.set_pads(vec![stick.clone()]);
         step(sim);
     }
-    combat(sim)
+    (combat(sim), blind.map(|steps| steps / (seconds * RATE)))
 }
 
 #[test]
@@ -113,9 +118,12 @@ fn a_pilot_shoots_targets_down_and_scores() {
     assert!(f["ias"].as_f64().unwrap() > 150.0 && f["on_ground"] == false, "{f}");
     let first = &start["targets"][start["chosen"].as_u64().unwrap() as usize];
     assert!(first["at"][0].as_f64().unwrap().abs() < 0.8 && first["distance"].as_f64().unwrap() < 2500.0, "{first}");
-    let end = fight(&mut sim, 120.0, |c| c["left"].as_u64().unwrap() <= 10);
+    let (end, blind) = fight(&mut sim, 120.0, |c| c["left"].as_u64().unwrap() <= 10);
     eprintln!("combat: {} fired, {} hit, {} points, {} left after {} s", end["fired"], end["hits"], end["score"], end["left"], end["time"]);
     assert!(end["left"].as_u64().unwrap() <= 10, "{end}");
+    // Its hard turns cost the pilot some sight, and seldom much of it.
+    eprintln!("combat: the view less than half for {:.1} % of the time, dark for {:.1} %", blind[0] * 100.0, blind[1] * 100.0);
+    assert!(blind[0] < 0.15 && blind[1] < 0.05, "{blind:?}");
     let down: u64 = end["targets"].as_array().unwrap().iter().filter(|t| t["up"] == false).map(|t| match t["kind"].as_str().unwrap() { "Balloon" => 100, "Zeppelin" => 500, _ => 1000 }).sum();
     // The second counts twice if it is soon after the first.
     let score = end["score"].as_u64().unwrap();
@@ -663,7 +671,7 @@ fn the_locked_view_goes_through_all_targets() {
 #[test]
 fn a_pilot_fights_in_the_locked_view() {
     let mut sim = locked();
-    let end = fight(&mut sim, 120.0, |c| c["left"].as_u64().unwrap() <= 10);
+    let (end, _) = fight(&mut sim, 120.0, |c| c["left"].as_u64().unwrap() <= 10);
     assert!(end["left"].as_u64().unwrap() <= 10, "{end}");
     assert_eq!(flight(&sim)["camera"], "Cockpit");
     assert!(!flight(&sim)["lock"].is_null());

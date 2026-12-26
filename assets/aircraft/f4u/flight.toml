@@ -30,6 +30,11 @@ at = 0.8
 name = "50"
 at = 1.0
 
+# A pilot of 1945 without a g-suit, who strains: about half of what the straining manoeuvre
+# gives in the model of DOT/FAA/AM-23/6 (6.8 g over 4.9 g, relaxed).
+[pilot]
+bears = 1.0
+
 # What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
 # Pilot's handbook, pages 37 to 41, and its strength diagram: +7.0 g and
 # -3.4 g at 12,000 lb, the same weight when lighter up to +7.5 g; 410 kt at

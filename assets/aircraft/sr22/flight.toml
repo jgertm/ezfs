@@ -32,6 +32,10 @@ at = 0.5
 name = "100%"
 at = 1.0
 
+# No g-suit, and no training to strain.
+[pilot]
+bears = 0.0
+
 # What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
 # poh:2-10: +3.8 g and -1.9 g at 3400 lb, +1.9 g with full flaps. poh:2-4,
 # calibrated: Vne 204 kt, flaps 120 kt at 50 % and 104 kt at 100 %.

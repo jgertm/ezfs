@@ -33,6 +33,7 @@
 //! | `chase` | the chase camera's turn about the aircraft, degrees, as `yaw,pitch`: yaw to the right, pitch up (negative: from below, the view up). The right stick sets the same. As `yaw,pitch,distance,lens`, also its distance from the aircraft, m, and its vertical field of view, degrees: a long lens from far back. With `fit` as the distance, the camera stands where the aircraft fills the picture. With `camera=cockpit`, `yaw,pitch` turns the pilot's head | `0,0` |
 //! | `fight` | with `mode=combat`: how many seconds, to 30, the aircraft has flown straight on with its guns firing when the flight starts, which they go on doing: for a picture of a fight | none |
 //! | `broken` | the parts that are off the aircraft when the flight starts, by their names (`sim::Part`), as `left_wing,rudder`: for a picture or a test | none |
+//! | `held-g` | the load, g, that the pilot has borne when the flight starts, and for how many seconds, to 60, as `7,5`: for a picture of what it does to the sight (`session::eyes`) | none |
 //! | `shutter` | the exposure each frame's picture is the average of, s, as `0.0167`: what a turning propeller blurs over (`scene::view`) | a still's or a stepped page's sixtieth or step; otherwise the frame's time, 1/240 to 1/24 s |
 //! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
@@ -130,6 +131,8 @@ pub struct Start {
     pub fight: Option<f64>,
     /// The parts off the aircraft at the start.
     pub broken: Vec<sim::Part>,
+    /// The load the pilot has borne, g, and for how long, s.
+    pub held_g: Option<(f64, f64)>,
     /// Draw nothing until the picture is complete. Loading is then not
     /// held up by frames nobody looks at, which matters where a frame
     /// takes a second to draw.
@@ -278,6 +281,7 @@ impl Default for Start {
             offer: false,
             fight: None,
             broken: Vec::new(),
+            held_g: None,
             still: false,
             trace_buildings: false,
             stepped: None,
@@ -487,6 +491,10 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "broken" => {
                 let part = |name: &str| serde_json::from_value(name.into()).map_err(|_| format!("broken={value}: no part is called {name}"));
                 start.broken = value.split(',').map(part).collect::<Result<_, _>>()?;
+            }
+            "held-g" => {
+                let (g, seconds) = value.split_once(',').ok_or_else(|| format!("held-g={value}: g and seconds, as 7,5"))?;
+                start.held_g = Some((number(key, g)?, number(key, seconds)?.clamp(0.0, 60.0)));
             }
             "opt" => {}
             "still" => start.still = true,
@@ -954,6 +962,7 @@ pub fn finished(start: &Start, ac: &Aircraft, earth: &Earth, placed: Flight, utc
             ..placed.state
         },
         spool: start.rpm.map_or(0.0, |(_, rate)| rate),
+        eyes: start.held_g.map_or(placed.eyes, |(g, seconds)| session::eyes::Eyes::held(ac, g, seconds)),
         ..placed
     };
     let placed = if start.autopilot && start.path.is_none() {

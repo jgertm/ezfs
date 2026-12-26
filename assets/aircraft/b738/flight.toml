@@ -42,6 +42,10 @@ at = 0.75
 name = "40"
 at = 1.0
 
+# No g-suit, and no training to strain.
+[pilot]
+bears = 0.0
+
 # What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
 # 14 CFR 25.337 and 25.345: +2.5 g and -1 g, and 2 g with flaps. VMO is 340 KCAS and MMO 0.82
 # (tcds). jxb gives 200 kt with flaps 15 (p. 118) and 175 kt with flaps 30 (p. 74). The other

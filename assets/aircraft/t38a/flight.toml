@@ -20,6 +20,11 @@ at = 0.6
 name = "100%"
 at = 1.0
 
+# A g-suit gives about 1 g (measured rapid onset, DOT/FAA/AM-23/6, table I), and the
+# straining manoeuvre with some fatigue the rest: an estimate.
+[pilot]
+bears = 2.5
+
 # What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
 # Manual, pages 5-1 to 5-4: +7.33 g and -3.0 g with 1600 lb of fuel or less,
 # which is 9810 lb with a crew of two; +6.0 g fully fueled, the same weight.

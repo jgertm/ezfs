@@ -78,6 +78,8 @@ pub struct Description {
     /// What the airframe bears; without it no load breaks the aircraft.
     #[serde(default)]
     pub structure: Option<Structure>,
+    #[serde(default)]
+    pub pilot: Pilot,
     /// Seconds the flaps take over their whole travel.
     pub flap_time: f64,
     /// Retractable landing gear: seconds for it to go up or down. None
@@ -132,6 +134,17 @@ impl Description {
     pub fn flap_position(&self, name: &str) -> Option<f64> {
         self.named_flaps().into_iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, at)| at)
     }
+}
+
+/// The pilot, as the load on the aircraft meets them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pilot {
+    /// Where the pilot's eye is, body axes, m, from the airframe's `[panel]`.
+    pub eye: DVec3,
+    /// How many g more than a relaxed person the pilot bears before the sight
+    /// goes, by a g-suit and by straining.
+    pub bears: f64,
 }
 
 /// A detent of the flap lever.

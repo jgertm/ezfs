@@ -1,7 +1,7 @@
 //! A session of flying: where flights start (`airport`), the whole state
 //! of one and how a frame advances it (`flight`), and a pilot who flies
 //! it from the keyboard (`pilot`); why one crashed (`cause`) and how that is
-//! shown (`ending`); the airports flights can start at
+//! shown (`ending`); what a load does to the pilot's sight (`eyes`); the airports flights can start at
 //! (`index`); what a flight sounds like (`sound`); a flight carried across a reload
 //! of the page (`snapshot`); the first-flight tutorial (`tutorial`);
 //! a flight taken to another place (`teleport`). Pure functions over plain data, with
@@ -14,6 +14,7 @@ pub use airfield::{airport, index};
 pub mod rotorcraft;
 pub mod cause;
 pub mod ending;
+pub mod eyes;
 pub mod flight;
 pub mod panel;
 pub mod pilot;

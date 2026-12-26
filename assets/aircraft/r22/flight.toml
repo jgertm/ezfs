@@ -21,6 +21,10 @@ flap_time = 1.0       # it has no flaps
 name = "none"
 at = 0.0
 
+# No g-suit, and no training to strain.
+[pilot]
+bears = 0.0
+
 # What the airframe bears (sim/src/structure.rs), m/s equivalent airspeed.
 # 14 CFR 27.337: 3.5 g and -1 g. poh:2-2 and 5-2: Vne 102 KIAS, 98 KCAS.
 [structure]

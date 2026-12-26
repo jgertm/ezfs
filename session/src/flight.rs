@@ -116,6 +116,9 @@ pub struct Flight {
     /// Its crash, as it is shown (`ending::after`).
     #[serde(default)]
     pub wreck: Option<crate::ending::Wreck>,
+    /// The pilot's eyes under load (`eyes`).
+    #[serde(default)]
+    pub eyes: crate::eyes::Eyes,
     /// Whether the button that closes the throttle has been let go on the
     /// ground at idle: its next press pulls the reverse levers (`reverse`).
     #[serde(default)]
@@ -236,6 +239,7 @@ impl Flight {
             autothrottle: Default::default(),
             past: Default::default(),
             flaps_up: Default::default(),
+            eyes: Default::default(),
             wreck: None,
             idle_released: false,
             fms: Default::default(),
@@ -889,7 +893,7 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
     let autothrottle = if autopilot.engaged || autothrottle.engaged() { crate::autothrottle::Autothrottle { stall: autothrottle.stall.advance(ac, flight.state.flap), ..autothrottle } } else { autothrottle };
     // The automatics work out what they do before each step: the FMS what
     // the other two are to do.
-    let (state, autopilot, autothrottle, fms, controls) = (0..steps as usize).fold((state, autopilot, autothrottle, fms, controls), |(s, ap, at, fms, c), n| {
+    let (state, eyes, autopilot, autothrottle, fms, controls) = (0..steps as usize).fold((state, flight.eyes, autopilot, autothrottle, fms, controls), |(s, eyes, ap, at, fms, c), n| {
         let utc = flight.utc + n as f64 * DT;
         let earth = &Earth { utc: earth.utc.map(|_| utc), ..*earth };
         let (fms, ap, at, c) = match path {
@@ -899,7 +903,8 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
         let (at, throttle) = crate::autothrottle::fly(ac, earth, &at, &s, &c, crate::autopilot::level_change(&ap, &s, earth), DT);
         let c = Controls { throttle, ..c };
         let (ap, flown) = crate::autopilot::fly(ac, earth, &ap, &s, &c, &at, at.engaged() || fms.engaged && fms.vertical, DT);
-        (step(ac, earth, &s, &flown, DT), ap, at, fms, c)
+        let s = step(ac, earth, &s, &flown, DT);
+        (s, eyes.flown(ac, &s, DT), ap, at, fms, c)
     });
     // The trim it has run the force off into is the aircraft's.
     let controls = if autopilot.engaged { Controls { trim: autopilot.trim, roll_trim: autopilot.roll_trim, yaw_trim: autopilot.yaw_trim, ..controls } } else { controls };
@@ -915,6 +920,7 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
     let rolling = if telemetry.on_ground { (state.att.conjugate() * state.vel).x } else { 0.0 };
     Flight {
         state,
+        eyes,
         controls,
         rolled: flight.rolled + rolling * simulated,
         chase_heading: flight.chase_heading
