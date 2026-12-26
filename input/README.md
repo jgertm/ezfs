@@ -102,6 +102,7 @@ A throttle or pedals add their controls to the pad that flies. If no pad is conn
 | Stem lever | Gear up and gear down |
 | SW1 | Flaps |
 | EN1 | Pitch trim |
+| Pinky button | In Air Combat, the locked view on and off, from each camera |
 
 ## Joystick response
 

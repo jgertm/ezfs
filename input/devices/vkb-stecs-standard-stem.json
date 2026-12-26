@@ -3,7 +3,7 @@
   "name": "VKB STECS",
   "ids": ["231d:012d"],
   "named": "TECS MODERN THROTTLE STANDARD STEM",
-  "source": "Each control moved in turn on SteamOS, 2026-12-23 (app/tests/sticks/stecs.txt). The names are VKB's, as https://github.com/MobiFlight/MobiFlight-Connector gives them in Joysticks/vkbsim/s_tecs_modern_throttle_standard_stem.joystick.json.",
+  "source": "Each control moved in turn on SteamOS, 2026-12-23 (app/tests/sticks/stecs.txt). The names are VKB's, as https://github.com/MobiFlight/MobiFlight-Connector gives them in Joysticks/vkbsim/s_tecs_modern_throttle_standard_stem.joystick.json. PINKY is its MTG-L Weapon Select, read on SteamOS, 2026-12-26.",
   "controls": [
     {"at": "axis 0", "name": "THROTTLE", "does": ["throttle"]},
     {"at": "axis 1", "name": "THROTTLE", "does": ["throttle"]},
@@ -14,6 +14,7 @@
     {"at": "button 27", "name": "BRK ↓", "does": ["airbrake-out"]},
     {"at": "button 26", "name": "BRK ↑", "does": ["airbrake-in"]},
     {"at": "button 51", "name": "EN1 →", "does": ["trim-up"]},
-    {"at": "button 50", "name": "EN1 ←", "does": ["trim-down"]}
+    {"at": "button 50", "name": "EN1 ←", "does": ["trim-down"]},
+    {"at": "button 9", "name": "PINKY", "does": ["locked-view"]}
   ]
 }

@@ -226,15 +226,31 @@ pub(crate) fn locks_next(app: &App) -> bool {
     app.combat.is_some() && app.flight.camera == Camera::Cockpit && app.flight.look.lock.is_none()
 }
 
+/// Locks the cockpit's view on the target, from any camera, or lets it go:
+/// the head then turns ahead.
+pub(crate) fn toggle_lock(app: &mut App) {
+    if app.combat.is_none() {
+        return;
+    }
+    let cockpit = app.flight.camera == Camera::Cockpit;
+    let look = app.flight.look;
+    let look = match look.lock.filter(|_| cockpit) {
+        Some(head) => session::look::Look { lock: Some(session::head::Head { leaves: !head.leaves, ..head }), ..look },
+        None => look.locked(),
+    };
+    app.flight = Flight { camera: Camera::Cockpit, observer: None, look, ..app.flight };
+}
+
 /// `flight` with the pilot's head turned to the target chosen, after a
 /// frame that `before` began, if the view is locked on it. Without a round
 /// there is no such view.
 pub(crate) fn watch(visual: &crate::scene::Visual, combat: Option<&Combat>, before: &Flight, flight: Flight) -> Flight {
     let lock = flight.look.lock.zip(combat).map(|(head, c)| {
-        let target = c.chosen.map(|i| &c.targets[i]).filter(|t| t.up());
+        let target = c.chosen.map(|i| &c.targets[i]).filter(|t| t.up() && !head.leaves);
         let seen = target.map(|t| session::head::seen(&flight.state, crate::scene::pilot(visual), t.pos, t.vel));
         head.advance(seen, flight.utc - before.utc)
     });
+    let lock = lock.filter(|head| !(head.leaves && head.ahead()));
     Flight { look: session::look::Look { lock, ..flight.look }, ..flight }
 }
 

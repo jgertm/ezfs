@@ -86,6 +86,9 @@ pub struct Head {
     pub side: f64,
     /// How long the target has been out of sight under the aircraft, s.
     pub lost: f64,
+    /// The pilot let go of the lock: the head turns ahead, and is then free.
+    #[serde(default)]
+    pub leaves: bool,
 }
 
 /// A target from the pilot's eye: the direction, a unit's length, and how
@@ -167,7 +170,7 @@ fn across(v: DVec3, axis: DVec3) -> DVec3 {
 impl Head {
     /// A head turned as the view was.
     pub fn turned(offset: crate::look::Offset) -> Head {
-        Head { att: offset.rotation(), rate: DVec3::ZERO, side: if offset.yaw < 0.0 { -1.0 } else { 1.0 }, lost: 0.0 }
+        Head { att: offset.rotation(), rate: DVec3::ZERO, side: if offset.yaw < 0.0 { -1.0 } else { 1.0 }, lost: 0.0, leaves: false }
     }
 
     /// Which way it looks.
@@ -180,6 +183,11 @@ impl Head {
         let gaze = self.gaze();
         let far = smooth(LEANS_FROM, LEANS_TO, gaze.angle_between(DVec3::NEG_Z));
         DVec3::new(LEAN * (2.0 * gaze.x).clamp(-1.0, 1.0), 0.0, -FORWARD) * far
+    }
+
+    /// Whether it looks ahead, upright: as far as an eye can tell.
+    pub fn ahead(&self) -> bool {
+        self.att.angle_between(DQuat::IDENTITY) < rad(0.5)
     }
 
     /// The head `dt` s of the simulation later, when the target is `seen`;
@@ -222,7 +230,7 @@ impl Head {
         let up = att * DVec3::Y;
         let off = up.cross(upright).dot(gaze).atan2(up.dot(upright));
         let rights = (off * (1.0 - (-RIGHTS * upright.length() * PART).exp())).clamp(-ROLLS * PART, ROLLS * PART);
-        Head { att: (DQuat::from_axis_angle(gaze, rights) * att).normalize(), rate: across(turn * rate, gaze), side, lost }
+        Head { att: (DQuat::from_axis_angle(gaze, rights) * att).normalize(), rate: across(turn * rate, gaze), side, lost, leaves: self.leaves }
     }
 }
 

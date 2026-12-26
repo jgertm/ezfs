@@ -85,6 +85,7 @@ pub const COMBAT: &[Row] = &[
     row("fire (on the ground: brakes)", &[&[Function::Fire]]),
     row("next target", &[&[Function::NextTarget]]),
     row("camera: chase / cockpit / locked on the target / ground observer", &[&[Function::Camera]]),
+    row("locked view on, off", &[&[Function::LockedView]]),
     row("new round", &[&[Function::NewRound]]),
 ];
 
