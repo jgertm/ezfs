@@ -111,6 +111,8 @@ const BRAKES: Controls = Controls {
     yaw_trim: 0.0,
     damper_off: false,
     by_position: false,
+    governor_off: false,
+    grip: None,
 };
 
 #[test]

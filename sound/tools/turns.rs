@@ -46,9 +46,10 @@ pub fn turns(cases: &[Case]) -> Vec<Turn> {
         let moments = long.div_ceil(n);
         let from = |i: usize| (long - n) * i / (moments - 1).max(1);
         let place = if c.place == "cockpit" { "cockpit" } else { "outside" };
+        let flight = if c.power == "full" { "full power" } else { &c.power };
         let turn = |i: usize| {
             let real = (i + i / moments * (moments + 1)) % 2 == 0;
-            Turn { real, case: format!("{}, {}", place, if c.power == "full" { "full power" } else { "idle" }), samples: part(clips[real as usize], from(i % moments)) }
+            Turn { real, case: format!("{place}, {flight}"), samples: part(clips[real as usize], from(i % moments)) }
         };
         (0..2 * moments).map(turn).collect()
     };

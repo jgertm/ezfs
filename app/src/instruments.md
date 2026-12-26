@@ -60,6 +60,14 @@ Lamps show the gear and the speed brake. A window shows the flaps in percent.
 A window shows the fuel of the left and the right system in pounds. It is amber at low fuel.
 The layout is an estimate. The panel omits the angle of attack, the exhaust temperature, the fuel flow, the hydraulic gauges, and the rear cockpit.
 
+## Robinson R22
+
+Six round instruments show the vertical speed, the airspeed, the engine and rotor speeds, the heading, the altitude, and the manifold pressure. There is no attitude indicator.
+The tachometer has a scale for the engine on the left and a scale for the rotor on the right. At the same percentage the clutch does not slip.
+The green, amber, and red marks come from the handbook. Two gauges show the fuel of each tank.
+The lamps `STARTER`, `LOW FUEL`, `LOW RPM`, `ALT`, `OIL`, `GOV OFF`, and `FULL` operate. The other lamps stay dark.
+The positions of the instruments follow the handbook. The faces are our own.
+
 ## Boeing 737-800 and CRJ-700
 
 Five displays show the flight, the heading, and the systems. Each pilot has a flight display and a heading display.
@@ -106,5 +114,6 @@ The project supplies its own stroke lettering for the panel and a separate bitma
 - [PC-21 brochure](https://oldwww.pilatus-aircraft.com/data/document/Pilatus-Aircraft-Ltd-PC-21-Brochure.pdf), pages 15, 17, 20, 25, 40, and 41: the map and the navigation page
 - [Skies Magazine on the PC-21](https://oldwww.pilatus-aircraft.com/data/news/Skies-Magazine-Article-PC-21-Pilatus-Aircraft-Ltd.pdf), page 4: the chart over water
 - [Flight test of the PC-21](https://www.flightglobal.com/flight-test-pilatus-pc-21-fast-learner/84147.article): the digital map is on the left display
+- [R22 handbook, pages 2-8 and 7-21](../../assets/aircraft/r22/reference/documents.toml)
 - [T-38A flight manual, T.O. 1T-38A-1 (1967), figure 1-8](../../assets/aircraft/t38a/reference/documents.toml)
 - [FAA Pilot’s Handbook, chapter 8](https://www.faa.gov/regulationspolicies/handbooksmanuals/aviation/phak/chapter-8-flight-instruments)

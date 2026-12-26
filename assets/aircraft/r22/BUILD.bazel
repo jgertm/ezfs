@@ -1,0 +1,54 @@
+load("//assets/aircraft:aircraft.bzl", "aircraft_flight", "aircraft_model", "aircraft_reference")
+load("//tools/rust:defs.bzl", "rust_sources")
+
+rust_sources()
+
+exports_files(["airframe.toml"])
+
+aircraft_model(
+    name = "r22",
+    airframe = "airframe.toml",
+    flight = ":flight",
+    recordings = "recordings.toml",
+    # The videos that recordings.toml names.
+    videos = [
+        "M6r2RRsblQA",
+        "RlRnIy9K-64",
+        "tVaGHt1rWoY",
+        "wptFW3bqZfc",
+    ],
+    reference = ":reference",
+    # Places where parts meet, which the pictures of the whole aircraft are too far away to show.
+    details = {
+        "hub": ["main_rotor_tilt_right"],
+        "cabin": ["cabin_top", "skid_left", "skid_right"],
+        "skid": ["skid_left"],
+        "tail": ["tail_rotor"],
+    },
+    model = "model.py",
+    visibility = ["//visibility:public"],
+)
+
+aircraft_reference(
+    name = "reference",
+    srcs = glob(
+        ["reference/*.toml"],
+        exclude = ["reference/documents.toml"],
+    ),
+    documents = "reference/documents.toml",
+    visibility = ["//visibility:public"],
+)
+
+aircraft_flight(
+    name = "flight",
+    airframe = "airframe.toml",
+    flight = "flight.toml",
+    handbook = "handbook.rs",
+    model = ":r22",
+    reference = ":reference",
+    test_srcs = [
+        "flight_test.rs",
+        "performance_test.rs",
+    ],
+    visibility = ["//visibility:public"],
+)

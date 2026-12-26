@@ -48,7 +48,9 @@ pub enum Part {
     Rudder,
     Fuselage,
     Propeller,
-    /// The engine of the propeller, or the jets in the aircraft's order.
+    MainRotor,
+    TailRotor,
+    /// The engine of the propeller or the rotors, or the jets in the aircraft's order.
     Engine1,
     Engine2,
     Engine3,
@@ -64,14 +66,14 @@ pub enum Part {
     Tank4,
 }
 
-pub const PARTS: usize = 26;
+pub const PARTS: usize = 28;
 
 impl Part {
     pub const ALL: [Part; PARTS] = {
         use Part::*;
         [
             LeftWing, RightWing, LeftTip, RightTip, LeftAileron, RightAileron, LeftFlap, RightFlap, LeftTail, RightTail,
-            Elevator, Fin, Rudder, Fuselage, Propeller, Engine1, Engine2, Engine3, Engine4, CentreGear, LeftGear,
+            Elevator, Fin, Rudder, Fuselage, Propeller, MainRotor, TailRotor, Engine1, Engine2, Engine3, Engine4, CentreGear, LeftGear,
             RightGear, Tank1, Tank2, Tank3, Tank4,
         ]
     };
@@ -338,7 +340,8 @@ impl Aircraft {
         if part.is_engine() {
             let jet = self.jets.get(part as usize - Part::Engine1 as usize);
             // Behind the propeller, or where a jet's flame comes out.
-            return jet.map_or(self.rotor.hub - DVec3::X, |j| j.nozzle);
+            let engine = || self.helicopter.as_ref().map_or(self.rotor.hub - DVec3::X, |h| 0.4 * h.main.hub - DVec3::X);
+            return jet.map_or_else(engine, |j| j.nozzle);
         }
         if part.is_gear() {
             return middle(&mut self.contacts.iter().filter(|k| k.part() == part).map(|k| k.pos));
@@ -346,6 +349,8 @@ impl Aircraft {
         let moves = |s: &crate::aircraft::Strip| s.part == part || s.controls.iter().flatten().any(|c| Part::control(c.input, s.at.y) == part);
         match part {
             Part::Propeller => self.rotor.hub,
+            Part::MainRotor => self.helicopter.as_ref().map_or(DVec3::ZERO, |h| h.main.hub),
+            Part::TailRotor => self.helicopter.as_ref().map_or(DVec3::ZERO, |h| h.tail.hub),
             _ => middle(&mut self.strips.iter().filter(|s| moves(s)).map(|s| s.at)),
         }
     }
@@ -457,6 +462,10 @@ impl Aircraft {
             if behind < 0.2 * length {
                 return Part::Engine1;
             }
+        }
+        // A helicopter's engine is behind its mast.
+        if self.helicopter.as_ref().is_some_and(|h| point.x < h.main.hub.x - 0.1 * length) {
+            return Part::Engine1;
         }
         // A jet fills the aft half of the way from its intake to its nozzle.
         let jet = self.jets.iter().enumerate().filter(|(_, j)| point.x < 0.5 * (j.intake.x + j.nozzle.x) && point.x > j.nozzle.x - 0.5);

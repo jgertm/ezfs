@@ -287,6 +287,7 @@ rust_test(
         "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pa28:flight",
         "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/r22:flight",
         "//assets/aircraft/sr22:flight",
         "//assets/aircraft/t38a:flight",
         "//assets/airports:kpao_runways",
@@ -478,6 +479,29 @@ rust_test(
         "//assets/aircraft/pc21:flight",
         "//assets/aircraft/sr22:flight",
         "//assets/aircraft/t38a:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = [
+        ":session",
+        "//flightlab",
+        "//input",
+        "//laps",
+        "//sim",
+        "@crates//:glam",
+    ],
+)
+
+# A helicopter hovered with a thumb and with keys.
+rust_test(
+    name = "hover_test",
+    size = "small",
+    srcs = ["tests/hover.rs"],
+    data = [
+        "//assets/aircraft/r22:flight",
         "//assets/airports:kpao_runways",
     ],
     edition = "2024",

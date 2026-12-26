@@ -614,6 +614,11 @@ fn between(near: f64, far: f64, over: (f64, f64), angle: f64) -> f64 {
     near + (far - near) * ((angle.abs() - over.0) / (over.1 - over.0)).clamp(0.0, 1.0)
 }
 
+/// Whether the aircraft has one: no helicopter here does.
+pub fn fitted(ac: &Aircraft) -> bool {
+    ac.helicopter.is_none()
+}
+
 /// Engages it, if it can be: not on the ground, not crashed, not with
 /// the wing stalled. `controls` are the pilot's, whose forces it takes
 /// over from where they are, so that nothing jumps. It levels off.

@@ -48,6 +48,10 @@ pub struct Record {
     pub ground_pitch: f32,
     /// Where the pilot's eyes are.
     pub pilot_eye: Vec3,
+    /// How far below the nose the pilot looks at rest, rad: enough to see a
+    /// panel that is low. Zero along the nose.
+    #[serde(default)]
+    pub pilot_gaze: f32,
     /// The inputs the moving parts respond to, by name.
     pub controls: BTreeMap<String, Control>,
     /// The aircraft's own lights.

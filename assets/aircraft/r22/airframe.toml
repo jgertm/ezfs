@@ -1,0 +1,723 @@
+# Robinson R22 Beta II: airframe geometry, moving parts and their limits.
+#
+# This file is the single source for the numbers the model is built from
+# (model.py reads it) and checked against (the model test reads it too).
+#
+# Frame: stations in inches.
+#   FS  fuselage station, positive aft; the main rotor's mast is at 100
+#       (mm:16-20, poh:6-2)
+#   BL  butt line, positive to the pilot's right, 0 on the centreline
+#   WL  height above the ground under the skids with no weight on them. The
+#       maker's own water lines are not published.
+# Angles are degrees, weights pounds. Nothing here is SI; the model file
+# and flight.toml are.
+#
+# Every table says where its numbers come from:
+#   source  document and page, keyed to [sources]
+#   basis   "published"  printed as a number in the source
+#           "derived"    computed from published numbers; the note says how
+#           "measured"   scaled off a manufacturer drawing; good to about
+#                        1 in unless the note says otherwise
+#           "estimated"  not in any source we hold; typical for the type
+
+name = "Robinson R22 Beta II"
+icao_type = "R22"
+
+[units]
+length = "in"
+length_m = 0.0254
+weight = "lb"
+weight_kg = 0.45359237
+
+[sources.poh]
+title = "R22 Pilot's Operating Handbook and FAA Approved Rotorcraft Flight Manual"
+number = "RTR 061"
+revision = "revised 22 Feb 2024"
+publisher = "Robinson Helicopter Company"
+
+[sources.mm]
+title = "R22 Maintenance Manual"
+number = "RTR 060"
+revision = "June 2024"
+publisher = "Robinson Helicopter Company"
+
+[sources.ntsb]
+title = "Special Investigation Report: Robinson Helicopter Company R22 Loss of Main Rotor Control Accidents"
+number = "NTSB/SIR-96/03"
+revision = "adopted April 2, 1996"
+publisher = "National Transportation Safety Board"
+
+[overall]
+source = "poh:1-3"
+basis = "published"
+length = 345.0               # both rotors turning
+fuselage_length = 259.0      # nose of the skids to the tail rotor's disc
+height = 107.0
+cabin_height = 69.0
+cabin_width = 44.0
+track = 76.0                 # over the skids
+
+[overall.drawing]
+source = "poh:1-3"
+basis = "measured"
+note = "What is marked `measured` in this file is scaled off the three-view, whose printed dimensions fix both of its scales: 1.03 times as long along the fuselage as in height."
+
+# ---------------------------------------------------------------------------
+# Mass properties
+
+[weights]
+source = "poh:2-3, poh:2-7"
+basis = "published"
+max_takeoff = 1370.0
+least = 920.0
+fuel_main_gal = 18.3
+fuel_auxiliary_gal = 9.7
+seat = 240.0
+
+[cg]
+source = "poh:2-5"
+basis = "published"
+# Polylines of [weight, FS]; straight lines between the points.
+normal_forward = [[920.0, 95.5], [1275.0, 95.5], [1370.0, 96.5]]
+normal_aft = [[920.0, 102.0], [1175.0, 102.0], [1370.0, 100.0]]
+
+[cg.reference]
+basis = "derived"
+source = "poh:6-5"
+note = "The reference loading's: two people and full tanks at the maximum weight. No source prints a height: it follows from the stations' estimated waterlines."
+weight = 1370.0
+fs = 98.24922628
+bl = -0.17413139
+wl = 48.19416058
+
+[loading]
+source = "poh:6-5, poh:6-6"
+basis = "published"
+note = "The arms are the handbook's. Fuel is at 6 lb a gallon. The auxiliary tank drains into the main tank, so it empties first."
+categories = ["normal"]
+reference = [170.0, 152.0, 0.0, 0.0, 18.3, 9.7]
+
+[loading.empty]
+source = "poh:6-5"
+basis = "published"
+note = "The handbook's sample helicopter with the auxiliary tank. The waterline is an estimate: the engine is low, and the rotor and its gearbox are high."
+weight = 880.0
+moment = 91520.0
+bl = -0.1
+wl = 48.0
+
+[[loading.station]]
+name = "Pilot"
+basis = "estimated"
+note = "The arms and the limit, 240 lb with the baggage under the seat, are published. The waterline is that of a seated adult."
+fs = 78.0
+at_bl = 10.7
+wl = 41.0
+max = 240.0
+
+[[loading.station]]
+name = "Passenger"
+basis = "estimated"
+note = "As the pilot."
+fs = 78.0
+at_bl = -9.3
+wl = 41.0
+max = 240.0
+
+[[loading.station]]
+name = "Baggage, right"
+basis = "estimated"
+note = "Under the pilot's seat."
+fs = 78.0
+at_bl = 11.0
+wl = 27.0
+max = 50.0
+
+[[loading.station]]
+name = "Baggage, left"
+basis = "estimated"
+note = "Under the passenger's seat."
+fs = 78.0
+at_bl = -11.0
+wl = 27.0
+max = 50.0
+
+[[loading.station]]
+name = "Main fuel"
+tank = { low = 1.0 }
+basis = "estimated"
+note = "The arms and the capacity are published; the waterline is measured. The low fuel light comes on at about a gallon."
+fs = 108.6
+at_bl = -11.0
+wl = 63.0
+unit = "gal"
+unit_weight = 6.0
+max = "weights.fuel_main_gal"
+
+[[loading.station]]
+name = "Auxiliary fuel"
+tank = { low = 0.0 }
+basis = "estimated"
+note = "As the main tank."
+fs = 103.8
+at_bl = 11.2
+wl = 63.0
+unit = "gal"
+unit_weight = 6.0
+max = "weights.fuel_auxiliary_gal"
+
+[cabin.pilot_eye]
+source = "poh:6-6"
+basis = "estimated"
+note = "The right seat. The handbook's arm of the seat, and 30 in above the cushion. `gaze` is how many degrees below the nose the pilot looks at rest: it brings all the dials of the low panel into the view."
+gaze = 10.0
+fs = 76.0
+bl = 10.7
+wl = 55.0
+
+# ---------------------------------------------------------------------------
+# Fuselage
+
+[fuselage.profile]
+source = "poh:1-3"
+basis = "measured"
+note = "The cabin and the cowling over the engine and the tanks. Aft of FS 95 the bottom is open steel tube around the engine; the outline there goes round it."
+# [FS, WL of top, WL of bottom, half width, WL of greatest width, squareness]
+sections = [
+  [ 38.5, 34.0, 32.6,  0.8, 33.3, 2.0],
+  [ 38.7, 35.8, 30.9,  2.5, 33.2, 2.0],
+  [ 39.2, 37.8, 28.7,  4.7, 33.1, 2.0],
+  [ 40.0, 40.0, 26.5,  7.0, 33.0, 2.1],
+  [ 44.0, 46.2, 21.8, 12.0, 33.5, 2.3],
+  [ 50.0, 53.0, 18.2, 16.4, 34.0, 2.4],
+  [ 57.0, 59.4, 16.4, 19.6, 34.5, 2.5],
+  [ 65.0, 64.6, 15.8, 21.5, 35.0, 2.6],
+  [ 73.0, 67.6, 16.0, 22.0, 35.0, 2.7],
+  [ 81.0, 68.6, 16.5, 22.0, 35.0, 2.7],
+  [ 90.0, 68.5, 17.0, 21.6, 35.5, 2.7],
+  [100.0, 67.0, 17.6, 20.6, 37.0, 2.7],
+  [112.0, 65.0, 18.6, 18.8, 40.0, 2.7],
+  [122.0, 63.4, 28.0, 17.4, 46.0, 2.6],
+  [130.5, 62.0, 46.0, 13.0, 54.0, 2.4],
+]
+
+[fuselage.glazing]
+source = "poh:1-3"
+basis = "measured"
+note = "Outlines on the skin as [FS, WL]. The windshield goes over the top as far aft as the post beside the door."
+sill = [[38.7, 28.8], [40.6, 28.8], [62.5, 32.0], [68.4, 40.4], [93.0, 44.2], [130.0, 46.0]]
+
+[fuselage.glazing.windshield]
+lower = [[38.72, 30.9], [39.0, 29.6], [39.6, 28.9], [40.6, 28.8], [62.0, 32.0], [77.6, 67.4]]
+
+[fuselage.glazing.door_window]
+lower = [[68.9, 40.7], [91.5, 44.2], [94.0, 45.8], [97.6, 53.5], [98.4, 57.4]]
+upper = [[68.9, 41.6], [78.3, 62.6], [79.4, 63.2], [94.0, 61.4], [96.6, 60.6], [98.4, 58.0]]
+
+[fuselage.glazing.lower_window]
+lower = [[64.9, 31.6], [69.4, 32.3], [71.0, 33.8], [72.3, 38.0]]
+upper = [[64.9, 32.4], [67.6, 38.4], [68.4, 38.9], [71.4, 39.5], [72.3, 38.8]]
+
+[fuselage.seams]
+source = "poh:1-3"
+basis = "measured"
+width = 0.3
+door = [[78.6, 67.3], [77.0, 64.0], [62.9, 32.6], [61.9, 28.8], [63.2, 25.6], [67.0, 24.0], [71.0, 24.6], [88.5, 32.0], [93.8, 33.6], [99.4, 52.0], [99.8, 57.0], [98.0, 61.0], [94.0, 62.7], [77.6, 64.3]]
+cabin = [[95.7, 67.0], [98.0, 64.4], [100.0, 58.0], [101.0, 45.4]]
+
+[fuselage.fittings]
+source = "poh:1-3"
+basis = "estimated"
+note = "[FS, WL] on the skin. The main tank is on the left, the auxiliary tank on the right; their caps are at the arms of the tanks."
+hinges = [[66.2, 41.0], [73.6, 57.6]]
+handle = [92.4, 40.0]
+main_cap = [108.6, 60.0]
+auxiliary_cap = [103.8, 61.5]
+
+[fuselage.cowling]
+source = "poh:1-3"
+basis = "measured"
+note = "Aft of the cabin the skin ends at `edge`, [FS, WL]. A side panel below it goes from the firewall to `panel`."
+firewall_fs = 95.7
+edge = [[95.7, 44.0], [124.4, 48.4], [130.2, 61.3]]
+panel = [[95.7, 18.6], [104.0, 36.3], [107.0, 41.3], [123.0, 42.3]]
+
+[fuselage.mast]
+source = "poh:1-3"
+basis = "measured"
+note = "The fairing about the mast. Each row as [WL, FS of the leading edge, FS of the trailing edge, half width]."
+sections = [[63.0, 92.0, 113.0, 3.2], [68.0, 92.3, 112.2, 3.2], [94.0, 94.0, 107.4, 2.9]]
+
+[engine]
+source = "poh:1-3"
+basis = "measured"
+note = "The engine in its open bay, the fan's scroll behind it and the exhaust. Half widths are estimates."
+cylinders_fs = [110.5, 117.8]
+crank_wl = 36.0
+fan_fs = [131.0, 138.4]
+fan_wl = 38.8
+fan_radius = 10.7
+exhaust = [127.6, 27.6]
+
+[tailcone]
+source = "poh:1-3"
+basis = "measured"
+note = "A straight cone. Each end as FS, WL of the top and of the bottom."
+front = [130.8, 61.8, 49.5]
+end = [270.6, 73.6, 69.3]
+front_half_width = 6.0
+end_half_width = 2.2
+
+# ---------------------------------------------------------------------------
+# Rotors
+
+[rotor]
+source = "poh:1-4, mm:28"
+basis = "published"
+blades = 2
+diameter = 302.0             # 25 ft 2 in
+inboard_chord = 7.2
+outboard_chord = 7.7
+twist = -8.0
+tip_speed_fps = 698.0        # at 104 %
+section = "NACA 63-015 (modified)"
+
+[rotor.position]
+source = "poh:1-3"
+basis = "measured"
+note = "The teeter hinge. The station is published: the datum is 100 in ahead of the mast. The published height, 107 in, is that of the top of the hub."
+fs = 100.0
+wl = 103.5
+cutout = 22.0                # where the blade's section begins
+
+[rotor.rigging]
+source = "mm:10.121, mm:10.122"
+basis = "published"
+note = "Blade angles at three quarters of the radius with each control at its stop; the middle of the manual's range. The manual sets the low collective stop by the rotor speed in autorotation, within half a degree of this."
+collective = [2.0, 14.0]
+aft = 9.0
+forward = 10.75
+left = 9.25
+right = 5.75
+
+[rotor.stop]
+source = "ntsb:3"
+basis = "published"
+note = "The flapping at which the hub's spindles meet the mast."
+teeter = 12.0
+
+[tail_rotor]
+source = "poh:1-4, mm:10.140"
+basis = "published"
+note = "Blade angles at the pedals' stops; the middle of the manual's range."
+blades = 2
+diameter = 42.0
+chord = 4.0
+tip_speed_fps = 622.0        # at 104 %
+left_pedal = 19.25
+right_pedal = -10.1
+
+[tail_rotor.position]
+source = "poh:1-3"
+basis = "measured"
+fs = 273.3
+bl = -9.1
+wl = 72.9
+cutout = 5.0
+
+[drive]
+source = "poh:1-4"
+basis = "published"
+belts = 0.8536
+main = [11.0, 47.0]
+tail = [3.0, 2.0]
+rpm = 2550.0                 # the engine's at 100 %
+
+# ---------------------------------------------------------------------------
+# Tail
+
+[stabilizer]
+source = "mm:16.4, mm:1.007"
+basis = "published"
+note = "The span and the angle, 2.8 to 3.3 degrees nose down, are published; its place and its chord are measured."
+half_span = 17.0
+incidence = -3.05
+leading_fs = 240.6
+chord = 8.4
+wl = 68.5
+
+[fins]
+source = "poh:1-3"
+basis = "measured"
+note = "Two fins on a bracket beside the tail gearbox, on the right. Each as leading edge FS, WL and chord, root and tip."
+bl = 8.0
+upper = [[269.0, 74.5, 9.6], [274.7, 91.0, 5.9]]
+lower = [[267.7, 68.9, 10.0], [269.0, 50.5, 6.4]]
+
+# ---------------------------------------------------------------------------
+# Landing gear
+
+[skids]
+source = "poh:1-3"
+basis = "measured"
+note = "The track over the outside of the tubes, 76 in, is published."
+bl = 37.0                    # the middle of a tube
+tube = 1.9                   # its diameter
+straight_from = 48.8
+straight_to = 119.9
+nose = [36.5, 5.1]           # FS and WL of its turned-up end
+extension_to = 129.9
+front_leg_fs = 67.9
+rear_leg_fs = 117.6
+
+# ---------------------------------------------------------------------------
+# Moving parts
+
+[controls.disc_aft]
+positive = "the main rotor's disc tilts back against the mast"
+range = [-1.0, 1.0]
+[controls.disc_right]
+positive = "the main rotor's disc tilts to the right against the mast"
+range = [-1.0, 1.0]
+[controls.main_rotor]
+positive = "counterclockwise seen from above"
+unit = "rad"
+[controls.tail_rotor]
+positive = "the lower blade going forward"
+unit = "rad"
+[controls.cyclic_aft]
+positive = "the stick back"
+range = [-1.0, 1.0]
+[controls.cyclic_right]
+positive = "the stick to the right"
+range = [-1.0, 1.0]
+[controls.collective]
+positive = "the lever up"
+range = [0.0, 1.0]
+[controls.pedals]
+positive = "the right pedal forward"
+range = [-1.0, 1.0]
+
+[parts.main_rotor_tilt_aft]
+kind = "hinge"
+control = "disc_aft"
+sense = 1
+positive = "front of the disc up"
+moves = ["forward", "up"]
+travel = [-12.0, 12.0]
+source = "ntsb:3"
+basis = "published"
+
+[parts.main_rotor_tilt_right]
+kind = "hinge"
+control = "disc_right"
+sense = 1
+positive = "right side of the disc down"
+moves = ["right", "down"]
+travel = [-12.0, 12.0]
+source = "ntsb:3"
+basis = "published"
+
+[parts.main_rotor]
+kind = "spin"
+control = "main_rotor"
+sense = 1
+positive = "counterclockwise seen from above"
+moves = ["aft", "right"]
+source = "poh:1-4"
+basis = "published"
+
+[parts.tail_rotor]
+kind = "spin"
+control = "tail_rotor"
+sense = 1
+positive = "clockwise seen from the left: the lower blade goes forward"
+moves = ["down", "forward"]
+source = "poh:1-3"
+basis = "measured"
+
+[parts.cyclic_pitch]
+kind = "hinge"
+control = "cyclic_aft"
+sense = 1
+positive = "grip back"
+moves = ["up", "aft"]
+travel = [-14.0, 14.0]
+source = "poh:7"
+basis = "estimated"
+
+[parts.cyclic_roll]
+kind = "hinge"
+control = "cyclic_right"
+sense = 1
+positive = "grip to the right"
+moves = ["up", "right"]
+travel = [-12.0, 12.0]
+source = "poh:7"
+basis = "estimated"
+
+[parts.collective_lever]
+kind = "hinge"
+control = "collective"
+sense = 1
+positive = "grip up"
+moves = ["forward", "up"]
+travel = [0.0, 22.0]
+source = "poh:7"
+basis = "estimated"
+
+[parts.pedals_right]
+kind = "slide"
+control = "pedals"
+sense = 1
+positive = "forward"
+moves = ["up", "forward"]
+travel = [-3.0, 3.0]
+source = "poh:7"
+basis = "estimated"
+
+[parts.pedals_left]
+kind = "slide"
+control = "pedals"
+sense = -1
+positive = "forward"
+moves = ["up", "forward"]
+travel = [-3.0, 3.0]
+source = "poh:7"
+basis = "estimated"
+
+[livery]
+basis = "estimated"
+note = "Flat colours, linear RGB. A generic scheme, not a particular helicopter."
+[livery.registration]
+basis = "estimated"
+note = "Invented. No number of the United States begins with a zero (14 CFR 47.15), so no aircraft can have it."
+text = "N022EZ"
+height = 5.0
+stroke = 0.75
+middle_fs = 188.0
+[livery.materials]
+paint_red = { color = [0.34, 0.014, 0.016], metallic = 0.0, roughness = 0.35 }
+paint_white = { color = [0.82, 0.82, 0.80], metallic = 0.0, roughness = 0.4 }
+paint_black = { color = [0.02, 0.02, 0.022], metallic = 0.0, roughness = 0.5 }
+glass = { color = [0.03, 0.05, 0.08], metallic = 0.0, roughness = 0.08 }
+aluminium = { color = [0.62, 0.63, 0.65], metallic = 1.0, roughness = 0.4 }
+steel_dark = { color = [0.10, 0.10, 0.105], metallic = 0.4, roughness = 0.6 }
+engine_grey = { color = [0.24, 0.24, 0.25], metallic = 0.3, roughness = 0.65 }
+blade_grey = { color = [0.13, 0.13, 0.135], metallic = 0.0, roughness = 0.55 }
+blade_tip = { color = [0.80, 0.55, 0.03], metallic = 0.0, roughness = 0.5 }
+tail_white = { color = [0.75, 0.75, 0.73], metallic = 0.0, roughness = 0.45 }
+rubber = { color = [0.02, 0.02, 0.02], metallic = 0.0, roughness = 0.9 }
+panel_charcoal = { color = [0.045, 0.047, 0.05], metallic = 0.0, roughness = 0.95 }
+trim_grey = { color = [0.13, 0.13, 0.135], metallic = 0.0, roughness = 0.95 }
+seat_grey = { color = [0.07, 0.075, 0.085], metallic = 0.0, roughness = 0.9 }
+seam_grey = { color = [0.10, 0.02, 0.02], metallic = 0.0, roughness = 0.6 }
+lens_clear = { color = [0.9, 0.9, 0.9], metallic = 0.0, roughness = 0.1 }
+lens_red = { color = [0.6, 0.02, 0.02], metallic = 0.0, roughness = 0.2 }
+lens_green = { color = [0.02, 0.4, 0.08], metallic = 0.0, roughness = 0.2 }
+
+# ---------------------------------------------------------------------------
+# What the built model is tested against. See ../README.md.
+
+[checks]
+tolerance = 0.5
+symmetric = false   # the tail rotor is on the left, the fins on the right
+
+[checks.ground]
+wl = 0.0
+resting_on = ["skid_left", "skid_right"]
+
+[[checks.dimension]]
+what = "between the rotors: the published length less both radii"
+measure = "separation"
+from = "main_rotor"
+to = "tail_rotor"
+axis = "fs"
+equals = 173.0
+
+[[checks.dimension]]
+what = "main rotor diameter"
+measure = "diameter"
+nodes = ["main_rotor"]
+equals = "rotor.diameter"
+
+[[checks.dimension]]
+what = "tail rotor diameter"
+measure = "diameter"
+nodes = ["tail_rotor"]
+equals = "tail_rotor.diameter"
+
+[[checks.dimension]]
+what = "track over the skids"
+measure = "extent"
+nodes = ["skid_left", "skid_right"]
+axis = "bl"
+equals = "overall.track"
+
+[[checks.dimension]]
+what = "height"
+measure = "height"
+nodes = "all"
+equals = "overall.height"
+tolerance = 1.0
+
+# ---------------------------------------------------------------------------
+# Speeds for the pilot (assets/aircraft/README.md).
+
+# ---------------------------------------------------------------------------
+# The panel on the pedestal (app/src/instruments/helicopter.rs), on the face
+# that model.py gives it. The instruments and the lamps are those of poh:7-21.
+
+[panel]
+kind = "helicopter"
+size = [336, 330]
+centre = [0.0, 1.08, 1.5145]
+scale = 0.00108
+
+# poh:2-8 and 2-9, for the Beta II; the tanks' usable fuel, poh:2-6, at 6 lb a
+# gallon.
+[panel.helicopter]
+airspeed = [50, 102]
+avoid = [60, 70]
+turns = [101, 104]
+limits = [90, 110]
+manifold = [19.6, 24.1]
+tanks = [49.8, 26.4]
+
+[speeds.best_climb]
+source = "poh:4-1"
+basis = "published"
+note = "Best rate of climb."
+kias = 53
+
+[speeds.approach]
+source = "poh:4-1"
+basis = "published"
+note = "Landing approach."
+kias = 60
+
+[speeds.cruise]
+source = "poh:4-1"
+basis = "published"
+note = "Maximum range."
+kias = 83
+altitude_ft = 2000
+
+[speeds.never_exceed]
+source = "poh:2-2"
+basis = "published"
+note = "Vne up to 3000 ft density altitude."
+kias = 102
+
+# ---------------------------------------------------------------------------
+# What the flight model is built from (tools/aircraft/build_flight.py).
+
+[[aero.surface]]
+name = "stabilizer"
+section = "tail"
+source = "mm:16.4"
+basis = "derived"
+note = "[stabilizer], through the tailcone."
+mirror = true
+span_axis = "bl"
+stations = [
+  ["stabilizer.leading_fs", 0.0, "stabilizer.wl", "stabilizer.chord", "stabilizer.incidence"],
+  ["stabilizer.leading_fs", "stabilizer.half_span", "stabilizer.wl", "stabilizer.chord", "stabilizer.incidence"],
+]
+strips = [2]
+
+[[aero.surface]]
+name = "upper_fin"
+section = "tail"
+source = "poh:1-3"
+basis = "derived"
+note = "[fins]."
+span_axis = "wl"
+stations = [
+  ["fins.upper.0.0", "fins.bl", "fins.upper.0.1", "fins.upper.0.2", 0.0],
+  ["fins.upper.1.0", "fins.bl", "fins.upper.1.1", "fins.upper.1.2", 0.0],
+]
+strips = [2]
+
+[[aero.surface]]
+name = "lower_fin"
+section = "tail"
+source = "poh:1-3"
+basis = "derived"
+note = "[fins], from the bottom up."
+span_axis = "wl"
+stations = [
+  ["fins.lower.1.0", "fins.bl", "fins.lower.1.1", "fins.lower.1.2", 0.0],
+  ["fins.lower.0.0", "fins.bl", "fins.lower.0.1", "fins.lower.0.2", 0.0],
+]
+strips = [2]
+
+[[aero.body]]
+name = "fuselage"
+source = "poh:1-3"
+basis = "measured"
+note = "The cross-sections of [fuselage.profile]; `fullness` is the area of a section over that of its bounding rectangle."
+sections = "fuselage.profile.sections"
+fullness = 0.85
+
+[[aero.body]]
+name = "tailcone"
+source = "poh:1-3"
+basis = "measured"
+note = "At the middle of its side. Areas in square inches seen from ahead, from the side and from above."
+at = [192.0, 0.0, 62.5]
+areas = [20.0, 1160.0, 1150.0]
+
+[[aero.body]]
+name = "skid_right"
+mirror_name = "skid_left"
+source = "poh:1-3"
+basis = "measured"
+note = "A tube with its two struts and half of the cross tubes."
+at = [92.0, 32.0, 7.0]
+areas = [95.0, 260.0, 300.0]
+
+[[aero.body]]
+name = "mast"
+source = "poh:1-3"
+basis = "measured"
+note = "The mast's fairing, the swashplate and the hub with the blades' shanks."
+at = [101.0, 0.0, 88.0]
+areas = [370.0, 640.0, 160.0]
+
+[aero.helicopter]
+source = "poh:1-3, poh:1-4"
+basis = "derived"
+note = "[rotor], [tail_rotor] and [drive]. The published twist runs from the hub to the tip; each blade's stations are from its cut-out out."
+rotation = "counterclockwise"   # the main rotor's, seen from above
+pushes = "right"                # the way the tail rotor pushes the tail
+
+[aero.helicopter.main]
+hub = ["rotor.position.fs", 0.0, "rotor.position.wl"]
+diameter = "rotor.diameter"
+blades = "rotor.blades"
+twist = "rotor.twist"
+# [radius, chord]
+blade = [["rotor.position.cutout", "rotor.inboard_chord"], [75.0, "rotor.inboard_chord"], [90.0, "rotor.outboard_chord"], [151.0, "rotor.outboard_chord"]]
+
+[aero.helicopter.tail]
+hub = ["tail_rotor.position.fs", "tail_rotor.position.bl", "tail_rotor.position.wl"]
+diameter = "tail_rotor.diameter"
+blades = "tail_rotor.blades"
+twist = 0.0
+blade = [["tail_rotor.position.cutout", "tail_rotor.chord"], [21.0, "tail_rotor.chord"]]
+
+# ---------------------------------------------------------------------------
+# What flight.toml must agree with.
+
+[[flight_check]]
+field = "mass"
+equals = "cg.reference.weight"
+unit = "weight"
+tolerance = 0.01
+
+[[flight_check]]
+field = "wing_span"
+equals = "rotor.diameter"
+unit = "length"
+tolerance = 1e-3

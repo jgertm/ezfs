@@ -62,6 +62,21 @@ pub struct Table {
     /// cockpit (`Table::gains`); as loud as it is if not given.
     #[serde(default)]
     pub recording_level: [f64; 2],
+    /// A helicopter's main and tail rotors, and the horn of a slow rotor, Pa
+    /// rms in the cockpit.
+    #[serde(default)]
+    pub rotors: Option<[RotorTable; 2]>,
+    #[serde(default)]
+    pub horn: f64,
+}
+
+/// What is fitted of `sound::rotor::Blades`.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub struct RotorTable {
+    pub unsteady: f64,
+    pub slap: f64,
+    pub noise: f64,
+    pub inside: f64,
 }
 
 impl Table {
@@ -261,6 +276,25 @@ fn blades(ac: &Aircraft, p: &sim::propulsion::Propeller, table: &Table) -> sound
     }
 }
 
+/// A helicopter's rotor.
+fn rotor(ac: &Aircraft, b: &sim::helicopter::Blades, direction: f64, fitted: &RotorTable) -> sound::rotor::Blades {
+    let near = |z: f64| b.stations.iter().min_by(|x, y| (x[0] - z * b.radius).abs().total_cmp(&(y[0] - z * b.radius).abs())).map_or(0.0, |s| s[1]);
+    sound::rotor::Blades {
+        count: b.blades,
+        radius: b.radius,
+        root: b.stations[0][0] / b.radius,
+        chord: near(0.7),
+        thickness: b.thickness,
+        hub: (b.hub - ac.rotor.hub).to_array(),
+        axis: b.axis.normalize().to_array(),
+        direction,
+        unsteady: fitted.unsteady,
+        slap: fitted.slap,
+        noise: fitted.noise,
+        inside: fitted.inside,
+    }
+}
+
 /// The aircraft's sound: its propeller's blades as the flight model has
 /// them, its wing, and the table's.
 pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
@@ -288,6 +322,12 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
             shaft_inside: c.shaft_inside,
         }
     });
+    let rotors = ac.helicopter.as_ref().zip(table.rotors).map_or_else(Default::default, |(h, [main, tail])| {
+        let d = &h.description;
+        [rotor(ac, &d.main.blades, d.main.direction, &main), rotor(ac, &d.tail.blades, 1.0, &tail)]
+    });
+    // A helicopter's dimensions are its rotor's: it has no wing to hear.
+    let (wing_area, wing_span) = if ac.helicopter.is_some() { (0.0, 0.0) } else { (ac.wing_area, ac.wing_span) };
     // The wing's noise from the centre of gravity, relative to the hub.
     let wing = -ac.rotor.hub;
     sound::Aircraft {
@@ -330,7 +370,9 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
                 clatter: p.clatter,
             }),
         }),
-        airframe: sound::Airframe { wing_area: ac.wing_area, wing_span: ac.wing_span, wing: wing.to_array() },
+        rotors,
+        horn: table.horn,
+        airframe: sound::Airframe { wing_area, wing_span, wing: wing.to_array() },
         cabin: sound::Cabin { surface_density: table.canopy_density, run: table.canopy_run, area: table.canopy_area, transfer: table.structure_transfer, wall: table.wall_transfer, engine: table.engine_transfer, air: table.cabin_air, resonances: std::array::from_fn(|i| table.resonances.get(i).copied().unwrap_or_default()) },
     }
 }
@@ -338,7 +380,12 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
 /// An instant's inputs for a listener at `listener` (ECEF, m) who rides
 /// with the aircraft, inside it or not.
 pub fn inputs(ac: &Aircraft, earth: &Earth, s: &State, listener: DVec3, inside: bool) -> sound::Inputs {
-    let h = sim::heard(ac, earth, s);
+    flown(ac, earth, s, &sim::Controls::default(), listener, inside)
+}
+
+/// The same with the controls, which a helicopter's sound follows.
+pub fn flown(ac: &Aircraft, earth: &Earth, s: &State, controls: &sim::Controls, listener: DVec3, inside: bool) -> sound::Inputs {
+    let h = sim::heard(ac, earth, s, controls);
     let body = s.att.conjugate() * (listener - s.pos) - ac.rotor.hub;
     let jet = |i: usize| {
         let (Some(at), out) = (ac.jets.get(i), h.jets[i]) else {
@@ -381,6 +428,8 @@ pub fn inputs(ac: &Aircraft, earth: &Earth, s: &State, listener: DVec3, inside: 
         blasts: Default::default(),
         ground: Default::default(),
         rain: s.around.rain(s.time),
+        rotors: h.rotors.map(|r| sound::rotor::Spin { speed: r.speed, thrust: r.thrust, torque: r.torque, through: r.through }),
+        horn: h.horn,
     }
 }
 
@@ -391,7 +440,7 @@ pub type Resistivity<'a> = &'a dyn Fn(f64, f64) -> f64;
 /// The ground that returns the aircraft's sound to a `camera` outside (ECEF,
 /// m): its plane where the straight way between the camera and the propeller's
 /// mirror image meets it, with the terrain's slope there.
-fn below(ac: &Aircraft, earth: &Earth, s: &State, camera: DVec3, resistivity: Resistivity) -> sound::ground::Below {
+pub fn below(ac: &Aircraft, earth: &Earth, s: &State, camera: DVec3, resistivity: Resistivity) -> sound::ground::Below {
     let hub = s.pos + s.att * ac.rotor.hub;
     let over = |p: DVec3| {
         let g = geodesy::from_ecef(p);
@@ -437,7 +486,7 @@ pub fn at_camera(ac: &Aircraft, earth: &Earth, flight: &Flight, camera: DVec3, r
     let s = &flight.state;
     let inside = flight.camera == Camera::Cockpit;
     let ground = if inside { Default::default() } else { below(ac, earth, s, camera, resistivity) };
-    let heard = sound::Inputs { ground, ..inputs(ac, earth, s, camera, inside) };
+    let heard = sound::Inputs { ground, ..flown(ac, earth, s, &flight.controls, camera, inside) };
     if flight.camera != Camera::Observer {
         return (heard, 1.0);
     }

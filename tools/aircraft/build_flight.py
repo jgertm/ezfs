@@ -3,7 +3,8 @@
     build_flight --airframe airframe.toml --flight flight.toml --out <id>.flight.json
 
 `airframe.toml` gives the geometry, in the manufacturer's stations and
-units, under [aero]: lifting surfaces, bodies, the propeller and jets.
+units, under [aero]: lifting surfaces, bodies, the propeller, jets
+and the rotors of a helicopter.
 `flight.toml` gives what geometry cannot: mass properties, section and
 flap behaviour, drag coefficients, the engine, the landing gear. The
 output is everything the simulation needs, in SI and body axes (x
@@ -282,6 +283,52 @@ def propeller(airframe, flight):
     }
 
 
+def rotor_blades(airframe, spec, behaviour, axis):
+    """A helicopter rotor's blades (`helicopter::Blades`): the airframe's geometry with the behaviour of the flight file."""
+    metre = airframe["units"]["length_m"]
+    radius = 0.5 * af.number(airframe, spec["diameter"])
+    twist = math.radians(af.number(airframe, spec["twist"]))
+    stations = [numbers(airframe, s) for s in spec["blade"]]
+    return {
+        **{k: behaviour[k] for k in ("section", "thickness", "induced_factor", "inertia")},
+        "hub": body(airframe, numbers(airframe, spec["hub"])),
+        "axis": axis,
+        "radius": radius * metre,
+        "blades": af.number(airframe, spec["blades"]),
+        "stations": [(r * metre, c * metre, twist * (r / radius - 0.75)) for r, c in stations],
+    }
+
+
+def helicopter(airframe, flight):
+    """The rotors, their rigging and what turns them (sim/src/helicopter.rs)."""
+    spec, behaviour = airframe["aero"]["helicopter"], flight["helicopter"]
+    rig, tail, drive = airframe["rotor"]["rigging"], airframe["tail_rotor"], airframe["drive"]
+    angles = lambda *degrees: [math.radians(d) for d in degrees]
+    main = {
+        "blades": rotor_blades(airframe, spec["main"], behaviour["main"], (0.0, 0.0, -1.0)),
+        "direction": {"counterclockwise": 1.0, "clockwise": -1.0}[spec["rotation"]],
+        "collective": angles(*rig["collective"]),
+        "fore": angles(rig["aft"], rig["forward"]),
+        "side": angles(rig["left"], rig["right"]),
+        "stop": math.radians(airframe["rotor"]["stop"]["teeter"]),
+        "rated": behaviour["main"]["rated"],
+        "limits": behaviour["main"]["limits"],
+        "warning": behaviour["main"]["warning"],
+    }
+    shaft = drive["main"][1] / drive["main"][0]
+    return {
+        **behaviour,
+        "main": main,
+        "tail": {
+            "blades": rotor_blades(airframe, spec["tail"], behaviour["tail"], DIRECTIONS[spec["pushes"]]),
+            "pitch": angles(tail["left_pedal"], tail["right_pedal"]),
+            "gear": shaft * drive["tail"][0] / drive["tail"][1],
+            "fin": behaviour["tail"]["fin"],
+        },
+        "transmission": {**behaviour["transmission"], "gear": shaft / drive["belts"]},
+    }
+
+
 def jets(airframe, flight):
     """The jets, from the left to the right: `[[aero.jet]]`'s places, a mirrored one on both sides, with the engine of `[jet]`, a turbojet, or `[turbofan]`."""
     engine = {"turbofan": flight["turbofan"]} if "turbofan" in flight else {"turbojet": flight.get("jet")}
@@ -309,6 +356,9 @@ def loading(airframe):
 
     def points(station):
         fs, wl = af.number(airframe, station["fs"]), af.number(airframe, station["wl"])
+        # One place off the centreline, or a pair, one on each side.
+        if "at_bl" in station:
+            return [body(airframe, (fs, station["at_bl"], wl))]
         bl = station.get("bl", 0.0)
         return [body(airframe, (fs, b, wl)) for b in ((-bl, bl) if bl else (0.0,))]
 
@@ -339,7 +389,7 @@ def loading(airframe):
         "units": {"mass": units["weight"], "mass_kg": kg, "arm": units["length"], "arm_m": metre},
         "empty": {
             "mass": empty["weight"] * kg,
-            "at": body(airframe, (empty["moment"] / empty["weight"], 0.0, empty["wl"])),
+            "at": body(airframe, (empty["moment"] / empty["weight"], empty.get("bl", 0.0), empty["wl"])),
         },
         "stations": stations,
         "reference": [load * k for load, k in zip(spec["reference"], per_unit)],
@@ -382,6 +432,8 @@ def build(airframe, flight):
     out["bodies"] = bodies(airframe, flight)
     if "propeller" in airframe["aero"]:
         out["propeller"] = propeller(airframe, flight)
+    if "helicopter" in airframe["aero"]:
+        out["helicopter"] = helicopter(airframe, flight)
     out["jets"] = jets(airframe, flight)
     out["datum"] = body(airframe, (0.0, 0.0, 0.0))
     if "loading" in airframe:

@@ -3027,6 +3027,7 @@ struct RotorUniform {
     first: [f32; 4],
     second: [f32; 4],
     turn: [f32; 4],
+    afterimage: [f32; 4],
     bands: [[f32; 4]; model::BANDS],
 }
 
@@ -3073,12 +3074,15 @@ fn disc_rect(rotors: &[RotorUniform; MAX_ROTORS], view_proj: Mat4, picture: (u32
 
 /// The plane of the rotors, facing away from the sun (`Frame::rotor_plane`
 /// in common.wgsl): through the middle of their hubs, square to the mean
-/// of their axes. A twin's rotors stand side by side in about one plane.
+/// of their axes. A twin's rotors stand side by side in about one plane; of
+/// a helicopter's, which do not, it is the larger's.
 fn rotor_plane(rotors: &[RotorUniform; MAX_ROTORS], sun: Vec3) -> [f32; 4] {
     let present: Vec<&RotorUniform> = rotors.iter().filter(|r| r.hub[3] > 0.0).collect();
     if present.is_empty() {
         return [0.0, 0.0, 0.0, f32::MAX];
     }
+    let largest = present.iter().map(|r| r.first[3]).fold(0.0, f32::max);
+    let present: Vec<&RotorUniform> = present.into_iter().filter(|r| r.first[3] > 0.5 * largest).collect();
     let hub = present.iter().map(|r| Vec3::from_slice(&r.hub[..3])).sum::<Vec3>() / present.len() as f32;
     let axis = present.iter().map(|r| Vec3::from_slice(&r.axis[..3])).sum::<Vec3>().normalize_or_zero();
     let away = if axis.dot(sun) > 0.0 { -axis } else { axis };
@@ -3126,7 +3130,8 @@ fn rotor_uniforms(aircraft: &Aircraft, view: &View, model: Mat4, pixel: f32) -> 
             axis: axis.extend(rotor.root).to_array(),
             first: first.extend(rotor.tip).to_array(),
             second: second.extend(sweep).to_array(),
-            turn: [rotor_handover(sweep, tip_pixels), 2.0 * aircraft.bounds.1 / AIRCRAFT_SHADOW_SIZE as f32, shadow_reach(view, hub, rotor.tip), 0.0],
+            turn: [rotor_handover(sweep, tip_pixels), 2.0 * aircraft.bounds.1 / AIRCRAFT_SHADOW_SIZE as f32, shadow_reach(view, hub, rotor.tip), view.aircraft_cone.get(rotor.node).copied().unwrap_or(0.0)],
+            afterimage: [view.aircraft_afterimage.get(rotor.node).copied().unwrap_or(0.0), 0.0, 0.0, 0.0],
             bands: std::array::from_fn(|i| {
                 let b = rotor.bands[i];
                 [b.width, b.centre, b.slope, b.offset]

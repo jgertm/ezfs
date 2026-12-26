@@ -64,6 +64,7 @@ fn wing_of(section: Section, span: f64, chord: impl Fn(f64) -> f64, n: usize) ->
     let plain = Flap { effectiveness: 1.0, saturation: 1.0, stall_shift: 0.0, drag: 0.0, stall_delay: 0.0, area: None, reversal: None };
     Aircraft::new(Description {
         name: "wing".into(),
+        helicopter: None,
         mass: 1.0,
         inertia: Inertia { xx: 1.0, yy: 1.0, zz: 1.0, ..Inertia::default() },
         wing_area: 1.0,

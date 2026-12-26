@@ -8,7 +8,8 @@
 //! propeller work; cruise in the living air, with its gusts;
 //! low over the runway, where every strip also has a mirror image; and
 //! parked, where the gear does. It also counts heap
-//! allocations made by the step, which must be none.
+//! allocations made by the step, which must be none. A helicopter's
+//! (`--flight assets/aircraft/r22/flight.json`) low flight is a hover.
 //!
 //! Then whole frames of a flight session in cruise, 60 a second, with none
 //! of the automatics and with each more of them: the autopilot, the
@@ -63,17 +64,24 @@ fn main() {
     let args = Args::parse();
     let ac = flightlab::load(&args.flight);
     Day::STANDARD.earth(|earth| {
-        let cruise = trim(&ac, earth, &Problem::level(1500.0, 55.0));
         let wheels = ac.contacts.iter().map(|c| c.pos.z).fold(0.0, f64::max);
-        let low = trim(&ac, earth, &Problem::level(wheels + 1.0, 40.0));
+        let level = |height: f64, speed: f64| {
+            if ac.helicopter.is_some() {
+                let (_, state, controls) = flightlab::hover::power(&ac, earth, height, if height < 100.0 { 0.0 } else { 40.0 }, 0.0).expect("level flight");
+                return (state, controls);
+            }
+            let t = trim(&ac, earth, &Problem::level(height, speed));
+            (t.state, t.controls)
+        };
+        let (cruise, low) = (level(1500.0, 55.0), level(wheels + 1.0, 40.0));
         let site = flightlab::site();
         let parked = State::parked(&ac, earth, site.lat, site.lon, 0.0);
         let brakes = Controls { brake: 1.0, ..Controls::default() };
         let living = Earth { weather: Weather { wind: DVec3::new(-4.0, 3.0, 0.0), ..earth.weather }, utc: Some(1_776_718_800.0), ..*earth };
         for (name, earth, start, controls) in [
-            ("cruise", earth, cruise.state, cruise.controls),
-            ("in rough air", &living, cruise.state, cruise.controls),
-            ("in ground effect", earth, low.state, low.controls),
+            ("cruise", earth, cruise.0, cruise.1),
+            ("in rough air", &living, cruise.0, cruise.1),
+            ("in ground effect", earth, low.0, low.1),
             ("parked", earth, parked, brakes),
         ] {
             let before = ALLOCATIONS.load(Ordering::Relaxed);
@@ -102,7 +110,9 @@ fn main() {
             assert_eq!(allocations, 0, "the step allocates");
         }
     });
-    frames(&ac, args.steps / 20);
+    if ac.helicopter.is_none() {
+        frames(&ac, args.steps / 20);
+    }
 }
 
 /// Times `count` frames of a session with each of the automatics.

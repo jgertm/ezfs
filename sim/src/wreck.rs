@@ -64,6 +64,9 @@ const AT_MOST: f64 = 0.1;
 /// fall.
 const STILL: (f64, f64, f64) = (0.25, 0.1, 0.5 * G0 * DT);
 
+/// Slower than this a rotor stands, rad/s.
+const STOPS: f64 = 1.0;
+
 /// A wreck spins no faster, rad/s, and leaves what it struck no faster, m/s:
 /// it bends, and loses the rest. Estimates.
 const SPINS: f64 = 12.0;
@@ -195,6 +198,35 @@ fn touches(ac: &Aircraft, earth: &Earth, from: &State, s: &State) -> Touches {
     found
 }
 
+/// How many places of a disc's edge are looked at.
+const EDGE: usize = 12;
+
+/// `to`, the state after `from`, without the rotors that met the ground or a
+/// solid as they turned. The main rotor's blades that strike something end
+/// the flight.
+pub(crate) fn after_blades(ac: &Aircraft, earth: &Earth, from: &State, to: State) -> State {
+    let Some(h) = ac.helicopter.as_ref().filter(|_| to.rotors.speed > STOPS && !lies(&to)) else { return to };
+    let local = geodesy::local(to.pos);
+    let to_ned = local.frame.conjugate();
+    let near = || earth.solids.iter().map(|s| &**s).filter(|solid| solid.crush == HARD && solid.near(to.pos, ac.skeleton.reach + h.main.radius));
+    let strikes = |disc: &crate::helicopter::Disc, now: &crate::helicopter::Rotors| {
+        (0..EDGE).any(|i| {
+            let at = disc.edge(i as f64 * std::f64::consts::TAU / EDGE as f64, now);
+            let arm = to.att * at;
+            let there = local.offset(to_ned * arm);
+            (earth.ground)(there.lat, there.lon) > there.height || near().any(|solid| solid.stops(from.pos + from.att * at, to.pos + arm, NEAR, to.pos).is_some())
+        })
+    };
+    let still = crate::helicopter::Rotors::default();
+    [(Part::MainRotor, &h.main, &to.rotors), (Part::TailRotor, &h.tail, &still)].into_iter().fold(to, |s, (part, disc, now)| {
+        if s.damage.gone(part) || !strikes(disc, now) {
+            return s;
+        }
+        let damage = if earth.loads_break { s.damage.struck(ac, part, 1.0) } else { s.damage };
+        State { damage, crashed: s.crashed || part == Part::MainRotor || !earth.loads_break, ..s }
+    })
+}
+
 /// `to`, the state after `from`, stopped by what the airframe is in.
 /// The fuselage on the ground ends the flight, and so does any other part
 /// of an aircraft that does not break. `wheels`: some stand on the ground.
@@ -243,7 +275,8 @@ fn struck(ac: &Aircraft, damage: Damage, part: Part, speed: f64) -> Damage {
     }
     if part == Part::Fuselage {
         let torn = (speed / TEARS).powi(2);
-        return [Part::LeftWing, Part::RightWing].into_iter().filter(|&wing| !damage.gone(wing)).fold(damage, |d, wing| d.struck(ac, wing, torn));
+        let carries = if ac.helicopter.is_some() { [Part::MainRotor, Part::TailRotor] } else { [Part::LeftWing, Part::RightWing] };
+        return carries.into_iter().filter(|&wing| !damage.gone(wing)).fold(damage, |d, wing| d.struck(ac, wing, torn));
     }
     if damage.gone(part) {
         return damage;
@@ -268,12 +301,15 @@ pub(crate) fn burning(ac: &Aircraft, s: &State, damage: Damage) -> Damage {
 /// A wreck on something, a step after `from`: at rest if it hardly moves.
 fn if_still(from: &State, s: State) -> State {
     let still = s.crashed && s.vel.length() < STILL.0 && s.omega.length() < STILL.1 && s.vel.distance(from.vel) < STILL.2;
+    // A rotor that still turns runs down first.
+    let still = still && (s.rotors.speed < STOPS || s.damage.gone(Part::MainRotor));
     if still { at_rest(s) } else { s }
 }
 
 /// A wreck where it will stay (`lies`).
 fn at_rest(s: State) -> State {
-    State { vel: DVec3::ZERO, omega: DVec3::ZERO, engine_speed: 0.0, core: 0.0, jets: Default::default(), ..s }
+    let rotors = crate::helicopter::Rotors { speed: 0.0, ..s.rotors };
+    State { vel: DVec3::ZERO, omega: DVec3::ZERO, rotors, engine_speed: 0.0, core: 0.0, jets: Default::default(), ..s }
 }
 
 fn stopped(ac: &Aircraft, touches: &[Touch], friction: f64, from: &State, s: State) -> State {

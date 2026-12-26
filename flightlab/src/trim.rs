@@ -225,6 +225,8 @@ pub fn controls(p: &Problem, x: &Steady) -> Controls {
         roll_trim: p.roll_trim,
         yaw_trim: p.yaw_trim,
         damper_off: false,
+        governor_off: false,
+        grip: None,
         // The trim's pilot holds the controls where the trim needs
         // them, as the scripted pilots that start from it do.
         by_position: true,

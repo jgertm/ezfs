@@ -1,0 +1,98 @@
+# Performance of the R22 Beta II.
+
+[[table]]
+id = "hover_ceiling_oge"
+title = "Hover ceiling out of ground effect"
+citation = { document = "poh", figure = "OGE hover ceiling vs. gross weight", page = "5-10", pdf_page = 78 }
+conditions = { rotor_rpm_percent = 104, power = "take-off power or full throttle", wind = "calm", weight_lb = 1370 }
+notes = ["A chart: the lines were read off a picture of the page at the greatest weight, to about 200 ft."]
+keys = ["temperature_c"]
+columns = ["temperature_c", "pressure_altitude_ft"]
+checks = [{ column = "pressure_altitude_ft", decreases_with = "temperature_c" }]
+rows = [[-20, 7500], [-10, 6500], [0, 5700], [10, 4700], [20, 3750], [30, 3000], [40, 2200]]
+
+[[table]]
+id = "limit_manifold_pressure"
+title = "Limit manifold pressure, maximum continuous power"
+citation = { document = "poh", figure = "Limit manifold pressure chart", page = "2-9", pdf_page = 23 }
+conditions = { engine_rpm = 2652, power_hp = 124 }
+notes = ["Take-off power, for five minutes, is 0.9 in higher. A blank is full throttle."]
+keys = ["pressure_altitude_ft", "temperature_c"]
+columns = ["pressure_altitude_ft", "temperature_c", "manifold_pressure_inhg"]
+checks = [
+  { column = "manifold_pressure_inhg", decreases_with = "pressure_altitude_ft" },
+  { column = "manifold_pressure_inhg", increases_with = "temperature_c" },
+]
+rows = [
+  [0, -20, 21.5], [2000, -20, 21.1], [4000, -20, 20.7], [6000, -20, 20.3], [8000, -20, 19.9],
+  [0, -10, 21.8], [2000, -10, 21.4], [4000, -10, 21.0], [6000, -10, 20.6], [8000, -10, 20.2],
+  [0, 0, 22.1], [2000, 0, 21.6], [4000, 0, 21.2], [6000, 0, 20.8], [8000, 0, 20.4],
+  [0, 10, 22.3], [2000, 10, 21.9], [4000, 10, 21.5], [6000, 10, 21.1], [8000, 10, 20.7],
+  [0, 20, 22.6], [2000, 20, 22.2], [4000, 20, 21.8], [6000, 20, 21.3], [8000, 20, 20.9],
+  [0, 30, 22.9], [2000, 30, 22.5], [4000, 30, 22.0], [6000, 30, 21.6],
+  [0, 40, 23.2], [2000, 40, 22.8], [4000, 40, 22.3], [6000, 40, 21.9],
+]
+
+[[table]]
+id = "level_flight"
+title = "Level flight at 104 % rotor speed, measured by the maker"
+citation = { document = "ntsb", figure = "Table V", page = "Appendix", pdf_page = 81 }
+conditions = { rotor_rpm_percent = 104 }
+notes = [
+  "Flown for a report of October 1982: an R22 or R22 HP, with the O-320 engine and 1300 lb at most (poh:1-5, poh:2-3).",
+  "The collective is the blade angle at three quarters of the radius. The sticks are percent of the travel from the left and from the aft stop; the forward stick is given from 80 kt only.",
+  "The report gives neither the weight nor the centre of gravity.",
+  "Its lines for 100 and 111 kt are left out: at the same manifold pressure and less collective than at 90 kt, they are descents.",
+]
+keys = ["airspeed_kcas"]
+columns = ["airspeed_kcas", "pressure_altitude_ft", "density_altitude_ft", "manifold_pressure_inhg", "collective_deg", "right_stick_percent", "teeter_deg"]
+rows = [
+  [30, 3500, 4200, 17.2, 6.3, 60.8, 2.48],
+  [40, 3500, 4200, 16.5, 6.0, 60.8, 3.21],
+  [60, 3500, 4200, 18.0, 6.7, 62.3, 3.36],
+  [80, 3500, 4200, 21.2, 8.1, 62.3, 4.39],
+  [90, 3500, 4200, 23.0, 9.1, 59.3, 4.37],
+]
+
+[[table]]
+id = "forward_stick"
+title = "The cyclic in level flight at 104 % rotor speed, measured by the maker"
+citation = { document = "ntsb", figure = "Table V", page = "Appendix", pdf_page = 81 }
+notes = ["Percent of the travel from the aft stop."]
+keys = ["airspeed_kcas"]
+columns = ["airspeed_kcas", "forward_stick_percent"]
+checks = [{ column = "forward_stick_percent", increases_with = "airspeed_kcas" }]
+rows = [[80, 52.5], [90, 55.9]]
+
+[values.hover]
+citation = { document = "poh", figure = "IGE hover ceiling vs. gross weight", page = "5-6", pdf_page = 74 }
+note = "A chart: read off a picture of the page at 1370 lb on a standard day, with the skids 2 ft up."
+ceiling_ige_ft = 9300
+skid_height_ft = 2
+
+[values.level]
+citation = { document = "poh", figure = "Noise characteristics", page = "5-12", pdf_page = 80 }
+note = "The greatest speed in level flight with maximum continuous power at sea level, 1370 lb."
+vh_ktas = 95
+continuous_power_hp = 124
+takeoff_power_hp = 131
+
+[values.autorotation]
+citation = { document = "poh", figure = "Maximum glide distance configuration", page = "3-3", pdf_page = 28 }
+glide_kias = 75
+glide_rotor_percent = 90
+glide_ratio = 4
+
+[values.autorotation_rotor_speed]
+citation = { document = "mm", figure = "10-15", page = "10.60" }
+note = "A chart, read at 2000 ft, 23 C and 1050 lb: 50 KIAS with the collective full down."
+pressure_altitude_ft = 2000
+temperature_c = 23
+weight_lb = 1050
+kias = 50
+rotor_percent = 99.5
+
+[values.fuel]
+citation = { document = "mm", page = "10.60" }
+note = "What the manual reckons for a test flight."
+flow_lb_per_hour = 45

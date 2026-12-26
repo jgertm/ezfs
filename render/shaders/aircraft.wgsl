@@ -54,7 +54,7 @@ fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) n: u32) -> Dis
     let next = array<u32, 6>(0u, 0u, 1u, 0u, 1u, 1u)[corner];
     let angle = 6.2831853 * f32(index / 6u + next) / f32(SEGMENTS);
     let radius = select(rotor.axis.w, rotor.first.w / cos(3.14159265 / f32(SEGMENTS)) + 0.01, outer);
-    let position = rotor.hub.xyz + (rotor.first.xyz * cos(angle) + rotor.second.xyz * sin(angle)) * radius;
+    let position = rotor.hub.xyz + (rotor.first.xyz * cos(angle) + rotor.second.xyz * sin(angle) + rotor.axis.xyz * rotor.turn.w) * radius;
     var clip = frame.view_proj * vec4f(position, 1.0);
     // A rotor not there, or drawn as its blades: nothing.
     if rotor.hub.w <= 0.0 || rotor.turn.x <= 0.0 {
@@ -129,7 +129,9 @@ fn fs(in: DiscOut) -> FsOut {
     // How far a pixel reaches there, m.
     let pixel = sqrt(frame.viewport.z) * distance;
     let tip = rotor.first.w;
-    let cover = rotor.turn.x * rotor_cover(n, r, atan2(y, x), across, pixel / r) * clamp((tip - r) / pixel + 0.5, 0.0, 1.0);
+    let streaks = rotor_cover(n, r, atan2(y, x), across, pixel / r);
+    let covered = 1.0 - (1.0 - streaks) * (1.0 - rotor_afterimage(n, r, across));
+    let cover = rotor.turn.x * covered * clamp((tip - r) / pixel + 0.5, 0.0, 1.0);
 
     // The blade's surface there: square to its plate, facing the eye.
     let band = rotor_band(n, r);
@@ -186,11 +188,16 @@ fn vs(in: VsIn) -> VsOut {
     // Nodes turn and slide but never stretch, so normals go the same way
     // as positions.
     let to_world = frame.model * aircraft.nodes[in.ids.x];
-    let world = to_world * vec4f(in.position, 1.0);
+    var world = to_world * vec4f(in.position, 1.0);
+#if BLADES
+    let rotor = max(in.ids.y >> 8u, 1u) - 1u;
+    let axis = rotors.rotors[rotor].axis.xyz;
+    let from_hub = world.xyz - rotors.rotors[rotor].hub.xyz;
+    world += vec4f(axis * length(cross(from_hub, axis)) * rotors.rotors[rotor].turn.w, 0.0);
+#endif
     var clip = frame.view_proj * world;
     let material = aircraft.materials[in.ids.y & 255u];
 #if BLADES
-    let rotor = max(in.ids.y >> 8u, 1u) - 1u;
     let kept = 1.0 - rotors.rotors[rotor].turn.x;
     // A rotor wholly drawn as its disc: nothing of its blades.
     if kept <= 0.0 {

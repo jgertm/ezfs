@@ -193,10 +193,10 @@ fn a_snapshot_of_an_older_build_resumes_and_another_format_does_not() {
         older["flight"].as_object_mut().unwrap().remove(field).expect(field);
     }
     older["flight"]["look"].as_object_mut().unwrap().remove("lock").expect("lock");
-    for field in ["aileron", "rudder", "gear", "airbrake", "core", "blade_pitch", "yaw_lasting", "autobrake", "around"] {
+    for field in ["aileron", "rudder", "gear", "airbrake", "core", "blade_pitch", "yaw_lasting", "autobrake", "around", "rotors"] {
         older["flight"]["state"].as_object_mut().unwrap().remove(field).expect(field);
     }
-    for field in ["damper_off", "reverse", "spoilers_armed", "autobrake"] {
+    for field in ["damper_off", "reverse", "spoilers_armed", "autobrake", "governor_off", "grip"] {
         older["flight"]["controls"].as_object_mut().unwrap().remove(field).expect(field);
     }
     for jet in older["flight"]["state"]["jets"].as_array_mut().unwrap() {

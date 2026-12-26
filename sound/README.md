@@ -14,6 +14,9 @@ The synthesizer makes the sound of an aircraft from its state. It plays no recor
 | Buzz | Tones at the multiples of the speed of a fan, from the shocks at its blade tips |
 | Lining | The material in a nacelle that absorbs sound |
 | Roar | A band of jet engine noise that does not follow the engine speed |
+| Hiss | The broadband noise of the blades of a rotor |
+| Blow | The short increase of the hiss as a blade comes toward the listener |
+| Slap | The sound of a blade that meets the vortex from the tip of a different blade |
 
 ## Start in a browser
 
@@ -24,6 +27,7 @@ Firefox does not accept a gamepad. The picture then shows `CLICK FOR SOUND` unti
 ## Compare with recordings
 
 Each aircraft has a comparison target. It uses idle and full power, and the chase and cockpit positions.
+For a helicopter it uses idle, the hover, the cruise in the cockpit, and a flight past a camera on the ground.
 The `recordings.toml` file of the aircraft gives the video and the times for each case.
 The `videos` of the aircraft in its `BUILD.bazel` file list the same videos.
 The build gets the sound of each video from YouTube one time. After that, the sound comes from the cache.
@@ -62,6 +66,9 @@ In the simulator, the propeller speed can be different. Its pitch can thus be di
 
 The `airspeed` of a recording is an airspeed in metres per second. The comparison at full power flies at this airspeed.
 Without it, the comparison uses the speed of the best climb.
+
+The `pass` of a recording is a table for a level flight over the camera: the speed, the height of the rotor hub, and the time in the clip.
+A camera follows the level as the aircraft comes and goes. The film thus makes each second equally loud.
 
 The `distance` of a recording is the distance to a distant aircraft, in metres. Air absorbs high frequencies.
 The comparison applies the same absorption to the synthesizer. The simulator does not.
@@ -194,6 +201,21 @@ The reflection has these limits:
 - Snow, sand, and forest are the same as grass. Where the tiles have no ground cover, a paved area is also grass.
 - It is for the aircraft. The shots of the guns have [their own echo](#the-guns). Hits and explosions have none.
 
+## The rotors of a helicopter
+
+[rotor.rs](src/rotor.rs) makes the sound of the main rotor and the tail rotor. The `rotors` list in the `[sound]` table has a record for each.
+
+| Value | Effect |
+|---|---|
+| `unsteady` | How much the thrust of a blade changes in a turn |
+| `slap` | The size of the slap |
+| `noise` | The level of the hiss, in dB above the published method |
+| `inside` | The part of the pressure that comes into the cabin through gaps |
+
+The main rotor has a passing frequency of approximately 18 Hz, which small loudspeakers do not play.
+The blows of the hiss carry its beat. They are strong beside the disc and absent below it.
+The `structure_transfer` value gives the pressure of the rotor wake on the cabin. It is highest in the hover.
+
 ## The level in the game
 
 Aircraft differ in loudness by approximately 25 dB. A quiet aircraft would be too weak at the volume for a loud one.
@@ -282,3 +304,5 @@ All guns of the aircraft have one position for the sound. Far from them, only th
 For the aircraft, except for its fans, the model omits atmospheric absorption and the jet noise of a piston exhaust.
 Compressor blade count, gas-generator speed, blade thickness, and canopy properties use estimates.
 The vortex-noise method comes from helicopter rotors and has an accuracy of approximately 10 dB.
+A helicopter has one main rotor and one tail rotor. The belts and the gearboxes have no tones of their own.
+The size of the slap and the place where it occurs are estimates. The wake does not have the shape of its vortices.

@@ -323,7 +323,7 @@ asked(
         # simulator meshes its first tiles on threads.
         tags = ["cpu:4"],
         # The tutorial's two tests share their learner.
-        srcs = ["tests/headless_%s.rs" % name] + (["tests/learner.rs"] if name.startswith("tutorial") and name != "tutorial_menu" else []) + (["tests/raster.rs"] if name in ["autopilot", "cockpit_map", "map", "teleport"] else []),
+        srcs = ["tests/headless_%s.rs" % name] + (["tests/learner.rs"] if name.startswith("tutorial") and name != "tutorial_menu" else []) + (["tests/raster.rs"] if name in ["autopilot", "cockpit_map", "helicopter", "map", "teleport"] else []),
         crate_root = "tests/headless_%s.rs" % name,
         # The sound's library (cpal's ALSA), as //native links it: by
         # its soname, found beside the test when it runs.
@@ -379,6 +379,10 @@ asked(
             "@crates//:serde_json",
         ],
         "flies": [],
+        "helicopter": [
+            "//input",
+            "@crates//:png",
+        ],
         "frame_work": [
             ":app_native",
         ],

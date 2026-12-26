@@ -1101,7 +1101,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
         }
         // What each binding does, then its keys and, with a pad that
         // flies, its pad's.
-        Screen::Keys => input::help(crate::air_combat::taught(app), crate::flying_pad(app))
+        Screen::Keys => input::help(crate::air_combat::taught(app), crate::flying_pad(app), app.aircraft.helicopter.is_some())
             .into_iter()
             .map(|b| {
                 let (what, rest) = b.split_last().expect("a binding does something");
@@ -3124,13 +3124,15 @@ fn notice_y(app: &App, pn: &Panel) -> Option<f32> {
 }
 
 /// The instruments the strip shows, in its order, with their labels.
-const STRIP: [(&str, &str); 11] = [
+const STRIP: [(&str, &str); 13] = [
     ("ias", "IAS KT"),
     ("alt", "ALT FT"),
     ("hdg", "HDG"),
     ("vs", "VS FPM"),
     ("g", "G"),
     ("thr", "THR %"),
+    ("collective", "COLLECTIVE %"),
+    ("rotor", "ROTOR %"),
     ("rpm", "RPM"),
     ("trim", "TRIM"),
     ("flaps", "FLAPS"),
@@ -3140,10 +3142,10 @@ const STRIP: [(&str, &str); 11] = [
 
 /// With the touch controls, the strip shows only these: fewer is better
 /// on a phone, and a tablet keeps the same so that one strip is learnt.
-/// The throttle is on the POWER slider; RPM on the cockpit's tachometer;
+/// The throttle or the collective is on the slider; RPM on the cockpit's tachometer;
 /// the gear and the airbrake in Aircraft Actions (MORE); G only on a
 /// desktop's strip.
-const TOUCH_READOUTS: [&str; 6] = ["ias", "alt", "hdg", "vs", "trim", "flaps"];
+const TOUCH_READOUTS: [&str; 7] = ["ias", "alt", "hdg", "vs", "rotor", "trim", "flaps"];
 
 /// With the touch controls on a phone held upright, the strip shows
 /// only these four, which fit one row of the narrow band above the

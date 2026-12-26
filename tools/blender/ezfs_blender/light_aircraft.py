@@ -84,11 +84,11 @@ NOSE = 5
 
 def fuselage_curves(airframe):
     """Functions of fuselage station for the outline of the fuselage."""
-    profile, shoulder, glazing = (airframe["fuselage"][k] for k in ("profile", "shoulder", "glazing"))
+    profile, glazing, shoulder = (airframe["fuselage"].get(k) for k in ("profile", "glazing", "shoulder"))
     fixed = lambda points: tuple(map(tuple, points))
     return curves_of(
-        fixed(profile["sections"]), tuple(profile["creases"]), shoulder["wl"], fixed(shoulder["half_width"]),
-        fixed(glazing["sill"]),
+        fixed(profile["sections"]), tuple(profile.get("creases", ())), shoulder and shoulder["wl"],
+        shoulder and fixed(shoulder["half_width"]), fixed(glazing["sill"]),
     )
 
 
@@ -97,6 +97,7 @@ def curves_of(sections, creases, shoulder_wl, shoulder, sill):
     """`section(fs)` gives the greatest half width of the skin, its waterline,
     the sill, and three quarter ellipses of more or less squareness as
     (height, exponent): the belly, the wall up to the sill, and what is above.
+    Without a `shoulder` the last two are one.
     """
     def column(i, tolerance=MEASURED_WITHIN, breaks=()):
         points = [(s[0], s[i]) for s in sections]
@@ -112,8 +113,8 @@ def curves_of(sections, creases, shoulder_wl, shoulder, sill):
         return at
 
     top, bottom, half_width, z_mid = column(1, breaks=creases), column(2), column(3), column(4)
-    squareness, line = column(5, 0.1), g.fair_curve(shoulder, 0.05)
-    first, last = shoulder[0][0], shoulder[-1][0]
+    squareness, line = column(5, 0.1), shoulder and g.fair_curve(shoulder, 0.05)
+    first, last = (shoulder[0][0], shoulder[-1][0]) if shoulder else (0.0, 0.0)
 
     @functools.lru_cache(maxsize=None)
     def section(fs):
@@ -497,10 +498,15 @@ def cabin_lining(airframe, cabin, curves, stations, rings, part):
     shells.append(g.loft([wall(end - 0.6), wall(end)]))
     whole = []
     if part == "tub":
-        low, high = cabin["floor"], cabin["floor"] + SKIRTING[1]
-        side = lambda fs, wl: flat_width(fs, wl) - LINING[1] + 0.1
-        floor = lambda fs: [(fs, side(fs, low), low), (fs, -side(fs, low), low), (fs, 0.0, low - 0.5)]
-        skirting = lambda fs: [(fs, side(fs, low), low - 0.1), (fs, side(fs, high), high), (fs, side(fs, low) - SKIRTING[0], low - 0.1)]
+        # In a nose that rises ahead of it the floor rises too.
+        level = lambda fs: max(cabin["floor"], curves["bottom"](fs) + 2.0)
+        side = lambda fs, wl: max(flat_width(fs, wl) - LINING[1] + 0.1, 0.0)
+        floor = lambda fs: [(fs, y * side(fs, low), low - (y == 0.0) * 0.5) for low in (level(fs),) for y in (1.0, -1.0, 0.0)]
+
+        def skirting(fs):
+            low, high = level(fs), level(fs) + SKIRTING[1]
+            return [(fs, side(fs, low), low - 0.1), (fs, side(fs, high), high), (fs, max(side(fs, low) - SKIRTING[0], 0.0), low - 0.1)]
+
         shells.append(g.loft([skirting(fs) for fs in rows]))
         whole = [g.loft([floor(fs) for fs in rows]), deck(end - 0.6, wl, cabin["deck_end"], curves, flat_width)]
     return [piece("panel_charcoal", m) for m in [m for shell in shells for m in (shell, g.mirrored(shell))] + whole]

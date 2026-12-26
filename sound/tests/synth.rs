@@ -47,6 +47,8 @@ fn inputs(rpm: f64, thrust: f64, torque: f64) -> Inputs {
         jets: Default::default(),
         ground: Default::default(),
         rain: 0.0,
+        rotors: Default::default(),
+        horn: false,
     }
 }
 
@@ -1370,7 +1372,7 @@ fn the_ground_observer_hears_the_pass() {
 #[test]
 fn no_aircraft_is_lost_beside_another() {
     // The climb's and the cruise's speeds, m/s.
-    let levels = [("F4U", 70.0, 110.0), ("PC21", 85.0, 120.0), ("C172", 38.0, 50.0), ("PA28", 40.0, 53.0), ("SR22", 52.0, 80.0), ("T38A", 200.0, 200.0), ("B738", 110.0, 130.0), ("CRJ7", 100.0, 130.0)].map(|(name, climb, cruise)| {
+    let levels = [("F4U", 70.0, 110.0), ("PC21", 85.0, 120.0), ("C172", 38.0, 50.0), ("PA28", 40.0, 53.0), ("SR22", 52.0, 80.0), ("T38A", 200.0, 200.0), ("B738", 110.0, 130.0), ("CRJ7", 100.0, 130.0), ("R22", 27.0, 43.0)].map(|(name, climb, cruise)| {
         let text = std::fs::read_to_string(std::env::var(name).unwrap()).unwrap();
         let ac = sim::Aircraft::from_json(&text).unwrap();
         let table = session::sound::table(&text).unwrap().unwrap();
@@ -1379,16 +1381,18 @@ fn no_aircraft_is_lost_beside_another() {
             let trimmed = |p| {
                 let t = flightlab::trim::trim(&ac, earth, &p);
                 assert!(t.converged, "{name}");
-                t.state
+                (t.state, t.controls)
             };
             let site = flightlab::site();
             let brake = sim::Controls { brake: 1.0, ..Default::default() };
-            let states = [
-                sim::State::at_rest(&ac, earth, site.lat, site.lon, 0.0, &brake),
-                trimmed(flightlab::trim::Problem::at_throttle(300.0, climb, 1.0)),
-                trimmed(flightlab::trim::Problem::level(1000.0, cruise)),
-            ];
-            states.map(|s| {
+            let rest = (sim::State::at_rest(&ac, earth, site.lat, site.lon, 0.0, &brake), brake);
+            let states = if ac.helicopter.is_some() {
+                let steady = |height, speed, climb| flightlab::hover::power(&ac, earth, height, speed, climb).map(|(_, s, c)| (s, c)).expect(name);
+                [rest, steady(300.0, climb, 5.0), steady(1000.0, cruise, 0.0)]
+            } else {
+                [rest, trimmed(flightlab::trim::Problem::at_throttle(300.0, climb, 1.0)), trimmed(flightlab::trim::Problem::level(1000.0, cruise))]
+            };
+            states.map(|(s, c)| {
                 [false, true].map(|inside| {
                     let span = ac.wing_span;
                     let at = match (name, inside) {
@@ -1399,10 +1403,11 @@ fn no_aircraft_is_lost_beside_another() {
                         ("B738", false) => B738_CHASE,
                         ("CRJ7", true) => CRJ7_EYE,
                         ("CRJ7", false) => CRJ7_CHASE,
+                        ("R22", true) => glam::DVec3::new(0.56, 0.27, -0.17),
                         (_, true) => glam::DVec3::new(-0.3, -0.2, -0.8),
                         (_, false) => glam::DVec3::new(-1.5 * span, 0.0, -0.5 * span),
                     };
-                    let v = mixed(&heard, &session::sound::inputs(&ac, earth, &s, s.pos + s.att * at, inside));
+                    let v = mixed(&heard, &session::sound::flown(&ac, earth, &s, &c, s.pos + s.att * at, inside));
                     let gain = table.gains()[inside as usize];
                     let mut out = render_voices(&v);
                     Volume::new(RATE).apply(&mut out, gain);
@@ -1711,4 +1716,82 @@ fn the_low_hit_of_a_crash_is_the_same_in_every_aircraft() {
     }
     let (least, most) = peaks.iter().fold((f32::MAX, 0.0f32), |(a, b), x| (a.min(*x), b.max(*x)));
     assert!(least > 0.0 && most / least < 1.1, "{peaks:?}");
+}
+
+/// The R22 in steady flight at a height, m, a speed and a climb, m/s, heard
+/// from a place beside it.
+fn r22(height: f64, speed: f64, climb: f64, at: glam::DVec3, inside: bool) -> (Aircraft, Inputs) {
+    let (ac, heard) = of("R22");
+    flightlab::Day::STANDARD.earth(|earth| {
+        let (_, s, c) = flightlab::hover::power(&ac, earth, height, speed, climb).expect("steady flight");
+        (heard, session::sound::flown(&ac, earth, &s, &c, s.pos + s.att * at, inside))
+    })
+}
+
+/// Its tones are at the blade passings of its two rotors and at the firing of
+/// its engine: 2652 rev/min, geared by the published ratios, 5 to the main
+/// rotor and 0.78 to the tail rotor (handbook, p. 7-6).
+#[test]
+fn a_helicopters_tones_are_its_rotors_and_its_engines() {
+    let (ac, s) = r22(10.0, 0.0, 0.0, glam::DVec3::new(-10.0, 10.0, 0.0), false);
+    let p = power(&render(&ac, &s));
+    let engine = 2652.0 / 60.0;
+    for (name, f) in [("main", 2.0 * engine / 5.004), ("tail", 2.0 * engine * 1.2816), ("firing", 2.0 * engine)] {
+        let around = |f: f64| (bin(f) - 1..=bin(f) + 1).map(|k| p[k]).sum::<f64>();
+        let beside = around(f * 0.86).max(around(f * 1.14));
+        println!("{name} {f:.1} Hz: {:.1} dB over its sides", 10.0 * (around(f) / beside).log10());
+        assert!(around(f) > 10.0 * beside, "{name} at {f:.1} Hz");
+    }
+}
+
+/// The blades slap in a shallow descent, where they meet the vortices of each
+/// other, and not in a climb or in the hover.
+#[test]
+fn the_blades_slap_in_a_descent() {
+    let loud = |speed: f64, climb: f64| {
+        let (ac, s) = r22(300.0, speed, climb, glam::DVec3::new(30.0, 0.0, 15.0), false);
+        let beat = voices(&ac, &s).rotors[0];
+        // The harmonics from 200 Hz on, which make a bang of a thud.
+        10.0 * (beat.harmonics[11..].iter().map(|t| t.amplitude().powi(2) / 2.0).sum::<f64>() / 4e-10).log10()
+    };
+    let [hover, climb, descent] = [loud(0.0, 0.0), loud(30.0, 4.0), loud(30.0, -2.5)];
+    println!("above 200 Hz: hover {hover:.0} dB, climb {climb:.0}, descent {descent:.0}");
+    assert!(descent > climb + 6.0 && descent > hover + 6.0);
+}
+
+/// The horn sounds in the cockpit when the rotor is slow with the collective
+/// up, and not with it down.
+#[test]
+fn the_horn_warns_of_a_slow_rotor() {
+    let (ac, heard) = of("R22");
+    flightlab::Day::STANDARD.earth(|earth| {
+        let (_, mut s, c) = flightlab::hover::power(&ac, earth, 100.0, 0.0, 0.0).expect("a hover");
+        let horn = |s: &sim::State, c: &sim::Controls, inside: bool| mixed(&heard, &session::sound::flown(&ac, earth, s, c, s.pos, inside)).horn;
+        assert_eq!(horn(&s, &c, true), 0.0);
+        s.rotors.speed *= 0.92;
+        assert!(horn(&s, &c, true) > 0.1);
+        assert_eq!(horn(&s, &c, false), 0.0);
+        assert_eq!(horn(&s, &sim::Controls { throttle: 0.0, ..c }, true), 0.0);
+    });
+}
+
+/// The R22 over a microphone, 150 m below, at 90 % of the speed that it holds
+/// with its continuous power: its certified sound exposure level is 77.4 dB(A)
+/// (handbook, p. 5-12). The ground under a microphone adds about 3 dB. The
+/// sound is fitted to recordings, which have no level: this is its check.
+#[test]
+fn the_r22s_certified_noise() {
+    const KNOT: f64 = 1852.0 / 3600.0;
+    let speed = 0.9 * 95.0 * KNOT;
+    let (ac, s) = r22(150.0, speed, 0.0, glam::DVec3::ZERO, false);
+    let step = 0.25;
+    let levels: Vec<f64> = (-60..=60)
+        .map(|k| {
+            let passed = f64::from(k) * step * speed;
+            level_a(&voices(&ac, &Inputs { listener: [-passed, 0.0, 150.0], listener_velocity: s.velocity.map(|v| -v), ..s })) + 3.0
+        })
+        .collect();
+    let exposure = 10.0 * levels.iter().map(|l| 10f64.powf(l / 10.0) * step).sum::<f64>().log10();
+    println!("{:.1} dB(A) at most, exposure {exposure:.1}, certified 77.4", levels.iter().cloned().fold(f64::MIN, f64::max));
+    assert!((exposure - 77.4).abs() < 5.0);
 }

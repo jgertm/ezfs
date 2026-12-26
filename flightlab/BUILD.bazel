@@ -22,7 +22,10 @@ rust_library(
 rust_binary(
     name = "bench",
     srcs = ["src/bench.rs"],
-    data = ["//assets/aircraft/c172sp:flight"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/r22:flight",
+    ],
     deps = [
         ":flightlab",
         "//flightpath",

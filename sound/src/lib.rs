@@ -17,6 +17,7 @@ pub mod ground;
 pub mod gunfire;
 pub mod model;
 pub mod near;
+pub mod rotor;
 pub mod scatter;
 pub mod synth;
 #[cfg(target_arch = "wasm32")]
@@ -29,7 +30,9 @@ pub use synth::{Synth, Volume};
 
 /// An aircraft's parameters as numbers, for the page to hand the
 /// worklet: `Aircraft::words` and `Aircraft::from_words`.
-pub const AIRCRAFT_WORDS: usize = FAN + fan::FAN_WORDS + 1 + 4 * model::ROARS;
+pub const AIRCRAFT_WORDS: usize = ROTORS + rotor::ROTORS * rotor::BLADES_WORDS + 1;
+/// Where the rotors begin, and the horn after them.
+const ROTORS: usize = FAN + fan::FAN_WORDS + 1 + 4 * model::ROARS;
 /// Where the fan begins, and the roars after it.
 const FAN: usize = GEARBOX + 2 + 3 * model::GEARS;
 /// Where the gearbox begins.
@@ -43,7 +46,9 @@ const RESONANT: usize = 74 + 3 * model::RESONANCES;
 const RHYTHM_WORDS: usize = 2 * (exhaust::ORDERS + exhaust::SWELLS) + 9;
 /// An instant's inputs, and the volume, as numbers: `Inputs::words`.
 /// The volume is the last.
-pub const INPUT_WORDS: usize = GROUND + 7;
+pub const INPUT_WORDS: usize = SPINS + rotor::ROTORS * rotor::SPIN_WORDS + 2;
+/// Where the rotors are.
+const SPINS: usize = GROUND + 6;
 /// Where the blasts begin, and the turbojets after them.
 const BLASTS: usize = 24;
 const JETS: usize = BLASTS + blasts::WORDS;
@@ -73,9 +78,13 @@ impl Aircraft {
         if let Some(f) = &self.fan {
             w[FAN..FAN + fan::FAN_WORDS].copy_from_slice(&f.words());
         }
-        for (w, r) in w[AIRCRAFT_WORDS - 4 * model::ROARS..].chunks_exact_mut(4).zip(&self.roars) {
+        for (w, r) in w[ROTORS - 4 * model::ROARS..ROTORS].chunks_exact_mut(4).zip(&self.roars) {
             w.copy_from_slice(&[r.frequency, r.q, r.level[0], r.level[1]]);
         }
+        for (w, b) in w[ROTORS..].chunks_exact_mut(rotor::BLADES_WORDS).zip(&self.rotors) {
+            w.copy_from_slice(&b.words());
+        }
+        w[AIRCRAFT_WORDS - 1] = self.horn;
         w[FAN + fan::FAN_WORDS] = self.cabin.air;
         let a = &self.airframe;
         w[34..39].copy_from_slice(&[a.wing_area, a.wing_span, a.wing[0], a.wing[1], a.wing[2]]);
@@ -153,9 +162,11 @@ impl Aircraft {
             compressor,
             fan: fan::Fan::from_words(&w[FAN..]),
             roars: std::array::from_fn(|i| {
-                let w = &w[AIRCRAFT_WORDS - 4 * (model::ROARS - i)..];
+                let w = &w[ROTORS - 4 * (model::ROARS - i)..];
                 model::Roar { frequency: w[0], q: w[1], level: [w[2], w[3]] }
             }),
+            rotors: std::array::from_fn(|i| rotor::Blades::from_words(&w[ROTORS + i * rotor::BLADES_WORDS..])),
+            horn: w[AIRCRAFT_WORDS - 1],
             airframe: Airframe { wing_area: w[34], wing_span: w[35], wing: [w[36], w[37], w[38]] },
             exhaust: (w[47] != 0.0).then(|| exhaust::Exhaust {
                 position: [w[48], w[49], w[50]],
@@ -228,7 +239,11 @@ impl Inputs {
         }
         let g = &self.ground;
         w[GROUND..GROUND + 3].copy_from_slice(&g.up);
-        w[GROUND + 3..].copy_from_slice(&[g.height, g.resistivity, self.rain, volume]);
+        w[GROUND + 3..SPINS].copy_from_slice(&[g.height, g.resistivity, self.rain]);
+        for (w, r) in w[SPINS..].chunks_exact_mut(rotor::SPIN_WORDS).zip(&self.rotors) {
+            w.copy_from_slice(&r.words());
+        }
+        w[INPUT_WORDS - 2..].copy_from_slice(&[f64::from(u8::from(self.horn)), volume]);
         w
     }
 
@@ -254,6 +269,8 @@ impl Inputs {
             jets: std::array::from_fn(|i| exhaust::Jet::from_words(&w[JETS + i * exhaust::JET_WORDS..])),
             ground: ground::Below { up: three(GROUND), height: w[GROUND + 3], resistivity: w[GROUND + 4] },
             rain: w[GROUND + 5],
+            rotors: std::array::from_fn(|i| rotor::Spin::from_words(&w[SPINS + i * rotor::SPIN_WORDS..])),
+            horn: w[INPUT_WORDS - 2] != 0.0,
         };
         (inputs, w[INPUT_WORDS - 1])
     }

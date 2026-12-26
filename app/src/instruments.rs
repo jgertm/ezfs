@@ -321,14 +321,14 @@ fn slip_glass(f: &mut Frame, beta: f32) {
     }
 }
 
-fn heading_card(f: &mut Frame, heading: f32) {
-    f.rotated([168., 168.], -heading.to_radians(), |card| {
+fn heading_card(f: &mut Frame, x: f32, y: f32, heading: f32) {
+    f.rotated([x, y], -heading.to_radians(), |card| {
         for n in 0..72 {
             let a = n as f32 * 5.;
             radial(
                 card,
-                168.,
-                168.,
+                x,
+                y,
                 a,
                 if n % 2 == 0 { 40. } else { 44. },
                 46.,
@@ -343,44 +343,44 @@ fn heading_card(f: &mut Frame, heading: f32) {
                     54 => "W".into(),
                     _ => format!("{}", n / 2),
                 };
-                card.rotated([168., 168.], a.to_radians(), |legend| {
-                    Face::Dial.centered(legend, 168., 128., 8.5, &label, WHITE);
+                card.rotated([x, y], a.to_radians(), |legend| {
+                    Face::Dial.centered(legend, x, y - 40., 8.5, &label, WHITE);
                 });
             }
         }
     });
     for (offset, color) in [(1., [0., 0., 0., 1.]), (0., WHITE)] {
         let points = [
-            [168., 148.],
-            [170., 163.],
-            [185., 174.],
-            [185., 178.],
-            [170., 173.],
-            [170., 183.],
-            [176., 188.],
-            [176., 190.],
-            [168., 187.],
-            [160., 190.],
-            [160., 188.],
-            [166., 183.],
-            [166., 173.],
-            [151., 178.],
-            [151., 174.],
-            [166., 163.],
-            [168., 148.],
+            [0., -20.],
+            [2., -5.],
+            [17., 6.],
+            [17., 10.],
+            [2., 5.],
+            [2., 15.],
+            [8., 20.],
+            [8., 22.],
+            [0., 19.],
+            [-8., 22.],
+            [-8., 20.],
+            [-2., 15.],
+            [-2., 5.],
+            [-17., 10.],
+            [-17., 6.],
+            [-2., -5.],
+            [0., -20.],
         ];
         for edge in points.windows(2) {
             f.line(
-                [edge[0][0] + offset, edge[0][1] + offset],
-                [edge[1][0] + offset, edge[1][1] + offset],
+                [x + edge[0][0] + offset, y + edge[0][1] + offset],
+                [x + edge[1][0] + offset, y + edge[1][1] + offset],
                 1.,
                 color,
             );
         }
     }
-    f.line([168., 121.], [165., 126.], 1.4, GOLD);
-    f.line([165., 126.], [171., 126.], 1.4, GOLD);
-    f.line([171., 126.], [168., 121.], 1.4, GOLD);
+    f.line([x, y - 47.], [x - 3., y - 42.], 1.4, GOLD);
+    f.line([x - 3., y - 42.], [x + 3., y - 42.], 1.4, GOLD);
+    f.line([x + 3., y - 42.], [x, y - 47.], 1.4, GOLD);
 }
 
 /// Needle and ball turn indicator and a directional gyro with a horizontal drum.
@@ -419,6 +419,73 @@ fn corsair_gyros(f: &mut Frame, turn: f32, heading: f32) {
     }
     f.polygon(&[[164., 149.], [172., 149.], [168., 158.]], GOLD);
     knob(f, 168., 196.);
+}
+
+/// An altimeter for a height, m, whose window is `window` right of its centre.
+fn altimeter(f: &mut Frame, x: f32, y: f32, altitude: f64, window: f32) {
+    let feet = (altitude * 3.28084) as f32;
+    for n in 0..50 {
+        radial(
+            f,
+            x,
+            y,
+            n as f32 * 7.2,
+            if n % 5 == 0 { 40. } else { 44. },
+            46.,
+            if n % 5 == 0 { 1.5 } else { 0.7 },
+            WHITE,
+        );
+        if n % 5 == 0 {
+            let [tx, ty] = polar(x, y, 34., n as f32 * 7.2);
+            Face::Dial.centered(f, tx, ty - 4., 9., &format!("{}", n / 5), WHITE);
+        }
+    }
+    Face::Dial.centered(f, x - 11., y - 12., 6., "ALT", WHITE);
+    Face::Dial.centered(f, x, y + 17., 5., "FEET", WHITE);
+    // Recessed standard-pressure reference, not an adjustable pressure control.
+    let left = x + window;
+    f.rect(left, y - 3., 19., 12., [0.003, 0.004, 0.004, 1.]);
+    Face::Dial.centered(f, left + 9.5, y, 4.5, "29.92", WHITE);
+    f.line([left, y - 3.], [left + 19., y - 3.], 1., [0.09, 0.10, 0.10, 1.]);
+    for (offset, color) in [(1., [0., 0., 0., 1.]), (0., WHITE)] {
+        let (x, y, a) = (x + offset, y + offset, feet * 0.036);
+        radial(f, x, y, a, 0., 13., 2., color);
+        let [bx, by] = polar(x, y, 12., a);
+        hand(f, bx, by, a, 13., 6., color);
+    }
+    let a = feet * 0.0036;
+    radial(f, x, y, a, 0., 39., 0.65, WHITE);
+    let tip = polar(x, y, 45., a);
+    let left = polar(x, y, 39., a - 3.);
+    let right = polar(x, y, 39., a + 3.);
+    for (start, end) in [(tip, left), (left, right), (right, tip)] {
+        f.line(start, end, 0.8, WHITE);
+    }
+    pointer(f, x, y, feet * 0.36, 38.);
+}
+
+/// A vertical speed indicator: `limit` marks each way, `increment` between
+/// their figures, the unit under them, and thousands of feet a minute at the
+/// ends; UP and DN are `side` left of its centre.
+fn climb_dial(f: &mut Frame, x: f32, y: f32, climb: f64, (limit, increment, unit, full_scale): (i32, i32, &str, f32), side: f32) {
+    let vsi = (climb * 196.8504 / 1000.) as f32;
+    let step = 160. / limit as f32;
+    for n in -limit..=limit {
+        let a = -90. + n as f32 * step;
+        radial(f, x, y, a, 42., 46., 1.5, WHITE);
+        let [tx, ty] = polar(x, y, 32., a);
+        Face::Dial.centered(f, tx, ty - 4., 8., &format!("{}", n.abs() * increment), WHITE);
+    }
+    Face::Dial.centered(f, x, y - 17., 6., "VSI", WHITE);
+    Face::Dial.centered(f, x, y + 16., 5.5, unit, WHITE);
+    Face::Dial.centered(f, x - side, y - 11., 4.5, "UP", WHITE);
+    Face::Dial.centered(f, x - side, y + 10., 4.5, "DN", WHITE);
+    for n in -5 * limit..=5 * limit {
+        if n % 5 != 0 {
+            radial(f, x, y, -90. + n as f32 * (step / 5.), 44., 46., 0.7, WHITE);
+        }
+    }
+    pointer(f, x, y, -90. + (vsi / full_scale).clamp(-1., 1.) * 160., 39.);
 }
 
 /// Six round instruments. `marks` are the airspeed dial's of a light aircraft;
@@ -471,45 +538,7 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3, marks: Option<&Air
         dial(f, 60., 60., -150., 300., 400., 8, (t.ias * 1.943844).clamp(0., 400.) as f32, "KNOTS");
     }
     analogue_attitude(f, t);
-    let feet = (t.altitude * 3.28084) as f32;
-    for n in 0..50 {
-        radial(
-            f,
-            276.,
-            60.,
-            n as f32 * 7.2,
-            if n % 5 == 0 { 40. } else { 44. },
-            46.,
-            if n % 5 == 0 { 1.5 } else { 0.7 },
-            WHITE,
-        );
-        if n % 5 == 0 {
-            let [x, y] = polar(276., 60., 34., n as f32 * 7.2);
-            Face::Dial.centered(f, x, y - 4., 9., &format!("{}", n / 5), WHITE);
-        }
-    }
-    Face::Dial.centered(f, 265., 48., 6., "ALT", WHITE);
-    Face::Dial.centered(f, 276., 77., 5., "FEET", WHITE);
-    // Recessed standard-pressure reference, not an adjustable pressure control.
-    let left = if corsair { 284. } else { 293. };
-    f.rect(left, 57., 19., 12., [0.003, 0.004, 0.004, 1.]);
-    Face::Dial.centered(f, left + 9.5, 60., 4.5, "29.92", WHITE);
-    f.line([left, 57.], [left + 19., 57.], 1., [0.09, 0.10, 0.10, 1.]);
-    for (offset, color) in [(1., [0., 0., 0., 1.]), (0., WHITE)] {
-        let (x, y, a) = (276. + offset, 60. + offset, feet * 0.036);
-        radial(f, x, y, a, 0., 13., 2., color);
-        let [bx, by] = polar(x, y, 12., a);
-        hand(f, bx, by, a, 13., 6., color);
-    }
-    let a = feet * 0.0036;
-    radial(f, 276., 60., a, 0., 39., 0.65, WHITE);
-    let tip = polar(276., 60., 45., a);
-    let left = polar(276., 60., 39., a - 3.);
-    let right = polar(276., 60., 39., a + 3.);
-    for (start, end) in [(tip, left), (left, right), (right, tip)] {
-        f.line(start, end, 0.8, WHITE);
-    }
-    pointer(f, 276., 60., feet * 0.36, 38.);
+    altimeter(f, 276., 60., t.altitude, if corsair { 8. } else { 17. });
     let rate = (omega.y * t.roll.sin() + omega.z * t.roll.cos()) / t.pitch.cos().abs().max(0.01);
     let bank = (rate.to_degrees() as f32 / 3.).clamp(-2., 2.) * 20.;
     if corsair {
@@ -523,33 +552,16 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3, marks: Option<&Air
         radial(f, 60., 158., 90. + bank, -6., 6., 4., WHITE);
         Face::Dial.centered(f, 60., 137., 6., "TURN", WHITE);
         Face::Dial.centered(f, 60., 173., 7., "2 MIN", WHITE);
-        heading_card(f, t.heading.to_degrees() as f32);
+        heading_card(f, 168., 168., t.heading.to_degrees() as f32);
     }
     slip_glass(f, t.beta as f32);
-    let vsi = (t.vertical_speed * 196.8504 / 1000.) as f32;
     // Give the Corsair room for its full-power climb.
     let (limit, increment, unit, full_scale) = if corsair {
         (5_i32, 1, "1000 FPM", 5.)
     } else {
         (4, 5, "100 FPM", 2.)
     };
-    let step = 160. / limit as f32;
-    for n in -limit..=limit {
-        let a = -90. + n as f32 * step;
-        radial(f, 276., 168., a, 42., 46., 1.5, WHITE);
-        let [x, y] = polar(276., 168., 32., a);
-        Face::Dial.centered(f, x, y - 4., 8., &format!("{}", n.abs() * increment), WHITE);
-    }
-    Face::Dial.centered(f, 276., 151., 6., "VSI", WHITE);
-    Face::Dial.centered(f, 276., 184., 5.5, unit, WHITE);
-    Face::Dial.centered(f, if corsair { 256. } else { 245. }, 157., 4.5, "UP", WHITE);
-    Face::Dial.centered(f, if corsair { 256. } else { 245. }, 178., 4.5, "DN", WHITE);
-    for n in -5 * limit..=5 * limit {
-        if n % 5 != 0 {
-            radial(f, 276., 168., -90. + n as f32 * (step / 5.), 44., 46., 0.7, WHITE);
-        }
-    }
-    pointer(f, 276., 168., -90. + (vsi / full_scale).clamp(-1., 1.) * 160., 39.);
+    climb_dial(f, 276., 168., t.vertical_speed, (limit, increment, unit, full_scale), if corsair { 20. } else { 31. });
     for y in [60., 168.] {
         for x in [60., 168., 276.] {
             instrument_mount(f, x, y);
@@ -561,6 +573,8 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3, marks: Option<&Air
 }
 
 // A path relative to this file: the same in the app and in its own test crate.
+#[path = "instruments/helicopter.rs"]
+mod helicopter;
 #[path = "instruments/jet.rs"]
 mod jet;
 #[path = "instruments/light_glass.rs"]
@@ -594,6 +608,9 @@ pub enum PanelKind {
     /// Two displays of a light aircraft with one piston engine. The speed
     /// tape carries the panel's `airspeed` marks.
     LightGlass,
+    /// Six round instruments of a light helicopter with a piston engine, and
+    /// its lamps. It has no attitude indicator. The panel's `helicopter` marks.
+    Helicopter,
 }
 
 /// The attitude indicator's face, for a test of what covers it.
@@ -630,9 +647,12 @@ pub struct Panel {
     pub centre: [f32; 3],
     /// Metres for each panel pixel.
     pub scale: f32,
-    pub face: AttitudeFacePlace,
+    /// None where the panel has no attitude indicator.
+    pub face: Option<AttitudeFacePlace>,
     /// The marks of `PanelKind::Transport`, which has them always (tools/aircraft/manifest.py).
     pub transport: Option<transport::Marks>,
+    /// The marks of `PanelKind::Helicopter`, which has them always.
+    pub helicopter: Option<helicopter::Marks>,
     /// What the airspeed dial of a `SixPack` and the tape of a `LightGlass` are marked with.
     pub airspeed: Option<AirspeedMarks>,
 }
@@ -664,7 +684,7 @@ impl Panel {
     pub fn map(&self) -> Option<[f32; 4]> {
         match self.kind {
             PanelKind::Glass => Some(pc21::MAP),
-            PanelKind::SixPack | PanelKind::FighterSixPack | PanelKind::Jet | PanelKind::Transport | PanelKind::LightGlass => None,
+            PanelKind::SixPack | PanelKind::FighterSixPack | PanelKind::Jet | PanelKind::Transport | PanelKind::LightGlass | PanelKind::Helicopter => None,
         }
     }
 }
@@ -710,6 +730,7 @@ pub fn draw(
     placed: &Panel,
     t: &Telemetry,
     automatics: &Automatics,
+    drive: Option<&sim::telemetry::Drive>,
     omega: glam::DVec3,
     eye: glam::Vec3,
     rotation: glam::Quat,
@@ -754,6 +775,7 @@ pub fn draw(
         PanelKind::Jet => jet::draw(&mut panel, t, omega),
         PanelKind::Transport => transport::draw(&mut panel, t, automatics, placed.transport.as_ref().expect("a transport's marks")),
         PanelKind::LightGlass => light_glass::draw(&mut panel, t, automatics, placed.airspeed.as_ref().expect("a light glass panel has airspeed marks")),
+        PanelKind::Helicopter => helicopter::draw(&mut panel, t, drive.expect("a helicopter's drive"), placed.helicopter.as_ref().expect("a helicopter's marks")),
     }
     frame.project_panel(panel, origin - eye, rotation, scale, fov);
 }
@@ -780,12 +802,13 @@ mod tests {
         }
         let list: Vec<Entry> = serde_json::from_str(&std::fs::read_to_string("assets/aircraft/aircraft.json").unwrap()).unwrap();
         let face = |aircraft: Entry| {
-            let panel = aircraft.panel?;
+            let panel = aircraft.panel.filter(|panel| panel.face.is_some())?;
             let colors = match panel.kind {
                 PanelKind::SixPack | PanelKind::FighterSixPack => [DRUM_SKY, DRUM_GROUND],
                 PanelKind::Glass => [SKY, pc21::GROUND],
                 PanelKind::Jet => jet::SPHERE,
                 PanelKind::Transport | PanelKind::LightGlass => [SKY, transport::GROUND],
+                PanelKind::Helicopter => return None,
             };
             Some(AttitudeFace { aircraft: aircraft.id, panel, colors })
         };
@@ -828,19 +851,24 @@ mod tests {
             strain: Default::default(),
             aileron_trim: false,
             rudder_trim: false,
+            rotor: None,
         }
     }
 
     impl AttitudeFace {
+        fn place(&self) -> AttitudeFacePlace {
+            self.panel.face.unwrap()
+        }
+
         fn eye(&self) -> glam::Vec3 {
-            glam::Vec3::from_array(self.panel.face.eye)
+            glam::Vec3::from_array(self.place().eye)
         }
 
         /// The panel as the cockpit camera, looking ahead, draws it in a
         /// picture of `size` pixels, at `pitch` and `roll`, degrees.
         fn panel(&self, size: (u32, u32), pitch: f64, roll: f64) -> Frame {
             let mut frame = Frame::new(size, false);
-            draw(&mut frame, &self.panel, &cruise(pitch, roll), &Automatics::default(), glam::DVec3::ZERO, self.eye(), glam::Quat::IDENTITY, COCKPIT_FOV, &mut |_, _| None);
+            draw(&mut frame, &self.panel, &cruise(pitch, roll), &Automatics::default(), None, glam::DVec3::ZERO, self.eye(), glam::Quat::IDENTITY, COCKPIT_FOV, &mut |_, _| None);
             frame
         }
 
@@ -859,8 +887,8 @@ mod tests {
 
         /// The face's centre and radius in that picture, device pixels.
         fn circle(&self, size: (u32, u32)) -> ([f64; 2], f64) {
-            let centre = self.seen(size, self.panel.face.centre);
-            let edge = self.seen(size, [self.panel.face.centre[0] + self.panel.face.radius, self.panel.face.centre[1]]);
+            let centre = self.seen(size, self.place().centre);
+            let edge = self.seen(size, [self.place().centre[0] + self.place().radius, self.place().centre[1]]);
             (centre, edge[0] - centre[0])
         }
 

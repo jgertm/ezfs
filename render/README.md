@@ -131,5 +131,8 @@ Free flight has none of these draws.
 
 ## Aircraft image
 
+The blades of a main rotor pass too slowly to become an even disc in one frame.
+The renderer thus draws an even disc below the streaks of the blades. Its density is that of a photograph with an exposure of 1/125 s.
+The even disc has no phase, so it does not flicker. The shadow on the ground shows only the streaks.
 The drawn propeller blades stay at their low pitch stop. The flight model can change blade pitch.
 At an almost edge-on angle, the blurred disc is too thin. The four-sample mode can draw clouds over the disc.

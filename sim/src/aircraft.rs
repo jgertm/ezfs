@@ -17,6 +17,7 @@ use crate::controls::ControlSystem;
 use crate::damage::{PARTS, Part};
 use crate::jet::{MAX_JETS, Mounted};
 use crate::fuel::Tank;
+use crate::helicopter::Helicopter;
 use crate::loading::{self, Loading, Loads, PointMass};
 use crate::propulsion::{Engine, Propeller, Rotor};
 use crate::section::{Flap, Planform, Section};
@@ -52,11 +53,16 @@ pub struct Description {
     pub strips: Vec<StripDescription>,
     pub bodies: Vec<Body>,
     pub aero: Aero,
-    /// A propeller and the engine that turns it: both or neither.
+    /// A propeller and the engine that turns it: both or neither. The engine
+    /// of a helicopter turns its rotors instead.
     #[serde(default)]
     pub propeller: Option<Propeller>,
     #[serde(default)]
     pub engine: Option<Engine>,
+    /// The rotors of a helicopter, whose reference area is their disc's and
+    /// whose reference span is its diameter.
+    #[serde(default)]
+    pub helicopter: Option<crate::helicopter::Description>,
     /// Turbojets, up to `MAX_JETS`, from the left to the right.
     #[serde(default)]
     pub jets: Vec<Mounted>,
@@ -401,8 +407,9 @@ pub struct TakeoffTrim {
 }
 
 impl TakeoffTrim {
-    fn check(&self, trims: &LateralTrim) -> Result<(), String> {
-        let fitted = |t: Option<Trimmer>| t.is_some_and(|t| t.cockpit.is_some());
+    /// A `helicopter`'s trims set where each control rests.
+    fn check(&self, trims: &LateralTrim, helicopter: bool) -> Result<(), String> {
+        let fitted = |t: Option<Trimmer>| helicopter || t.is_some_and(|t| t.cockpit.is_some());
         for (name, given, fitted) in [("roll", self.roll, fitted(trims.aileron)), ("yaw", self.yaw, fitted(trims.rudder))] {
             if given.is_some() != fitted {
                 return Err(format!("takeoff_trim: `{name}` goes with a cockpit trim in lateral_trim, and only with one"));
@@ -513,6 +520,9 @@ pub struct Contact {
     #[serde(default)]
     pub tiller: Option<f64>,
     pub max_compression: f64,
+    /// Whether it is on one of the two skids that a helicopter stands on.
+    #[serde(default)]
+    pub skid: bool,
     /// Whether it retracts with the gear. It carries load only with the
     /// gear down and locked.
     #[serde(default)]
@@ -530,10 +540,10 @@ pub struct SecondStage {
 }
 
 impl Contact {
-    /// The gear leg it is the wheel of. A skid is on the fuselage: it has no
-    /// brake, does not steer and does not retract.
+    /// The gear leg it is the wheel of. Another skid is on the fuselage: it
+    /// has no brake, does not steer and does not retract.
     pub(crate) fn part(&self) -> Part {
-        if self.mu_brake > 0.0 || self.steer_max != 0.0 || self.retracts { Part::gear(self.pos.y) } else { Part::Fuselage }
+        if self.skid || self.mu_brake > 0.0 || self.steer_max != 0.0 || self.retracts { Part::gear(self.pos.y) } else { Part::Fuselage }
     }
 
     /// The spring's force at a compression, N.
@@ -646,6 +656,7 @@ pub struct Aircraft {
     /// `Rotor::absent` with no propeller.
     pub rotor: Rotor,
     pub engine: Option<Engine>,
+    pub helicopter: Option<Helicopter>,
     pub jets: Vec<Mounted>,
     pub controls: ControlSystem,
     /// Travel of the pitch control's surface in the section's sense, rad.
@@ -786,8 +797,8 @@ impl Aircraft {
             return Err(format!("{} contacts; at most {}", d.contacts.len(), crate::ground::MAX_CONTACTS));
         }
         let section = |name: &str| d.sections.get(name).copied().ok_or(format!("no section named {name:?}"));
-        if d.propeller.is_some() != d.engine.is_some() {
-            return Err("a propeller needs an engine, and an engine a propeller".into());
+        if usize::from(d.propeller.is_some()) + usize::from(d.helicopter.is_some()) != usize::from(d.engine.is_some()) {
+            return Err("an engine needs a propeller or a helicopter's rotors, and each of them an engine".into());
         }
         if d.jets.len() > MAX_JETS {
             return Err(format!("{} jets; at most {MAX_JETS}", d.jets.len()));
@@ -797,6 +808,7 @@ impl Aircraft {
             Some(p) => Rotor::new(p, section(&p.section)?)?,
             None => Rotor::absent(),
         };
+        let helicopter = d.helicopter.as_ref().map(|h| Helicopter::new(h, &section)).transpose()?;
         let fuselage = d.bodies.iter().find(|b| !b.profile.is_empty());
 
         let mut flaps = [Flap { effectiveness: 1.0, saturation: 1.0, stall_shift: 0.0, drag: 0.0, stall_delay: 0.0, area: None, reversal: None }; INPUTS];
@@ -873,7 +885,8 @@ impl Aircraft {
                 })
             })
             .collect::<Result<Vec<Strip>, String>>()?;
-        // The main wing is the surface with the most area.
+        // The main wing is the surface with the most area. A helicopter has
+        // none.
         let mut areas: BTreeMap<&str, f64> = BTreeMap::new();
         for (s, strip) in d.strips.iter().zip(&strips) {
             *areas.entry(s.surface.as_str()).or_default() += strip.area;
@@ -914,7 +927,10 @@ impl Aircraft {
             .iter()
             .map(|s| s.surface.as_str())
             .max_by(|a, b| area_of(a).total_cmp(&area_of(b)))
-            .ok_or("no strips")?;
+            .filter(|_| helicopter.is_none());
+        if main.is_none() && helicopter.is_none() {
+            return Err("no strips".into());
+        }
         let plans: Vec<Planform> = d.strips.iter().map(planform).collect();
         let strips: Vec<Strip> = d
             .strips
@@ -922,7 +938,7 @@ impl Aircraft {
             .zip(strips)
             .zip(plans)
             .map(|((s, strip), plan)| {
-                let main = s.surface == main;
+                let main = Some(s.surface.as_str()) == main;
                 // The wings' rigging: each wing turned about the y axis,
                 // trailing edge down for more incidence.
                 let twist = d.lateral_trim.wing_incidence.filter(|_| main).unwrap_or(0.0) * 0.5 * strip.at.y.signum();
@@ -1034,7 +1050,8 @@ impl Aircraft {
         // Groups of up to three neighbours on a surface that lies flat.
         let mut image_groups: Vec<(usize, usize)> = Vec::new();
         for (i, strip) in strips.iter().enumerate() {
-            if strip.normal.z.abs() < 0.7 {
+            // The ground effect of a helicopter is its rotor's.
+            if strip.normal.z.abs() < 0.7 || helicopter.is_some() {
                 continue;
             }
             match image_groups.last_mut() {
@@ -1051,6 +1068,7 @@ impl Aircraft {
             .flat_map(|s| &s.controls)
             .find(|c| c.input == Input::Elevator)
             .map(|c| if c.sign > 0.0 { (c.min, c.max) } else { (-c.max, -c.min) })
+            .or(helicopter.as_ref().map(|_| (-1.0, 1.0)))
             .ok_or("no strip carries the elevator")?;
 
         let travel = |input: Input| {
@@ -1060,7 +1078,7 @@ impl Aircraft {
 
         let inertia = d.inertia.matrix();
         d.controls.check()?;
-        d.takeoff_trim.check(&d.lateral_trim)?;
+        d.takeoff_trim.check(&d.lateral_trim, helicopter.is_some())?;
         let takeoff_flaps = d.flap_position(&d.takeoff_trim.flaps).ok_or_else(|| format!("takeoff_trim: the flap lever has no position `{}`", d.takeoff_trim.flaps))?;
         d.armaments.iter().try_for_each(Armament::check)?;
         if d.fitted.is_some_and(|i| i >= d.armaments.len()) {
@@ -1094,7 +1112,7 @@ impl Aircraft {
                 }
             })
             .collect();
-        let part_masses = crate::mass::part_masses(d.mass, d.wing_area, &strips, &d.contacts, &rotor);
+        let part_masses = crate::mass::part_masses(d.mass, d.wing_area, &strips, &d.contacts, &rotor, helicopter.as_ref());
         let tanks = d
             .loading
             .iter()
@@ -1122,6 +1140,7 @@ impl Aircraft {
             flaps,
             rotor,
             engine: d.engine,
+            helicopter,
             jets: d.jets.iter().map(|j| Mounted { axis: j.axis.normalize(), ..*j }).collect(),
             controls: d.controls,
             pitch_travel,
@@ -1139,7 +1158,7 @@ impl Aircraft {
             hull_parts: Vec::new(),
             body_legs,
             part_masses,
-            bears: crate::ground::bears(d.structure.as_ref().map_or(d.mass, |s| s.mass), d.structure.as_ref().and_then(|s| s.landing_mass), d.wing_area, &d.contacts),
+            bears: crate::ground::bears(d.structure.as_ref().map_or(d.mass, |s| s.mass), d.structure.as_ref().and_then(|s| s.landing_mass), d.helicopter.is_none().then_some(d.wing_area), &d.contacts),
             points: Vec::new(),
             tanks,
             skeleton: Skeleton::default(),
@@ -1225,6 +1244,9 @@ impl Aircraft {
         }
         if let Some(p) = &mut d.propeller {
             p.hub += shift;
+        }
+        if let Some(h) = &mut d.helicopter {
+            h.shift(shift);
         }
         for j in &mut d.jets {
             j.intake += shift;

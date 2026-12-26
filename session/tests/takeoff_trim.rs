@@ -26,18 +26,23 @@ struct Entry {
     flap: f64,
 }
 
+/// The aircraft that rotate for the take-off: all but the helicopters.
 fn fleet() -> Vec<Entry> {
     let path = std::env::var("MANIFEST").expect("MANIFEST, the list of aircraft");
     let list: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(path).expect("the list")).expect("a list");
     list.iter()
-        .map(|entry| {
+        .filter_map(|entry| {
+            let ac = flightlab::load(entry["flight"].as_str().unwrap());
+            if ac.helicopter.is_some() {
+                return None;
+            }
             let rotation = entry["speeds"].as_array().unwrap().iter().find(|s| s["kind"] == "rotation").expect("a rotation speed");
-            Entry {
+            Some(Entry {
                 id: entry["id"].as_str().unwrap().into(),
-                ac: flightlab::load(entry["flight"].as_str().unwrap()),
+                ac,
                 speed: rotation["low"].as_f64().unwrap() * KNOT,
                 flap: rotation["flap"].as_f64().unwrap_or(0.0),
-            }
+            })
         })
         .collect()
 }

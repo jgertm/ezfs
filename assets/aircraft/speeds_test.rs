@@ -28,6 +28,12 @@
 //!   sea level. The model has no structure, and so no structural limit to
 //!   hold the figure to; only that level flight does not pass it.
 //!
+//! A helicopter has no rotation and no stall to hold a speed to. Its best
+//! climb is where level flight takes the least power, to within 3 % of that
+//! power; its continuous power holds the cruise, and not the speed never to
+//! exceed; and its approach is no faster than its cruise, and no slower than
+//! the speed at which level flight takes 1.1 times the least power.
+//!
 //! An aircraft's own airspeed calibration (`airspeed_calibration` in its
 //! reference data) takes indicated airspeeds to calibrated ones; without
 //! one they are taken as calibrated. The table is extended along its
@@ -167,7 +173,8 @@ fn every_aircraft_has_its_speeds() {
     for (entry, f) in aircraft() {
         let speeds = entry["speeds"].as_array().cloned().unwrap_or_default();
         let kinds: Vec<&str> = speeds.iter().filter_map(|s| s["kind"].as_str()).collect();
-        assert_eq!(kinds, ["rotation", "best_climb", "approach", "cruise", "never_exceed"], "{}", f.id);
+        let all = ["rotation", "best_climb", "approach", "cruise", "never_exceed"];
+        assert_eq!(kinds, all[usize::from(f.ac.helicopter.is_some())..], "{}", f.id);
         for s in &speeds {
             let provenance = s["provenance"].as_str().unwrap_or("");
             assert!(["published", "reported", "rule", "model"].contains(&provenance), "{}: {s}", f.id);
@@ -189,8 +196,37 @@ fn the_speeds_agree_with_the_flight_model() {
     assert!(wrong.is_empty(), "the flight model disagrees with the book:\n{}", wrong.join("\n"));
 }
 
+/// The same of a helicopter's.
+fn agrees_hovering(entry: &Value, f: &Flown) -> Findings {
+    let mut findings = Findings::default();
+    let kt = |kind: &str| {
+        let s = speed(entry, kind).unwrap_or_else(|| panic!("{}: no {kind}", f.id));
+        // A cruise is a true airspeed at its altitude.
+        if s.unit == "KTAS" { s.low } else { f.calibrated(&s.unit, s.low, 0.0) }
+    };
+    let power = |altitude: f64, kt: f64| {
+        let (day, height) = aloft(altitude);
+        day.earth(|earth| flightlab::hover::power(&f.ac, earth, height, kt * KNOT, 0.0)).map_or(f64::INFINITY, |found| found.0)
+    };
+    let (slowest, least) = (30..90).step_by(3).map(|kt| (f64::from(kt), power(0.0, f64::from(kt)))).min_by(|a, b| a.1.total_cmp(&b.1)).expect("a speed");
+    let vy = kt("best_climb");
+    findings.check(power(0.0, vy) <= 1.03 * least, format!("{}: at Vy, {vy:.0} KCAS, level flight takes {:.0} kW; the least is {:.0} kW at {slowest:.0}", f.id, power(0.0, vy) / 1e3, least / 1e3));
+    let approach = kt("approach");
+    findings.check(approach <= kt("cruise") && power(0.0, approach) <= 1.1 * least, format!("{}: approach at {approach:.0} KCAS takes {:.0} kW", f.id, power(0.0, approach) / 1e3));
+    let most = f.ac.description.engine.as_ref().expect("an engine").continuous_power();
+    let altitude = speed(entry, "cruise").and_then(|s| s.altitude_ft).expect("a cruise's altitude");
+    let cruise = power(altitude, kt("cruise"));
+    findings.check(cruise <= most, format!("{}: cruise {:.0} KTAS at {altitude:.0} ft takes {:.0} kW of {:.0}", f.id, kt("cruise"), cruise / 1e3, most / 1e3));
+    let vne = kt("never_exceed");
+    findings.check(power(0.0, vne) > most, format!("{}: level flight at {vne:.0} KCAS, never to be exceeded, takes {:.0} kW of {:.0}", f.id, power(0.0, vne) / 1e3, most / 1e3));
+    findings
+}
+
 /// What the checks of one aircraft's speeds found.
 fn agrees(entry: &Value, f: &Flown) -> Findings {
+    if f.ac.helicopter.is_some() {
+        return agrees_hovering(entry, f);
+    }
     let mut findings = Findings::default();
     {
         let vr = speed(entry, "rotation").expect("a rotation speed");

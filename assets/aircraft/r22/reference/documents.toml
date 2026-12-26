@@ -1,0 +1,32 @@
+# The documents the reference data in this directory was transcribed from.
+#
+# None of them is in the repository. `retrieved_from` and `sha256` identify
+# the copy the numbers were read from. `pdf_page` in a citation counts pages
+# of that file from 1; `page` is the page number printed in the document.
+
+[poh]
+title = "R22 Pilot's Operating Handbook and FAA Approved Rotorcraft Flight Manual"
+number = "RTR 061"
+revision = "revised 22 Feb 2024"
+publisher = "Robinson Helicopter Company"
+retrieved_from = "https://robinsonstrapistorprod.blob.core.windows.net/uploads/assets/r22_poh_full_book_b79e920713.pdf"
+retrieved_on = "2026-12-24"
+sha256 = "6e8d11b8b0e93b4f28f9372eaad0f5fd63bd948b6fd2a3c5a321c97cbc458652"
+
+[mm]
+title = "R22 Maintenance Manual"
+number = "RTR 060"
+revision = "June 2024"
+publisher = "Robinson Helicopter Company"
+retrieved_from = "https://web.archive.org/web/20240831110318/https://shop.robinsonheli.com/wp-content/uploads/2024/06/R22-MM-JUN-2024.pdf"
+retrieved_on = "2026-12-24"
+sha256 = "c4938ba71bf1d5c608817ae54b876a911ec44e1dce829e0f1f45edb7083349a6"
+
+[ntsb]
+title = "Special Investigation Report: Robinson Helicopter Company R22 Loss of Main Rotor Control Accidents"
+number = "NTSB/SIR-96/03"
+revision = "adopted April 2, 1996"
+publisher = "National Transportation Safety Board"
+retrieved_from = "http://www.rotorshop.com/sir9603.pdf"
+retrieved_on = "2026-12-24"
+sha256 = "702b9fc3d32d79852f5a0df2ee8c4840131dde1ec60edf89780de63d1b21913f"

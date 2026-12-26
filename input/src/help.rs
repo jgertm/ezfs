@@ -58,6 +58,28 @@ pub const ROWS: &[Row] = {
     ]
 };
 
+/// What a row says for a helicopter, where that is something else; None
+/// where a helicopter has none of it.
+const HELICOPTER: &[(&str, Option<&str>)] = &[
+    ("pitch (S, stick back: nose up)", Some("cyclic fore and aft (S, stick back: nose up)")),
+    ("roll", Some("cyclic left and right")),
+    ("rudder, nose wheel", Some("pedals")),
+    ("throttle up, down", Some("collective up, down")),
+    ("trim nose down, up", Some("cyclic rests forward, aft")),
+    ("aileron trim left, right", Some("cyclic rests left, right")),
+    ("rudder trim left, right", Some("pedals rest left, right")),
+    ("flaps up a notch", Some("twist grip open")),
+    ("flaps down a notch", Some("twist grip closed")),
+    ("trim for level flight", Some("cyclic rests where it is")),
+    ("autopilot: wings level, altitude hold", None),
+    ("brakes", None),
+    ("gear up, down", None),
+    ("airbrake out, in", None),
+    ("pitch, roll", Some("cyclic")),
+    ("trim (toward you: nose up)", Some("cyclic rests aft (toward you), forward")),
+    ("throttle", Some("collective")),
+];
+
 /// Those of Air Combat, before the rest.
 pub const COMBAT: &[Row] = &[
     row("fire (on the ground: brakes)", &[&[Function::Fire]]),
@@ -136,11 +158,16 @@ fn on_pad(own: &Own, row: &Row) -> String {
 }
 
 /// The help panel's rows, a cell at a time: keys, what they do, and
-/// between the two the control of the pad that flies, if one does.
-pub fn help(duty: Duty, pad: Option<&Pad>) -> Vec<Vec<String>> {
+/// between the two the control of the pad that flies, if one does. In the
+/// words of a `helicopter`, or of an aeroplane.
+pub fn help(duty: Duty, pad: Option<&Pad>, helicopter: bool) -> Vec<Vec<String>> {
     let device = rows(duty).map(|r| (label(keyboard(), r), pad.map(|pad| on_pad(&pad.own, r)), r.what.to_string()));
     let mouse = with_mouse(duty).into_iter().map(|(control, what)| (control, pad.map(|_| String::new()), what.to_string()));
-    device.chain(mouse).map(|(keys, pad, what)| [Some(keys), pad, Some(what)].into_iter().flatten().collect()).collect()
+    let said = |(keys, pad, what): (String, Option<String>, String)| {
+        let other = HELICOPTER.iter().find(|(of, _)| helicopter && *of == what);
+        Some((keys, pad, other.map_or(Some(what.as_str()), |(_, says)| *says)?.to_string()))
+    };
+    device.chain(mouse).filter_map(said).map(|(keys, pad, what)| [Some(keys), pad, Some(what)].into_iter().flatten().collect()).collect()
 }
 
 /// The mouse's rows: it has no gamepad column.
@@ -177,8 +204,8 @@ mod tests {
 
     #[test]
     fn help_has_a_gamepad_column_only_with_a_pad() {
-        let without = help(Duty::Flight, None);
-        let with = help(Duty::Flight, Some(&Pad::default()));
+        let without = help(Duty::Flight, None, false);
+        let with = help(Duty::Flight, Some(&Pad::default()), false);
         assert!(ROWS.iter().all(|r| !label(gamepad(), r).is_empty()), "every action needs a Deck button or menu route");
         assert_eq!(without.len(), ROWS.len() + with_mouse(Duty::Flight).len());
         assert!(without.iter().all(|row| row.len() == 2));
@@ -196,6 +223,17 @@ mod tests {
         assert!(without.contains(&cells(&["Space", "brakes"])));
     }
 
+    #[test]
+    fn a_helicopter_has_a_collective_and_no_flaps() {
+        let aeroplane = help(Duty::Flight, Some(&Pad::default()), false);
+        let helicopter = help(Duty::Flight, Some(&Pad::default()), true);
+        for (of, says) in HELICOPTER {
+            let has = |rows: &[Vec<String>], what: &str| rows.iter().any(|row| row.last().unwrap() == what);
+            assert!(has(&aeroplane, of) && !has(&helicopter, of), "{of}");
+            assert!(says.is_none_or(|says| has(&helicopter, says)), "{says:?}");
+        }
+    }
+
     /// What `COMBAT` takes the place of, and no more.
     #[test]
     fn combat_takes_the_brakes_the_lists_way_out_the_camera_and_the_runway() {
@@ -203,11 +241,11 @@ mod tests {
         let gone: Vec<&str> = ROWS.iter().map(|r| r.what).filter(|what| !in_force.contains(what)).collect();
         assert_eq!(gone, ["close Aircraft Actions", "brakes", "camera: chase / cockpit / ground observer", "start afresh on runway"]);
         assert_eq!(rows(Duty::Flight).count(), ROWS.len());
-        let rows = help(Duty::Combat, Some(&Pad::default()));
+        let rows = help(Duty::Combat, Some(&Pad::default()), false);
         assert!(rows.contains(&cells(&["Space", "A", "fire (on the ground: brakes)"])));
         assert!(rows.contains(&cells(&["wheel click", "", "centre the stick"])), "{rows:?}");
         assert!(!rows.iter().any(|row| row.iter().any(|cell| cell == "brakes")), "{rows:?}");
-        assert!(!help(Duty::Flight, Some(&Pad::default())).iter().flatten().any(|cell| cell.contains("fire")));
+        assert!(!help(Duty::Flight, Some(&Pad::default()), false).iter().flatten().any(|cell| cell.contains("fire")));
     }
 
     /// Nothing that a file can bind is missing from the help, but for what

@@ -147,6 +147,15 @@ fn pose(visual: &Visual, ac: &Aircraft, state: &State, c: &Controls, rolled: f64
             "fan" => jet(node).map_or(0.0, |(jet, rpm)| (state.time * jet.speed * rpm / 60.0).fract() * std::f64::consts::TAU),
             "nose_wheel_steering" if a.max > 0.0 => steering / a.max as f64,
             "propeller" => state.propeller_angle,
+            // A helicopter's rotors, by their state, and what the pilot holds.
+            "main_rotor" => state.rotors.angle[0],
+            "tail_rotor" => state.rotors.angle[1],
+            "disc_aft" => state.rotors.tilt.x / a.max as f64,
+            "disc_right" => state.rotors.tilt.y * ac.helicopter.as_ref().map_or(1.0, |h| h.description.main.direction) / a.max as f64,
+            "cyclic_aft" => -state.rotors.cyclic.x,
+            "cyclic_right" => state.rotors.cyclic.y,
+            "pedals" => state.rotors.pedal,
+            "collective" => c.throttle,
             "wheel" => visual.wheel_radius[node].map_or(0.0, |radius| rolled / radius as f64),
             _ => 0.0,
         };
@@ -362,7 +371,8 @@ fn camera(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight, nodes:
         // In a wreck that sinks it stays over the water.
         Camera::Cockpit => (
             over_ground(earth, state.pos + model_axes * (pilot(visual) + lean(flight))),
-            model_axes * flight.look.from_cockpit(),
+            // From where the pilot looks at rest.
+            model_axes * session::look::Look { cockpit: session::look::Offset { pitch: flight.look.cockpit.pitch - visual.model.aircraft.pilot_gaze as f64, ..flight.look.cockpit }, ..flight.look }.from_cockpit(),
             70f32.to_radians(),
         ),
         Camera::Observer => {
@@ -470,18 +480,54 @@ pub fn heavens(utc: f64, camera: DVec3, sun_illuminance: Vec3, weather: &sim::at
 }
 
 /// How far each node of the model turns in an exposure of `exposure` s
-/// ending now (`View::aircraft_sweep`): a propeller as fast as the
-/// simulation has it turning; nothing else is drawn blurred.
-fn sweep(visual: &Visual, flight: &Flight, exposure: f64) -> Vec<f32> {
+/// ending now (`View::aircraft_sweep`): a propeller or a rotor as fast as
+/// the simulation has it turning; nothing else is drawn blurred.
+fn sweep(visual: &Visual, ac: &Aircraft, flight: &Flight, exposure: f64) -> Vec<f32> {
     visual
         .model
         .nodes
         .iter()
         .map(|node| match &node.articulation {
-            Some(a) if a.kind == model::Kind::Spin && a.control == "propeller" => (flight.state.propeller_speed() * exposure) as f32,
+            Some(a) if a.kind == model::Kind::Spin => {
+                let speed = match a.control.as_str() {
+                    "propeller" => flight.state.propeller_speed(),
+                    "main_rotor" => flight.state.rotors.speed,
+                    "tail_rotor" => flight.state.rotors.speed * ac.helicopter.as_ref().map_or(0.0, |h| h.description.tail.gear),
+                    _ => 0.0,
+                };
+                (speed * exposure) as f32
+            }
             _ => 0.0,
         })
         .collect()
+}
+
+/// How far the blades of each node that is a rotor rise out of its plane
+/// (`View::aircraft_cone`): a helicopter's main rotor's do.
+fn cone(visual: &Visual, state: &State) -> Vec<f32> {
+    let is_main = |node: &model::Node| node.articulation.as_ref().is_some_and(|a| a.control == "main_rotor");
+    visual.model.nodes.iter().map(|node| if is_main(node) { state.rotors.coning.tan() as f32 } else { 0.0 }).collect()
+}
+
+/// The exposure of a usual photograph of a helicopter in flight, s: its
+/// main rotor shows as a clear disc with the blades' streaks in it.
+const PHOTOGRAPH: f64 = 1.0 / 125.0;
+
+/// How dense the even disc under the main rotor's streaks is
+/// (`View::aircraft_afterimage`): as dense at each radius as a blade's streak in
+/// a photograph, all round, once the blades pass faster than the eye
+/// follows. A propeller's blades pass more often than frames are drawn, and
+/// blur into a disc without it.
+fn afterimage(visual: &Visual, state: &State) -> Vec<f32> {
+    let gain = |blades: u32| {
+        let passes = blades as f64 * state.rotors.speed / std::f64::consts::TAU;
+        let t = ((passes - 6.0) / 6.0).clamp(0.0, 1.0);
+        if t > 0.0 { t * t * (3.0 - 2.0 * t) / (passes * PHOTOGRAPH) } else { 0.0 }
+    };
+    let is_main = |node: usize| visual.model.nodes[node].articulation.as_ref().is_some_and(|a| a.control == "main_rotor");
+    let mut out = vec![0.0; visual.model.nodes.len()];
+    visual.rotors.iter().filter(|r| is_main(r.node)).for_each(|r| out[r.node] = gain(r.blades) as f32);
+    out
 }
 
 /// Where the first rotor's blades are in the picture, for a test to
@@ -549,7 +595,9 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         aircraft_pos: model_origin,
         aircraft_rot: model_axes.as_quat(),
         aircraft_nodes,
-        aircraft_sweep: sweep(visual, flight, exposure),
+        aircraft_sweep: sweep(visual, ac, flight, exposure),
+        aircraft_cone: cone(visual, &flight.state),
+        aircraft_afterimage: afterimage(visual, &flight.state),
         // The page says otherwise when asked to: `hide-aircraft`.
         aircraft_drawn: true,
         from_cockpit: matches!(flight.camera, Camera::Cockpit),

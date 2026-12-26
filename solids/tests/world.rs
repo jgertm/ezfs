@@ -33,7 +33,7 @@ fn alone() -> std::sync::MutexGuard<'static, ()> {
     ALONE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-const AIRCRAFT: [&str; 8] = ["c172sp", "pa28", "sr22", "f4u", "pc21", "t38a", "b738", "crj7"];
+const AIRCRAFT: [&str; 9] = ["c172sp", "pa28", "sr22", "f4u", "pc21", "t38a", "b738", "crj7", "r22"];
 
 struct Site {
     files: site::Site,

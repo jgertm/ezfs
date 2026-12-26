@@ -38,6 +38,12 @@ pub struct Flight {
     pub trigger: bool,
     #[serde(skip)]
     pub throttle_gesture: input::throttle::Throttle,
+    /// The keys and buttons of a helicopter's collective, and its cyclic
+    /// while the stick goes back to its rest (`rotorcraft`).
+    #[serde(skip)]
+    pub collective: input::throttle::Collective,
+    #[serde(skip)]
+    pub rests: crate::rotorcraft::Rests,
     /// The throttle lever, if a device has one (`input::lever`).
     #[serde(skip)]
     pub lever: input::lever::Lever,
@@ -171,6 +177,8 @@ pub const PARKED: Controls = Controls {
     roll_trim: 0.0,
     yaw_trim: 0.0,
     damper_off: false,
+    governor_off: false,
+    grip: None,
     by_position: false,
 };
 
@@ -203,6 +211,8 @@ impl Flight {
             camera: Camera::Chase,
             look: Default::default(), actions: Default::default(), captured: 0, trigger: false,
             throttle_gesture: Default::default(),
+            collective: Default::default(),
+            rests: Default::default(),
             lever: Default::default(),
             trim_holds: Default::default(),
             hand: Default::default(),
@@ -274,6 +284,8 @@ impl Flight {
         };
         let controls = Controls { throttle: 0.5, ..Controls::default() };
         let speed = true_airspeed(earth, start, approach_speed(ac));
+        let controls = if ac.helicopter.is_some() { ready(ac) } else { controls };
+        let controls = Controls { brake: 0.0, ..controls };
         // Into the wind by as much as the wind across the runway asks.
         let wind = earth.steady(sim::geodesy::to_ecef(start)).weather.wind;
         let across = wind.y * site.heading.cos() - wind.x * site.heading.sin();
@@ -344,6 +356,8 @@ enum Left {
     Balance(Balance),
     /// The power and the trim of the speed, then the balance.
     Power(crate::level_trim::Power),
+    /// A helicopter's level flight.
+    Steady(sim::steady::Search),
 }
 
 /// A start at a runway, nothing solved yet.
@@ -372,6 +386,9 @@ pub fn begin_at_rest(ac: &Aircraft, earth: &Earth, lat: f64, lon: f64, heading: 
 /// level flight hands off, where the power can hold it (`level_trim`): the
 /// trim not solved yet.
 pub fn begin_in_trim(ac: &Aircraft, earth: &Earth, flight: Flight) -> Beginning {
+    if ac.helicopter.is_some() {
+        return begin_steady(flight);
+    }
     Beginning { flight, left: Left::Trim(crate::level_trim::start(ac, earth, &flight.state, flight.controls)) }
 }
 
@@ -383,8 +400,12 @@ pub fn begin_aloft(ac: &Aircraft, earth: &Earth, at: Geodetic, heading: f64, spe
     let gear = if ac.gear_time.is_some() { 1.0 } else { 0.0 };
     let controls = Controls { throttle: 0.85, gear, ..Controls::default() };
     let state = in_the_wind(earth, State::at(at, heading, speed).airborne(ac, &controls));
+    let flight = Flight { state, controls, parking_brake: false, ..Flight::standing(ac, earth, at.lat, at.lon, heading) };
+    if ac.helicopter.is_some() {
+        return begin_steady(flight);
+    }
     Beginning {
-        flight: Flight { state, controls, parking_brake: false, ..Flight::standing(ac, earth, at.lat, at.lon, heading) },
+        flight,
         left: Left::TrimThenBalance(crate::level_trim::start(ac, earth, &state, controls)),
     }
 }
@@ -393,13 +414,32 @@ pub fn begin_aloft(ac: &Aircraft, earth: &Earth, at: Geodetic, heading: f64, spe
 /// holds its speed in level flight, as far as its engines give it, and its
 /// trims where they hold it so: nothing solved yet.
 pub fn begin_level(ac: &Aircraft, earth: &Earth, flight: Flight) -> Beginning {
+    if ac.helicopter.is_some() {
+        return begin_steady(flight);
+    }
     Beginning { flight, left: Left::Power(crate::level_trim::power(ac, earth, &flight.state, flight.controls)) }
+}
+
+/// A start as `flight`, a helicopter's level flight at its speed over the
+/// earth, nothing solved yet. Without power it autorotates.
+fn begin_steady(flight: Flight) -> Beginning {
+    let s = &flight.state;
+    let local = sim::geodesy::local(s.pos);
+    let over = local.frame.conjugate() * s.vel;
+    let (sin, cos) = crate::autopilot::heading(s).sin_cos();
+    let speed = [over.x * cos + over.y * sin, over.y * cos - over.x * sin];
+    let hold = if flight.controls.cutoff { sim::steady::Hold::Collective(0.05) } else { sim::steady::Hold::Climb(0.0) };
+    Beginning { flight, left: Left::Steady(sim::steady::Search::start(s, &flight.controls, speed, hold)) }
 }
 
 /// A start in the air on a path at `utc`, nothing solved yet: flying as the
 /// path does there, the FMS engaged. None where the path is on the ground
-/// then, or over. The clock of the flight is set to `utc`.
+/// then, or over, and for an aircraft without an autopilot. The clock of the
+/// flight is set to `utc`.
 pub fn begin_on(ac: &Aircraft, earth: &Earth, path: &Path, utc: f64) -> Option<Beginning> {
+    if !crate::autopilot::fitted(ac) {
+        return None;
+    }
     let (state, controls, stall) = crate::fms::start(ac, earth, path, utc)?;
     let g = sim::geodesy::local(state.pos).geodetic;
     let heading = crate::autopilot::heading(&state);
@@ -440,6 +480,7 @@ impl Beginning {
                 }
             }
             Left::Balance(balance) => Left::Balance(balance.advance(ac, earth)),
+            Left::Steady(search) => Left::Steady(search.advance(ac, earth)),
             Left::Power(solve) => {
                 let solve = solve.advance(ac, earth);
                 let Some(found) = solve.outcome() else { return Beginning { left: Left::Power(solve), ..self } };
@@ -467,6 +508,7 @@ impl Beginning {
             Left::Rest(rest) => rest.outcome().map(|state| Flight { state, ..flight }),
             Left::Trim(solve) => solve.outcome().map(|level| trimmed(flight, level)),
             Left::TrimThenBalance(_) | Left::Power(_) => None,
+            Left::Steady(search) => search.outcome().map(|found| crate::rotorcraft::settled(flight, found)),
             // The trims found are the autopilot's to hold.
             Left::Balance(balance) => balance.solved.map(|f| Flight { autopilot: f.autopilot.over(&f.controls), ..f }),
         }
@@ -567,7 +609,8 @@ pub fn apply(
     match command {
         Command::ToggleActions => Flight { actions: crate::actions::State { open: !flight.actions.open, ..flight.actions }, ..*flight },
         Command::RecenterLook => { let mut f = *flight; f.look.recenter(f.camera); f },
-        Command::ToggleAutopilot if flight.paused => *flight,
+        Command::ToggleAutopilot if flight.paused || !crate::autopilot::fitted(ac) => *flight,
+        Command::LevelTrim if ac.helicopter.is_some() => crate::rotorcraft::rested(flight),
         Command::ToggleAutopilot => {
             Flight { autopilot: crate::autopilot::toggle(ac, earth, &flight.autopilot, &flight.state, &flight.controls), ..*flight }
         }
@@ -613,6 +656,7 @@ pub fn apply(
             controls: Controls { throttle: throttle.clamp(0.0, 1.0), ..flight.controls },
             ..*flight
         },
+        Command::FlapsDown | Command::FlapsUp if ac.helicopter.is_some() => crate::rotorcraft::rolled(flight, command == Command::FlapsUp),
         Command::FlapsDown => with_flap_lever(ac, flight, 1),
         Command::FlapsUp => with_flap_lever(ac, flight, -1),
         Command::ToggleFuel => Flight {
@@ -645,14 +689,28 @@ fn command_airbrake(ac: &Aircraft, flight: &Flight, out: bool) -> Flight {
 /// coefficient of 0.9, and never less than 1.2 times the stall with the
 /// flaps up. For the T-38A at 10,000 lb that is the 163 KIAS of its final
 /// approach (`speeds.approach`) and the 15 kt that no flaps add.
+///
+/// A helicopter approaches at six tenths of the speed that it must not
+/// exceed: 60 kt for the R22 (its handbook, 4-1).
 pub fn approach_speed(ac: &Aircraft) -> f64 {
+    if ac.helicopter.is_some() {
+        return 0.6 * never_exceed(ac);
+    }
     lifts(ac, 0.9).max(46.0).max(1.2 * stall_speed(ac))
 }
 
 /// The equivalent airspeed at which the aircraft stalls in level flight with
-/// its flaps up, m/s.
+/// its flaps up, m/s. A helicopter has none: a quarter of the speed that it
+/// must not exceed stands for it, about that at which it leaves its own wake.
 pub fn stall_speed(ac: &Aircraft) -> f64 {
+    if ac.helicopter.is_some() {
+        return 0.25 * never_exceed(ac);
+    }
     lifts(ac, crate::stall::greatest_lift(ac, 0.0))
+}
+
+fn never_exceed(ac: &Aircraft) -> f64 {
+    ac.structure.as_ref().map_or(50.0, |s| s.never_exceed)
 }
 
 /// The equivalent airspeed at which a lift coefficient carries the weight, m/s.
@@ -769,7 +827,7 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
         next.leveling = Some(crate::level_trim::start(ac, earth, &next.state, next.controls));
     }
     // Asked for from the long press or the list: as the command does.
-    if std::mem::take(&mut next.actions.autopilot) {
+    if std::mem::take(&mut next.actions.autopilot) && crate::autopilot::fitted(ac) {
         next.autopilot = crate::autopilot::toggle(ac, earth, &next.autopilot, &next.state, &next.controls);
     }
     if std::mem::take(&mut next.actions.autothrottle) {
@@ -795,7 +853,12 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
         controls.yaw_trim = next.controls.yaw_trim;
     }
     controls.trim = next.controls.trim + (controls.trim - next.controls.trim) * next.trim_rate;
-    controls.throttle = next.throttle_gesture.advance(controls.throttle, inputs.pad, inputs.pad_before, dt);
+    if ac.helicopter.is_some() {
+        (next.collective, controls.throttle) = next.collective.advance(next.controls.throttle, input::held(input::function::THROTTLE, inputs), dt);
+        (next.rests, controls) = crate::rotorcraft::hands(next.rests, ac, &flight.state, controls);
+    } else {
+        controls.throttle = next.throttle_gesture.advance(controls.throttle, inputs.pad, inputs.pad_before, dt);
+    }
     let lever = inputs.pad.and_then(|pad| Some((pad.own.lever_of, pad.own.lever?)));
     (next.lever, controls.throttle) = input::lever::advance(next.lever, controls.throttle, lever, dt);
     (controls, next.idle_released) = reverse(ac, earth, flight, controls, input::held(input::function::THROTTLE, inputs), dt);
@@ -807,7 +870,8 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
     let (fms, autopilot, autothrottle) = if next.fms.engaged && !autopilot.engaged { crate::fms::let_go(&next.fms, &autopilot, &autothrottle, &next.state) } else { (next.fms, autopilot, autothrottle) };
     let state = State { around: flight.state.around.after(earth, flight.state.time, &sim::geodesy::local(flight.state.pos)), ..flight.state };
     let stop = if input::keys_give(input::function::PITCH, inputs) { crate::stops::Hand::stopped } else { crate::stops::Hand::softened };
-    let (hand, controls) = stop(next.hand, ac, earth, &state, controls, dt);
+    // A helicopter's stick loads no wing.
+    let (hand, controls) = if ac.helicopter.is_some() { (next.hand, controls) } else { stop(next.hand, ac, earth, &state, controls, dt) };
     next.hand = hand;
     // The parking brake holds until the pilot opens the throttle or
     // touches the brakes, and is then off.
@@ -914,6 +978,7 @@ pub fn carry(ac: &Aircraft, earth: &Earth, flight: &Flight, dt: f64) -> Flight {
         time: state.time + dt,
         engine_speed: state.engine_speed * (flight.spool * dt).exp(),
         propeller_angle: (state.propeller_angle + state.propeller_speed() * dt).rem_euclid(TAU),
+        rotors: ac.helicopter.as_ref().map_or(state.rotors, |h| h.turned(&state.rotors, dt)),
         ..*state
     };
     let on_ground = sim::telemetry(ac, earth, state).on_ground;

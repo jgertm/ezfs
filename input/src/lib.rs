@@ -200,6 +200,8 @@ pub fn controls(previous: &Controls, holds: &trim::Holds, inputs: &Inputs, dt: f
         autobrake: previous.autobrake,
         reverse: previous.reverse,
         damper_off: previous.damper_off,
+        governor_off: previous.governor_off,
+        grip: previous.grip,
         roll_trim: (previous.roll_trim + roll_trim).clamp(-TRIM_RANGE, TRIM_RANGE),
         yaw_trim: (previous.yaw_trim + yaw_trim).clamp(-TRIM_RANGE, TRIM_RANGE),
         // The pilot's hands and feet are forces.
