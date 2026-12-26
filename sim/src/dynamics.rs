@@ -170,11 +170,11 @@ pub fn spin(ac: &Aircraft, s: &State) -> DVec3 {
         + ac.jets.iter().zip(&s.jets).map(|(j, now)| j.axis * j.engine.momentum(now)).sum::<DVec3>()
 }
 
-/// `s` with its gas turbines where the levers leave them in the end: a
-/// turboprop's gas generator, and the jets.
+/// `s` with what follows the levers slowly where it is in the end: a
+/// turboprop's gas generator, the jets, and the flaps behind radiators.
 pub fn spooled(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> State {
     let e = rates(ac, earth, s, c).evaluation;
-    State { core: e.core_target, jets: e.jets.map(|j| j.steady), ..*s }
+    State { core: e.core_target, jets: e.jets.map(|j| j.steady), cooling: e.cooling, ..*s }
 }
 
 /// The aerodynamic states of `s` after `dt`, given an evaluation of it.
@@ -190,6 +190,7 @@ pub fn relaxed(ac: &Aircraft, s: &State, e: &Evaluation, dt: f64) -> State {
         slats: ac.description.free_slats.map_or(s.slats, |free| {
             std::array::from_fn(|k| s.slats[k] + (e.slats[k] - s.slats[k]).clamp(-dt / free.time, dt / free.time))
         }),
+        cooling: s.cooling + (e.cooling - s.cooling).clamp(-dt * e.cooling_rate, dt * e.cooling_rate),
         elevator: e.elevator,
         stick: e.stick,
         aileron: e.inputs[crate::aircraft::Input::Aileron as usize],

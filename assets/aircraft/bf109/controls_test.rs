@@ -56,6 +56,30 @@ fn the_slats_open_at_the_speeds_of_the_trial() {
     }
 }
 
+/// The pilot of the French trial had the radiators open in the climb. The top
+/// speeds are with the flaps shut.
+#[test]
+fn the_radiators_open_in_the_climb_and_shut_at_speed() {
+    let ac = aircraft();
+    Day::STANDARD.earth(|earth| {
+        let at = |kmh: f64, throttle: f64| {
+            let t = trim(&ac, earth, &Problem::at_throttle(HEIGHT, true_airspeed(kmh / 3.6, HEIGHT, earth), throttle));
+            assert!(t.converged, "{kmh} km/h");
+            t
+        };
+        let (climb, fast, glide) = (at(240.0, 1.0), at(470.0, 1.0), at(240.0, 0.0));
+        println!("open: climb {:.2}, fast {:.2}, glide {:.2}", climb.state.cooling, fast.state.cooling, glide.state.cooling);
+        assert!(climb.state.cooling > 0.6 && fast.state.cooling < 0.3 && glide.state.cooling == 0.0);
+
+        // They take their time when the power comes on.
+        let open = |seconds: f64| {
+            let steps = (seconds / sim::DT) as usize;
+            (0..steps).fold(glide.state, |s, _| sim::step(&ac, earth, &s, &Controls { throttle: 1.0, ..glide.controls }, sim::DT)).cooling
+        };
+        assert!((open(2.0) - 0.2).abs() < 0.02, "{:.2} after 2 s", open(2.0));
+    });
+}
+
 /// The elevator angles say how stable the aircraft is with the stick held.
 #[test]
 fn the_elevator_for_straight_flight_against_flight() {

@@ -246,6 +246,10 @@ pub struct Evaluation {
     /// Where the air moves the slats of the left and the right wing to
     /// (`aircraft::FreeSlats`).
     pub slats: [f64; 2],
+    /// Where the flaps behind the radiators go, and the share of their way
+    /// that they go in a second.
+    pub cooling: f64,
+    pub cooling_rate: f64,
 }
 
 /// A jet at an instant: what it does, what its state heads for and how
@@ -545,6 +549,8 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
         wake_rate: a.tas / ac.wake_length.max(1e-3),
         wing_attached: 1.0,
         slats: s.slats,
+        cooling: s.cooling,
+        cooling_rate: 0.0,
     };
     let (mut wing_area, mut wing_attached) = (0.0, 0.0);
     // The angle at the nose, over the length of each slat.
@@ -610,10 +616,12 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
         // almost no cross force and one broadside on has a bluff body's.
         let across = flow.y.hypot(flow.z);
         let out = if body.retracts { 1.0 - s.gear } else { 1.0 } * if body.airbrake { s.airbrake } else { 1.0 };
-        let out = out * standing(&s.damage, legs) * body.cooling.map_or(1.0, |c| {
+        if let Some(c) = body.cooling {
             let rated = ac.engine.map_or(f64::INFINITY, |e| e.rated_power());
-            1.0 + c.drag * c.opening(engine_torque * s.engine_speed / rated, a.qbar)
-        });
+            e.cooling = c.opening(engine_torque * s.engine_speed / rated, a.qbar);
+            e.cooling_rate = 1.0 / c.time;
+        }
+        let out = out * standing(&s.damage, legs) * body.cooling.map_or(1.0, |c| 1.0 + c.drag * s.cooling);
         let friction = body.wave.map_or(1.0, |w| {
             crate::section::friction(a.mach, air.density * flow.length() * w.length / air.viscosity)
         });

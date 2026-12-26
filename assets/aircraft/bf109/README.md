@@ -25,7 +25,7 @@ The model has no aerial wire, because a wire this thin flickers.
 - Fixed tabs hold the ailerons and the rudder in the economical cruise at 1 km. `flight_rig` calculates them.
 - The two cannon and the two machine guns fire together in [Air Combat](../../../combat/README.md). The sight is for the cannon.
 - The [panel](../../../app/src/instruments.md#bf-109-e-3) has metric units, a boost gauge in ata, and a pitch clock. It has no attitude indicator.
-- The radiator flaps open with power and close with airspeed. They add drag.
+- The radiator flaps open with power and close with airspeed. They add drag. They take 10 s for the full travel.
 
 ## Flight checks
 
@@ -56,7 +56,7 @@ All other rows are independent checks. The full table is in [the handbook test](
 | Service ceiling, m | 10,400 | 10,414 | no |
 | Turn at 12,000 ft without height loss, s | 25 | 24.9 | no |
 | Turn at sea level without height loss, s | 18.9 | 19.2 | no |
-| Take-off run, 20° flap, m | 260 | 254 | no |
+| Take-off run, 20° flap, m | 260 | 253 | no |
 | Take-off to 20 m, m | 470 | 428 | no |
 
 The sources disagree about the climb. The flight trials in Britain and France give approximately 13.7 m/s at 12,000 ft and 1.30 ata.
@@ -87,8 +87,10 @@ The slats, the fin and the ailerons are fitted to these values. The slat speed w
 - The loading plan gives the empty mass and the arms. The heights and the inertia are estimates.
 - The limits of 7.2 g and −3.6 g are estimates from a breaking load of 10.8 g.
 - The model omits the rating of 1.40 ata for one minute. Nothing enforces the time limits of the engine.
-- The model has no coolant temperature, so the radiators cannot overheat. The radiator flaps do not move in the pictures.
+- The model has no coolant temperature, so the radiators cannot overheat.
 - Nothing trims the ailerons in flight. With the controls free at 6 km, the aircraft rolls 39° in 10 seconds.
 - At full power and climb speed the ball is out by 0.03 g, because the autopilot has no pedals.
 - No recording from a cockpit was found. The sound there is an estimate from the sound outside.
+- At take-off with the pedals free, the model swings 18° to the left before 40 km/h. The RAE trial found no tendency to swing. A quarter of the pedal holds the model straight.
+- The travel of the radiator flaps and the time that it takes are estimates.
 - The lateral position of the wing guns, the depth of the slats and the hues of the paint are estimates.

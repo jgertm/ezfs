@@ -365,6 +365,7 @@ aileron = { positive = "roll right", range = [-1, 1] }
 aileron_droop = { positive = "extend", range = [0, 1] }
 flap = { positive = "extend", range = [0, 1] }
 slat = { positive = "extend", range = [0, 1] }
+radiator_flap = { positive = "open", range = [0, 1] }
 rudder = { positive = "trailing edge left", range = [-1, 1] }
 elevator = { positive = "trailing edge down", range = [-1, 1] }
 elevator_trim = { positive = "aircraft nose up", range = [-1, 1] }
@@ -381,6 +382,15 @@ moves = ["aft", "down"]
 basis = "published"
 source = "rae:table 1"
 travel = [0, 42.5]
+
+[parts.radiator_flap_left]
+kind = "hinge"
+control = "radiator_flap"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [0, 35]
 
 [parts.slat_left]
 kind = "slide"
@@ -457,6 +467,15 @@ moves = ["aft", "down"]
 basis = "published"
 source = "rae:table 1"
 travel = [0, 42.5]
+
+[parts.radiator_flap_right]
+kind = "hinge"
+control = "radiator_flap"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "estimated"
+travel = [0, 35]
 
 [parts.slat_right]
 kind = "slide"

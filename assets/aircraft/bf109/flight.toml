@@ -187,6 +187,7 @@ drag = [0.35, 1.0, 1.0] # a duct with a core and its flap shut; estimated
 pressure = 1710.0
 shut = 0.25
 drag = 6.0
+time = 10 # the pilot turns a hand wheel; estimated
 
 [bodies.gear]
 drag = [0.7, 1.0, 1.0]

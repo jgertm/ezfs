@@ -380,7 +380,7 @@ pub struct Body {
 /// The flap behind a radiator, set as the engine needs it. The air that has
 /// to go through is as the power, and what drives it through the opening is
 /// the root of the dynamic pressure: open in a climb, and almost shut at a
-/// high speed. Its time to move and the coolant's temperature are left out.
+/// high speed. The coolant's temperature is left out.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Cooling {
     /// The dynamic pressure at which the rated power needs it fully open, Pa.
@@ -389,6 +389,8 @@ pub struct Cooling {
     pub shut: f64,
     /// What the open flap adds to the drag, over that of the body's own.
     pub drag: f64,
+    /// Seconds for the whole way.
+    pub time: f64,
 }
 
 impl Cooling {

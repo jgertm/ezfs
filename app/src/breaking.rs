@@ -60,8 +60,8 @@ pub fn parts(model: &Model) -> Vec<Vec<Part>> {
             // too, goes with that side's tailplane.
             "elevator" => vec![Part::Elevator],
             _ if own(&["elevator"]) => [vec![Part::Elevator], side(Part::LeftTail, Part::RightTail)].concat(),
-            // The engines and the slats hang on the wings.
-            _ if own(&["wing", "slat", "krueger", "reverser", "fan"]) => side(Part::LeftWing, Part::RightWing),
+            // The engines, the slats and the radiators hang on the wings.
+            _ if own(&["wing", "slat", "radiator", "krueger", "reverser", "fan"]) => side(Part::LeftWing, Part::RightWing),
             _ if own(&["aileron", "spoiler", "flight_spoiler", "ground_spoiler"]) => side(Part::LeftAileron, Part::RightAileron),
             _ if own(&["flap"]) => side(Part::LeftFlap, Part::RightFlap),
             "fin" => vec![Part::Fin],

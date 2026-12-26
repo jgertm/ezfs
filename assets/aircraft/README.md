@@ -46,6 +46,7 @@ The [pose implementation](../../model/src/lib.rs) and the [model check](../../to
 - Flap travel runs from zero to one. Spoilers use the signed roll input with one-sided travel.
 - Gear uses zero for down and locked and one for up. Doors close at both ends of the gear travel.
 - A slat uses zero for retracted and one for extended. Its `moves` starts with `forward`.
+- A radiator flap uses zero for shut and one for open.
 - An airbrake uses zero for retracted and one for extended. The nose wheel uses a fraction of its steering travel.
 - Propeller and wheel inputs use radians. Wheel radius, ground height, and ground pitch determine the rotation for a distance travelled.
 
