@@ -277,6 +277,35 @@ fn the_stick_works_the_menus() {
     assert_eq!(flight(&rig.sim)["actions"], false);
 }
 
+/// A hand that rests on the stick, or presses a button on it, leaves the
+/// autopilot on and does not move the aircraft; a push takes it back.
+#[test]
+fn a_resting_hand_leaves_the_autopilot_on() {
+    let mut rig = Rig::new("?aircraft=pc21&agl=1500");
+    rig.plug(STICK);
+    let on = |sim: &Sim| flight(sim)["autopilot"] == true;
+    let bank = |sim: &Sim| flight(sim)["bank"].as_f64().unwrap();
+    // Of 4095, so an eighth of the travel each way, and more on the push.
+    let to = |rig: &mut Rig, roll: u32, pitch: u32, frames: usize| {
+        rig.devices[0].take(&format!("A 0 {roll}"));
+        rig.devices[0].take(&format!("A 1 {pitch}"));
+        rig.frames(frames);
+    };
+    to(&mut rig, 2100, 2010, 5);
+    rig.sim.key_down("Backslash", "\\", false);
+    rig.sim.key_up("Backslash");
+    rig.frames(300);
+    assert!(on(&rig.sim), "it engages");
+    let before = bank(&rig.sim);
+    for (roll, pitch) in [(2300, 2050), (1800, 2250), (2050, 1800), (2300, 2300)] {
+        to(&mut rig, roll, pitch, 60);
+        assert!(on(&rig.sim), "the hand at {roll}, {pitch}");
+        assert!((bank(&rig.sim) - before).abs() < 1.0, "the wings: {before} to {}", bank(&rig.sim));
+    }
+    to(&mut rig, 3100, 2050, 3);
+    assert!(!on(&rig.sim), "a push");
+}
+
 /// In the air: the stick banks and pitches the aircraft; pulled out it
 /// leaves the controls in the middle, and the Deck's own fly on; back in,
 /// it flies again.
