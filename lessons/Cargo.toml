@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 combat = { path = "../combat" }
 glam = { workspace = true }
+noise = { path = "../noise" }
 serde = { workspace = true }
 session = { path = "../session" }
 sim = { path = "../sim" }

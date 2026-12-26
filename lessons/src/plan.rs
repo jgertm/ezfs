@@ -3,6 +3,11 @@
 
 use crate::script::Script;
 
+/// How many times a lesson is flown, and how many of those with the mark
+/// and the lines. The rest are the free try.
+pub const REPS: usize = 5;
+pub const GUIDED: usize = 3;
+
 /// Where a step starts: the player behind the enemy, both level on one
 /// heading.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,7 +72,7 @@ pub struct Step {
     /// then starts that one again.
     pub start: Option<Start>,
     pub script: Script,
-    /// The enemy turns right, or left.
+    /// The enemy turns right, or left; a repetition may turn it round.
     pub right: bool,
     pub guide: Guide,
     pub done: Done,
@@ -78,6 +83,7 @@ pub struct Step {
 pub struct Lesson {
     /// Its name in the address, and its section in lessons.md.
     pub id: &'static str,
+    /// The guided steps, and last the free try.
     pub steps: &'static [Step],
 }
 

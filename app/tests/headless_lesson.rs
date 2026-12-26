@@ -53,6 +53,7 @@ fn an_address_starts_a_lesson_and_the_mark_leads_through_its_first_step() {
     let mut sim = start("&mode=combat&lesson=guns");
     let l = lesson(&sim);
     assert_eq!((&l["lesson"], &l["stands"]), (&"guns".into(), &true.into()), "{l}");
+    assert_eq!((&l["rep"], &l["of"]), (&0.into(), &5.into()), "{l}");
     begun(&mut sim, 0);
     // One enemy, ahead, and the flight still and clear.
     let c = data(&sim, "data-combat");

@@ -349,6 +349,8 @@ pub(crate) fn panel(app: &App, frame: &mut Frame, title: &str, count: &str, sent
     let inner = typeset::inner(width, u);
     let words = typeset::split(sentence);
     let (places, lines) = typeset::lay_out(&words, inner, frame.text_size, u);
+    // Without a sentence, the title alone.
+    let lines = if words.is_empty() { 0 } else { lines };
     let height = (40.0 + 16.0 * lines as f32) * u;
     let y = said(frame, [left, top, width, height], title, count, &words, &places);
     if let Some(full) = bar {

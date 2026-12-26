@@ -42,11 +42,13 @@ fn fault(fault: Fault) -> &'static str {
     }
 }
 
-/// What the panel says now.
+/// What the panel says now; nothing in a repetition that goes well.
 pub fn sentence(run: &Run, family: Family) -> &'static str {
     let id = match (run.fault, run.hint) {
         (Some(f), _) if run.again > 0.0 => fault(f),
+        _ if run.won > 0.0 => "good",
         (_, Some(h)) => hint(h),
+        _ if !run.says() => return "",
         _ => run.step().id,
     };
     words(id, family)
@@ -69,7 +71,7 @@ mod tests {
         let hints = LESSONS.iter().flat_map(|l| l.steps).flat_map(|s| s.hints).map(|&h| hint(h));
         let faults = [Fault::Overshot, Fault::Crashed, Fault::Stalled, Fault::Lost].map(fault);
         let steps = LESSONS.iter().flat_map(|l| l.steps.iter().map(|s| s.id).chain([l.id]));
-        let used: Vec<&str> = steps.chain(hints).chain(faults).chain(["end"]).collect();
+        let used: Vec<&str> = steps.chain(hints).chain(faults).chain(["end", "good"]).collect();
         for family in FAMILIES {
             for id in &used {
                 assert!(!words(id, family).is_empty(), "{id}");

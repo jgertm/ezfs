@@ -12,6 +12,7 @@ rust_library(
     visibility = ["//visibility:public"],
     deps = [
         "//combat",
+        "//noise",
         "//session",
         "//sim",
         "@crates//:glam",
@@ -46,8 +47,10 @@ rust_test(
         "//assets/aircraft/t38a:flight",
     ],
     edition = "2024",
-    env = {"EZFS_THREADS": "8"},
-    tags = ["cpu:8"],
+    env = {"EZFS_THREADS": "4"},
+    # One lesson to a shard.
+    shard_count = 2,
+    tags = ["cpu:4"],
     deps = [
         ":lessons",
         "//combat",
