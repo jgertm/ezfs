@@ -568,7 +568,7 @@ def wing(add, spec, sign, side):
     nose(done, tip, ONE)
     for a, b in ((SLAT[0]+.004, SLAT[1]-.004),):
         add("slat_"+side, skin(a, b, ZERO, lambda s: SLAT_CHORD, chordwise=8), at(SLAT[0])["le"][:1]+(sign*SLAT[0],)+at(SLAT[0])["le"][2:], g.unit((-1, 0, -.36)))
-    fixed += radiator(at, sign) + wells(at, sign) + field_cross(at, sign)
+    fixed += radiator(add, skin, side) + wells(at, sign) + field_cross(at, sign)
     if sign == -1:
         x, y, z = on_section(at(4.30), .02, 1)
         fixed.append(rod("metal", (x-.33, -y, z-.02), (x+.05, -y, z-.02), .010, 8))
@@ -576,8 +576,9 @@ def wing(add, spec, sign, side):
     return fixed
 
 
-def radiator(at, sign):
-    """The radiator's duct under the wing with its exit flap a quarter open."""
+def radiator(add, skin, side):
+    """The radiator's duct under the wing. Its exit flap is drawn shut, which leaves a quarter open."""
+    at, sign = skin.at, skin.sign
     inside, outside = .60, 1.17
 
     def section(x, depth, shrink=0):
@@ -600,7 +601,8 @@ def radiator(at, sign):
     flap = [(1.52, sign*y, on_section(at(y), (1.52-at(y)["le"][0])/at(y)["chord"], 1)[2]-.118) for y in (inside+.01, outside-.01)]
     end = [(x+.20, y, z-.045) for x, y, z in flap]
     corners = [flap[0], flap[1], end[1], end[0]]
-    out.append(slab("blue", corners if sign == 1 else list(reversed(corners)), .010))
+    leaf = slab("blue", corners if sign == 1 else list(reversed(corners)), .010)
+    add("radiator_flap_"+side, [leaf], *skin.hinge(*((x, sign*y, z) for x, y, z in flap)))
     return out
 
 

@@ -76,6 +76,9 @@ pub struct State {
     /// (`aircraft::FreeSlats`), 0 in to 1 out.
     #[serde(default)]
     pub slats: [f64; 2],
+    /// The flaps behind the radiators (`aircraft::Cooling`), 0 shut to 1 open.
+    #[serde(default)]
+    pub cooling: f64,
     /// How hard the autobrake brakes, 0 to 1.
     #[serde(default)]
     pub autobrake: f64,
@@ -234,6 +237,7 @@ impl State {
             gear: 0.0,
             airbrake: 0.0,
             slats: [0.0; 2],
+            cooling: 0.0,
             autobrake: 0.0,
             aileron: 0.0,
             rudder: 0.0,
