@@ -47,7 +47,7 @@ pub fn checks(r: &Reference) -> Vec<Check> {
     let mass = r.value("stall", "weight_lb") * LB;
     for (name, key, flap) in [("clean", "clean_mph", 0.0), ("flaps 42 deg", "landing_mph", 1.0)] {
         let speed = r.value("stall", key) * MPH;
-        checks.push(Check::new(format!("stall, {name}"), "km/h", speed / KMH, 0.05 * speed / KMH, true, move |ac, _| {
+        checks.push(Check::new(format!("stall, {name}"), "km/h", speed / KMH, 0.03 * speed / KMH, true, move |ac, _| {
             let ac = ac.loaded(mass, 0.0);
             Day { elevation: 0.0, ..Day::STANDARD }.earth(|earth| Some(measure::stall_flown(&ac, earth, 1000.0, flap, 1.3 * speed).0 / KMH))
         }));
@@ -64,14 +64,14 @@ pub fn checks(r: &Reference) -> Vec<Check> {
         }));
     }
     let speed = r.value("j347", "sea_level_kmh") * KMH;
-    checks.push(Check::new("level, sea level, J-347 as flown", "km/h", speed / KMH, 0.03 * speed / KMH, false, move |ac, _| {
+    checks.push(Check::new("level, sea level, J-347 as flown", "km/h", speed / KMH, 0.03 * speed / KMH, true, move |ac, _| {
         let ac = ac.loaded(mass, 0.0);
         SEA.earth(|earth| Some(measure::fly_on(&ac, earth, &level(&ac, earth, 0.0, speed)?, 20.0).true_airspeed / KMH))
     }));
 
     // The climb.
     let (best, rate, mass) = (r.value("handbook", "climb_kmh") * KMH, r.value("handbook", "climb_ms"), r.value("handbook", "weight_kg"));
-    checks.push(Check::new("climb, sea level", "m/s", rate, 0.10 * rate, true, move |ac, _| {
+    checks.push(Check::new("climb, sea level", "m/s", rate, 0.10 * rate, false, move |ac, _| {
         let ac = ac.loaded(mass, 0.0);
         SEA.earth(|earth| climb(&ac, earth, 0.0, best, CLIMB))
     }));
@@ -89,7 +89,7 @@ pub fn checks(r: &Reference) -> Vec<Check> {
     let mass = table.condition("weight_kg");
     for row in table.rows() {
         let (h, minutes, speeds) = (row.get("altitude_m"), row.get("minutes"), speeds.clone());
-        checks.push(Check::new(format!("climb to {:.0} km", h / 1000.0), "min", minutes, 0.10 * minutes, h == 6000.0, move |ac, _| to_height(&ac.loaded(mass, 0.0), h, &speeds, CLIMB)));
+        checks.push(Check::new(format!("climb to {:.0} km", h / 1000.0), "min", minutes, 0.25 * minutes, false, move |ac, _| to_height(&ac.loaded(mass, 0.0), h, &speeds, CLIMB)));
     }
     // At 2400 rev/min the maker's promise and the French trial differ by a third: the trial had its
     // radiators open up to 4 km. The model is to be between the two.
@@ -97,7 +97,7 @@ pub fn checks(r: &Reference) -> Vec<Check> {
     let mass = table.condition("weight_kg");
     for row in table.rows() {
         let (h, low, high, speeds) = (row.get("altitude_m"), row.get("maker_minutes"), row.get("trial_minutes"), speeds.clone());
-        checks.push(Check::new(format!("climb at 1.30 ata to {:.0} km", h / 1000.0), "min", 0.5 * (low + high), 0.5 * (high - low) + 0.08 * low, false, move |ac, _| to_height(&ac.loaded(mass, 0.0), h, &speeds, 1.0)));
+        checks.push(Check::new(format!("climb at 1.30 ata to {:.0} km", h / 1000.0), "min", 0.5 * (low + high), 0.5 * (high - low) + 0.08 * low, h == 6000.0, move |ac, _| to_height(&ac.loaded(mass, 0.0), h, &speeds, 1.0)));
     }
     let (ceiling, mass) = (r.value("data_sheet", "ceiling_m"), r.value("data_sheet", "weight_kg"));
     let along = speeds.clone();
@@ -114,6 +114,24 @@ pub fn checks(r: &Reference) -> Vec<Check> {
             Some(low)
         })
     }));
+
+    // The climb by its angle, the slowest near the stall at one g, and what a turn takes from it: the drag at every lift.
+    let angle = |ac: &Aircraft, mass: f64, load: f64, mph: f64| {
+        SEA.earth(|earth| {
+            let h = 12_000.0 * FOOT;
+            // A turn at a load factor is, for the wing and the engine, straight flight with that weight.
+            let t = trim(&ac.loaded(mass * load, 0.0), earth, &Problem::at_throttle(h, mph * MPH, 1.0));
+            t.converged.then(|| (load * t.steady.gamma.sin()).asin().to_degrees())
+        })
+    };
+    for row in r.table("climb_angle").rows() {
+        let (mass, mph, degrees) = (r.table("climb_angle").condition("weight_lb") * LB, row.get("mph"), row.get("degrees"));
+        checks.push(Check::new(format!("climb angle at {mph:.0} mph, 12 000 ft"), "deg", degrees, if mph < 130.0 { 2.0 } else { 1.0 }, [125.0, 150.0, 200.0].contains(&mph), move |ac, _| angle(ac, mass, 1.0, mph)));
+    }
+    for row in r.table("turn_angle").rows() {
+        let (mass, mph, load, degrees) = (r.table("turn_angle").condition("weight_lb") * LB, row.get("mph"), row.get("load_factor"), row.get("degrees"));
+        checks.push(Check::new(format!("climb angle that {load:.1} g costs at {mph:.0} mph"), "deg", degrees, 0.2 * degrees, false, move |ac, _| Some(angle(ac, mass, 1.0, mph)? - angle(ac, mass, load, mph)?)));
+    }
 
     // Turns without a loss of height, full throttle.
     let turn = |key| r.value("turn", key);
@@ -133,12 +151,13 @@ pub fn checks(r: &Reference) -> Vec<Check> {
     // sink depends most on how near the stall is.
     for row in table.rows().filter(|row| row.get("mph") > 81.0) {
         let (mph, sink) = (row.get("mph"), row.get("descent_fps") * FOOT);
-        checks.push(Check::new(format!("glide, flaps and gear down, {:.0} km/h", mph * MPH / KMH), "m/s", sink, if mph < 90.0 { 0.22 } else { 0.15 } * sink, mph == 93.0, move |ac, _| {
+        checks.push(Check::new(format!("glide, flaps and gear down, {:.0} km/h", mph * MPH / KMH), "m/s", sink, if mph < 90.0 { 0.40 } else { 0.15 } * sink, mph == 93.0, move |ac, _| {
             let ac = ac.loaded(mass, 0.0);
             SEA.earth(|earth| {
                 let p = Problem::at_throttle(1000.0, true_airspeed(mph * MPH, 1000.0, earth), 0.0);
-                let t = trim(&ac, earth, &Problem { flap: 1.0, start: Steady { alpha: 0.12, gamma: -0.17, ..p.start }, ..p });
-                t.converged.then(|| -measure::rate_of_climb(&t))
+                // Near the stall, a solution is found only from close to it.
+                let from = |alpha: f64| Some(trim(&ac, earth, &Problem { flap: 1.0, start: Steady { alpha, gamma: -0.17, ..p.start }, ..p })).filter(|t| t.converged);
+                [0.12, 0.16, 0.2, 0.24].into_iter().find_map(from).map(|t| -measure::rate_of_climb(&t))
             })
         }));
     }

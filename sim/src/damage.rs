@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
-use crate::aircraft::{Aircraft, Input};
+use crate::aircraft::{Aircraft, Input, Strip, StripControl};
 use crate::state::Controls;
 
 /// The parts that can break. Left and right are the pilot's. A wing
@@ -98,9 +98,12 @@ impl Part {
         if y.abs() < 0.3 { Part::CentreGear } else { Part::side(y, Part::LeftGear, Part::RightGear) }
     }
 
-    /// The control surface that an input moves at `y`.
-    pub(crate) fn control(input: Input, y: f64) -> Part {
-        match input {
+    /// The part that a control of a strip is. A trim that turns the whole
+    /// surface is no part of the elevator, which can go without it.
+    pub(crate) fn control(c: &StripControl, strip: &Strip) -> Part {
+        let y = strip.at.y;
+        match c.input {
+            Input::ElevatorTrim if c.chord_fraction > 0.9 => strip.part,
             Input::Aileron | Input::Spoiler | Input::FlightSpoiler | Input::GroundSpoiler => Part::side(y, Part::LeftAileron, Part::RightAileron),
             Input::Flap | Input::Slat => Part::side(y, Part::LeftFlap, Part::RightFlap),
             Input::Elevator | Input::ElevatorTrim => Part::Elevator,
@@ -346,7 +349,7 @@ impl Aircraft {
         if part.is_gear() {
             return middle(&mut self.contacts.iter().filter(|k| k.part() == part).map(|k| k.pos));
         }
-        let moves = |s: &crate::aircraft::Strip| s.part == part || s.controls.iter().flatten().any(|c| Part::control(c.input, s.at.y) == part);
+        let moves = |s: &Strip| s.part == part || s.controls.iter().flatten().any(|c| Part::control(c, s) == part);
         match part {
             Part::Propeller => self.rotor.hub,
             Part::MainRotor => self.helicopter.as_ref().map_or(DVec3::ZERO, |h| h.main.hub),
@@ -382,7 +385,7 @@ impl Aircraft {
             return self.inside(point, length);
         }
         // How far off a strip's skin the point is, and which part is there.
-        let strip = |s: &crate::aircraft::Strip| {
+        let strip = |s: &Strip| {
             let (a, b) = (s.horseshoe.a, s.horseshoe.b);
             let along = b - a;
             let t = ((point - a).dot(along) / along.length_squared()).clamp(0.0, 1.0);
@@ -390,7 +393,7 @@ impl Aircraft {
             let u = from.dot(s.chord_dir) / s.chord + 0.25;
             let near = a + along * t + s.chord_dir * ((u.clamp(0.0, 1.0) - 0.25) * s.chord);
             let control = s.controls.iter().flatten().find(|c| c.chord_fraction < 0.9 && u > 1.0 - c.chord_fraction);
-            (point.distance(near), control.map_or(s.part, |c| Part::control(c.input, s.at.y)))
+            (point.distance(near), control.map_or(s.part, |c| Part::control(c, s)))
         };
         let surfaces = self.strips.iter().map(strip);
         let legs = self.contacts.iter().map(|k| ((point.distance(k.pos) - 0.3).max(0.0), k.part()));
@@ -420,7 +423,7 @@ impl Aircraft {
             let t = into_cube(scaled(a - middle), scaled(way))?;
             let u = scaled(a + way * t - middle).x;
             let control = s.controls.iter().flatten().find(|c| c.chord_fraction < 0.9 && 0.5 * (u + 1.0) > 1.0 - c.chord_fraction);
-            Some((t, control.map_or(s.part, |c| Part::control(c.input, s.at.y))))
+            Some((t, control.map_or(s.part, |c| Part::control(c, s))))
         });
         let body = self.bodies.iter().find(|b| b.profile.len() > 1).and_then(|body| {
             let p = &body.profile;

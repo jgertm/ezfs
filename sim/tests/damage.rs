@@ -71,6 +71,19 @@ fn a_lost_wing_rolls_to_its_side_and_a_lost_elevator_does_not_pitch() {
     }
 }
 
+/// The tailplane that turns for trim does so without its elevator.
+#[test]
+fn a_tailplane_trims_without_its_elevator() {
+    for id in ["bf109", "b738", "crj7"] {
+        let ac = aircraft(id);
+        let (start, c) = cruise(&ac, FLEET.iter().find(|(name, _)| *name == id).expect(id).1);
+        let trimmed = Controls { trim: c.trim + 0.2, ..c };
+        let pitch = |s: State| (rates(&ac, &EARTH, &s, &trimmed).angular_acceleration - rates(&ac, &EARTH, &s, &c).angular_acceleration).y;
+        let (whole, lost) = (pitch(start), pitch(broken(&ac, start, &[Part::Elevator])));
+        assert!(whole > 0.0 && lost > 0.5 * whole, "{id}: {whole} and {lost}");
+    }
+}
+
 #[test]
 fn a_stopped_engine_holds_its_propeller_and_a_jet_yaws() {
     for (id, speed) in FLEET {

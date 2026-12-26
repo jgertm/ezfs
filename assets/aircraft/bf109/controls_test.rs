@@ -85,7 +85,7 @@ fn the_elevator_for_straight_flight_against_flight() {
 }
 
 /// The forces that the pilots used, and the banks that they gave. The trial's
-/// pilot moved the stick more slowly at the high speeds.
+/// pilot moved the stick more slowly at the high speeds: by how much is not given.
 #[test]
 fn the_ailerons_are_solid_in_a_fast_dive() {
     let (book, ac) = (reference(), aircraft());
@@ -96,7 +96,9 @@ fn the_ailerons_are_solid_in_a_fast_dive() {
             let t = trim(&ac, earth, &Problem::at_throttle(HEIGHT, true_airspeed(mph * MPH, HEIGHT, earth), 1.0));
             assert!(t.converged, "{mph} mph");
             let c = Controls { roll: r.get("force_lb") / book.value("roll", "force_lb"), ..measure::forces(&ac, &t) };
-            let (_, trace) = fly(&ac, earth, t.state, 6.0, 1, |_, _| c);
+            // The trial's pilot took "about 1 sec" to apply them.
+            let still = measure::forces(&ac, &t);
+            let (_, trace) = fly(&ac, earth, t.state, 8.0, 1, |s, _| Controls { roll: still.roll + (c.roll - still.roll) * (s.time - t.state.time).min(1.0), ..c });
             let start = trace[0].telemetry.roll;
             let time = trace.iter().find(|x| x.telemetry.roll - start > 45f64.to_radians()).map_or(f64::INFINITY, |x| x.state.time - t.state.time);
             println!("{mph} mph: {:.0} deg/s with all the force", measure::roll_rate(&ac, earth, &t, 1.0));

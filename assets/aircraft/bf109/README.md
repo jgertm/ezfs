@@ -29,7 +29,7 @@ The model has no aerial wire, because a wire this thin flickers.
 
 ## Flight checks
 
-The fit changes six parameters. It uses both stalls, the level speeds at 0, 3 and 6 km, the climb at sea level, the time to 6 km, and the glide at 150 km/h.
+The fit changes seven parameters. It uses both stalls, the level speeds at 0, 3 and 6 km, the climb to 6 km at 1.30 ata, three climb angles, and the glide at 150 km/h.
 All other rows are independent checks. The full table is in [the handbook test](handbook.rs).
 
 1. Run `bazelisk run //assets/aircraft/bf109:flight_fit -- --report` to compare.
@@ -38,26 +38,30 @@ All other rows are independent checks. The full table is in [the handbook test](
 
 | Condition | Reference | Simulated | In the fit |
 |---|---:|---:|---|
-| Clean stall, km/h | 154 | 151 | yes |
-| Stall with flaps and gear, km/h | 130 | 129 | yes |
-| Level speed at sea level, km/h | 460 | 472 | yes |
-| Level speed at 2 km, km/h | 500 | 503 | no |
-| Level speed at 4 km, km/h | 540 | 530 | no |
-| Level speed at 5 km, km/h | 555 | 544 | no |
-| Level speed at 6 km, km/h | 555 | 546 | yes |
-| Level speed at 7 km, km/h | 550 | 546 | no |
-| Climb at sea level, m/s | 14.5 | 14.4 | yes |
-| Time to 4 km, min | 4.5 | 4.67 | no |
-| Time to 6 km, min | 7.1 | 7.38 | yes |
-| Time to 8 km, min | 11.2 | 11.3 | no |
-| Service ceiling, m | 10,400 | 10,977 | no |
-| Turn at 12,000 ft without height loss, s | 25 | 21.9 | no |
-| Turn at sea level without height loss, s | 18.9 | 16.7 | no |
-| Take-off run, 20° flap, m | 260 | 232 | no |
-| Take-off to 20 m, m | 470 | 394 | no |
+| Clean stall, km/h | 154 | 153 | yes |
+| Stall with flaps and gear, km/h | 130 | 131 | yes |
+| Level speed at sea level, km/h | 460 | 473 | yes |
+| Level speed at 2 km, km/h | 500 | 502 | no |
+| Level speed at 4 km, km/h | 540 | 527 | no |
+| Level speed at 5 km, km/h | 555 | 539 | no |
+| Level speed at 6 km, km/h | 555 | 541 | yes |
+| Level speed at 7 km, km/h | 550 | 541 | no |
+| Climb at sea level, 1.23 ata, m/s | 14.5 | 13.1 | no |
+| Time to 6 km at 1.30 ata, min | 6.3 to 8.0 | 7.2 | yes |
+| Time to 6 km at 1.23 ata, min | 7.1 | 8.7 | no |
+| Climb angle at 125 mph and 12,000 ft | 11.0° | 12.8° | yes |
+| Climb angle at 150 mph and 12,000 ft | 11.9° | 11.6° | yes |
+| Climb angle at 200 mph and 12,000 ft | 9.7° | 8.8° | yes |
+| Climb angle at 250 mph and 12,000 ft | 6.1° | 5.4° | no |
+| Service ceiling, m | 10,400 | 10,414 | no |
+| Turn at 12,000 ft without height loss, s | 25 | 24.9 | no |
+| Turn at sea level without height loss, s | 18.9 | 19.2 | no |
+| Take-off run, 20° flap, m | 260 | 254 | no |
+| Take-off to 20 m, m | 470 | 428 | no |
 
-The sources disagree. The Swiss trial of J-347 measured 464 km/h at sea level. The maker promises its climb times to 8%.
-The captured aircraft in France climbed to 6 km in 8.0 minutes, and the maker gives 6.3. The simulated time is between them.
+The sources disagree about the climb. The flight trials in Britain and France give approximately 13.7 m/s at 12,000 ft and 1.30 ata.
+The maker promises shorter times at a lower power and a higher weight. The model follows the flight trials.
+The Swiss trial of J-347 measured 464 km/h at sea level.
 
 ## Control checks
 
@@ -66,19 +70,20 @@ The slats, the fin and the ailerons are fitted to these values. The slat speed w
 
 | Condition | Reference | Simulated |
 |---|---:|---:|
-| Slats open, clean, mph | 120.5 | 126 |
-| Slats open, flaps and gear down, mph | 100.5 | 105 |
-| Rudder at 108 mph, degrees right | 12.4 | 9.9 |
-| Rudder at 154 mph, degrees right | 5.0 | 4.1 |
-| Rudder at 214 mph, degrees right | 0.0 | 0.1 |
+| Slats half open, clean, mph | 120.5 | 126 |
+| Slats half open, flaps and gear down, mph | 100.5 | 105 |
+| Rudder at 108 mph, degrees right | 12.4 | 11.1 |
+| Rudder at 154 mph, degrees right | 5.0 | 4.4 |
+| Rudder at 214 mph, degrees right | 0.0 | 0.2 |
 | Rudder at 287 mph, degrees right | −2.0 | −2.0 |
-| 45° of bank at 300 mph with 21.5 lbf, s | 2.0 | 1.8 |
-| 45° of bank at 390 mph with 36 lbf, s | 4.0 | 2.6 |
+| 45° of bank at 300 mph with 21.5 lbf, s | 2.0 | 2.6 |
+| 45° of bank at 390 mph with 36 lbf, s | 4.0 | 3.6 |
 
 ## Estimates and limits
 
-- The turns are 12% too fast, and the take-off is 11% to 16% too short.
-- The ailerons are too effective above 300 mph. The model has no friction in the cables.
+- The maker's climb to 6 km is 23% shorter than that of the model. The distance to 20 m at take-off is 9% too short.
+- The propeller blades have a high drag at a high lift, to agree with the climb angles at low speeds. The cause can also be the open radiators.
+- The model has no friction in the cables. The ailerons do not snatch when the slats open, because no source gives the force.
 - The loading plan gives the empty mass and the arms. The heights and the inertia are estimates.
 - The limits of 7.2 g and −3.6 g are estimates from a breaking load of 10.8 g.
 - The model omits the rating of 1.40 ata for one minute. Nothing enforces the time limits of the engine.

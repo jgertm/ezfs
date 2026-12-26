@@ -34,6 +34,10 @@ const LEADS: f64 = 2.0;
 const SLOWS: f64 = 2.0;
 const HIGHER: f64 = 2.0;
 
+/// How much more a metre that is too few along the enemy's path slows the
+/// player than a metre of range: one that is over the enemy must fall back.
+const FALLS: f64 = 2.0;
+
 /// The points of a line that is drawn.
 const POINTS: usize = 24;
 
@@ -83,7 +87,7 @@ pub fn goal(guide: Guide, script: Script, limits: &Limits, guns: &Guns, (enemy, 
         Guide::Down => {
             let spare = (s.speed.powi(2) - s.enemy_speed.powi(2)).max(0.0) / (2.0 * sim::atmosphere::G0);
             let short = (s.closure.max(0.0).powi(2) / (2.0 * SLOWS) - (s.range - back)).clamp(0.0, 300.0);
-            Some(Goal { at: trail(back + LEADS * s.closure.max(0.0)) + enemy.pos.normalize() * (KEEPS * spare + HIGHER * short), speed: s.enemy_speed + 0.06 * (s.range - back).max(-300.0) })
+            Some(Goal { at: trail(back + LEADS * s.closure.max(0.0)) + enemy.pos.normalize() * (KEEPS * spare + HIGHER * short), speed: s.enemy_speed + 0.06 * (s.range - back).max(-300.0).min(FALLS * (s.range * s.off_tail.cos() - back)) })
         }
         Guide::High => Some(Goal { at: trail(0.5 * script.turn(limits).radius()) + enemy.pos.normalize() * 1.25 * height(limits, script), speed: s.speed }),
         Guide::Aim => Some(Goal { at: enemy.pos, speed: s.enemy_speed + 0.1 * (s.range - 0.8 * back).max(-150.0) }),

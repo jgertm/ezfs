@@ -323,7 +323,9 @@ fn flaps(ac: &Aircraft, strip: &Strip, inputs: &Inputs, slats: [f64; 2], qbar: f
             nose: if c.input == Input::Slat { 0.0 } else { stiff.nose },
             ..stiff
         };
-        sum + e * (c.span_fraction * damage.left(Part::control(c.input, strip.at.y)))
+        // What the strip itself has lost is in its loads.
+        let part = Part::control(c, strip);
+        sum + e * (c.span_fraction * if part == strip.part { 1.0 } else { damage.left(part) })
     })
 }
 
