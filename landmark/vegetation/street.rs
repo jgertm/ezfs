@@ -2,6 +2,7 @@
 //! into streaming cells, so the same trunk cannot be generated on both sides of a seam.
 //! `Obstacles` then says where another tree has room.
 use super::regional::{Root, Source};
+use super::unmapped;
 use glam::DVec2;
 use osmpbf::Element;
 use road_design::{Class, Jurisdiction, Surface, rules};
@@ -189,7 +190,8 @@ pub fn exclusion<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> Option<u
             ("natural", "water" | "wetland" | "beach")
             | ("waterway", "riverbank")
             | ("amenity", "parking")
-            | ("leisure", "pitch" | "swimming_pool" | "track")
+            | ("leisure", "pitch" | "stadium" | "swimming_pool" | "track")
+            | ("industrial", "port")
             | ("aeroway", "aerodrome" | "apron" | "runway" | "taxiway" | "helipad")
             | ("highway", "traffic_island")
             | ("area:highway", _)
@@ -198,6 +200,13 @@ pub fn exclusion<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> Option<u
             _ => None,
         })
         .max()
+}
+
+/// `BARE` for a building that is a relation. One that is a way is a
+/// `Feature::Mask`.
+pub fn building<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> Option<u8> {
+    let (relation, building) = tags.fold((false, false), |(relation, building), (k, v)| (relation || (k, v) == ("type", "multipolygon"), building || (k == "building" && v != "no")));
+    (relation && building).then_some(BARE)
 }
 
 /// The roads and building outlines among `nodes`, which are those
@@ -525,6 +534,7 @@ pub fn infer(
     density_path: &Path,
     areas: &[map_areas::Area],
     nodes: Vec<(i64, DVec2)>,
+    unmapped: &[unmapped::Ring],
     roots: &mut Vec<Root>,
 ) -> Result<Obstacles, String> {
     let density: Density =
@@ -532,7 +542,8 @@ pub fn infer(
             .map_err(|e| format!("{}: {e}", density_path.display()))?;
     let projection = Projection::new();
     laps::lap("street trees: begin");
-    let (mut roads, mut masks, mut runways) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut roads, mut runways) = (Vec::new(), Vec::new());
+    let mut masks: Vec<Vec<DVec2>> = unmapped.iter().map(|ring| ring.iter().map(|&[lat, lon]| projection.xy(lat, lon)).collect()).collect();
     for feature in geometry(map, nodes)? {
         match feature {
             Feature::Road(road) => roads.push(road),

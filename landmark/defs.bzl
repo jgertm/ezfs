@@ -981,7 +981,7 @@ def _tunnel_impl(ctx):
     )
     return [
         DefaultInfo(files = depset(meshes + [course])),
-        OutputGroupInfo(ownership = depset([ownership]), entry = depset([entry])),
+        OutputGroupInfo(ownership = depset([ownership]), entry = depset([entry]), course = depset([course])),
         LandmarkInfo(entry = entry, ownership = ownership, meshes = meshes),
     ]
 

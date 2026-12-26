@@ -250,15 +250,22 @@ fn land(grid: vec2f, g: vec2f, grain: f32, cover: f32) -> vec3f {
     // A closed wood, whose own trees are drawn only near (`thin.rs`), is
     // dark and green: it has lumps as wide as crowns, light on the sun's
     // side, and as light between the trees as they are. ESTIMATE.
-    let wood = (1.0 - smoothstep(0.035, 0.05, color.g)) * smoothstep(1.0, 1.15, color.g / max(color.r, 1e-4)) * (1.0 - saturate(at));
-    if wood > 0.0 && grain < 1.2 * CROWN {
-        let sunward = vec2f(dot(frame.sun_dir.xyz, frame.ground_east.xyz), dot(frame.sun_dir.xyz, frame.ground_north.xyz));
-        let top = noise(g / CROWN);
-        let lumps = 0.5 * (top - 0.5) + 1.2 * (top - noise(g / CROWN + 0.35 * sunward));
-        mottle += wood * lumps * visible(CROWN, grain);
+    let wood = saturate(vec3f(3.4 - 68.0 * color.g, 180.0 * (color.g - color.r), 1.0 - at));
+    let woods = wood.x * wood.y * wood.z;
+    if woods > 0.0 && grain < 1.2 * CROWN {
+        // `noise`, and how it slopes, from one read of its corners.
+        let p = g / CROWN;
+        let h = corners(floor(p));
+        let f = fract(p);
+        let u = f * f * (3.0 - 2.0 * f);
+        let sides = mix(h.xz, h.yw, u.x);
+        let step = f - f * f;
+        let slope = step * vec2f(mix(h.y - h.x, h.w - h.z, u.y), sides.y - sides.x);
+        let sunward = slope.x * frame.ground_east.xyz + slope.y * frame.ground_north.xyz;
+        mottle += woods * visible(CROWN, grain) * (0.5 * mix(sides.x, sides.y, u.y) - 0.25 - 2.5 * dot(sunward, frame.sun_dir.xyz));
     }
     // Soil and gardens are mottled. Asphalt and concrete are laid even.
-    return color * (1.0 + 0.35 * wood) * (1.0 + mottle - mottle * paved);
+    return color * (1.0 + 0.35 * woods) * (1.0 + mottle - mottle * paved);
 }
 
 @fragment

@@ -20,12 +20,14 @@ Redwoods seed only near the redwood forests that LANDFIRE has. People plant them
 An OpenStreetMap wood in redwood country is a redwood forest, although LANDFIRE has scrub there after a fire.
 
 Most trees of a wood are near the height that LANDFIRE gives. One conifer in twelve is an old tree that stands higher.
-No tree stands on a road, a building, water, or a bridge approach. A tree near the end of a runway stays below a slope of 1 in 20.
+No tree stands on a road, a building, water, or a bridge approach. None stands in a stadium or on the yard of a port.
+The map lacks some bare ground. [`unmapped.rs`](../../landmark/vegetation/unmapped.rs) reads it for paved landmarks, warehouses, and the ways in to a tunnel. A tree near the end of a runway stays below a slope of 1 in 20.
 
 ## Limits
 
 - A place without LANDFIRE data has only mapped trees, street trees, and garden trees. LANDFIRE covers the United States.
 - Only the box of the Bay Area has trees. The climates of `planted.json` cover the world by latitude, so they are coarse.
+- Trees can stand on a closed airfield or on a new building that neither the map nor `unmapped.rs` has.
 - The place of a garden tree is not the place of a real tree. The share of conifers is an estimate.
 - A wood has a maximum of 57 trees on a hectare. A real young redwood forest has many more, narrower trees.
 - The floor of a wood has points approximately 500 m apart. Its edge is not the edge of the trees.

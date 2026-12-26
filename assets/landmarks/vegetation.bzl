@@ -24,11 +24,17 @@ def _regional_impl(ctx):
     args.add("--planted", ctx.file.planted)
     args.add("--inventory", ctx.file.inventory)
     args.add("--canopy", ctx.file.canopy)
-    ctx.actions.run(executable = ctx.executable._tool, arguments = [args], inputs = [ctx.file.map, ctx.file.density, ctx.file.clear, ctx.file.woods, ctx.file.planted, ctx.file.inventory, ctx.file.canopy] + ctx.files.landfire + ctx.files.surveyed + ctx.files.terrain, outputs = [entries, meshes], mnemonic = "RegionalTrees", env = {"EZFS_THREADS": "16"}, resource_set = _sixteen)
+    unmapped = {"--paved": ctx.files.paved, "--warehouses": ctx.files.warehouses, "--tunnels": ctx.files.tunnels}
+    for flag, files in unmapped.items():
+        args.add_joined(flag, files, join_with = ",", omit_if_empty = True)
+    ctx.actions.run(executable = ctx.executable._tool, arguments = [args], inputs = [ctx.file.map, ctx.file.density, ctx.file.clear, ctx.file.woods, ctx.file.planted, ctx.file.inventory, ctx.file.canopy] + ctx.files.landfire + ctx.files.surveyed + ctx.files.terrain + ctx.files.paved + ctx.files.warehouses + ctx.files.tunnels, outputs = [entries, meshes], mnemonic = "RegionalTrees", env = {"EZFS_THREADS": "16"}, resource_set = _sixteen)
     return [DefaultInfo(files = depset([entries, meshes])), LandmarkInfo(entry = entries, meshes = [meshes], ownership = ownership)]
 
 regional_vegetation = rule(implementation = _regional_impl, attrs = {
     "surveyed": attr.label_list(allow_files = [".json"], doc = "Measured trees, which replace the estimated trees of their ground: surveyor/src/crowns.rs."),
+    "paved": attr.label_list(allow_files = [".json"], doc = "The paved ground of landmarks: landmark/vegetation/unmapped.rs."),
+    "warehouses": attr.label_list(allow_files = [".json"]),
+    "tunnels": attr.label_list(allow_files = [".json"]),
     "density": attr.label(default = "//assets/vegetation:street_density.json", allow_single_file = True),
     "landfire": attr.label_list(default = ["@landfire//:type", "@landfire//:cover", "@landfire//:height"], allow_files = True, doc = "The type, the cover and the height of the woods."),
     "woods": attr.label(default = "//assets/vegetation:woods.json", allow_single_file = True),
