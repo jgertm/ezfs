@@ -3,6 +3,7 @@
 
 use std::sync::OnceLock;
 
+use combat::Combat;
 use session::tutorial::{self, Family, Section};
 
 use crate::plan::Hint;
@@ -38,6 +39,7 @@ pub fn hint(hint: Hint) -> &'static str {
 fn fault(fault: Fault) -> &'static str {
     match fault {
         Fault::Overshot => "again-overshot",
+        Fault::Beaten => "again-beaten",
         Fault::Hit => "again-hit",
         Fault::Crashed => "again-crashed",
         Fault::Stalled => "again-stalled",
@@ -57,6 +59,16 @@ pub fn sentence(run: &Run, family: Family) -> &'static str {
     words(id, family)
 }
 
+/// What is said at the end of a lesson: of the free fight, how it went.
+pub fn ended(run: &Run, combat: &Combat, family: Family) -> String {
+    if !run.fights() {
+        return words("end", family).to_string();
+    }
+    let time = combat.time() as u32;
+    let numbers = [("{time}", format!("{}:{:02}", time / 60, time % 60)), ("{hits}", combat.hits.to_string()), ("{rounds}", combat.fired.to_string()), ("{taken}", combat.taken.to_string())];
+    numbers.iter().fold(words("fight-done", family).to_string(), |s, (name, number)| s.replace(name, number))
+}
+
 /// Every section, by its id, with its words for a family.
 pub fn all(family: Family) -> impl Iterator<Item = (&'static str, &'static str)> {
     script().iter().map(move |s| (s.id.as_str(), words(&s.id, family)))
@@ -72,9 +84,9 @@ mod tests {
     #[test]
     fn every_string_there_is_has_words_that_name_controls_the_game_has() {
         let hints = LESSONS.iter().flat_map(|l| l.steps).flat_map(|s| s.hints).map(|&h| hint(h));
-        let faults = [Fault::Overshot, Fault::Hit, Fault::Crashed, Fault::Stalled, Fault::Lost].map(fault);
+        let faults = [Fault::Overshot, Fault::Hit, Fault::Beaten, Fault::Crashed, Fault::Stalled, Fault::Lost].map(fault);
         let steps = LESSONS.iter().flat_map(|l| l.steps.iter().map(|s| s.id).chain([l.id]));
-        let used: Vec<&str> = steps.chain(hints).chain(faults).chain(["end", "good"]).collect();
+        let used: Vec<&str> = steps.chain(hints).chain(faults).chain(["end", "good", "fight-done"]).collect();
         for family in FAMILIES {
             for id in &used {
                 assert!(!words(id, family).is_empty(), "{id}");

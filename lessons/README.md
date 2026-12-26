@@ -6,7 +6,7 @@ The crate `lessons` holds the lessons as data, the script of the enemy, and the 
 
 | Term | Meaning |
 |---|---|
-| Lesson | One manoeuvre, flown five times |
+| Lesson | One manoeuvre, flown five times, or one fight |
 | Repetition | The manoeuvre once, from its start. The first three have the mark and the lines. The last two are free tries. |
 | Step | One idea, with one or two sentences and one thing to do |
 | Free try | A repetition without the mark and the lines |
@@ -25,6 +25,12 @@ The crate `lessons` holds the lessons as data, the script of the enemy, and the 
 | Turn well (`turn`) | Turns on the other side of the circle | Pull hard at full power, without a stall, until the enemy stays before the nose for 1.5 s | Stall |
 | Break turn (`break`) | Comes fast from behind, and shoots | Turn hard toward it at once, until it does not point at the player for 1.5 s | Two hits |
 | High yo-yo (`high-yo-yo`) | Turns hard and level. The player comes from behind, much too fast. | Go up over the turn, then come down behind the enemy and stay there for 2 s | Overshoot |
+
+| Low yo-yo (`low-yo-yo`) | Turns level, near its best. The player is far round behind it, and slow. | Dive inside its turn, then come up behind it, nearer than 0.8 of its turn radius | Overshoot |
+| Barrel roll (`barrel-roll`) | Turns, then turns back after 1.5 s. The player is near and too fast. | Pull up and roll over its path, then come down behind it and stay there for 1.5 s | Overshoot |
+| Scissors (`scissors`) | Beside the player. Weaves over one course, across the player's path. | Fly slower and turn back at each pass, until the enemy is ahead for 1.5 s | Far out ahead of the enemy |
+| Merge (`merge`) | Comes head-on, a little to the side. After the pass, it turns to the player. | Turn before the pass, until the enemy is ahead for 1.5 s | The enemy points at the player from behind |
+| Free fight (`fight`) | Fights by its own mind, with little skill | Shoot it down. One fight, without a mark. The panel then shows the time and the hits. | Shot down |
 
 A crash and a stall of 4 s are mistakes in each lesson. After a mistake, the same repetition starts again in 1 s.
 An enemy that is shot down ends the repetition.
@@ -69,13 +75,15 @@ A test pilot flies each lesson to the mark, in the full flight model. The test t
 | Pulls | Uses full power and pulls directly to the enemy. Shoots without lead. | Not complete a second repetition in 4 minutes |
 | Brakes | The same, but as slow as the enemy | Not complete a second repetition in 4 minutes |
 
-Two other pilots replace the last two in some lessons. In Pursuit, only Pulls must fail, because a pilot who controls the speed can also succeed.
+In Low yo-yo, Scissors, and Merge, the manoeuvre saves time. A bad pilot can complete them, but must take 1.3 times as long as Follows.
+Other pilots replace the last two in some lessons. In Pursuit, only Pulls must fail, because a pilot who controls the speed can also succeed.
 
 | Lesson | Pilot | Function |
 |---|---|---|
 | Turn well | Hauls | Holds the stick fully back. The wing stalls. |
-| Turn well, break turn | Gentle | Flies to the mark, but pulls 1.6 g at most |
-| Break turn | Runs | Flies straight at full power |
+| Turn well, break turn, merge | Gentle | Flies to the mark, but pulls 1.6 g at most |
+| Break turn, scissors, free fight | Runs | Flies straight at full power |
+| Merge | Late | Flies straight until the enemy has passed, then pulls to it |
 
 The view of the two good pilots must not become [dark](../session/README.md#the-pilots-eyes).
 
@@ -89,9 +97,12 @@ The view of the two good pilots must not become [dark](../session/README.md#the-
 - In the high yo-yo, a pilot who closes the throttle early and adds power at the correct time can also stay behind the enemy. This pilot has less speed and height after it. The free try accepts this.
 - In the flight model, a turn at the stall limit is almost as quick as the best turn, if the wing does not stall. The Corsair turns at 0.251 rad/s and 0.255 rad/s.
   Thus Turn well teaches full power and a pull without a stall, not a best speed.
+- The low yo-yo saves time only if the player starts slower than the enemy. At the same speed, a level turn to the enemy is as quick. The lesson thus starts slow.
+- The enemy in Scissors flies straight when the player is behind it. An enemy that continued to weave would be harder to hold.
 - The lessons do not use the wind. The air is calm, at noon.
 
 ## Source
 
 The manoeuvres follow the public flight training instruction CNATRA P-821 (T-2C), chapters 9 and 10: [guns envelope](https://navyflightmanuals.tpub.com/P-821/), pursuit curves (figures 9-10 to 9-13), turn rate (figure 9-8), and high yo-yo (page 10-32).
 The break turn follows section 1014, Flight Path Overshoot.
+The low yo-yo and the barrel roll follow page 10-33 (figure 10-16 and displacement rolls). The scissors and the early turn at the merge follow page 10-36.

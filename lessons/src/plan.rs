@@ -1,9 +1,11 @@
 //! The lessons as data. A step holds one idea and one or two sentences, and
 //! ends when the geometry shows that it is done.
 
+use glam::DVec2;
+
 use crate::script::Script;
 
-/// How many times a lesson is flown, and how many of those with the mark
+/// How many times a manoeuvre is flown, and how many of those with the mark
 /// and the lines. The rest are the free try.
 pub const REPS: usize = 5;
 pub const GUIDED: usize = 3;
@@ -27,6 +29,17 @@ pub struct Start {
     pub speed: f64,
 }
 
+impl Start {
+    /// The player's place from the enemy, ahead and to the side that it
+    /// turns to, m, by where the guns meet and the enemy's turn's radius:
+    /// round the circle, then straight back along the way there.
+    pub fn place(&self, converge: f64, radius: f64) -> DVec2 {
+        let back = self.ranges * converge + self.radii * radius;
+        let (sin, cos) = self.round.sin_cos();
+        DVec2::new(-radius * sin - back * cos, radius * (1.0 - cos + self.aside) + back * sin)
+    }
+}
+
 /// What ends a step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Done {
@@ -34,6 +47,13 @@ pub enum Done {
     Near(f64),
     /// Nearer than this share of the distance that the lesson starts at.
     Closed(f64),
+    /// Behind the enemy, this near, in radii of its turn.
+    Caught(f64),
+    /// The enemy ahead: the player no farther round from its tail than this,
+    /// rad.
+    Ahead(f64),
+    /// The same, and the enemy before the nose in range, held for this long, s.
+    Before(f64),
     /// The enemy shot down.
     Down,
     /// The nose up out of the turn: enough height won, or the closure gone.
@@ -58,6 +78,14 @@ pub enum Guide {
     Lag,
     /// Round the best turn that the aircraft holds.
     Round,
+    /// Under the enemy, inside its turn.
+    Low,
+    /// High over the far side of an enemy that has turned back.
+    Over,
+    /// Slowly, across behind the enemy each time that the paths cross.
+    Weave,
+    /// To the enemy's tail, from ahead of it.
+    Meet,
     /// The hardest turn there is, to the side that the enemy is on.
     Break,
     /// The enemy, with the sight.
@@ -107,6 +135,8 @@ pub struct Step {
 pub struct Lesson {
     /// Its name in the address, and its section in lessons.md.
     pub id: &'static str,
+    /// How many times it is flown: `REPS`, or once.
+    pub reps: usize,
     /// The guided steps, and last the free try.
     pub steps: &'static [Step],
 }
@@ -120,12 +150,23 @@ const HOT: Start = Start { radii: 1.8, speed: 1.9, ..BEHIND };
 const OUTSIDE: Start = Start { ranges: 1.5, radii: 0.8, speed: 1.7, ..BEHIND };
 /// Across the circle from it, nobody ahead.
 const ACROSS: Start = Start { round: 2.6, speed: 1.0, ..BEHIND };
+/// Too far round behind an enemy that is as fast.
+const LATE: Start = Start { round: 1.4, speed: 0.7, ..BEHIND };
+/// Near behind it, inside its turn, and too fast.
+const NEAR: Start = Start { ranges: 1.2, radii: 0.4, round: 0.5, speed: 1.7, ..BEHIND };
+/// Beside it.
+const BESIDE: Start = Start { aside: 0.6, speed: 1.1, ..BEHIND };
+/// Head-on, a little to the side.
+const AHEAD: Start = Start { radii: -4.0, aside: 1.3, turned: std::f64::consts::PI, speed: 1.0, ..BEHIND };
+/// Head-on, and far.
+const FAR: Start = Start { radii: -6.0, aside: 0.5, turned: std::f64::consts::PI, speed: 1.2, ..BEHIND };
 /// Ahead of its guns, slower than it, a little across its way.
 const HUNTED: Start = Start { ranges: -2.5, turned: -0.35, speed: 0.8, ..BEHIND };
 
 pub const LESSONS: &[Lesson] = &[
     Lesson {
         id: "guns",
+        reps: REPS,
         steps: &[
             Step { id: "guns-1", start: Some(TRAIL), script: Script::Gentle, right: true, guide: Guide::Trail, done: Done::Near(1.6), hints: &[Hint::Stall, Hint::Far] },
             Step { id: "guns-2", start: None, script: Script::Gentle, right: true, guide: Guide::Aim, done: Done::Down, hints: &[Hint::Stall, Hint::Close, Hint::Fast, Hint::Far, Hint::Fire] },
@@ -134,6 +175,7 @@ pub const LESSONS: &[Lesson] = &[
     },
     Lesson {
         id: "pursuit",
+        reps: REPS,
         steps: &[
             Step { id: "pursuit-1", start: Some(OUTSIDE), script: Script::Turns, right: true, guide: Guide::Lead, done: Done::Closed(0.55), hints: &[Hint::Stall, Hint::Far] },
             Step { id: "pursuit-2", start: None, script: Script::Turns, right: true, guide: Guide::Lag, done: Done::Behind(6.0, 1.1), hints: &[Hint::Stall, Hint::Fast, Hint::Far] },
@@ -142,6 +184,7 @@ pub const LESSONS: &[Lesson] = &[
     },
     Lesson {
         id: "turn",
+        reps: REPS,
         steps: &[
             Step { id: "turn-1", start: Some(ACROSS), script: Script::Chased, right: true, guide: Guide::Round, done: Done::Turned, hints: &[Hint::Stall, Hint::Slow, Hint::Harder] },
             Step { id: "turn-2", start: Some(ACROSS), script: Script::Chased, right: false, guide: Guide::None, done: Done::Turned, hints: &[Hint::Stall, Hint::Slow, Hint::Harder] },
@@ -149,6 +192,7 @@ pub const LESSONS: &[Lesson] = &[
     },
     Lesson {
         id: "break",
+        reps: REPS,
         steps: &[
             Step { id: "break-1", start: Some(HUNTED), script: Script::Attacks, right: true, guide: Guide::Break, done: Done::Shaken, hints: &[Hint::Stall, Hint::Harder] },
             Step { id: "break-2", start: Some(HUNTED), script: Script::Attacks, right: false, guide: Guide::None, done: Done::Shaken, hints: &[Hint::Stall, Hint::Harder] },
@@ -156,11 +200,53 @@ pub const LESSONS: &[Lesson] = &[
     },
     Lesson {
         id: "high-yo-yo",
+        reps: REPS,
         steps: &[
             Step { id: "high-yo-yo-1", start: Some(HOT), script: Script::Turns, right: true, guide: Guide::High, done: Done::Risen, hints: &[Hint::Stall] },
             Step { id: "high-yo-yo-2", start: None, script: Script::Turns, right: true, guide: Guide::Down, done: Done::Behind(2.0, 0.6), hints: &[Hint::Stall, Hint::Fast, Hint::Far] },
             Step { id: "high-yo-yo-3", start: Some(HOT), script: Script::Turns, right: false, guide: Guide::None, done: Done::Behind(2.0, 0.6), hints: &[Hint::Stall, Hint::Far] },
         ],
+    },
+    Lesson {
+        id: "low-yo-yo",
+        reps: REPS,
+        steps: &[
+            Step { id: "low-yo-yo-1", start: Some(LATE), script: Script::Runs, right: true, guide: Guide::Low, done: Done::Closed(0.6), hints: &[Hint::Stall] },
+            Step { id: "low-yo-yo-2", start: None, script: Script::Runs, right: true, guide: Guide::Trail, done: Done::Caught(0.8), hints: &[Hint::Stall, Hint::Fast] },
+            Step { id: "low-yo-yo-3", start: Some(LATE), script: Script::Runs, right: false, guide: Guide::None, done: Done::Caught(0.8), hints: &[Hint::Stall, Hint::Fast] },
+        ],
+    },
+    Lesson {
+        id: "barrel-roll",
+        reps: REPS,
+        steps: &[
+            Step { id: "barrel-roll-1", start: Some(NEAR), script: Script::Reverses, right: true, guide: Guide::Over, done: Done::Risen, hints: &[Hint::Stall] },
+            Step { id: "barrel-roll-2", start: None, script: Script::Reverses, right: true, guide: Guide::Down, done: Done::Behind(1.5, 0.8), hints: &[Hint::Stall, Hint::Fast, Hint::Far] },
+            Step { id: "barrel-roll-3", start: Some(NEAR), script: Script::Reverses, right: false, guide: Guide::None, done: Done::Behind(1.5, 0.8), hints: &[Hint::Stall, Hint::Far] },
+        ],
+    },
+    Lesson {
+        id: "scissors",
+        reps: REPS,
+        steps: &[
+            Step { id: "scissors-1", start: Some(BESIDE), script: Script::Weaves, right: true, guide: Guide::Weave, done: Done::Ahead(0.9), hints: &[Hint::Stall] },
+            Step { id: "scissors-2", start: None, script: Script::Weaves, right: true, guide: Guide::Trail, done: Done::Before(1.5), hints: &[Hint::Stall] },
+            Step { id: "scissors-3", start: Some(BESIDE), script: Script::Weaves, right: false, guide: Guide::None, done: Done::Before(1.5), hints: &[Hint::Stall] },
+        ],
+    },
+    Lesson {
+        id: "merge",
+        reps: REPS,
+        steps: &[
+            Step { id: "merge-1", start: Some(AHEAD), script: Script::Meets, right: true, guide: Guide::Meet, done: Done::Ahead(0.9), hints: &[Hint::Stall] },
+            Step { id: "merge-2", start: None, script: Script::Meets, right: true, guide: Guide::Trail, done: Done::Before(1.5), hints: &[Hint::Stall, Hint::Fast] },
+            Step { id: "merge-3", start: Some(AHEAD), script: Script::Meets, right: false, guide: Guide::None, done: Done::Before(1.5), hints: &[Hint::Stall, Hint::Harder] },
+        ],
+    },
+    Lesson {
+        id: "fight",
+        reps: 1,
+        steps: &[Step { id: "fight-1", start: Some(FAR), script: Script::Fights, right: true, guide: Guide::None, done: Done::Down, hints: &[Hint::Stall] }],
     },
 ];
 

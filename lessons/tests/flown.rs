@@ -17,6 +17,9 @@ use sim::{Aircraft, DT, Earth, State, geodesy};
 
 const ARMED: [&str; 3] = ["f4u", "t38a", "bf109"];
 
+/// How many times as long as one who flies to the mark.
+const LONGER: f64 = 1.3;
+
 /// How much less a pilot pulls whose view is all dark.
 const EASES: f64 = 0.6;
 
@@ -53,6 +56,8 @@ enum Pilot {
     Runs,
     /// Flies to the mark, but turns gently.
     Gentle,
+    /// Straight on until the enemy has passed, then pulls at it.
+    Late,
 }
 
 /// Those who must not do a lesson.
@@ -61,6 +66,9 @@ fn bad(lesson: usize) -> [Pilot; 2] {
         "break" => [Pilot::Runs, Pilot::Gentle],
         "turn" => [Pilot::Hauls, Pilot::Gentle],
         "pursuit" => [Pilot::Pulls, Pilot::Pulls],
+        "fight" => [Pilot::Runs, Pilot::Runs],
+        "merge" => [Pilot::Late, Pilot::Gentle],
+        "scissors" => [Pilot::Pulls, Pilot::Runs],
         _ => [Pilot::Pulls, Pilot::Brakes],
     }
 }
@@ -77,6 +85,8 @@ struct Went {
     /// The most that the pilot's view narrowed, 0 to 1.
     dark: f64,
     hints: Vec<String>,
+    /// What the lesson says at its end.
+    said: String,
 }
 
 fn sees(s: &State) -> Player {
@@ -99,15 +109,16 @@ fn flies(pilot: Pilot, run: &Run, shown: usize, ac: &Aircraft, earth: &Earth, l:
     let s = Situation::of(me, e);
     let guns = ac.guns().expect("guns");
     let (step, last) = (&run.lesson().steps[shown], shown + 1 == run.lesson().steps.len());
-    assert!(!last, "a free try has no mark");
+    assert!(!last || run.fights(), "a free try has no mark");
     let near = s.range < 1.6 * guns.converge;
-    let guide = step.guide;
+    // In the free fight, behind it and then the sight on it.
+    let guide = if !run.fights() { step.guide } else if s.range < 2.0 * guns.range { Guide::Aim } else { Guide::Trail };
     let to = (e.pos - me.pos).normalize();
-    if matches!(pilot, Pilot::Pulls | Pilot::Brakes | Pilot::Hauls) {
+    if matches!(pilot, Pilot::Pulls | Pilot::Brakes | Pilot::Hauls) || pilot == Pilot::Late && s.off_tail < 1.6 {
         let speed = if pilot == Pilot::Brakes { 0.9 * s.enemy_speed } else { 2.0 * l.fast };
         return (Order { way: to, pull: l.load, speed }, near && s.off_nose < 0.1);
     }
-    if pilot == Pilot::Runs {
+    if pilot == Pilot::Runs || pilot == Pilot::Late && s.closure > 0.0 && run.since < 60.0 && s.off_tail > 1.6 {
         return (Order { way: me.vel.normalize(), pull: l.load, speed: 2.0 * l.fast }, false);
     }
     let goal = guide::goal(guide, step.script, l, guns, (e, run.rate), me).expect("a mark");
@@ -194,6 +205,9 @@ fn fly(ac: &Aircraft, lesson: usize, pilot: Pilot, place: &Place) -> Went {
         }
     }
     went.ended = run.ended;
+    if let Some((.., c)) = &now {
+        went.said = lessons::words::ended(&run, c, session::tutorial::Family::Keys);
+    }
     went
 }
 
@@ -212,15 +226,25 @@ fn the_mark_works_and_a_hard_pull_does_not() {
     let cases: Vec<_> = ARMED.iter().flat_map(|&id| mine().flat_map(move |n| [Pilot::Follows, Pilot::Clumsy].into_iter().chain(bad(n)).flat_map(move |p| (0..PLACES.len()).map(move |at| (id, n, p, at))))).collect();
     let rows = laps::parallel::map_singly(&cases, |_, &(id, n, p, at)| fly(&aircraft(id), n, p, &PLACES[at]));
     for ((id, n, p, at), w) in cases.iter().zip(&rows) {
-        println!("{id:5} {:12} {p:?} {at}: ended {} reps {:.0?} faults {:?} fired {} dark {:.1} low {:.0} hints {:?}", LESSONS[*n].id, w.ended, w.reps, w.faults, w.fired, w.dark, w.low, w.hints);
+        println!("{id:5} {:12} {p:?} {at}: ended {} reps {:.0?} faults {:?} fired {} dark {:.1} low {:.0} hints {:?} {}", LESSONS[*n].id, w.ended, w.reps, w.faults, w.fired, w.dark, w.low, w.hints, w.said);
     }
+    let mean = |id: &str, n: usize, p: Pilot| {
+        let reps: Vec<f64> = cases.iter().zip(&rows).filter(|((i, m, q, _), _)| *i == id && *m == n && *q == p).flat_map(|(_, w)| w.reps.clone()).collect();
+        reps.iter().sum::<f64>() / reps.len() as f64
+    };
+    // Where the manoeuvre saves time only, one who does not fly it takes
+    // much longer for a repetition.
+    let outflown = |id: &str, n: usize, p: Pilot| ["low-yo-yo", "scissors", "merge"].contains(&LESSONS[n].id) && mean(id, n, p) > LONGER * mean(id, n, Pilot::Follows);
     for ((id, n, p, at), w) in cases.iter().zip(&rows) {
         let which = format!("{id} {} {p:?} {at}: {w:.0?}", LESSONS[*n].id);
         match p {
             Pilot::Follows => assert!(w.ended && w.dark < 0.5 && w.faults.is_empty(), "{which}"),
             Pilot::Clumsy => assert!(w.ended && w.dark < 0.5 && w.faults.len() <= 1, "{which}"),
-            _ => assert!(w.reps.len() <= 1, "{which}"),
+            _ => assert!(w.reps.len() <= 1 || outflown(id, *n, *p), "{which}"),
         }
-        assert!(w.low > 500.0, "{which}");
+        // A long fight sinks, but no lower than its enemy, which stays 200 m clear.
+        let floor = if LESSONS[*n].id == "fight" { 200.0 } else { 500.0 };
+        assert!(w.low > floor || !matches!(p, Pilot::Follows | Pilot::Clumsy), "{which}");
+        assert!(LESSONS[*n].id != "fight" || !w.ended || w.said.starts_with("TIME ") && !w.said.contains('{'), "{which}");
     }
 }

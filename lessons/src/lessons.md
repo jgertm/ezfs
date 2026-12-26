@@ -84,6 +84,82 @@ done (not shown): behind the enemy, in range, as fast as it, for 2 s.
 text: YOUR TURN, WITHOUT THE MARK. STAY BEHIND THE ENEMY.
 done (not shown): as the step before, any way that works.
 
+## low-yo-yo LOW YO-YO
+text: LOW YO-YO
+done (not shown): the name of the lesson.
+
+## low-yo-yo-1 down
+text: THE ENEMY STAYS AHEAD. NOSE DOWN INSIDE ITS TURN, AND CUT THE CORNER.
+done (not shown): nearer than 0.6 times the distance at the start.
+
+## low-yo-yo-2 up
+text: NOW UP AGAIN, BEHIND THE ENEMY.
+done (not shown): behind the enemy, in range, as fast as it, for 1.5 s.
+
+## low-yo-yo-3 on your own
+text: YOUR TURN, WITHOUT THE MARK. CATCH THE ENEMY.
+done (not shown): as the step before.
+
+## barrel-roll BARREL ROLL
+text: BARREL ROLL
+done (not shown): the name of the lesson.
+
+## barrel-roll-1 up and over
+text: THE ENEMY TURNS BACK. PULL UP, AND ROLL OVER ITS PATH.
+done (not shown): the height is won, or part of it and the closure is gone.
+
+## barrel-roll-2 down
+text: COME DOWN ON THE OTHER SIDE, BEHIND THE ENEMY.
+done (not shown): behind the enemy, in range, as fast as it, for 1.5 s.
+
+## barrel-roll-3 on your own
+text: YOUR TURN, WITHOUT THE MARK. DO NOT FLY PAST THE ENEMY.
+done (not shown): as the step before.
+
+## scissors SCISSORS
+text: SCISSORS
+done (not shown): the name of the lesson.
+
+## scissors-1 turn back
+text: LESS POWER. TURN BACK EACH TIME YOU CROSS. WHO IS SLOWER WINS.
+done (not shown): the enemy is ahead.
+
+## scissors-2 behind it
+text: THE ENEMY IS AHEAD. NOW STAY BEHIND IT.
+done (not shown): behind the enemy, in range, as fast as it, for 1.5 s.
+
+## scissors-3 on your own
+text: YOUR TURN, WITHOUT THE MARK. GET BEHIND THE ENEMY.
+done (not shown): as the step before.
+
+## merge MERGE
+text: MERGE
+done (not shown): the name of the lesson.
+
+## merge-1 lead turn
+text: THE ENEMY COMES HEAD-ON. TURN TO ITS TAIL BEFORE YOU PASS IT.
+done (not shown): the enemy is ahead.
+
+## merge-2 behind it
+text: THE ENEMY IS AHEAD. NOW STAY BEHIND IT.
+done (not shown): the enemy before the nose, in range, and the player behind it, for 1.5 s.
+
+## merge-3 on your own
+text: YOUR TURN, WITHOUT THE MARK. GET BEHIND THE ENEMY.
+done (not shown): as the step before.
+
+## fight FREE FIGHT
+text: FREE FIGHT
+done (not shown): the name of the lesson.
+
+## fight-1 use it all
+text: ONE FIGHT, NO MARK. SHOOT THE ENEMY DOWN.
+done (not shown): the enemy is shot down.
+
+## fight-done
+text: TIME {time}. {hits} OF {rounds} ROUNDS HIT. {taken} HITS ON YOU.
+done (not shown): the end of the free fight. The game puts numbers in the place of the names in braces.
+
 ## hint-stall
 text: THE WING STALLS. PULL LESS.
 
@@ -108,6 +184,9 @@ text: TOO SLOW TO TURN. PULL LESS.
 
 ## hint-harder
 text: PULL HARDER.
+
+## again-beaten
+text: THE ENEMY IS BEHIND YOU. TRY AGAIN.
 
 ## again-hit
 text: YOU ARE HIT. TRY AGAIN.
