@@ -3559,7 +3559,10 @@ gallery(
         # octaves of 27 cells of the noise lattice, which the count takes
         # once. By day none of it runs: the light at each fragment is
         # tested first.
-        shader_operations = 5300,
+        # 5,342 since far woods have the lumps of their crowns (`land`,
+        # terrain.wgsl): one more read of the noise, only where the ground
+        # has the colour of a wood. The user accepted its times on the Deck.
+        shader_operations = 5400,
         # The clouds' march, on average over its rays, one a frame for
         # each block of 4 by 4 pixels (render/shaders/cloud_march.wgsl):
         # samples along the ray, at most 128 for any one, and towards the
