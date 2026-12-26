@@ -52,6 +52,8 @@ pub struct Page {
     /// The links followed and not yet opened by the program that drives
     /// the simulator (`crate::native::Sim::take_links`).
     pub links: RefCell<Vec<String>>,
+    /// The pilot has chosen Exit (`crate::native::Sim::ended`).
+    pub ended: Cell<bool>,
     /// What the renderer draws into, given once to the renderer's start,
     /// and how it presents (`crate::native::Options`).
     pub target: RefCell<Option<render::NativeTarget>>,
@@ -414,4 +416,15 @@ pub const ABOUT: &str = "https://ezfs.fly/about/";
 pub fn open_url(window: &Window, url: &str) -> Result<(), Error> {
     window.links.borrow_mut().push(url.to_string());
     Ok(())
+}
+
+/// The program can always end itself.
+pub fn can_exit(_: &Window) -> bool {
+    true
+}
+
+/// Ends the program: the one that drives the simulator does so
+/// (`crate::native::Sim::ended`).
+pub fn exit(window: &Window) {
+    window.ended.set(true);
 }

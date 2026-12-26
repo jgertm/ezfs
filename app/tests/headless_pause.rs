@@ -156,6 +156,11 @@ fn about_follows_the_about_page() {
     key(&mut sim, "Escape");
     choose(&mut sim, "About");
     assert_eq!(sim.take_links(), ["https://ezfs.fly/about/"]);
+    // Exit, the last row, ends the program that drives the simulator.
+    assert_eq!(pause(&sim)["rows"].as_array().unwrap().last().unwrap(), "Exit");
+    assert!(!sim.ended());
+    choose(&mut sim, "Exit");
+    assert!(sim.ended());
     assert_eq!(menu(&sim), "Paused", "the flight is still here");
 }
 

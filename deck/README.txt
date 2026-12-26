@@ -13,7 +13,7 @@ Start a flight
 
 Chrome needs that button press before it can read the gamepad.
 The simulator opens full screen. Use --windowed for a 1280 by 800 window.
-Use Steam > Quit or Alt+F4 to exit.
+Use Exit in the pause menu, Steam > Quit, or Alt+F4 to exit.
 
 Add the simulator to Steam
 --------------------------

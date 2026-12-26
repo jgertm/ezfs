@@ -185,3 +185,27 @@ pub const ABOUT: &str = "/about/";
 pub fn open_url(window: &Window, url: &str) -> Result<(), Error> {
     window.open_with_url_and_target(url, "_blank").map(|_| ())
 }
+
+/// Whether the page can close its window: one of its own, without tabs,
+/// as the Deck bundle's Chrome and an installed page have. A browser
+/// closes a window for the page in it only if the page opened it or no
+/// other was in it before (`LocalDOMWindow::close` in Chromium). An
+/// iPhone's never does; its page alone has `navigator.standalone`. A tab
+/// is the browser's to close, and one whose page went full screen is
+/// still a tab.
+pub fn can_exit(window: &Window) -> bool {
+    let get = |object: &wasm_bindgen::JsValue, name: &str| js_sys::Reflect::get(object, &name.into()).ok();
+    let shown = |mode: &str| {
+        let query = get(window, "matchMedia").and_then(|f| js_sys::Function::from(f).call1(window, &format!("(display-mode: {mode})").into()).ok());
+        query.and_then(|list| get(&list, "matches")).and_then(|m| m.as_bool()).unwrap_or(false)
+    };
+    let own = shown("standalone") || (shown("fullscreen") && !crate::fullscreen::active(window));
+    let first = window.history().and_then(|h| h.length()).is_ok_and(|n| n <= 1);
+    let iphone = js_sys::Reflect::has(&window.navigator(), &"standalone".into()).unwrap_or(false);
+    own && first && !iphone
+}
+
+/// Closes the page's window.
+pub fn exit(window: &Window) {
+    let _ = window.close();
+}

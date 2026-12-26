@@ -12,7 +12,7 @@ Start a flight
 3. Run ./ezfs-native.
 
 Use --windowed for a window. Use --scene golden-gate to start over the bridge.
-Press Esc to open the pause menu. Press J to mute the sound.
+Press Esc to open the pause menu. Select Exit to end the program. Press J to mute the sound.
 The program uses the default audio output. A flight can continue without an audio device.
 Restart the program after an audio device disconnects.
 
