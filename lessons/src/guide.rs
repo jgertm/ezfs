@@ -53,6 +53,9 @@ const AHEAD_OF: f64 = 1.6;
 /// ask for all of the turn from one who looks at it once a second.
 const CARROT: f64 = 3.5;
 
+/// How far off the nose the enemy is for one who still has to turn, rad.
+const ROUND: f64 = 0.6;
+
 /// The points of a line that is drawn.
 const POINTS: usize = 24;
 
@@ -96,6 +99,8 @@ pub fn goal(guide: Guide, script: Script, limits: &Limits, guns: &Guns, (enemy, 
     let back = behind(limits, script, guns);
     // Faster while it is far, and as fast as the enemy once there.
     let speed = s.enemy_speed + 0.1 * (s.range - back).max(-150.0);
+    // The speed that turns quickest, for one who still has to come round.
+    let turns = limits.corner.max(limits.sustained.speed);
     let trail = |back: f64| along(enemy, rate, -back / s.enemy_speed.max(1.0));
     let up = enemy.pos.normalize();
     match guide {
@@ -107,6 +112,33 @@ pub fn goal(guide: Guide, script: Script, limits: &Limits, guns: &Guns, (enemy, 
             let round = Turn { speed: s.speed, load }.rate() * rate.signum();
             Some(Goal { at: along(player, round, CARROT), speed: 2.0 * limits.fast })
         }
+        Guide::Low => {
+            let time = (s.range / s.speed).min(4.0);
+            Some(Goal { at: along(enemy, rate, time) - up * 0.4 * script.turn(limits).radius(), speed: 1.2 * s.enemy_speed })
+        }
+        Guide::Over => {
+            // The turn that the enemy makes now has its inside on the right.
+            let right = enemy.vel.cross(up).normalize() * rate.signum();
+            let radius = script.turn(limits).radius();
+            Some(Goal { at: trail(0.3 * radius) + up * height(limits, script) - right * 0.3 * radius, speed: s.enemy_speed })
+        }
+        Guide::Weave => {
+            // Wide across the course that the two share, to its side.
+            let course = (enemy.vel.normalize() + player.vel.normalize()).normalize_or(enemy.vel);
+            let right = course.cross(up).normalize_or(course);
+            let side = right.dot(enemy.pos - player.pos).signum() * 0.9;
+            Some(Goal { at: player.pos - up * s.above + (course * side.abs().cos() + right * side.sin()) * CARROT * s.speed, speed: 1.25 * limits.stall })
+        }
+        Guide::Meet => {
+            // Straight on, until half a turn from now ends at its tail.
+            let load = limits.load.min(0.9 * (s.speed / limits.stall).powi(2)).max(1.2);
+            let turn = Turn { speed: s.speed, load };
+            let ahead = (enemy.pos - player.pos).dot(player.vel.normalize());
+            let right = player.vel.cross(up).dot(enemy.pos - player.pos).signum();
+            let until = std::f64::consts::PI / turn.rate() * s.enemy_speed;
+            let round = if ahead > until && s.closure > 0.0 { 1e-3 } else { turn.rate() * right };
+            Some(Goal { at: along(player, round, CARROT) - up * s.above, speed: turns })
+        }
         Guide::Break => {
             // Level, to the side the enemy is on.
             let right = player.vel.cross(up).dot(enemy.pos - player.pos);
@@ -117,7 +149,7 @@ pub fn goal(guide: Guide, script: Script, limits: &Limits, guns: &Guns, (enemy, 
             let back = (0.65 * guns.range).min(0.9 * script.turn(limits).radius());
             Some(Goal { at: trail(back.min(s.range - AHEAD_OF * s.speed)), speed: s.enemy_speed + 0.1 * (s.range - back).max(-400.0) })
         }
-        Guide::Trail => Some(Goal { at: trail(back.min(s.range - AHEAD_OF * s.speed)), speed }),
+        Guide::Trail => Some(Goal { at: trail(back.min(s.range - AHEAD_OF * s.speed)), speed: if s.off_nose > ROUND { speed.min(turns.max(s.enemy_speed)) } else { speed } }),
         Guide::Down => {
             let spare = (s.speed.powi(2) - s.enemy_speed.powi(2)).max(0.0) / (2.0 * sim::atmosphere::G0);
             let short = (s.closure.max(0.0).powi(2) / (2.0 * SLOWS) - (s.range - back)).clamp(0.0, 300.0);
@@ -147,7 +179,7 @@ pub fn aid(guide: Guide, script: Script, limits: &Limits, guns: &Guns, (enemy, r
     }
     // A cubic that leaves along the player's way and arrives along the enemy's.
     let far = goal.at.distance(player.pos);
-    let ends = if matches!(guide, Guide::Round | Guide::Break) { (goal.at - player.pos).normalize() } else { enemy.vel.normalize() };
+    let ends = if matches!(guide, Guide::Round | Guide::Break | Guide::Weave | Guide::Meet) { (goal.at - player.pos).normalize() } else { enemy.vel.normalize() };
     let (from, to) = (player.pos, goal.at);
     let (out, back) = (from + player.vel.normalize() * 0.4 * far, to - ends * 0.3 * far);
     let at = |t: f64| {

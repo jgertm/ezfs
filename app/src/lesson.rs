@@ -22,7 +22,6 @@ use std::cell::Cell;
 use ::combat::Combat;
 use glam::DVec3;
 use lessons::guide::{self, Aid};
-use lessons::plan::REPS;
 use lessons::run::{Known, READS};
 use lessons::{LESSONS, Run};
 use render::ui::Frame;
@@ -36,16 +35,18 @@ const GOLD: [f32; 4] = crate::pause::GOLD;
 const INK: [f32; 4] = crate::pause::INK;
 const SHADE: [f32; 4] = [0.0, 0.0, 0.0, 0.45];
 
-/// How long it is said that a lesson is done, s.
+/// How long it is said that a lesson is done, s, and how a fight went.
 const END: f64 = 2.5;
+const TOLD: f64 = 7.0;
 
 /// What the page has of the lessons.
 #[derive(Default)]
 pub(crate) struct State {
     run: Option<Run>,
     known: Cell<Option<Known>>,
-    /// The one that has just been done, and until when that is said, UTC.
-    ended: Option<(usize, f64)>,
+    /// The one that has just been done, until when that is said, UTC, and the
+    /// words.
+    ended: Option<(usize, f64, String)>,
     /// What `data-lesson` last said.
     shown: Option<String>,
 }
@@ -147,12 +148,12 @@ pub(crate) fn follow(app: &mut App, run: Option<Run>) {
             let names: Vec<&str> = done.iter().map(|&n| LESSONS[n].id).collect();
             crate::gamepad::save_lessons(&app.window, &names);
         }
+        let said = app.combat.as_ref().map(|c| lessons::words::ended(&run, c, session::tutorial::Family::Keys)).unwrap_or_default();
         leave(app);
-        app.lesson.ended = Some((run.lesson, now + END));
+        app.lesson.ended = Some((run.lesson, now + if run.fights() { TOLD } else { END }, said));
         crate::remember(app, &[]);
     }
-    if let Some((lesson, _)) = app.lesson.ended.filter(|&(_, until)| now > until) {
-        app.lesson.ended = None;
+    if let Some((lesson, ..)) = app.lesson.ended.take_if(|(_, until, _)| now > *until) {
         if app.pause.is_none() {
             crate::pause::open_lessons(app, (lesson + 1) % LESSONS.len());
         }
@@ -205,7 +206,7 @@ pub(crate) fn publish(app: &mut App, view: &render::View) {
             "lesson": run.lesson().id,
             "step": run.step,
             "rep": run.rep,
-            "of": REPS,
+            "of": run.lesson().reps,
             "words": sentence(app, &run),
             "hint": run.hint.map(|h| format!("{h:?}")),
             "again": run.again > 0.0,
@@ -213,7 +214,7 @@ pub(crate) fn publish(app: &mut App, view: &render::View) {
             "mistakes": run.mistakes,
             "mark": mark.map(|[x, y]| [x / aspect, y]),
         })),
-        None => app.lesson.ended.map(|_| serde_json::json!({ "ended": true })),
+        None => app.lesson.ended.as_ref().map(|_| serde_json::json!({ "ended": true })),
     }
     .map(|v| v.to_string());
     if shown != app.lesson.shown {
@@ -228,12 +229,11 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     if app.pause.is_some() {
         return;
     }
-    if let Some((lesson, _)) = app.lesson.ended {
-        let words = lessons::words::words("end", session::tutorial::Family::Keys);
-        crate::tutorial::panel(app, frame, name(lesson), "", words, None);
+    if let Some((lesson, _, words)) = &app.lesson.ended {
+        crate::tutorial::panel(app, frame, name(*lesson), "", words, None);
     }
     let Some(run) = app.lesson.run else { return };
-    let count = format!("{} / {REPS}", run.rep + 1);
+    let count = if run.lesson().reps > 1 { format!("{} / {}", run.rep + 1, run.lesson().reps) } else { String::new() };
     // While the flight stands for the words, a bar that runs out.
     let waits = (run.reads > 0.0).then_some((run.reads / READS) as f32);
     let foot = crate::tutorial::panel(app, frame, name(run.lesson), &count, &sentence(app, &run), waits);

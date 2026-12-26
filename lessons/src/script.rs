@@ -19,6 +19,17 @@ pub enum Script {
     Turns,
     /// A level circle at the speed of the best turn, but easier.
     Chased,
+    /// A level circle, nearly the best that it can fly.
+    Runs,
+    /// A hard turn, and after `REVERSES` the same to the other side.
+    Reverses,
+    /// To and fro over one course, each time across the player's way.
+    Weaves,
+    /// Straight on until the player has passed, then round to the player, in
+    /// an easier turn than its best.
+    Meets,
+    /// By its own mind, as in Air Combat.
+    Fights,
     /// It comes in fast from behind, aims ahead of the player and shoots.
     Attacks,
 }
@@ -28,13 +39,22 @@ impl Script {
     pub fn turn(self, limits: &Limits) -> Turn {
         let speed = limits.sustained.speed.min(1.9 * limits.stall);
         let best = limits.sustained;
+        let hard = (1.0 + 0.85 * (limits.sustained.load - 1.0)).min(3.2);
         if self == Script::Chased {
             return Turn { load: 1.0 + EASIER * (best.load - 1.0), ..best };
+        }
+        if self == Script::Runs {
+            return Turn { load: (1.0 + 0.9 * (best.load - 1.0)).min(0.65 * limits.load), ..best };
+        }
+        if self == Script::Meets {
+            return Turn { load: (1.0 + 0.6 * (best.load - 1.0)).min(0.65 * limits.load), ..best };
+        }
+        if self == Script::Weaves {
+            return Turn { speed: 1.7 * limits.stall, load: hard };
         }
         if self == Script::Attacks {
             return Turn { speed: COMES * limits.corner, load: best.load };
         }
-        let hard = (1.0 + 0.85 * (limits.sustained.load - 1.0)).min(3.2);
         Turn {
             speed,
             load: match self {
@@ -48,12 +68,18 @@ impl Script {
 /// How much of the best turn the chased enemy flies.
 const EASIER: f64 = 0.4;
 
+/// When an enemy that turns back does so, s.
+const REVERSES: f64 = 1.5;
+
 /// How much faster than the quickest turn the attacker comes in, what share
 /// of the load that the player can pull it pulls, and how much of what its
 /// sight is off it takes away in a second.
 const COMES: f64 = 1.25;
 const PULLS: f64 = 0.7;
 const TRACKS: f64 = 2.0;
+
+/// How good the enemy of the free fight is, 0 to 1 (`Enemy::skill`).
+pub const SKILL: f64 = 0.15;
 
 /// How near it comes, m, and how much faster than the player it is there for
 /// each metre that it is farther, 1/s.
@@ -78,6 +104,9 @@ fn turned(way: DVec3, up: DVec3, right: f64) -> DVec3 {
 
 /// What the enemy is told this instant. It holds the height of its post.
 pub fn role(script: Script, limits: &Limits, guns: &Guns, e: &Enemy, player: &State, time: f64) -> Role {
+    if script == Script::Fights {
+        return Role::Fight;
+    }
     if script == Script::Attacks {
         return attack(limits, guns, &e.state, player, time);
     }
@@ -87,11 +116,30 @@ pub fn role(script: Script, limits: &Limits, guns: &Guns, e: &Enemy, player: &St
     // Far ahead of the player it waits, in a wide and slow turn.
     let far = Situation::of(player, s).range / turn.radius() - WAITS;
     let waits = far.clamp(0.0, 1.0);
+    let right = match script {
+        Script::Reverses => e.post.right != (time > REVERSES),
+        // To its side of the course that it has made since its start.
+        Script::Weaves => {
+            let course = s.pos - e.post.at;
+            let course = if course.length() > 50.0 { course } else { s.vel };
+            let side = course.cross(up).dot(player.pos - s.pos).signum();
+            turned(course, up, side * 0.6).cross(up).dot(s.vel) < 0.0
+        }
+        Script::Meets => s.vel.cross(up).dot(player.pos - s.pos) > 0.0,
+        _ => e.post.right,
+    };
+    // It flies on straight before it meets the player, and when it has lost.
+    let now = Situation::of(player, s);
+    let straight = match script {
+        Script::Weaves => now.off_tail < 0.7,
+        Script::Meets => now.off_tail > 1.6 && now.crossing > 2.0,
+        _ => false,
+    };
     let load = turn.load - 0.6 * (turn.load - 1.0) * waits;
     let speed = turn.speed + (1.4 * limits.stall - turn.speed).min(0.0) * waits;
-    let rate = Turn { speed: s.vel.length(), load }.rate();
+    let rate = if straight { 0.0 } else { Turn { speed: s.vel.length(), load }.rate() };
     let climb = (e.post.at.length() - s.pos.length()) * CLIMBS / s.vel.length();
-    let way = turned(s.vel, up, if e.post.right { rate } else { -rate }) + up * climb.clamp(-0.2, 0.2);
+    let way = turned(s.vel, up, if right { rate } else { -rate }) + up * climb.clamp(-0.2, 0.2);
     Role::Told { order: Order { way: way.normalize(), pull: limits.load, speed }, fires: false }
 }
 

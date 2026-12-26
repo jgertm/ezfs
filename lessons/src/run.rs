@@ -11,8 +11,8 @@ use sim::geodesy::{self, Geodetic};
 use sim::{Aircraft, Earth, State};
 
 use crate::guide;
-use crate::limits::{Limits, beside};
-use crate::plan::{Done, GUIDED, Hint, LESSONS, Lesson, REPS, Step};
+use crate::limits::{Limits, Turn, beside};
+use crate::plan::{Done, GUIDED, Hint, LESSONS, Lesson, Step};
 use crate::script::{self, Script};
 use crate::situation::Situation;
 
@@ -45,6 +45,10 @@ const ROLLS: f64 = 2.5;
 
 /// How soon, s, one that comes too near is warned of its speed.
 const SOON: f64 = 4.0;
+
+/// How far ahead of an enemy that weaves is an overshoot, in the radii of
+/// its turn.
+const WEAVES: f64 = 0.6;
 
 /// How long a step runs before an overshoot counts, s.
 const SETTLED: f64 = 1.0;
@@ -96,6 +100,8 @@ pub struct Run {
 pub enum Fault {
     /// Flew out ahead of the enemy.
     Overshot,
+    /// The enemy has got behind the player.
+    Beaten,
     /// Hit by the enemy.
     Hit,
     Crashed,
@@ -132,7 +138,12 @@ impl Run {
 
     /// Whether the enemy holds its fire.
     pub fn peaceful(&self) -> bool {
-        self.step().script != Script::Attacks
+        !self.fights() && self.step().script != Script::Attacks
+    }
+
+    /// Whether it is the free fight.
+    pub fn fights(&self) -> bool {
+        self.step().script == Script::Fights
     }
 
     /// Whether the enemy turns right.
@@ -214,17 +225,13 @@ pub fn begin(run: &Run, ac: &Aircraft, earth: &Earth, place: &Place, before: Opt
     let turn = step.script.turn(&limits);
     let start = step.start.unwrap_or(crate::plan::Start { ranges: 2.0, ..crate::plan::BEHIND });
     let varied = |value, by: f64| 1.0 + by * (2.0 * chance(place, run, value) - 1.0);
-    let back = (start.ranges * ac.guns().map_or(300.0, |g| g.converge) + start.radii * turn.radius()) * varied(1, NEARER);
+    let from = start.place(ac.guns().map_or(300.0, |g| g.converge), turn.radius()) * varied(1, NEARER);
     let post = Post { at: geodesy::to_ecef(at), radius: turn.radius(), right: run.right(place) };
-    let enemy = enemy::start(ac, 0, at, place.heading, turn.speed, post, 1.0);
+    let enemy = enemy::start(ac, 0, at, place.heading, turn.speed, post, if run.fights() { script::SKILL } else { 1.0 });
     let combat = Combat { peace: run.peaceful(), ..combat::duel(ac, combat::field::seed(place), vec![enemy]) };
     let side = if run.right(place) { 1.0 } else { -1.0 };
-    let (sin, cos) = start.round.sin_cos();
-    // Round the circle, then straight back along the way there.
-    let ahead = -turn.radius() * sin - back * cos;
-    let aside = turn.radius() * (1.0 - cos + start.aside) + back * sin;
     let heading = place.heading + side * (start.turned - start.round);
-    Beginning { known, at: beside(at, place.heading, [ahead, side * aside, 0.0]), heading, speed: (start.speed * turn.speed).min(limits.fast) * varied(2, FASTER), combat }
+    Beginning { known, at: beside(at, place.heading, [from.x, side * from.y, 0.0]), heading, speed: (start.speed * turn.speed).min(limits.fast) * varied(2, FASTER), combat }
 }
 
 /// The round with the enemy told what to do next.
@@ -242,10 +249,13 @@ pub fn saddled(s: &Situation, reach: f64) -> bool {
 }
 
 /// Whether what a step holds for a while is so.
-fn holds(done: Done, s: &Situation, guns: &Guns) -> bool {
+fn holds(done: Done, s: &Situation, guns: &Guns, turn: Turn) -> bool {
+    // In range, or as near as the turn of the enemy lets one come.
+    let near = guns.range.max(2.0 * turn.radius());
     match done {
         Done::Behind(_, nose) => saddled(s, guns.range) && s.off_nose < nose,
         Done::Shaken => s.threat > OFF,
+        Done::Before(_) => s.off_tail < 0.9 && s.off_nose < 0.9 && s.range < near,
         Done::Turned => s.off_nose < 0.35 && s.off_tail < 1.5,
         _ => false,
     }
@@ -258,13 +268,15 @@ pub fn met(step: &Step, limits: &Limits, guns: &Guns, run: &Run, s: &Situation, 
         Done::Near(ranges) => s.range < ranges * guns.converge && s.off_tail < 1.0,
         Done::Closed(share) => {
             let start = run.lesson().steps[run.from()].start.unwrap_or(crate::plan::BEHIND);
-            s.range < share * (start.ranges * guns.converge + start.radii * step.script.turn(limits).radius())
+            s.range < share * start.place(guns.converge, step.script.turn(limits).radius()).length()
         }
+        Done::Caught(radii) => s.range < radii * step.script.turn(limits).radius() && s.off_tail < 0.9,
+        Done::Ahead(tail) => s.off_tail < tail && run.since > SETTLED,
         Done::Down => false,
         Done::Risen => run.top > high || (run.top > 0.3 * high && s.closure < 0.08 * s.speed),
-        Done::Turned => holds(step.done, s, guns) && run.held + dt >= SHAKES,
-        Done::Behind(time, _) => holds(step.done, s, guns) && run.held + dt >= time,
-        Done::Shaken => holds(step.done, s, guns) && run.held + dt >= SHAKES,
+        Done::Turned => holds(step.done, s, guns, step.script.turn(limits)) && run.held + dt >= SHAKES,
+        Done::Behind(time, _) | Done::Before(time) => holds(step.done, s, guns, step.script.turn(limits)) && run.held + dt >= time,
+        Done::Shaken => holds(step.done, s, guns, step.script.turn(limits)) && run.held + dt >= SHAKES,
     }
 }
 
@@ -297,7 +309,7 @@ pub fn advance(run: Run, ac: &Aircraft, limits: &Limits, player: &State, stalled
         let won = run.won - dt;
         return match run.rep + 1 {
             _ if won > 0.0 => Run { won, ..run },
-            REPS => Run { ended: true, ..run },
+            rep if rep >= run.lesson().reps => Run { ended: true, ..run },
             rep => Run { mistakes: run.mistakes, ..Run::new(run.lesson, rep) },
         };
     }
@@ -315,17 +327,24 @@ pub fn advance(run: Run, ac: &Aircraft, limits: &Limits, player: &State, stalled
     let up = combat.targets.iter().all(|t| t.up());
     let shot = !up && combat.hits > 0 && !combat.struck;
 
-    let holds = holds(step.done, &s, guns);
+    let holds = holds(step.done, &s, guns, step.script.turn(limits));
     let done = shot || met(step, limits, guns, &run, &s, dt);
-    let fault = if matches!(combat.over, Some(Over::Lost { .. })) || player.crashed {
-        Some(Fault::Crashed)
-    } else if combat.taken >= HITS {
+    let shot_down = matches!(combat.over, Some(Over::Lost { .. })) && !player.crashed;
+    let fault = if run.fights() && shot_down {
         Some(Fault::Hit)
+    } else if matches!(combat.over, Some(Over::Lost { .. })) || player.crashed {
+        Some(Fault::Crashed)
+    } else if !run.fights() && combat.taken >= HITS {
+        Some(Fault::Hit)
+    } else if up && !run.fights() && run.since > 4.0 && !matches!(step.done, Done::Shaken) && s.off_tail > 2.6 && s.threat < 0.35 && s.crossing < 0.5 && s.range < 1.5 * guns.range {
+        Some(Fault::Beaten)
     } else if !up && !shot {
         Some(Fault::Lost)
     } else if run.stalled > STALLED {
         Some(Fault::Stalled)
-    } else if up && !matches!(step.done, Done::Shaken | Done::Turned) && run.since > SETTLED && s.off_tail > 95f64.to_radians() && s.range < guns.range {
+    } else if up && step.script == Script::Weaves && -s.range * s.off_tail.cos() > WEAVES * step.script.turn(limits).radius() {
+        Some(Fault::Overshot)
+    } else if up && !matches!(step.done, Done::Shaken | Done::Turned) && !matches!(step.script, Script::Weaves | Script::Meets | Script::Fights) && run.since > SETTLED && s.off_tail > 95f64.to_radians() && s.range < guns.range {
         Some(Fault::Overshot)
     } else {
         None
