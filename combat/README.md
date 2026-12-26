@@ -124,6 +124,7 @@ Before the result, Enter and View do nothing. New round in the pause menu starts
 The sight shows where the shells go at the distance of the selected target. It includes drop, drag, wind, and the speed of the aircraft. For an enemy, it also includes the movement of the target.
 The sight is a small cross when the target is out of range, which is 914 m for the machine guns and 1000 m for the cannon. It is gold when the shells will hit.
 An arrow points to the selected target when the target is not in the picture.
+The next target is the target nearest to the centre of the view. If you select again in less than 3 s, the selection moves outwards from there.
 The radar shows an enemy as a triangle that points in its direction of flight.
 DAMAGE is 100 % when the aircraft is lost. The edges of the picture turn red at each hit.
 
