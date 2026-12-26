@@ -11,3 +11,5 @@ pub mod occlusion;
 pub mod paving;
 #[path = "../src/plan.rs"]
 pub mod plan;
+#[path = "../src/trees.rs"]
+pub mod trees;

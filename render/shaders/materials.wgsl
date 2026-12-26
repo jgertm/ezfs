@@ -165,7 +165,7 @@ const FLOOD_COLOR = 1024u;
 // generator first uses a finish. Older renderers with this reservation draw
 // an unfamiliar finish as neutral matte grey, including after dusk.
 const UNUSED = Finish(0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, LOOK_WALLS[3]);
-const FINISHES = array<Finish, 147>(
+const FINISHES = array<Finish, 152>(
     Finish(0, .85, .18, PATCHES, vec4f(.085,0,0,0), METRIC, CLOSED, FLOOD_WARM, vec3f(.66,.48,.30)), // 19 Palace travertine
     Finish(0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE, vec3f(.73,.72,.69)), // 20 Floodlit concrete
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.43,.13,.055)), // 21 Terracotta
@@ -231,10 +231,10 @@ const FINISHES = array<Finish, 147>(
     Finish(0, .78, .12, RIBS, vec4f(.28,.045/.28,-.15,1), METRIC, CLOSED, OFF, vec3f(.035,.10,.18)), // 81 Blue container
     Finish(0, .78, .12, RIBS, vec4f(.28,.045/.28,-.15,1), METRIC, CLOSED, OFF, vec3f(.06,.14,.10)), // 82 Green container
     Finish(0, .78, .12, RIBS, vec4f(.28,.045/.28,-.15,1), METRIC, CLOSED, OFF, vec3f(.46,.47,.43)), // 83 Grey container
-    Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.064,.142,.038)), // 84 Broadleaf crown
-    Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.082,.116,.033)), // 85 Olive crown
-    Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.032,.084,.048)), // 86 Conifer crown
-    Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.086,.155,.111)), // 87 Eucalyptus crown
+    Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.060,.115,.035)), // 84 Broadleaf crown
+    Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.041,.058,.022)), // 85 Olive crown
+    Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.033,.054,.024)), // 86 Fir crown
+    Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.070,.112,.072)), // 87 Eucalyptus crown
     Finish(.6, .4, 0, PLAIN, NONE, METRIC, CLOSED, FLOOD_WARM, vec3f(.76,.47,.10)), // 88 Illuminated temple gilt
     Finish(.25, .35, 0, PLAIN, NONE, METRIC, CLOSED, FLOOD_WARM, vec3f(.035,.15,.28)), // 89 Temple blue glass mosaic
     Finish(0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WARM, vec3f(.73,.72,.69)), // 90 Warm floodlit white granite
@@ -336,7 +336,22 @@ const FINISHES = array<Finish, 147>(
     // The lawn of Old Union: 0.24, 0.41 and 0.17 of the pale path beside it,
     // an estimated 0.2: https://commons.wikimedia.org/wiki/File:Stanford_University_(2018)_-_31.jpg
     Finish(0, .95, .3, PATCHES, vec4f(.12,0,0,0), SURVEY, CLOSED, OFF, vec3f(.048,.082,.034)), // 165 Watered lawn
+    // The leaves of 86 and 166 to 170 (`landmark::trees`): what a closed wood
+    // of the kind sends back in summer, by the satellites Sentinel-2 (level 2A,
+    // bands 4, 3 and 2) over the woods of LANDFIRE's classes, over the 0.55
+    // that its own shade leaves of it here, then greener and darker by eye
+    // (ESTIMATE). The cedar is an ESTIMATE.
+    Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.075,.085,.045)), // 166 Crown of an oak that loses its leaves
+    Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.031,.053,.020)), // 167 Redwood crown
+    Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.046,.071,.046)), // 168 Cedar crown
+    Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.054,.078,.034)), // 169 Pine crown
+    Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.046,.068,.028)), // 170 Cypress crown
 );
+
+// Whether a finish is a tree's leaves (`landmark::mesh::material::leaves`).
+fn is_leaves(id: u32) -> bool {
+    return (id >= 84u && id <= 87u) || (id >= 166u && id <= 170u);
+}
 
 fn finish_of(id: u32) -> Finish {
     return FINISHES[max(id, 19u) - 19u];

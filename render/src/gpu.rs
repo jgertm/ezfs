@@ -491,7 +491,7 @@ const DAY_DRAWS: [Draw; 10] =
 
 /// The draws whose shaders have a night's variant (`NIGHT`,
 /// common.wgsl's `NIGHT_ONLY`): what the sun lights left out.
-pub const NIGHT_DRAWS: [Draw; 14] = [
+pub const NIGHT_DRAWS: [Draw; 15] = [
     Draw::Terrain,
     Draw::Shore,
     Draw::Pavement,
@@ -504,6 +504,7 @@ pub const NIGHT_DRAWS: [Draw; 14] = [
     Draw::LandmarkLarge,
     Draw::Placed,
     Draw::Plants,
+    Draw::PlantsFar,
     Draw::PlantsLarge,
     Draw::Bridges,
 ];
@@ -511,7 +512,7 @@ pub const NIGHT_DRAWS: [Draw; 14] = [
 /// The draws that the dark draws into the solid surfaces' pass, with one
 /// sample a pixel ("scene dark"), which the thin pass draws in any other
 /// light: pipelines of their own for it.
-const DARK_DRAWS: [Draw; 10] = [
+const DARK_DRAWS: [Draw; 11] = [
     Draw::BuildingsOpaque,
     Draw::Buildings,
     Draw::BuildingsCheap,
@@ -519,6 +520,7 @@ const DARK_DRAWS: [Draw; 10] = [
     Draw::Targets,
     Draw::Landmark,
     Draw::Plants,
+    Draw::PlantsFar,
     Draw::Placed,
     Draw::Bridges,
     Draw::Blades,
@@ -1046,7 +1048,7 @@ impl Tuning {
     fn leaves_out(&self, draw: Draw) -> bool {
         match draw {
             Draw::Pavement | Draw::PavementClear | Draw::PavementSharp | Draw::PavementDepth => self.no_pavement,
-            Draw::Landmark | Draw::Placed | Draw::Plants => self.no_landmarks,
+            Draw::Landmark | Draw::Placed | Draw::Plants | Draw::PlantsFar => self.no_landmarks,
             Draw::LandmarkLarge | Draw::BodiesUnder | Draw::PlantsLarge | Draw::PlantsUnder => self.no_landmarks || !self.hybrid,
             Draw::Bridges => self.no_decks,
             Draw::Lights | Draw::GlareSplat => self.no_lights,
@@ -1058,7 +1060,7 @@ impl Tuning {
             Draw::PavementUnder | Draw::PavementUnflag => self.no_pavement,
             Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => self.no_terrain,
             Draw::BuildingsSolid | Draw::SolidUnder => self.no_buildings || !self.hybrid,
-            Draw::LandmarkShadow | Draw::BridgesShadow | Draw::LandmarkFaint | Draw::AircraftShadow => self.no_casters,
+            Draw::LandmarkShadow | Draw::TreesShadow | Draw::BridgesShadow | Draw::LandmarkFaint | Draw::AircraftShadow => self.no_casters,
             Draw::RotorShadow | Draw::RotorDecal => self.no_casters || self.no_rotor_discs || self.rotor_shadow_off,
             Draw::Rotor => self.no_rotor_discs,
             Draw::Glare1 | Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 | Draw::GlareSum => self.no_glare,
@@ -1738,6 +1740,8 @@ enum Draw {
     /// The landmarks from the sun, into a cascade of their shadow maps:
     /// the parts drawn whole, then the faint ones (landmark_shadow.wgsl).
     LandmarkShadow,
+    /// The trees of those, which need no fragment shader.
+    TreesShadow,
     LandmarkFaint,
     /// The map's bridges from the sun, all in one draw a cascade
     /// (`bridges`).
@@ -1815,6 +1819,9 @@ enum Draw {
     /// a town. The same shading, by a shader with nothing in it of panes,
     /// lamps or patterns (landmark.wgsl, `PLANTS`).
     Plants,
+    /// Of those, the ones a few pixels wide (`FAR_PLANT`): lit at their
+    /// corners, since most of their triangles cover a pixel or two.
+    PlantsFar,
     /// Of those, in the hybrid scene, the ones large on screen
     /// (`PLANT_PIXELS`): in its solid pass, with one sample, first, so that
     /// the ground they hide is not shaded. The edges' pass smooths their
@@ -1932,7 +1939,7 @@ fn waits(draw: Draw) -> bool {
     cfg!(target_arch = "wasm32") && (OF_COMBAT.contains(&draw) || OF_RAIN.contains(&draw))
 }
 
-const DRAWS: [Draw; 77] = [
+const DRAWS: [Draw; 79] = [
     Draw::Transmittance,
     Draw::MultipleScatteringSlices,
     Draw::MultipleScattering,
@@ -1946,6 +1953,7 @@ const DRAWS: [Draw; 77] = [
     Draw::AircraftShadow,
     Draw::RotorShadow,
     Draw::LandmarkShadow,
+    Draw::TreesShadow,
     Draw::LandmarkFaint,
     Draw::BridgesShadow,
     Draw::PavementDepth,
@@ -1970,6 +1978,7 @@ const DRAWS: [Draw; 77] = [
     Draw::Landmark,
     Draw::LandmarkLarge,
     Draw::Plants,
+    Draw::PlantsFar,
     Draw::PlantsLarge,
     Draw::Placed,
     Draw::Buildings,
@@ -2033,6 +2042,7 @@ impl Draw {
             Draw::AircraftShadow => "aircraft shadow",
             Draw::RotorShadow => "rotor shadow",
             Draw::LandmarkShadow => "landmark shadow",
+            Draw::TreesShadow => "trees shadow",
             Draw::LandmarkFaint => "landmark shadow, faint parts",
             Draw::BridgesShadow => "bridges shadow",
             Draw::Terrain => "terrain",
@@ -2058,6 +2068,7 @@ impl Draw {
             Draw::LandmarkLarge => "landmark large",
             Draw::Placed => "placed landmarks",
             Draw::Plants => "plants",
+            Draw::PlantsFar => "plants far",
             Draw::PlantsLarge => "plants large",
             Draw::Buildings => "buildings",
             Draw::BuildingsOpaque => "buildings opaque",
@@ -2114,7 +2125,7 @@ impl Draw {
             Draw::SunShadow => &["common", "atmosphere", "noise", "clouds", "lut", "sun_shadow"],
             Draw::AircraftShadow | Draw::RotorShadow => &["common", "atmosphere", "noise", "clouds", "aircraft_shadow"],
             Draw::RotorDecal => &["common", "atmosphere", "noise", "clouds", "rotor_decal"],
-            Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::BridgesShadow => {
+            Draw::LandmarkShadow | Draw::TreesShadow | Draw::LandmarkFaint | Draw::BridgesShadow => {
                 &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark_shadow"]
             }
             // The waves' declarations for their tiles, where the land's
@@ -2131,7 +2142,7 @@ impl Draw {
             Draw::Targets => &["common", "atmosphere", "noise", "clouds", "targets"],
             Draw::Effects => &["common", "atmosphere", "noise", "clouds", "effects"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
-            Draw::Landmark | Draw::LandmarkLarge | Draw::Placed | Draw::Plants | Draw::PlantsLarge | Draw::PlantsUnder | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::BodiesUnder | Draw::SolidUnder => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
+            Draw::Landmark | Draw::LandmarkLarge | Draw::Placed | Draw::Plants | Draw::PlantsFar | Draw::PlantsLarge | Draw::PlantsUnder | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::BodiesUnder | Draw::SolidUnder => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
             Draw::Lights => &["common", "atmosphere", "noise", "clouds", "lights"],
             Draw::Stars => &["common", "atmosphere", "noise", "clouds", "stars"],
             Draw::Meter | Draw::MeterCells => &["common", "atmosphere", "noise", "clouds", "composite", "lut", "meter"],
@@ -2176,6 +2187,7 @@ impl Draw {
                 | Draw::LandmarkLarge
                 | Draw::Placed
                 | Draw::Plants
+                | Draw::PlantsFar
                 | Draw::PlantsLarge
                 | Draw::Buildings
                 | Draw::BuildingsCheap
@@ -2189,6 +2201,7 @@ impl Draw {
                 | Draw::AircraftShadow
                 | Draw::RotorShadow
                 | Draw::LandmarkShadow
+                | Draw::TreesShadow
                 | Draw::LandmarkFaint
                 | Draw::BridgesShadow
                 | Draw::LargeUnder
@@ -2240,8 +2253,10 @@ impl Draw {
             Draw::LandmarkLarge => &["PLACED", "DRY"],
             Draw::Placed => &["BATCH", "PLACED"],
             Draw::Plants => &["BATCH", "PLACED", "PLANTS"],
+            Draw::PlantsFar => &["BATCH", "PLACED", "PLANTS", "FAR"],
             Draw::PlantsLarge => &["BATCH", "PLACED", "PLANTS", "DRY"],
             Draw::LandmarkShadow => &["BATCH", "PLACED"],
+            Draw::TreesShadow => &["BATCH", "PLACED", "WHOLE_TREES"],
             Draw::LandmarkFaint => &["BATCH", "FADED", "PLACED", "DECK_PAINT"],
             // The bridges are landmarks drawn many at once.
             Draw::Bridges => &["BATCH", "DECK_PAINT"],
@@ -2303,7 +2318,7 @@ impl Draw {
             Draw::Aerial => Stage::Aerial,
             Draw::SunShadow => Stage::SunShadow,
             Draw::AircraftShadow | Draw::RotorShadow => Stage::AircraftShadow,
-            Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::BridgesShadow => Stage::Cascades,
+            Draw::LandmarkShadow | Draw::TreesShadow | Draw::LandmarkFaint | Draw::BridgesShadow => Stage::Cascades,
             _ => Stage::Scene,
         }
     }
@@ -2393,7 +2408,7 @@ const fn cascade_pass(name: &'static str, layer: u32) -> Pass {
         depth: Some(Target::Cascades),
         // The faint parts after every whole one, whose depth they are
         // tested against.
-        draws: &[Draw::LandmarkShadow, Draw::BridgesShadow, Draw::LandmarkFaint],
+        draws: &[Draw::LandmarkShadow, Draw::TreesShadow, Draw::BridgesShadow, Draw::LandmarkFaint],
         when: When::Always,
         layer: Some(layer),
     }
@@ -2469,7 +2484,7 @@ const PASSES: [Pass; 46] = [
         colors: &[Target::SceneColor, Target::SceneDistance],
         resolve: &[Target::Scene, Target::SceneDistanceResolved],
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::BuildingsOpaque, Draw::Buildings, Draw::BuildingsCheap, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Aircraft, Draw::Targets, Draw::Sky, Draw::Landmark, Draw::Plants, Draw::Placed, Draw::Bridges, Draw::Lights, Draw::Stars, Draw::Effects, Draw::Blades, Draw::Rotor],
+        draws: &[Draw::BuildingsOpaque, Draw::Buildings, Draw::BuildingsCheap, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Aircraft, Draw::Targets, Draw::Sky, Draw::Landmark, Draw::Plants, Draw::PlantsFar, Draw::Placed, Draw::Bridges, Draw::Lights, Draw::Stars, Draw::Effects, Draw::Blades, Draw::Rotor],
         when: When::Always,
         layer: None,
     },
@@ -2534,7 +2549,7 @@ const PASSES: [Pass; 46] = [
         colors: &[Target::SceneColor, Target::SceneDistance],
         resolve: &[Target::SceneThin, Target::SceneDistanceThin],
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::DepthPrime, Draw::BuildingsOpaque, Draw::Buildings, Draw::BuildingsCheap, Draw::Aircraft, Draw::Targets, Draw::Landmark, Draw::Plants, Draw::Placed, Draw::Bridges, Draw::Blades],
+        draws: &[Draw::DepthPrime, Draw::BuildingsOpaque, Draw::Buildings, Draw::BuildingsCheap, Draw::Aircraft, Draw::Targets, Draw::Landmark, Draw::Plants, Draw::PlantsFar, Draw::Placed, Draw::Bridges, Draw::Blades],
         when: When::Always,
         layer: None,
     },
@@ -2562,7 +2577,7 @@ const PASSES: [Pass; 46] = [
         colors: &[Target::SceneSolid, Target::SceneDistanceResolved],
         resolve: &[],
         depth: Some(Target::SceneSolidDepth),
-        draws: &[Draw::BuildingsLarge, Draw::BuildingsOpaque, Draw::Aircraft, Draw::Targets, Draw::LandmarkLarge, Draw::PlantsLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Sky, Draw::BuildingsSolid, Draw::Buildings, Draw::BuildingsCheap, Draw::Landmark, Draw::Plants, Draw::Placed, Draw::Bridges, Draw::Blades, Draw::Stars],
+        draws: &[Draw::BuildingsLarge, Draw::BuildingsOpaque, Draw::Aircraft, Draw::Targets, Draw::LandmarkLarge, Draw::PlantsLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Sky, Draw::BuildingsSolid, Draw::Buildings, Draw::BuildingsCheap, Draw::Landmark, Draw::Plants, Draw::PlantsFar, Draw::Placed, Draw::Bridges, Draw::Blades, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -3593,7 +3608,7 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         // And what the thin pass covers, which hides it (`DISC_LAYER`).
         Draw::Rotor => &[Group::Frame, Group::Aircraft, Group::Lamps],
         Draw::Landmark | Draw::LandmarkLarge | Draw::BodiesUnder => &[Group::Frame, Group::Landmark],
-        Draw::Placed | Draw::Plants | Draw::PlantsLarge | Draw::PlantsUnder | Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
+        Draw::Placed | Draw::Plants | Draw::PlantsFar | Draw::PlantsLarge | Draw::PlantsUnder | Draw::LandmarkShadow | Draw::TreesShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
         Draw::Tonemap | Draw::Rain => &[Group::Empty, Group::Tonemap],
         Draw::DepthPrime => &[Group::Empty, Group::Prime],
         Draw::Compose => &[Group::Empty, Group::Compose],
@@ -4222,7 +4237,7 @@ fn pipelines(
         };
         let depth_use = match draw {
             Draw::DepthPrime => Some(DepthUse::Prime),
-            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::Aircraft | Draw::Targets | Draw::Landmark | Draw::LandmarkLarge | Draw::Placed | Draw::Plants | Draw::PlantsLarge | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => {
+            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::Aircraft | Draw::Targets | Draw::Landmark | Draw::LandmarkLarge | Draw::Placed | Draw::Plants | Draw::PlantsFar | Draw::PlantsLarge | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::TreesShadow | Draw::BridgesShadow => {
                 Some(DepthUse::Surface)
             }
             // The pavement's surface where it covers whole pixels, before
@@ -4298,12 +4313,12 @@ fn pipelines(
                 // Their colour is not multiplied by their cover
                 // (`COVERAGE`, landmark.wgsl).
                 Draw::Buildings | Draw::BuildingsCheap if tuning.coverage => COVERED,
-                Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Bridges | Draw::Blades => OVER,
+                Draw::Landmark | Draw::Placed | Draw::Plants | Draw::PlantsFar | Draw::Bridges | Draw::Blades => OVER,
                 _ => wgpu::BlendComponent::REPLACE,
             };
             let alpha = if color == wgpu::BlendComponent::REPLACE { DRY } else { COVERS_WATER };
             Some(wgpu::BlendState { color, alpha })
-        } else if matches!(draw, Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Bridges | Draw::Pavement | Draw::PavementClear | Draw::PavementSharp | Draw::Compose | Draw::Rotor | Draw::Blades | Draw::Effects | Draw::Rain) {
+        } else if matches!(draw, Draw::Landmark | Draw::Placed | Draw::Plants | Draw::PlantsFar | Draw::Bridges | Draw::Pavement | Draw::PavementClear | Draw::PavementSharp | Draw::Compose | Draw::Rotor | Draw::Blades | Draw::Effects | Draw::Rain) {
             Some(wgpu::BlendState { color: OVER, alpha: OVER })
         } else if matches!(draw, Draw::LandmarkFaint | Draw::RotorShadow | Draw::RotorDecal) {
             Some(wgpu::BlendState { color: MULTIPLY, alpha: MULTIPLY })
@@ -4311,7 +4326,7 @@ fn pipelines(
             None
         };
         // The parts drawn whole write depth alone.
-        let write_mask = if matches!(draw, Draw::LandmarkShadow | Draw::BridgesShadow | Draw::PavementDepth | Draw::TerrainDepth | Draw::DepthPrime | Draw::LargeUnder | Draw::BodiesUnder | Draw::PlantsUnder | Draw::SolidUnder | Draw::PavementUnder) { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
+        let write_mask = if matches!(draw, Draw::LandmarkShadow | Draw::TreesShadow | Draw::BridgesShadow | Draw::PavementDepth | Draw::TerrainDepth | Draw::DepthPrime | Draw::LargeUnder | Draw::BodiesUnder | Draw::PlantsUnder | Draw::SolidUnder | Draw::PavementUnder) { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
         let targets: Vec<Option<wgpu::ColorTargetState>> = pass
             .colors
             .iter()
@@ -4430,8 +4445,8 @@ fn pipelines(
             Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => vec![Some(terrain_layout)],
             Draw::Pavement | Draw::PavementClear | Draw::PavementSharp | Draw::PavementDepth | Draw::PavementUnder | Draw::PavementUnflag => vec![Some(pavement_layout)],
             Draw::Aircraft | Draw::Blades | Draw::AircraftShadow => vec![Some(model_layout)],
-            Draw::Landmark | Draw::LandmarkLarge | Draw::BodiesUnder | Draw::Placed | Draw::Plants | Draw::PlantsLarge | Draw::PlantsUnder => vec![Some(landmark_layout), Some(placements)],
-            Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements), Some(cascade_layout)],
+            Draw::Landmark | Draw::LandmarkLarge | Draw::BodiesUnder | Draw::Placed | Draw::Plants | Draw::PlantsFar | Draw::PlantsLarge | Draw::PlantsUnder => vec![Some(landmark_layout), Some(placements)],
+            Draw::LandmarkShadow | Draw::TreesShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements), Some(cascade_layout)],
             Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow | Draw::LargeUnder | Draw::SolidUnder => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
             Draw::Lights | Draw::GlareSplat => vec![Some(lamp_layout)],
@@ -4441,7 +4456,7 @@ fn pipelines(
         // so are a landmark's. A terrain skirt faces whichever way its
         // edge does. From the sun every face of a landmark is drawn:
         // a building stands on the ground without a floor.
-        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Blades | Draw::Landmark | Draw::LandmarkLarge | Draw::Placed | Draw::Plants | Draw::PlantsLarge | Draw::PlantsUnder | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::BodiesUnder | Draw::SolidUnder).then_some(wgpu::Face::Back);
+        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Blades | Draw::Landmark | Draw::LandmarkLarge | Draw::Placed | Draw::Plants | Draw::PlantsFar | Draw::PlantsLarge | Draw::PlantsUnder | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::BodiesUnder | Draw::SolidUnder).then_some(wgpu::Face::Back);
         // The rotors' shadow's cylinder from inside: each pixel it covers
         // once, the camera in it or not.
         let cull_mode = if draw == Draw::RotorDecal { Some(wgpu::Face::Front) } else { cull_mode };
@@ -5937,32 +5952,91 @@ struct Placed {
     /// takes less of a frame than a copy on the GPU for each.
     records: Vec<crate::landmark::Placement>,
     count: u32,
-    /// The prototype's vertices and indices, hashed: placed landmarks
-    /// with the same one cast their shadows together.
-    prototype: u64,
-    /// Its shapes, the landmark's own first and then each coarser
-    /// (`landmark::Coarser`).
-    shapes: Vec<Shape>,
-    /// The crown for the nearest trees (`foliage::near`).
-    near: Option<std::ops::Range<u32>>,
-    /// Whether it is a tree's crown, which fades out as it comes to a
-    /// pixel wide (landmark.wgsl).
-    crown: bool,
-    /// The widest `scale` across of each run of `PLACED_RUN` placements,
-    /// m: a tree's crown's radius.
-    across: Vec<f32>,
-    /// How high that tree is for each metre of it.
-    tall: Vec<f32>,
+    /// Of trees: where in `buffer`, after all, the few of each run begin that
+    /// cast from `SPARSE_FROM` on, and where the last end. Else empty.
+    sparse: Vec<u32>,
+    /// What it has copies of: one thing, or each kind of tree.
+    prototypes: Vec<std::sync::Arc<Prototype>>,
+    runs: Vec<Stretch>,
+    /// Of trees: how often they were halved (`thin::drawn`).
+    halved: u8,
+    /// Of trees: how many pixels wide they are where the first go.
+    near_crown: f32,
 }
+
+impl Placed {
+    /// Which instances cast for whole runs in a cascade.
+    fn casting(&self, runs: &std::ops::Range<u32>, layer: usize) -> std::ops::Range<u32> {
+        if layer < SPARSE_FROM || self.sparse.is_empty() {
+            return runs.clone();
+        }
+        let first = self.runs.partition_point(|run| run.range.end <= runs.start);
+        let end = self.runs.partition_point(|run| run.range.start < runs.end);
+        self.sparse[first]..self.sparse[end]
+    }
+}
+
+/// The first cascade that only the largest trees of a run cast into: one in
+/// 2^`SPARSE`, and of a closed wood, whose trees shade each other and little
+/// of the ground, one in 2^`CLOSED_SPARSE`, a little wider. It is always the
+/// same trees, so no shadow comes or goes. ESTIMATES.
+const SPARSE_FROM: usize = 2;
+const SPARSE: u8 = 1;
+const CLOSED_SPARSE: u8 = 2;
+/// How many times as wide a tree of a closed wood casts: with more, a single
+/// one has the shade of a grove.
+const SPARSE_WIDE: f32 = 1.25;
+
+/// Placements next to each other of one prototype, `PLACED_RUN` at most:
+/// what is drawn, thinned and casts together.
+struct Stretch {
+    range: std::ops::Range<u32>,
+    /// Which of `Placed::prototypes`.
+    prototype: usize,
+    /// The widest `scale` across, m: a tree's crown's radius.
+    across: f32,
+    /// How high they are for each metre of it.
+    tall: f32,
+}
+
+impl Stretch {
+    fn of(placements: &[crate::landmark::Placement], first: u32, prototype: usize) -> Stretch {
+        let across = placements.iter().map(|p| p.scale[0]);
+        Stretch {
+            range: first..first + placements.len() as u32,
+            prototype,
+            across: across.clone().fold(0.0, f32::max),
+            tall: placements.iter().map(|p| p.scale[2]).sum::<f32>() / across.sum::<f32>().max(1e-3),
+        }
+    }
+}
+
+/// The shapes of a placed thing.
+struct Prototype {
+    /// The landmark whose indices in the arena they are.
+    key: u64,
+    /// Its vertices and indices, hashed: placed landmarks with the same one
+    /// are drawn together and cast their shadows together.
+    like: u64,
+    /// Its own shape first and then each coarser.
+    shapes: Vec<Shape>,
+    /// The crown for the nearest trees (`foliage`).
+    near: Option<std::ops::Range<u32>>,
+    /// Whether it is a tree, which is thinned out far off (`thin`).
+    crown: bool,
+    /// Whether it is drawn as `Draw::Plants`.
+    plants: bool,
+}
+
+/// The key of the shapes of the trees in the landmarks' arena.
+const TREES: u64 = u64::MAX;
 
 /// A shape of a placed landmark.
 struct Shape {
     /// Its indices, from the first of the landmark's in the arena.
     indices: std::ops::Range<u32>,
-    /// `landmark::Coarser::error`; 0 for the landmark's own.
+    /// `landmark::TreeShape::error`; 0 for the finest.
     error: f32,
-    /// Whether it is drawn as `Draw::Plants`.
-    plants: bool,
     /// Where in `indices` a tree's trunk begins, after its crown; the end
     /// where there is none.
     trunk: u32,
@@ -5972,13 +6046,14 @@ struct Shape {
 /// pixels (`Renderer::prepare_placed`).
 pub const SHAPE_ERROR: f32 = 0.5;
 
-/// The finishes of trees' crowns (materials.wgsl).
-const CROWNS: std::ops::RangeInclusive<u32> = 84..=87;
+/// The most that the outline of what casts a shadow may be from the finest's,
+/// texels of the shadow map. ESTIMATE: a tree so far off is a few pixels wide.
+const CASTER_ERROR: f32 = 4.0;
 
-/// The finishes that `Draw::Plants` draws: the crowns of trees and the low
-/// plants (materials.wgsl, `FINISHES`). Each is a plain colour and a
-/// roughness, with no grain, metal, panes or light of its own.
-const PLANTS: [std::ops::RangeInclusive<u32>; 2] = [84..=87, 92..=95];
+/// The finishes of the low plants (materials.wgsl, `FINISHES`). Each is a
+/// plain colour and a roughness, with no grain, metal, panes or light of its
+/// own, as a tree's leaves are.
+const LOW_PLANTS: std::ops::RangeInclusive<u32> = 92..=95;
 
 /// The finish of a tree's trunk: ballast, which `Draw::Plants` draws as its
 /// plain colour (landmark.wgsl, `TRUNK`).
@@ -5992,18 +6067,15 @@ pub struct PreparedLandmark {
     /// part each triangle is of, the widest first: each width, m, and how
     /// many indices are of parts as wide or wider (`bodies`). Else none.
     bodies: Vec<(f32, u32)>,
-    /// Its own shape, then the coarser ones, in one range of the arena.
     ready: crate::bridges::Prepared,
-    shapes: Vec<Shape>,
-    /// `Placed`'s.
-    near: Option<std::ops::Range<u32>>,
     lines: Vec<crate::landmark::Line>,
     placements: Vec<crate::landmark::Placement>,
+    /// What it places, if not trees.
+    prototype: Option<Prototype>,
     /// `Placed`'s.
-    prototype: u64,
-    crown: bool,
-    across: Vec<f32>,
-    tall: Vec<f32>,
+    runs: Vec<Stretch>,
+    halved: u8,
+    near_crown: f32,
     /// `Landmark`'s.
     batched: bool,
     caster_groups: Vec<CasterGroup>,
@@ -6023,37 +6095,20 @@ impl PreparedLandmark {
         // Billboard faces and concrete decks (landmark.wgsl,
         // `BILLBOARD_FACE`, `DECK_PAINT`) need `Draw::Landmark`.
         let batched = !mesh.placements.is_empty() && mesh.lines.is_empty() && !mesh.vertices.iter().any(|v| matches!(v.material & 255, 60 | 77));
-        let crowned = mesh.vertices.iter().any(|v| CROWNS.contains(&(v.material & 255)));
-        let plants = |vertices: &[crate::landmark::Vertex]| {
-            let is = |v: &crate::landmark::Vertex, finishes: &[std::ops::RangeInclusive<u32>]| finishes.iter().any(|f| f.contains(&(v.material & 255)));
-            vertices.iter().all(|v| is(v, &PLANTS) || crowned && v.material & 255 == TRUNK)
-        };
-        let crate::landmark::Mesh { origin, mut vertices, mut indices, coarser, lines, placements, airport } = mesh;
+        let plants = mesh.vertices.iter().all(|v| LOW_PLANTS.contains(&(v.material & 255)));
+        let crate::landmark::Mesh { origin, vertices, mut indices, lines, placements, airport } = mesh;
         let bodies = if airport { bodies(&vertices, &mut indices) } else { Vec::new() };
-        let trunk = indices.iter().position(|&i| crowned && vertices[i as usize].material & 255 == TRUNK).unwrap_or(indices.len()) as u32;
-        let mut shapes = vec![Shape { indices: 0..indices.len() as u32, error: 0.0, plants: plants(&vertices), trunk }];
-        for coarser in &coarser {
-            let (first, from) = (vertices.len() as u32, indices.len() as u32);
-            vertices.extend(&coarser.vertices);
-            indices.extend(coarser.indices.iter().map(|i| i + first));
-            shapes.push(Shape { indices: from..indices.len() as u32, error: coarser.error, plants: plants(&coarser.vertices), trunk: indices.len() as u32 });
-        }
-        let near = if batched && crowned && !coarser.is_empty() { crate::foliage::near(&vertices, &indices[..trunk as usize]) } else { None }.map(|(near, triangles)| {
-            let (first, from) = (vertices.len() as u32, indices.len() as u32);
-            vertices.extend(near);
-            indices.extend(triangles.into_iter().map(|i| i + first));
-            from..indices.len() as u32
-        });
+        let whole = 0..indices.len() as u32;
         let ready = crate::bridges::Prepared::new(crate::bridges::Mesh {
             origin,
             vertices,
             indices,
-            parts: vec![crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }],
+            parts: vec![placed_part()],
             tallest: 0.0,
             buildings: false,
             cells: Vec::new(),
         });
-        let mut prototype = 0;
+        let mut like = 0;
         let mut merged = Vec::new();
         let mut caster_groups = if placements.is_empty() {
             merged.push(merged_groups(&prototype_groups));
@@ -6063,7 +6118,7 @@ impl PreparedLandmark {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             bytemuck::cast_slice::<_, u8>(&ready.vertices).hash(&mut hasher);
             ready.indices.hash(&mut hasher);
-            prototype = hasher.finish();
+            like = hasher.finish();
             // A rotating blade can occupy any point on its disc, and the
             // nacelle yaws. Enclose all orientations about the prototype hub.
             if turbine {
@@ -6089,14 +6144,12 @@ impl PreparedLandmark {
             turbine,
             bodies,
             ready,
-            crown: crowned && shapes.last().is_some_and(|shape| shape.plants),
-            shapes,
-            near,
             lines,
-            prototype,
-            across: placements.chunks(PLACED_RUN).map(|run| run.iter().map(|p| p.scale[0]).fold(0.0, f32::max)).collect(),
+            prototype: Some(Prototype { key: 0, like, shapes: vec![Shape { trunk: whole.end, indices: whole, error: 0.0 }], near: None, crown: false, plants }),
+            runs: placements.chunks(PLACED_RUN).enumerate().map(|(n, run)| Stretch::of(run, (n * PLACED_RUN) as u32, 0)).collect(),
+            halved: 0,
+            near_crown: 0.0,
             merged_groups: merged,
-            tall: placements.chunks(PLACED_RUN).map(|run| run.iter().map(|p| p.scale[2]).sum::<f32>() / run.iter().map(|p| p.scale[0]).sum::<f32>().max(1e-3)).collect(),
             placements,
             batched,
             bounds: about(&caster_groups),
@@ -6104,6 +6157,73 @@ impl PreparedLandmark {
             bytes,
         }
     }
+
+    pub fn of_trees(&self) -> bool {
+        self.prototype.is_none()
+    }
+
+    /// How many vertices, indices and placements it has.
+    pub fn counts(&self) -> (usize, usize, usize) {
+        (self.ready.vertices.len(), self.ready.indices.len(), self.placements.len())
+    }
+
+    /// Takes a tile of trees, whose shapes are `Renderer::upload_trees`'s.
+    pub fn trees(trees: crate::landmark::Trees) -> PreparedLandmark {
+        let crate::landmark::Trees { origin, placements, stands, halved, closed } = trees;
+        let vertical = origin.normalize().as_vec3();
+        let mut runs = Vec::new();
+        let mut first = 0;
+        for (kind, count) in stands {
+            let stand = &placements[first..first + count as usize];
+            runs.extend(stand.chunks(PLACED_RUN).enumerate().map(|(n, run)| Stretch::of(run, (first + n * PLACED_RUN) as u32, kind)));
+            first += count as usize;
+        }
+        // Each tree of a coarser level casts for those that are left out.
+        let wide = widened_shade(halved);
+        let widest = if closed { wide.max(SPARSE_WIDE) } else { wide };
+        let (mut caster_groups, mut merged) = (Vec::new(), Vec::new());
+        for run in &runs {
+            let held: Vec<CasterGroup> = placements[run.range.start as usize..run.range.end as usize]
+                .iter()
+                .map(|p| {
+                    let [x, y, tall] = [p.scale[0] * wide, p.scale[1] * wide, p.scale[2]];
+                    let centre = Vec3::from(p.translation) + glam::Quat::from_array(p.rotation) * Vec3::new(0.0, 0.0, 0.5 * tall);
+                    // A crown's shoulder may be a third of its radius aside.
+                    let radius = (0.52 * tall).hypot(1.2 * x.max(y) * widest / wide);
+                    CasterGroup { centre, radius, high: centre.dot(vertical) + radius, low: centre.dot(vertical) - radius, thinnest: 1.4 * x.min(y), widest: 2.0 * x.max(y) }
+                })
+                .collect();
+            caster_groups.push(enclosing(&held));
+            merged.push(merged_groups(&held));
+        }
+        PreparedLandmark {
+            turbine: false,
+            bodies: Vec::new(),
+            ready: crate::bridges::Prepared::new(crate::bridges::Mesh { origin, vertices: Vec::new(), indices: Vec::new(), parts: vec![placed_part()], tallest: 0.0, buildings: false, cells: Vec::new() }),
+            lines: Vec::new(),
+            prototype: None,
+            runs,
+            halved,
+            near_crown: if closed { crate::thin::CLOSED_CROWN } else { crate::thin::NEAR_CROWN },
+            batched: true,
+            bounds: about(&caster_groups),
+            caster_groups,
+            merged_groups: merged,
+            bytes: size_of_val(&placements[..]),
+            placements,
+        }
+    }
+}
+
+/// The one part in the arena that a landmark's place is read from.
+fn placed_part() -> crate::bridges::Part {
+    crate::bridges::Part { lines: Vec::new(), fade: [0.0; 2], building: Default::default() }
+}
+
+/// How many times as wide a tree of a level halved so often casts its
+/// shadow: a wood then has as much shade.
+fn widened_shade(halved: u8) -> f32 {
+    2f32.powf(f32::from(halved) / 2.0)
 }
 
 /// Puts the triangles in the order of `PreparedLandmark::bodies`, else as
@@ -6128,8 +6248,7 @@ fn bodies(vertices: &[crate::landmark::Vertex], indices: &mut Vec<u32>) -> Vec<(
     bodies
 }
 
-// Small contiguous runs keep instance order, while bounding shadow work
-// independently of a whole streaming tile.
+/// The most placements that are drawn or cast together.
 const PLACED_RUN: usize = crate::thin::RUN;
 
 const INSTANCE_PREFIX: usize = shadow::CASCADES - 1;
@@ -6238,26 +6357,27 @@ enum Part {
     Some(u32),
 }
 
-/// The most shapes a tree has: its own and those of `Model::crowns`.
-const SHAPES: usize = 3;
+/// The most shapes a tree has.
+const SHAPES: usize = 4;
 
-/// A draw of `Draw::Placed`, `Draw::Plants` or `Draw::PlantsLarge`: which,
+/// A draw of `Draw::Placed`, `Draw::Plants`, `Draw::PlantsFar` or `Draw::PlantsLarge`: which,
 /// its indices in the arena, where its instances begin, and how many.
 struct PlacedDraw {
     indices: std::ops::Range<u32>,
     at: u32,
     instances: u32,
     draw: Draw,
-    /// Which of the landmark's shapes it is.
+    /// Which of the prototype's shapes it is.
     shape: usize,
 }
 
 #[derive(Default)]
 struct CasterBatch {
-    /// Each draw: the landmark whose indices it draws, in which of its
-    /// shapes, where its instances begin in `instances`, and how many.
-    placed: Vec<(u64, usize, u32, u32)>,
-    /// The runs copied into `instances`, in their order there.
+    /// Each draw: what it draws, in which of its shapes, where its
+    /// instances begin in `instances`, and how many.
+    placed: Vec<(std::sync::Arc<Prototype>, usize, u32, u32)>,
+    /// The runs whose casters (`Placed::casting`) are copied into
+    /// `instances`, in their order there.
     runs: Vec<(u64, std::ops::Range<u32>)>,
     instances: Option<wgpu::Buffer>,
     keys: Vec<u64>,
@@ -6356,20 +6476,22 @@ fn placed_groups(placements: &[crate::landmark::Placement], prototype: &[CasterG
 fn placed_caster_groups(placements: &[crate::landmark::Placement], prototype: &[CasterGroup], vertical: Vec3) -> Vec<CasterGroup> {
     placements
         .chunks(PLACED_RUN)
-        .map(|run| {
-            let held = placed_groups(run, prototype, vertical);
-            let low = held.iter().map(|g| g.centre - g.radius).fold(Vec3::INFINITY, Vec3::min);
-            let far = held.iter().map(|g| g.centre + g.radius).fold(Vec3::NEG_INFINITY, Vec3::max);
-            CasterGroup {
-                centre: (low + far) / 2.0,
-                radius: (far - low).length() / 2.0,
-                high: held.iter().map(|g| g.high).fold(f32::NEG_INFINITY, f32::max),
-                low: held.iter().map(|g| g.low).fold(f32::INFINITY, f32::min),
-                thinnest: held.iter().map(|g| g.thinnest).fold(f32::INFINITY, f32::min),
-                widest: held.iter().map(|g| g.widest).fold(0.0, f32::max),
-            }
-        })
+        .map(|run| enclosing(&placed_groups(run, prototype, vertical)))
         .collect()
+}
+
+/// One group that holds all of `held`.
+fn enclosing(held: &[CasterGroup]) -> CasterGroup {
+    let low = held.iter().map(|g| g.centre - g.radius).fold(Vec3::INFINITY, Vec3::min);
+    let far = held.iter().map(|g| g.centre + g.radius).fold(Vec3::NEG_INFINITY, Vec3::max);
+    CasterGroup {
+        centre: (low + far) / 2.0,
+        radius: (far - low).length() / 2.0,
+        high: held.iter().map(|g| g.high).fold(f32::NEG_INFINITY, f32::max),
+        low: held.iter().map(|g| g.low).fold(f32::INFINITY, f32::min),
+        thinnest: held.iter().map(|g| g.thinnest).fold(f32::INFINITY, f32::min),
+        widest: held.iter().map(|g| g.widest).fold(0.0, f32::max),
+    }
 }
 
 /// The side of the bins that `merged_groups` merges a landmark's groups in,
@@ -6491,6 +6613,10 @@ const BODY_PIXELS: f32 = 4.0;
 /// one sample (`Draw::PlantsLarge`): as a building (`LARGE_PIXELS`). Its
 /// trunk is drawn with four.
 const PLANT_PIXELS: f32 = 16.0;
+
+/// A run whose widest crown is less than this many pixels wide is lit at its
+/// corners (`Draw::PlantsFar`).
+const FAR_PLANT: f32 = 8.0;
 
 /// How many pixels across a crown is where the first of its bumps rises
 /// (`foliage::near`): `NEAR_PLANT` in landmark.wgsl.
@@ -7079,6 +7205,8 @@ pub struct Renderer {
     billboard_sampler: wgpu::Sampler,
     landmark_arena: crate::bridges::Bridges,
     identity_placements: wgpu::Buffer,
+    /// Each kind of tree (`upload_trees`).
+    trees: Vec<std::sync::Arc<Prototype>>,
     /// The numbers of the cascades, 0 to 4, each read as the cascade of
     /// every instance of a landmark's shadow draw (landmark_shadow.wgsl).
     cascade_numbers: wgpu::Buffer,
@@ -8078,6 +8206,7 @@ impl Renderer {
             ui: None,
             bridges,
             copying: None,
+            trees: Vec::new(),
             identity_placements: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("single landmark placement"),
                 contents: bytemuck::cast_slice(&[crate::landmark::Placement::zeroed(); shadow::CASCADES]),
@@ -9321,7 +9450,7 @@ impl Renderer {
     pub fn upload_landmark(&mut self, key: u64, landmark: PreparedLandmark) {
         self.note(format!("landmark {key:x}"));
         self.drop_landmark(key);
-        let PreparedLandmark { turbine, bodies, ready, shapes, near, lines, placements, prototype, crown, across, tall, batched, caster_groups, bounds, merged_groups, .. } = landmark;
+        let PreparedLandmark { turbine, bodies, ready, lines, placements, prototype, runs, halved, near_crown, batched, caster_groups, bounds, merged_groups, .. } = landmark;
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.landmark_arena, key, &ready);
         // The landmark's one part's slot (`upload_parts`), for its shadows.
         let slot = self.landmark_arena.held.get(&key).map_or(0, |held| held.parts.0);
@@ -9338,18 +9467,34 @@ impl Renderer {
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
         let placed = (!placements.is_empty()).then(|| {
+            let records: Vec<_> = placements.iter().map(|p| crate::landmark::Placement { ordinal: slot, ..*p }).collect();
+            let wide = widened_shade(halved);
             let mut table = vec![crate::landmark::Placement::zeroed(); INSTANCE_PREFIX];
-            table.extend(placements.iter().map(|p| crate::landmark::Placement { ordinal: slot, ..*p }));
+            let widened = |p: &crate::landmark::Placement, wide: f32| crate::landmark::Placement { scale: [p.scale[0] * wide, p.scale[1] * wide, p.scale[2]], ..*p };
+            table.extend(records.iter().map(|p| widened(p, wide)));
+            let mut sparse = Vec::new();
+            let closed = near_crown >= crate::thin::CLOSED_CROWN;
+            let sparser = if closed { CLOSED_SPARSE } else { SPARSE }.saturating_sub(halved);
+            if near_crown > 0.0 && sparser > 0 {
+                let wide = if closed { SPARSE_WIDE } else { wide };
+                for run in &runs {
+                    sparse.push((table.len() - INSTANCE_PREFIX) as u32);
+                    let mut trees = records[run.range.start as usize..run.range.end as usize].to_vec();
+                    let size = |p: &crate::landmark::Placement| p.scale[0] * p.scale[2];
+                    trees.sort_by(|a, b| size(b).total_cmp(&size(a)));
+                    table.extend(trees[..trees.len().div_ceil(1 << sparser)].iter().map(|p| widened(p, wide)));
+                }
+                sparse.push((table.len() - INSTANCE_PREFIX) as u32);
+            }
             Placed {
-                records: table[INSTANCE_PREFIX..].to_vec(),
+                records,
                 buffer: buffer("placed landmark", bytemuck::cast_slice(&table), wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC),
                 count: placements.len() as u32,
-                prototype,
-                crown,
-                shapes,
-                near,
-                across,
-                tall,
+                sparse,
+                prototypes: prototype.map_or_else(|| self.trees.clone(), |prototype| vec![Prototype { key, ..prototype }.into()]),
+                runs,
+                halved,
+                near_crown,
             }
         });
         let landmark = Landmark {
@@ -9374,6 +9519,40 @@ impl Renderer {
             merged_groups,
         };
         self.landmarks.insert(key, landmark);
+    }
+
+    /// Whether the shapes of the trees are on the GPU (`upload_trees`).
+    pub fn has_trees(&self) -> bool {
+        !self.trees.is_empty()
+    }
+
+    /// Puts the shapes of each kind of tree on the GPU, in the order that
+    /// `landmark::Trees::stands` numbers them: before any tile of trees.
+    pub fn upload_trees(&mut self, kinds: &[crate::landmark::TreeKind]) {
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+        let mut add = |shape: &[crate::landmark::Vertex], triangles: &[u32]| {
+            let (first, from) = (vertices.len() as u32, indices.len() as u32);
+            vertices.extend_from_slice(shape);
+            indices.extend(triangles.iter().map(|i| i + first));
+            from..indices.len() as u32
+        };
+        let trees = kinds.iter().enumerate().map(|(n, kind)| {
+            let trunk = |shape: &crate::landmark::TreeShape| shape.indices.iter().position(|&i| shape.vertices[i as usize].material & 255 == TRUNK).unwrap_or(shape.indices.len());
+            let shapes: Vec<Shape> = kind
+                .shapes
+                .iter()
+                .map(|shape| {
+                    let indices = add(&shape.vertices, &shape.indices);
+                    Shape { trunk: indices.start + trunk(shape) as u32, indices, error: shape.error }
+                })
+                .collect();
+            let finest = &kind.shapes[0];
+            let near = crate::foliage::near(&finest.vertices, &finest.indices[..trunk(finest)], kind.leaves).map(|(near, triangles)| add(&near, &triangles));
+            Prototype { key: TREES, like: TREES - n as u64, shapes, near, crown: true, plants: true }.into()
+        });
+        self.trees = trees.collect();
+        let ready = crate::bridges::Prepared::new(crate::bridges::Mesh { origin: glam::DVec3::Z, vertices, indices, parts: vec![placed_part()], tallest: 0.0, buildings: false, cells: Vec::new() });
+        Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.landmark_arena, TREES, &ready);
     }
 
     /// Puts a tile of bridges on the GPU under `key`: into the arenas,
@@ -9501,7 +9680,7 @@ impl Renderer {
         for (key, landmark) in &self.landmarks {
             let Some(placed) = &landmark.placed else { continue };
             seen.held += u64::from(placed.count);
-            if !self.placed.keys.contains(key) || !placed.shapes.last().unwrap().plants {
+            if !self.placed.keys.contains(key) || !placed.prototypes[0].plants {
                 continue;
             }
             // The shape each is drawn in, if any.
@@ -9517,7 +9696,8 @@ impl Renderer {
             }
             seen.drawn += drawn.iter().flatten().count() as u64;
             let offset = (landmark.origin - camera).as_vec3();
-            for (record, shape) in placed.records.iter().zip(&drawn) {
+            for (record, shape, run) in placed.runs.iter().flat_map(|run| run.range.clone().map(move |n| (n as usize, run))).map(|(n, run)| (&placed.records[n], drawn[n], run)) {
+                let prototype = &placed.prototypes[run.prototype];
                 let foot = offset + Vec3::from(record.translation);
                 let up = glam::Quat::from_array(record.rotation) * Vec3::Z * record.scale[2];
                 let inside = [0.0, 0.5, 1.0].iter().any(|share| {
@@ -9525,13 +9705,13 @@ impl Renderer {
                     p.z < 0.0 && p.x.abs() <= -p.z * tan_x && p.y.abs() <= -p.z * tan_y
                 });
                 let pixels = record.scale[0] / (foot.length() * pixel);
-                if !inside || (placed.crown && 2.0 * pixels < crate::thin::NEAR_CROWN) {
+                if !inside || (prototype.crown && 2.0 * pixels < placed.near_crown) {
                     continue;
                 }
                 seen.in_sight += 1;
                 match shape {
                     None => seen.missing += 1,
-                    Some(shape) => seen.error = seen.error.max(placed.shapes[*shape].error * pixels * self.landmarks_detail),
+                    Some(shape) => seen.error = seen.error.max(prototype.shapes[shape].error * pixels * self.landmarks_detail),
                 }
             }
         }
@@ -9591,7 +9771,7 @@ impl Renderer {
             let offset = (landmark.origin - seen.camera).as_vec3();
             let same = |k: &u64| k >> 8 == key >> 8;
             for (i, group) in landmark.caster_groups.iter().enumerate() {
-                let start = (i * PLACED_RUN) as u32;
+                let start = landmark.placed.as_ref().map_or(0, |placed| placed.runs[i].range.start);
                 let cascades = std::array::from_fn(|layer| {
                     self.caster_batches[layer].iter().any(|batch| {
                         // A run of another level holds other groups.
@@ -9602,8 +9782,9 @@ impl Renderer {
                     key: *key,
                     centre: offset + group.centre,
                     radius: group.radius,
-                    // As tall as its sphere: how far its shadow is followed.
-                    tallest: 2.0 * group.radius,
+                    // How far its shadow is followed: as tall as its sphere.
+                    // A run of trees is far wider than it is high.
+                    tallest: if landmark.placed.as_ref().is_some_and(|placed| placed.near_crown > 0.0) { group.high - group.low } else { 2.0 * group.radius },
                     widest: group.widest,
                     thickest: f32::INFINITY,
                     buildings: false,
@@ -10592,7 +10773,7 @@ impl Renderer {
         // Single-caster batches read the mesh's existing index range.
         stats.drawn_bytes += self.caster_batches.iter().flatten().filter(|batch| batch.keys.len() > 1).map(|batch| u64::from(batch.count) * 4).sum::<u64>();
         // And the placed landmarks' instances copied together for them.
-        stats.drawn_bytes += self.caster_batches.iter().flatten().flat_map(|batch| &batch.placed).map(|&(_, _, _, n)| u64::from(n) * INSTANCE_BYTES).sum::<u64>();
+        stats.drawn_bytes += self.caster_batches.iter().flatten().flat_map(|batch| &batch.placed).map(|(_, _, _, n)| u64::from(*n) * INSTANCE_BYTES).sum::<u64>();
         stats.drawn_bytes += self.placed.placed.iter().map(|draw| u64::from(draw.instances) * INSTANCE_BYTES).sum::<u64>();
 
         // The latest that the GPU has sent back since the last frame,
@@ -11170,7 +11351,7 @@ impl Renderer {
             Draw::Effects => self.draw_effects(pass),
             Draw::Landmark => self.draw_landmarks(pass, view.expect("a view"), false),
             Draw::LandmarkLarge | Draw::BodiesUnder => self.draw_landmarks(pass, view.expect("a view"), true),
-            Draw::Placed | Draw::Plants | Draw::PlantsLarge => self.draw_placed(pass, draw),
+            Draw::Placed | Draw::Plants | Draw::PlantsFar | Draw::PlantsLarge => self.draw_placed(pass, draw),
             Draw::PlantsUnder => self.draw_placed(pass, Draw::PlantsLarge),
             Draw::Buildings => self.draw_buildings(pass, Section::Rest),
             Draw::BuildingsCheap => self.draw_buildings_always(pass, Section::Cheap),
@@ -11178,8 +11359,8 @@ impl Renderer {
             Draw::BuildingsLarge => self.draw_buildings_always(pass, Section::Large),
             Draw::BuildingsSolid => self.draw_buildings_always(pass, Section::Far),
             Draw::Bridges => self.draw_bridges(pass),
-            Draw::LandmarkShadow | Draw::LandmarkFaint => {
-                self.draw_casters(pass, layer.expect("a cascade"), draw == Draw::LandmarkFaint)
+            Draw::LandmarkShadow | Draw::TreesShadow | Draw::LandmarkFaint => {
+                self.draw_casters(pass, layer.expect("a cascade"), draw)
             }
             Draw::BridgesShadow => self.draw_bridge_casters(pass, layer.expect("a cascade")),
             Draw::Stars => self.draw_stars(pass),
@@ -11518,7 +11699,7 @@ impl Renderer {
         let mut drawn = Drawn::default();
         for key in &view.landmarks {
             let Some(landmark) = self.landmarks.get(key).filter(|landmark| !self.is_batched(*key, landmark)) else { continue };
-            let (first, count) = self.own_indices(*key);
+            let (first, count) = self.landmark_arena.held[key].indices;
             let split = self.large_indices(landmark, view);
             let (first, count) = if large { (first, split) } else { (first + split, count - split) };
             if count == 0 {
@@ -11561,26 +11742,30 @@ impl Renderer {
             return;
         }
         // Each prototype in each of its shapes, in each again for its large
-        // trees (`Draw::PlantsLarge`), and last for its nearest
-        // (`Placed::near`); the prototypes in the order of their first.
+        // trees (`Draw::PlantsLarge`), then for its nearest (`Placed::near`)
+        // and last for its farthest (`Draw::PlantsFar`); the prototypes in the order of their first.
         use crate::thin::Drawn;
-        let mut prototypes: Vec<(u64, Vec<PlacedShape>)> = Vec::new();
+        let mut prototypes: Vec<(std::sync::Arc<Prototype>, Vec<PlacedShape>)> = Vec::new();
         // The runs of plants in sight: how near, the prototype and the shape
         // of it, the landmark, the placements, and how thinned out.
         let mut plants: Vec<(f32, usize, usize, u64, std::ops::Range<u32>, Part)> = Vec::new();
         for key in &keys {
             let landmark = &self.landmarks[key];
             let placed = landmark.placed.as_ref().unwrap();
-            let n = match prototypes.iter().position(|(p, _)| *p == placed.prototype) {
-                Some(n) => n,
-                None => {
-                    prototypes.push((placed.prototype, (0..=2 * placed.shapes.len()).map(|_| PlacedShape::default()).collect()));
-                    prototypes.len() - 1
-                }
+            // Where each of its prototypes is among all, once one is drawn.
+            let mut places = [None; 16];
+            let mut place = |which: usize, prototypes: &mut Vec<(std::sync::Arc<Prototype>, Vec<PlacedShape>)>| {
+                *places[which].get_or_insert_with(|| {
+                    let prototype = &placed.prototypes[which];
+                    prototypes.iter().position(|(p, _)| p.like == prototype.like).unwrap_or_else(|| {
+                        prototypes.push((prototype.clone(), (0..2 * prototype.shapes.len() + 2).map(|_| PlacedShape::default()).collect()));
+                        prototypes.len() - 1
+                    })
+                })
             };
-            let shapes = &mut prototypes[n].1;
-            if !placed.shapes.last().unwrap().plants {
-                shapes[0].whole(*key, 0..placed.count, &placed.records);
+            if !placed.prototypes[0].plants {
+                let n = place(0, &mut prototypes);
+                prototypes[n].1[0].whole(*key, 0..placed.count, &placed.records);
                 continue;
             }
             let offset = (landmark.origin - eye.camera).as_vec3();
@@ -11590,17 +11775,17 @@ impl Renderer {
                 continue;
             }
             let up = landmark.origin.normalize().as_vec3();
-            for (i, ((group, &across), &tall)) in landmark.caster_groups.iter().zip(&placed.across).zip(&placed.tall).enumerate() {
+            for (group, &Stretch { ref range, prototype: which, across, tall }) in landmark.caster_groups.iter().zip(&placed.runs) {
                 let centre = offset + group.centre;
                 let near = (centre.length() - group.radius - crate::cull::STEP_OFF).max(1.0);
                 if !eye.sees(centre, group.radius) {
                     continue;
                 }
-                let start = (i * PLACED_RUN) as u32;
-                let end = (start + PLACED_RUN as u32).min(placed.count);
-                let thin = if placed.crown {
+                let (start, end) = (range.start, range.end);
+                let prototype = &placed.prototypes[which];
+                let thin = if prototype.crown {
                     let down = (centre.dot(up).abs() / centre.length().max(1.0)).min(1.0);
-                    match crate::thin::drawn((end - start) as usize, 2.0 * across / (near * eye.pixel), tall, down) {
+                    match crate::thin::drawn((end - start) as usize, 2.0 * across / (near * judged), tall, down, placed.near_crown, placed.halved) {
                         Drawn::Whole => None,
                         Drawn::Thinned(thin) => Some(thin),
                         Drawn::Gone => continue,
@@ -11608,11 +11793,18 @@ impl Renderer {
                 } else {
                     None
                 };
-                let coarsest = |across: f32, near: f32| placed.shapes.iter().rposition(|shape| shape.error * across <= SHAPE_ERROR * near * judged).unwrap_or(0);
-                let shape = coarsest(across, near);
+                let n = place(which, &mut prototypes);
+                let coarsest = |across: f32, near: f32| prototype.shapes.iter().rposition(|shape| shape.error * across <= SHAPE_ERROR * near * judged).unwrap_or(0);
+                // A thinned tree is a few pixels wide.
+                let shape = if thin.is_some() { prototype.shapes.len() - 1 } else { coarsest(across, near) };
                 let large = |across: f32, far: f32| hybrid && 2.0 * across >= PLANT_PIXELS * far * eye.pixel;
-                if thin.is_some() || shape + 1 == placed.shapes.len() && !large(across, near) {
-                    plants.push((near, n, shape, *key, start..end, thin.map_or(Part::Whole, Part::Thinned)));
+                if thin.is_some() || shape + 1 == prototype.shapes.len() && 2.0 * across < FAR_PLANT * near * eye.pixel {
+                    let far = 2 * prototype.shapes.len() + 1;
+                    plants.push((near, n, far, *key, start..end, thin.map_or(Part::Whole, Part::Thinned)));
+                    continue;
+                }
+                if shape + 1 == prototype.shapes.len() && !large(across, near) {
+                    plants.push((near, n, shape, *key, start..end, Part::Whole));
                     continue;
                 }
                 // Near, each tree by itself: a run holds small trees beside
@@ -11625,8 +11817,8 @@ impl Renderer {
                     if eye.sees(middle, around) {
                         let near = (middle.length() - around - crate::cull::STEP_OFF).max(1.0);
                         // A little before the shader raises its first bump.
-                        let bumpy = hybrid && placed.near.is_some() && 2.0 * x > 0.95 * NEAR_PLANT * middle.length() * eye.pixel;
-                        let part = if bumpy { 2 * placed.shapes.len() } else { coarsest(x.max(y), near) + if large(x.min(y), middle.length()) { placed.shapes.len() } else { 0 } };
+                        let bumpy = hybrid && prototype.near.is_some() && 2.0 * x > 0.95 * NEAR_PLANT * middle.length() * eye.pixel;
+                        let part = if bumpy { 2 * prototype.shapes.len() } else { coarsest(x.max(y), near) + if large(x.min(y), middle.length()) { prototype.shapes.len() } else { 0 } };
                         parts[part] |= 1 << i;
                     }
                 }
@@ -11647,10 +11839,10 @@ impl Renderer {
                 Part::Some(trees) => shape.some(*key, range.clone(), held, *trees),
             }
         }
-        let mut drawn: Vec<(usize, PlacedShape)> = prototypes.into_iter().flat_map(|(_, shapes)| shapes.into_iter().enumerate()).filter(|(_, drawn)| !drawn.records.is_empty()).collect();
-        drawn.sort_by_key(|(n, drawn)| (*n != 2 * self.landmarks[&drawn.runs[0].key].placed.as_ref().unwrap().shapes.len(), *n));
+        let mut drawn: Vec<(usize, std::sync::Arc<Prototype>, PlacedShape)> = prototypes.into_iter().flat_map(|(prototype, shapes)| shapes.into_iter().enumerate().map(move |(n, drawn)| (n, prototype.clone(), drawn))).filter(|(_, _, drawn)| !drawn.records.is_empty()).collect();
+        drawn.sort_by_key(|(n, prototype, _)| (*n != 2 * prototype.shapes.len(), *n));
         let batch = &mut self.placed;
-        let bytes = drawn.iter().map(|(_, drawn)| drawn.records.len() as u64).sum::<u64>() * INSTANCE_BYTES;
+        let bytes = drawn.iter().map(|(_, _, drawn)| drawn.records.len() as u64).sum::<u64>() * INSTANCE_BYTES;
         if bytes > 0 && batch.instances.as_ref().is_none_or(|b| b.size() < bytes) {
             if let Some(instances) = &batch.instances {
                 destroy(instances);
@@ -11667,21 +11859,22 @@ impl Renderer {
         batch.placed.clear();
         batch.runs.clear();
         let mut at = 0;
-        for (n, drawn) in drawn {
-            let key = drawn.runs[0].key;
-            let placed = self.landmarks[&key].placed.as_ref().unwrap();
-            let shapes = &placed.shapes;
-            let bumpy = placed.near.as_ref().filter(|_| n == 2 * shapes.len());
-            let which = if bumpy.is_some() { 0 } else { n % shapes.len() };
+        for (n, prototype, drawn) in drawn {
+            let shapes = &prototype.shapes;
+            let bumpy = prototype.near.as_ref().filter(|_| n == 2 * shapes.len());
+            let far = n == 2 * shapes.len() + 1;
+            let which = if bumpy.is_some() { 0 } else if far { shapes.len() - 1 } else { n % shapes.len() };
             let shape = &shapes[which];
-            let draw = if n >= shapes.len() {
+            let draw = if far {
+                Draw::PlantsFar
+            } else if n >= shapes.len() {
                 Draw::PlantsLarge
-            } else if shape.plants {
+            } else if prototype.plants {
                 Draw::Plants
             } else {
                 Draw::Placed
             };
-            let first = self.landmark_arena.held.get(&key).map_or(0, |held| held.indices.0);
+            let first = self.landmark_arena.held.get(&prototype.key).map_or(0, |held| held.indices.0);
             let instances = drawn.records.len() as u32;
             self.queue.write_buffer(batch.instances.as_ref().unwrap(), u64::from(at) * INSTANCE_BYTES, bytemuck::cast_slice(&drawn.records));
             // A trunk is too thin for one sample.
@@ -11694,14 +11887,6 @@ impl Renderer {
             batch.runs.extend(drawn.runs);
             at += instances;
         }
-    }
-
-    /// Where a landmark's own shape is in the arena's indices, and how
-    /// many it has: without its coarser ones.
-    fn own_indices(&self, key: u64) -> (u32, u32) {
-        let (first, count) = self.landmark_arena.held[&key].indices;
-        let own = self.landmarks.get(&key).and_then(|l| l.placed.as_ref()).map_or(count, |p| p.shapes[0].indices.len() as u32);
-        (first, own)
     }
 
     fn draw_placed(&self, pass: &mut wgpu::RenderPass, wanted: Draw) -> Drawn {
@@ -11758,11 +11943,12 @@ impl Renderer {
     }
 
     fn prepare_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES], sunlit_from: f32) {
+        let pixel = crate::cull::Eye::new(view.camera_pos, view.camera_rot, view.fov_y, self.picture).pixel / self.landmarks_detail;
         for (layer, cascade) in cascades.iter().enumerate() {
             for (mode, batch) in self.caster_batches[layer].iter_mut().enumerate() {
                 let faint = mode == 1;
                 // With the shape that each run casts with.
-                let mut placed: Vec<(u64, usize, std::ops::Range<u32>)> = Vec::new();
+                let mut placed: Vec<(u64, usize, usize, std::ops::Range<u32>)> = Vec::new();
                 let mut keys = Vec::new();
                 // With the sun down where the cascade shades, nothing casts.
                 let lit = f64::from(sunlit_from) <= shadow::shaded_to(cascade) && shadow::sunlit(cascade, view.ground.up, view.ground.altitude, view.ground.radius + view.ground.height.max(MIN_HEIGHT), view.sun.direction, view.sun.radius);
@@ -11793,21 +11979,22 @@ impl Renderer {
                         // silhouettes cast; issue at most one draw per cascade.
                         if landmark.turbine {
                             if !faint && landmark.caster_groups.iter().any(visible) {
-                                placed.push((*key, 0, 0..instances.count));
+                                placed.push((*key, 0, 0, 0..instances.count));
                             }
                             continue;
                         }
-                        for (i, group) in landmark.caster_groups.iter().enumerate() {
+                        for (group, run) in landmark.caster_groups.iter().zip(&instances.runs) {
                             if !visible(group) { continue; }
-                            let start = (i * PLACED_RUN) as u32;
-                            let end = (start + PLACED_RUN as u32).min(instances.count);
-                            // The coarsest whose outline is within a texel.
-                            let shape = instances.shapes.iter().rposition(|shape| shape.error * instances.across[i] <= texel).unwrap_or(0);
+                            let prototype = &instances.prototypes[run.prototype];
+                            let near = ((offset + group.centre).length() - group.radius - crate::cull::STEP_OFF).max(1.0);
+                            if prototype.crown && crate::thin::gone(2.0 * run.across / (near * pixel), instances.near_crown) { continue; }
+                            let (start, end) = (run.range.start, run.range.end);
+                            let shape = prototype.shapes.iter().rposition(|shape| shape.error * run.across <= CASTER_ERROR * texel).unwrap_or(0);
                             // Coalesce adjacent runs without changing draw order.
-                            if let Some((_, _, range)) = placed.last_mut().filter(|(k, s, r)| k == key && *s == shape && r.end == start) {
+                            if let Some((_, _, _, range)) = placed.last_mut().filter(|(k, p, s, r)| k == key && *p == run.prototype && *s == shape && r.end == start) {
                                 range.end = end;
                             } else {
-                                placed.push((*key, shape, start..end));
+                                placed.push((*key, run.prototype, shape, start..end));
                             }
                         }
                     } else if landmark.caster_groups.iter().any(visible) {
@@ -11817,22 +12004,22 @@ impl Renderer {
                 // The runs of each prototype in one shape one after another, each
                 // prototype's in the order they came, the prototypes in
                 // the order of their first.
-                let mut prototypes: Vec<((u64, usize), Vec<(u64, std::ops::Range<u32>)>)> = Vec::new();
-                for (key, shape, range) in placed {
-                    let prototype = (self.landmarks[&key].placed.as_ref().unwrap().prototype, shape);
-                    match prototypes.iter_mut().find(|(p, _)| *p == prototype) {
-                        Some((_, runs)) => runs.push((key, range)),
-                        None => prototypes.push((prototype, vec![(key, range)])),
+                let mut prototypes: Vec<(std::sync::Arc<Prototype>, usize, Vec<(u64, std::ops::Range<u32>)>)> = Vec::new();
+                for (key, prototype, shape, range) in placed {
+                    let prototype = &self.landmarks[&key].placed.as_ref().unwrap().prototypes[prototype];
+                    match prototypes.iter_mut().find(|(p, s, _)| p.like == prototype.like && *s == shape) {
+                        Some((_, _, runs)) => runs.push((key, range)),
+                        None => prototypes.push((prototype.clone(), shape, vec![(key, range)])),
                     }
                 }
-                let runs: Vec<(u64, std::ops::Range<u32>)> = prototypes.iter().flat_map(|(_, runs)| runs.iter().cloned()).collect();
-                let shapes: Vec<usize> = prototypes.iter().map(|((_, shape), _)| *shape).collect();
-                if batch.runs != runs || !batch.placed.iter().map(|draw| draw.1).eq(shapes) {
+                let runs: Vec<(u64, std::ops::Range<u32>)> = prototypes.iter().flat_map(|(_, _, runs)| runs.iter().cloned()).collect();
+                let shapes = prototypes.iter().map(|(prototype, shape, _)| (prototype.like, *shape));
+                if batch.runs != runs || !batch.placed.iter().map(|(prototype, shape, ..)| (prototype.like, *shape)).eq(shapes) {
                     batch.placed.clear();
                     let mut at = 0u32;
-                    for ((_, shape), runs) in &prototypes {
-                        let count: u32 = runs.iter().map(|(_, r)| r.end - r.start).sum();
-                        batch.placed.push((runs[0].0, *shape, at, count));
+                    for (prototype, shape, runs) in &prototypes {
+                        let count: u32 = runs.iter().map(|(key, range)| self.landmarks[key].placed.as_ref().unwrap().casting(range, layer).len() as u32).sum();
+                        batch.placed.push((prototype.clone(), *shape, at, count));
                         at += count;
                     }
                     let bytes = u64::from(at) * INSTANCE_BYTES;
@@ -11851,7 +12038,8 @@ impl Renderer {
                         let encoder = self.copying.get_or_insert_with(|| self.device.create_command_encoder(&Default::default()));
                         let mut to = 0;
                         for (key, range) in &runs {
-                            let from = &self.landmarks[key].placed.as_ref().unwrap().buffer;
+                            let placed = self.landmarks[key].placed.as_ref().unwrap();
+                            let (from, range) = (&placed.buffer, placed.casting(range, layer));
                             let size = u64::from(range.end - range.start) * INSTANCE_BYTES;
                             encoder.copy_buffer_to_buffer(from, (INSTANCE_PREFIX as u64 + u64::from(range.start)) * INSTANCE_BYTES, batch.instances.as_ref().unwrap(), to, size);
                             to += size;
@@ -11888,11 +12076,14 @@ impl Renderer {
     /// How high the landmarks drawn into the cascades reach
     /// (`prepare_casters`).
     fn caster_heights(&self, view: &View, heights: &mut shadow::Heights) {
-        // Each once, however many cascades draw it: whole, or a stretch of
-        // its instances, each group a run of `PLACED_RUN`.
+        // Each once, however many cascades draw it: whole, or some of its
+        // runs of instances.
         let batches = || self.caster_batches.iter().flatten();
         let whole = batches().flat_map(|batch| &batch.keys).map(|&key| (key, 0, usize::MAX));
-        let runs = batches().flat_map(|batch| &batch.runs).map(|(key, range)| (*key, range.start as usize / PLACED_RUN, (range.end as usize).div_ceil(PLACED_RUN)));
+        let runs = batches().flat_map(|batch| &batch.runs).map(|(key, range)| {
+            let held = &self.landmarks[key].placed.as_ref().unwrap().runs;
+            (*key, held.partition_point(|run| run.range.end <= range.start), held.partition_point(|run| run.range.start < range.end))
+        });
         let mut casters: Vec<(u64, usize, usize)> = whole.chain(runs).collect();
         casters.sort_unstable();
         casters.dedup();
@@ -11912,31 +12103,34 @@ impl Renderer {
     fn cascade_empty(&self, layer: u32) -> bool {
         let landmarks = self.caster_batches[layer as usize].iter().all(|batch| batch.count == 0 && batch.placed.is_empty());
         let bridges = self.bridges.casters.get(layer as usize).is_none_or(|casters| casters.ranges.is_empty());
-        let left_out = [Draw::LandmarkShadow, Draw::LandmarkFaint, Draw::BridgesShadow].iter().all(|&d| self.tuning.leaves_out(d));
+        let left_out = [Draw::LandmarkShadow, Draw::TreesShadow, Draw::LandmarkFaint, Draw::BridgesShadow].iter().all(|&d| self.tuning.leaves_out(d));
         left_out || (landmarks && bridges)
     }
 
-    fn draw_casters(&self, pass: &mut wgpu::RenderPass, layer: u32, faint: bool) -> Drawn {
-        let batch = &self.caster_batches[layer as usize][usize::from(faint)];
-        if batch.count == 0 && batch.placed.is_empty() { return Drawn::default(); }
+    fn draw_casters(&self, pass: &mut wgpu::RenderPass, layer: u32, draw: Draw) -> Drawn {
+        let batch = &self.caster_batches[layer as usize][usize::from(draw == Draw::LandmarkFaint)];
+        let trees = draw == Draw::TreesShadow;
+        let mine = |prototype: &Prototype| draw == Draw::LandmarkFaint || prototype.crown == trees;
+        let merged = batch.count > 0 && !trees;
+        if !merged && !batch.placed.iter().any(|(prototype, ..)| mine(prototype)) { return Drawn::default(); }
         let arena = &self.landmark_arena;
         pass.set_bind_group(1, &arena.bind_group, &[]);
         pass.set_vertex_buffer(0, arena.vertices.slice(..));
         // The cascade, the same for every instance (a stride of 0).
         pass.set_vertex_buffer(2, self.cascade_numbers.slice(u64::from(layer) * 4..));
         let mut drawn = Drawn::default();
-        if batch.count > 0 {
+        if merged {
             let indices = if batch.keys.len() == 1 { &arena.indices } else { batch.packed.as_ref().unwrap() };
             pass.set_vertex_buffer(1, self.identity_placements.slice(..));
             pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(batch.first..batch.first + batch.count, 0, 0..1);
             drawn = Drawn { draw_calls: 1, triangles: u64::from(batch.count) / 3 };
         }
-        for &(key, shape, at, instances) in &batch.placed {
+        for &(ref prototype, shape, at, instances) in batch.placed.iter().filter(|(prototype, ..)| mine(prototype)) {
             pass.set_vertex_buffer(1, batch.instances.as_ref().unwrap().slice(u64::from(at) * INSTANCE_BYTES..));
             pass.set_index_buffer(arena.indices.slice(..), wgpu::IndexFormat::Uint32);
-            let first = self.landmark_arena.held[&key].indices.0;
-            let indices = self.landmarks[&key].placed.as_ref().unwrap().shapes[shape].indices.clone();
+            let first = self.landmark_arena.held[&prototype.key].indices.0;
+            let indices = prototype.shapes[shape].indices.clone();
             pass.draw_indexed(first + indices.start..first + indices.end, 0, 0..instances);
             drawn.draw_calls += 1;
             drawn.triangles += indices.len() as u64 * u64::from(instances) / 3;

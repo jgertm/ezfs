@@ -1,0 +1,35 @@
+"""Existing vegetation from LANDFIRE 2025 (LF2025): its type, cover and height.
+
+One GeoTIFF of each for the box of the terrain, one arc second a cell, WGS 84,
+cut by the program's image server from the 30 m maps of the United States.
+Public domain. The codes are LANDFIRE's:
+https://landfire.gov/sites/default/files/CSV/LF2025/LF2025_EVT.csv
+
+The size is a whole number of the file's tiles of 128 cells, as the reader needs
+(landmark/vegetation/kinds.rs).
+
+The server makes the file for each request. The same request gives the same
+bytes (three requests on 2026-12-26). A file that differs fails on its checksum.
+"""
+
+module(name = "landfire")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+_URL = "https://lfps.usgs.gov/arcgis/rest/services/Landfire_LF2025/LF2025_{}_CONUS/ImageServer/exportImage" + \
+       "?bbox=-123.05,36.54666666666667,-120.91666666666667,38.68&bboxSR=4326&imageSR=4326&size=7680,7680" + \
+       "&format=tiff&pixelType=S16&interpolation=RSP_NearestNeighbor&compression=LZ77&f=image"
+
+[
+    http_file(
+        name = name,
+        downloaded_file_path = name + ".tif",
+        integrity = integrity,
+        url = _URL.format(product),
+    )
+    for name, product, integrity in [
+        ("type", "EVT", "sha256-MXKJ5yRncV42mtyn5zP0qQoSErNf315i5llAax40Y1g="),
+        ("cover", "EVC", "sha256-isl3YUmCV2VkuBtDVDiip9pjTh++1Dd6g6jF5+Jdd8Y="),
+        ("height", "EVH", "sha256-+HOOKJQQTvBS/TnWVkhzMIMv3tGM5v4LgvgQvuCDUmI="),
+    ]
+]

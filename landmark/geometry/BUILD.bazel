@@ -11,6 +11,7 @@ rust_library(
     deps = [
         "//geodesy",
         "//laps",
+        "//noise",
         "//terrain:format",
         "@crates//:glam",
         "@crates//:miniz_oxide",

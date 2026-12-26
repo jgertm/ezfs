@@ -13,7 +13,8 @@ use building::tile::Tile;
 use glam::{DVec3, Vec3};
 use landmark::bridges::{self, Node};
 use landmark::index::{Copies, Entry, Index, placed};
-use landmark::mesh::{PlacedLevel, material};
+use landmark::mesh::{PlacedLevel, Placement, material};
+use landmark::trees::{Trees, shapes};
 use sim::State;
 use sim::solid::{HARD, LEAVES, Place, Shape, Solid};
 use terrain::TileId;
@@ -117,9 +118,8 @@ enum Standing {
 /// The finish of a wind turbine's tower (`landmark/turbines`).
 const TOWER: u8 = material::AVIATION_WHITE;
 
-/// The finishes of crowns (`render/shaders/materials.wgsl`, 84 to 87).
 fn leaves(material: u8) -> bool {
-    material == material::FOLIAGE || (84..=87).contains(&material)
+    material == material::FOLIAGE || material::leaves(material)
 }
 
 /// What a file holds: by default nothing.
@@ -140,6 +140,7 @@ enum Under {
 impl File {
     pub fn read(self, bytes: &[u8]) -> Result<Read, String> {
         match (self.kind, self.source) {
+            (Kind::Landmark(Standing::Trees, _), _) => Ok(Read { solids: tree_solids(&Trees::decode(bytes)?), under: Under::Nothing }),
             (Kind::Landmark(standing, copies), _) => Ok(Read { solids: landmark_solids(&placed(bytes, copies.as_ref())?, standing), under: Under::Nothing }),
             (Kind::Bridges, _) => {
                 let tile = bridges::Tile::decode(bytes)?;
@@ -171,16 +172,36 @@ pub fn landmark(bytes: &[u8]) -> Result<Vec<Arc<Solid>>, String> {
 fn landmark_solids(level: &PlacedLevel, standing: Standing) -> Vec<Arc<Solid>> {
     let mesh = level.mesh();
     let corners: Vec<Vec3> = mesh.vertices.iter().map(|v| v.position).collect();
-    let places: Vec<Place> = level.placements.iter().map(|p| Place { translation: p.translation, rotation: p.rotation, scale: p.scale }).collect();
+    let places = places(&level.placements);
     let of = |crush: f64, take: &dyn Fn(u8) -> bool| {
         let indices: Vec<u32> = mesh.indices.chunks_exact(3).filter(|t| take(mesh.vertices[t[0] as usize].material)).flatten().copied().collect();
         Solid::new(mesh.origin, Shape::new(corners.clone(), &indices), places.clone(), crush).map(Arc::new)
     };
     match standing {
-        Standing::Trees => of(LEAVES, &|_| true).into_iter().collect(),
         Standing::Turbines => of(HARD, &|m| m == TOWER).into_iter().collect(),
-        Standing::All => of(HARD, &|m| !leaves(m)).into_iter().chain(of(LEAVES, &leaves)).collect(),
+        Standing::All | Standing::Trees => of(HARD, &|m| !leaves(m)).into_iter().chain(of(LEAVES, &leaves)).collect(),
     }
+}
+
+/// One solid for the trees of each kind.
+fn tree_solids(trees: &Trees) -> Vec<Arc<Solid>> {
+    let planted = trees.planted();
+    let mut first = 0;
+    planted
+        .stands
+        .iter()
+        .filter_map(|stand| {
+            let held = &planted.placements[first..first + stand.count as usize];
+            first += held.len();
+            let mesh = shapes(stand.kind).swap_remove(0).mesh;
+            let shape = Shape::new(mesh.vertices.iter().map(|v| v.position).collect(), &mesh.indices);
+            Solid::new(planted.origin, shape, places(held), LEAVES).map(Arc::new)
+        })
+        .collect()
+}
+
+fn places(placements: &[Placement]) -> Vec<Place> {
+    placements.iter().map(|p| Place { translation: p.translation, rotation: p.rotation, scale: p.scale }).collect()
 }
 
 fn building_solids(tile: &Tile) -> Vec<Arc<Solid>> {

@@ -1,0 +1,14 @@
+[
+    alias(
+        name = name,
+        actual = "@{}//file".format(name),
+        visibility = ["//visibility:public"],
+    )
+    for name in [
+        "type",
+        "cover",
+        "height",
+    ]
+]
+
+exports_files(["credits.toml"])

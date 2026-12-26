@@ -155,6 +155,8 @@ mod roots {
         page: Digest,
     }
 
+    // Serde's `with` calls it.
+    #[allow(dead_code)]
     pub fn serialize<S: Serializer>(roots: &BTreeMap<(u32, u32), Digest>, s: S) -> Result<S::Ok, S::Error> {
         s.collect_seq(roots.iter().map(|(&(x, y), &page)| Root { x, y, page }))
     }

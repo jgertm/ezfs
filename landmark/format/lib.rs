@@ -7,6 +7,7 @@
 //!   downloads it.
 //! - `occlusion`: how much of the sky each vertex of a shape sees past
 //!   the shape itself, baked into it.
+//! - `trees`: a tile of trees, and the shapes of their kinds.
 //! - `index`: the list of landmarks the page reads.
 //! - `budget`: what one landmark may cost the page.
 //! - `bridges`: every bridge of the map as the page draws them.
@@ -15,7 +16,7 @@
 //!
 //! The modules are `landmark/src/`'s; `//landmark` re-exports them
 //! with the rest.
-pub use landmark_geometry::{basis, bridges, mesh, occlusion, paving, plan};
+pub use landmark_geometry::{basis, bridges, mesh, occlusion, paving, plan, trees};
 
 #[path = "../src/index.rs"]
 pub mod index;

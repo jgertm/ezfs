@@ -55,6 +55,7 @@ land_set(
     name = "bay_area",
     beaches = "@openstreetmap//:norcal",
     habitat = "//assets/vegetation:habitat_cover.bin",
+    woods = "//assets/vegetation:floor.bin",
     background_level = 10,
     extent = [
         "-180",

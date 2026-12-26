@@ -89,6 +89,7 @@ The [scene data guide](assets/README.md) lists build and test targets.
 | Terrain and airports | Resolution and [ground covers](ground/README.md#limits) vary by region. Runway starts cover the conterminous United States. | [Scene data](assets/README.md) |
 | Buildings | Large steep roofs have no gables. | [Buildings](assets/README.md#regional-buildings) |
 | Landmarks | Survey gaps and bridge approaches use estimates. Many obstruction lights hover. | [Landmark accuracy](assets/landmarks/README.md#bridges) |
+| Trees | Trees cover only the Bay Area. | [Vegetation limits](assets/vegetation/README.md#limits) |
 | Collisions | Wheels strike nothing. | [Solids](solids/README.md#limits) |
 | Roads | Roads follow the terrain slope. Most widths and markings use design rules. | [Road and railway limits](road/README.md) |
 | Light | The sky, shadows, and night lights use approximations. | [Image limits](render/README.md) |
@@ -108,9 +109,9 @@ The [scene data guide](assets/README.md) lists build and test targets.
 | Datum | A reference for positions or heights. |
 | FMS | Flight management system. |
 | Geoid | A surface of equal gravity potential that approximates mean sea level. |
-| Lidar | A survey method that measures distance with laser. |
+| Lidar | Distance measurement with a laser. |
 | Scene | A view of a flight at a given place and time. |
-| Session record | The inputs and the clock of one native flight. A replay shows the flight again. |
+| Session record | The inputs and the clock of one native flight. |
 | Tile | Geographic data for one part of the world. |
 
 ## Credits

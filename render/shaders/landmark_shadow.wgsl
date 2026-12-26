@@ -36,6 +36,14 @@ fn vs(raw: VsIn, p: Placement, @location(11) cascade: u32) -> ShadowOut {
 #else
 fn vs(in: VsIn, @builtin(instance_index) cascade: u32) -> ShadowOut {
 #endif
+#if WHOLE_TREES
+    // `Draw::TreesShadow` has no parts to leave out by a `discard`, without
+    // which the GPU writes depth several times as fast: a tree casts whole
+    // or, narrower than a texel, not at all.
+    if 2.0 * p.scale.x < cascades.cascades[cascade].texel.x {
+        return ShadowOut(vec4f(2.0, 2.0, 0.5, 1.0), 0.0);
+    }
+#endif
     // A tunnel's inside casts no shadow: its shell already shades it.
     let own = in.material & 255u;
     if own >= 96u && own <= 98u {
@@ -51,6 +59,12 @@ fn vs(in: VsIn, @builtin(instance_index) cascade: u32) -> ShadowOut {
     return ShadowOut(clip, w.cover);
 }
 
+#if WHOLE_TREES
+@fragment
+fn fs() -> @location(0) vec4f {
+    return vec4f(1.0);
+}
+#else
 @fragment
 fn fs(in: ShadowOut) -> @location(0) vec4f {
 #if FADED
@@ -65,3 +79,4 @@ fn fs(in: ShadowOut) -> @location(0) vec4f {
     return vec4f(1.0);
 #endif
 }
+#endif

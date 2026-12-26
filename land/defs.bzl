@@ -47,12 +47,14 @@ def _land_set_impl(ctx):
         args.add("--beaches", ctx.file.beaches)
     if ctx.file.habitat:
         args.add("--habitat", ctx.file.habitat)
+    if ctx.file.woods:
+        args.add("--woods", ctx.file.woods)
     args.add("--report", report)
     args.add_all(dirs, expand_directories = False)
     ctx.actions.run(
         executable = ctx.executable._convert,
         arguments = [args],
-        inputs = [window, ctx.file.cmf, ctx.file.d65] + terrain + ([ctx.file.beaches] if ctx.file.beaches else []) + ([ctx.file.habitat] if ctx.file.habitat else []),
+        inputs = [window, ctx.file.cmf, ctx.file.d65] + terrain + ([ctx.file.beaches] if ctx.file.beaches else []) + ([ctx.file.habitat] if ctx.file.habitat else []) + ([ctx.file.woods] if ctx.file.woods else []),
         outputs = dirs + [report],
         mnemonic = "LandTiles",
         progress_message = "Land: the tiles of %{label}",
@@ -89,6 +91,7 @@ the leaf level, wherever the terrain has land.""",
         "background_level": attr.int(default = 0, doc = "Finest background colour level; zero uses leaf_level. Beyond this only sand and habitat neighbourhoods are built."),
         "beaches": attr.label(allow_single_file = [".pbf"]),
         "habitat": attr.label(allow_single_file = [".bin"]),
+        "woods": attr.label(allow_single_file = [".bin"], doc = "How much of the ground is the floor of a wood: landmark/vegetation/floor.rs."),
         "images": attr.label_list(mandatory = True, allow_files = [".jpg"], doc = "The twelve months' images, January first."),
         "extent": attr.string_list(mandatory = True, doc = "West, south, east and north of what the images cover, degrees."),
         "window": attr.string_list(mandatory = True, doc = "West, south, east and north of what the set needs of them, degrees."),

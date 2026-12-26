@@ -1,5 +1,6 @@
 # Separate Bazel modules, not packages of this one.
 third_party/geoids
+third_party/landfire
 third_party/gun_recordings
 third_party/natural_earth
 third_party/noaa_etopo

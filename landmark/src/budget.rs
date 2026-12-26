@@ -108,19 +108,13 @@ pub const EXCEPTIONS: &[Exception] = &[
         name: "Naval Air Station Alameda",
         budget: Budget { triangles: &[130_000, 66_000, 30_000, 9_500, 3_000], bytes: 8 << 20, ..BUDGET },
     },
-    // The region's trees, cut into tiles of 1/128 degree (22,426 of
-    // them, `TILES` in landmark/vegetation/main.rs): a tile, not a
-    // landmark. Its generator caps a tile at 163,840 triangles in the
-    // finest level and 81,920 in the second.
+    // The trees of a region, in tiles of 1/64 degree (landmark/src/trees.rs):
+    // a tile of 2.4 km², not a landmark. The most is 533,042, of a closed
+    // wood of 100 triangles a tree near by. The renderer draws a tile by runs
+    // of 32 trees, and thins them with the distance.
     Exception {
         name: "Bay Area trees *",
-        budget: Budget { triangles: &[180_000, 90_000, 30_000, 6_000, 3_000], ..BUDGET },
-    },
-    // San Francisco's street trees: 15 bands of species, cut into 94
-    // tiles of 1/128 degree. 39,000 triangles in the densest.
-    Exception {
-        name: "SF street trees *",
-        budget: Budget { triangles: &[82_000, 45_000, 30_000, 6_000, 3_000], ..BUDGET },
+        budget: Budget { triangles: &[600_000, 150_000, 30_000, 6_000, 3_000], ..BUDGET },
     },
 ];
 

@@ -502,7 +502,7 @@ struct VsOut {
     @location(10) own: f32,
 #if PLANTS
     // A plant's finish is its colour and roughness, the roughness below 0
-    // on a far one (`FAR_PLANT`).
+    // on a far one (`HARD_PLANT`).
     @location(11) @interpolate(flat) base: vec4f,
 #else
 #if PLACED
@@ -516,6 +516,16 @@ struct VsOut {
 #endif
 }
 
+#if FAR
+// A plant lit at its corners: its light with the haze on it, how much of the
+// pixel it covers, and its distance.
+struct FarOut {
+    @builtin(position) clip: vec4f,
+    @location(0) seen: vec3f,
+    @location(1) cover_distance: vec2f,
+}
+#endif
+
 // Up, at a point relative to the camera: away from the centre of the
 // earth, which is straight down from the camera.
 fn landmark_up(position: vec3f) -> vec3f {
@@ -525,7 +535,12 @@ fn landmark_up(position: vec3f) -> vec3f {
 #if PLANTS
 // A plant less than this many pixels wide has its shadows without the
 // sun's penumbra: the search for it is most of what a fragment costs.
-const FAR_PLANT = 8.0;
+const HARD_PLANT = 16.0;
+#if FAR
+const PLANT_SOFT = false;
+#else
+const PLANT_SOFT = true;
+#endif
 // A tree's trunk has the finish of ballast (`render::gpu::TRUNK`): its
 // colour and roughness in materials.wgsl.
 const TRUNK = 5u;
@@ -536,7 +551,11 @@ const NEAR_PLANT = 32.0;
 
 @vertex
 #if PLACED
+#if FAR
+fn vs(raw: VsIn, p: Placement) -> FarOut {
+#else
 fn vs(raw: VsIn, p: Placement) -> VsOut {
+#endif
 #if BATCH
     // Placed landmarks of one prototype drawn together (`Draw::Placed`):
     // each instance names its landmark's slot among the arena's parts,
@@ -626,7 +645,7 @@ fn vs(in: VsIn) -> VsOut {
 
 #if PLACED
     let crown_material = in.material & 255u;
-    if crown_material >= 84u && crown_material <= 87u {
+    if is_leaves(crown_material) {
         cover *= smoothstep(1.0, 2.0, 2.0 * p.scale.x / max(pixel, 1e-6));
     }
 #endif
@@ -651,7 +670,7 @@ fn vs(in: VsIn) -> VsOut {
 #if PLACED
     let finish = in.material & 255u;
     var record = finish_of(finish);
-    if finish >= 84u && finish <= 87u {
+    if is_leaves(finish) {
         // Stable across camera movement and LODs. Each root already carries
         // a seeded rotation; reuse it for modest warm/cool and value shifts.
         let tint = fract(p.rotation.z * 17.31);
@@ -697,7 +716,7 @@ fn vs(in: VsIn) -> VsOut {
     if record.form == BAYS { texture /= record.detail.xy; }
 #endif
 #endif
-    return VsOut(
+    let out = VsOut(
         clip,
         position,
         in.normal_light.xyz,
@@ -711,7 +730,7 @@ fn vs(in: VsIn) -> VsOut {
         haze.transmittance,
         half_thickness(in, -frame.sun_dir.xyz, normalize(cross(frame.sun_dir.xyz, frame.cam_up.xyz + vec3f(1e-6, 2e-6, 0.0)))),
 #if PLANTS
-        vec4f(record.color, select(record.roughness, -record.roughness, 2.0 * p.scale.x < FAR_PLANT * pixel)),
+        vec4f(record.color, select(record.roughness, -record.roughness, 2.0 * p.scale.x < HARD_PLANT * pixel)),
 #else
 #if PLACED
         vec4f(record.color, record.roughness), vec2f(record.metallic, record.grain),
@@ -719,6 +738,11 @@ fn vs(in: VsIn) -> VsOut {
 #endif
 #endif
     );
+#if FAR
+    return FarOut(clip, plant_seen(out), vec2f(clamp(cover, 0.0, 1.0), dot(position, frame.cam_forward.xyz)));
+#else
+    return out;
+#endif
 }
 
 #if PLANTS
@@ -737,10 +761,9 @@ fn leaves_lit(surface: Surface, light: Lighting, normal: vec3f, to_eye: vec3f, u
     return ((surface.color * (1.0 - f0) + 0.25 * f0) * shone + (surface.color + sheen) * round) / PI;
 }
 
-// The trees and the low plants (`render::gpu::Draw::Plants`): what `fs`
-// draws of a finish with only a colour and a roughness, worked out alone.
-@fragment
-fn fs(in: VsOut) -> FsOut {
+// The light of the trees and the low plants (`render::gpu::Draw::Plants`)
+// at the camera: what `fs` draws of a finish with only a colour and a roughness, worked out alone.
+fn plant_seen(in: VsOut) -> vec3f {
     let up = landmark_up(in.position);
     let normal = normalize(in.normal);
     let height = camera_radius() - ground_radius() + dot(in.position, frame.up.xyz);
@@ -750,14 +773,30 @@ fn fs(in: VsOut) -> FsOut {
     let surface = Surface(in.base.rgb, 0.0, abs(in.base.w), 0.04);
 #endif
     let sunlit = terrain_shadow_at(in.position) * aircraft_shadow(in.position + normal * 0.02)
-        * landmark_shadow_of(in.position, normal, in.own, 1.0, in.base.w >= 0.0) * cloud_shadow(in.position, height);
+        * landmark_shadow_of(in.position, normal, in.own, 1.0, PLANT_SOFT && in.base.w >= 0.0) * cloud_shadow(in.position, height);
     let light = lighting_of(in.sun, in.moon, in.sky * in.cover_light.y, up);
     let to_eye = normalize(-in.position);
     let luminance = leaves_lit(surface, light, normal, to_eye, up, sunlit) + spot_light(surface, normal, to_eye, in.position);
-    let seen = luminance * in.through + in.added;
+    return luminance * in.through + in.added;
+}
+
+#if FAR
+@fragment
+fn fs(in: FarOut) -> FsOut {
+    let cover = in.cover_distance.x;
+#if COUNT
+    return FsOut(counted(), distance_out(in.cover_distance.y, vec3f(0.0), vec3f(0.0)));
+#else
+    return FsOut(vec4f(compressed(in.seen) * cover, cover), distance_out(in.cover_distance.y, in.seen, vec3f(0.0)));
+#endif
+}
+#else
+@fragment
+fn fs(in: VsOut) -> FsOut {
 #if COUNT
     return FsOut(counted(), distance_out(dot(in.position, frame.cam_forward.xyz), vec3f(0.0), vec3f(0.0)));
 #else
+    let seen = plant_seen(in);
 #if DRY
     // The hybrid scene's solid pass (`Draw::PlantsLarge`): whole, and all of
     // a tree at the distance of its middle. A round crown recedes so fast at
@@ -770,6 +809,7 @@ fn fs(in: VsOut) -> FsOut {
 #endif
 #endif
 }
+#endif
 #else
 #if CHEAP
 // The houses small enough on screen to need no more than their faces'

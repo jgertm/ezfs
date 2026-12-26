@@ -1952,6 +1952,7 @@ dependencies = [
  "glam",
  "laps",
  "miniz_oxide 0.9.1",
+ "noise",
  "serde",
  "serde_json",
  "terrain",

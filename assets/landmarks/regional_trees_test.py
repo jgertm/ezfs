@@ -1,54 +1,120 @@
-"""Inspect the actual regional meshes, including their streaming payload size."""
+"""The trees that the page receives: how many, what they take, and whether the
+kinds stand where they do in the world. The file: landmark/src/trees.rs."""
+import collections
+import hashlib
 import json
 import math
-from pathlib import Path
 import struct
 import zlib
+from pathlib import Path
 
-root = Path("assets/landmarks")
-entries = json.loads((root / "regional_trees.entries.json").read_bytes())
-cells = set()
-count = 0
-hillside_latitudes = []
-for entry in entries:
-    levels = entry["levels"]
-    assert len(levels) == 3
-    path = Path(levels[0]["path"])
-    y, x, group, part = map(int, path.name.split(".")[0].split("_"))
-    cells.add((y, x))
-    body = zlib.decompress(path.read_bytes()[8:], -15)
-    instances, = struct.unpack_from("<I", body)
-    assert 0 < instances <= 4096
-    assert all(Path(level["path"]).stat().st_size == level["bytes"] for level in levels)
-    count += instances
-    # Tiles are 1/128 degree (TILES in landmark/vegetation/regional.rs).
-    if (y // 4, x // 4) == (math.floor(37.831 * 32), math.floor(-122.183 * 32)):
-        # Recover latitude from the shipped ECEF positions. At decimetre
-        # precision the old hillside sampler put many trunks on each row.
-        origin = struct.unpack_from("<3d", body, 4 + instances * 40)
-        for placement in struct.iter_unpack("<10f", body[4:4 + instances * 40]):
-            px, py, pz = (a+b for a,b in zip(origin, placement))
-            radius = math.hypot(px, py)
-            lat = math.atan2(pz, radius * (1 - 0.00669437999014))
-            for _ in range(3):
-                sinlat = math.sin(lat)
-                n = 6378137 / math.sqrt(1 - 0.00669437999014 * sinlat**2)
-                lat = math.atan2(pz + n * 0.00669437999014 * sinlat, radius)
-            hillside_latitudes.append(round(math.degrees(lat), 6))
+ROOT = Path("assets/landmarks")
+TILES = 64
+ROWS = 132
+KINDS = ["broadleaf", "live_oak", "oak", "eucalyptus", "redwood", "fir", "cedar", "pine", "cypress", "palm", "cactus", "agave"]
+CONIFERS = {"redwood", "fir", "cedar", "pine", "cypress"}
 
-assert len(hillside_latitudes) > 100
-assert len(set(hillside_latitudes)) > 0.8 * len(hillside_latitudes)
 
-# Independent coverage checks near nine county seats, allowing a few km
-# for the source to place a mapped tree or a woodland stand.
-for lat, lon in [(37.775,-122.419), (37.804,-122.271), (37.339,-121.895),
-                 (37.486,-122.232), (37.973,-122.531), (38.440,-122.714),
-                 (38.297,-122.287), (38.249,-122.040), (38.019,-122.134)]:
-    y, x = math.floor(lat * 128), math.floor(lon * 128)
-    assert any(max(abs(y-a), abs(x-b)) <= 8 for a,b in cells), (lat, lon)
-# Total includes the million-tree mapped and woodland baseline plus
-# the curb population. Bound baked instance counts and streaming sizes.
-assert 3_000_000 < count < 4_200_000, count
-payload = sum(level["bytes"] for entry in entries for level in entry["levels"])
-assert payload < 260_000_000, payload
-print(f"{count:,} regional crowns in {len(cells):,} occupied cells, {len(entries):,} batches, {payload:,} bytes")
+def decode(path):
+    """The kind and the height of each tree of a file, and the places of those with their own."""
+    encoded = path.read_bytes()
+    assert encoded[:4] == b"LMK4", path
+    body = zlib.decompress(encoded[8:], -15)
+    assert len(body) == struct.unpack_from("<I", encoded, 4)[0]
+    y, x = struct.unpack_from("<2i", body)
+    halved = body[12]
+    columns = max(1, round(ROWS * math.cos(math.radians((y + 0.5) / TILES))))
+    at = 14 + (ROWS * columns + 7) // 8
+    lattice = sum(byte.bit_count() for byte in body[14:at])
+    own, = struct.unpack_from("<I", body, at)
+    at += 4
+    short = lambda at, n: [body[at + k] + 256 * body[at + n + k] for k in range(n)]
+    east, north = short(at, own), short(at + 2 * own, own)
+    places = [((y + (n + 0.5) / 65536) / TILES, (x + (e + 0.5) / 65536) / TILES) for e, n in zip(east, north)]
+    at += 6 * own
+    count = lattice + own
+    kinds = [KINDS[k] for k in body[at:at + count]]
+    heights = [h / 8 for h in short(at + count, count)]
+    assert at + 5 * count == len(body)
+    return halved, kinds, heights, places
+
+
+def main():
+    entries = json.loads((ROOT / "regional_trees.entries.json").read_bytes())
+    tiles = {tuple(map(int, Path(e["levels"][0]["path"]).name.split(".")[0].split("_"))): e for e in entries}
+    assert len(tiles) == len(entries)
+    payload = sum(level["bytes"] for e in entries for level in e["levels"])
+    assert payload < 260_000_000, payload
+
+    def around(lat, lon, reach=0):
+        """The trees of the tile that a place is in, and of `reach` tiles round it."""
+        kinds, heights = [], []
+        for y in range(math.floor(lat * TILES) - reach, math.floor(lat * TILES) + reach + 1):
+            for x in range(math.floor(lon * TILES) - reach, math.floor(lon * TILES) + reach + 1):
+                if (y, x) in tiles:
+                    levels = tiles[y, x]["levels"]
+                    whole = decode(Path(levels[0]["path"]))
+                    kinds += whole[1]
+                    heights += whole[2]
+                    for n, level in enumerate(levels):
+                        path = Path(level["path"])
+                        assert path.stat().st_size == level["bytes"]
+                        assert hashlib.sha256(path.read_bytes()).hexdigest()[:16] == level["digest"]
+                        halved, coarser, *_ = decode(path)
+                        assert halved == 2 * n and len(coarser) <= len(whole[1]) / 4**n + len(KINDS)
+        return kinds, heights
+
+    # What is known to grow in a place: the least and the most of its trees
+    # that are of some kinds, and how many stand on a hectare at least.
+    redwood, oaks = {"redwood"}, {"oak", "live_oak"}
+    for name, lat, lon, kinds, least, most, dense in [
+        ("Big Basin", 37.172, -122.222, redwood, 0.45, 0.9, 30),
+        ("Muir Woods", 37.892, -122.572, redwood | {"fir"}, 0.5, 1.0, 30),
+        ("Butano", 37.21, -122.32, redwood | {"fir"}, 0.5, 1.0, 30),
+        ("Redwood Regional Park", 37.808, -122.150, redwood, 0.08, 0.6, 20),
+        ("Mount Hamilton", 37.341, -121.643, redwood, 0.0, 0.01, 3),
+        ("Mount Hamilton", 37.341, -121.643, oaks, 0.4, 1.0, 3),
+        ("Mount Diablo", 37.882, -121.914, redwood, 0.0, 0.01, 3),
+        ("the hills of Livermore", 37.60, -121.70, oaks, 0.5, 1.0, 0),
+        ("Palo Alto", 37.443, -122.150, CONIFERS, 0.12, 0.35, 8),
+        ("Menlo Park", 37.455, -122.180, CONIFERS, 0.18, 0.35, 8),
+        ("San Jose", 37.310, -121.900, CONIFERS, 0.12, 0.35, 5),
+        ("the Presidio", 37.797, -122.470, {"eucalyptus", "cypress", "pine"}, 0.4, 1.0, 5),
+    ]:
+        found, heights = around(lat, lon)
+        area = (111_320 / TILES) ** 2 * math.cos(math.radians(lat)) / 10_000
+        share = sum(k in kinds for k in found) / max(1, len(found))
+        print(f"{name}: {len(found) / area:.0f} a hectare, {100 * share:.0f} % {'/'.join(sorted(kinds))}, the highest {max(heights, default=0):.0f} m, {dict(collections.Counter(found).most_common(4))}")
+        assert least <= share <= most, (name, share)
+        assert len(found) / area >= dense, name
+
+    # Old redwoods stand above their wood, and those of the suburbs above the roofs.
+    assert max(around(37.892, -122.572)[1]) > 60
+    kinds, heights = around(37.443, -122.150)
+    tall = sorted(h for k, h in zip(kinds, heights) if k == "redwood")
+    assert tall[len(tall) // 2] > 20, tall[len(tall) // 2]
+
+    # Trees by each county seat: https://www.counties.org/county-map
+    for lat, lon in [(37.775, -122.419), (37.804, -122.271), (37.339, -121.895), (37.486, -122.232), (37.973, -122.531), (38.440, -122.714), (38.297, -122.287), (38.249, -122.040), (38.019, -122.134)]:
+        assert len(around(lat, lon)[0]) > 500, (lat, lon)
+
+    # Two street trees of San Francisco's inventory, records 3 and 4, are at
+    # their surveyed places, to what the file rounds them to.
+    for lat, lon in [(37.786528, -122.471140), (37.786301, -122.471304)]:
+        places = decode(Path(tiles[math.floor(lat * TILES), math.floor(lon * TILES)]["levels"][0]["path"]))[3]
+        off = min(math.hypot((a - lat) * 111_320, (b - lon) * 111_320 * math.cos(math.radians(lat))) for a, b in places)
+        assert off < 0.1, off
+
+    # None on a runway or beside it: the middle of each, and 40 m either side.
+    for name, a, b in [("SFO 28R", (37.6135, -122.3571), (37.6287, -122.3933)), ("PAO 31", (37.4567, -122.1121), (37.4655, -122.1180))]:
+        for n in range(21):
+            lat, lon = (p + (q - p) * n / 20 for p, q in zip(a, b))
+            tile = tiles.get((math.floor(lat * TILES), math.floor(lon * TILES)))
+            for p, q in decode(Path(tile["levels"][0]["path"]))[3] if tile else []:
+                assert math.hypot((p - lat) * 111_320, (q - lon) * 111_320 * math.cos(math.radians(lat))) > 40, (name, p, q)
+
+    print(f"{len(entries):,} tiles, {payload:,} bytes")
+
+
+if __name__ == "__main__":
+    main()

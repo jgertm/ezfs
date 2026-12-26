@@ -45,7 +45,7 @@ use std::collections::HashMap;
 
 use glam::{DVec2, DVec3, Mat3, Mat4, Quat, Vec3};
 
-pub use thin::FAR_CROWN;
+pub use thin::{CLOSED_CROWN, CLOSED_FAR, FAR_CROWN, NEAR_CROWN};
 pub use gpu::ACQUIRE;
 pub use gpu::{DAY_ELEVATION, Daylight, Failure, FailureKind, FrameTime, GlowPlane, Late, NO_WEBGPU, NativeTarget, OFFSCREEN_FORMAT, PaintShown, PreparedLandmark, PreparedTile, Renderer, SHAPE_ERROR, SceneSamples, Tuning, account, fitted, scaled, tile_bytes, webgpu};
 #[cfg(feature = "naga")]

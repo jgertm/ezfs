@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 /// Metres in a degree of latitude, mean of the WGS 84 meridian.
 const DEGREE: f64 = 111_132.954;
 
-/// What a tree is. Each kind is one crown shape of the regional trees
-/// (`write_levels`, landmark/vegetation/main.rs).
+/// What a tree is. `surveyed_kind` in
+/// landmark/vegetation/regional.rs gives the shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {

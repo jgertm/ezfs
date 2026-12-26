@@ -93,15 +93,36 @@ browser_test(
 
 exports_files(["deck.json"])
 
-browser_test(
-    name = "sf_trees_view_test",
-    srcs = ["sf_trees_view_test.rs"],
-    data = ["//server"],
-    env = {"SERVER": "$(rootpath //server)"},
-    size = "large",
-    tags = ["cpu:4", "manual"],
-    deps = [":gallery", "//browser"],
-)
+# Where the trees are of different kinds.
+TREES_VIEWS = {
+    "bigbasin_low": "lat=37.160&lon=-122.215&heading=340&agl=150&pitch=-4",
+    "bigbasin_high": "lat=37.150&lon=-122.215&heading=340&agl=900&pitch=-12",
+    "lahonda": "lat=37.335&lon=-122.265&heading=215&agl=180&pitch=-4",
+    "muir": "lat=37.885&lon=-122.560&heading=330&agl=200&pitch=-8",
+    "oakland_hills": "lat=37.790&lon=-122.150&heading=330&agl=250&pitch=-6",
+    "oak_hills": "lat=37.360&lon=-121.700&heading=130&agl=250&pitch=-5",
+    "san_francisco": "lat=37.768&lon=-122.440&heading=275&agl=200&pitch=-6",
+    "palo_alto": "lat=37.4460&lon=-122.1400&heading=225&agl=110&pitch=-5",
+    "menlo_park": "lat=37.4600&lon=-122.1700&heading=215&agl=110&pitch=-5",
+    "sunset": "lat=37.335&lon=-122.265&heading=250&agl=180&pitch=-3&date=2026-06-16&time=02:55",
+}
+
+[
+    browser_test(
+        name = "trees_%s_view_test" % name,
+        srcs = ["trees_view_test.rs"],
+        crate_root = "trees_view_test.rs",
+        data = ["//server:stage"],
+        env = {
+            "SERVER": "$(rootpath //server:stage)",
+            "VIEW": view,
+        },
+        size = "large",
+        tags = ["cpu:4", "manual"],
+        deps = [":gallery", "//browser"],
+    )
+    for name, view in TREES_VIEWS.items()
+]
 
 browser_test(
     name = "habitat_view_test",

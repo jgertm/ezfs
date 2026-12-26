@@ -95,7 +95,7 @@ pub async fn open(vegetation: bool) -> Result<Shared, Error> {
 }
 
 // The tiles of trees go where the last of their crowns has shrunk away.
-const _: () = assert!(index::FAR_CROWN as f32 == render::FAR_CROWN);
+const _: () = assert!(index::FAR_CROWN as f32 == render::FAR_CROWN && index::NEAR_CROWN as f32 == render::NEAR_CROWN && index::CLOSED_CROWN as f32 == render::CLOSED_CROWN && index::CLOSED_FAR as f32 == render::CLOSED_FAR);
 
 /// How many of the cascades, the finest first, trees cast into: to 900 m.
 const TREE_CASCADES: usize = 3;
@@ -625,6 +625,9 @@ impl Landmarks {
                 budget = budget.saturating_sub(mesh.bytes);
                 self.in_flight.remove(&level);
             }
+            if mesh.of_trees() && !renderer.has_trees() {
+                renderer.upload_trees(&tree_kinds());
+            }
             renderer.upload_landmark(key(level), mesh);
             match pavement {
                 Some((pavement, chunks)) => {
@@ -664,43 +667,69 @@ impl Landmarks {
     }
 }
 
+/// The vertices of a mesh as the renderer takes them.
+fn vertices(mesh: &landmark::mesh::Mesh) -> Vec<render::landmark::Vertex> {
+    mesh.vertices
+        .iter()
+        .map(|v| {
+            render::landmark::Vertex::new(
+                v.position.to_array(),
+                v.reach_right.to_array(),
+                v.reach_up.to_array(),
+                [v.uv[0], v.uv[1], v.reach],
+                v.normal.to_array(),
+                v.light,
+                v.texture,
+                v.material as u32,
+            )
+        })
+        .collect()
+}
+
+fn placements(placements: &[landmark::mesh::Placement]) -> Vec<render::landmark::Placement> {
+    let place = |(n, p): (usize, &landmark::mesh::Placement)| render::landmark::Placement { translation: p.translation.to_array(), rotation: p.rotation.to_array(), scale: p.scale.to_array(), ordinal: n as u32 };
+    placements.iter().enumerate().map(place).collect()
+}
+
+/// Each kind of tree as the renderer takes it, in the order of `Kind::ALL`.
+fn tree_kinds() -> Vec<render::landmark::TreeKind> {
+    use landmark::trees::{Kind, Leaves, shapes};
+    let kind = |kind: Kind| render::landmark::TreeKind {
+        shapes: shapes(kind).into_iter().map(|shape| render::landmark::TreeShape { vertices: vertices(&shape.mesh), indices: shape.mesh.indices, error: shape.error }).collect(),
+        leaves: match kind.form().leaves {
+            Leaves::Lumps => render::landmark::Leaves::Lumps,
+            Leaves::Layers(n) => render::landmark::Leaves::Layers(n),
+            Leaves::Fronds => render::landmark::Leaves::Fronds,
+        },
+    };
+    Kind::ALL.into_iter().map(kind).collect()
+}
+
+/// A landmark's file at one level, as the renderer takes it.
+pub(crate) fn prepared(bytes: &[u8], copies: Option<&index::Copies>, airport: bool, tolerance: f32) -> Result<render::PreparedLandmark, String> {
+    if !bytes.starts_with(&landmark::trees::MAGIC) {
+        return Ok(render::PreparedLandmark::new(mesh(&index::placed(bytes, copies)?, airport)?, tolerance));
+    }
+    let trees = landmark::trees::Trees::decode(bytes)?;
+    let planted = trees.planted();
+    Ok(render::PreparedLandmark::trees(render::landmark::Trees {
+        origin: planted.origin,
+        placements: placements(&planted.placements),
+        stands: planted.stands.iter().map(|stand| (stand.kind as usize, stand.count)).collect(),
+        halved: trees.halved,
+        closed: trees.closed,
+    }))
+}
+
 /// A mesh as the renderer takes it.
-pub(crate) fn mesh(level: &PlacedLevel, airport: bool) -> Result<render::landmark::Mesh, String> {
+fn mesh(level: &PlacedLevel, airport: bool) -> Result<render::landmark::Mesh, String> {
     let mesh = level.mesh();
     if mesh.lines.len() > render::landmark::MAX_LINES {
         return Err(format!("{} lines; the renderer draws {}", mesh.lines.len(), render::landmark::MAX_LINES));
     }
-    let vertices = |mesh: &landmark::mesh::Mesh| -> Vec<render::landmark::Vertex> {
-        mesh.vertices
-            .iter()
-            .map(|v| {
-                render::landmark::Vertex::new(
-                    v.position.to_array(),
-                    v.reach_right.to_array(),
-                    v.reach_up.to_array(),
-                    [v.uv[0], v.uv[1], v.reach],
-                    v.normal.to_array(),
-                    v.light,
-                    v.texture,
-                    v.material as u32,
-                )
-            })
-            .collect()
-    };
-    let crowns = if level.placements.is_empty() { Vec::new() } else { level.model.crowns() };
     Ok(render::landmark::Mesh {
         airport,
-        placements: level.placements.iter().enumerate().map(|(n, p)| render::landmark::Placement {
-            translation: p.translation.to_array(), rotation: p.rotation.to_array(),
-            scale: p.scale.to_array(), ordinal: n as u32,
-        }).collect(),
-        coarser: crowns
-            .into_iter()
-            .map(|(model, error)| {
-                let mesh = model.mesh();
-                render::landmark::Coarser { vertices: vertices(&mesh), indices: mesh.indices, error }
-            })
-            .collect(),
+        placements: placements(&level.placements),
         origin: mesh.origin,
         vertices: vertices(&mesh),
         indices: mesh.indices,
@@ -932,7 +961,7 @@ async fn fetch(landmarks: &Shared, level: Level, paved: bool) -> Result<(), Erro
         let l = &entry.levels[level.1];
         (format!("{}?v={}", l.path, l.digest), entry.copies.clone(), l.tolerance as f32, l.pavement.is_some(), l.pavement.as_ref().filter(|_| paved).map(|p| format!("{}?v={}", p.path, p.digest)))
     };
-    let mesh = assets::load_decoded(&address, move |bytes| Ok(render::PreparedLandmark::new(mesh(&index::placed(&bytes, copies.as_ref())?, airport)?, tolerance))).await?;
+    let mesh = assets::load_decoded(&address, move |bytes| prepared(&bytes, copies.as_ref(), airport, tolerance)).await?;
     // An airport's pavement comes with its level, and is drawn with it.
     let pavement = match paved {
         Some(at) => Some(load_paving(&at, false).await?),

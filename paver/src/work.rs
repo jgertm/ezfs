@@ -14,6 +14,8 @@ pub mod grid {
     use super::*;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use std::collections::BTreeMap;
+    // Serde's `with` calls it.
+    #[allow(dead_code)]
     pub fn serialize<S: Serializer, T: Serialize>(
         grid: &BTreeMap<TileId, T>,
         serializer: S,

@@ -1,0 +1,10 @@
+[[source]]
+name = "LANDFIRE 2025 Existing Vegetation Type, Cover and Height"
+provider = "LANDFIRE, U.S. Department of the Interior Geological Survey and U.S. Department of Agriculture Forest Service"
+licence = "Public domain (U.S. Government work)"
+licence_statement = '"These data are marked with a Creative Common CC0 1.0 Universal License. These data are in the public domain and do not have any use constraints." So the metadata of an earlier edition of the cover map.'
+licence_source = "https://data.usgs.gov/datacatalog/metadata/USGS.68cc6e49d4be021763ac719e.xml"
+licence_checked = "2026-12-26"
+url = "https://landfire.gov/vegetation/evt"
+use = "Which trees the woods of the Bay Area have, how close they stand and how tall they are."
+changes = "The build plants trees by it. Each tree stands at a random place in its wood."

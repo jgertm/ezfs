@@ -1,0 +1,38 @@
+{
+  "classes": {
+    "7015": {"redwood": 74, "fir": 19, "live_oak": 7},
+    "7043": {"live_oak": 27, "fir": 36, "redwood": 32, "oak": 3, "broadleaf": 2},
+    "7113": {"live_oak": 86, "oak": 8, "broadleaf": 6},
+    "7014": {"live_oak": 50, "pine": 20, "fir": 20, "oak": 10},
+    "7114": {"pine": 42, "oak": 40, "live_oak": 18},
+    "7265": {"oak": 66, "pine": 24, "live_oak": 10},
+    "7264": {"oak": 95, "pine": 5},
+    "7029": {"oak": 55, "live_oak": 35, "broadleaf": 10},
+    "7112": {"oak": 94, "live_oak": 6},
+    "7027": {"fir": 45, "pine": 40, "oak": 15},
+    "7030": {"pine": 45, "fir": 30, "oak": 25},
+    "7034": {"pine": 45, "cypress": 25, "live_oak": 30},
+    "7177": {"pine": 62, "cypress": 38},
+    "7260": {"oak": 85, "pine": 8, "fir": 7},
+    "7261": {"oak": 56, "fir": 24, "pine": 20},
+    "7151": {"broadleaf": 74, "oak": 20, "live_oak": 6},
+    "9129": {"broadleaf": 62, "live_oak": 30, "oak": 8},
+    "9302": {"eucalyptus": 48, "pine": 20, "live_oak": 18, "cypress": 14},
+    "7920": {"broadleaf": 70, "oak": 20, "live_oak": 10},
+    "7921": {"live_oak": 32, "eucalyptus": 22, "redwood": 22, "pine": 14, "cypress": 10},
+    "7922": {"live_oak": 35, "broadleaf": 25, "redwood": 18, "pine": 12, "eucalyptus": 10},
+    "7930": {"broadleaf": 70, "oak": 20, "live_oak": 10},
+    "7931": {"live_oak": 32, "eucalyptus": 22, "redwood": 22, "pine": 14, "cypress": 10},
+    "7932": {"live_oak": 35, "broadleaf": 25, "redwood": 18, "pine": 12, "eucalyptus": 10}
+  },
+  "other": {"live_oak": 50, "broadleaf": 30, "oak": 20},
+  "tall": {"above": 31, "kinds": {"redwood": 40, "eucalyptus": 28, "fir": 22, "pine": 10}},
+  "orchards": [7960, 7980],
+  "gardens": {
+    "7296": 0.42, "7297": 0.30, "7298": 0.10, "7299": 0.24,
+    "7900": 0.60, "7901": 0.62, "7902": 0.60,
+    "7903": 0.12, "7904": 0.25,
+    "7910": 0.60, "7911": 0.62, "7912": 0.60,
+    "7913": 0.12, "7914": 0.25
+  }
+}
