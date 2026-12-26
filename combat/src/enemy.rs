@@ -102,6 +102,11 @@ const GOES_ON: f64 = 0.09;
 const ERRS: f64 = 0.045;
 const ERRS_ACE: f64 = 0.003;
 
+/// What the guns do in a second, in hits of a 20 mm shell, with which a
+/// burst is as long as that; weaker guns fire longer, up to twice. The six
+/// guns of the Corsair do 28.
+const WEIGHT: f64 = 28.0;
+
 /// How near behind the player it settles, m, and within what angle of the
 /// player's tail, rad; how long until it is settled, s, and how long until
 /// that is gone when it is shaken off. One settled turns as hard as an ace,
@@ -429,7 +434,7 @@ fn think(e: Enemy, ac: &Aircraft, earth: &Earth, player: &Player, hazards: &[Haz
     let again = again + (LOOKS - again) * settled;
     let shoots = |within: f64| player.game && sees && far < near && aim.is_some_and(|(_, off)| off < within);
     let burst = e.burst.filter(|b| now - b < again).or_else(|| shoots(SURE).then_some(now));
-    let fires = burst.is_some_and(|b| now - b < 0.35 + 0.5 * e.skill + HOLDS_ON * settled) && shoots(GOES_ON);
+    let fires = burst.is_some_and(|b| now - b < (0.35 + 0.5 * e.skill + HOLDS_ON * settled) * longer(ac)) && shoots(GOES_ON);
 
     // One that crosses faster than it can turn is not to be aimed at: it
     // would fly by outside the turn. It goes for the player's tail instead.
@@ -492,6 +497,12 @@ fn think(e: Enemy, ac: &Aircraft, earth: &Earth, player: &Player, hazards: &[Haz
     let (way, pull, near) = clear(way, pull, most, s, earth, &here, e.order.way, corner);
     let pull = if rests && !near { pull.min(RESTING) } else { pull };
     Enemy { tired, rests, mind, threatened, since, saw, fires, burst, order: Order { way, pull, speed }, ..e }
+}
+
+/// How much longer its bursts are for what its guns are (`WEIGHT`).
+fn longer(ac: &Aircraft) -> f64 {
+    let does: f64 = ac.batteries().map(|g| g.muzzles.len() as f64 * 0.5 * (g.rate[0] + g.rate[1]) * g.round.damage).sum();
+    (WEIGHT / does).clamp(1.0, 2.0)
 }
 
 /// The way that brings the sight to where it sees the player, and keeps it
