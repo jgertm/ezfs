@@ -1,0 +1,12 @@
+[package]
+name = "lessons"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[dependencies]
+combat = { path = "../combat" }
+glam = { workspace = true }
+serde = { workspace = true }
+session = { path = "../session" }
+sim = { path = "../sim" }

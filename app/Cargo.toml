@@ -19,6 +19,7 @@ clouds = { path = "../clouds" }
 combat = { path = "../combat" }
 input = { path = "../input" }
 landmark = { path = "../landmark" }
+lessons = { path = "../lessons" }
 lights = { path = "../lights" }
 js-sys = { workspace = true }
 model = { path = "../model" }

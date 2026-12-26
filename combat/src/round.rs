@@ -468,16 +468,26 @@ pub fn begin(ac: &Aircraft, earth: &Earth, place: &Place) -> Combat {
     let posts = field::posts(earth, place);
     let enemies = field::enemies(ac, earth, place, &posts, targets.len());
     targets.extend(enemies.iter().map(target));
+    Combat { gates: field::gates(earth, place), posts, ..of(ac, field::seed(place), targets, enemies) }
+}
+
+/// A round against these enemies alone: nothing floats, and no wave comes
+/// after them. Each one's `target` is its place among them.
+pub fn duel(ac: &Aircraft, place: [u32; 3], enemies: Vec<Enemy>) -> Combat {
+    of(ac, place, enemies.iter().map(target).collect(), enemies)
+}
+
+fn of(ac: &Aircraft, place: [u32; 3], targets: Vec<Target>, enemies: Vec<Enemy>) -> Combat {
     Combat {
-        place: field::seed(place),
+        place,
         steps: 0,
         chosen: (!targets.is_empty()).then_some(0),
         targets,
         enemies,
         wave: 0,
         next: None,
-        gates: field::gates(earth, place),
-        posts,
+        gates: Vec::new(),
+        posts: Vec::new(),
         utc: None,
         light: Light::default(),
         peace: false,

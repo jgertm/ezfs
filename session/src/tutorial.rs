@@ -90,8 +90,14 @@ fn section(id: &str) -> &'static Section {
 }
 
 /// The words of a step for a family, or None where the family does not
-/// see it. A section with one `text` line has the same words for all.
+/// see it.
 pub fn words(id: &str, family: Family) -> Option<&'static str> {
+    said(section(id), family)
+}
+
+/// The words of a section for a family, if it has any. One with one `text`
+/// line has the same words for all.
+pub fn said(section: &Section, family: Family) -> Option<&str> {
     let kind = match family {
         Family::Keys => "keys",
         Family::Mouse => "mouse",
@@ -99,7 +105,7 @@ pub fn words(id: &str, family: Family) -> Option<&'static str> {
         Family::Stick => "stick",
         Family::Touch => "touch",
     };
-    let lines = &section(id).lines;
+    let lines = &section.lines;
     let line = lines.iter().find(|(k, _)| k == kind).or_else(|| lines.iter().find(|(k, _)| k == "text"))?;
     (line.1 != "(not shown)").then_some(line.1.as_str())
 }
@@ -705,6 +711,31 @@ pub fn key_name(code: &str) -> String {
     }
 }
 
+/// Whether a `[NAME]` that a family is shown is a name the game gives one of
+/// its controls: a key of the keyboard, a pad's input as the help says it, a
+/// touch control's label. For the tests of the scripts.
+pub fn names_a_control(name: &str, family: Family) -> bool {
+    use input::device::{At, gamepad, keyboard};
+    let on = |name: &str, label: &str| {
+        let words: Vec<&str> = label.split([' ', '/']).filter(|w| !w.is_empty()).collect();
+        let wanted: Vec<&str> = name.split(' ').collect();
+        words.windows(wanted.len()).any(|w| w == wanted.as_slice())
+    };
+    match family {
+        Family::Mouse if name == "LEFT BUTTON" => true,
+        Family::Keys | Family::Mouse => keyboard().controls.iter().any(|c| matches!(&c.at, At::Key(code) if key_name(code) == name)),
+        Family::Pad => {
+            PAD_PLACES.iter().any(|(n, _)| *n == name) || input::help::ROWS.iter().any(|r| on(name, &input::help::label(gamepad(), r).to_uppercase().replace("LEFT STICK", "L STICK")))
+        }
+        Family::Stick => ["STICK", "TWIST", "THROTTLE"].contains(&name) || STICK_PLACES.iter().any(|(n, _)| *n == name),
+        // In a fight BRAKE is FIRE (`input::touch::view`).
+        Family::Touch => {
+            let label = |c: &input::touch::Control| c.label(input::touch::Mode::Flight).replace('\n', " ");
+            [input::touch::STICK_LABEL, "FIRE"].contains(&name) || input::touch::CONTROLS.iter().any(|c| label(c).trim_matches(['<', '>', ' ']) == name)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -714,31 +745,11 @@ mod tests {
     /// help says it, a touch control's label.
     #[test]
     fn every_control_the_words_name_is_one_the_game_has() {
-        use input::device::{At, gamepad, keyboard};
-        let code = |at: &At| if let At::Key(code) = at { key_name(code) } else { String::new() };
-        let keys: Vec<String> = keyboard().controls.iter().map(|c| code(&c.at)).collect();
-        let pad: Vec<String> = input::help::ROWS.iter().map(|r| input::help::label(gamepad(), r).to_uppercase().replace("LEFT STICK", "L STICK")).collect();
-        let touch: Vec<String> = input::touch::CONTROLS
-            .iter()
-            .map(|c| c.label(input::touch::Mode::Flight).replace('\n', " ").trim_matches(['<', '>', ' ']).to_string())
-            .chain([input::touch::STICK_LABEL.to_string()])
-            .collect();
-        let in_label = |name: &str, label: &str| {
-            let words: Vec<&str> = label.split([' ', '/']).filter(|w| !w.is_empty()).collect();
-            let wanted: Vec<&str> = name.split(' ').collect();
-            words.windows(wanted.len()).any(|w| w == wanted.as_slice())
-        };
         for (n, step) in STEPS.iter().enumerate() {
             for family in [Family::Keys, Family::Mouse, Family::Pad, Family::Stick, Family::Touch] {
                 let Some(words) = words(step.id, family).filter(|_| shown(n, family)) else { continue };
                 for name in keycaps(words) {
-                    let known = match family {
-                        Family::Keys | Family::Mouse => keys.iter().any(|k| k == name),
-                        Family::Pad => PAD_PLACES.iter().any(|(n, _)| *n == name) || pad.iter().any(|l| in_label(name, l)),
-                        Family::Stick => ["STICK", "TWIST", "THROTTLE"].contains(&name) || STICK_PLACES.iter().any(|(n, _)| *n == name),
-                        Family::Touch => touch.iter().any(|l| l == name),
-                    };
-                    assert!(known, "{} for {family:?}: [{name}] names no control the game has", step.id);
+                    assert!(names_a_control(name, family), "{} for {family:?}: [{name}] names no control the game has", step.id);
                 }
             }
         }

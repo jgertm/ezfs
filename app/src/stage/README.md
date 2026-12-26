@@ -1,7 +1,7 @@
 # Scene page
 
 The scene page draws the picture alone. The gallery uses it for stills and clips.
-`//app:stage` is the app crate with `--cfg=stage`. The build omits the menus, the touch controls, and the tutorial.
+`//app:stage` is the app crate with `--cfg=stage`. The build omits the menus, the touch controls, the tutorial, and the fighter lessons.
 The files in this directory replace those modules with empty functions.
 
 `//web:stage_site` holds `web/stage.html`, `//app:stage`, and the scene data. It has no build stamp, sound, About page, or icons.

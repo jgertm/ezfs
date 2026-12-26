@@ -111,6 +111,11 @@ mod scene;
 mod settings;
 mod start;
 #[cfg(not(stage))]
+mod lesson;
+#[cfg(stage)]
+#[path = "stage/lesson.rs"]
+mod lesson;
+#[cfg(not(stage))]
 mod tutorial;
 mod tutorial_words;
 #[cfg(stage)]
@@ -298,6 +303,8 @@ struct App {
     tutorial_offer: Option<f64>,
     /// Until when, UTC seconds, the end's line shows.
     tutorial_end: Option<f64>,
+    /// The fighter lesson that runs (`lesson`).
+    lesson: lesson::State,
     /// What `data-flight` last said: see `frame`.
     flight_shown: String,
     /// A start made on the terrain that was loaded, to be made again on
@@ -1200,7 +1207,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let family = tutorial::family(app);
     let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused };
     let water = |lat: f64, lon: f64| map::is_water(&app.map, &app.site, &cache.tiles, lat.to_degrees(), lon.to_degrees());
-    let (flight, mut view, telemetry, load_factor, waiting, datum_height, camera_height, heard, passing, run, combat, sight, smoke) = with_solids(&app.geoid, &cache.tiles, air(&app.flight), app.marine.as_ref(), &water, &solids, app.start.settings.damage, |earth| {
+    let (flight, mut view, telemetry, load_factor, waiting, datum_height, camera_height, heard, passing, run, lesson, combat, sight, smoke) = with_solids(&app.geoid, &cache.tiles, air(&app.flight), app.marine.as_ref(), &water, &solids, app.start.settings.damage, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
@@ -1216,16 +1223,19 @@ fn frame(app: &mut App, now: f64) -> bool {
                 let (run, flight) = session::tutorial::frame(&world, session::tutorial::field(&world), &run, &app.flight, &inputs, &asked, dt);
                 (flight, Some(run))
             }
-            run if waiting || app.pause.is_some() || app.replay_hold => (app.flight, run),
+            run if waiting || app.pause.is_some() || app.replay_hold || lesson::stands(&app.lesson) => (app.flight, run),
             run => (flight::tick_along(&app.aircraft, earth, app.start.path.as_deref(), &app.flight, &inputs, dt), run),
         };
         let sky = matches!(app.noise, Noise::There).then_some(app.flight.utc);
         let flown = flight.state;
+        let combat = lesson::told(&app.lesson, combat, &app.flight.state);
         let (combat, sight) = air_combat::frame(&app.aircraft, earth, combat, &app.flight, &mut flight, sky, app.start.fight.is_some(), !app.start.settings.enemy_fire);
         // Nor is a crash shown that the player had no part in: a recording
         // can end just before the real one. A move of the stick lets go of
         // the autopilot, and the flight is the player's.
         let recorded = app.start.path.is_some() && app.flight.autopilot.engaged;
+        let on = if waiting || app.pause.is_some() || app.replay_hold { 0.0 } else { dt };
+        let lesson = lesson::advance(&app.lesson, &app.aircraft, &flight, before.stalled, combat.as_ref(), on);
         if app.tutorial.is_none() && !recorded {
             flight = ending::after(&app.aircraft, earth, &app.flight, &flown, &flight, combat.as_ref());
         }
@@ -1297,7 +1307,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let passing = air_combat::passing(&app.aircraft, earth, combat.as_ref(), &flight, view.camera_pos);
         heard.0.blasts = burning::heard(&smoke, heard.0.blasts, view.camera_pos, heard.0.speed_of_sound);
         heard.0.blasts = ending::heard(&flight, app.cause, heard.0.blasts);
-        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, camera_height, heard, passing, run, combat, sight, smoke)
+        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, camera_height, heard, passing, run, lesson, combat, sight, smoke)
     });
     let held = app.placing.is_some() || telemetry.height < TERRAIN_NEEDED_BELOW;
     let lost = if waiting && held && app.pause.is_none() { ground_lost(app, &cache, &telemetry) } else { None };
@@ -1871,6 +1881,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     app.flight = flight;
     ending::settle(app);
     tutorial::follow(app, run);
+    lesson::follow(app, lesson);
     app.on_ground = telemetry.on_ground;
     touch::after(app, telemetry.on_ground);
     mouse::after(app);
@@ -1969,6 +1980,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         set_body(&app.window, "data-combat", shown.as_deref());
         app.combat_shown = shown;
     }
+    lesson::publish(app, &view);
     app.hud.set("tiles", &selection.draws.len().to_string());
     // Only until the counts are published: it is for the record.
     if !app.measuring.published {
@@ -2133,6 +2145,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             ending::draw(app, &mut frame);
             air_combat::draw(app, &view, &mut frame);
             tutorial::draw(app, &view, &mut frame);
+            lesson::draw(app, &view, &mut frame);
             pause::draw_actions(app, &mut frame);
             frame
         });
@@ -2975,7 +2988,7 @@ impl Placing {
         if let Placing::There { .. } = self {
             return self.low(app, tiles).iter().map(|p| (p.lat.to_degrees(), p.lon.to_degrees())).collect();
         }
-        let field = air_combat::plays(app).then(|| ::combat::field::ground_points(&air_combat::place(&app.site)));
+        let field = air_combat::plays(app).then(|| lesson::ground_points(app).unwrap_or_else(|| ::combat::field::ground_points(&air_combat::place(&app.site))));
         self.points(&app.start, &app.site).into_iter().chain(field.into_iter().flatten().map(|(lat, lon)| (lat.to_degrees(), lon.to_degrees()))).collect()
     }
 
@@ -3110,6 +3123,7 @@ fn obey(app: &mut App, command: Command) {
         Command::SetUpPad => return set_up_pad(app),
         Command::ToggleSound => return toggle_sound(app),
         Command::NextTarget => return air_combat::next(app),
+        Command::StartOnRunway | Command::StartInAir | Command::NewRound if lesson::runs(app) => return lesson::again(app),
         Command::StartOnRunway | Command::StartInAir | Command::NewRound if air_combat::under_way(app) => return,
         _ => {}
     }
@@ -3544,7 +3558,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         };
         let chosen = start::chosen(&start, &home, based, index.as_deref()).map_err(error)?;
         // The flight a reload left, if it is of this page's flight.
-        let restored = (resume::kept(&start) && start.settings.tutorial.is_none()).then(|| resume::take(&window, &entries[entry].id, &base, &chosen.airport)).flatten();
+        let restored = (resume::kept(&start) && start.settings.tutorial.is_none() && start.settings.lesson.is_none()).then(|| resume::take(&window, &entries[entry].id, &base, &chosen.airport)).flatten();
         // The ground under the runway has to be there before an aircraft
         // can be stood on it; under a resumed flight, and where it will
         // be in ten seconds, before it flies on. Meanwhile the loading
@@ -3755,6 +3769,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         tutorial_before: None,
         tutorial_offer: tutorial::offer(&start),
         tutorial_end: None,
+        lesson: Default::default(),
         flight_shown: String::new(),
         placing: None,
         beginning: None,
@@ -4122,9 +4137,10 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
 /// or from where the address puts the aircraft. Without guns to play it
 /// the menu opens where another aircraft is chosen (`pause::unarmed`).
 fn start_round(app: &mut App) {
+    lesson::starting(app);
     if air_combat::plays(app) {
         if app.combat.is_none() {
-            let placing = if app.start.place.is_some() { Placing::Start } else { Placing::Round };
+            let placing = if app.start.place.is_some() && !lesson::runs(app) { Placing::Start } else { Placing::Round };
             place_for_now(app, placing);
         }
     } else {

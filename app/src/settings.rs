@@ -26,6 +26,7 @@
 //! | `load` | Weight & balance | each station's load in its own unit, in the menu's order: `170,170,0,0,0,53` | the reference loading |
 //! | `sound` | Paused's Sound row, J | `off` | on |
 //! | `damage` | Paused's Damage row | `off`: the aircraft goes through everything but the ground | on |
+//! | `lesson` | Paused's Fighter lessons | a lesson's name, as `guns`, with `mode=combat` | none |
 //! | `tutorial` | Paused's Tutorial row | a step's name, as `climb`; empty for the first | none |
 //! | `stick` | Controls | the flying pad's stick: dead zone %, curve %, snap °, as `12,30,7`; or `relaxed`, `direct` | `12,30,7` |
 //! | `trigger` | Controls | the flying pad's triggers' dead zone, % | `12` |
@@ -84,7 +85,7 @@ pub const DEFAULT_WIND: (f64, f64) = (300.0, 5.0);
 /// The keys of the settings, in the order they are printed.
 pub const KEYS: &[&str] = &[
     "aircraft", "armament", "airport", "runway", "mode", "enemy-fire", "date", "time", "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds",
-    "marine", "turbulence", "load", "sound", "damage", "tutorial", "stick", "trigger", "look", "touch", "invert", "mouse",
+    "marine", "turbulence", "load", "sound", "damage", "tutorial", "lesson", "stick", "trigger", "look", "touch", "invert", "mouse",
 ];
 
 /// What is played: a flight with nothing to do but fly, or a round of
@@ -166,6 +167,8 @@ pub struct Settings {
     /// (`session::tutorial::STEPS`); None when no tutorial runs. The
     /// tutorial's own flight (`session::tutorial`) is not written here.
     pub tutorial: Option<String>,
+    /// The fighter lesson that runs, by its name (`lessons::LESSONS`).
+    pub lesson: Option<String>,
     /// The flying pad's tuning, if the address gives one.
     pub tuning: Option<input::tuning::Tuning>,
     /// The mouse yoke's travel, dead zone and wheel (`input::mouse`).
@@ -196,6 +199,7 @@ impl Default for Settings {
             sound: true,
             damage: true,
             tutorial: None,
+            lesson: None,
             tuning: None,
             mouse: input::mouse::Tuning::default(),
         }
@@ -334,6 +338,13 @@ impl Settings {
                 "damage" if value == "off" => s.damage = false,
                 "damage" if value == "on" || value.is_empty() => s.damage = true,
                 "damage" => return Err(format!("damage={value}: off or on")),
+                "lesson" => {
+                    lessons::plan::named(value).ok_or_else(|| {
+                        let names: Vec<&str> = lessons::LESSONS.iter().map(|l| l.id).collect();
+                        format!("lesson={value}: one of {}", names.join(", "))
+                    })?;
+                    s.lesson = Some(value.to_string());
+                }
                 "tutorial" => {
                     let name = if value.is_empty() { session::tutorial::STEPS[0].name } else { value };
                     session::tutorial::named(name).ok_or_else(|| {
@@ -393,6 +404,7 @@ impl Settings {
         );
         put("sound", !self.sound, "off".into());
         put("damage", !self.damage, "off".into());
+        put("lesson", self.lesson.is_some(), self.lesson.clone().unwrap_or_default());
         put("tutorial", self.tutorial.is_some(), self.tutorial.clone().unwrap_or_default());
         if let Some(t) = &self.tuning {
             for (key, value) in [("stick", t.print_stick()), ("trigger", t.print_trigger()), ("look", t.print_look()), ("touch", t.print_touch()), ("invert", t.print_invert())] {
@@ -509,7 +521,7 @@ mod tests {
     /// Every setting set, each away from its default.
     const EVERY: &str = "aircraft=pc21&armament=cannon&airport=KSQL&runway=30&mode=combat&enemy-fire=off&date=2026-06-21&time=05:42:30&wind=270,15&temperature=22.5\
         &pressure=1002&visibility=12&aerosol=maritime-clean&haze-height=600&clouds=SCT035CU+BKN080SC/095&marine=427,300\
-        &turbulence=light&load=170,120.5,0,10,0,40&sound=off&tutorial=climb";
+        &turbulence=light&load=170,120.5,0,10,0,40&sound=off&lesson=guns&tutorial=climb";
 
     #[test]
     fn an_address_printed_reads_back_as_itself() {
@@ -563,6 +575,7 @@ mod tests {
                 sound: u(i, 30) < 0.5,
                 damage: u(i, 49) < 0.5,
                 tutorial: (u(i, 31) < 0.5).then(|| session::tutorial::STEPS[(u(i, 32) * session::tutorial::STEPS.len() as f64) as usize].name.into()),
+                lesson: (u(i, 53) < 0.5).then(|| lessons::LESSONS[(u(i, 54) * lessons::LESSONS.len() as f64) as usize].id.into()),
                 tuning: (u(i, 31) < 0.5)
                     .then(|| {
                         let mut t = input::tuning::Tuning {

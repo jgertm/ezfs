@@ -162,6 +162,17 @@ pub struct Order {
     pub speed: f64,
 }
 
+/// Who decides where an enemy goes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Role {
+    /// Its own mind.
+    #[default]
+    Fight,
+    /// A lesson does: it goes the way of the order, and holds the trigger
+    /// or not. It still keeps clear of the ground and of other aircraft.
+    Told { order: Order, fires: bool },
+}
+
 /// Where an enemy patrols: a circle about a point, ECEF, m, at the
 /// point's height, to the right or to the left.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -181,6 +192,8 @@ pub struct Enemy {
     pub post: Post,
     /// 0 for a beginner to 1 for an ace.
     pub skill: f64,
+    #[serde(default)]
+    pub role: Role,
     pub mind: Mind,
     pub order: Order,
     /// When it was last aimed or shot at, on the round's clock, and since
@@ -262,6 +275,7 @@ pub fn start(ac: &Aircraft, target: usize, at: Geodetic, heading: f64, speed: f6
         controls,
         post,
         skill,
+        role: Role::Fight,
         mind: Mind::Patrol,
         order: Order { way: state.vel.normalize(), pull: 2.0, speed },
         threatened: None,
@@ -320,6 +334,12 @@ fn think(e: Enemy, ac: &Aircraft, earth: &Earth, player: &Player, hazards: &[Haz
     let timid = if ac.jets.is_empty() { TIMID } else { TIMID_JET };
     let most = timid + (HARD - timid) * e.skill;
     let corner = corner(ac, density, most);
+    if let Role::Told { order, fires } = e.role {
+        let near = Hazard { pos: player.pos, vel: player.vel, radius: 45.0, look: 2.0 };
+        let way = hazards.iter().chain([&near]).fold(order.way.normalize(), |way, h| past(way, s, up, h));
+        let (way, pull) = clear(way, order.pull, most, s, earth, &here, e.order.way, corner);
+        return Enemy { mind: Mind::Attack, fires, order: Order { way, pull, speed: order.speed }, ..e };
+    }
 
     // One behind its wings it sees near only.
     let sees_behind = SEES_BEHIND * (BEGINS + (1.0 - BEGINS) * e.skill);

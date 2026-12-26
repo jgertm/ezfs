@@ -116,6 +116,9 @@ pub(crate) fn place(site: &session::airport::Site) -> field::Place {
 
 /// The start of a round in the air, nothing solved yet.
 pub(crate) fn start(app: &App, earth: &Earth) -> Beginning {
+    if let Some(start) = crate::lesson::start(app, earth) {
+        return start;
+    }
     let start = field::start(&app.aircraft, earth, &place(&app.site));
     session::flight::begin_aloft(&app.aircraft, earth, start.at, start.heading, start.speed)
 }
@@ -125,6 +128,9 @@ pub(crate) fn start(app: &App, earth: &Earth) -> Beginning {
 pub(crate) fn begin(app: &App, earth: &Earth, flight: &Flight) -> Option<Combat> {
     if !plays(app) {
         return None;
+    }
+    if let Some(round) = crate::lesson::begin(app, earth) {
+        return Some(round);
     }
     let round = round::begin(&app.aircraft, earth, &place(&app.site));
     let round = Combat { chosen: round::next_target(&round.targets, None, &flight.state), ..round };
@@ -255,7 +261,7 @@ fn seen(view: &render::View, at: DVec3) -> Vec3 {
 
 /// Where it is in the picture, right and up, 1 at its top and bottom
 /// edges; None behind the camera.
-fn projected(view: &render::View, at: DVec3) -> Option<[f32; 2]> {
+pub(crate) fn projected(view: &render::View, at: DVec3) -> Option<[f32; 2]> {
     let c = seen(view, at);
     let f = 1.0 / (view.fov_y / 2.0).tan();
     (c.z > 0.1).then(|| [c.x / c.z * f, c.y / c.z * f])
@@ -387,7 +393,11 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     let u = ts / 8.0;
     let mut b = Brush { frame, ts, u };
     // A crash has the picture to itself, but for the round's result.
+    let lesson = crate::lesson::runs(app);
     if let Some(over) = c.over.filter(|_| crate::ending::shown(app).is_some()) {
+        if lesson {
+            return;
+        }
         return result(app, &mut b, c, over);
     }
     let now = c.time();
@@ -439,6 +449,9 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     let left = if app.flight.actions.open && crate::touch::layout(app).is_none() { left + 384.0 * (h / 800.0).clamp(0.65, 1.5) } else { left };
     let struck = c.events.iter().filter(|e| matches!(e.what, Happened::Struck)).map(|e| 1.0 - (now - e.time) / STRUCK).fold(0.0, f64::max) as f32;
     let mut rows = vec![("SCORE", c.total().to_string(), INK), ("TARGETS", format!("{} / {}", c.left(), c.targets.len()), INK), ("TIME", minutes(ended(c)), INK)];
+    if lesson {
+        rows.clear();
+    }
     if c.waves() > 1 {
         rows.insert(1, ("WAVE", format!("{} / {}", c.wave + 1, c.waves()), INK));
     }
@@ -471,7 +484,7 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
 
     // What was shot down, and for how much.
     let called: Vec<_> = c.events.iter().rev().filter_map(|e| if let Happened::Down { points, times } = e.what { Some(((points, times), now - e.time)) } else { None }).filter(|&(_, age)| age < CALLED).take(3).collect();
-    let over = c.over.is_some();
+    let over = c.over.is_some() || lesson;
     let come = c.events.iter().rev().find_map(|e| if let Happened::Wave { number } = e.what { Some((number, now - e.time)) } else { None });
     if let Some((number, age)) = come.filter(|&(_, age)| age < CALLED && !over) {
         let fade = ((CALLED - age) / 0.5).clamp(0.0, 1.0) as f32;
@@ -487,7 +500,7 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         b.frame.text(w / 2.0 - Font::DepartureMono.width(&format!("+{points}"), 2.0 * ts) / 2.0, y, 2.0 * ts, &format!("+{points}"), faint(GOLD));
         b.frame.text(w / 2.0 - Font::DepartureMono.width(&down, ts) / 2.0, y + 2.0 * ts + 4.0 * u, ts, &down, faint(INK));
     }
-    if let Some(over) = c.over {
+    if let Some(over) = c.over.filter(|_| !lesson) {
         result(app, &mut b, c, over);
     }
 }

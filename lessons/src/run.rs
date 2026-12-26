@@ -1,0 +1,264 @@
+//! A lesson under way. The page, the native program and the tests start a
+//! step with `begin`, tell the enemy what to do with `told` before each
+//! frame of the round, and go on with `advance` after it.
+
+use combat::enemy::{self, Post};
+use combat::field::Place;
+use combat::{Combat, Over};
+use serde::{Deserialize, Serialize};
+use sim::geodesy::{self, Geodetic};
+use sim::{Aircraft, Earth, State};
+
+use crate::guide;
+use crate::limits::{Limits, beside};
+use crate::plan::{Done, Hint, LESSONS, Lesson, Step};
+use crate::script;
+use crate::situation::Situation;
+
+/// How long the player is behind the enemy for it to count, s.
+pub const HOLDS: f64 = 2.0;
+
+/// How long the picture holds on a mistake, and how long at the start of a
+/// step so that its words are read, s.
+pub const AGAIN: f64 = 1.0;
+pub const READS: f64 = 2.5;
+
+/// How long a hint stays, s, and how long it must be so before it shows.
+const HINTED: f64 = 2.5;
+const MEANT: f64 = 0.7;
+
+/// How soon, s, one that comes too near is warned of its speed.
+const SOON: f64 = 4.0;
+
+/// How long a step runs before an overshoot counts, s.
+const SETTLED: f64 = 1.0;
+
+/// How long the enemy's turn is smoothed over for what is drawn, s.
+const SMOOTHS: f64 = 0.6;
+
+/// How long a stall lasts to be a mistake, s.
+const STALLED: f64 = 4.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Run {
+    /// Its place in `LESSONS`, and the step's in its steps.
+    pub lesson: usize,
+    pub step: usize,
+    /// How long the step has run, and what ends it has held, s.
+    pub since: f64,
+    pub held: f64,
+    pub stalled: f64,
+    /// The most height over the enemy since the last start, m.
+    pub top: f64,
+    /// What the player has done wrong, and how long TRY AGAIN still shows, s.
+    pub fault: Option<Fault>,
+    pub again: f64,
+    /// How long the flight still stands for the words to be read, s.
+    pub reads: f64,
+    pub mistakes: u32,
+    /// The step is still to be put at its start.
+    pub place: bool,
+    #[serde(skip)]
+    pub hint: Option<Hint>,
+    /// How long the hint has been meant, and has been shown, s.
+    pub hinted: f64,
+    /// How fast the enemy turns, rad/s (`guide::turns`), smoothed.
+    pub rate: f64,
+    pub ended: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Fault {
+    /// Flew out ahead of the enemy.
+    Overshot,
+    Crashed,
+    Stalled,
+    /// No fault of the player's: the enemy is lost.
+    Lost,
+}
+
+impl Run {
+    /// A lesson to begin at a step, which is still to be placed.
+    pub fn new(lesson: usize, step: usize) -> Run {
+        Run { lesson, step, since: 0.0, held: 0.0, stalled: 0.0, top: 0.0, fault: None, again: 0.0, reads: READS, mistakes: 0, place: true, hint: None, hinted: 0.0, rate: 0.0, ended: false }
+    }
+
+    pub fn lesson(&self) -> &'static Lesson {
+        &LESSONS[self.lesson]
+    }
+
+    pub fn step(&self) -> &'static Step {
+        &self.lesson().steps[self.step]
+    }
+
+    /// Whether the flight and the round stand still.
+    pub fn stands(&self) -> bool {
+        self.place || self.again > 0.0 || self.reads > 0.0
+    }
+
+    /// The step that this one starts again from: the last with a start.
+    pub fn from(&self) -> usize {
+        (0..=self.step).rev().find(|&n| self.lesson().steps[n].start.is_some()).unwrap_or(0)
+    }
+}
+
+/// What the starts at a place share: the ground there, m, the aircraft's
+/// mass, kg, where the fight is and what the aircraft can do there. To work
+/// it out takes the time of several frames.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Known {
+    place: Place,
+    ground: f64,
+    mass: f64,
+    at: Geodetic,
+    pub limits: Limits,
+}
+
+/// How a step starts.
+#[derive(Clone, Debug)]
+pub struct Beginning {
+    pub known: Known,
+    pub at: Geodetic,
+    pub heading: f64,
+    /// True airspeed, m/s.
+    pub speed: f64,
+    pub combat: Combat,
+}
+
+/// How far about the start the ground is cleared, m, and by how many of the
+/// turn's radii and how much more.
+const ABOUT: f64 = 2500.0;
+const CLEAR: f64 = 600.0;
+const RADII: f64 = 2.5;
+
+/// The places whose ground a lesson needs, rad.
+pub fn ground_points(place: &Place) -> Vec<(f64, f64)> {
+    let from = Geodetic { lat: place.lat, lon: place.lon, height: 0.0 };
+    let steps = [-2.0, -1.0, 0.0, 1.0, 2.0];
+    steps.iter().flat_map(|&n| steps.map(|e| beside(from, 0.0, [n * ABOUT, e * ABOUT, 0.0]))).map(|p| (p.lat, p.lon)).collect()
+}
+
+/// What a start at a place needs: `known`, if it is that still.
+fn known(ac: &Aircraft, earth: &Earth, place: &Place, known: Option<Known>) -> Known {
+    let ground = ground_points(place).into_iter().map(|(lat, lon)| (earth.ground)(lat, lon).max((earth.sea_level)(lat, lon))).fold(f64::NEG_INFINITY, f64::max);
+    if let Some(k) = known.filter(|k| k.place == *place && (k.ground - ground).abs() < 50.0 && k.mass == ac.mass) {
+        return k;
+    }
+    let over = |height: f64| Geodetic { lat: place.lat, lon: place.lon, height };
+    let wide = Limits::of(ac, earth, over(ground + 2000.0)).sustained.radius();
+    let at = over(ground + CLEAR + RADII * wide);
+    Known { place: *place, ground, mass: ac.mass, at, limits: Limits::of(ac, earth, at) }
+}
+
+/// The start of the run's step at a place: high enough for all of it to be
+/// flown clear of the ground. `before`: what the start before knew.
+pub fn begin(run: &Run, ac: &Aircraft, earth: &Earth, place: &Place, before: Option<Known>) -> Beginning {
+    let known = known(ac, earth, place, before);
+    let Known { at, limits, .. } = known;
+    let step = &run.lesson().steps[run.from()];
+    let turn = step.script.turn(&limits);
+    let start = step.start.unwrap_or(crate::plan::Start { ranges: 2.0, radii: 0.0, speed: 1.0 });
+    let back = start.ranges * ac.guns().map_or(300.0, |g| g.converge) + start.radii * turn.radius();
+    let post = Post { at: geodesy::to_ecef(at), radius: turn.radius(), right: step.right };
+    let enemy = enemy::start(ac, 0, at, place.heading, turn.speed, post, 1.0);
+    let combat = Combat { peace: true, ..combat::duel(ac, combat::field::seed(place), vec![enemy]) };
+    Beginning { known, at: beside(at, place.heading, [-back, 0.0, 0.0]), heading: place.heading, speed: (start.speed * turn.speed).min(limits.fast), combat }
+}
+
+/// The round with the enemy told what to do next.
+pub fn told(run: &Run, limits: &Limits, player: &State, mut combat: Combat) -> Combat {
+    for e in &mut combat.enemies {
+        e.role = script::role(run.step().script, limits, e, player);
+    }
+    combat
+}
+
+/// Whether the player sits behind the enemy, where the guns reach.
+pub fn saddled(s: &Situation, reach: f64) -> bool {
+    s.off_tail < 40f64.to_radians() && s.off_nose < 35f64.to_radians() && s.range > 50.0 && s.range < 0.8 * reach && s.closure.abs() < 0.15 * s.speed
+}
+
+/// The hint that the situation calls for.
+fn hint(step: &Step, s: &Situation, stalled: bool, firing: bool, (near, reach): (f64, f64)) -> Option<Hint> {
+    step.hints.iter().copied().find(|h| match h {
+        Hint::Stall => stalled,
+        Hint::Close => s.range < 0.35 * near && s.closure > 0.0,
+        Hint::Fast => s.range - 0.5 * near < SOON * s.closure && s.closure > 0.15 * s.enemy_speed,
+        Hint::Far => s.range > 1.3 * reach && s.closure < 0.05 * s.speed,
+        Hint::Fire => s.range < 1.3 * near && s.off_nose < 0.12 && !firing,
+    })
+}
+
+/// The lesson `dt` later, the flight and the round as that frame left them.
+/// `stalled` is the wing's word (`sim::Telemetry`).
+pub fn advance(run: Run, ac: &Aircraft, limits: &Limits, player: &State, stalled: bool, combat: &Combat, dt: f64) -> Run {
+    if run.ended || run.place {
+        return run;
+    }
+    if run.again > 0.0 {
+        let again = (run.again - dt).max(0.0);
+        let started = Run { mistakes: run.mistakes, reads: AGAIN, ..Run::new(run.lesson, run.from()) };
+        return if again > 0.0 { Run { again, ..run } } else { started };
+    }
+    let turns = combat.enemies.first().map_or(0.0, |e| guide::turns(&e.state));
+    if run.reads > 0.0 {
+        // The turn that it is about to begin.
+        let turns = run.step().script.turn(limits).rate() * if run.step().right { 1.0 } else { -1.0 };
+        return Run { reads: (run.reads - dt).max(0.0), rate: turns, ..run };
+    }
+    let (Some(e), Some(guns)) = (combat.enemies.first(), ac.guns()) else { return run };
+    let s = Situation::of(player, &e.state);
+    let step = run.step();
+    let run = Run { since: run.since + dt, rate: run.rate + (turns - run.rate) * (dt / SMOOTHS).min(1.0), top: run.top.max(s.above), stalled: if stalled { run.stalled + dt } else { 0.0 }, ..run };
+    let up = combat.targets.iter().all(|t| t.up());
+    let shot = !up && combat.hits > 0 && !combat.struck;
+
+    let behind = saddled(&s, guns.range);
+    let done = shot
+        || match step.done {
+            Done::Near(ranges) => s.range < ranges * guns.converge && s.off_tail < 1.0,
+            Done::Down => false,
+            Done::Risen => run.top > guide::height(limits, step.script) || (run.top > 0.3 * guide::height(limits, step.script) && s.closure < 0.08 * s.speed),
+            Done::Behind => behind && run.held + dt >= HOLDS,
+        };
+    let fault = if matches!(combat.over, Some(Over::Lost { .. })) || player.crashed {
+        Some(Fault::Crashed)
+    } else if !up && !shot {
+        Some(Fault::Lost)
+    } else if run.stalled > STALLED {
+        Some(Fault::Stalled)
+    } else if up && run.since > SETTLED && s.off_tail > 95f64.to_radians() && s.range < guns.range {
+        Some(Fault::Overshot)
+    } else {
+        None
+    };
+    if let Some(fault) = fault {
+        return Run { fault: Some(fault), again: AGAIN, mistakes: run.mistakes + u32::from(fault != Fault::Lost), hint: None, ..run };
+    }
+    if done {
+        return match step.done {
+            // A kill ends what leads up to it as well.
+            _ if run.step + 1 == run.lesson().steps.len() => Run { ended: true, hint: None, ..run },
+            _ => {
+                let kept = if shot { (run.step + 1..run.lesson().steps.len()).find(|&n| run.lesson().steps[n].start.is_some()) } else { Some(run.step + 1) };
+                match kept {
+                    None => Run { ended: true, hint: None, ..run },
+                    Some(n) => {
+                        let fresh = run.lesson().steps[n].start.is_some();
+                        Run { mistakes: run.mistakes, place: fresh, rate: run.rate, reads: if fresh { READS } else { 0.0 }, top: run.top, ..Run::new(run.lesson, n) }
+                    }
+                }
+            }
+        };
+    }
+    // A hint comes when it has been meant for a while, and then stays a while.
+    let meant = hint(step, &s, stalled, combat.firing(), (guns.converge, guns.range));
+    let (hint, hinted) = match (run.hint, meant) {
+        (Some(h), m) if run.hinted < HINTED || m == Some(h) => (Some(h), run.hinted + dt),
+        (_, None) => (None, 0.0),
+        (Some(_), Some(m)) => (Some(m), 0.0),
+        (None, Some(_)) if run.hinted < MEANT => (None, run.hinted + dt),
+        (None, Some(m)) => (Some(m), 0.0),
+    };
+    Run { hint, hinted, held: if behind { run.held + dt } else { 0.0 }, ..run }
+}
