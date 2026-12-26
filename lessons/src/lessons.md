@@ -25,7 +25,7 @@ touch: KEEP THE DOT OF THE SIGHT ON THE ENEMY. FIRE SHORT BURSTS WITH [FIRE].
 done (not shown): the enemy is shot down.
 
 ## guns-3 on your own
-text: YOUR TURN. THIS ENEMY TURNS HARDER, THE OTHER WAY.
+text: YOUR TURN, WITHOUT THE MARK. THIS ENEMY TURNS HARDER.
 done (not shown): the enemy is shot down.
 
 ## high-yo-yo HIGH YO-YO
@@ -41,7 +41,7 @@ text: ROLL TOWARD THE ENEMY. LET THE NOSE COME DOWN BEHIND IT.
 done (not shown): behind the enemy, in range, as fast as it, for 2 s.
 
 ## high-yo-yo-3 on your own
-text: YOUR TURN, NOW TO THE LEFT. STAY BEHIND THE ENEMY.
+text: YOUR TURN, WITHOUT THE MARK. STAY BEHIND THE ENEMY.
 done (not shown): as the step before, any way that works.
 
 ## hint-stall
@@ -74,6 +74,10 @@ text: STALLED. TRY AGAIN.
 
 ## again-lost
 text: THE ENEMY IS GONE. AGAIN.
+
+## good
+text: GOOD.
+done (not shown): one of the five times is done.
 
 ## end
 text: LESSON DONE.

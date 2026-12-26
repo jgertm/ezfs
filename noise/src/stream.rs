@@ -128,6 +128,10 @@ streams! {
     /// The drops of rain about the camera and on the canopy, by the drop's
     /// number and how many went before it (`render::rain`).
     RAIN_DROPS = 28, version 1;
+    /// How a repetition of a fighter lesson differs from the others, by
+    /// the place it starts at, the lesson and the repetition
+    /// (`lessons::run`).
+    LESSON_START = 29, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

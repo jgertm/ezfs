@@ -11,7 +11,7 @@ use sim::{Aircraft, Earth, State};
 
 use crate::guide;
 use crate::limits::{Limits, beside};
-use crate::plan::{Done, Hint, LESSONS, Lesson, Step};
+use crate::plan::{Done, GUIDED, Hint, LESSONS, Lesson, REPS, Step};
 use crate::script;
 use crate::situation::Situation;
 
@@ -22,6 +22,15 @@ pub const HOLDS: f64 = 2.0;
 /// step so that its words are read, s.
 pub const AGAIN: f64 = 1.0;
 pub const READS: f64 = 2.5;
+
+/// How long the flight goes on after a repetition that is done, and how
+/// long it then stands at the start of the next, s.
+const WON: f64 = 1.3;
+const READY: f64 = 1.0;
+
+/// How much farther or nearer, and faster or slower, a repetition starts.
+const NEARER: f64 = 0.12;
+const FASTER: f64 = 0.04;
 
 /// How long a hint stays, s, and how long it must be so before it shows.
 const HINTED: f64 = 2.5;
@@ -44,6 +53,15 @@ pub struct Run {
     /// Its place in `LESSONS`, and the step's in its steps.
     pub lesson: usize,
     pub step: usize,
+    /// The repetition, from 0.
+    #[serde(default)]
+    pub rep: usize,
+    /// How long the flight still goes on, the repetition done, s.
+    #[serde(default)]
+    pub won: f64,
+    /// A mistake was made in this repetition.
+    #[serde(default)]
+    pub erred: bool,
     /// How long the step has run, and what ends it has held, s.
     pub since: f64,
     pub held: f64,
@@ -78,9 +96,11 @@ pub enum Fault {
 }
 
 impl Run {
-    /// A lesson to begin at a step, which is still to be placed.
-    pub fn new(lesson: usize, step: usize) -> Run {
-        Run { lesson, step, since: 0.0, held: 0.0, stalled: 0.0, top: 0.0, fault: None, again: 0.0, reads: READS, mistakes: 0, place: true, hint: None, hinted: 0.0, rate: 0.0, ended: false }
+    /// A lesson to begin at a repetition, which is still to be placed.
+    pub fn new(lesson: usize, rep: usize) -> Run {
+        let step = if rep < GUIDED { 0 } else { LESSONS[lesson].steps.len() - 1 };
+        let reads = if rep == 0 || rep == GUIDED { READS } else { READY };
+        Run { lesson, step, rep, won: 0.0, erred: false, since: 0.0, held: 0.0, stalled: 0.0, top: 0.0, fault: None, again: 0.0, reads, mistakes: 0, place: true, hint: None, hinted: 0.0, rate: 0.0, ended: false }
     }
 
     pub fn lesson(&self) -> &'static Lesson {
@@ -89,6 +109,21 @@ impl Run {
 
     pub fn step(&self) -> &'static Step {
         &self.lesson().steps[self.step]
+    }
+
+    /// This repetition from its start again.
+    pub fn restarted(&self) -> Run {
+        Run { mistakes: self.mistakes, erred: self.erred, ..Run::new(self.lesson, self.rep) }
+    }
+
+    /// Whether the words of the step are said: not each time again.
+    pub fn says(&self) -> bool {
+        self.won <= 0.0 && (self.rep == 0 || self.rep == GUIDED || self.erred)
+    }
+
+    /// Whether the enemy turns right.
+    pub fn right(&self, place: &Place) -> bool {
+        self.step().right != (self.rep > 0 && chance(place, self, 0) < 0.5)
     }
 
     /// Whether the flight and the round stand still.
@@ -100,6 +135,12 @@ impl Run {
     pub fn from(&self) -> usize {
         (0..=self.step).rev().find(|&n| self.lesson().steps[n].start.is_some()).unwrap_or(0)
     }
+}
+
+/// The world's random number for a repetition at a place, 0 to 1.
+fn chance(place: &Place, run: &Run, value: u32) -> f64 {
+    let [a, b, c] = combat::field::seed(place);
+    noise::xxh32(noise::LESSON_START.key().0, &[a, b, c, run.lesson as u32, run.rep as u32, value]) as f64 / 4_294_967_296.0
 }
 
 /// What the starts at a place share: the ground there, m, the aircraft's
@@ -158,11 +199,12 @@ pub fn begin(run: &Run, ac: &Aircraft, earth: &Earth, place: &Place, before: Opt
     let step = &run.lesson().steps[run.from()];
     let turn = step.script.turn(&limits);
     let start = step.start.unwrap_or(crate::plan::Start { ranges: 2.0, radii: 0.0, speed: 1.0 });
-    let back = start.ranges * ac.guns().map_or(300.0, |g| g.converge) + start.radii * turn.radius();
-    let post = Post { at: geodesy::to_ecef(at), radius: turn.radius(), right: step.right };
+    let varied = |value, by: f64| 1.0 + by * (2.0 * chance(place, run, value) - 1.0);
+    let back = (start.ranges * ac.guns().map_or(300.0, |g| g.converge) + start.radii * turn.radius()) * varied(1, NEARER);
+    let post = Post { at: geodesy::to_ecef(at), radius: turn.radius(), right: run.right(place) };
     let enemy = enemy::start(ac, 0, at, place.heading, turn.speed, post, 1.0);
     let combat = Combat { peace: true, ..combat::duel(ac, combat::field::seed(place), vec![enemy]) };
-    Beginning { known, at: beside(at, place.heading, [-back, 0.0, 0.0]), heading: place.heading, speed: (start.speed * turn.speed).min(limits.fast), combat }
+    Beginning { known, at: beside(at, place.heading, [-back, 0.0, 0.0]), heading: place.heading, speed: (start.speed * turn.speed).min(limits.fast) * varied(2, FASTER), combat }
 }
 
 /// The round with the enemy told what to do next.
@@ -175,7 +217,7 @@ pub fn told(run: &Run, limits: &Limits, player: &State, mut combat: Combat) -> C
 
 /// Whether the player sits behind the enemy, where the guns reach.
 pub fn saddled(s: &Situation, reach: f64) -> bool {
-    s.off_tail < 40f64.to_radians() && s.off_nose < 35f64.to_radians() && s.range > 50.0 && s.range < 0.8 * reach && s.closure.abs() < 0.15 * s.speed
+    s.off_tail < 40f64.to_radians() && s.off_nose < 35f64.to_radians() && s.range > 50.0 && s.range < reach && s.closure.abs() < 0.15 * s.speed
 }
 
 /// The hint that the situation calls for.
@@ -197,13 +239,21 @@ pub fn advance(run: Run, ac: &Aircraft, limits: &Limits, player: &State, stalled
     }
     if run.again > 0.0 {
         let again = (run.again - dt).max(0.0);
-        let started = Run { mistakes: run.mistakes, reads: AGAIN, ..Run::new(run.lesson, run.from()) };
-        return if again > 0.0 { Run { again, ..run } } else { started };
+        return if again > 0.0 { Run { again, ..run } } else { Run { reads: AGAIN, erred: true, ..run.restarted() } };
+    }
+    if run.won > 0.0 {
+        let won = run.won - dt;
+        return match run.rep + 1 {
+            _ if won > 0.0 => Run { won, ..run },
+            REPS => Run { ended: true, ..run },
+            rep => Run { mistakes: run.mistakes, ..Run::new(run.lesson, rep) },
+        };
     }
     let turns = combat.enemies.first().map_or(0.0, |e| guide::turns(&e.state));
     if run.reads > 0.0 {
         // The turn that it is about to begin.
-        let turns = run.step().script.turn(limits).rate() * if run.step().right { 1.0 } else { -1.0 };
+        let right = combat.enemies.first().is_none_or(|e| e.post.right);
+        let turns = run.step().script.turn(limits).rate() * if right { 1.0 } else { -1.0 };
         return Run { reads: (run.reads - dt).max(0.0), rate: turns, ..run };
     }
     let (Some(e), Some(guns)) = (combat.enemies.first(), ac.guns()) else { return run };
@@ -236,20 +286,9 @@ pub fn advance(run: Run, ac: &Aircraft, limits: &Limits, player: &State, stalled
         return Run { fault: Some(fault), again: AGAIN, mistakes: run.mistakes + u32::from(fault != Fault::Lost), hint: None, ..run };
     }
     if done {
-        return match step.done {
-            // A kill ends what leads up to it as well.
-            _ if run.step + 1 == run.lesson().steps.len() => Run { ended: true, hint: None, ..run },
-            _ => {
-                let kept = if shot { (run.step + 1..run.lesson().steps.len()).find(|&n| run.lesson().steps[n].start.is_some()) } else { Some(run.step + 1) };
-                match kept {
-                    None => Run { ended: true, hint: None, ..run },
-                    Some(n) => {
-                        let fresh = run.lesson().steps[n].start.is_some();
-                        Run { mistakes: run.mistakes, place: fresh, rate: run.rate, reads: if fresh { READS } else { 0.0 }, top: run.top, ..Run::new(run.lesson, n) }
-                    }
-                }
-            }
-        };
+        // A kill ends what leads up to it as well.
+        let last = shot || run.step + 1 >= run.lesson().steps.len() - 1;
+        return if last { Run { won: WON, hint: None, ..run } } else { Run { step: run.step + 1, since: 0.0, held: 0.0, hint: None, hinted: 0.0, ..run } };
     }
     // A hint comes when it has been meant for a while, and then stays a while.
     let meant = hint(step, &s, stalled, combat.firing(), (guns.converge, guns.range));

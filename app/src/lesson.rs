@@ -6,7 +6,7 @@
 //! `data-lesson` on the body, while a lesson runs, is JSON:
 //!
 //! ```json
-//! {"lesson": "guns", "step": 0, "of": 3, "words": "FOLLOW THE LINE. ...",
+//! {"lesson": "guns", "step": 0, "rep": 0, "of": 5, "words": "FOLLOW THE LINE. ...",
 //!  "hint": null, "again": false, "stands": false, "mistakes": 0,
 //!  "mark": [0.1, -0.2]}
 //! ```
@@ -22,6 +22,7 @@ use std::cell::Cell;
 use ::combat::Combat;
 use glam::DVec3;
 use lessons::guide::{self, Aid};
+use lessons::plan::REPS;
 use lessons::run::{Known, READS};
 use lessons::{LESSONS, Run};
 use render::ui::Frame;
@@ -119,7 +120,7 @@ pub(crate) fn starting(app: &mut App) {
 /// The lesson's step from its start again, as the player asks for it.
 pub(crate) fn again(app: &mut App) {
     if let Some(run) = app.lesson.run {
-        app.lesson.run = Some(Run { mistakes: run.mistakes, ..Run::new(run.lesson, run.from()) });
+        app.lesson.run = Some(run.restarted());
     }
 }
 
@@ -179,7 +180,7 @@ pub(crate) fn running(app: &App) -> Option<usize> {
 fn aid(app: &App) -> Aid {
     let (Some(run), Some(known), Some(c), Some(guns)) = (app.lesson.run, app.lesson.known.get(), app.combat.as_ref(), app.aircraft.guns()) else { return Aid::default() };
     match c.enemies.first() {
-        Some(e) if c.targets[e.target].up() && run.again <= 0.0 => guide::aid(run.step().guide, run.step().script, &known.limits, guns, (&e.state, run.rate), &app.flight.state),
+        Some(e) if c.targets[e.target].up() && run.again <= 0.0 && run.won <= 0.0 => guide::aid(run.step().guide, run.step().script, &known.limits, guns, (&e.state, run.rate), &app.flight.state),
         _ => Aid::default(),
     }
 }
@@ -197,7 +198,8 @@ pub(crate) fn publish(app: &mut App, view: &render::View) {
         Some(run) => Some(serde_json::json!({
             "lesson": run.lesson().id,
             "step": run.step,
-            "of": run.lesson().steps.len(),
+            "rep": run.rep,
+            "of": REPS,
             "words": sentence(app, &run),
             "hint": run.hint.map(|h| format!("{h:?}")),
             "again": run.again > 0.0,
@@ -225,7 +227,7 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         crate::tutorial::panel(app, frame, name(lesson), "", words, None);
     }
     let Some(run) = app.lesson.run else { return };
-    let count = format!("{}/{}", run.step + 1, run.lesson().steps.len());
+    let count = format!("{} / {REPS}", run.rep + 1);
     // While the flight stands for the words, a bar that runs out.
     let waits = (run.reads > 0.0).then_some((run.reads / READS) as f32);
     let foot = crate::tutorial::panel(app, frame, name(run.lesson), &count, &sentence(app, &run), waits);
