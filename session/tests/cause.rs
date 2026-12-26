@@ -171,8 +171,11 @@ fn each_flight_ends_in_its_category() {
     check("a wall after the take-off", &c172, &flat, &[wall(50.0)], full(rolling(&c172, -300.0, 20.0)), &rotate, breaks, Cause::Ctol);
     check("a wall on final", &c172, &flat, &[wall(-site.length / 2.0 - 200.0)], idle(aloft(&c172, -site.length / 2.0 - 400.0, 30.0, 35.0, 3.0)), &hold(3.0), breaks, Cause::Ctol);
     check("a wall in the cruise", &c172, &flat, &[wall(far + 400.0)], aloft(&c172, far, 25.0, 60.0, 0.0), &hold(0.0), breaks, Cause::Cfit);
-    // Broken in the air by the pilot, high up: neither CFIT nor LOC-I.
-    check("a wing pulled off", &t38, &flat, &[], full(clean(aloft(&t38, far, 300.0, 310.0, 0.0))), BACK, breaks, Cause::ScfNp);
+    // Broken in the air by the pilot, high up: neither CFIT nor LOC-I. An
+    // overload bent the wings before: whole ones hold a pull at this speed.
+    let whole = clean(aloft(&t38, far, 300.0, 310.0, 0.0));
+    let bent = [Part::LeftWing, Part::RightWing].into_iter().fold(whole.state.damage, |d, wing| d.struck(&t38, wing, 0.3));
+    check("a wing pulled off", &t38, &flat, &[], full(Flight { state: State { damage: bent, ..whole.state }, ..whole }), BACK, breaks, Cause::ScfNp);
     // A leg lost to the speed on the way down is not what ends it.
     check("a dive with the gear out", &t38, &flat, &[], aloft(&t38, far, 1200.0, 170.0, 20.0), &hold(20.0), breaks, Cause::Cfit);
     // Down in a field at a glide's speed with no power.

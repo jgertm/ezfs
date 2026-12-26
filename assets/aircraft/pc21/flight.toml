@@ -370,17 +370,17 @@ delta = -0.4
 # `rig` is the ailerons' neutral as rigged, written by the same tool.
 [lateral_trim.rudder]
 gearing = 1.0                 # rudder per tab, Ch_tab / Ch_delta as the elevator's above; estimated
-rig = -0.0637606                     # rad, positive trailing edge left (nose right); rigged
+rig = -0.0637339                     # rad, positive trailing edge left (nose right); rigged
 travel = [-0.0785, 0.3316]    # rad: 4.5 degrees right, 19 left; tcds:p6
 cockpit = [-0.0785, 0.3316]   # rad from the rigging, at the trim's ends: the whole travel; estimated
 
 [lateral_trim.rudder.aid]
-per_torque = 0.0115695              # rad of tab per m^3 of torque over dynamic pressure; rigged
+per_torque = 0.010558              # rad of tab per m^3 of torque over dynamic pressure; rigged
 least_pressure = 1600.0       # Pa, 100 KEAS: slower, it holds what it had there; estimated
 
 [lateral_trim.aileron]
 gearing = 1.0                 # it moves the ailerons' neutral itself
-rig = 0.0157142                     # rad of the right aileron, up; rigged
+rig = 0.015934                     # rad of the right aileron, up; rigged
 travel = [-0.07, 0.07]        # rad, 4 degrees either way with the rigging; estimated
 cockpit = [-0.052, 0.052]     # rad, 3 degrees either way; estimated
 # Not published. //session:takeoff_trim_test computes it: the least pilot force from brake release to the climb.

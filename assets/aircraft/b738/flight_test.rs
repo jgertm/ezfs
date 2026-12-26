@@ -140,7 +140,7 @@ fn takes_off_in_the_published_field_lengths() {
 
 #[test]
 fn lands_in_the_published_field_lengths() {
-    transport::check_landings(&aircraft(), &lengths("landing"), "30", 14.0, 0.12);
+    transport::check_landings(&aircraft(), &lengths("landing"), "30", 14.1, 0.12);
 }
 
 #[test]

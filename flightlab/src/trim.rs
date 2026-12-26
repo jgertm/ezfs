@@ -361,6 +361,7 @@ fn held_by_governor(ac: &Aircraft, earth: &Earth, p: &Problem, governor: sim::pr
     let reached = |t: &Trimmed| t.converged && (0.0..=governor.travel).contains(&t.steady.blade_pitch);
     let starts = [p.start.blade_pitch, 0.15 * governor.travel, 0.45 * governor.travel, 0.75 * governor.travel];
     let mut t: Option<Trimmed> = None;
+    let mut nearest: Option<Trimmed> = None;
     for pitch in starts.into_iter().filter(|&x| x > 0.0) {
         let governed = Problem {
             start: Steady { engine_speed: set, blade_pitch: pitch, ..p.start },
@@ -372,6 +373,17 @@ fn held_by_governor(ac: &Aircraft, earth: &Earth, p: &Problem, governor: sim::pr
         }
         if attempt.converged || t.is_none() {
             t = Some(attempt);
+        }
+        if nearest.is_none_or(|n| attempt.residual < n.residual) {
+            nearest = Some(attempt);
+        }
+    }
+    // Near the stall the flow lags behind the search and stops it early.
+    // From where it came nearest, with the flow settled there, it goes on.
+    if let Some(near) = nearest.filter(|n| !n.converged && n.residual < 0.1) {
+        let again = solve_with(ac, earth, &Problem { start: near.steady, ..*p }, Variable::EngineSpeed);
+        if reached(&again) {
+            return again;
         }
     }
     let pitch = t.expect("at least one start").steady.blade_pitch;

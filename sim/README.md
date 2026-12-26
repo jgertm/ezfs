@@ -26,8 +26,12 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 - The wave drag of the volume does not change with lift. The airframe bends only through the `reversal` pressure of a control, which decreases the lift of that control. The wing itself does not lose lift.
 - The lifting-line model applies to wings with moderate or high aspect ratios and little sweep. The corrections for aspect ratio, sweep, and Mach number change only the lift slope.
 - The rigid wake follows the body axis. A stalled wing does not shield the tail.
+- The air across a fuselage pushes on each part of its length. This drag slows a spin.
+- The air along the span of a stalled fin adds to its force. The amount between a square plate and a long wing is an estimate (`Strip::stubby`).
 - The stall and the drag of a `subsonic` section use one range of Reynolds numbers. Circulation and separation have first-order delays.
 - Ground effect uses a flat plane beneath the centre of gravity. It groups three strips for each reflection.
+- Air from one side carries the slipstream off the tail. The wing and the fuselage hold it for a distance of 1.5 times its radius. Air from behind does not carry it.
+- The stalled wing also has the drag of the fuselage area that it runs through. With attached flow, the fuselage has it.
 - The propeller slipstream has a constant radius. The fuselage changes lateral flow at the wing but omits vertical displacement and sidewash at the fin.
 - The slipstream turns with all of the shaft's torque. A wing or a tailplane meets half of the rotation (`WING_SWIRL`).
 - The fin meets the part `fin_swirl`. It is 0.5 for the Cessna, from a wind tunnel, and 1 for the F4U-1D, from flight tests.
@@ -88,6 +92,7 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 - A powered control follows a spring, a bobweight, and the trim.
 - A yaw damper works through the actuator of the rudder trim and shares its travel. It ignores a yaw rate that lasts.
 - The model has no pitch damper and no aileron-to-rudder interconnect.
+- As the wing stalls, the pilot can push a stick with 100 lbf and a pedal with 290 lbf (NACA TN 550). The pull does not change.
 - The model omits control inertia, friction, breakout force, actuator rate limits, elevator weight, and downsprings.
 - Linear hinge moments omit changes at stall. The compressibility correction stops at critical Mach number.
 - Differential linkages use the gearing at the centre. A stabilator with `one_gearing` has the same gearing from stop to stop. Trim tabs omit separate lift. Roll spoilers and tabs omit independent hinge moments.

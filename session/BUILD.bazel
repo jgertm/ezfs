@@ -529,6 +529,30 @@ rust_test(
     ],
 )
 
+# Spins and the ways out of them.
+rust_test(
+    name = "spin_test",
+    size = "small",
+    srcs = ["tests/spin.rs"],
+    data = [
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/bf109:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/sr22:flight",
+        "//assets/aircraft/t38a:flight",
+    ],
+    edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = [
+        "//flightlab",
+        "//laps",
+        "//sim",
+        "@crates//:glam",
+    ],
+)
+
 # A helicopter hovered with a thumb and with keys.
 rust_test(
     name = "hover_test",
