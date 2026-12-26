@@ -504,6 +504,11 @@ struct VsOut {
     // A plant's finish is its colour and roughness, the roughness below 0
     // on a far one (`HARD_PLANT`).
     @location(11) @interpolate(flat) base: vec4f,
+#if DRY
+    // How far towards the sun the crown without its bumps is, m: that casts
+    // the shadow (foliage.rs), which else would fill each hollow.
+    @location(12) lift: f32,
+#endif
 #else
 #if PLACED
     // Look the material up per vertex. Each face has a single finish.
@@ -569,9 +574,11 @@ fn vs(raw: VsIn, p: Placement) -> VsOut {
     // The tree's middle, and what its leaves' colour is multiplied by.
     let stands = landmark_offset(in.material >> 8u) + p.translation + placed_rotate(p.rotation, vec3f(0.0, 0.0, 0.5 * p.scale.z));
     var mottled = 1.0;
+    var lift = 0.0;
     if raw.texture.y == 1.0 {
         let grown = smoothstep(NEAR_PLANT, 2.0 * NEAR_PLANT, 2.0 * p.scale.x / (length(stands) * sqrt(frame.viewport.z)));
         in.position += grown * in.reach_right;
+        lift = grown * max(-dot(in.reach_right, in.normal_light.xyz), 0.0) / max(dot(in.normal_light.xyz, frame.sun_dir.xyz), 0.3);
         in.normal_light = vec4f(mix(in.normal_light.xyz, normalize(placed_rotate(p.rotation, raw.reach_up / p.scale)), grown), in.normal_light.w);
         mottled = mix(1.0, raw.place.x, grown);
         in.reach_right = placed_rotate(p.rotation, vec3f(p.scale.x, 0.0, 0.0));
@@ -731,6 +738,9 @@ fn vs(in: VsIn) -> VsOut {
         half_thickness(in, -frame.sun_dir.xyz, normalize(cross(frame.sun_dir.xyz, frame.cam_up.xyz + vec3f(1e-6, 2e-6, 0.0)))),
 #if PLANTS
         vec4f(record.color, select(record.roughness, -record.roughness, 2.0 * p.scale.x < HARD_PLANT * pixel)),
+#if DRY
+        lift,
+#endif
 #else
 #if PLACED
         vec4f(record.color, record.roughness), vec2f(record.metallic, record.grain),
@@ -769,11 +779,13 @@ fn plant_seen(in: VsOut) -> vec3f {
     let height = camera_radius() - ground_radius() + dot(in.position, frame.up.xyz);
 #if DRY
     let surface = Surface(in.base.rgb * in.texture.y, 0.0, abs(in.base.w), 0.04);
+    let shaded = in.position + in.lift * frame.sun_dir.xyz;
 #else
     let surface = Surface(in.base.rgb, 0.0, abs(in.base.w), 0.04);
+    let shaded = in.position;
 #endif
     let sunlit = terrain_shadow_at(in.position) * aircraft_shadow(in.position + normal * 0.02)
-        * landmark_shadow_of(in.position, normal, in.own, 1.0, PLANT_SOFT && in.base.w >= 0.0) * cloud_shadow(in.position, height);
+        * landmark_shadow_of(shaded, normal, in.own, 1.0, PLANT_SOFT && in.base.w >= 0.0) * cloud_shadow(in.position, height);
     let light = lighting_of(in.sun, in.moon, in.sky * in.cover_light.y, up);
     let to_eye = normalize(-in.position);
     let luminance = leaves_lit(surface, light, normal, to_eye, up, sunlit) + spot_light(surface, normal, to_eye, in.position);

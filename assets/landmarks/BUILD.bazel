@@ -191,7 +191,11 @@ regional_vegetation(
     # gives it fewer.
     exec_properties = {"EstimatedCPU": "16", "EstimatedComputeUnits": "1"},
     surveyed = ["//assets/vegetation:%s_trees" % area for area in SURVEYED_AREAS],
+    paved = [":nas_alameda.pavement.json", ":oakland.pavement.json", ":pier80.pavement.json"],
+    tunnels = [":slac_tunnel_course"],
+    warehouses = ["costco/inventory.json"],
 )
+filegroup(name = "slac_tunnel_course", srcs = [":slac_tunnel"], output_group = "course")
 # The box of the `bay_area` terrain (assets/terrain/BUILD.bazel: the
 # level 8 tiles 81 to 83 east and 180 to 182 north): south, west, north,
 # east, degrees.

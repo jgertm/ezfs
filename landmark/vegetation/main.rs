@@ -4,6 +4,7 @@ mod floor;
 mod kinds;
 mod regional;
 mod street;
+mod unmapped;
 
 use clap::Parser;
 

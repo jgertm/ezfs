@@ -20,7 +20,7 @@ use surveyed_trees::{Mask, Trees};
 
 use crate::clear::Clear;
 use crate::kinds::{Growth, REDWOODS, Planted, Woods, hash, of_species, planted_height, unit};
-use crate::{corridor, street};
+use crate::{corridor, street, unmapped};
 
 /// Plants the trees of a region.
 #[derive(Args)]
@@ -55,6 +55,8 @@ pub struct Region {
     surveyed: Vec<PathBuf>,
     #[command(flatten)]
     corridor: corridor::Args,
+    #[command(flatten)]
+    unmapped: unmapped::Files,
 }
 
 /// Where a tree with a place of its own comes from.
@@ -131,7 +133,7 @@ pub fn run(args: Region) -> Result<(), String> {
     let (outlines, woods) = std::thread::scope(|scope| {
         let woods = scope.spawn(|| Woods::read(&args.woods, &args.landfire));
         let outlines = map_areas::outlines(&map, |tags| {
-            let exclusion = street::exclusion(tags.clone());
+            let (exclusion, building) = (street::exclusion(tags.clone()), street::building(tags.clone()));
             let mut wood = false;
             let mut class = 0;
             for (k, v) in tags {
@@ -141,7 +143,8 @@ pub fn run(args: Region) -> Result<(), String> {
                     _ => (),
                 }
             }
-            [wood.then_some(class), exclusion]
+            // Apart, for a way of a relation has no area of its own in a group.
+            [wood.then_some(class), exclusion, building]
         });
         (outlines, woods.join().expect("the maps of the woods"))
     });
@@ -178,13 +181,14 @@ pub fn run(args: Region) -> Result<(), String> {
         },
     )?;
     laps::lap("trees: the map's nodes");
-    let [forests, mut areas] = outlines.areas(corners);
+    let [forests, mut areas, buildings] = outlines.areas(corners);
     areas.extend(forests);
+    areas.extend(buildings);
     laps::lap("trees: areas");
     let order = |a: &Root, b: &Root| a.lat.total_cmp(&b.lat).then(a.lon.total_cmp(&b.lon));
     laps::parallel::sort_by(&mut roots, order);
     roots.dedup_by(|a, b| a.lat == b.lat && a.lon == b.lon);
-    let obstacles = street::infer(&map, &args.street_density, &areas, nodes, &mut roots)?;
+    let obstacles = street::infer(&map, &args.street_density, &areas, nodes, &unmapped::rings(&args.unmapped)?, &mut roots)?;
     laps::lap("trees: street trees done");
 
     let surveys = args.surveyed.iter().map(|path| serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?).map_err(|e| format!("{}: {e}", path.display()))).collect::<Result<Vec<Trees>, _>>()?;

@@ -6047,8 +6047,10 @@ struct Shape {
 pub const SHAPE_ERROR: f32 = 0.5;
 
 /// The most that the outline of what casts a shadow may be from the finest's,
-/// texels of the shadow map. ESTIMATE: a tree so far off is a few pixels wide.
-const CASTER_ERROR: f32 = 4.0;
+/// texels of the shadow map: before the cascade `SPARSE_FROM`, and from it on.
+/// Near by, the shadow of a palm shows its fronds.
+/// ESTIMATE: a tree farther off is a few pixels wide.
+const CASTER_ERROR: [f32; 2] = [1.0, 4.0];
 
 /// The finishes of the low plants (materials.wgsl, `FINISHES`). Each is a
 /// plain colour and a roughness, with no grain, metal, panes or light of its
@@ -11989,7 +11991,7 @@ impl Renderer {
                             let near = ((offset + group.centre).length() - group.radius - crate::cull::STEP_OFF).max(1.0);
                             if prototype.crown && crate::thin::gone(2.0 * run.across / (near * pixel), instances.near_crown) { continue; }
                             let (start, end) = (run.range.start, run.range.end);
-                            let shape = prototype.shapes.iter().rposition(|shape| shape.error * run.across <= CASTER_ERROR * texel).unwrap_or(0);
+                            let shape = prototype.shapes.iter().rposition(|shape| shape.error * run.across <= CASTER_ERROR[usize::from(layer >= SPARSE_FROM)] * texel).unwrap_or(0);
                             // Coalesce adjacent runs without changing draw order.
                             if let Some((_, _, _, range)) = placed.last_mut().filter(|(k, p, s, r)| k == key && *p == run.prototype && *s == shape && r.end == start) {
                                 range.end = end;

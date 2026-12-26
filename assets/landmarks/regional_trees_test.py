@@ -16,7 +16,8 @@ CONIFERS = {"redwood", "fir", "cedar", "pine", "cypress"}
 
 
 def decode(path):
-    """The kind and the height of each tree of a file, and the places of those with their own."""
+    """The kind and the height of each tree of a file, the places of those with
+    their own, and the middles of the cells that hold the others."""
     encoded = path.read_bytes()
     assert encoded[:4] == b"LMK4", path
     body = zlib.decompress(encoded[8:], -15)
@@ -25,7 +26,9 @@ def decode(path):
     halved = body[12]
     columns = max(1, round(ROWS * math.cos(math.radians((y + 0.5) / TILES))))
     at = 14 + (ROWS * columns + 7) // 8
-    lattice = sum(byte.bit_count() for byte in body[14:at])
+    cells = [n for n in range(ROWS * columns) if body[14 + n // 8] >> n % 8 & 1]
+    lattice = len(cells)
+    middles = [((y + (n // columns + 0.5) / ROWS) / TILES, (x + (n % columns + 0.5) / columns) / TILES) for n in cells]
     own, = struct.unpack_from("<I", body, at)
     at += 4
     short = lambda at, n: [body[at + k] + 256 * body[at + n + k] for k in range(n)]
@@ -36,7 +39,7 @@ def decode(path):
     kinds = [KINDS[k] for k in body[at:at + count]]
     heights = [h / 8 for h in short(at + count, count)]
     assert at + 5 * count == len(body)
-    return halved, kinds, heights, places
+    return halved, kinds, heights, places, middles
 
 
 def main():
@@ -112,6 +115,21 @@ def main():
             tile = tiles.get((math.floor(lat * TILES), math.floor(lon * TILES)))
             for p, q in decode(Path(tile["levels"][0]["path"]))[3] if tile else []:
                 assert math.hypot((p - lat) * 111_320, (q - lon) * 111_320 * math.cos(math.radians(lat))) > 40, (name, p, q)
+
+    def standing(lat, lon):
+        tile = tiles.get((math.floor(lat * TILES), math.floor(lon * TILES)))
+        return sum(decode(Path(tile["levels"][0]["path"]))[3:], []) if tile else []
+
+    # None on ground that is known to be bare: a place, and how far round it.
+    for name, lat, lon, radius in [
+        ("Kezar Stadium", 37.76695, -122.45665, 60), ("California Memorial Stadium", 37.87105, -122.25080, 80),
+        ("Levi's Stadium", 37.40300, -121.96980, 90), ("the Oakland Coliseum", 37.75160, -122.20050, 90),
+        ("Oracle Park", 37.77860, -122.38930, 80), ("Costco Vallejo", 38.12757, -122.22431, 40),
+        ("Costco Newark", 37.52603, -121.99922, 40), ("the closed runway of NAS Alameda", 37.7855, -122.318, 40),
+        ("the SLAC tunnel's west portal", 37.41226, -122.24001, 25),
+    ]:
+        near = [p for p in standing(lat, lon) if math.hypot((p[0] - lat) * 111_320, (p[1] - lon) * 111_320 * math.cos(math.radians(lat))) < radius]
+        assert not near, (name, near)
 
     print(f"{len(entries):,} tiles, {payload:,} bytes")
 
