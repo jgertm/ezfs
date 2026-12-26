@@ -84,7 +84,7 @@ pub fn rod(faces: &[Painted], sides: usize, tolerance: f32) -> Option<Faces> {
 }
 
 /// The finish of most of some triangles, by area.
-fn common(faces: &[Painted]) -> u8 {
+pub fn common(faces: &[Painted]) -> u8 {
     let mut areas = [0.0f32; 256];
     faces.iter().for_each(|(f, finish)| areas[usize::from(*finish)] += f.normal().length());
     (0..=255u8).max_by(|a, b| areas[usize::from(*a)].total_cmp(&areas[usize::from(*b)])).expect("a finish")

@@ -56,7 +56,29 @@ pub fn off(from: Vec3, to: Vec3, at: Vec3) -> f32 {
     at.distance(from + along * t)
 }
 
+/// Those `held` and the fewest others that the edges stay within `tolerance`
+/// of.
+fn fewer(all: &[Chord], mut held: Vec<usize>, way: Way, tolerance: f32) -> Vec<Chord> {
+    loop {
+        let worst = held.windows(2).flat_map(|pair| {
+            let (a, b) = (&all[pair[0]], &all[pair[1]]);
+            (pair[0] + 1..pair[1]).map(move |n| {
+                (off(a.edge(way, 0), b.edge(way, 0), all[n].edge(way, 0)).max(off(a.edge(way, 1), b.edge(way, 1), all[n].edge(way, 1))), n)
+            })
+        }).max_by(|a, b| a.0.total_cmp(&b.0));
+        match worst {
+            Some((off, n)) if off > tolerance => {
+                held.push(n);
+                held.sort_unstable();
+            }
+            _ => return held.into_iter().map(|n| all[n]).collect(),
+        }
+    }
+}
+
 pub struct Foil {
+    /// How the names of its nodes begin.
+    names: &'static [&'static str],
     faces: Vec<Painted>,
     way: Way,
     pub chords: Vec<Chord>,
@@ -66,11 +88,11 @@ pub struct Foil {
 const SECTIONS: usize = 160;
 
 impl Foil {
-    pub fn of(faces: Vec<Painted>, way: Way) -> Foil {
+    pub fn of(names: &'static [&'static str], faces: Vec<Painted>, way: Way) -> Foil {
         let axis = way.axes()[0];
         let (from, to) = faces.iter().flat_map(|(f, _)| f.at).map(|p| p[axis] * way.sense()).fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), v| (a.min(v), b.max(v)));
         let from = if matches!(way, Way::Side(_)) { from.max(0.0) } else { from };
-        let foil = Foil { faces, way, chords: Vec::new() };
+        let foil = Foil { names, faces, way, chords: Vec::new() };
         let chords = laps::parallel::map_range(SECTIONS, |n| {
             // The tip's own section, but for a millimetre.
             let t = n as f32 / (SECTIONS - 1) as f32;
@@ -145,26 +167,17 @@ impl Foil {
         }
         held.sort_unstable();
         held.dedup();
-        loop {
-            let worst = held.windows(2).flat_map(|pair| {
-                let (a, b) = (&all[pair[0]], &all[pair[1]]);
-                (pair[0] + 1..pair[1]).map(move |n| {
-                    (off(a.edge(self.way, 0), b.edge(self.way, 0), all[n].edge(self.way, 0)).max(off(a.edge(self.way, 1), b.edge(self.way, 1), all[n].edge(self.way, 1))), n)
-                })
-            }).max_by(|a, b| a.0.total_cmp(&b.0));
-            match worst {
-                Some((off, n)) if off > tolerance => {
-                    held.push(n);
-                    held.sort_unstable();
-                }
-                _ => return held.into_iter().map(|n| all[n]).collect(),
-            }
-        }
+        fewer(all, held, self.way, tolerance)
     }
 
     /// The skin over some sections. `shares` are the places along the chord
     /// between its edges.
     pub fn faces(&self, chords: &[Chord], shares: &[f32]) -> Faces {
+        self.within(chords, shares, 0.0)
+    }
+
+    /// The same, `deep` under the surface at the places between its edges.
+    fn within(&self, chords: &[Chord], shares: &[f32], deep: f32) -> Faces {
         let reach = (chords[chords.len() - 1].out - chords[0].out) / 2.0;
         let mut out = Builder::default();
         // From the leading edge to the trailing one, over and then under.
@@ -174,7 +187,7 @@ impl Foil {
                 let between = shares.iter().map(|&share| {
                     let x = c.lead.x + share * (c.trail.x - c.lead.x);
                     let straight = c.lead.y + share * (c.trail.y - c.lead.y);
-                    Vec2::new(x, slice.column(x).map_or(straight, |ends| ends[side].0))
+                    Vec2::new(x, slice.column(x).map_or(straight, |ends| ends[side].0 + deep.min((ends[0].0 - ends[1].0) / 3.0) * (side as f32 * 2.0 - 1.0)))
                 });
                 [c.lead].into_iter().chain(between).chain([c.trail]).collect()
             })
@@ -202,6 +215,7 @@ impl Foil {
             out.vertex(FaceVertex { position: self.way.place(chords[n].out, row[k].x, row[k].y), uv: [uv.y, uv.x], section, normal, material: finish, light, texture: [0.0; 2] })
         };
         let count = shares.len() + 1;
+        let most = crate::rod::common(&self.faces);
         // Over a wing to the left, from the root to the tip and from the
         // leading edge back is anticlockwise from above.
         let turned = |side: usize| (side == 0) == matches!(self.way, Way::Side(s) if s > 0.0);
@@ -210,7 +224,8 @@ impl Foil {
             for side in 0..2 {
                 for k in 0..count {
                     let ends = [0.0].iter().chain(shares).chain(&[1.0]).copied().collect::<Vec<f32>>();
-                    // The finish of most of the piece.
+                    // The finish of most of the piece, or of the whole surface where
+                    // the piece is in a gap.
                     let mut found = [0u8; 256];
                     for slice in &within {
                         let [low, high] = slice.bounds();
@@ -219,7 +234,7 @@ impl Foil {
                             slice.column(x).into_iter().for_each(|c| found[usize::from(c[side].1)] += 1);
                         }
                     }
-                    let finish = (0..=255u8).max_by_key(|f| found[usize::from(*f)]).expect("a finish");
+                    let finish = (0..=255u8).max_by_key(|f| found[usize::from(*f)]).filter(|f| found[usize::from(*f)] > 0).unwrap_or(most);
                     let [a, b, c, d] = [(n, k), (n, k + 1), (n + 1, k + 1), (n + 1, k)].map(|(at, k)| vertex(&mut out, n, at, side, k, finish));
                     for t in [[a, b, c], [a, c, d]] {
                         out.triangle(if turned(side) { [t[0], t[2], t[1]] } else { t });
@@ -240,7 +255,64 @@ impl Foil {
     }
 }
 
+/// From where to where along the chord a core goes, and the places between,
+/// close enough together that it is near under the surface: chosen.
+const CORE: [f32; 2] = [0.004, 0.9];
+const ACROSS: [f32; 3] = [0.05, 0.3, 0.7];
+/// How far up a fin its core begins, a share: under that are the notches
+/// about the tailplane and the rudder's foot. Chosen.
+const FOOT: f32 = 0.2;
+/// How far beside a gap its surface is looked at, of the chord: chosen.
+const BESIDE: f32 = 0.06;
+/// How steep a surface is where its core ends, a slope: at a winglet's foot.
+const STEEP: f32 = 0.5;
+
 impl Foil {
+    /// A closed body `deep` under the surface, which is seen in its place
+    /// through the gaps between the panels and about the flaps, the ailerons
+    /// and the rudder.
+    pub fn core(&self, deep: f32) -> Option<Faces> {
+        let all = self.closed(deep);
+        let steep = all.windows(2).position(|p| ((p[1].lead.y - p[0].lead.y) / (p[1].out - p[0].out)).abs() > STEEP && p[1].out > (all[0].out + all[all.len() - 1].out) / 2.0).unwrap_or(all.len());
+        let last = all[steep.min(all.len()) - 1].out - 4.0 * deep;
+        let first = if matches!(self.way, Way::Up) { all[0].out + FOOT * (last - all[0].out) } else { all[0].out };
+        let chords: Vec<Chord> = all.iter().filter(|c| (first..=last).contains(&c.out)).map(|c| Chord { lead: c.lead.lerp(c.trail, CORE[0]), trail: c.lead.lerp(c.trail, CORE[1]), ..*c }).collect();
+        (chords.len() > 1).then(|| self.within(&fewer(&chords, vec![0, chords.len() - 1], self.way, 3.0 * deep), &ACROSS, deep))
+    }
+
+    /// Whether a node is of it, and a place on its side.
+    pub fn has(&self, node: &str, at: Vec3) -> bool {
+        self.names.iter().any(|name| node.starts_with(name)) && self.side().is_none_or(|side| at.y * side >= 0.0)
+    }
+
+    /// The finish of the surface at a place, if it is the same a little ahead
+    /// and a little behind: the round nose of a flap shows in the gap ahead of
+    /// it, and has another.
+    pub fn finish(&self, at: Vec3) -> Option<u8> {
+        let [axis, thick] = self.way.axes();
+        let slice = self.slice(at[axis] * self.way.sense());
+        let [low, high] = slice.bounds();
+        let near = |way: f32| slice.column(at.x + way * BESIDE * (high.x - low.x)).map(|[a, b]| if at[thick] > (a.0 + b.0) / 2.0 { a.1 } else { b.1 });
+        near(1.0).filter(|&finish| near(-1.0) == Some(finish))
+    }
+
+    /// How far back along the chord a place in the surface is, as a share, and
+    /// which way the surface that it is on faces. None beside it.
+    pub fn about(&self, at: Vec3) -> Option<(f32, Vec3)> {
+        let [axis, thick] = self.way.axes();
+        let out = at[axis] * self.way.sense();
+        let n = self.chords.partition_point(|c| c.out <= out).clamp(1, self.chords.len() - 1);
+        let [a, b] = [&self.chords[n - 1], &self.chords[n]];
+        let [lead, trail] = [0, 1].map(|which| a.edge(self.way, which).lerp(b.edge(self.way, which), ((out - a.out) / (b.out - a.out)).clamp(0.0, 1.0)));
+        let share = (lead.x - at.x) / (lead.x - trail.x);
+        let on = lead.lerp(trail, share);
+        let up = (lead - trail).cross(b.edge(self.way, 0) - a.edge(self.way, 0)).normalize_or_zero();
+        let up = if up[thick] < 0.0 { -up } else { up };
+        let off = (at - on).dot(up);
+        let within = |[high, low]: [(f32, u8); 2]| at[thick] < high.0 + 0.001 && at[thick] > low.0 - 0.001;
+        ((0.0..=1.0).contains(&share) && [0.0, 0.03, -0.03].iter().any(|beside| self.slice(out + beside).column(at.x).is_some_and(within))).then_some((share, if off < 0.0 { -up } else { up }))
+    }
+
     /// The side that it is on: None for a fin.
     pub fn side(&self) -> Option<f32> {
         match self.way { Way::Side(side) => Some(side), Way::Up => None }

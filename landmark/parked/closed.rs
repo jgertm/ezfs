@@ -1,4 +1,5 @@
-//! No level lets the background through where the playable model is solid.
+//! No level lets the background through where the playable model is solid, and
+//! the finest has no gaps that are lines of dots.
 //! Each is drawn from all round at the pixels that the page draws it at,
 //! with the back faces left out and thin parts widened and faded as
 //! `render/shaders/parts.wgsl` does it.
@@ -59,8 +60,8 @@ fn widened(c: &Corner, sight: Vec3, pixel: f32) -> (Vec3, f32) {
     (c.at + (widen - 1.0) * from.dot(thin) * thin + (lengthen - 1.0) * from.dot(long) * long, cover)
 }
 
-/// Calls `sample` for each sample that a triangle covers, with the cover
-/// there. The corners are in samples.
+/// Calls `sample` for each sample that a triangle covers, with the value
+/// there of what its corners have. The corners are in samples.
 fn fill(p: [Vec2; 3], cover: [f32; 3], side: usize, mut sample: impl FnMut(usize, f32)) {
     let area = (p[1] - p[0]).perp_dot(p[2] - p[0]);
     if area.abs() < 1e-9 {
@@ -115,12 +116,63 @@ fn through(real: &[[Vec3; 3]], level: &(Vec<Corner>, Vec<u32>), sight: Vec3, mid
     (inside, open)
 }
 
+/// The most dots in the mean of the pictures, for each pixel of their width:
+/// what is left are frames of windows and the like.
+const DOTS: f32 = 0.13;
+/// How far the surfaces either side of a dot face the same way, and how far
+/// it does not: cosines.
+const LIKE: f32 = 0.95;
+const UNLIKE: f32 = 0.7;
+
+/// How many pixels of a level are dots: the surface is the same either side,
+/// and between is the background, or something as deep or deeper that faces
+/// another way or has another finish. A gap thinner than a pixel is a line of
+/// them, and they come and go as the aircraft is passed.
+fn dots(faces: &Faces, sight: Vec3, middle: Vec3, radius: f32, pixel: f32) -> f32 {
+    let right = sight.cross(Vec3::Z).normalize();
+    let up = right.cross(sight);
+    let side = (2.0 * radius / pixel).ceil() as usize + 4;
+    let place = |p: Vec3| Vec2::new((p - middle).dot(right), (p - middle).dot(up)) / pixel + side as f32 / 2.0;
+    let mut seen: Vec<(f32, Vec3, u8)> = vec![(f32::INFINITY, Vec3::ZERO, 0); side * side];
+    for t in faces.indices.chunks_exact(3) {
+        let c = [0, 1, 2].map(|i| &faces.vertices[t[i] as usize]);
+        if (c[1].position - c[0].position).cross(c[2].position - c[0].position).dot(sight) < 0.0 {
+            let normal = (c[0].normal + c[1].normal + c[2].normal).normalize_or_zero();
+            fill(c.map(|c| place(c.position)), c.map(|c| c.position.dot(sight)), side, |n, far| if far < seen[n].0 { seen[n] = (far, normal, c[0].material) });
+        }
+    }
+    let between = |n: usize, step: usize| {
+        let ((a, b), it) = ((seen[n - step], seen[n + step]), seen[n]);
+        a.0.is_finite() && b.0.is_finite() && a.2 == b.2 && a.1.dot(b.1) > LIKE && it.0 > (a.0 + b.0) / 2.0 - pixel
+            && (it.0.is_infinite() || it.2 != a.2 || it.1.dot(a.1 + b.1) < 2.0 * UNLIKE)
+    };
+    (side + 1..side * (side - 1) - 1).filter(|&n| between(n, 1) || between(n, side)).count() as f32 / side as f32
+}
+
+/// The finest level has no lines of dots.
+fn undotted(id: &str, levels: &[(f64, Faces)], middle: Vec3, radius: f32) {
+    // As it comes, and nearer.
+    let pixels = [0.999, 0.5].map(|f| (levels[1].0 / FLAT_ENOUGH) as f32 * f);
+    let views: Vec<(f32, usize, f32)> = pixels.into_iter().flat_map(|pixel| (0..5).flat_map(move |k| [6.0f32, 20.0, 40.0].map(|down| (pixel, k, down)))).collect();
+    let found = laps::parallel::map(&views, |_, &(pixel, k, down)| dots(&levels[0].1, sight(k, down), middle, radius, pixel));
+    let mean = found.iter().sum::<f32>() / found.len() as f32;
+    println!("{id}: {mean:.3} dots for each pixel of the width");
+    assert!(mean <= DOTS, "{id}: lines of dots, for each pixel of the width of each picture: {found:.2?}");
+}
+
+/// The way of the k-th of five looks round an aircraft, some degrees down.
+fn sight(k: usize, down: f32) -> Vec3 {
+    let ((s, c), (sd, cd)) = ((k as f32 * 72.0 + 11.0).to_radians().sin_cos(), down.to_radians().sin_cos());
+    Vec3::new(c * cd, s * cd, -sd)
+}
+
 fn check(id: &str) {
     let glb = std::fs::read(format!("assets/aircraft/{id}/{id}.glb")).unwrap();
     let real: Vec<[Vec3; 3]> = soup::read(&model::load(&glb).unwrap()).unwrap().faces.iter().map(|f| f.at).collect();
     let [low, high] = soup::bounds(real.iter().flatten().copied());
     let (middle, radius) = ((low + high) / 2.0, (high - low).length() / 2.0);
     let levels = crate::shape(&glb).unwrap().levels;
+    undotted(id, &levels, middle, radius);
     let mut views = Vec::new();
     for n in 0..levels.len() {
         // As it comes, half way, and as it goes.
@@ -131,8 +183,7 @@ fn check(id: &str) {
     }
     let shapes: Vec<(Vec<Corner>, Vec<u32>)> = levels.iter().map(|(_, faces)| (corners(faces), faces.indices.clone())).collect();
     let found: Vec<String> = laps::parallel::map(&views, |_, &(n, pixel, k, down)| {
-        let ((s, c), (sd, cd)) = ((k as f32 * 72.0 + 11.0).to_radians().sin_cos(), down.to_radians().sin_cos());
-        let (inside, open) = through(&real, &shapes[n], Vec3::new(c * cd, s * cd, -sd), middle, radius, pixel);
+        let (inside, open) = through(&real, &shapes[n], sight(k, down), middle, radius, pixel);
         (open >= HOLE && open as f32 > OPEN * inside as f32).then(|| format!("{id} level {n}: {open} of {inside} pixels of {pixel:.2} m, towards {} degrees at {down} down", k * 72 + 11))
     }).into_iter().flatten().collect();
     assert!(found.is_empty(), "the background shows through:\n{}", found.join("\n"));

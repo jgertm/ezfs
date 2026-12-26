@@ -248,6 +248,7 @@ struct Wheels {
 
 const WING: [&str; 7] = ["wing", "slat", "krueger", "aileron", "flap", "flight_spoiler", "ground_spoiler"];
 const TAIL: [&str; 3] = ["stabilizer", "elevator", "horizontal_tail"];
+const FIN: [&str; 2] = ["fin", "rudder"];
 
 /// Those that are `which`, out of the others.
 fn taken(all: &mut Vec<Island>, which: &dyn Fn(&Island) -> bool) -> Vec<Island> {
@@ -314,19 +315,19 @@ fn parts(soup: &Soup) -> Parts {
                 rods.push(i.faces);
             }
         }
-        foils.push(Foil::of(painted(mains), Way::Side(side)));
+        foils.push(Foil::of(&WING, painted(mains), Way::Side(side)));
         // A tailplane can be one piece from tip to tip.
         let tail: Vec<Painted> = all.iter().filter(|i| own(i, &TAIL)).flat_map(|i| &i.faces).filter(|(f, _)| f.at.iter().any(|p| p.y * side > 0.0)).copied().collect();
         if !tail.is_empty() {
-            foils.push(Foil::of(tail, Way::Side(side)));
+            foils.push(Foil::of(&TAIL, tail, Way::Side(side)));
         }
     }
     taken(&mut all, &|i| own(i, &TAIL));
-    let fin = taken(&mut all, &|i| own(i, &["fin", "rudder"]));
+    let fin = taken(&mut all, &|i| own(i, &FIN));
     let (fin, small): (Vec<_>, Vec<_>) = fin.into_iter().partition(|i| i.size().max_element() > 0.4);
     rods.extend(small.into_iter().map(|i| i.faces));
     if !fin.is_empty() {
-        foils.push(Foil::of(painted(fin), Way::Up));
+        foils.push(Foil::of(&FIN, painted(fin), Way::Up));
     }
     // A propeller's hub is the tip of the fuselage; its blades are apart.
     let shaft = bounds(soup.faces.iter().filter(|f| soup.node(f).starts_with("propeller")).flat_map(|f| f.at));
@@ -383,8 +384,15 @@ fn skin(parts: &Parts, kind: &Skin, tolerance: f64) -> Faces {
 
 /// The finest level: the model's own triangles, without what is not seen from
 /// outside and without those that are flat enough to do without.
-fn fine(soup: &Soup, windows: Option<Windows>, tolerance: f64) -> Faces {
-    let all = islands(soup);
+///
+/// Each wing, the tail and the fin have a core, which fills their gaps.
+///
+/// Without the lines about the doors: they are thinner than a pixel where an
+/// aircraft is passed, and were dots that came and went.
+fn fine(soup: &Soup, parts: &Parts, tolerance: f64, deep: f32) -> Faces {
+    let windows = parts.windows;
+    let mut all = islands(soup);
+    all.retain(|i| !i.material.starts_with("seam"));
     let made = laps::parallel::map_range(all.len(), |n| {
         let island = &all[n];
         let mesh = simplified(&Mesh::of(island.faces.iter().map(|(f, finish)| (f.at, *finish))), tolerance, LINES);
@@ -394,6 +402,12 @@ fn fine(soup: &Soup, windows: Option<Windows>, tolerance: f64) -> Faces {
         let mut out = Builder::default();
         let whole = out.section(Section { right: Vec3::Y, up: Vec3::Z, reach: 1.0 });
         for ((t, finish), normals) in mesh.triangles.iter().zip(mesh.normals(CREASE)) {
+            let at = mesh.corners(*t);
+            let middle = (at[0] + at[1] + at[2]) / 3.0;
+            let foil = parts.foils.iter().find(|foil| foil.has(&island.node, middle));
+            let normals = foil.and_then(|foil| step(foil, at, middle)).map_or(normals, |normal| [normal; 3]);
+            // Not of a mark on it, such as a walkway.
+            let finish = &foil.filter(|_| *finish != finish::DARK).and_then(|foil| foil.finish(middle)).unwrap_or(*finish);
             let corners = [0, 1, 2].map(|k| {
                 let (c, normal) = (t[k], normals[k]);
                 let (material, texture) = match pane {
@@ -406,7 +420,16 @@ fn fine(soup: &Soup, windows: Option<Windows>, tolerance: f64) -> Faces {
         }
         out.faces
     });
-    joined(made)
+    joined(made.into_iter().chain(parts.foils.iter().filter_map(|foil| foil.core(deep))))
+}
+
+/// Which way the surface of a wing faces about a triangle that stands across
+/// it: the end of a panel, of which the top shows in the gap over the core.
+/// Shaded as it stands, it is a line of dots, thinner than a pixel.
+fn step(foil: &Foil, at: [Vec3; 3], middle: Vec3) -> Option<Vec3> {
+    let square = (at[1] - at[0]).cross(at[2] - at[0]).normalize_or_zero();
+    let (share, normal) = foil.about(middle)?;
+    ((0.1..0.98).contains(&share) && square.dot(normal) < 0.5).then_some(normal)
 }
 
 /// The cosine of the sharpest angle that is shaded round: 40 degrees.
@@ -431,7 +454,7 @@ pub fn shape(glb: &[u8]) -> Result<Shape, String> {
     let scale = f64::from(2.0 * half) / WIDE;
     // To the millimetre: it is a number of the site's list.
     let own = |tolerance: f64| (tolerance * scale * 1000.0).round() / 1000.0;
-    let mut levels = vec![(own(FINEST), fine(&soup, parts.windows, own(FINEST) * FINE))];
+    let mut levels = vec![(own(FINEST), fine(&soup, &parts, own(FINEST) * FINE, own(FINEST) as f32))];
     levels.extend(SKINS.iter().map(|kind| (own(kind.tolerance), skin(&parts, kind, own(kind.tolerance)))));
     laps::lap("shape the levels");
     Ok(Shape { size, levels })
