@@ -8,14 +8,20 @@ use crate::script::Script;
 pub const REPS: usize = 5;
 pub const GUIDED: usize = 3;
 
-/// Where a step starts: the player behind the enemy, both level on one
-/// heading.
+/// Where a step starts: the player behind the enemy, both level. The side
+/// is the one that the enemy turns to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Start {
     /// How far behind, in ranges of the guns' convergence and in radii of
     /// the enemy's turn: the sum.
     pub ranges: f64,
     pub radii: f64,
+    /// How far back round the enemy's circle, rad, on the heading there.
+    pub round: f64,
+    /// How far to the side, in the same radii, and how far off that heading
+    /// the player's nose is to it, rad.
+    pub aside: f64,
+    pub turned: f64,
     /// The player's speed as a share of the enemy's, as far as the airframe
     /// has it (`Limits::fast`).
     pub speed: f64,
@@ -26,13 +32,19 @@ pub struct Start {
 pub enum Done {
     /// This near, in ranges of the guns' convergence.
     Near(f64),
+    /// Nearer than this share of the distance that the lesson starts at.
+    Closed(f64),
     /// The enemy shot down.
     Down,
     /// The nose up out of the turn: enough height won, or the closure gone.
     Risen,
-    /// Behind the enemy, in range, nose near it and as fast as it, held
-    /// (`run::HOLDS`).
-    Behind,
+    /// Behind the enemy, in range and as fast as it, held for this long, s,
+    /// the nose no farther off it than this, rad.
+    Behind(f64, f64),
+    /// The enemy before the nose, and the player behind its wings.
+    Turned,
+    /// The attacker no longer points at the player, held (`run::SHAKES`).
+    Shaken,
 }
 
 /// Where the learner is shown to fly.
@@ -40,6 +52,14 @@ pub enum Done {
 pub enum Guide {
     /// Along the enemy's path, behind it.
     Trail,
+    /// Ahead of the enemy, inside its turn.
+    Lead,
+    /// Behind the enemy on its path, as near as it is for now.
+    Lag,
+    /// Round the best turn that the aircraft holds.
+    Round,
+    /// The hardest turn there is, to the side that the enemy is on.
+    Break,
     /// The enemy, with the sight.
     Aim,
     /// High over the way behind the enemy.
@@ -62,6 +82,10 @@ pub enum Hint {
     Far,
     /// In range, and the trigger alone.
     Fire,
+    /// Pulled so hard that the speed is gone.
+    Slow,
+    /// Not turning hard enough.
+    Harder,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -87,10 +111,17 @@ pub struct Lesson {
     pub steps: &'static [Step],
 }
 
-const TRAIL: Start = Start { ranges: 2.6, radii: 0.0, speed: 1.15 };
+pub const BEHIND: Start = Start { ranges: 0.0, radii: 0.0, round: 0.0, aside: 0.0, turned: 0.0, speed: 1.0 };
+const TRAIL: Start = Start { ranges: 2.6, speed: 1.15, ..BEHIND };
 /// So fast and so near that a turn after the enemy, however hard, flies out
 /// past it (`tests/flown.rs`).
-const HOT: Start = Start { ranges: 0.0, radii: 1.8, speed: 1.9 };
+const HOT: Start = Start { radii: 1.8, speed: 1.9, ..BEHIND };
+/// Behind and outside an enemy that turns.
+const OUTSIDE: Start = Start { ranges: 1.5, radii: 0.8, speed: 1.7, ..BEHIND };
+/// Across the circle from it, nobody ahead.
+const ACROSS: Start = Start { round: 2.6, speed: 1.0, ..BEHIND };
+/// Ahead of its guns, slower than it, a little across its way.
+const HUNTED: Start = Start { ranges: -2.5, turned: -0.35, speed: 0.8, ..BEHIND };
 
 pub const LESSONS: &[Lesson] = &[
     Lesson {
@@ -102,11 +133,33 @@ pub const LESSONS: &[Lesson] = &[
         ],
     },
     Lesson {
+        id: "pursuit",
+        steps: &[
+            Step { id: "pursuit-1", start: Some(OUTSIDE), script: Script::Turns, right: true, guide: Guide::Lead, done: Done::Closed(0.55), hints: &[Hint::Stall, Hint::Far] },
+            Step { id: "pursuit-2", start: None, script: Script::Turns, right: true, guide: Guide::Lag, done: Done::Behind(6.0, 1.1), hints: &[Hint::Stall, Hint::Fast, Hint::Far] },
+            Step { id: "pursuit-3", start: Some(OUTSIDE), script: Script::Turns, right: false, guide: Guide::None, done: Done::Behind(6.0, 1.1), hints: &[Hint::Stall, Hint::Fast, Hint::Far] },
+        ],
+    },
+    Lesson {
+        id: "turn",
+        steps: &[
+            Step { id: "turn-1", start: Some(ACROSS), script: Script::Chased, right: true, guide: Guide::Round, done: Done::Turned, hints: &[Hint::Stall, Hint::Slow, Hint::Harder] },
+            Step { id: "turn-2", start: Some(ACROSS), script: Script::Chased, right: false, guide: Guide::None, done: Done::Turned, hints: &[Hint::Stall, Hint::Slow, Hint::Harder] },
+        ],
+    },
+    Lesson {
+        id: "break",
+        steps: &[
+            Step { id: "break-1", start: Some(HUNTED), script: Script::Attacks, right: true, guide: Guide::Break, done: Done::Shaken, hints: &[Hint::Stall, Hint::Harder] },
+            Step { id: "break-2", start: Some(HUNTED), script: Script::Attacks, right: false, guide: Guide::None, done: Done::Shaken, hints: &[Hint::Stall, Hint::Harder] },
+        ],
+    },
+    Lesson {
         id: "high-yo-yo",
         steps: &[
             Step { id: "high-yo-yo-1", start: Some(HOT), script: Script::Turns, right: true, guide: Guide::High, done: Done::Risen, hints: &[Hint::Stall] },
-            Step { id: "high-yo-yo-2", start: None, script: Script::Turns, right: true, guide: Guide::Down, done: Done::Behind, hints: &[Hint::Stall, Hint::Fast, Hint::Far] },
-            Step { id: "high-yo-yo-3", start: Some(HOT), script: Script::Turns, right: false, guide: Guide::None, done: Done::Behind, hints: &[Hint::Stall, Hint::Far] },
+            Step { id: "high-yo-yo-2", start: None, script: Script::Turns, right: true, guide: Guide::Down, done: Done::Behind(2.0, 0.6), hints: &[Hint::Stall, Hint::Fast, Hint::Far] },
+            Step { id: "high-yo-yo-3", start: Some(HOT), script: Script::Turns, right: false, guide: Guide::None, done: Done::Behind(2.0, 0.6), hints: &[Hint::Stall, Hint::Far] },
         ],
     },
 ];

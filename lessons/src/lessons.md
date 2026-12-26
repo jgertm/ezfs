@@ -28,6 +28,46 @@ done (not shown): the enemy is shot down.
 text: YOUR TURN, WITHOUT THE MARK. THIS ENEMY TURNS HARDER.
 done (not shown): the enemy is shot down.
 
+## pursuit PURSUIT
+text: PURSUIT
+done (not shown): the name of the lesson.
+
+## pursuit-1 ahead
+text: AIM AHEAD OF THE ENEMY, INSIDE ITS TURN. YOU COME NEARER.
+done (not shown): nearer than 2.2 times the range where the guns meet.
+
+## pursuit-2 behind
+text: NOW AIM BEHIND IT. YOU STAY BEHIND.
+done (not shown): behind the enemy, in range, as fast as it, for 2 s.
+
+## pursuit-3 on your own
+text: YOUR TURN, WITHOUT THE MARK. COME NEAR, THEN STAY BEHIND.
+done (not shown): as the step before.
+
+## turn TURN WELL
+text: TURN WELL
+done (not shown): the name of the lesson.
+
+## turn-1 the best turn
+text: TURN AFTER THE ENEMY AT FULL POWER. PULL HARD, BUT KEEP YOUR SPEED.
+done (not shown): so far round behind the enemy that it is ahead.
+
+## turn-2 on your own
+text: YOUR TURN, WITHOUT THE MARK. GET ROUND BEHIND THE ENEMY.
+done (not shown): as the step before.
+
+## break BREAK TURN
+text: BREAK TURN
+done (not shown): the name of the lesson.
+
+## break-1 toward it
+text: AN ENEMY COMES FAST FROM BEHIND. TURN HARD TOWARD IT, NOW.
+done (not shown): the enemy no longer points at the aircraft, for 1.5 s.
+
+## break-2 on your own
+text: YOUR TURN, WITHOUT THE MARK. DO NOT GET HIT.
+done (not shown): as the step before.
+
 ## high-yo-yo HIGH YO-YO
 text: HIGH YO-YO
 done (not shown): the name of the lesson.
@@ -62,6 +102,15 @@ mouse: IN RANGE. FIRE WITH [LEFT BUTTON].
 pad: IN RANGE. FIRE WITH [A].
 stick: IN RANGE. FIRE WITH [TRIGGER].
 touch: IN RANGE. FIRE WITH [FIRE].
+
+## hint-slow
+text: TOO SLOW TO TURN. PULL LESS.
+
+## hint-harder
+text: PULL HARDER.
+
+## again-hit
+text: YOU ARE HIT. TRY AGAIN.
 
 ## again-overshot
 text: YOU FLEW PAST THE ENEMY. TRY AGAIN.

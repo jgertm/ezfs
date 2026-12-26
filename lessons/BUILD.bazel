@@ -49,13 +49,14 @@ rust_test(
     ],
     edition = "2024",
     env = {"EZFS_THREADS": "4"},
-    # One lesson to a shard.
-    shard_count = 2,
+    # One lesson to a shard: as many as `plan::LESSONS` has.
+    shard_count = 5,
     tags = ["cpu:4"],
     deps = [
         ":lessons",
         "//combat",
         "//laps",
+        "//session",
         "//sim",
         "@crates//:glam",
     ],
