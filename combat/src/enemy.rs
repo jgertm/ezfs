@@ -60,6 +60,16 @@ const LOSES_ACE: f64 = 7.0;
 /// its wing's: a flat plate's mean (Cauchy). The fuselage is left out.
 const SEEN: f64 = 0.5;
 
+/// A turn at more than so many g tires it. How long it keeps that up, s, a
+/// beginner, and what an ace adds; how long it then rests; and at how many
+/// g it turns meanwhile. Two who circle after each other would else do so
+/// for ever: who holds on gets a shot. A game's numbers.
+const TIRING: f64 = 2.0;
+const TIRES: f64 = 12.0;
+const TIRES_ACE: f64 = 24.0;
+const RESTS: f64 = 7.0;
+const RESTING: f64 = 1.6;
+
 /// How near, m, and how well aimed, rad, a player behind it is a threat.
 const THREAT: f64 = 1100.0;
 const AIMED: f64 = 0.2;
@@ -203,6 +213,11 @@ pub struct Enemy {
     /// When it last saw the player, and how it flew.
     #[serde(default)]
     pub saw: Option<Seen>,
+    /// How tired it is of hard turns, 0 to 1, and whether it rests.
+    #[serde(default)]
+    pub tired: f64,
+    #[serde(default)]
+    pub rests: bool,
     /// Its finger is on the trigger.
     pub fires: bool,
     /// When its last burst began.
@@ -276,6 +291,8 @@ pub fn start(ac: &Aircraft, target: usize, at: Geodetic, heading: f64, speed: f6
         post,
         skill,
         role: Role::Fight,
+        tired: 0.0,
+        rests: false,
         mind: Mind::Patrol,
         order: Order { way: state.vel.normalize(), pull: 2.0, speed },
         threatened: None,
@@ -337,7 +354,7 @@ fn think(e: Enemy, ac: &Aircraft, earth: &Earth, player: &Player, hazards: &[Haz
     if let Role::Told { order, fires } = e.role {
         let near = Hazard { pos: player.pos, vel: player.vel, radius: 45.0, look: 2.0 };
         let way = hazards.iter().chain([&near]).fold(order.way.normalize(), |way, h| past(way, s, up, h));
-        let (way, pull) = clear(way, order.pull, most, s, earth, &here, e.order.way, corner);
+        let (way, pull, _) = clear(way, order.pull, most, s, earth, &here, e.order.way, corner);
         return Enemy { mind: Mind::Attack, fires, order: Order { way, pull, speed: order.speed }, ..e };
     }
 
@@ -438,8 +455,14 @@ fn think(e: Enemy, ac: &Aircraft, earth: &Earth, player: &Player, hazards: &[Haz
     };
     let way = way.normalize();
     let way = hazards.iter().chain((mind != Mind::Patrol).then_some(&Hazard { pos: real.pos, vel: real.vel, radius: 45.0, look: 2.0 })).fold(way, |way, h| past(way, s, up, h));
-    let (way, pull) = clear(way, pull, most, s, earth, &here, e.order.way, corner);
-    Enemy { mind, threatened, since, saw, fires, burst, order: Order { way, pull, speed }, ..e }
+    // Tired, it turns less hard, but for the ground.
+    let beat = THINKS as f64 * DT;
+    let hard = mind != Mind::Patrol && !e.rests && s.load_factor > TIRING;
+    let tired = (e.tired + if hard { beat / (TIRES + TIRES_ACE * e.skill) } else { -beat / RESTS }).clamp(0.0, 1.0);
+    let rests = tired >= 1.0 || (e.rests && tired > 0.0);
+    let (way, pull, near) = clear(way, pull, most, s, earth, &here, e.order.way, corner);
+    let pull = if rests && !near { pull.min(RESTING) } else { pull };
+    Enemy { tired, rests, mind, threatened, since, saw, fires, burst, order: Order { way, pull, speed }, ..e }
 }
 
 /// The way that brings the sight to where it sees the player, and keeps it
@@ -490,9 +513,10 @@ fn past(way: DVec3, s: &State, up: DVec3, h: &Hazard) -> DVec3 {
     (ahead + out * (0.5 + 0.5 * (room - near) / room)).normalize()
 }
 
-/// The way, and the most load factor for it, that clears the ground;
+/// The way, and the most load factor for it, that clears the ground, and
+/// whether it is another way than it would be without the ground;
 /// `last` is the way it was on, and `corner` the speed that `most` needs.
-fn clear(way: DVec3, pull: f64, most: f64, s: &State, earth: &Earth, here: &geodesy::Local, last: DVec3, corner: f64) -> (DVec3, f64) {
+fn clear(way: DVec3, pull: f64, most: f64, s: &State, earth: &Earth, here: &geodesy::Local, last: DVec3, corner: f64) -> (DVec3, f64, bool) {
     let to_ned = here.frame.conjugate();
     let (vel, want) = (to_ned * s.vel, to_ned * way);
     let speed = vel.length();
@@ -538,7 +562,7 @@ fn clear(way: DVec3, pull: f64, most: f64, s: &State, earth: &Earth, here: &geod
         let ways = [0.0, 0.35, -0.35, 0.7, -0.7].map(|by: f64| (track + by, slope(track + by).0, by.abs()));
         let (bearing, least, _) = ways.into_iter().min_by(|a, b| (a.1 + 0.4 * a.2).total_cmp(&(b.1 + 0.4 * b.2))).expect("ways");
         let (sin, cos) = bearing.sin_cos();
-        return (here.frame * DVec3::new(cos, sin, -(least + 0.15).clamp(0.35, 1.2)).normalize(), most);
+        return (here.frame * DVec3::new(cos, sin, -(least + 0.15).clamp(0.35, 1.2)).normalize(), most, true);
     }
     // Too steep that way: the first bearing that is not, from the one it is
     // on already to those further off, or the least steep of all.
@@ -554,7 +578,7 @@ fn clear(way: DVec3, pull: f64, most: f64, s: &State, earth: &Earth, here: &geod
     let rise = asked.max(safe).max(if on.0 > 0.0 { on.0 + 0.03 } else { on.0 }).max(least).min(1.2);
     let turn = wrapped(bearing - track);
     if bearing == wanted && rise <= asked + 1e-9 && turn.abs() <= ROUND {
-        return (way, pull);
+        return (way, pull, false);
     }
     // Something behind is turned to on the level: the shortest arc there
     // goes through the ground. The turn goes on as it began.
@@ -562,7 +586,7 @@ fn clear(way: DVec3, pull: f64, most: f64, s: &State, earth: &Earth, here: &geod
     let turn = if turn.abs() > 2.6 && began.abs() > 0.3 { turn.abs().copysign(began) } else { turn };
     let (sin, cos) = (track + turn.clamp(-ROUND, ROUND)).sin_cos();
     let flat = if bearing == wanted { level.max(0.3) } else { 1.0 };
-    (here.frame * DVec3::new(flat * cos, flat * sin, -rise * flat).normalize(), if bearing == wanted { pull } else { most })
+    (here.frame * DVec3::new(flat * cos, flat * sin, -rise * flat).normalize(), if bearing == wanted { pull } else { most }, bearing != wanted || rise > asked + 1e-9)
 }
 
 /// The bearing of a way, north, east and down.

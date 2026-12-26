@@ -93,6 +93,8 @@ It also does not see a player who is more than 1500 m behind its wings. A beginn
 It then follows for 1 s to 8 s to where the player should be, and then goes back to its patrol.
 Two aircraft that meet head-on both turn right. A beginner turns away sooner, and then shows its tail.
 A beginner also notices an attack late, and turns less hard in a jet.
+A hard turn makes an enemy tired: a beginner after 12 s, an ace after 36 s. It then rests for 7 s, and turns at 1.6 g or less. It turns harder if the ground is in its way.
+A player who holds on in a turn thus gets a shot. The aircraft of the enemy does not change.
 An enemy keeps 200 m above the ground ahead of it. This has priority over all other functions.
 It uses no more than 92 % of the load and the speed that its airframe permits.
 
