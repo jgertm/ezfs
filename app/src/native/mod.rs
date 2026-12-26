@@ -484,6 +484,11 @@ impl Sim {
         std::mem::take(&mut *self.window.links.borrow_mut())
     }
 
+    /// Whether the pilot has chosen Exit, which the program obeys.
+    pub fn ended(&self) -> bool {
+        self.window.ended.get()
+    }
+
     /// Sets an attribute of the page's `<body>`, as a test of the page
     /// does: `data-steps`, the steps a `stepped` flight is to take.
     pub fn set_body(&mut self, name: &str, value: &str) {

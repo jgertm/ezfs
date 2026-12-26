@@ -542,6 +542,10 @@ impl ApplicationHandler for Program {
                             eprintln!("ezfs: could not open {url}: {e}");
                         }
                     }
+                    if sim.ended() {
+                        crate::log::line("exit: chosen in the pause menu");
+                        return event_loop.exit();
+                    }
                     render::stage("after the frame");
                     self.after_frame();
                     render::stage("events");

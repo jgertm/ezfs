@@ -239,6 +239,8 @@ enum Action {
     Armament,
     Setup,
     Url(String),
+    /// Ends the program, or closes the page's own window.
+    Exit,
     Sound,
     Damage,
     Fullscreen,
@@ -882,6 +884,10 @@ fn screen_rows(app: &App) -> Vec<Row> {
                 gap(&mut rows);
                 rows.push(row("Discard changes", Action::Discard).with(staged.to_string(), ""));
             }
+            if platform::can_exit(&app.window) {
+                gap(&mut rows);
+                rows.push(row("Exit", Action::Exit));
+            }
             rows
         }
         Screen::Aircraft => app
@@ -1181,6 +1187,7 @@ fn activate(app: &mut App, action: Action) {
                 app.pause.as_mut().unwrap().note = format!("Could not open link: {e:?}");
             }
         }
+        Action::Exit => platform::exit(&app.window),
         Action::Sound => crate::toggle_sound(app),
         Action::Damage => crate::toggle_damage(app),
         Action::Fullscreen => crate::fullscreen::toggle(app),
