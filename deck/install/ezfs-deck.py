@@ -679,7 +679,6 @@ def main():
                              help="with Steam running: ask to restart it, restart it, or write its files anyway (shown after its next start)")
         command.add_argument("--yes", action="store_true", help="ask nothing")
         command.add_argument("--gui", action="store_true", help="ask and tell with dialogs (zenity), not on the terminal")
-        command.add_argument("--pause", action="store_true", help="wait for Enter before ending: for a terminal that closes")
         if name == "update":
             command.add_argument("--at-start", action="store_true", help="as the launcher calls it: quick, and quiet when there is nothing newer")
     args = parser.parse_args()
@@ -695,8 +694,6 @@ def main():
         else:
             ui.error(f"{NAME}: {e}")
         code = 1
-    if args.pause and sys.stdin.isatty():
-        input("Press Enter to close. ")
     sys.exit(code)
 
 
