@@ -176,7 +176,8 @@ rust_test(
 ]
 
 # The program draws a gallery scene as Chrome does, and its bench
-# reports (tests/drawn.rs). Manual: it carries the site.
+# reports; and guns fired at night leave the exposure alone (tests/drawn.rs).
+# Manual: it carries the site.
 rust_test(
     name = "drawn_test",
     srcs = [
