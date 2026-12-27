@@ -324,10 +324,6 @@ pub struct StripDescription {
     /// free, more for one whose root is against a body.
     #[serde(default = "one")]
     pub aspect_factor: f64,
-    /// Whether the strip feels the sideways flow the fuselage pushes
-    /// aside. See `aero`.
-    #[serde(default)]
-    pub beside_body: bool,
 }
 
 fn one() -> f64 {
@@ -667,8 +663,8 @@ pub struct Strip {
     /// shaft.
     pub behind_disc: f64,
     pub off_shaft: DVec3,
-    /// Index of the body whose displaced flow it feels, the body's
-    /// centre line at the strip (y, z) and its radius there.
+    /// The fuselage whose displaced flow it feels: its centre line at the
+    /// strip (y, z) and its radius there. Only for the main wing.
     pub beside: Option<(DVec3, f64)>,
     /// Whether the pitch control's surface is on this strip.
     pub pitch_surface: bool,
@@ -732,7 +728,8 @@ pub struct Aircraft {
     /// S_v the upright surfaces' area, Λ their quarter-chord sweep, z_w
     /// the wing root's quarter chord below the body's centre line, d the
     /// body's depth there, A the wing's aspect ratio. 1 for an aircraft
-    /// without a fuselage or a fin.
+    /// without a fuselage or a fin. Less the part that the vortices of the
+    /// strips bring to the fin by themselves (`shed_sidewash`).
     pub sidewash: f64,
 
     pub aero: Aero,
@@ -841,6 +838,29 @@ pub fn fraction_inside(a: DVec3, b: DVec3, origin: DVec3, axis: DVec3, radius: f
     (t1.min(1.0) - t0.max(0.0)).max(0.0)
 }
 
+/// The sidewash at the upright surfaces behind the main wing, over the
+/// sideslip, from the lift that the flow round the fuselage gives the wing
+/// (`Strip::beside`): the vortices that this lift sheds pass the fin. The
+/// lifting line's equations at a small angle, solved by repetition.
+fn shed_sidewash(strips: &[Strip], influence: &[DVec3], influence_delayed: &[DVec3]) -> f64 {
+    let n = strips.len();
+    let wing: Vec<usize> = (0..n).filter(|&i| strips[i].main).collect();
+    let gain = |i: usize| 0.5 * strips[i].chord * strips[i].section.steepest();
+    let upwash = |i: usize| strips[i].beside.map_or(0.0, |(centre, radius)| crate::aero::beside_body(DVec3::Y, strips[i].at, centre, radius).dot(strips[i].normal));
+    let circulation = (0..100).fold(vec![0.0; n], |mut c, _| {
+        for &i in &wing {
+            let others: f64 = wing.iter().filter(|&&j| j != i).map(|&j| influence[i * n + j].dot(strips[i].normal) * c[j]).sum();
+            c[i] = gain(i) * (upwash(i) + others) / (1.0 - gain(i) * influence[i * n + i].dot(strips[i].normal));
+        }
+        c
+    });
+    let (area, sum) = strips.iter().enumerate().filter(|(_, s)| s.behind_wing_upright).fold((0.0, 0.0), |(area, sum), (i, s)| {
+        let side: f64 = wing.iter().map(|&j| (influence[i * n + j] + influence_delayed[i * n + j]).y * circulation[j]).sum();
+        (area + s.area, sum + side * s.area)
+    });
+    if area > 0.0 { sum / area } else { 0.0 }
+}
+
 impl Aircraft {
     /// Where the slats of the left and the right wing are.
     pub fn slats(&self, s: &crate::state::State) -> [f64; 2] {
@@ -933,7 +953,7 @@ impl Aircraft {
                 let (behind_disc, off_shaft) = behind(at);
                 // The body's circle at this station, if the strip is
                 // alongside it.
-                let beside = fuselage.filter(|_| s.beside_body).and_then(|body| {
+                let beside = fuselage.and_then(|body| {
                     let p = &body.profile;
                     let i = p.windows(2).position(|w| at.x <= w[0][0] && at.x >= w[1][0])?;
                     let t = (at.x - p[i][0]) / (p[i + 1][0] - p[i][0]);
@@ -1040,6 +1060,9 @@ impl Aircraft {
                     normal,
                     pitch_axis: normal.cross(chord_dir),
                     main,
+                    // Only the main wing: `sidewash` has what the tail
+                    // meets in a sideslip.
+                    beside: strip.beside.filter(|_| main),
                     section: strip.section.on_surface(plan, d.aero.profile_scale),
                     stubby: plan.aspect.max(1.0).powi(-2),
                     ..strip
@@ -1138,6 +1161,7 @@ impl Aircraft {
             }
             _ => 1.0,
         };
+        let sidewash = d.aero.sidewash.unwrap_or(sidewash) - shed_sidewash(&strips, &influence, &influence_delayed);
         // Groups of up to three neighbours on a surface that lies flat.
         let mut image_groups: Vec<(usize, usize)> = Vec::new();
         for (i, strip) in strips.iter().enumerate() {
@@ -1249,7 +1273,7 @@ impl Aircraft {
             bodies: d.bodies.clone(),
             body_wash,
             body_pieces,
-            sidewash: d.aero.sidewash.unwrap_or(sidewash),
+            sidewash,
             aero: d.aero,
             flaps,
             rotor,

@@ -167,7 +167,6 @@ def surface_strips(airframe, surface):
                 "chord_dir": chord_dir,
                 "controls": strip_controls(airframe, surface, axis, min(lo, hi), max(lo, hi), chord, normal, mirrored),
                 "aspect_factor": surface.get("aspect_factor", 1.0),
-                "beside_body": surface.get("beside_body", False),
             })
         return strips[::-1] if mirrored else strips
 

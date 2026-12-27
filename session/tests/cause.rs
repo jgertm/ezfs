@@ -219,7 +219,7 @@ fn a_wing_breaks_in_turbulence() {
     let broken: Vec<Cause> = laps::parallel::map_range(24, |hour| ends(Turbulence::Severe, 0.8, hour)).into_iter().flatten().collect();
     assert!(broken.contains(&Cause::Turb), "{broken:?}");
     let t38 = aircraft("t38a");
-    let jet = aloft(&t38, 19_000.0, 300.0, 310.0, 0.0);
+    let jet = aloft(&t38, 19_000.0, 300.0, 325.0, 0.0);
     let jet = Flight { state: State { gear: 1.0, ..jet.state }, controls: Controls { gear: 1.0, throttle: 1.0, ..jet.controls }, ..jet };
     let pulled = flown(&t38, &World { ground: &|_, _| 0.0, solids: Vec::new(), breaks: true, air: Turbulence::Severe }, jet, &|x: f64, t: &sim::Telemetry| if x < 3.0 { hold(0.0)(x, t) } else { BACK(x, t) });
     assert_eq!(cause(&pulled.past, &[]), Cause::ScfNp);

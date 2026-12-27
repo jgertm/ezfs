@@ -258,7 +258,7 @@ delta = -0.35
 # left aileron's pulley (poh:7-14). Its travel is not published.
 [lateral_trim.aileron]
 gearing = 1.0
-rig = 0.0037011                     # rad of the right aileron, up; rigged
+rig = 0.0030954                     # rad of the right aileron, up; rigged
 travel = [-0.09, 0.09]        # rad, 5 degrees either way with the rigging; estimated
 cockpit = [-0.07, 0.07]       # rad, 4 degrees either way; estimated
 
@@ -268,7 +268,7 @@ cockpit = [-0.07, 0.07]       # rad, 4 degrees either way; estimated
 # the pilot's feet off the pedals in the take-off (//session:takeoff_trim_test).
 [lateral_trim.rudder]
 gearing = 1.0
-rig = 0.0074903                     # rad, positive trailing edge left (nose right); rigged
+rig = 0.0074203                     # rad, positive trailing edge left (nose right); rigged
 travel = [-0.045, 0.045]      # rad, 2.6 degrees either way with the rigging; estimated
 cockpit = [-0.031, 0.031]     # rad, 1.8 degrees either way; estimated from the take-off
 

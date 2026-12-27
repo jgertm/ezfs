@@ -104,7 +104,7 @@ The [control tests](controls_test.rs) compare the model with the [reference data
 | Elevator tab at 300 mph, lbf for each inch of mercury and degree | 3.2 | 3.2 |
 | Roll helix angle pb/2V, 197 mph | 0.064 | 0.072 |
 | Roll helix angle pb/2V, 305 mph, 30 lbf | 0.035 | 0.034 |
-| Roll helix angle pb/2V, 305 mph, 45 lbf | 0.050 | 0.052 |
+| Roll helix angle pb/2V, 305 mph, 45 lbf | 0.050 | 0.051 |
 | Time to full aileron, 140 mph, s | 0.22 | 0.26 |
 
 ## Spins
@@ -127,8 +127,8 @@ After four turns at idle power, the model needs 1 turn on average. After a spin 
 - The elevator trim moves slower above 140 knots, as the pilot turns its wheel less. The speed limit is an estimate.
 - With the rudder trim at zero, the tab holds the fin offset in fast level flight. Use the rudder and aileron trims at other speeds.
 - The aircraft starts with flaps 20 and the tabs of the handbook for the take-off. At full power the tabs balance at 80 knots, near the lift-off.
-- At higher speeds these tabs are too strong. At 120 knots with the controls free, the aircraft rolls right at 9° per second. Trim again in the climb.
-- At full power with the flaps down, the ailerons need up to 6° more to the right than the F4U-4 (NACA RM A7C05, figure 23(e)).
+- At higher speeds these tabs are too strong. At 120 knots with the controls free, the aircraft rolls right at 6° per second. Trim again in the climb.
+- At full power with the flaps down, the ailerons need up to 8° more to the right than the F4U-4 (NACA RM A7C05, figure 23(e)).
 - The travel of the rudder and aileron tabs is published. The effect of each tab on its surface is an estimate.
 - At full power the rudder is within 2° of the F4U-4 above 110 knots (NACA RM A7C05, figure 23). At 81 knots it is approximately 3° too small.
 - The pictures do not show the rudder and aileron tabs.

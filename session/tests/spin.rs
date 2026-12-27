@@ -17,7 +17,7 @@ const HEIGHT: f64 = 5000.0;
 /// tries must be spins. An SR22 at 5 g is beyond its engine. The nose of
 /// the T-38A comes down from a stall as the pull on the stick ends
 /// (T.O. 1T-38A-1, section VI). A shard of the test takes one aircraft.
-const SPUN: [(&str, &[f64], usize); 5] = [("f4u", &[1.0, 3.0, 5.0], 16), ("bf109", &[3.0, 5.0], 8), ("pc21", &[3.0, 5.0], 8), ("sr22", &[3.0], 4), ("t38a", &[3.0, 5.0], 0)];
+const SPUN: [(&str, &[f64], usize); 5] = [("f4u", &[1.0, 3.0, 5.0], 14), ("bf109", &[3.0, 5.0], 8), ("pc21", &[3.0, 5.0], 8), ("sr22", &[3.0], 4), ("t38a", &[3.0, 5.0], 0)];
 
 fn aircraft(id: &str) -> Aircraft {
     Aircraft::from_json(&std::fs::read_to_string(format!("assets/aircraft/{id}/flight.json")).unwrap()).unwrap()

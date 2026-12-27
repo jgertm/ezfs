@@ -45,7 +45,7 @@
 //! itself, as a circular cylinder would, and a wing above or below its
 //! centre line meets that as an upwash on one side and a downwash on
 //! the other: the dihedral effect of a high wing, and the opposite of a
-//! low one. Strips of surfaces that ask for it (`beside_body`) feel it.
+//! low one. The strips of the main wing feel it.
 //! The upwash a fuselage causes at an angle of attack is left out on
 //! purpose: the strips run through the fuselage and carry lift there,
 //! which stands for the lift that upwash puts on the exposed wing (the
@@ -371,7 +371,7 @@ fn strip_loads(strip: &Strip, air: &Air, flow: DVec3, attached: f64, flap: &Flap
 /// The velocity a body adds at a point beside it by pushing the
 /// sideways flow aside: a circular cylinder of the body's local radius
 /// in the sideways part of the flow.
-fn beside_body(flow: DVec3, at: DVec3, centre: DVec3, radius: f64) -> DVec3 {
+pub(crate) fn beside_body(flow: DVec3, at: DVec3, centre: DVec3, radius: f64) -> DVec3 {
     let across = DVec3::new(0.0, flow.y, 0.0);
     let r = DVec3::new(0.0, at.y - centre.y, at.z - centre.z);
     let r2 = r.length_squared().max(radius * radius);

@@ -944,7 +944,6 @@ basis = "derived"
 note = "The planform, position and section tables above, as stations: centreline, root rib, break, tip. From the break outwards the chord and leading edge carry on in straight lines through the last rib (WS 208, chord 44.4) to the tip at BL 216, which gives the tip fairing the area of its rounded outline; the twist is that of [wing.section]. Dihedral starts at the root rib. Area 175.1 sq ft against the published 174."
 mirror = true
 span_axis = "bl"
-beside_body = true              # it sits on top of the cabin and feels the flow round it
 # [FS of leading edge, BL, WL of leading edge, chord, incidence in degrees]
 stations = [
   [24.55, 0.0, 32.4, 64.0, 1.5],

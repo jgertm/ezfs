@@ -72,12 +72,12 @@ The slats, the fin and the ailerons are fitted to these values. The slat speed w
 |---|---:|---:|
 | Slats half open, clean, mph | 120.5 | 126 |
 | Slats half open, flaps and gear down, mph | 100.5 | 105 |
-| Rudder at 108 mph, degrees right | 12.4 | 11.1 |
-| Rudder at 154 mph, degrees right | 5.0 | 4.4 |
+| Rudder at 108 mph, degrees right | 12.4 | 10.9 |
+| Rudder at 154 mph, degrees right | 5.0 | 4.3 |
 | Rudder at 214 mph, degrees right | 0.0 | 0.2 |
 | Rudder at 287 mph, degrees right | −2.0 | −2.0 |
-| 45° of bank at 300 mph with 21.5 lbf, s | 2.0 | 2.6 |
-| 45° of bank at 390 mph with 36 lbf, s | 4.0 | 3.6 |
+| 45° of bank at 300 mph with 21.5 lbf, s | 2.0 | 2.5 |
+| 45° of bank at 390 mph with 36 lbf, s | 4.0 | 3.4 |
 
 ## Estimates and limits
 
@@ -88,7 +88,8 @@ The slats, the fin and the ailerons are fitted to these values. The slat speed w
 - The limits of 7.2 g and −3.6 g are estimates from a breaking load of 10.8 g.
 - The model omits the rating of 1.40 ata for one minute. Nothing enforces the time limits of the engine.
 - The model has no coolant temperature, so the radiators cannot overheat.
-- Nothing trims the ailerons in flight. With the controls free at 6 km, the aircraft rolls 39° in 10 seconds.
+- Nothing trims the ailerons or the rudder in flight. At 330 knots and full power with the controls free, the aircraft rolls right at 13° per second.
+- At that speed with the pedals free, full left stick gives only 19° of bank in 3 seconds. The left pedal increases it to 57°. R&M 2361 gives the same behaviour without numbers.
 - At full power and climb speed the ball is out by 0.03 g, because the autopilot has no pedals.
 - No recording from a cockpit was found. The sound there is an estimate from the sound outside.
 - At take-off with the pedals free, the model swings 18° to the left before 40 km/h. The RAE trial found no tendency to swing. A quarter of the pedal holds the model straight.

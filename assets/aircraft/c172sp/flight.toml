@@ -170,6 +170,9 @@ drag = 1.7
 circulation_lag = 3.0         # chords; a time constant standing in for Wagner's function
 parasite_scale = 1.083          # fitted
 profile_scale = 1.3           # fitted; 1 is a smooth section, 1.5 standard roughness
+# DATCOM's formula gives 0.775. With it, the yaw in a sideslip is 1.7 times that in flight
+# (Langley, handling_test.rs), and 1.2 times the value published for the type.
+sidewash = 0.732
 
 # Drag coefficients of the bodies of airframe.toml, on their areas seen
 # from ahead, from the side and from above. Estimated from Hoerner,

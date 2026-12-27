@@ -156,3 +156,30 @@ fn all_the_pilots_strength_gives_little_in_a_fast_dive() {
         assert!(most < book.value("dive_pull", "most_g"), "{most} g");
     });
 }
+
+/// In a dive with the feet off, the aircraft slips and its dihedral rolls it to the right, against the
+/// ailerons: "lack of [a rudder trimmer] is severely felt at high speeds, and limits a pilot's ability to
+/// turn left when diving" (R&M 2361). The left pedal gives the roll of the trial back.
+#[test]
+fn a_fast_dive_needs_the_left_pedal_to_roll_left() {
+    let ac = aircraft();
+    let bank = |roll: f64, pedal: bool| {
+        Day::STANDARD.earth(|earth| {
+            let t = trim(&ac, earth, &Problem::at_throttle(1500.0, true_airspeed(380.0 * MPH, 1500.0, earth), 1.0));
+            assert!(t.converged);
+            let c = measure::forces(&ac, &t);
+            let feet = |s: &sim::State| if pedal { (c.yaw + 12.0 * sim::telemetry(&ac, earth, s).beta).clamp(-1.0, 1.0) } else { 0.0 };
+            // The wings level until the slip has settled, then all the force.
+            let level = |s: &sim::State| (c.roll - 4.0 * sim::telemetry(&ac, earth, s).roll - 1.5 * s.omega.x).clamp(-1.0, 1.0);
+            let (_, before) = fly(&ac, earth, t.state, 4.0, 1, |s, _| Controls { roll: level(s), yaw: feet(s), ..c });
+            let (_, trace) = fly(&ac, earth, before[before.len() - 1].state, 3.0, 1, |s, _| Controls { roll, yaw: feet(s), ..c });
+            let bank: f64 = trace.iter().map(|x| x.state.omega.x * sim::DT).sum();
+            println!("stick {roll:+}, pedal {pedal}: {:+.0} degrees in 3 s, slip {:+.1}", bank.to_degrees(), trace[0].telemetry.beta.to_degrees());
+            bank.to_degrees()
+        })
+    };
+    let runs = laps::parallel::map_singly(&[(-1.0, false), (1.0, false), (-1.0, true)], |_, &(roll, pedal)| bank(roll, pedal));
+    let [left, right, helped] = runs[..] else { unreachable!() };
+    assert!(left < -10.0 && right > 2.0 * -left, "{left:.0} degrees to the left, {right:.0} to the right");
+    assert!(helped < -45.0, "{helped:.0} degrees with the pedal");
+}
