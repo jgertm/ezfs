@@ -482,3 +482,27 @@ fn the_pinky_button_locks_the_view_and_lets_it_go() {
     press(&mut rig);
     assert!(!view(&rig).1.is_null());
 }
+
+/// The break turn names the button to look back with as the devices print
+/// it: the camera button of the stick, and with the throttle its pinky
+/// button, which turns the view to the enemy behind from any camera.
+#[test]
+fn the_break_turn_names_the_button_that_looks_back() {
+    let mut rig = Rig::new("?aircraft=bf109&mode=combat&lesson=break&camera=chase");
+    let words = |rig: &Rig| json(&rig.sim, "data-lesson")["words"].as_str().unwrap_or_default().to_string();
+    rig.plug(STICK);
+    let waits = (0..3000).any(|_| {
+        rig.frame();
+        words(&rig).contains("LOOK BACK")
+    });
+    assert!(waits && words(&rig).contains("[B1]"), "{}", words(&rig));
+    rig.plug(THROTTLE);
+    assert!(words(&rig).contains("[PINKY]"), "{}", words(&rig));
+    for event in ["K 297 1", "K 297 0"] {
+        rig.devices[1].take(event);
+        rig.frames(3);
+    }
+    rig.frames(60);
+    let f = json(&rig.sim, "data-flight");
+    assert!(f["camera"] == "Cockpit" && f["lock"][0].as_f64().is_some_and(|a| a.abs() > 1.5), "{f}");
+}

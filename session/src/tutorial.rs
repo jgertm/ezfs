@@ -690,14 +690,20 @@ pub fn for_pad(words: &str, pad: input::family::Family) -> String {
 }
 
 /// The names a `stick:` line has for the controls of a joystick that are
-/// called differently on each, and what they do.
-pub const STICK_PLACES: [(&str, input::Function); 4] = [("VIEW", input::Function::Camera), ("TRIGGER", input::Function::Brake), ("ACTIONS", input::Function::Actions), ("PAUSE", input::Function::Pause)];
+/// called differently on each, and what they do: the first of these that
+/// the joystick has. The locked view is one press from each camera.
+pub const STICK_PLACES: [(&str, &[input::Function]); 4] = [
+    ("VIEW", &[input::Function::LockedView, input::Function::Camera]),
+    ("TRIGGER", &[input::Function::Brake]),
+    ("ACTIONS", &[input::Function::Actions]),
+    ("PAUSE", &[input::Function::Pause]),
+];
 
 /// A `stick:` line with each control in brackets named as the joystick
 /// prints it: `[PAUSE]` is `[F3]` on a VKB Gladiator EVO.
 pub fn for_stick(words: &str, own: &input::device::Own) -> String {
-    STICK_PLACES.iter().fold(words.to_string(), |words, &(place, function)| {
-        let name = own.name(function).unwrap_or(place);
+    STICK_PLACES.iter().fold(words.to_string(), |words, &(place, functions)| {
+        let name = functions.iter().find_map(|&f| own.name(f)).unwrap_or(place);
         words.replace(&format!("[{place}]"), &format!("[{name}]"))
     })
 }

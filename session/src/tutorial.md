@@ -9,6 +9,7 @@ Format, kept stable so the edited file can be read back by a program:
 - `keys:`, `mouse:`, `pad:`, `stick:`, `touch:`: the words shown on that device family, one line each.
   `mouse:` is used when the player flies with the mouse; `pad:` is any gamepad and the Steam Deck.
   `stick:` is a joystick. On its lines, `[TRIGGER]`, `[ACTIONS]` and `[PAUSE]` name a control by what it does.
+  In the fighter lessons, `[VIEW]` is the button of the locked view, or the camera button if there is none.
   The game shows the name that the joystick in use has there. `[STICK]`, `[TWIST]` and `[THROTTLE]` stay.
 - `text:`: the same words on every device.
 - `[NAME]`: a control's label that the game reads from its own data (key and
