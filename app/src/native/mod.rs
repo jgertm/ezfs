@@ -4,6 +4,7 @@
 //! program gives it a window or none, its keys and pads, and asks for
 //! frames; everything between is the page's own code (`frame`).
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -18,6 +19,7 @@ mod handover;
 pub use handover::Handover;
 #[cfg(not(stage))]
 mod hands;
+mod lead;
 #[cfg(not(stage))]
 mod tape;
 #[cfg(stage)]
@@ -125,6 +127,8 @@ pub struct Sim {
     refused: u32,
     /// Whether the last call of `fly` gave the GPU a frame.
     gave: bool,
+    /// When the next frame begins, after one given.
+    lead: RefCell<lead::Lead>,
     /// The session record's tape, while recording (`record`).
     recording: Option<Box<tape::Recording>>,
     /// A replay's last recorded frame's time on the clock: the next
@@ -165,7 +169,7 @@ impl Sim {
             app.borrow_mut().renderer.keep_gpu_frame_times();
         }
         app.borrow_mut().unseen = unseen;
-        Ok(Sim { app, window, waiting: BTreeMap::new(), kept: 0, watched: None, called: None, refused: 0, gave: true, recording: None, replay_last: None, replay_draws: false })
+        Ok(Sim { app, window, waiting: BTreeMap::new(), kept: 0, watched: None, called: None, refused: 0, gave: true, lead: Default::default(), recording: None, replay_last: None, replay_draws: false })
     }
 
     /// Lets through what the GPU and the files have sent back.
@@ -249,6 +253,9 @@ impl Sim {
         }
         self.refused = if app.renderer.surface_gave() { 0 } else { self.refused.saturating_add(1) };
         self.gave = app.rendered;
+        if self.gave {
+            self.lead.get_mut().given(platform::now(), app.renderer.waited(), app.display.map(|hz| 1000.0 / hz));
+        }
         let drawn = std::mem::take(&mut app.finished);
         let (frames, rate) = hud::count_drawn(app.frames, drawn, self.called.map_or(0.0, |last| (now - last) / 1000.0));
         self.called = Some(now);
@@ -383,16 +390,15 @@ impl Sim {
     }
 
     /// How long the program waits before it asks for the next frame
-    /// (`fly`). A frame given waits for nothing: the display's
-    /// presentation paces the loop. A call that gave none waits for
-    /// what held its frame back, as a page waits for the browser's next
-    /// call: a loop that calls again at once makes hundreds of calls a
-    /// second, each a whole frame's work but the picture.
+    /// (`fly`). A frame given waits for no more than the next has to spare
+    /// (`lead::Lead`): the display's presentation paces the loop. A call
+    /// that gave none waits for what held its frame back, as a page waits
+    /// for the browser's next call: a loop that calls again at once makes
+    /// hundreds of calls a second, each a whole frame's work but the picture.
     ///
     /// 1. The GPU still at the last two frames: the call blocks until
     ///    the oldest is done, for one tick of the display's at most, in
-    ///    real time, and asks for no wait. The next frame then starts
-    ///    at once, in time for the next refresh.
+    ///    real time, and then asks for no more than after a frame given.
     /// 2. Anything else, with the display's rate known (`set_display`):
     ///    the wait ends on the display's first refresh at which the
     ///    next frame is due (`fidelity::Fidelity::due_at`). The
@@ -409,8 +415,10 @@ impl Sim {
     /// the clock's pace.
     pub fn wait(&self) -> Duration {
         let ms = |ms: f64| Duration::from_secs_f64(ms.max(0.0) / 1000.0);
+        let begin = || ms(self.lead.borrow_mut().ask());
+        self.lead.borrow_mut().skip();
         match self.refused {
-            0 if self.gave => Duration::ZERO,
+            0 if self.gave => begin(),
             0 => {
                 let app = self.app.borrow();
                 let Some(hz) = app.display else { return Duration::ZERO };
@@ -421,7 +429,7 @@ impl Sim {
                         app.renderer.poll(false);
                         std::thread::sleep(GPU_POLL);
                     }
-                    return Duration::ZERO;
+                    return begin();
                 }
                 let due = app.fidelity.as_ref().filter(|f| !f.due(now, app.given)).map_or(now, |f| f.due_at(app.given));
                 let phase = app.renderer.refreshed().unwrap_or(0.0);
