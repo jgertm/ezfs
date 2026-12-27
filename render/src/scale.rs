@@ -94,10 +94,10 @@
 //! budget the buildings at each step would take, here and ahead along
 //! the track (`Input::Cost`, the page's `reach`). A step out is taken
 //! only where that share is under `REACH_ROOM`; a step whose share is
-//! over 1 is left at once, to the farthest step under 1, and no step
-//! out is taken for a hold after: `HOLD`, and twice the last if that
-//! was within `LONGEST_HOLD`. So a sparse place reaches out as far
-//! as a city at full detail costs, and no more.
+//! over 1 is left at once, to the farthest step under 1. So a sparse
+//! place reaches out as far as a city at full detail costs, and no more.
+//! After any step in, none is taken out for `REACH_HOLD`, or for
+//! `LONGEST_REACH_HOLD` where the reach had come in not long before.
 //!
 //! Where the buildings' tiles fall behind the flight (`Input::Behind`:
 //! a fast aircraft low over a city, a slow network), a step comes back
@@ -264,6 +264,11 @@ pub const REACH_ROOM: f64 = 0.8;
 /// `MISSED`: the reach gives way before any frame is late.
 pub const REACH_AIM: f64 = 0.7;
 pub const REACH_HIGH: f64 = 0.85;
+/// How long no step out is taken after one in, ms, and after one that comes
+/// within twice that of the last: houses that go should not soon come again.
+/// Chosen.
+pub const REACH_HOLD: f64 = 60_000.0;
+pub const LONGEST_REACH_HOLD: f64 = 120_000.0;
 /// What a step out is taken to add to the frame until it is measured.
 pub const REACH_HOPE: f64 = 0.2;
 /// The least it is taken to add once measured: a step that seemed free
@@ -485,10 +490,10 @@ pub struct State {
     /// The share of the cost budget at each step of the reach, as last
     /// told (`Input::Cost`): none until it is.
     pub cost: [f64; REACH.len()],
-    /// When a step was last left for its cost, ms, and how long no
-    /// step is taken out after it.
-    costly: f64,
-    pub cost_hold: f64,
+    /// When the reach last came in, ms, and how long no step is taken out
+    /// after it.
+    came_in: f64,
+    reach_hold: f64,
 }
 
 impl State {
@@ -534,8 +539,8 @@ impl State {
             stalled: false,
             behind: f64::NEG_INFINITY,
             cost: [0.0; REACH.len()],
-            costly: f64::NEG_INFINITY,
-            cost_hold: HOLD,
+            came_in: f64::NEG_INFINITY,
+            reach_hold: REACH_HOLD,
         }
     }
 }
@@ -706,11 +711,7 @@ pub fn step(mut s: State, input: Input) -> State {
             if s.level.reach == 0 || cost[s.level.reach] <= 1.0 {
                 return s;
             }
-            // To the farthest step within the budget, at once; and none
-            // out again for a while, twice as long as the last time if
-            // that was within the longest hold.
-            s.cost_hold = if now - s.costly < LONGEST_HOLD { (s.cost_hold * 2.0).min(LONGEST_HOLD) } else { HOLD };
-            s.costly = now;
+            // To the farthest step within the budget, at once.
             let within = (0..s.level.reach).rev().find(|&n| cost[n] <= 1.0).unwrap_or(0);
             let nearer = Level { reach: within, ..s.level };
             let load = s.load.unwrap_or(Load { cpu: 0.0, gpu: 0.0, interval: 0.0, late: 0.0 });
@@ -815,6 +816,10 @@ fn change(mut s: State, now: f64, level: Level, load: Load, why: Why) -> State {
     (s.hot, s.heat) = (0, 0.0);
     if level.scale > s.level.scale {
         s.grew = now;
+    }
+    if level.reach < s.level.reach {
+        s.reach_hold = if now - s.came_in < 2.0 * REACH_HOLD { LONGEST_REACH_HOLD } else { REACH_HOLD };
+        s.came_in = now;
     }
     let ways = [level.rung().detail / s.level.rung().detail, level.reach() / s.level.reach()];
     s.drawn = s.drawn.max(now) + ways.iter().map(|way| way.ln().abs()).fold(0.0, f64::max) / PACE * 1000.0;
@@ -1059,10 +1064,9 @@ fn up(s: &State, load: &Load, rates: &[f64], now: f64) -> Option<(Level, Why)> {
     // and the display's own rate, where the frame would still be under
     // `REACH_AIM` of its budget with what the step adds, and the
     // buildings kept up for a hold; and where the step's cost is under
-    // `REACH_ROOM` of the budget, none having been left for its cost
-    // for a hold.
+    // `REACH_ROOM` of the budget, and the reach has not come in for a hold.
     let top = rates.first().is_none_or(|&r| level.rate >= r - 0.5);
-    let room = level.reach < b.reach && s.cost[level.reach + 1] <= REACH_ROOM && now - s.costly >= s.cost_hold;
+    let room = level.reach < b.reach && s.cost[level.reach + 1] <= REACH_ROOM && now - s.came_in >= s.reach_hold;
     if level.rung == 0 && level.scale >= b.most && top && room && now - s.behind >= s.hold {
         let added = s.added[level.reach + 1].map_or(REACH_HOPE, |a| a.max(REACH_LEAST));
         if load.frame() * (1.0 + added) <= REACH_AIM * budget {
@@ -1826,8 +1830,8 @@ mod tests {
 
     /// Along the edge of a town, the cost of the next step out going
     /// over and under the budget: the reach does not step in and out
-    /// with it. Between `REACH_ROOM` and 1 it holds; each step in for
-    /// the cost doubles the wait before the next step out.
+    /// with it. Between `REACH_ROOM` and 1 it holds; and after a step in it
+    /// holds for long.
     #[test]
     fn the_reach_does_not_swing_along_the_edge_of_a_town() {
         let d = device(60.0, 2.0, 2.0, 2.0);
@@ -1847,7 +1851,7 @@ mod tests {
         let before: Vec<_> = levels.iter().filter(|(when, _)| *when < 40_000.0).map(|(_, l)| l.reach).collect();
         assert_eq!(*before.iter().max().unwrap(), 1, "out no further than the step under the room: {before:?}");
         let ins: Vec<f64> = levels.windows(2).filter(|w| w[1].0 >= 40_000.0 && w[1].1.reach < w[0].1.reach).map(|w| w[1].0).collect();
-        assert!(ins.len() <= 6, "{} steps in over 120 s of swinging cost: {levels:?}", ins.len());
+        assert!(ins.len() <= 2, "{} steps in over 120 s of swinging cost: {levels:?}", ins.len());
         let gaps: Vec<f64> = ins.windows(2).map(|w| w[1] - w[0]).collect();
         assert!(gaps.windows(2).all(|g| g[1] >= g[0]), "the steps in come further apart: {ins:?}");
         assert!(s.level.reach <= 2);
