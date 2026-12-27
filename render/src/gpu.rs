@@ -7188,7 +7188,7 @@ fn bridges_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, par
 /// new block of memory from the driver: 30 to 40 ms on the Steam Deck. It
 /// also holds the old and the new arena at once. A browser makes room as
 /// the scene needs it.
-const CITY_ROOM: [u64; 5] = [144, 28, 4, 1, 1];
+const CITY_ROOM: [u64; 5] = [144, 36, 4, 1, 1];
 const LANDMARK_ROOM: [u64; 5] = [40, 4, 1, 1, 1];
 
 /// The share of each arena that stays free of tiles out of sight, for
@@ -9759,6 +9759,7 @@ impl Renderer {
                 tallest: tile.tallest,
                 buildings: tile.buildings,
                 cells: tile.cells.clone(),
+                far: tile.far.clone(),
             },
         );
     }
@@ -9974,7 +9975,7 @@ impl Renderer {
         let offsets: Vec<_> = keys.iter().chain(&extra).map(|key| &b.held[key]).map(|held| (held.tile, (held.origin - camera).as_vec3().extend(0.0).to_array())).collect();
         b.place(&self.queue, offsets);
         let decks = keys.iter().copied().filter(|key| !b.held[key].buildings).collect();
-        Self::pack(&self.device, &self.queue, &mut self.copying, &b.held, &b.indices, &mut b.drawn, decks, camera);
+        Self::pack(&self.device, &self.queue, &mut self.copying, &b.held, &b.indices, &mut b.drawn, decks, camera, pixel);
         Self::split_buildings(&self.device, &mut self.copying, b, &keys, &drawn_as, camera);
         b.casting = b.drawn.keys.iter().chain(&b.split.order).copied().chain(extra).collect();
     }
@@ -10116,21 +10117,45 @@ impl Renderer {
     }
 
     /// Copies the indices of the tiles of decks `keys` together into `run`,
-    /// the farthest first, if the set has changed. Rebuilt when the set
-    /// changes, not as it is ordered: the order is the farthest first as
-    /// it was then.
-    fn pack(device: &wgpu::Device, queue: &Queue, copying: &mut Option<wgpu::CommandEncoder>, held: &ids::KeyMap<u64, crate::bridges::Held>, indices: &wgpu::Buffer, run: &mut crate::bridges::Run, mut keys: Vec<u64>, camera: glam::DVec3) {
+    /// the farthest first, if the set or what is seen of it has changed: of
+    /// each cell the triangles with any cover from the camera's place on the
+    /// grid, where a pixel is `pixel` rad (`bridges::Cell::seen`). Ordered
+    /// when the set changes, not as the camera moves.
+    #[allow(clippy::too_many_arguments)]
+    fn pack(device: &wgpu::Device, queue: &Queue, copying: &mut Option<wgpu::CommandEncoder>, held: &ids::KeyMap<u64, crate::bridges::Held>, indices: &wgpu::Buffer, run: &mut crate::bridges::Run, mut keys: Vec<u64>, camera: glam::DVec3, pixel: f32) {
         let mut set = keys.clone();
         set.sort_unstable();
         let mut was = run.keys.clone();
         was.sort_unstable();
-        if set == was {
+        let chosen = (crate::cull::on_grid(camera), pixel);
+        if set == was && run.chosen == chosen {
             return;
         }
-        let gap = |key: &u64| ((held[key].origin - camera).length() - held[key].radius as f64).max(0.0);
-        keys.sort_by(|a, b| gap(b).total_cmp(&gap(a)).then(a.cmp(b)));
-        let runs: Vec<_> = keys.iter().map(|key| held[key].indices).map(|(start, count)| start..start + count).collect();
-        run.count = runs.iter().map(|run| run.len() as u32).sum();
+        if set == was {
+            keys.clone_from(&run.keys);
+        } else {
+            let gap = |key: &u64| ((held[key].origin - camera).length() - held[key].radius as f64).max(0.0);
+            keys.sort_by(|a, b| gap(b).total_cmp(&gap(a)).then(a.cmp(b)));
+        }
+        let mut ranges: Vec<std::ops::Range<u32>> = Vec::new();
+        for held in keys.iter().map(|key| &held[key]) {
+            let offset = (held.origin - chosen.0).as_vec3();
+            let first = ranges.len();
+            for (n, cell) in held.cells.iter().enumerate() {
+                let seen = held.far.get(n).map_or(cell.offset..cell.offset + cell.count, |far| cell.seen(far, offset, crate::cull::STEP_OFF, pixel));
+                let range = held.indices.0 + seen.start..held.indices.0 + seen.end;
+                match ranges[first..].last_mut() {
+                    _ if range.is_empty() => {}
+                    Some(last) if range.start == last.end => last.end = range.end,
+                    _ => ranges.push(range),
+                }
+            }
+        }
+        (run.keys, run.chosen) = (keys, chosen);
+        if ranges == run.ranges {
+            return;
+        }
+        run.count = ranges.iter().map(|run| run.len() as u32).sum();
         let bytes = u64::from(run.count) * 4;
         if bytes > run.buffer.size() {
             queue.destroy(&run.buffer);
@@ -10143,8 +10168,8 @@ impl Renderer {
                 mapped_at_creation: false,
             });
         }
-        copy_runs(device, copying, indices, &runs, &run.buffer, 0);
-        run.keys = keys;
+        copy_runs(device, copying, indices, &ranges, &run.buffer, 0);
+        run.ranges = ranges;
     }
 
     pub fn drop_landmark(&mut self, key: u64) {

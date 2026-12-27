@@ -7,7 +7,11 @@
 //! one buffer, an arena, at a place of their own, and its indices into
 //! a second, already counted from that place; the indices of the tiles
 //! to draw are copied together, on the GPU, into a third whenever that
-//! set changes, and drawn at once.
+//! set changes, and drawn at once. Of each cell of a tile only the
+//! triangles with any cover are copied: most of a far deck is thinner
+//! than the sixteenth of a pixel at which the shader gives it none, or
+//! gone with its road. A tile has their indices ready for a few
+//! distances (`far_lists`).
 //!
 //! The vertices are a landmark's (`landmark::Vertex`), each about its
 //! tile's origin. What differs from deck to deck a vertex finds through
@@ -66,6 +70,7 @@ pub struct Prepared {
     pub(crate) radius: f32,
     pub(crate) around: f32,
     pub(crate) cells: Vec<Cell>,
+    pub(crate) far: Vec<Far>,
 }
 
 impl Prepared {
@@ -117,8 +122,85 @@ impl Prepared {
             held_cells.push(Cell { offset: 0, count: indices.len() as u32, centre, radius, up: origin.normalize().as_vec3(), whole: whole(centre, radius, &lumps), lumps, bands: Vec::new(), thickest: f32::INFINITY });
         }
         let around = held_cells.iter().map(|c| (c.centre - centre).length() + c.radius).fold(radius, f32::max);
-        Prepared { origin, vertices, indices: sorted, parts, tallest, buildings, centre, radius, around, cells: held_cells }
+        Prepared { origin, vertices, indices: sorted, parts, tallest, buildings, centre, radius, around, cells: held_cells, far: Vec::new() }
     }
+
+    /// A tile of decks, with what tells which of it is seen from far off
+    /// (`Cell::seen`): after its indices, those of each of `far_lists` whose
+    /// length differs enough, cell by cell.
+    pub fn decks(mesh: Mesh, drawn: std::ops::Range<f32>) -> Prepared {
+        let mut tile = Prepared::new(mesh);
+        if tile.cells.len() < 2 {
+            return tile;
+        }
+        let own: Vec<std::ops::Range<usize>> = tile.cells.iter().map(|cell| cell.offset as usize..(cell.offset + cell.count) as usize).collect();
+        let gone = own.iter().map(|own| {
+            tile.indices[own.clone()].iter().map(|&i| tile.parts[(tile.vertices[i as usize].material >> 8) as usize].fade[1]).fold(0.0, f32::max)
+        });
+        let mut far: Vec<Far> = gone.map(|gone| Far { gone, lists: Vec::new() }).collect();
+        let own = &tile.indices[..tile.cells.iter().map(|cell| cell.count as usize).sum()];
+        let mut lists = Vec::new();
+        for (pixel, kept) in far_lists(&tile.vertices, own, drawn.start..drawn.end.min(far.iter().map(|far| far.gone).fold(0.0, f32::max))) {
+            for (cell, far) in tile.cells.iter().zip(&mut far) {
+                let of = |n: u32| kept.partition_point(|&triangle| 3 * triangle < n) as u32 * 3;
+                let (from, to) = (of(cell.offset), of(cell.offset + cell.count));
+                far.lists.push(FarList { pixel, offset: (own.len() + lists.len()) as u32 + from, count: to - from });
+            }
+            lists.extend(kept.iter().flat_map(|&n| own[3 * n as usize..][..3].iter().copied()));
+        }
+        tile.indices.extend(lists);
+        tile.far = far;
+        tile
+    }
+}
+
+/// The share of a pixel's width under which nothing of a part is drawn: its
+/// cover is zero (`GONE` in common.wgsl, `coverage` in parts.wgsl).
+const GONE: f32 = 0.0625;
+
+/// The most, m, that the part of a vertex is across from any side
+/// (`half_thickness` in parts.wgsl, twice). Infinite for what is no part,
+/// which is drawn whole.
+fn widest(vertex: &Vertex) -> f32 {
+    let (right, up) = (glam::Vec3::from(vertex.reach_right), glam::Vec3::from(vertex.reach_up));
+    let half = (right + up).length().max((right - up).length());
+    if half > 0.0 { 2.0 * half } else { f32::INFINITY }
+}
+
+/// The triangles, by their numbers and in their order, that have any cover
+/// where a pixel is so many m wide or wider: a list for each pixel at which
+/// `FEWER` of the list before are left, of the pixels that what it is of is
+/// drawn at, the nearest first.
+/// What a list leaves out the vertex shader gives no cover.
+fn far_lists(vertices: &[Vertex], indices: &[u32], drawn: std::ops::Range<f32>) -> Vec<(f32, Vec<u32>)> {
+    // The pixel at which each is gone. A little to spare for the shader's
+    // rounding.
+    let gone: Vec<f32> = indices.chunks_exact(3).map(|t| t.iter().map(|&i| widest(&vertices[i as usize])).fold(0.0, f32::max) / (0.999 * GONE)).collect();
+    let mut sorted = gone.clone();
+    sorted.sort_by(f32::total_cmp);
+    let mut lists: Vec<(f32, Vec<u32>)> = Vec::new();
+    let mut before = gone.len();
+    for (n, pixel) in sorted.iter().enumerate().filter(|(n, pixel)| drawn.contains(*pixel) && sorted.get(n + 1) != Some(pixel)) {
+        let left = gone.len() - n - 1;
+        if left as f32 <= FEWER * before as f32 {
+            before = left;
+            lists.push((*pixel, (0..gone.len() as u32).filter(|&n| gone[n as usize] > *pixel).collect()));
+        }
+    }
+    lists
+}
+
+/// The lists together are then a few times as long as the first at most, and
+/// what is drawn is not many more than it could be. Chosen.
+const FEWER: f32 = 0.7;
+
+/// A cell's indices in one of the lists of what has any cover where a pixel is
+/// `pixel` m or more: from the start of the tile's.
+#[derive(Clone, Copy, Debug)]
+pub struct FarList {
+    pub pixel: f32,
+    pub offset: u32,
+    pub count: u32,
 }
 
 /// Bounds of all of a cell, as its `lumps` are.
@@ -399,6 +481,8 @@ pub(crate) struct Held {
     pub buildings: bool,
     /// Its cells (`Mesh::cells`), each judged apart.
     pub cells: Vec<Cell>,
+    /// Of each cell of a tile of decks of more than one.
+    pub far: Vec<Far>,
 }
 
 /// A cell of a tile of buildings as held: where its indices begin in the
@@ -423,7 +507,42 @@ pub struct Cell {
     pub thickest: f32,
 }
 
+/// What of a cell of decks is drawn far off: its indices (`far_lists`), the
+/// nearest first, and the pixel, m, at which the last of its decks is gone
+/// with its road (`Part::fade`). Apart from the cell, because every frame
+/// reads those of all the buildings.
+#[derive(Clone, Debug)]
+pub struct Far {
+    pub lists: Vec<FarList>,
+    pub gone: f32,
+}
+
+/// The least that the shader takes the slope of a line of sight to be
+/// (`landmark_fade`'s argument in landmark.wgsl).
+const LEAST_LEVEL: f32 = 0.01;
+
 impl Cell {
+    /// Which of the tile's indices draw all of a cell of decks that has any
+    /// cover, as the vertex shader has it, from within `off` m of a camera the
+    /// tile's origin is `offset` from, where a pixel is `pixel` rad.
+    pub fn seen(&self, far: &Far, offset: glam::Vec3, off: f32, pixel: f32) -> std::ops::Range<u32> {
+        let middle = offset + self.centre;
+        let near = middle.length() - self.radius - off;
+        if near <= 0.0 {
+            return self.offset..self.offset + self.count;
+        }
+        // The steepest that any of it is seen at, the vertical turning by its
+        // radius over the earth's across it.
+        let level = (middle.dot(self.up).abs() + self.radius + off) / near + 1e-3;
+        if 0.999 * pixel * near >= far.gone * level.clamp(LEAST_LEVEL, 1.0).sqrt() {
+            return 0..0;
+        }
+        match far.lists.iter().rfind(|list| list.pixel <= pixel * near) {
+            Some(list) => list.offset..list.offset + list.count,
+            None => self.offset..self.offset + self.count,
+        }
+    }
+
     /// How many of its first indices a map of texels of `texel` m draws, with
     /// those less than `cut` texels thick across left out (`CUT_TEXELS`), and
     /// how many of these are of buildings that it has whole, wherever the sun
@@ -540,11 +659,17 @@ fn bands_plainly(vertices: &[crate::landmark::Vertex], indices: &[u32], parts: &
 pub const TALLEST: f32 = 30.0;
 
 /// The tiles of decks drawn, their indices copied together, the farthest
-/// from the camera first, when the set last changed (`gpu::pack`).
+/// from the camera first, when the set last changed (`gpu::pack`): of each
+/// cell what has any cover (`Cell::seen`).
 pub(crate) struct Run {
     pub buffer: wgpu::Buffer,
     pub count: u32,
     pub keys: Vec<u64>,
+    /// The ranges of `Bridges::indices` in it.
+    pub ranges: Vec<std::ops::Range<u32>>,
+    /// The camera, on the grid of `cull`, and the pixel, rad, that they were
+    /// chosen for.
+    pub chosen: (DVec3, f32),
 }
 
 /// A number not given before, for `Held::made`.
@@ -687,12 +812,15 @@ impl Run {
             buffer: device.create_buffer(&wgpu::BufferDescriptor { label: Some("bridges drawn"), size: 4096, usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
             count: 0,
             keys: Vec::new(),
+            ranges: Vec::new(),
+            chosen: (DVec3::ZERO, 0.0),
         }
     }
 
     /// Forgets what it holds: it is made again.
     pub fn clear(&mut self) {
         self.keys.clear();
+        self.ranges.clear();
         self.count = 0;
     }
 }
@@ -918,5 +1046,71 @@ mod arena_tests {
         assert_eq!(ranges.take(600), Some(1000));
         // First fit: the freed range before the end.
         assert_eq!(ranges.take(50), Some(1600));
+    }
+}
+
+#[cfg(test)]
+mod seen_tests {
+    use super::*;
+    use bytemuck::Zeroable;
+    use glam::Vec3;
+
+    /// The cover that the vertex shader gives a part's vertex, but for what it
+    /// loses along its length: `coverage` in parts.wgsl times `landmark_fade`.
+    fn cover(half: f32, pixel: f32, fade: [f32; 2], level: f32) -> f32 {
+        let smooth = |from: f32, to: f32, x: f32| { let t = ((x - from) / (to - from)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
+        let ground = pixel / level.max(LEAST_LEVEL).sqrt();
+        smooth(GONE, 2.0 * GONE, 2.0 * half / pixel) * (1.0 - smooth(fade[0], fade[1], ground))
+    }
+
+    /// From near, far, high and low: what `Cell::seen` leaves out has no
+    /// cover, and far off it leaves out most.
+    #[test]
+    fn what_is_left_out_of_a_cell_has_no_cover() {
+        let origin = DVec3::new(0.0, 0.0, 6.37e6);
+        // Rails and piers of nine widths beside each other, on two roads.
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+        for n in 0..300u32 {
+            let half = 0.05 * 1.7f32.powi(n as i32 * 7 % 9);
+            for corner in 0..3 {
+                let mut v = Vertex::zeroed();
+                v.position = [n as f32 * 2.0, corner as f32, 3.0];
+                v.reach_right = [half, 0.0, 0.0];
+                v.reach_up = [0.0, 0.0, 0.5 * half];
+                v.place = [0.0, 0.0, 1.0];
+                v.material = (n % 2) << 8 | 3;
+                indices.push(vertices.len() as u32);
+                vertices.push(v);
+            }
+        }
+        let fades = [[4.0, 8.0], [20.0, 40.0]];
+        let part = |fade| Part { lines: Vec::new(), fade, building: Building::default() };
+        let before = indices.clone();
+        let tile = Prepared::decks(Mesh { origin, vertices, indices, parts: fades.map(part).into(), tallest: 30.0, buildings: false, cells: Vec::new() }, 0.0..f32::INFINITY);
+        assert_eq!(before, tile.indices[..before.len()], "near by it is as it was");
+        let pixel = 1.5e-3;
+        let (mut drawn, mut near) = (0, 0);
+        for (n, (far, high)) in [10.0, 300.0, 3e3, 1e4, 3e4, 1e5].into_iter().flat_map(|far| [2.0, 100.0, 3e3].map(|high| (far, high))).enumerate() {
+            let offset = -Vec3::new(-far, 0.5 * far, high);
+            for (n, (cell, far)) in tile.cells.iter().zip(&tile.far).enumerate().map(|(cell_n, cell)| (n + cell_n, cell)) {
+                let own = &tile.indices[cell.offset as usize..(cell.offset + cell.count) as usize];
+                let range = cell.seen(far, offset, crate::cull::STEP_OFF, pixel);
+                let seen = &tile.indices[range.start as usize..range.end as usize];
+                drawn += seen.len();
+                near += if n == 0 { own.len() - seen.len() } else { 0 };
+                // In their order.
+                let mut rest = own.iter();
+                assert!(seen.iter().all(|i| rest.any(|own| own == i)));
+                for &i in own.iter().filter(|i| !seen.contains(i)) {
+                    let v = &tile.vertices[i as usize];
+                    let at = offset + Vec3::from(v.position);
+                    let half = Vec3::from(v.reach_right).length().hypot(Vec3::from(v.reach_up).length());
+                    let level = (at.normalize().z).abs();
+                    assert_eq!(cover(half, at.length() * pixel, fades[(v.material >> 8) as usize], level), 0.0, "{at} of half width {half}");
+                }
+            }
+        }
+        assert_eq!(near, 0, "all of it is drawn near by");
+        assert!(2 * drawn < 18 * 900, "{drawn}");
     }
 }

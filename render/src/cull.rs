@@ -27,13 +27,18 @@ pub struct Eye {
     pub pixel: f32,
 }
 
+/// The point of the grid nearest a camera: within `STEP_OFF`.
+pub fn on_grid(camera: DVec3) -> DVec3 {
+    (camera / STEP).round() * STEP
+}
+
 impl Eye {
     pub fn new(camera: DVec3, turn: Quat, fov_y: f32, picture: (u32, u32)) -> Eye {
         // A quaternion and its negative are one turn.
         let turn = Vec4::from(turn) * if turn.w < 0.0 { -1.0 } else { 1.0 };
         let tan_y = (fov_y * 0.5).tan();
         Eye {
-            camera: (camera / STEP).round() * STEP,
+            camera: on_grid(camera),
             turn: Quat::from_vec4((turn / TURN).round() * TURN).normalize(),
             tan: [tan_y * picture.0 as f32 / picture.1 as f32, tan_y],
             pixel: 2.0 * tan_y / picture.1 as f32,
