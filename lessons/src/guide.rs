@@ -21,7 +21,7 @@ pub struct Goal {
 
 /// The share of the height that the extra speed is worth which a high yo-yo
 /// takes: as little as takes the closure away.
-const RISES: f64 = 0.3;
+pub(crate) const RISES: f64 = 0.3;
 
 /// On the way down from it: the share of the height that the speed still to
 /// lose is worth which is kept, and how far ahead the closure is thought
@@ -31,7 +31,7 @@ const LEADS: f64 = 2.0;
 
 /// How fast the closure is lost there, m/s^2, and how much higher it is
 /// flown for each metre that is too short for it.
-const SLOWS: f64 = 2.0;
+pub(crate) const SLOWS: f64 = 2.0;
 const HIGHER: f64 = 2.0;
 
 /// How much more a metre that is too few along the enemy's path slows the

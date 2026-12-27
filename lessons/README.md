@@ -15,6 +15,7 @@ The crate `lessons` holds the lessons as data, the script of the enemy, and the 
 | Turn radius | The radius of the circle that the enemy flies |
 | Overshoot | The player flies past the enemy, ahead of its wings, in range of the guns |
 | Load factor | The lift divided by the weight, g |
+| Gauge | A small scale in the panel, with the range in green |
 
 ## The lessons
 
@@ -25,7 +26,6 @@ The crate `lessons` holds the lessons as data, the script of the enemy, and the 
 | Turn well (`turn`) | Turns on the other side of the circle | Pull hard at full power, without a stall, until the enemy stays before the nose for 1.5 s | Stall |
 | Break turn (`break`) | Comes fast from behind, and shoots | Turn hard toward it at once, until it does not point at the player for 1.5 s | Two hits |
 | High yo-yo (`high-yo-yo`) | Turns hard and level. The player comes from behind, much too fast. | Go up over the turn, then come down behind the enemy and stay there for 2 s | Overshoot |
-
 | Low yo-yo (`low-yo-yo`) | Turns level, near its best. The player is far round behind it, and slow. | Dive inside its turn, then come up behind it, nearer than 0.8 of its turn radius | Overshoot |
 | Barrel roll (`barrel-roll`) | Turns, then turns back after 1.5 s. The player is near and too fast. | Pull up and roll over its path, then come down behind it and stay there for 1.5 s | Overshoot |
 | Scissors (`scissors`) | Beside the player. Weaves over one course, across the player's path. | Fly slower and turn back at each pass, until the enemy is ahead for 1.5 s | Far out ahead of the enemy |
@@ -86,6 +86,32 @@ Other pilots replace the last two in some lessons. In Pursuit, only Pulls must f
 | Merge | Late | Flies straight until the enemy has passed, then pulls to it |
 
 The view of the two good pilots must not become [dark](../session/README.md#the-pilots-eyes).
+
+## The coach
+
+The coach ([coach.rs](src/coach.rs)) compares the player with three ranges. `Lesson::coached` starts it for a lesson. Pursuit has it.
+
+| Gauge | Value | Middle of the range | Width |
+|---|---|---|---|
+| ALTITUDE | The height above the enemy | The height of the mark | 0.06 of the sum of turn radius and distance. Too much speed permits more height, and too little speed permits less. |
+| AIRSPEED | The indicated airspeed | The speed at the mark | 0.1 of the speed of the enemy. Far away, the player can be faster by the speed that a closed throttle still removes. |
+| AIM | The angle from the enemy to the nose. It is more than zero ahead of the enemy in its turn. | The direction to the mark | 13° and more when the enemy is near |
+
+The ranges thus change with the distance, the speed of the enemy, and its turn.
+The mark goes ahead of the enemy or behind it, as in the pursuit curves of the source. The good pilots of the test set the widths.
+
+The panel shows one sentence for the value that is the farthest out of its range. The sentence gives the correction and the quantity.
+
+1. The coach ignores a value that returns to its range in 4 s.
+2. It ignores a value that the player already corrects. An example is a closed throttle at too much speed.
+3. It gives too much speed before too small a turn, because a fast aircraft turns wide.
+4. It keeps a sentence for 2.5 s at minimum. A different value replaces it only if that value is 1.4 times as important.
+
+After a repetition, the panel shows the value that cost the most, with its mean error and its time.
+In a free try, the gauges continue. The coach then uses the marks of the guided steps, one after the other.
+
+`flown_test` also flies pilots with one fault: too fast, too high, too low, too far ahead, and too gentle. The coach must name that fault.
+It must correct a good pilot for less than 0.2 of the time.
 
 ## Change the words
 

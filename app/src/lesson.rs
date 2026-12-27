@@ -7,11 +7,12 @@
 //!
 //! ```json
 //! {"lesson": "guns", "step": 0, "rep": 0, "of": 5, "words": "FOLLOW THE LINE. ...",
-//!  "hint": null, "again": false, "stands": false, "mistakes": 0,
+//!  "hint": null, "again": false, "stands": false, "mistakes": 0, "coach": "ThrottleBack",
 //!  "mark": [0.1, -0.2]}
 //! ```
 //!
-//! `mark` is the place in the picture of where to fly to, right and up, -1
+//! `coach` is what the coach says (`lessons::coach::Advice`), null where it
+//! says nothing. `mark` is the place in the picture of where to fly to, right and up, -1
 //! to 1 at its edges; null where there is none or it is behind. With the
 //! lesson done it is `{"ended": true}` while that is said (`END`).
 //!
@@ -30,6 +31,7 @@ use sim::Earth;
 
 use crate::App;
 use crate::settings::Mode;
+use crate::tutorial::Gauge;
 
 const GOLD: [f32; 4] = crate::pause::GOLD;
 const INK: [f32; 4] = crate::pause::INK;
@@ -99,8 +101,9 @@ pub(crate) fn peace(lesson: &State, setting: bool) -> bool {
 
 /// The lesson after a frame of `dt` s.
 pub(crate) fn advance(lesson: &State, ac: &sim::Aircraft, flight: &Flight, stalled: bool, combat: Option<&Combat>, dt: f64) -> Option<Run> {
+    let me = lessons::coach::Flown { state: &flight.state, controls: &flight.controls, stalled };
     match (lesson.run, lesson.known.get(), combat) {
-        (Some(run), Some(known), Some(c)) => Some(lessons::advance(run, ac, &known.limits, &flight.state, stalled, c, dt)),
+        (Some(run), Some(known), Some(c)) => Some(lessons::advance(run, ac, &known.limits, &me, c, dt)),
         (run, ..) => run,
     }
 }
@@ -194,7 +197,12 @@ fn aid(app: &App) -> Aid {
 
 fn sentence(app: &App, run: &Run) -> String {
     let family = crate::tutorial::family(app);
-    crate::tutorial::named_as(app, lessons::words::sentence(run, family), family)
+    crate::tutorial::named_as(app, &lessons::words::sentence(run, family, indicated(app)), family)
+}
+
+/// The airspeed that the instruments show, as a share of the true one.
+fn indicated(app: &App) -> f64 {
+    app.lesson.known.get().map_or(1.0, |k| k.limits.indicated)
 }
 
 /// Says in `data-lesson` where the lesson is: see the module.
@@ -212,6 +220,7 @@ pub(crate) fn publish(app: &mut App, view: &render::View) {
             "again": run.again > 0.0,
             "stands": run.stands(),
             "mistakes": run.mistakes,
+            "coach": run.coach.advice.filter(|_| run.lesson().coached).map(|a| format!("{a:?}")),
             "mark": mark.map(|[x, y]| [x / aspect, y]),
         })),
         None => app.lesson.ended.as_ref().map(|_| serde_json::json!({ "ended": true })),
@@ -223,6 +232,17 @@ pub(crate) fn publish(app: &mut App, view: &render::View) {
     }
 }
 
+/// The coach's three for the panel.
+fn gauges(seen: &lessons::coach::Seen, indicated: f64) -> [Gauge; 3] {
+    std::array::from_fn(|i| {
+        let part = lessons::coach::PARTS[i];
+        let now = seen[i].now;
+        // Above and below, before and behind, have a sign.
+        let sign = if part != lessons::coach::Part::Speed && now > 0.0 { "+" } else { "" };
+        Gauge { name: crate::tutorial_words::NAMES[i], value: format!("{sign}{}", lessons::words::amount(part, now, indicated)), place: seen[i].place() as f32, good: seen[i].off() == 0.0 }
+    })
+}
+
 /// The lines in the world and the panel over the flight. Nothing while
 /// paused.
 pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
@@ -230,13 +250,17 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         return;
     }
     if let Some((lesson, _, words)) = &app.lesson.ended {
-        crate::tutorial::panel(app, frame, name(*lesson), "", words, None);
+        crate::tutorial::panel(app, frame, name(*lesson), "", words, None, None);
     }
     let Some(run) = app.lesson.run else { return };
     let count = if run.lesson().reps > 1 { format!("{} / {}", run.rep + 1, run.lesson().reps) } else { String::new() };
     // While the flight stands for the words, a bar that runs out.
     let waits = (run.reads > 0.0).then_some((run.reads / READS) as f32);
-    let foot = crate::tutorial::panel(app, frame, name(run.lesson), &count, &sentence(app, &run), waits);
+    // With the touch controls the gauges take the title's row, so not while
+    // the flight stands.
+    let seen = run.coach.seen.filter(|_| run.lesson().coached && !(run.stands() && crate::touch::layout(app).is_some()));
+    let (gauges, on) = (seen.map(|seen| gauges(&seen, indicated(app))), run.coach.advice.and_then(|a| a.part()));
+    let foot = crate::tutorial::panel(app, frame, name(run.lesson), &count, &sentence(app, &run), waits, gauges.as_ref().map(|g| (g, on.map(|p| p as usize))));
     lines(view, frame, &aid(app), foot);
     if run.again > 0.0 {
         crate::tutorial::try_again(frame);
