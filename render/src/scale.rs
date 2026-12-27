@@ -182,6 +182,17 @@ pub const FIRST_SHARE: f64 = 0.85;
 
 /// Time in milliseconds to exclude frames after a level change. Pending frames and target allocation can reflect the previous level.
 pub const SETTLE: f64 = 1000.0;
+/// How fast the detail and the reach drawn follow the level's (`eased`): the share by which they change in a second.
+/// Things come and go by their size in the picture times these. A flight at 100 m/s towards things 1 km off makes them
+/// larger by a tenth in a second. So a change of level takes them no faster than the flight itself does, and from far
+/// to near.
+pub const PACE: f64 = 0.12;
+
+/// The detail or the reach drawn `dt` s after `from`, on its way to `to`.
+pub fn eased(from: f64, to: f64, dt: f64) -> f64 {
+    let most = (PACE * dt.max(0.0)).exp();
+    if from > 0.0 { to.clamp(from / most, from * most) } else { to }
+}
 /// Frames that come further apart than this share of the rate's
 /// budget, on the median, miss it. Only then does the level fall: a rate
 /// held is not given up for what its costs say, which a GPU that slows
@@ -460,6 +471,8 @@ pub struct State {
     unheated: f64,
     /// When the level last changed.
     changed: f64,
+    /// When the detail and the reach drawn are the level's (`eased`).
+    drawn: f64,
     /// No rung is climbed before this.
     ladder_from: f64,
     /// The level, and its load, before the last change, until a window
@@ -515,6 +528,7 @@ impl State {
             from: now + SETTLE,
             unheated: f64::NEG_INFINITY,
             changed: now,
+            drawn: now,
             ladder_from: now,
             before: None,
             stalled: false,
@@ -658,7 +672,7 @@ pub fn step(mut s: State, input: Input) -> State {
         Input::Interrupt(now) => interrupt(s, now),
         Input::Loading(now) => {
             s.frames.clear();
-            s.from = s.from.max(now + SETTLE);
+            s.from = s.from.max(s.drawn.max(now) + SETTLE);
             s
         }
         Input::Resized(now, bounds) => {
@@ -709,8 +723,8 @@ fn interrupt(mut s: State, now: f64) -> State {
     s.frames.clear();
     s.ticks.clear();
     s.tick = Some(now);
-    s.from = now + SETTLE;
-    s.unheated = s.from;
+    s.from = s.drawn.max(now) + SETTLE;
+    s.unheated = now + SETTLE;
     s
 }
 
@@ -802,10 +816,12 @@ fn change(mut s: State, now: f64, level: Level, load: Load, why: Why) -> State {
     if level.scale > s.level.scale {
         s.grew = now;
     }
+    let ways = [level.rung().detail / s.level.rung().detail, level.reach() / s.level.reach()];
+    s.drawn = s.drawn.max(now) + ways.iter().map(|way| way.ln().abs()).fold(0.0, f64::max) / PACE * 1000.0;
     s.level = level;
     s.why = why;
     s.changed = now;
-    s.from = now + SETTLE;
+    s.from = s.drawn + SETTLE;
     s.unheated = f64::NEG_INFINITY;
     s.settled = false;
     s.stalled = false;

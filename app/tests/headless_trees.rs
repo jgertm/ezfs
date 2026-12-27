@@ -60,3 +60,31 @@ fn trees_in_sight_are_kept() {
         assert!(sim.unfinished().is_empty(), "waits for {:?}", sim.unfinished());
     }
 }
+
+/// A change of the detail takes trees away and brings them back a few at a
+/// time: no frame has a tenth of the change (`render::scale::eased`).
+#[test]
+fn a_change_of_detail_takes_no_wood_at_once() {
+    let sim = &mut headless::loaded(&format!("?{PALO_ALTO}&agl=80&paused&fidelity=fed&hide-aircraft&camera=cockpit&date=2026-04-20&time=18:30"), DECK);
+    app::native::hold_clock();
+    sim.draw_every_frame();
+    let mut change = |rung: u8| {
+        sim.hold_level(&record::Level { scale: 1.0, rung, rate: 60.0, reach: 0, display: 60.0, why: String::new() });
+        let drawn: Vec<f64> = (0..420)
+            .map(|_| {
+                app::native::skip_clock(1000.0 / 60.0);
+                sim.fly();
+                sim.renderer().trees_seen().drawn as f64
+            })
+            .collect();
+        let most = drawn.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+        let (first, last) = (drawn[0], drawn[419]);
+        println!("rung {rung}: {first} trees drawn, then {last}; at most {most} in a frame");
+        assert!(drawn[380..].iter().all(|n| *n == last), "still changes after 6.3 s");
+        assert!((first - last).abs() > 1000.0, "too few trees to judge by");
+        assert!(most < 0.1 * (first - last).abs(), "{most} of {first} to {last} in one frame");
+        last
+    };
+    let coarse = change(2);
+    assert!(change(0) > coarse);
+}

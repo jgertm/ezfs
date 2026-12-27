@@ -551,8 +551,10 @@ struct App {
     shutter: Option<f64>,
     /// The exposure stays where it first settles, and whether it has.
     hold_exposure: bool,
-    /// `Start::detail`.
+    /// The detail drawn, as it eases to `detail_to`: `Start::detail`, by
+    /// the fidelity's rung (`render::scale::eased`).
     detail: f64,
+    detail_to: f64,
     /// The factor the buildings are chosen by past `detail`: the
     /// address's, else the fidelity's (`render::scale`, "Reach"), as it
     /// eases to `reach_to`.
@@ -1106,13 +1108,17 @@ fn frame(app: &mut App, now: f64) -> bool {
         fidelity.tick(now, size, ratio, &adapter, measuring);
         if let Some(level) = fidelity.changed(now) {
             app.renderer.set_scale(level.scale);
-            app.detail = fidelity.detail(&level);
+            app.detail_to = fidelity.detail(&level);
             app.reach_to = app.start.reach.unwrap_or(1.0) * level.reach();
             set_body(&app.window, "data-fidelity", Some(&fidelity.describe()));
             set_body(&app.window, "data-level", Some(&fidelity.line()));
             let (width, height) = app.renderer.picture_size();
             set_body(&app.window, "data-picture", Some(&format!("{width}x{height}")));
         }
+        // A picture not yet shown has nothing to ease from.
+        let shown = app.completed && !app.still;
+        let eased = |from, to| if shown { render::scale::eased(from, to, elapsed) } else { to };
+        (app.detail, app.reach) = (eased(app.detail, app.detail_to), eased(app.reach, app.reach_to));
     }
 
     // The gamepads are asked, not listened to: the browser has no events
@@ -1541,8 +1547,6 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The buildings in sight, likewise.
     let built = {
         let mut buildings = app.buildings.borrow_mut();
-        // The reach eases to its level's, as a fade.
-        app.reach = if app.fidelity.is_some() { reach::ease(app.reach, app.reach_to, elapsed) } else { app.reach_to };
         // What each step of it would cost, one step a frame
         // (`reach`).
         if let Some(fidelity) = app.fidelity.as_mut().filter(|f| f.reaches()) {
@@ -3902,6 +3906,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         hold_exposure: start.hold_exposure,
         redrawn: 0,
         detail: start.detail,
+        detail_to: start.detail,
         reach: start.reach.unwrap_or(1.0),
         reach_to: start.reach.unwrap_or(1.0),
         gauge: reach::Gauge::default(),
@@ -4116,6 +4121,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.shutter = start.shutter;
     app.hold_exposure = start.hold_exposure;
     app.detail = start.detail;
+    app.detail_to = start.detail;
     app.reach = start.reach.unwrap_or(1.0);
     app.reach_to = app.reach;
     app.gauge = reach::Gauge::default();

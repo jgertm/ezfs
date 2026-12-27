@@ -30,10 +30,6 @@ use render::scale::REACH;
 /// 900 m. Longer than a step takes to ease in and its tiles to come.
 pub const LOOK_AHEAD: f64 = 10.0;
 
-/// How fast the reach drawn follows the level's, s: the time for it to
-/// go the most of the way, as a fade.
-pub const EASE: f64 = 0.5;
-
 /// What the buildings at a reach cost.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Cost {
@@ -101,18 +97,6 @@ pub fn seen(pixels: f64, fov_y: f64, visibility: f64, scale_height: f64, height:
 /// (landmark.wgsl).
 pub const FADED: f64 = 25.6;
 
-/// The reach drawn `dt` s after `from`, following `to`: an easing in
-/// proportion, so that each step fades in the same time.
-pub fn ease(from: f64, to: f64, dt: f64) -> f64 {
-    if !(from > 0.0) || !dt.is_finite() {
-        return to;
-    }
-    let left = (-dt.max(0.0) / EASE).exp();
-    let eased = to * (from / to).powf(left);
-    // Within half a percent the fade has no step left to show.
-    if (eased / to - 1.0).abs() < 5e-3 { to } else { eased }
-}
-
 /// The steps measured so far in a round: each step from the eye and
 /// from ahead, one a frame.
 #[derive(Clone, Debug)]
@@ -160,16 +144,6 @@ mod tests {
         assert!(near(budget(4000.0), CITY[4].1));
         let mid = budget(1800.0).triangles;
         assert!(mid > CITY[3].1.triangles && mid < CITY[4].1.triangles);
-    }
-
-    #[test]
-    fn ease_comes_to_the_step() {
-        let mut r = 1.0;
-        for _ in 0..120 {
-            r = ease(r, 1.2, 1.0 / 60.0);
-        }
-        assert_eq!(r, 1.2);
-        assert!(ease(1.0, 2.0, 0.1) > 1.0 && ease(1.0, 2.0, 0.1) < 1.2);
     }
 
     /// On a clear day the air hides nothing a Deck reaches; in haze of
