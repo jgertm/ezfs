@@ -11047,7 +11047,7 @@ impl Renderer {
             encoder.resolve_query_set(&timing.queries, 0..2 * FRAME_PASS_COUNT as u32, &timing.resolved, 0);
             encoder.copy_buffer_to_buffer(&timing.resolved, 0, buffer, 0, TIMESTAMP_BYTES);
         }
-        if let Some(ui) = &mut self.ui { ui.draw(&self.device, &mut encoder, &surface); }
+        if let Some(ui) = &mut self.ui { ui.draw(&self.device, &self.queue, &mut encoder, &surface); }
         self.queue.then(move |queue| {
             queue.submit([encoder.finish()]);
             if let Some(frame) = frame {
