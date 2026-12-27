@@ -7096,24 +7096,6 @@ fn rewrite(device: &wgpu::Device, copying: &mut Option<wgpu::CommandEncoder>, fr
     true
 }
 
-/// Writes `slots`, each a 16-byte slot of `buffer` by its number and
-/// what to put there, in one write for each run of consecutive slots:
-/// a write has a cost of its own, which hundreds of them a frame add up.
-fn write_runs(queue: &wgpu::Queue, buffer: &wgpu::Buffer, mut slots: Vec<(u32, [f32; 4])>) {
-    slots.sort_unstable_by_key(|&(slot, _)| slot);
-    slots.dedup_by_key(|&mut (slot, _)| slot);
-    let mut start = 0;
-    while start < slots.len() {
-        let mut end = start + 1;
-        while end < slots.len() && slots[end].0 == slots[end - 1].0 + 1 {
-            end += 1;
-        }
-        let run: Vec<[f32; 4]> = slots[start..end].iter().map(|&(_, value)| value).collect();
-        queue.write_buffer(buffer, u64::from(slots[start].0) * 16, bytemuck::cast_slice(&run));
-        start = end;
-    }
-}
-
 fn bridges_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, parts: &wgpu::Buffer, lines: &wgpu::Buffer, tiles: &wgpu::Buffer) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("bridges"),
@@ -7149,6 +7131,7 @@ fn bridges(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, room: [u64; 5]
     let [vertices, indices, parts, lines, tiles]: [wgpu::Buffer; 5] = buffers.try_into().ok().expect("five arenas");
     let bind_group = bridges_bind_group(device, layout, &parts, &lines, &tiles);
     crate::bridges::Bridges {
+        places: Vec::new(),
         drawn: crate::bridges::Run::new(device),
         split: crate::bridges::Split::new(device),
         casting: Vec::new(),
@@ -9913,8 +9896,8 @@ impl Renderer {
         let keys: Vec<u64> = keys.iter().copied().filter(|k| b.held.contains_key(k)).collect();
         let drawn: std::collections::HashSet<u64> = keys.iter().copied().collect();
         let extra: Vec<u64> = casters.iter().copied().filter(|k| b.held.contains_key(k) && !drawn.contains(k)).collect();
-        let offsets = keys.iter().chain(&extra).map(|key| &b.held[key]).map(|held| (held.tile, (held.origin - camera).as_vec3().extend(0.0).to_array()));
-        write_runs(&self.queue, &b.tiles, offsets.collect());
+        let offsets: Vec<_> = keys.iter().chain(&extra).map(|key| &b.held[key]).map(|held| (held.tile, (held.origin - camera).as_vec3().extend(0.0).to_array())).collect();
+        b.place(&self.queue, offsets);
         let decks = keys.iter().copied().filter(|key| !b.held[key].buildings).collect();
         Self::pack(&self.device, &self.queue, &mut self.copying, &b.held, &b.indices, &mut b.drawn, decks, camera);
         Self::split_buildings(&self.device, &mut self.copying, b, &keys, &drawn_as, camera);
@@ -10823,7 +10806,7 @@ impl Renderer {
             uniform.offset[..3].copy_from_slice(&offset.to_array());
             self.queue.write_buffer(&landmark.uniform, 0, bytemuck::bytes_of(&uniform));
         }
-        write_runs(&self.queue, &self.landmark_arena.tiles, offsets);
+        self.landmark_arena.place(&self.queue, offsets);
 
         if turn_turbines { uniform.turbine = turbine_angles(view.wind, view.utc); }
         self.queue

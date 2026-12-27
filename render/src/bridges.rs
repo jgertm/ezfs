@@ -704,6 +704,9 @@ pub(crate) struct Bridges {
     pub parts: wgpu::Buffer,
     pub lines: wgpu::Buffer,
     pub tiles: wgpu::Buffer,
+    /// What `tiles` holds: where each tile was from the camera when it was last
+    /// drawn or cast a shadow, by its slot (`place`).
+    pub places: Vec<[f32; 4]>,
     /// The tiles of decks drawn.
     pub drawn: Run,
     /// The buildings drawn, as the scene draws them (`Split`).
@@ -726,6 +729,21 @@ pub(crate) struct Bridges {
     /// device allows (`Ranges::most`), and not dropped since: wanted, and
     /// not drawn.
     pub refused: std::collections::HashSet<u64>,
+}
+
+impl Bridges {
+    /// Writes where tiles are from the camera, by their slots: from the first
+    /// to the last in one write, since each write has a cost of its own.
+    pub fn place(&mut self, queue: &wgpu::Queue, slots: Vec<(u32, [f32; 4])>) {
+        let Some((first, last)) = slots.iter().map(|&(slot, _)| (slot, slot)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else { return };
+        if self.places.len() <= last as usize {
+            self.places.resize(last as usize + 1, [0.0; 4]);
+        }
+        for (slot, place) in slots {
+            self.places[slot as usize] = place;
+        }
+        queue.write_buffer(&self.tiles, u64::from(first) * 16, bytemuck::cast_slice(&self.places[first as usize..=last as usize]));
+    }
 }
 
 /// Which of `Bridges::ranges` is which.
