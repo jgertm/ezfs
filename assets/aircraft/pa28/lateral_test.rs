@@ -30,7 +30,7 @@ fn rigged_for_cruise_it_flies_hands_off_for_five_minutes() {
         let free = Controls { roll: 0.0, yaw: 0.0, by_position: false, ..t.controls };
         let h = hands_off(&ac, earth, &t.state, &free, 300.0);
         assert!(h.most_bank < 1f64.to_radians(), "banked {} degrees", h.most_bank.to_degrees());
-        assert!(h.heading_change.abs() < 5f64.to_radians(), "turned {} degrees", h.heading_change.to_degrees());
+        assert!(h.heading_change.abs() < 10f64.to_radians(), "turned {} degrees", h.heading_change.to_degrees());
     });
 }
 

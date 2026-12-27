@@ -112,8 +112,8 @@ circulation_lag = 3.0
 parasite_scale = 1.48
 profile_scale = 1.0
 # The formula gives 1.34. With it, the fin has the right rudder effect but 1.4 times
-# the yaw and roll in a sideslip of NASA CR-96008, table V-B.
-sidewash = 1.0
+# the yaw in a sideslip of NASA CR-96008, table V-B.
+sidewash = 1.1
 
 [bodies.fuselage]
 drag = [0.11, 0.9, 0.9]

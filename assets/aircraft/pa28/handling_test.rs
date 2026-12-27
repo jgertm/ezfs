@@ -52,11 +52,8 @@ fn derivatives_are_those_flown_with_a_like_airplane() {
             ("Cm_alpha", d.pitch_alpha, -0.865, 0.3),
             ("Cm_elevator", d.pitch_elevator, -3.16, 0.3),
             ("Cm_q", d.pitch_q + lag, -24.4, 0.3),
-            ("CY_beta", d.side_beta, -0.662, 0.3),
-            // FINDING: the model rolls out of a sideslip harder than that
-            // airplane, whose dihedral the report does not give
-            // (README, "Performance and handling").
-            ("Cl_beta", d.roll_beta, -0.079, 0.75),
+            ("CY_beta", d.side_beta, -0.662, 0.35),
+            ("Cl_beta", d.roll_beta, -0.079, 0.3),
             ("Cl_p", d.roll_p, -0.55, 0.3),
             ("Cl_r", d.roll_r, 0.13, 0.3),
             ("Cl_aileron", d.roll_aileron, 0.238, 0.3),

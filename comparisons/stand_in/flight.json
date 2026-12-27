@@ -381,8 +381,7 @@
      "span_fraction": 0.6883116883116883
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": true
+   "aspect_factor": 1.0
   },
   {
    "surface": "wing",
@@ -414,8 +413,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": true
+   "aspect_factor": 1.0
   },
   {
    "surface": "wing",
@@ -447,8 +445,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": true
+   "aspect_factor": 1.0
   },
   {
    "surface": "wing",
@@ -480,8 +477,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": true
+   "aspect_factor": 1.0
   },
   {
    "surface": "wing",
@@ -513,8 +509,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": true
+   "aspect_factor": 1.0
   },
   {
    "surface": "wing",
@@ -546,8 +541,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": true
+   "aspect_factor": 1.0
   },
   {
    "surface": "wing",
@@ -579,8 +573,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": true
+   "aspect_factor": 1.0
   },
   {
    "surface": "wing",
@@ -602,8 +595,7 @@
     0.02617694830787316
    ],
    "controls": [],
-   "aspect_factor": 1.0,
-   "beside_body": true
+   "aspect_factor": 1.0
   },
   {
    "surface": "wing",
@@ -625,8 +617,7 @@
     0.02617694830787316
    ],
    "controls": [],
-   "aspect_factor": 1.0,
-   "beside_body": true
+   "aspect_factor": 1.0
   },
   {
    "surface": "wing",
@@ -658,8 +649,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": true
+   "aspect_factor": 1.0
   },
   {
    "surface": "wing",
@@ -691,8 +681,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": true
+   "aspect_factor": 1.0
   },
   {
    "surface": "wing",
@@ -724,8 +713,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": true
+   "aspect_factor": 1.0
   },
   {
    "surface": "wing",
@@ -757,8 +745,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": true
+   "aspect_factor": 1.0
   },
   {
    "surface": "wing",
@@ -790,8 +777,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": true
+   "aspect_factor": 1.0
   },
   {
    "surface": "wing",
@@ -823,8 +809,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": true
+   "aspect_factor": 1.0
   },
   {
    "surface": "wing",
@@ -856,8 +841,7 @@
      "span_fraction": 0.6883116883116883
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": true
+   "aspect_factor": 1.0
   },
   {
    "surface": "horizontal_tail",
@@ -889,8 +873,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": false
+   "aspect_factor": 1.0
   },
   {
    "surface": "horizontal_tail",
@@ -922,8 +905,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": false
+   "aspect_factor": 1.0
   },
   {
    "surface": "horizontal_tail",
@@ -955,8 +937,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": false
+   "aspect_factor": 1.0
   },
   {
    "surface": "horizontal_tail",
@@ -988,8 +969,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": false
+   "aspect_factor": 1.0
   },
   {
    "surface": "horizontal_tail",
@@ -1030,8 +1010,7 @@
      "span_fraction": 0.18235294117647058
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": false
+   "aspect_factor": 1.0
   },
   {
    "surface": "horizontal_tail",
@@ -1072,8 +1051,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": false
+   "aspect_factor": 1.0
   },
   {
    "surface": "horizontal_tail",
@@ -1114,8 +1092,7 @@
      "span_fraction": 0.7588235294117647
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": false
+   "aspect_factor": 1.0
   },
   {
    "surface": "horizontal_tail",
@@ -1147,8 +1124,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.0,
-   "beside_body": false
+   "aspect_factor": 1.0
   },
   {
    "surface": "fin",
@@ -1180,8 +1156,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.55,
-   "beside_body": false
+   "aspect_factor": 1.55
   },
   {
    "surface": "fin",
@@ -1213,8 +1188,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.55,
-   "beside_body": false
+   "aspect_factor": 1.55
   },
   {
    "surface": "fin",
@@ -1246,8 +1220,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.55,
-   "beside_body": false
+   "aspect_factor": 1.55
   },
   {
    "surface": "fin",
@@ -1279,8 +1252,7 @@
      "span_fraction": 1.0
     }
    ],
-   "aspect_factor": 1.55,
-   "beside_body": false
+   "aspect_factor": 1.55
   }
  ],
  "bodies": [

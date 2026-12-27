@@ -85,7 +85,7 @@ fn fight(sim: &mut Sim, seconds: f64, done: impl Fn(&Value) -> bool) -> (Value, 
             // Behind: round to the right, level.
             _ => (3.0, 0.4 - f["pitch"].as_f64().unwrap() * 0.05),
         };
-        let banked = (across * 300.0).clamp(-65.0, 65.0);
+        let banked = (across * 200.0).clamp(-65.0, 65.0);
         let turning = (across.abs().min(1.0)) * bank.abs() / 60.0 * 0.45;
         let rate = ((across - was.0) * RATE, (up - was.1) * RATE);
         was = (across, up);
@@ -96,7 +96,7 @@ fn fight(sim: &mut Sim, seconds: f64, done: impl Fn(&Value) -> bool) -> (Value, 
         // Aft is positive on a pad's stick.
         stick.axes[1] = (up * 2.5 + rate.1.clamp(-2.0, 2.0) * 0.3 + held + turning).clamp(-0.6, 0.85);
         // The rudder brings the nose across the last of it.
-        let rudder = (across * 2.5 + rate.0.clamp(-2.0, 2.0) * 0.3).clamp(-0.6, 0.6);
+        let rudder = (across * 3.5 + rate.0.clamp(-2.0, 2.0) * 0.5).clamp(-0.6, 0.6);
         stick.buttons[7] = rudder.max(0.0);
         stick.buttons[6] = (-rudder).max(0.0);
         stick.timestamp += 1.0;

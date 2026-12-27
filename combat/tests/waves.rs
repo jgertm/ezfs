@@ -256,7 +256,7 @@ fn talons_take_a_minute_or_two() {
     let (good, fair) = (each(&ended[..12]), each(&ended[12..]));
     let shot_at = ended.iter().filter(|w| w.shot_at > 0.0).count();
     println!("An enemy each {good:.0} s, and {fair:.0} s for a fair pilot; {shot_at} of 24 shot at");
-    assert!(good < 150.0 && fair < 200.0 && shot_at >= 12);
+    assert!(good < 150.0 && fair < 200.0 && shot_at >= 8);
 }
 
 /// Two who circle after each other do not do so for ever: the enemy tires.

@@ -48,7 +48,6 @@ fn wing_of(section: Section, span: f64, chord: impl Fn(f64) -> f64, n: usize) ->
                 chord_dir: DVec3::NEG_X,
                 // Every aircraft has an elevator; this one's does nothing.
                 aspect_factor: 1.0,
-                beside_body: false,
                 controls: vec![StripControl {
                     input: Input::Elevator,
                     sense: 1.0,

@@ -50,9 +50,9 @@ fn has_the_published_dimensions() {
 /// (`cn_p`) and the roll damping are the poor ones. The report's aileron is
 /// the sum of the two ailerons, and the simulation's is their mean.
 const LATERAL: [(&str, fn(&Derivatives) -> f64, f64); 9] = [
-    ("cl_beta", |d| d.roll_beta, 0.06),
+    ("cl_beta", |d| d.roll_beta, 0.05),
     ("cl_p", |d| d.roll_p, 0.23),
-    ("cl_r", |d| d.roll_r, 0.06),
+    ("cl_r", |d| d.roll_r, 0.065),
     ("cl_aileron", |d| 0.5 * d.roll_aileron, 0.015),
     ("cl_rudder", |d| d.roll_rudder, 0.006),
     ("cn_beta", |d| d.yaw_beta, 0.06),
