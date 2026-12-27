@@ -39,6 +39,8 @@ The next repetition starts 1.3 s after the last one is done, at the same place. 
 Each repetition changes the side of the turn, the distance, and the speed a little. The [noise](../noise/README.md) gives these changes for the place.
 The words of a step show in the first repetition, in the first free try, and after a mistake. In the break turn, they show in each repetition with the mark.
 
+The words of a step change when the player has done the first thing that they ask for: the pass in Merge, the low speed in Scissors, and the way down in High yo-yo and Barrel roll.
+
 ## Speeds and distances
 
 No speed or distance is a number for an aircraft type. [limits.rs](src/limits.rs) finds these from the flight model at the height of the lesson:

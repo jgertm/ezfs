@@ -142,6 +142,8 @@ struct Went {
     /// The most that the pilot's view narrowed, 0 to 1.
     dark: f64,
     hints: Vec<String>,
+    /// The steps whose words changed on the way.
+    changed: Vec<&'static str>,
     /// How long the coach said each thing, s, and what it said a repetition
     /// cost.
     coach: Vec<(Advice, f64)>,
@@ -273,6 +275,12 @@ fn fly(ac: &Aircraft, lesson: usize, pilot: Pilot, place: &Place, most: f64) -> 
         if let (Some(f), true) = (next.fault, next.again > 0.0) {
             went.faults.push(f);
         }
+        // Words go when what they ask for is done.
+        if next.then && !run.then {
+            let of = |run: &Run| lessons::words::sentence(&Run { hint: None, coach: Default::default(), erred: true, reads: 0.0, ..*run }, session::tutorial::Family::Keys, 1.0);
+            assert_ne!(of(&next), of(&Run { then: false, ..next }));
+            went.changed.push(next.step().id);
+        }
         if next.hint != run.hint
             && let Some(h) = next.hint
         {
@@ -336,6 +344,10 @@ fn the_mark_works_and_a_hard_pull_does_not() {
             Pilot::Clumsy => assert!(w.ended && w.dark < 0.5 && w.faults.len() <= 1, "{which}"),
             _ => assert!(w.reps.len() <= 1 || outflown(id, *n, *p), "{which}"),
         }
+        // One who has done the first part, or has passed the enemy too late, is
+        // not told it again.
+        let changes = [(Pilot::Follows, "scissors", "scissors-1"), (Pilot::Late, "merge", "merge-1")];
+        assert!(changes.iter().all(|(q, id, step)| (q, *id) != (p, LESSONS[*n].id) || w.changed.contains(step)), "{which}");
         // A long fight sinks, but no lower than its enemy, which turns up 200 m
         // above the ground.
         let floor = if LESSONS[*n].id == "fight" { 150.0 } else { 500.0 };
