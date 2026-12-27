@@ -108,14 +108,41 @@ impl Bounds {
         }
     }
 
-    /// How far it reaches from its middle along `axis`, of length 1, `lean`
-    /// of it along `up`: what is flat reaches little across a low sun.
-    fn along(&self, up: Vec3, lean: f32) -> f32 {
+    /// How far it reaches from its middle along each of the maps' axes, of
+    /// length 1, `lean` of each along `up` and `level` across it: what is
+    /// flat reaches little across a low sun.
+    fn along(&self, up: Vec3, lean: [f32; 2], level: [f32; 2]) -> [f32; 2] {
         let middle = self.centre.dot(up);
-        let rise = (self.high - middle).max(middle - self.low);
         // The vertical's own rounding over the kilometres it is taken over.
-        (self.radius * (1.0 - lean * lean).max(0.0).sqrt() + (rise + 0.1) * lean.abs()).min(self.radius)
+        let rise = (self.high - middle).max(middle - self.low) + 0.1;
+        std::array::from_fn(|n| (self.radius * level[n] + rise * lean[n].abs()).min(self.radius))
     }
+}
+
+/// The most that lies between the middles of the things of a lump, m, along
+/// each axis: about a square of `Heights` in the third cascade. Chosen.
+const LUMP: f32 = 100.0;
+
+/// `things`, whose middles `middle` gives, in lumps of what is near each other
+/// (`LUMP`), each to have bounds of its own: how high a caster reaches is asked
+/// every frame of every lump. Halved until small enough, so few hold little.
+pub fn lumps<T>(things: Vec<T>, middle: impl Fn(&T) -> Vec3) -> Vec<Vec<T>> {
+    let (mut done, mut left) = (Vec::new(), vec![things]);
+    while let Some(held) = left.pop() {
+        let (low, high) = held.iter().map(&middle).fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(low, high), p| (low.min(p), high.max(p)));
+        let axis = (high - low).max_position();
+        if held.is_empty() {
+            continue;
+        }
+        if (high - low)[axis] <= LUMP {
+            done.push(held);
+            continue;
+        }
+        let half = (low[axis] + high[axis]) / 2.0;
+        let (near, far) = held.into_iter().partition(|thing| middle(thing)[axis] <= half);
+        left.extend([far, near]);
+    }
+    done
 }
 
 /// How high the casters of all the cascades reach, m above the camera along
@@ -135,6 +162,11 @@ pub struct Heights<'a> {
     /// axes of the maps, which the cascades share.
     up: Vec3,
     lean: [f32; 2],
+    /// How much of what is level is along each at most.
+    level: [f32; 2],
+    /// From across the sunlight, m, to the place of each cascade: the scale
+    /// and the offset.
+    places: [(f32, [f32; 2]); CASCADES],
     /// The lowest and the highest that anything is in the place of each
     /// cascade, m.
     range: [[f32; 2]; CASCADES],
@@ -143,8 +175,10 @@ pub struct Heights<'a> {
 impl<'a> Heights<'a> {
     /// Without casters, over ground `below` m under the camera.
     pub fn new(cascades: &'a [Cascade; CASCADES], up: Vec3, below: f32) -> Heights<'a> {
-        let mut heights = Heights { held: vec![NO_TOP; CASCADES * HEIGHTS * HEIGHTS], rows: vec![NO_TOP; CASCADES * HEIGHTS], cascades, up, lean: [0.0; 2], range: [[-below; 2]; CASCADES] };
+        let places = cascades.each_ref().map(|Cascade { light, reach, .. }| ((1.0 / (reach * WIDER)) as f32, [light.w_axis.x / WIDER as f32, light.w_axis.y / WIDER as f32]));
+        let mut heights = Heights { held: vec![NO_TOP; CASCADES * HEIGHTS * HEIGHTS], rows: vec![NO_TOP; CASCADES * HEIGHTS], cascades, up, lean: [0.0; 2], level: [0.0; 2], places, range: [[-below; 2]; CASCADES] };
         heights.lean = heights.across(up);
+        heights.level = heights.lean.map(|lean| (1.0 - lean * lean).max(0.0).sqrt());
         heights
     }
 
@@ -156,15 +190,14 @@ impl<'a> Heights<'a> {
 
     /// The same in the place of a cascade, and how far `half` m is there.
     fn place(&self, n: usize, at: [f32; 2], half: [f32; 2]) -> ([f32; 2], [f32; 2]) {
-        let Cascade { light, reach, .. } = &self.cascades[n];
-        let (scale, wider) = (1.0 / (*reach * WIDER) as f32, 1.0 / WIDER as f32);
-        ([at[0] * scale + light.w_axis.x * wider, at[1] * scale + light.w_axis.y * wider], half.map(|half| half * scale))
+        let (scale, from) = self.places[n];
+        ([at[0] * scale + from[0], at[1] * scale + from[1]], half.map(|half| half * scale))
     }
 
     /// With a caster, from the camera, of any cascade.
     pub fn add(&mut self, caster: &Bounds) {
         let at = self.across(caster.centre);
-        let half = self.lean.map(|lean| caster.along(self.up, lean));
+        let half = caster.along(self.up, self.lean, self.level);
         for n in (0..CASCADES).rev() {
             let ([x, y], r) = self.place(n, at, half);
             // Off this one's place, and so off the finer ones'.
@@ -290,14 +323,14 @@ impl<'a> Lit<'a> {
 
     /// The landmarks' shadows on some ground, from the camera.
     pub fn shadows(&self, ground: &Bounds) -> Shadows {
-        let Heights { cascades, up, lean, .. } = *self.heights;
+        let Heights { cascades, up, lean, level, .. } = *self.heights;
         let sin_e = self.sin_e;
         // The least that the shader divides by (`penumbra_lit`).
         if sin_e < 2e-3 {
             return Shadows::Soft;
         }
         let middle = self.heights.across(ground.centre);
-        let half = lean.map(|lean| ground.along(up, lean));
+        let half = ground.along(up, lean, level);
         let in_map = |n: usize, worst: Shadows| {
             // The highest thing in what is read of any of the maps to the
             // one searched, above the lowest point, and how far in front
@@ -503,9 +536,10 @@ impl Casting {
     /// least a sixteenth of a texel wide (`GONE` in parts.wgsl).
     pub fn needed(&self, caster: &Caster) -> [bool; CASCADES] {
         let length = shadow_length(caster.tallest, self.elevation);
+        let sight = Sight::new(self.sun, self.rotation, self.tan_y, self.aspect);
         std::array::from_fn(|k| {
             caster.widest >= self.cascades[k].texel as f32 / 16.0
-                && needs(&self.cascades, k, caster.centre, caster.radius, length, self.sun, self.rotation, self.tan_y, self.aspect)
+                && needs(&self.cascades, k, caster.centre, caster.radius, length, &sight)
         })
     }
 }
@@ -536,14 +570,13 @@ pub fn inside_finer(cascades: &[Cascade; CASCADES], k: usize, centre: Vec3, radi
 /// be in the picture: it can cast into the cube, its shadow reaches the
 /// cube from the sun's side, its shadow reaches the view before the
 /// ground, and it is not all where a finer cascade serves.
-#[allow(clippy::too_many_arguments)]
-pub fn needs(cascades: &[Cascade; CASCADES], k: usize, centre: Vec3, radius: f32, length: f32, sun: Vec3, camera: glam::Quat, tan_y: f32, aspect: f32) -> bool {
+pub fn needs(cascades: &[Cascade; CASCADES], k: usize, centre: Vec3, radius: f32, length: f32, sight: &Sight) -> bool {
     let cascade = &cascades[k];
     let depth = cascade.light.transform_point3(centre).z;
     casts_into(cascade, centre, radius)
         && depth + (radius + length + 4.0 * cascade.texel as f32) / (2.0 * cascade.reach as f32) >= 0.0
-        && shadow_in_view_within(cascade, centre, radius, length, sun, camera, tan_y, aspect)
         && !inside_finer(cascades, k, centre, radius, length)
+        && sight.sees_shadow(cascade, centre, radius, length)
 }
 
 /// How far a shadow of a thing `tallest` m high runs along the sunlight
@@ -553,44 +586,57 @@ pub fn shadow_length(tallest: f32, elevation: f32) -> f32 {
     tallest / elevation.sin().max(0.02)
 }
 
-/// Whether any point downstream of a caster's bounding sphere can
-/// reach both the camera frustum and this cascade's receiver cube.
-/// Clip the shadow ray against each plane expanded by the sphere
-/// radius. Four extra texels cover widening, normal offset and PCF.
-pub fn shadow_in_view(cascade: &Cascade, centre: Vec3, radius: f32, sun: Vec3, camera: glam::Quat, tan_y: f32, aspect: f32) -> bool {
-    shadow_in_view_within(cascade, centre, radius, f32::INFINITY, sun, camera, tan_y, aspect)
+/// The camera's view as the shadows fall across it: what of `Sight::sees_shadow`
+/// is the same for every caster of a frame.
+#[derive(Clone, Copy, Debug)]
+pub struct Sight {
+    /// From the world to the camera.
+    turn: glam::Quat,
+    /// Each side of the view: its normal in the camera's axes, inward, how
+    /// long that is, and how fast the sunlight goes in through it.
+    sides: [(Vec3, f32, f32); 4],
 }
 
-/// `shadow_in_view` of a shadow that ends `length` m along the sunlight
-/// from the sphere, where it meets the ground (`shadow_length`).
-#[allow(clippy::too_many_arguments)]
-pub fn shadow_in_view_within(cascade: &Cascade, centre: Vec3, radius: f32, length: f32, sun: Vec3, camera: glam::Quat, tan_y: f32, aspect: f32) -> bool {
-    let radius = radius + 4.0 * cascade.texel as f32;
-    let eye = camera.conjugate() * centre;
-    let ray = camera.conjugate() * -sun;
-    let tan_x = tan_y * aspect;
-    // Along -sun the light-space x and y stay fixed, while the map's
-    // normalized depth increases by 1 / (2 * reach) per metre. Clip
-    // against the actual snapped receiver cube before its view planes.
-    let at = cascade.light.transform_point3(centre);
-    let reach = cascade.reach as f32;
-    if at.x.abs().max(at.y.abs()) > 1.0 + radius / reach {
-        return false;
+impl Sight {
+    /// `sun`: towards it. `camera`: its rotation. `tan_y`: the tangent of half
+    /// its field of view up and down.
+    pub fn new(sun: Vec3, camera: glam::Quat, tan_y: f32, aspect: f32) -> Sight {
+        let turn = camera.conjugate();
+        let (ray, tan_x) = (turn * -sun, tan_y * aspect);
+        let sides = [Vec3::new(1.0, 0.0, -tan_x), Vec3::new(-1.0, 0.0, -tan_x), Vec3::new(0.0, 1.0, -tan_y), Vec3::new(0.0, -1.0, -tan_y)];
+        Sight { turn, sides: sides.map(|side| (side, side.length(), side.dot(ray))) }
     }
-    let mut start = (-2.0 * reach * at.z - radius).max(0.0);
-    let mut end = (2.0 * reach * (1.0 - at.z)).min(length) + radius;
-    for plane in [Vec3::new(1.0, 0.0, -tan_x), Vec3::new(-1.0, 0.0, -tan_x), Vec3::new(0.0, 1.0, -tan_y), Vec3::new(0.0, -1.0, -tan_y)] {
-        let offset = plane.dot(eye) + radius * plane.length();
-        let slope = plane.dot(ray);
-        if slope > 0.0 {
-            start = start.max(-offset / slope);
-        } else if slope < 0.0 {
-            end = end.min(-offset / slope);
-        } else if offset < 0.0 {
+
+    /// Whether any point downstream of a caster's bounding sphere, up to
+    /// `length` m along the sunlight from it, where its shadow meets the ground
+    /// (`shadow_length`), can reach both the camera frustum and this cascade's
+    /// receiver cube. Clip the shadow ray against each plane expanded by the
+    /// sphere radius. Four extra texels cover widening, normal offset and PCF.
+    pub fn sees_shadow(&self, cascade: &Cascade, centre: Vec3, radius: f32, length: f32) -> bool {
+        let radius = radius + 4.0 * cascade.texel as f32;
+        // Along -sun the light-space x and y stay fixed, while the map's
+        // normalized depth increases by 1 / (2 * reach) per metre. Clip
+        // against the actual snapped receiver cube before its view planes.
+        let at = cascade.light.transform_point3(centre);
+        let reach = cascade.reach as f32;
+        if at.x.abs().max(at.y.abs()) > 1.0 + radius / reach {
             return false;
         }
+        let mut start = (-2.0 * reach * at.z - radius).max(0.0);
+        let mut end = (2.0 * reach * (1.0 - at.z)).min(length) + radius;
+        let eye = self.turn * centre;
+        for (side, long, slope) in self.sides {
+            let offset = side.dot(eye) + radius * long;
+            if slope > 0.0 {
+                start = start.max(-offset / slope);
+            } else if slope < 0.0 {
+                end = end.min(-offset / slope);
+            } else if offset < 0.0 {
+                return false;
+            }
+        }
+        start <= end
     }
-    start <= end
 }
 
 /// The radius of the sphere of the atmosphere's tables, m: `R_TABLES`
@@ -728,7 +774,7 @@ mod tests {
     fn an_offscreen_caster_is_kept_if_its_shadow_can_enter_the_view() {
         let sun = Vec3::X;
         let cascade = cascades(DVec3::ZERO, sun)[2];
-        let visible = |x| shadow_in_view(&cascade, Vec3::new(x, 0.0, -50.0), 2.0, sun, glam::Quat::IDENTITY, 0.5, 1.0);
+        let visible = |x| Sight::new(sun, glam::Quat::IDENTITY, 0.5, 1.0).sees_shadow(&cascade, Vec3::new(x, 0.0, -50.0), 2.0, f32::INFINITY);
         assert!(visible(0.0));
         assert!(visible(200.0)); // Sunward: its shadow crosses the frustum.
         assert!(!visible(-200.0));
@@ -742,7 +788,7 @@ mod tests {
         // The sunward caster can reach this frustum, but only beyond
         // the far face of the 150 m receiver cube.
         let camera = glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
-        let visible = |y| shadow_in_view(&cascade, Vec3::new(100., y, 0.), 1., sun, camera, 0.5, 1.);
+        let visible = |y| Sight::new(sun, camera, 0.5, 1.).sees_shadow(&cascade, Vec3::new(100., y, 0.), 1., f32::INFINITY);
         assert!(visible(50.));
         assert!(!visible(100.));
     }

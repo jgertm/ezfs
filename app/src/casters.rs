@@ -13,7 +13,7 @@
 //!
 //! The renderer keeps choosing, for each group of a caster's parts,
 //! whether it reaches the cube and whether its shadow can reach the
-//! picture (`render::shadow::casts_into`, `shadow_in_view`): these views
+//! picture (`render::shadow::casts_into`, `Sight::sees_shadow`): these views
 //! hold everything it would draw, so that no shadow is lost, and leave
 //! out what can shade nothing.
 

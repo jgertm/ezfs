@@ -126,20 +126,13 @@ fn whole(centre: glam::Vec3, radius: f32, lumps: &[Bounds]) -> Bounds {
     Bounds { centre, radius, low: lumps.iter().map(|l| l.low).fold(f32::INFINITY, f32::min), high: lumps.iter().map(|l| l.high).fold(f32::NEG_INFINITY, f32::max) }
 }
 
-/// The side of a lump, m: a coarse tile's run of decks may go from one end
-/// of it to the other, over hills and flat land, and a cell of buildings
+/// The bounds of the triangles whose corners are `points`, lump by lump, from
+/// the tile's origin along `up`: a coarse tile's run of decks may go from one
+/// end of it to the other, over hills and flat land, and a cell of buildings
 /// from an airport's apron to the towers beyond the road.
-const LUMP: f32 = 100.0;
-
-/// The bounds of the triangles whose corners are `points`, by where they
-/// are, from the tile's origin along `up`.
 fn lumps(points: &[glam::Vec3], up: glam::Vec3) -> Vec<Bounds> {
-    let mut held: std::collections::BTreeMap<[i32; 3], Vec<glam::Vec3>> = Default::default();
-    for triangle in points.chunks_exact(3) {
-        let at = ((triangle[0] + triangle[1] + triangle[2]) / (3.0 * LUMP)).floor().as_ivec3().to_array();
-        held.entry(at).or_default().extend(triangle);
-    }
-    held.into_values().map(|points| Bounds::about(points.into_iter(), up)).collect()
+    let triangles = points.chunks_exact(3).collect();
+    crate::shadow::lumps(triangles, |t| (t[0] + t[1] + t[2]) / 3.0).into_iter().map(|held| Bounds::about(held.into_iter().flatten().copied(), up)).collect()
 }
 
 /// The cascades of the shadow maps a cell's houses cast into, its
