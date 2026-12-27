@@ -88,6 +88,19 @@ pub fn save_mouse(window: &Window, tuning: &input::mouse::Tuning) {
     }
 }
 
+/// The automatic rudder (`settings.rs`), `ezfs.auto-rudder.v1`: there while
+/// it is on.
+const AUTO_RUDDER_KEY: &str = "ezfs.auto-rudder.v1";
+
+pub fn saved_auto_rudder(window: &Window) -> bool {
+    storage(window).and_then(|s| s.get_item(AUTO_RUDDER_KEY).ok().flatten()).is_some()
+}
+
+pub fn save_auto_rudder(window: &Window, on: bool) {
+    let Some(storage) = storage(window) else { return };
+    let _ = if on { storage.set_item(AUTO_RUDDER_KEY, "on") } else { storage.remove_item(AUTO_RUDDER_KEY) };
+}
+
 pub fn forget_layout(window: &Window, id: &str) {
     if let Some(storage) = storage(window) {
         let _ = storage.remove_item(&format!("{LAYOUT_KEY}{id}"));

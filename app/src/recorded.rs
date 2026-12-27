@@ -419,7 +419,7 @@ mod page {
     /// it is, and nothing of the flight before.
     fn open(app: &mut App, key: &str, value: &str) {
         let now = &app.start.settings;
-        let settings = Settings { sound: now.sound, damage: now.damage, tuning: now.tuning, mouse: now.mouse, ..Settings::default() };
+        let settings = Settings { sound: now.sound, damage: now.damage, auto_rudder: now.auto_rudder, tuning: now.tuning, mouse: now.mouse, ..Settings::default() };
         let location = app.window.location();
         let query = crate::settings::address(&location.search().unwrap_or_default(), &settings, &[crate::start::DEFINING, &super::KEYS].concat());
         let joined = if query.is_empty() { "?" } else { "&" };

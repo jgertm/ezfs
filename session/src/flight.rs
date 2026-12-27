@@ -130,6 +130,9 @@ pub struct Flight {
     /// The autothrottle (`autothrottle`).
     #[serde(default)]
     pub autothrottle: crate::autothrottle::Autothrottle,
+    /// The automatic rudder (`auto_rudder`).
+    #[serde(default)]
+    pub auto_rudder: crate::auto_rudder::AutoRudder,
     /// The FMS, while there is a path to fly (`fms`).
     #[serde(default)]
     pub fms: crate::fms::Fms,
@@ -241,6 +244,7 @@ impl Flight {
             lights: Switches::default(),
             autopilot: Default::default(),
             autothrottle: Default::default(),
+            auto_rudder: Default::default(),
             past: Default::default(),
             flaps_up: Default::default(),
             eyes: Default::default(),
@@ -544,6 +548,7 @@ pub fn started_again(before: &Flight, made: Flight) -> Flight {
         weather: before.weather,
         loads: before.loads,
         lights: before.lights,
+        auto_rudder: before.auto_rudder.off(),
         ..made
     }
 }
@@ -901,10 +906,13 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
     };
     let autopilot = crate::autopilot::Autopilot { changing: autopilot.changing.map(at_its), ..autopilot };
     // One look further for the stall speeds, for what keeps above them.
-    let autothrottle = if autopilot.engaged || autothrottle.engaged() { crate::autothrottle::Autothrottle { stall: autothrottle.stall.advance(ac, flight.state.flap), ..autothrottle } } else { autothrottle };
+    let feet = next.auto_rudder;
+    let autothrottle = if autopilot.engaged || autothrottle.engaged() || feet.on() && ac.helicopter.is_none() { crate::autothrottle::Autothrottle { stall: autothrottle.stall.advance(ac, flight.state.flap), ..autothrottle } } else { autothrottle };
+    let stalls = if feet.on() { autothrottle.stall.speed(ac, sim::mass::properties(ac, &state).mass, state.flap) } else { None };
+    let rolls = feet.on() && sim::ground::contact_depths(ac, earth, &state).iter().any(|&d| d > 0.0);
     // The automatics work out what they do before each step: the FMS what
     // the other two are to do.
-    let (state, eyes, autopilot, autothrottle, fms, controls) = (0..steps as usize).fold((state, flight.eyes, autopilot, autothrottle, fms, controls), |(s, eyes, ap, at, fms, c), n| {
+    let (state, eyes, autopilot, autothrottle, auto_rudder, fms, controls) = (0..steps as usize).fold((state, flight.eyes, autopilot, autothrottle, feet, fms, controls), |(s, eyes, ap, at, feet, fms, c), n| {
         let utc = flight.utc + n as f64 * DT;
         let earth = &Earth { utc: earth.utc.map(|_| utc), ..*earth };
         let (fms, ap, at, c) = match path {
@@ -914,8 +922,9 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
         let (at, throttle) = crate::autothrottle::fly(ac, earth, &at, &s, &c, crate::autopilot::level_change(&ap, &s, earth), DT);
         let c = Controls { throttle, ..c };
         let (ap, flown) = crate::autopilot::fly(ac, earth, &ap, &s, &c, &at, at.engaged() || fms.engaged && fms.vertical, DT);
+        let (feet, flown) = if ap.engaged { (feet.off(), flown) } else { feet.fly(ac, earth, &s, flown, stalls, rolls, DT) };
         let s = step(ac, earth, &s, &flown, DT);
-        (s, eyes.flown(ac, &s, DT), ap, at, fms, c)
+        (s, eyes.flown(ac, &s, DT), ap, at, feet, fms, c)
     });
     // The trim it has run the force off into is the aircraft's.
     let controls = if autopilot.engaged { Controls { trim: autopilot.trim, roll_trim: autopilot.roll_trim, yaw_trim: autopilot.yaw_trim, ..controls } } else { controls };
@@ -942,6 +951,7 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
         trim_holds,
         autopilot,
         autothrottle,
+        auto_rudder,
         past,
         fms,
         flaps_up,

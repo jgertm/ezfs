@@ -755,3 +755,39 @@ rust_test(
     ],
     "t38a_modes_test": ["the_t38"],
 }.items()]
+
+# The automatic rudder in each aircraft, against the feet off.
+rust_test(
+    name = "auto_rudder_test",
+    size = "small",
+    srcs = ["tests/auto_rudder.rs"],
+    data = [
+        "//assets/aircraft/b738:flight",
+        "//assets/aircraft/bf109:flight",
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/crj7:flight",
+        "//assets/aircraft/f4u:flight",
+        "//assets/aircraft/pa28:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/r22:flight",
+        "//assets/aircraft/sr22:flight",
+        "//assets/aircraft/t38a:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"EZFS_THREADS": "8"},
+    # One aircraft to a shard: as many as `FLEET` has.
+    shard_count = 9,
+    tags = ["cpu:8"],
+    deps = [
+        ":session",
+        "//flightlab",
+        "//input",
+        "//laps",
+        "//laps:shards",
+        "//sim",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)

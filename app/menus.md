@@ -42,6 +42,11 @@ A restart applies staged changes, restarts the flight, and resumes.
 About shows the short commit identifier of the build (`//web:commit`). A site without a commit, such as `//server:packed`, shows no identifier.
 Full screen shows only when the page can go full screen and is not full screen.
 
+## Controls
+
+Controls opens Gamepad and Keys. It also has Auto rudder, the switch of the [automatic rudder](../session/README.md#automatic-rudder).
+The switch operates at once, for each device. A helicopter does not have the row.
+
 ## Map
 
 Paused shows a [moving map](../chart/README.md) to the right of the menu panel (`pause::map_place`).
