@@ -227,7 +227,7 @@ impl<'a> Heights<'a> {
             for at_y in y.clone().step_by(side) {
                 for at_x in x.clone().step_by(side) {
                     let held = &mut held[at_y.min(y.end - side) * HEIGHTS + at_x.min(x.end - side)];
-                    *held = held.max(caster.high);
+                    *held = if caster.high > *held { caster.high } else { *held };
                 }
             }
         }
@@ -297,10 +297,12 @@ fn highest_of(to: &mut [f32], from: &[f32]) {
 }
 
 /// The squares of a `Heights` within `r` of `x`, both as the map has them.
+/// It rounds with `as`: `floor` is a call into the C library on x86-64.
 fn squares(x: f32, r: f32) -> std::ops::Range<usize> {
-    let square = |x: f32| ((x * 0.5 + 0.5) * HEIGHTS as f32).floor();
-    let end = |x: f32| x.clamp(0.0, HEIGHTS as f32) as usize;
-    end(square(x - r))..end(square(x + r) + 1.0)
+    let square = |x: f32| (x * 0.5 + 0.5) * HEIGHTS as f32;
+    let whole = |x: f32| x.clamp(0.0, HEIGHTS as f32) as usize;
+    let end = square(x + r);
+    whole(square(x - r))..if end < 0.0 { 0 } else { (whole(end) + 1).min(HEIGHTS) }
 }
 
 /// The tallest thing that stands on the ground anywhere, m: the Burj
