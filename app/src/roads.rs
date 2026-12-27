@@ -13,7 +13,7 @@
 //! finer tile takes over, except where it arrives late.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use render::{RoadStyle, RoadsDraw, TileDraw};
@@ -49,7 +49,7 @@ pub struct Roads {
     /// Tables that have arrived and are not yet in the renderer.
     arrived: Vec<(TileId, Vec<u32>)>,
     /// Tiles in the renderer, and the frame each was last drawn in.
-    held: HashMap<TileId, u64>,
+    held: ids::KeyMap<TileId, u64>,
     in_flight: HashSet<Item>,
     /// Addresses that could not be fetched or read; not asked for again.
     failed: HashSet<String>,
@@ -60,7 +60,7 @@ pub struct Roads {
     /// What each tile of `GLOW_LEVEL` that has arrived sends up at
     /// night, kept when its table is dropped: the glow field is made from
     /// it (`glow_of`).
-    upward: HashMap<TileId, Vec<f32>>,
+    upward: ids::KeyMap<TileId, Vec<f32>>,
     /// Whether tiles of `GLOW_LEVEL` have arrived since `upward` was
     /// last read.
     pub upward_changed: bool,
@@ -78,12 +78,12 @@ pub async fn open() -> Result<Shared, Error> {
     Ok(Rc::new(RefCell::new(Roads {
         index,
         arrived: Vec::new(),
-        held: HashMap::new(),
-        in_flight: HashSet::new(),
-        failed: HashSet::new(),
+        held: Default::default(),
+        in_flight: Default::default(),
+        failed: Default::default(),
         jurisdiction: None,
         lit_by: None,
-        upward: HashMap::new(),
+        upward: Default::default(),
         upward_changed: false,
         buildings: Vec::new(),
     })))

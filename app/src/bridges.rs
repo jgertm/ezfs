@@ -11,7 +11,6 @@
 //! it is drawn and for a while after.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use glam::DVec3;
@@ -75,7 +74,7 @@ pub fn cascaded(draws: &[TileId], casting: &[TileId], texels: [f64; CASCADES], (
         tiles.dedup();
         tiles
     });
-    let drawn: HashSet<TileId> = draws.iter().copied().collect();
+    let drawn: ids::KeySet<TileId> = draws.iter().copied().collect();
     let mut casters: Vec<TileId> = cascaded.iter().flatten().filter(|id| !drawn.contains(id)).copied().collect();
     casters.sort_unstable();
     casters.dedup();
@@ -105,17 +104,17 @@ pub fn ancestor(coarse: u64, fine: u64) -> bool {
 pub struct Bridges {
     pub root: Root,
     /// The children of each tile that has arrived.
-    children: HashMap<TileId, Vec<Node>>,
+    children: ids::KeyMap<TileId, Vec<Node>>,
     /// Each tile that has arrived, as the renderer takes it, and the
     /// frame it was last drawn or looked into in. A tile is in the
     /// renderer only while it is drawn (`on_gpu`): one looked through to
     /// its children is not, so the GPU holds what is drawn and little
     /// more.
-    meshes: HashMap<TileId, (Rc<render::bridges::Prepared>, u64)>,
+    meshes: ids::KeyMap<TileId, (Rc<render::bridges::Prepared>, u64)>,
     /// Tiles in the renderer, and the frame each was last drawn in.
-    on_gpu: HashMap<TileId, u64>,
-    in_flight: HashSet<TileId>,
-    failed: HashSet<TileId>,
+    on_gpu: ids::KeyMap<TileId, u64>,
+    in_flight: ids::KeySet<TileId>,
+    failed: ids::KeySet<TileId>,
 }
 
 pub type Shared = Rc<RefCell<Bridges>>;
@@ -123,7 +122,7 @@ pub type Shared = Rc<RefCell<Bridges>>;
 pub async fn open() -> Result<Shared, Error> {
     let json = assets::load_text(ROOT).await?;
     let root = Root::from_json(&json).map_err(|e| Error::from(&format!("{ROOT}: {e}")))?;
-    Ok(Rc::new(RefCell::new(Bridges { root, children: HashMap::new(), meshes: HashMap::new(), on_gpu: HashMap::new(), in_flight: HashSet::new(), failed: HashSet::new() })))
+    Ok(Rc::new(RefCell::new(Bridges { root, children: Default::default(), meshes: Default::default(), on_gpu: Default::default(), in_flight: Default::default(), failed: Default::default() })))
 }
 
 #[derive(Default)]

@@ -10,7 +10,6 @@
 //! windows the part's (`render::bridges::Building`).
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -61,21 +60,21 @@ pub fn cast_key(id: TileId, k: usize) -> u64 {
 
 pub struct Buildings {
     pub root: Root,
-    children: HashMap<TileId, Vec<Node>>,
+    children: ids::KeyMap<TileId, Vec<Node>>,
     /// As `bridges::Bridges` keeps them.
-    meshes: HashMap<TileId, (Rc<render::bridges::Prepared>, u64)>,
+    meshes: ids::KeyMap<TileId, (Rc<render::bridges::Prepared>, u64)>,
     /// Each held tile's far casters (`Tile::far`), where it has any.
-    far: HashMap<TileId, Rc<render::bridges::Prepared>>,
+    far: ids::KeyMap<TileId, Rc<render::bridges::Prepared>>,
     /// Tiles whose far casters are in the renderer, and the frame each
     /// was last cast in.
-    far_on_gpu: HashMap<TileId, u64>,
+    far_on_gpu: ids::KeyMap<TileId, u64>,
     /// Each tile that has arrived, as read: a child's buildings may be its
     /// parent's (`building::tile`), and the parent is kept while the child
     /// can still arrive, being on the way to it.
-    read: HashMap<TileId, Arc<Tile>>,
-    on_gpu: HashMap<TileId, u64>,
-    in_flight: HashSet<TileId>,
-    failed: HashSet<TileId>,
+    read: ids::KeyMap<TileId, Arc<Tile>>,
+    on_gpu: ids::KeyMap<TileId, u64>,
+    in_flight: ids::KeySet<TileId>,
+    failed: ids::KeySet<TileId>,
 }
 
 pub type Shared = Rc<RefCell<Buildings>>;
@@ -83,7 +82,7 @@ pub type Shared = Rc<RefCell<Buildings>>;
 pub async fn open() -> Result<Shared, Error> {
     let json = assets::load_text(ROOT).await?;
     let root = Root::from_json(&json).map_err(|e| Error::from(&format!("{ROOT}: {e}")))?;
-    Ok(Rc::new(RefCell::new(Buildings { root, children: HashMap::new(), meshes: HashMap::new(), far: HashMap::new(), far_on_gpu: HashMap::new(), read: HashMap::new(), on_gpu: HashMap::new(), in_flight: HashSet::new(), failed: HashSet::new() })))
+    Ok(Rc::new(RefCell::new(Buildings { root, children: Default::default(), meshes: Default::default(), far: Default::default(), far_on_gpu: Default::default(), read: Default::default(), on_gpu: Default::default(), in_flight: Default::default(), failed: Default::default() })))
 }
 
 pub use crate::bridges::Selection;
@@ -210,7 +209,7 @@ impl Buildings {
         let mut far: Vec<TileId> = (0..CASCADES).flat_map(|k| cascaded[k].iter().filter(move |id| far_cast(k, id))).filter(|id| self.far.contains_key(id)).copied().collect();
         far.sort_unstable();
         far.dedup();
-        let drawn: HashSet<TileId> = draws.iter().copied().collect();
+        let drawn: ids::KeySet<TileId> = draws.iter().copied().collect();
         let mut casters: Vec<TileId> = (0..CASCADES).flat_map(|k| cascaded[k].iter().filter(move |id| !far_cast(k, id))).filter(|id| !drawn.contains(id)).copied().collect();
         casters.sort_unstable();
         casters.dedup();

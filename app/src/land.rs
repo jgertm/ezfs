@@ -11,7 +11,7 @@
 //! months blended (`land::months_at`), and again when the date moves.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use land::LandTile;
@@ -42,7 +42,7 @@ pub struct Land {
     arrived: Vec<LandTile>,
     /// Tiles on the GPU: what each holds, for blending again, and the
     /// frame it was last drawn in.
-    held: HashMap<TileId, (LandTile, u64)>,
+    held: ids::KeyMap<TileId, (LandTile, u64)>,
     /// The months the tiles on the GPU are blended for.
     blended: Option<(usize, usize, f32)>,
     in_flight: HashSet<Item>,
@@ -58,10 +58,10 @@ pub async fn open() -> Result<Shared, Error> {
     Ok(Rc::new(RefCell::new(Land {
         index,
         arrived: Vec::new(),
-        held: HashMap::new(),
+        held: Default::default(),
         blended: None,
-        in_flight: HashSet::new(),
-        failed: HashSet::new(),
+        in_flight: Default::default(),
+        failed: Default::default(),
     })))
 }
 
