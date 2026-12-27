@@ -1383,16 +1383,17 @@ fn frame(app: &mut App, now: f64) -> bool {
         // A picture of which no frame is drawn yet may be another's night.
         let day = app.renderer.frame() > app.picture_from && app.renderer.daylight() == render::Daylight::Day && !app.renderer.waiting_for_pipelines();
         let sea = |lat: f64, lon: f64| app.geoid.height(lat.to_degrees(), lon.to_degrees());
+        let field = render::glare::Field::new(view.camera_rot, view.fov_y, (width, height));
         let mut lights = app.lights.borrow_mut();
         if app.still {
             // A still's lights are on the ground it draws. What else is
             // loaded depends on the scene before it.
             let drawn = terrain_view::Drawn::new(draws);
             let ground = |lat: f64, lon: f64| drawn.height(&cache.tiles, lat.to_degrees(), lon.to_degrees()).unwrap_or_else(|| sea(lat, lon));
-            lights.lamps(&ground, drawn.version(), true, day, view.camera_pos, flight.utc, &mut view.lamps, laps);
+            lights.lamps(&ground, drawn.version(), true, day, view.camera_pos, field, flight.utc, &mut view.lamps, laps);
         } else {
             let ground = |lat: f64, lon: f64| cache.tiles.height(lat.to_degrees(), lon.to_degrees()).unwrap_or_else(|| sea(lat, lon));
-            lights.lamps(&ground, cache.changes(), in_no_hurry(app, flight.paused), day, view.camera_pos, flight.utc, &mut view.lamps, laps);
+            lights.lamps(&ground, cache.changes(), in_no_hurry(app, flight.paused), day, view.camera_pos, field, flight.utc, &mut view.lamps, laps);
         }
     };
     if !unseen && !app.still {

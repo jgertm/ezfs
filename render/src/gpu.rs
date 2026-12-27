@@ -1674,7 +1674,7 @@ const METER_GRID: (u32, u32) = (48, 27);
 /// does, as far as the glare reaches (`glare::REACH`, 160 pixels of the
 /// 320 a quarter of 1280 is, and of 180 of 720). glare.wgsl and
 /// lights.wgsl's `GLARE_FIELD`.
-const GLARE_FIELD: (u32, u32) = (3, 2);
+pub(crate) const GLARE_FIELD: (u32, u32) = (3, 2);
 
 /// A level of the glare's pyramid, or their sum: the glare's field
 /// (`GLARE_FIELD`) over `divisor`.

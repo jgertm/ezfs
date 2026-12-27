@@ -270,6 +270,42 @@ pub fn drawn_ratio(brightest: f64, exposure: f64, pixel_degrees: f64) -> f64 {
     brightest * veil(NEAR_FADE * pixel_degrees) * exposure / FAINTEST
 }
 
+/// The widest that what shines of a light is, m: a radius of 0.5 m, a
+/// floodlight's (`lights::Fixture::radius`).
+const WIDEST: f64 = 0.5;
+
+/// The directions that a light shows from in a picture, itself or by its
+/// glare: thousands of lights stand around, and most are not among them.
+pub struct Field {
+    to_camera: glam::DQuat,
+    /// How far from the middle of the view, across and up, for each metre in
+    /// front of the camera.
+    most: (f64, f64),
+}
+
+impl Field {
+    /// Of a camera turned by `rotation`, `fov_y` rad of view up and down, with
+    /// a picture of `size` pixels.
+    pub fn new(rotation: glam::Quat, fov_y: f32, size: (u32, u32)) -> Field {
+        let up = (fov_y as f64 / 2.0).tan();
+        let pixel = 2.0 * up / size.1 as f64;
+        // What the pyramid is splatted from, with more than a texel and more
+        // than the renderer looks for its lights in (`glare_drawn`); and the
+        // longest quad, with the blur of a light of no size (lights.wgsl).
+        let splat = crate::gpu::GLARE_FIELD.0 as f64 / crate::gpu::GLARE_FIELD.1 as f64;
+        let most = |half: f64| (half * splat + 0.02 + 2.0 * FIRST * pixel).max(half + (REACH + 3.0) * pixel);
+        Field { to_camera: rotation.as_dquat().conjugate(), most: (most(up * size.0 as f64 / size.1 as f64), most(up)) }
+    }
+
+    /// Whether a light `offset` m from the camera may show.
+    pub fn holds(&self, offset: glam::DVec3) -> bool {
+        let at = self.to_camera * offset;
+        // Three deviations of its blur, half its radius each.
+        let wide = 1.5 * WIDEST;
+        at.z < 0.0 && at.x.abs() <= -at.z * self.most.0 + wide && at.y.abs() <= -at.z * self.most.1 + wide
+    }
+}
+
 /// What the shaders take for a pixel of `pixel_degrees`, as the frame's
 /// uniform holds it: the levels' weights, and the far part within
 /// `NEAR`. Fitted once for each pixel's angle there is.
@@ -374,6 +410,38 @@ mod tests {
 
     /// The picture of the reference camera: 720 pixels at 55 degrees.
     const DEGREES: f64 = 55.0 / 720.0;
+
+    /// No light that lights.wgsl draws into the picture or the pyramid is left
+    /// out, and most of those about the camera are.
+    #[test]
+    fn the_field_holds_every_light_that_shows() {
+        let (mut held, mut shown) = (0, 0);
+        const LIGHTS: u32 = 200_000;
+        for n in 0..LIGHTS {
+            let any = |stream: u32| f64::from(noise::xxh32(stream, &[n])) / 2.0_f64.powi(32);
+            let size = [(1280, 720), (640, 360), (960, 600), (400, 900)][n as usize % 4];
+            let fov = 0.05 + 1.5 * any(1);
+            let rotation = glam::DQuat::from_euler(glam::EulerRot::XYZ, 6.3 * any(2), 6.3 * any(3), 6.3 * any(4));
+            let (z, turn) = (2.0 * any(5) - 1.0, 6.3 * any(6));
+            let flat = (1.0 - z * z).sqrt();
+            let distance = 0.1 * 1e6_f64.powf(any(7));
+            let at = distance * glam::DVec3::new(flat * turn.cos(), flat * turn.sin(), z);
+            // As `vs` places it, in pixels from the picture's middle.
+            let pixel = 2.0 * (fov / 2.0).tan() / size.1 as f64;
+            let half = [size.0 as f64 / 2.0, size.1 as f64 / 2.0];
+            let place = [at.x / -at.z / pixel, at.y / -at.z / pixel];
+            let radius = WIDEST / distance / pixel;
+            let quad = (3.0 * (0.49 + 0.25 * radius * radius).sqrt()).max(REACH);
+            let shows = at.z < 0.0
+                && ((0..2).all(|i| place[i].abs() <= half[i] + quad) || (0..2).all(|i| place[i].abs() <= 1.5 * half[i] + 2.0 * FIRST));
+            let holds = Field::new(rotation.as_quat(), fov as f32, size).holds(rotation * at);
+            assert!(holds || !shows, "light {n}: {at} of {size:?} at {fov}");
+            held += u32::from(holds);
+            shown += u32::from(shows);
+        }
+        println!("{held} held, {shown} shown of {LIGHTS}");
+        assert!(shown > LIGHTS / 20 && held < LIGHTS / 2, "{held} held, {shown} shown");
+    }
 
     /// A level of the pyramid, texel for texel: `side` by `side`.
     struct Level {
