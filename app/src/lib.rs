@@ -731,11 +731,6 @@ fn took_step(window: &Window, left: u32) {
     set_body(window, "data-steps", Some(&left.saturating_sub(1).to_string()));
 }
 
-/// The browser's clock, ms, wherever the page's code is called from.
-fn browser_now() -> f64 {
-    platform::now()
-}
-
 /// The steps of a survey (`survey`): a name, which telemetry labels its
 /// seconds with, and the settings it draws with (`start::parse`), each
 /// splitting off a part of a frame's time. The view is held; each step is
@@ -898,12 +893,12 @@ fn survey(app: &mut App, now: f64) {
 }
 
 /// A frame given to the GPU: when, the page's own time for it, ms, and
-/// when the GPU said it had drawn it (`Renderer::on_drawn`), ms as f64
-/// bits, 0 until then. From the two, the delay between a frame's
+/// when the GPU said it had drawn it (`Renderer::on_drawn`), the times ms
+/// as f64 bits, 0 until then. From the two, the delay between a frame's
 /// submission and its work done, which telemetry reports: a browser that
 /// holds the work back shows there.
 struct InFlight {
-    given: f64,
+    given: std::sync::Arc<std::sync::atomic::AtomicU64>,
     cpu: f64,
     done: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
@@ -955,9 +950,10 @@ fn adapter_name(renderer: &Renderer) -> String {
 }
 
 impl InFlight {
-    fn done(&self) -> Option<f64> {
-        let bits = self.done.load(std::sync::atomic::Ordering::Acquire);
-        (bits != 0).then(|| f64::from_bits(bits))
+    /// When it was given and when it was done, once it is.
+    fn done(&self) -> Option<(f64, f64)> {
+        let [given, done] = [&self.given, &self.done].map(|at| at.load(std::sync::atomic::Ordering::Acquire));
+        (done != 0).then(|| (f64::from_bits(given), f64::from_bits(done)))
     }
 }
 
@@ -2077,8 +2073,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     let before = app.drawing.len();
     let timed = app.renderer.times_passes();
     for frame in &app.drawing {
-        let Some(done) = frame.done() else { continue };
-        let delay = done - frame.given;
+        let Some((given, done)) = frame.done() else { continue };
+        let delay = done - given;
         if let Some(sender) = app.telemetry.as_mut() {
             sender.tally.done(delay);
         }
@@ -2091,7 +2087,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         // measured (the latest to come back), else the frame's work.
         if let Some(fidelity) = app.fidelity.as_mut() {
             let gpu = if timed { fidelity.gpu_timed } else { None };
-            fidelity.done(frame.given, done, frame.cpu, gpu);
+            fidelity.done(given, done, frame.cpu, gpu);
         }
     }
     if let Some(fidelity) = app.fidelity.as_mut() {
@@ -2278,12 +2274,13 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         // Nothing was drawn if the surface was not ready.
         if !stats.passes.is_empty() && !app.driven {
-            let done = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
-            app.renderer.on_drawn({
-                let done = done.clone();
-                move || done.store(browser_now().to_bits(), std::sync::atomic::Ordering::Release)
-            });
-            app.drawing.push(InFlight { given: clock(&app.window), cpu, done });
+            let [given, done]: [std::sync::Arc<std::sync::atomic::AtomicU64>; 2] = Default::default();
+            let say = |at: &std::sync::Arc<std::sync::atomic::AtomicU64>| {
+                let (at, now) = (at.clone(), platform::shared_clock());
+                move || at.store(now().to_bits(), std::sync::atomic::Ordering::Release)
+            };
+            app.renderer.on_drawn(say(&given), say(&done));
+            app.drawing.push(InFlight { given, cpu, done });
             app.given = now;
             app.rendered = true;
         }

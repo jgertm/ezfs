@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use crate::bridges::Section;
 use crate::floodlight;
+use crate::queue::Queue;
 use crate::buildings_order::{Order, Time, Way};
 use crate::shader::{FragmentCost, preprocess};
 #[cfg(feature = "naga")]
@@ -5298,12 +5299,13 @@ enum Read {
 
 impl Readback {
     /// Asks for the content of `buffer`, which must allow `MAP_READ`.
-    /// The commands that write it must have been submitted.
-    fn start(buffer: wgpu::Buffer) -> Readback {
+    /// The commands that write it must have been submitted, or given to
+    /// `Queue::then`.
+    fn start(queue: &Queue, buffer: wgpu::Buffer) -> Readback {
         let state = Arc::new(AtomicU8::new(WAITING));
-        buffer.map_async(wgpu::MapMode::Read, .., {
-            let state = state.clone();
-            move |result| state.store(if result.is_ok() { MAPPED } else { FAILED }, Ordering::Release)
+        queue.then({
+            let (buffer, state) = (buffer.clone(), state.clone());
+            move |_| buffer.map_async(wgpu::MapMode::Read, .., move |result| state.store(if result.is_ok() { MAPPED } else { FAILED }, Ordering::Release))
         });
         Readback { buffer, state }
     }
@@ -5466,7 +5468,7 @@ impl Timing {
                 }
                 // The buffer is not used again: one frame fewer is timed
                 // at once.
-                Read::Failed => self.reading.pop_front().into_iter().for_each(|(_, read)| destroy(&read.buffer)),
+                Read::Failed => self.reading.pop_front().into_iter().for_each(|(_, read)| read.buffer.destroy()),
             }
         }
         arrived
@@ -6555,12 +6557,12 @@ struct Shores {
 }
 
 impl Tile {
-    /// Frees its buffers on the GPU now: see `destroy`.
-    fn destroy(self) {
-        destroy(&self.vertices);
-        self.surface.destroy();
+    /// Frees its buffers on the GPU now: see `Queue::destroy`.
+    fn destroy(self, queue: &Queue) {
+        queue.destroy(&self.vertices);
+        queue.destroy_texture(&self.surface);
         if let Some((_, shores)) = &self.shores {
-            destroy(&shores.indices);
+            queue.destroy(&shores.indices);
         }
     }
 }
@@ -6765,18 +6767,6 @@ fn a_surface_is_the_plain_one() {
     assert!(surface_levels(&vertices) == plain_surface_levels(&vertices));
 }
 
-/// Frees a buffer the renderer lets go of, at once. In the browser a
-/// buffer dropped is not freed until the garbage collector finds its
-/// handle, which it does when it pleases (wgpu's WebGPU backend does not
-/// destroy on drop: `impl Drop for WebBuffer`, wgpu 30), and Dawn keeps
-/// the heaps it has suballocated from until the device goes: a page
-/// that streamed in a gigabyte of terrain held it all. Nothing may use
-/// the buffer after; what was submitted before still may (WebGPU,
-/// `GPUBuffer.destroy`).
-fn destroy(buffer: &wgpu::Buffer) {
-    buffer.destroy();
-}
-
 /// So few triangles of pavement are not worth a draw of their own
 /// (`Renderer::find_pavement_runs`). Chosen.
 const FEW_PAVED: usize = 100;
@@ -6831,18 +6821,18 @@ struct PavedField {
 }
 
 impl PavedLevel {
-    fn destroy(&self) {
-        self.chunks.iter().for_each(PavedChunk::destroy);
+    fn destroy(&self, queue: &Queue) {
+        self.chunks.iter().for_each(|chunk| chunk.destroy(queue));
         if let Some(field) = &self.field {
-            field.texture.destroy();
+            queue.destroy_texture(&field.texture);
         }
     }
 }
 
 impl PavedChunk {
-    fn destroy(&self) {
-        destroy(&self.vertices);
-        destroy(&self.indices);
+    fn destroy(&self, queue: &Queue) {
+        queue.destroy(&self.vertices);
+        queue.destroy(&self.indices);
     }
 }
 
@@ -6977,9 +6967,9 @@ impl RoadTable {
         self.buffer.size() + far_bytes(self.far.width())
     }
 
-    fn destroy(&self) {
-        destroy(&self.buffer);
-        self.far.destroy();
+    fn destroy(&self, queue: &Queue) {
+        queue.destroy(&self.buffer);
+        queue.destroy_texture(&self.far);
     }
 }
 
@@ -7166,6 +7156,9 @@ fn arena_slots(device: &wgpu::Device, n: usize) -> u32 {
 }
 
 pub struct Renderer {
+    /// First, for it goes first: what its thread was given is done while
+    /// the rest is there, the window's surface with it.
+    queue: Queue,
     /// The instance the surface is made with: a lost surface is made
     /// again with it (`replace_surface`).
     instance: wgpu::Instance,
@@ -7181,7 +7174,6 @@ pub struct Renderer {
     /// draws with no window (`Output`).
     output: Output,
     device: wgpu::Device,
-    queue: wgpu::Queue,
     backend: wgpu::Backend,
     /// The adapter as the graphics API names it: a native program's
     /// report says what it timed.
@@ -7491,9 +7483,9 @@ fn instance_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
 }
 
 /// Writes a frame's instances, into a larger buffer if they need one.
-fn put(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &mut wgpu::Buffer, bytes: &[u8]) {
+fn put(device: &wgpu::Device, queue: &Queue, buffer: &mut wgpu::Buffer, bytes: &[u8]) {
     if bytes.len() as u64 > buffer.size() {
-        destroy(&std::mem::replace(buffer, instance_buffer(device, (bytes.len() as u64).next_power_of_two())));
+        queue.destroy(&std::mem::replace(buffer, instance_buffer(device, (bytes.len() as u64).next_power_of_two())));
     }
     if !bytes.is_empty() {
         queue.write_buffer(buffer, 0, bytes);
@@ -8245,7 +8237,7 @@ impl Renderer {
             landmark_windows: HashMap::new(),
             lamp_count: 0,
             device,
-            queue,
+            queue: Queue::new(queue),
             backend,
             config,
             layouts,
@@ -8415,12 +8407,14 @@ impl Renderer {
     /// has it taken as lost: for a test of what the page does then
     /// (`lose=device`).
     pub fn lose_device(&self) {
+        self.queue.wait();
         LOSE_ON_DESTROY.store(true, std::sync::atomic::Ordering::Relaxed);
         self.device.destroy();
     }
 
     /// Release GPU resources when the page closes or restarts. Do not submit more draws or report this release as device loss.
     pub fn release(&self) {
+        self.queue.wait();
         LOSE_ON_DESTROY.store(false, std::sync::atomic::Ordering::Relaxed);
         self.note("released".into());
         self.device.destroy();
@@ -8451,6 +8445,7 @@ impl Renderer {
     /// Configures the surface again as `config` has it, or makes the
     /// texture drawn into without one at its size.
     fn reconfigure(&mut self) {
+        self.queue.wait();
         match &mut self.output {
             Output::Surface(surface) => surface.configure(&self.device, &self.config),
             Output::Texture(texture) => {
@@ -8474,6 +8469,9 @@ impl Renderer {
     /// work done. A browser does this by itself; a native program calls
     /// it, each frame, or with `wait` until everything submitted is done.
     pub fn poll(&self, wait: bool) {
+        if wait {
+            self.queue.wait();
+        }
         let poll = if wait { wgpu::PollType::wait_indefinitely() } else { wgpu::PollType::Poll };
         let _ = self.device.poll(poll);
     }
@@ -8558,7 +8556,7 @@ impl Renderer {
     /// both sets were held at once, 360 MB and 140 on an iPhone's canvas
     /// at the fidelity's first level (`memory`).
     fn remake_targets(&mut self) {
-        self.targets.held.iter().for_each(|held| held.texture.destroy());
+        self.targets.held.iter().for_each(|held| self.queue.destroy_texture(&held.texture));
         self.targets = targets(&self.device, &self.layouts, self.picture, &self.tone_buffer, &self.tables, self.clouded);
         self.note(format!("targets {}x{}, samples {}", self.picture.0, self.picture.1, self.tuning.scene_samples().name()));
         self.thin_empty = false;
@@ -8616,7 +8614,7 @@ impl Renderer {
         self.clouded = clouded;
         self.note(format!("cloud targets, {}", if clouded { "clouded" } else { "clear" }));
         // The old freed before the new are made.
-        self.targets.held.iter().filter(|h| CLOUD_TARGETS.contains(&h.target)).for_each(|h| h.texture.destroy());
+        self.targets.held.iter().filter(|h| CLOUD_TARGETS.contains(&h.target)).for_each(|h| self.queue.destroy_texture(&h.texture));
         let made = create_targets(&self.device, self.picture.0, self.picture.1, clouded, |desc| CLOUD_TARGETS.contains(&desc.target));
         let mut held: Vec<Held> = std::mem::take(&mut self.targets.held);
         for new in made {
@@ -8761,6 +8759,7 @@ impl Renderer {
         if !matches!(self.output, Output::Surface(_)) {
             return Ok(());
         }
+        self.queue.wait();
         let surface = self.instance.create_surface(target).map_err(|e| e.to_string())?;
         surface.configure(&self.device, &self.config);
         self.output = Output::Surface(surface);
@@ -8772,6 +8771,7 @@ impl Renderer {
     /// of the device's.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn show_in(&mut self, target: wgpu::SurfaceTarget<'static>) -> Result<(), String> {
+        self.queue.wait();
         let surface = self.instance.create_surface(target).map_err(|e| e.to_string())?;
         self.config.usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
         surface.configure(&self.device, &self.config);
@@ -9006,7 +9006,7 @@ impl Renderer {
 
     /// Replaces the stars.
     pub fn set_stars(&mut self, stars: &[Star]) {
-        destroy(&std::mem::replace(&mut self.stars, star_buffer(&self.device, stars)));
+        self.queue.destroy(&std::mem::replace(&mut self.stars, star_buffer(&self.device, stars)));
         self.star_count = stars.len() as u32;
     }
 
@@ -9128,17 +9128,26 @@ impl Renderer {
     /// only after all of them.
     pub fn when_drawn(&self) -> Arc<AtomicBool> {
         let drawn = Arc::new(AtomicBool::new(false));
-        self.queue.on_submitted_work_done({
+        self.on_drawn(|| (), {
             let drawn = drawn.clone();
             move || drawn.store(true, Ordering::Release)
         });
         drawn
     }
 
-    /// Calls `done` once the GPU has drawn everything asked of it so
-    /// far: for the page to time it.
-    pub fn on_drawn(&self, done: impl FnOnce() + Send + 'static) {
-        self.queue.on_submitted_work_done(done);
+    /// Calls `given` once everything asked of the GPU so far is with it, and
+    /// `done` once it has drawn all of that: for the page to time it. Either
+    /// may be called on another thread.
+    pub fn on_drawn(&self, given: impl FnOnce() + Send + 'static, done: impl FnOnce() + Send + 'static) {
+        self.queue.then(move |queue| {
+            given();
+            queue.on_submitted_work_done(done);
+        });
+    }
+
+    /// Waits until everything asked of the GPU so far is with it.
+    pub fn submitted(&self) {
+        self.queue.wait();
     }
 
     /// The probed pixels that have arrived since this was last called,
@@ -9166,7 +9175,7 @@ impl Renderer {
             Read::Failed => None,
         };
         if let Some((readback, ..)) = self.probing.take() {
-            destroy(&readback.buffer);
+            self.queue.destroy(&readback.buffer);
         }
         pixels
     }
@@ -9174,10 +9183,10 @@ impl Renderer {
     /// Replaces the aircraft's model. On error the current one stays.
     pub fn set_model(&mut self, model: &model::Model) -> Result<(), String> {
         let old = std::mem::replace(&mut self.aircraft, aircraft(&self.device, &self.layouts.aircraft_group, model)?);
-        [&old.vertices, &old.indices, &old.uniform].into_iter().for_each(destroy);
+        [&old.vertices, &old.indices, &old.uniform].into_iter().for_each(|buffer| self.queue.destroy(buffer));
         if let Some(fight) = &mut self.fight {
             // They are of the model that was.
-            fight.flyers.drain(..).for_each(|(uniform, ..)| destroy(&uniform));
+            fight.flyers.drain(..).for_each(|(uniform, ..)| self.queue.destroy(&uniform));
             fight.seen.clear();
         }
         Ok(())
@@ -9237,7 +9246,7 @@ impl Renderer {
         );
         if let Some(old) = old {
             self.slots.give(old.slot);
-            old.destroy();
+            old.destroy(&self.queue);
         }
     }
 
@@ -9308,7 +9317,7 @@ impl Renderer {
             tile.roads = None;
         }
         self.unbind_pavement(|chunk| chunk.roads == Some(key));
-        table.destroy();
+        table.destroy(&self.queue);
     }
 
     /// Gives chunks of pavement neither roads nor a far field, until
@@ -9395,7 +9404,7 @@ impl Renderer {
             if level.field.is_some() {
                 self.unbind_pavement(|chunk| chunk.field == Some(key));
             }
-            level.destroy();
+            level.destroy(&self.queue);
         }
     }
 
@@ -9596,7 +9605,7 @@ impl Renderer {
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.bridges, key, tile);
     }
 
-    fn upload_parts(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout,
+    fn upload_parts(device: &wgpu::Device, queue: &Queue, layout: &wgpu::BindGroupLayout,
         b: &mut crate::bridges::Bridges, key: u64, tile: &crate::bridges::Prepared) {
         use crate::bridges::{INDICES, LINES, PARTS, SLOT_BYTES, TILES, VERTICES};
         let crate::bridges::Prepared { vertices, indices, parts, .. } = tile;
@@ -9836,7 +9845,7 @@ impl Renderer {
 
     /// The arenas made as large as their ranges now are, what they held
     /// copied into the new ones.
-    fn grow_arena(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, b: &mut crate::bridges::Bridges, before: &[u32]) {
+    fn grow_arena(device: &wgpu::Device, queue: &Queue, layout: &wgpu::BindGroupLayout, b: &mut crate::bridges::Bridges, before: &[u32]) {
         use crate::bridges::SLOT_BYTES;
         let mut encoder = device.create_command_encoder(&Default::default());
         let mut old = Vec::new();
@@ -9852,7 +9861,7 @@ impl Renderer {
         }
         queue.submit([encoder.finish()]);
         // The copies out of them are submitted.
-        old.iter().for_each(destroy);
+        old.iter().for_each(|buffer| queue.destroy(buffer));
         b.bind_group = bridges_bind_group(device, layout, &b.parts, &b.lines, &b.tiles);
     }
 
@@ -9873,7 +9882,7 @@ impl Renderer {
         let offsets = keys.iter().chain(&extra).map(|key| &b.held[key]).map(|held| (held.tile, (held.origin - camera).as_vec3().extend(0.0).to_array()));
         write_runs(&self.queue, &b.tiles, offsets.collect());
         let decks = keys.iter().copied().filter(|key| !b.held[key].buildings).collect();
-        Self::pack(&self.device, &mut self.copying, &b.held, &b.indices, &mut b.drawn, decks, camera);
+        Self::pack(&self.device, &self.queue, &mut self.copying, &b.held, &b.indices, &mut b.drawn, decks, camera);
         Self::split_buildings(&self.device, &mut self.copying, b, &keys, &drawn_as, camera);
         b.casting = b.drawn.keys.iter().chain(&b.split.order).copied().chain(extra).collect();
     }
@@ -10018,7 +10027,7 @@ impl Renderer {
     /// the farthest first, if the set has changed. Rebuilt when the set
     /// changes, not as it is ordered: the order is the farthest first as
     /// it was then.
-    fn pack(device: &wgpu::Device, copying: &mut Option<wgpu::CommandEncoder>, held: &ids::KeyMap<u64, crate::bridges::Held>, indices: &wgpu::Buffer, run: &mut crate::bridges::Run, mut keys: Vec<u64>, camera: glam::DVec3) {
+    fn pack(device: &wgpu::Device, queue: &Queue, copying: &mut Option<wgpu::CommandEncoder>, held: &ids::KeyMap<u64, crate::bridges::Held>, indices: &wgpu::Buffer, run: &mut crate::bridges::Run, mut keys: Vec<u64>, camera: glam::DVec3) {
         let mut set = keys.clone();
         set.sort_unstable();
         let mut was = run.keys.clone();
@@ -10032,7 +10041,7 @@ impl Renderer {
         run.count = runs.iter().map(|run| run.len() as u32).sum();
         let bytes = u64::from(run.count) * 4;
         if bytes > run.buffer.size() {
-            destroy(&run.buffer);
+            queue.destroy(&run.buffer);
             run.buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("bridges drawn"),
                 // A quarter more than now, in 64 kB: room to grow without
@@ -10048,7 +10057,7 @@ impl Renderer {
 
     pub fn drop_landmark(&mut self, key: u64) {
         if let Some(placed) = self.landmarks.remove(&key).and_then(|l| l.placed) {
-            destroy(&placed.buffer);
+            self.queue.destroy(&placed.buffer);
         }
         self.drop_pavement(key);
         Self::drop_parts(&mut self.landmark_arena, key);
@@ -10073,7 +10082,7 @@ impl Renderer {
     pub fn drop_tile(&mut self, key: u64) {
         if let Some(tile) = self.tiles.remove(&key) {
             self.slots.give(tile.slot);
-            tile.destroy();
+            tile.destroy(&self.queue);
         }
     }
 
@@ -10512,6 +10521,9 @@ impl Renderer {
         }
         let frame = match &self.output {
             Output::Surface(surface) => {
+                // The picture before is presented first.
+                self.queue.wait();
+                laps.lap("render: queue");
                 let current = surface.get_current_texture();
                 // A wait for the display, not work: out of the CPU's time (`ACQUIRE`).
                 laps.lap(ACQUIRE);
@@ -11017,31 +11029,33 @@ impl Renderer {
             encoder.copy_buffer_to_buffer(&timing.resolved, 0, buffer, 0, TIMESTAMP_BYTES);
         }
         if let Some(ui) = &mut self.ui { ui.draw(&self.device, &mut encoder, &surface); }
-        self.queue.submit([encoder.finish()]);
-        if let Some(frame) = frame {
-            self.queue.present(frame);
-        }
+        self.queue.then(move |queue| {
+            queue.submit([encoder.finish()]);
+            if let Some(frame) = frame {
+                queue.present(frame);
+            }
+        });
         laps.lap("render: submit");
 
         // Ask for what was measured, now that the commands are with the GPU.
         if let (Some(timing), Some(buffer)) = (&mut self.timing, timed) {
             let passes = frame_passes(dark).map(|pass| pass.name).zip(ran).collect();
-            timing.reading.push_back((DrawnFrame { number: self.frame, way, dark, passes }, Readback::start(buffer)));
+            timing.reading.push_back((DrawnFrame { number: self.frame, way, dark, passes }, Readback::start(&self.queue, buffer)));
         }
         if let Some((buffer, count)) = probe {
             self.probe_asked = None;
-            self.probing = Some((Readback::start(buffer), count, uniform.exposure[0], self.clouded));
+            self.probing = Some((Readback::start(&self.queue, buffer), count, uniform.exposure[0], self.clouded));
         }
         if let Some(buffer) = meter_buffer {
             let sun = view.sun.direction.normalize().dot(view.ground.up.normalize()).clamp(-1.0, 1.0).asin().to_degrees() as f64;
-            self.metering = Some((Readback::start(buffer), view.ev100, sun, self.frame));
+            self.metering = Some((Readback::start(&self.queue, buffer), view.ev100, sun, self.frame));
         }
         if let Some(buffers) = count_buffers {
             self.counting.asked = false;
             let (width, height) = self.picture;
-            let mut reading: Vec<(Readback, u32, u32, bool)> = buffers.into_iter().map(|b| (Readback::start(b), width, height, false)).collect();
+            let mut reading: Vec<(Readback, u32, u32, bool)> = buffers.into_iter().map(|b| (Readback::start(&self.queue, b), width, height, false)).collect();
             if let Some((buffer, w, h)) = march_buffer {
-                reading.push((Readback::start(buffer), w, h, true));
+                reading.push((Readback::start(&self.queue, buffer), w, h, true));
             }
             self.counting.reading = Some(reading);
         }
@@ -11282,7 +11296,7 @@ impl Renderer {
             }
         };
         if let Some((readback, ..)) = self.metering.take() {
-            destroy(&readback.buffer);
+            self.queue.destroy(&readback.buffer);
         }
         reading
     }
@@ -11316,7 +11330,7 @@ impl Renderer {
                 Read::Failed => failed = true,
             }
         }
-        self.counting.reading.take().into_iter().flatten().for_each(|(readback, ..)| destroy(&readback.buffer));
+        self.counting.reading.take().into_iter().flatten().for_each(|(readback, ..)| self.queue.destroy(&readback.buffer));
         (!failed).then_some(counts)
     }
 
@@ -11517,7 +11531,7 @@ impl Renderer {
             });
             let shores = Shores { indices, open: split.open, land: split.land, end: split.indices.len() as u32 };
             if let Some((_, old)) = tile.shores.replace((draw.strides, shores)) {
-                destroy(&old.indices);
+                self.queue.destroy(&old.indices);
             }
         }
     }
@@ -11907,7 +11921,7 @@ impl Renderer {
         let bytes = drawn.iter().map(|(_, _, drawn)| drawn.records.len() as u64).sum::<u64>() * INSTANCE_BYTES;
         if bytes > 0 && batch.instances.as_ref().is_none_or(|b| b.size() < bytes) {
             if let Some(instances) = &batch.instances {
-                destroy(instances);
+                self.queue.destroy(instances);
             }
             batch.instances = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("placed landmark instances"),
@@ -12084,7 +12098,7 @@ impl Renderer {
                     if bytes > 0 {
                         if batch.instances.as_ref().is_none_or(|b| b.size() < bytes) {
                             if let Some(instances) = &batch.instances {
-                                destroy(instances);
+                                self.queue.destroy(instances);
                             }
                             batch.instances = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
                                 label: Some("landmark cascade instances"),
@@ -12115,7 +12129,7 @@ impl Renderer {
                     let bytes = u64::from(batch.count) * 4;
                     if batch.packed.as_ref().is_none_or(|b| b.size() < bytes) {
                         if let Some(packed) = &batch.packed {
-                            destroy(packed);
+                            self.queue.destroy(packed);
                         }
                         batch.packed = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
                             label: Some("landmark cascade indices"),
@@ -12299,7 +12313,7 @@ impl Renderer {
             let bytes = u64::from(count) * 4;
             if casters.packed.as_ref().is_none_or(|p| p.size() < bytes) {
                 if let Some(packed) = &casters.packed {
-                    destroy(packed);
+                    self.queue.destroy(packed);
                 }
                 casters.packed = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("bridge cascade indices"),
@@ -12601,7 +12615,7 @@ impl Renderer {
     fn write_lamps(&mut self, lamps: &[Lamp]) {
         let needed = (lamps.len() * size_of::<LampVertex>()) as u64;
         if needed > self.lamps.size() {
-            destroy(&std::mem::replace(&mut self.lamps, lamp_buffer(&self.device, lamps.len().next_power_of_two())));
+            self.queue.destroy(&std::mem::replace(&mut self.lamps, lamp_buffer(&self.device, lamps.len().next_power_of_two())));
         }
         let vertices: Vec<LampVertex> = lamps.iter().map(lamp_vertex).collect();
         if !vertices.is_empty() {

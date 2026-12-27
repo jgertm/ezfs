@@ -7,7 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 #[path = "worker.rs"]
@@ -337,11 +337,28 @@ pub fn set_text(window: &Window, id: &str, text: &str) {
     window.texts.borrow_mut().insert(id.to_string(), text.to_string());
 }
 
+/// What a test has done to a thread's clock.
+#[derive(Clone, Copy, Default)]
+struct Moved {
+    /// How far it has moved it on (`skip_clock`), ms.
+    skipped: f64,
+    /// Where it has held it (`hold_clock`): the real time then, ms.
+    held: Option<f64>,
+}
+
+impl Moved {
+    fn now(self) -> f64 {
+        self.held.unwrap_or_else(real) + self.skipped
+    }
+}
+
 thread_local! {
-    /// How far a test has moved this thread's clock on (`skip_clock`), ms.
-    static SKIPPED: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
-    /// Where a test has held this thread's clock (`hold_clock`): the real time then, ms.
-    static HELD: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+    static MOVED: Arc<Mutex<Moved>> = Arc::default();
+}
+
+/// Changes this thread's clock.
+fn moved<T>(change: impl FnOnce(&mut Moved) -> T) -> T {
+    MOVED.with(|moved| change(&mut moved.lock().expect("nothing panics with it")))
 }
 
 /// The real time, ms since the program first looked.
@@ -352,26 +369,36 @@ fn real() -> f64 {
 
 /// The program's clock, ms since it first looked.
 pub fn now() -> f64 {
-    HELD.get().unwrap_or_else(real) + SKIPPED.get()
+    moved(|moved| moved.now())
+}
+
+/// This thread's clock, for another to read.
+pub fn shared_clock() -> impl Fn() -> f64 + Clone + Send + 'static {
+    let moved = MOVED.with(Arc::clone);
+    move || moved.lock().expect("nothing panics with it").now()
+}
+
+/// Whether this thread's clock is held (`hold_clock`).
+pub fn clock_held() -> bool {
+    moved(|moved| moved.held.is_some())
 }
 
 /// Holds the clock of this thread, and of the simulator on it: from now on only `skip_clock` moves it.
 /// The time a call takes is then the test's to set, independent of the machine's load: for tests.
 pub fn hold_clock() {
-    HELD.set(Some(HELD.get().unwrap_or_else(real)));
+    moved(|moved| moved.held = Some(moved.held.unwrap_or_else(real)));
 }
 
 /// Sets the clock of this thread, and of the simulator on it, to `ms`, and holds it there: a replay's frames are
 /// flown at the times recorded (`native::Sim::replay`).
 pub fn set_clock(ms: f64) {
-    HELD.set(Some(ms));
-    SKIPPED.set(0.0);
+    moved(|moved| *moved = Moved { skipped: 0.0, held: Some(ms) });
 }
 
 /// Moves the clock of this thread, and of the simulator on it, on by `ms`, as a process that was stopped or a
 /// machine that slept sees it: for tests.
 pub fn skip_clock(ms: f64) {
-    SKIPPED.set(SKIPPED.get() + ms);
+    moved(|moved| moved.skipped += ms);
 }
 
 pub fn clock(_: &Window) -> f64 {
