@@ -60,13 +60,53 @@ done (not shown): as the step before.
 text: BREAK TURN
 done (not shown): the name of the lesson.
 
-## break-1 toward it
-text: AN ENEMY COMES FAST FROM BEHIND. TURN HARD TOWARD IT, NOW.
-done (not shown): the enemy no longer points at the aircraft, for 1.5 s.
+## break-why
+text: IT COMES TO SHOOT. A HARD TURN ACROSS ITS PATH MAKES IT MISS AND FLY PAST.
+done (not shown): before the first repetition, while the flight stands.
 
-## break-2 on your own
-text: YOUR TURN, WITHOUT THE MARK. DO NOT GET HIT.
+## break-1 wait
+keys: LOOK BACK WITH [C]. WAIT UNTIL IT IS AT 1,500 FT.
+mouse: LOOK BACK WITH [C]. WAIT UNTIL IT IS AT 1,500 FT.
+pad: LOOK BACK WITH [Y]. WAIT UNTIL IT IS AT 1,500 FT.
+stick: LOOK BACK WITH [VIEW]. WAIT UNTIL IT IS AT 1,500 FT.
+touch: LOOK BACK WITH [VIEW]. WAIT UNTIL IT IS AT 1,500 FT.
+done (not shown): the enemy is nearer than 1,500 ft, or the player turns.
+
+## break-2 toward it
+text: NOW! TURN HARD {side}, TOWARD IT.
+done (not shown): the enemy has flown past: the aircraft is more than 63° off its nose.
+
+## break-3 back
+text: IT FLIES PAST. TURN BACK {side}, TO BEHIND IT.
+done (not shown): behind the enemy, before the nose and in range, for 1.5 s.
+
+## break-behind
+text: THE ENEMY IS AHEAD. NOW STAY BEHIND IT.
+done (not shown): the second half of the step before.
+
+## break-4 on your own
+text: YOUR TURN, WITHOUT THE MARK. WAIT, BREAK, TURN BACK.
 done (not shown): as the step before.
+
+## break-harder
+text: PULL HARDER: {g} OF {of} G.
+done (not shown): the game puts numbers and sides in the place of the names in braces.
+
+## broke-early
+text: YOU BROKE AT {much}. WAIT UNTIL 1,500.
+done (not shown): after a repetition or a mistake, as the four that follow.
+
+## broke-wrong
+text: YOU TURNED AWAY FROM IT. TURN TOWARD IT.
+
+## broke-late
+text: YOU BROKE AT {much}. BREAK FROM 1,500 TO 1,000.
+
+## broke-gently
+text: YOU PULLED {g} OF {of} G. PULL HARDER.
+
+## broke-well
+text: YOU BROKE AT {much} AND PULLED {g} OF {of} G.
 
 ## high-yo-yo HIGH YO-YO
 text: HIGH YO-YO
@@ -209,6 +249,18 @@ text: FAR TOO LOW. TRY AGAIN.
 
 ## again-away
 text: TOO FAR FROM THE ENEMY. TRY AGAIN.
+
+## again-early
+text: TOO EARLY. IT CAN FOLLOW YOU. TRY AGAIN.
+
+## again-late
+text: TOO LATE. IT HITS YOU FROM HERE. TRY AGAIN.
+
+## again-wrong
+text: WRONG WAY. TURN TOWARD THE ENEMY. TRY AGAIN.
+
+## again-followed
+text: IT FOLLOWED YOU. TURN HARDER. TRY AGAIN.
 
 ## again-lost
 text: THE ENEMY IS GONE. AGAIN.

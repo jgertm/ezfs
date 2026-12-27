@@ -36,6 +36,7 @@ use crate::tutorial::Gauge;
 const GOLD: [f32; 4] = crate::pause::GOLD;
 const INK: [f32; 4] = crate::pause::INK;
 const SHADE: [f32; 4] = [0.0, 0.0, 0.0, 0.45];
+const RED: [f32; 4] = [0.95, 0.25, 0.2, 1.0];
 
 /// How long it is said that a lesson is done, s, and how a fight went.
 const END: f64 = 2.5;
@@ -190,7 +191,7 @@ pub(crate) fn running(app: &App) -> Option<usize> {
 fn aid(app: &App) -> Aid {
     let (Some(run), Some(known), Some(c), Some(guns)) = (app.lesson.run, app.lesson.known.get(), app.combat.as_ref(), app.aircraft.guns()) else { return Aid::default() };
     match c.enemies.first() {
-        Some(e) if c.targets[e.target].up() && run.again <= 0.0 && run.won <= 0.0 => guide::aid(run.step().guide, run.step().script, &known.limits, guns, (&e.state, run.rate), &app.flight.state),
+        Some(e) if c.targets[e.target].up() && run.again <= 0.0 && run.won <= 0.0 => guide::aid(run.step().guide, run.step().script, &known.limits, guns, (&e.state, run.rate), &app.flight.state, run.broke.side),
         _ => Aid::default(),
     }
 }
@@ -232,6 +233,22 @@ pub(crate) fn publish(app: &mut App, view: &render::View) {
     }
 }
 
+/// The break turn's two for the panel, until the attacker has flown past,
+/// and which of them counts now.
+fn breaks(app: &App, run: &Run) -> Option<([Gauge; 2], usize)> {
+    use lessons::plan::Done;
+    let enemy = app.combat.as_ref()?.enemies.first()?;
+    let now = match run.lesson().steps[run.at].done {
+        Done::Comes => false,
+        Done::Passed => true,
+        _ => return None,
+    };
+    let seen = run.broke.seen(enemy.state.pos.distance(app.flight.state.pos), now);
+    let values = [lessons::words::feet(seen[0].now), format!("{:.1}", seen[1].now)];
+    let mut values = values.into_iter();
+    Some((std::array::from_fn(|i| Gauge { kind: crate::tutorial_words::BREAK[i], value: values.next().unwrap_or_default(), place: seen[i].place() as f32, good: seen[i].off() == 0.0 }), usize::from(now)))
+}
+
 /// The coach's three for the panel.
 fn gauges(seen: &lessons::coach::Seen, indicated: f64) -> [Gauge; 3] {
     std::array::from_fn(|i| {
@@ -239,7 +256,7 @@ fn gauges(seen: &lessons::coach::Seen, indicated: f64) -> [Gauge; 3] {
         let now = seen[i].now;
         // Above and below, before and behind, have a sign.
         let sign = if part != lessons::coach::Part::Speed && now > 0.0 { "+" } else { "" };
-        Gauge { name: crate::tutorial_words::NAMES[i], value: format!("{sign}{}", lessons::words::amount(part, now, indicated)), place: seen[i].place() as f32, good: seen[i].off() == 0.0 }
+        Gauge { kind: crate::tutorial_words::COACH[i], value: format!("{sign}{}", lessons::words::amount(part, now, indicated)), place: seen[i].place() as f32, good: seen[i].off() == 0.0 }
     })
 }
 
@@ -258,9 +275,15 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     let waits = (run.reads > 0.0).then_some((run.reads / READS) as f32);
     // With the touch controls the gauges take the title's row, so not while
     // the flight stands.
-    let seen = run.coach.seen.filter(|_| run.lesson().coached && !(run.stands() && crate::touch::layout(app).is_some()));
-    let (gauges, on) = (seen.map(|seen| gauges(&seen, indicated(app))), run.coach.advice.and_then(|a| a.part()));
-    let foot = crate::tutorial::panel(app, frame, name(run.lesson), &count, &sentence(app, &run), waits, gauges.as_ref().map(|g| (g, on.map(|p| p as usize))));
+    let room = !(run.stands() && crate::touch::layout(app).is_some());
+    let seen = run.coach.seen.filter(|_| run.lesson().coached);
+    let shown = if run.hunted() {
+        breaks(app, &run).filter(|_| !run.stands()).map(|(g, on)| (Vec::from(g), Some(on)))
+    } else {
+        seen.map(|seen| (Vec::from(gauges(&seen, indicated(app))), run.coach.advice.and_then(|a| a.part()).map(|p| p as usize)))
+    };
+    let shown = shown.filter(|_| room);
+    let foot = crate::tutorial::panel(app, frame, name(run.lesson), &count, &sentence(app, &run), waits, shown.as_ref().map(|(g, on)| (&g[..], *on)));
     lines(view, frame, &aid(app), foot);
     if run.again > 0.0 {
         crate::tutorial::try_again(frame);
@@ -296,6 +319,10 @@ fn lines(view: &render::View, frame: &mut Frame, aid: &Aid, foot: f32) {
             }
         }
     };
+    // Where an attacker must aim: thinner until it is near enough to shoot.
+    if let Some((line, near)) = &aid.threat {
+        curve(line, if *near { 4.0 * u } else { 2.0 * u }, RED);
+    }
     curve(&aid.path, u, [INK[0], INK[1], INK[2], 0.75]);
     curve(&aid.way, 2.0 * u, GOLD);
     // The mark: a diamond, open, as large however far it is.

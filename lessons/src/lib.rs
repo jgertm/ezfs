@@ -8,11 +8,13 @@
 //! - `plan`: the lessons as data, step by step.
 //! - `guide`: where to fly to now, and what is drawn of it in the world.
 //! - `coach`: what of height, airspeed and nose is off, and what to do.
+//! - `broke`: how the player flew the break turn.
 //! - `run`: a lesson under way, a frame at a time.
 //! - `words`: what the learner reads, from `lessons.md`.
 //!
 //! Plain data and pure functions. Units are SI.
 
+pub mod broke;
 pub mod coach;
 pub mod guide;
 pub mod limits;

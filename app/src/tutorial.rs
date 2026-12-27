@@ -346,7 +346,8 @@ fn said(frame: &mut Frame, [left, top, width, height]: [f32; 4], title: &str, co
 /// One of the coach's gauges: a scale with the range to be in from -1 to 1,
 /// and where the value is on it.
 pub(crate) struct Gauge {
-    pub name: &'static str,
+    /// Its name, and the widest value that it can show.
+    pub kind: (&'static str, &'static str),
     pub value: String,
     pub place: f32,
     pub good: bool,
@@ -360,13 +361,14 @@ const GREEN: [f32; 4] = [0.42, 0.78, 0.47, 1.0];
 /// a bar at its foot that is this full. `gauges`: the coach's, and which of
 /// them the sentence is about; they take the title's row where the touch
 /// controls leave little room. Gives its lower edge.
-pub(crate) fn panel(app: &App, frame: &mut Frame, title: &str, count: &str, sentence: &str, bar: Option<f32>, gauges: Option<(&[Gauge; 3], Option<usize>)>) -> f32 {
+pub(crate) fn panel(app: &App, frame: &mut Frame, title: &str, count: &str, sentence: &str, bar: Option<f32>, gauges: Option<(&[Gauge], Option<usize>)>) -> f32 {
     let (left, top, width, u) = place(app, frame, Some(typeset::band(true)));
     let bare = gauges.is_some() && crate::touch::layout(app).is_some();
     let (title, count) = if bare { ("", "") } else { (title, count) };
     let inner = typeset::inner(width, u);
-    let wide = typeset::gauge(inner, u);
-    let beside = typeset::beside(wide, frame.text_size, u);
+    let kinds: Vec<_> = gauges.iter().flat_map(|(all, _)| *all).map(|g| g.kind).collect();
+    let wide = typeset::gauge(inner, u, kinds.len().max(1));
+    let beside = typeset::beside(&kinds, wide, frame.text_size, u);
     let more = if gauges.is_some() { typeset::gauges(beside) } else { 0.0 } - if bare { typeset::TITLE } else { 0.0 } + if gauges.is_some() && !bare { 5.0 } else { 0.0 };
     let words = typeset::split(sentence);
     let (places, lines) = typeset::lay_out(&words, inner, frame.text_size, u);
@@ -394,7 +396,7 @@ fn gauge(frame: &mut Frame, g: &Gauge, on: bool, beside: bool, [x, y, wide]: [f3
     let size = frame.text_size;
     let u = size / 8.0;
     let color = if g.good { GREEN } else { GOLD };
-    frame.text(x, y, size, g.name, if on { GOLD } else { INK });
+    frame.text(x, y, size, g.kind.0, if on { GOLD } else { INK });
     let (at, y) = if beside { (x + wide - render::ui::Font::DepartureMono.width(&g.value, size), y) } else { (x, y + typeset::BELOW * u) };
     frame.text(at, y, size, &g.value, if g.good { WHITE } else { GOLD });
     let y = y + size + 6.0 * u;

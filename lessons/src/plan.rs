@@ -3,7 +3,7 @@
 
 use glam::DVec2;
 
-use crate::script::Script;
+use crate::script::{COMMITS, Script};
 
 /// How many times a manoeuvre is flown, and how many of those with the mark
 /// and the lines. The rest are the free try.
@@ -18,6 +18,8 @@ pub struct Start {
     /// the enemy's turn: the sum.
     pub ranges: f64,
     pub radii: f64,
+    /// And so much more, m, for a distance that the source gives.
+    pub far: f64,
     /// How far back round the enemy's circle, rad, on the heading there.
     pub round: f64,
     /// How far to the side, in the same radii, and how far off that heading
@@ -34,7 +36,7 @@ impl Start {
     /// turns to, m, by where the guns meet and the enemy's turn's radius:
     /// round the circle, then straight back along the way there.
     pub fn place(&self, converge: f64, radius: f64) -> DVec2 {
-        let back = self.ranges * converge + self.radii * radius;
+        let back = self.ranges * converge + self.radii * radius + self.far;
         let (sin, cos) = self.round.sin_cos();
         DVec2::new(-radius * sin - back * cos, radius * (1.0 - cos + self.aside) + back * sin)
     }
@@ -65,8 +67,10 @@ pub enum Done {
     Behind(f64, f64),
     /// The enemy before the nose, and the player behind its wings.
     Turned,
-    /// The attacker no longer points at the player, held (`run::SHAKES`).
-    Shaken,
+    /// The attacker near enough to turn hard (`script::COMMITS`).
+    Comes,
+    /// The attacker past, after a hard turn (`crate::broke`).
+    Passed,
 }
 
 /// Where the learner is shown to fly.
@@ -88,8 +92,12 @@ pub enum Guide {
     Weave,
     /// To the enemy's tail, from ahead of it.
     Meet,
+    /// Straight on, the attacker behind.
+    Wait,
     /// The hardest turn there is, to the side that the enemy is on.
     Break,
+    /// Back to the way that the enemy goes, then behind it.
+    Back,
     /// The enemy, with the sight.
     Aim,
     /// High over the way behind the enemy.
@@ -145,7 +153,7 @@ pub struct Lesson {
     pub steps: &'static [Step],
 }
 
-pub const BEHIND: Start = Start { ranges: 0.0, radii: 0.0, round: 0.0, aside: 0.0, turned: 0.0, speed: 1.0 };
+pub const BEHIND: Start = Start { ranges: 0.0, radii: 0.0, far: 0.0, round: 0.0, aside: 0.0, turned: 0.0, speed: 1.0 };
 const TRAIL: Start = Start { ranges: 2.6, speed: 1.15, ..BEHIND };
 /// So fast and so near that a turn after the enemy, however hard, flies out
 /// past it (`tests/flown.rs`).
@@ -165,7 +173,7 @@ const AHEAD: Start = Start { radii: -4.0, aside: 1.3, turned: std::f64::consts::
 /// Head-on, and far.
 const FAR: Start = Start { radii: -6.0, aside: 0.5, turned: std::f64::consts::PI, speed: 1.2, ..BEHIND };
 /// Ahead of its guns, slower than it, a little across its way.
-const HUNTED: Start = Start { ranges: -2.5, turned: -0.35, speed: 0.8, ..BEHIND };
+const HUNTED: Start = Start { far: -1.5 * COMMITS.0, turned: -0.5, speed: 0.8, ..BEHIND };
 
 pub const LESSONS: &[Lesson] = &[
     Lesson {
@@ -202,8 +210,10 @@ pub const LESSONS: &[Lesson] = &[
         reps: REPS,
         coached: false,
         steps: &[
-            Step { id: "break-1", start: Some(HUNTED), script: Script::Attacks, right: true, guide: Guide::Break, done: Done::Shaken, hints: &[Hint::Stall, Hint::Harder] },
-            Step { id: "break-2", start: Some(HUNTED), script: Script::Attacks, right: false, guide: Guide::None, done: Done::Shaken, hints: &[Hint::Stall, Hint::Harder] },
+            Step { id: "break-1", start: Some(HUNTED), script: Script::Attacks, right: true, guide: Guide::Wait, done: Done::Comes, hints: &[] },
+            Step { id: "break-2", start: None, script: Script::Attacks, right: true, guide: Guide::Break, done: Done::Passed, hints: &[Hint::Stall, Hint::Harder] },
+            Step { id: "break-3", start: None, script: Script::Attacks, right: true, guide: Guide::Back, done: Done::Before(1.5), hints: &[Hint::Stall] },
+            Step { id: "break-4", start: Some(HUNTED), script: Script::Attacks, right: false, guide: Guide::None, done: Done::Before(1.5), hints: &[Hint::Stall, Hint::Harder] },
         ],
     },
     Lesson {

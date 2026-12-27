@@ -34,21 +34,22 @@ pub fn gauges(beside: bool) -> f32 {
 }
 pub const BELOW: f32 = 11.0;
 
-/// The gauges' names (`lessons::coach::PARTS`), and the width of each in a
+/// The gauges' names (`lessons::coach::PARTS`), the widest value of each, and the width of each in a
 /// panel `inner` wide.
-pub const NAMES: [&str; 3] = ["ALTITUDE", "AIRSPEED", "AIM"];
+/// The break turn's (`lessons::broke`) are two.
+pub const COACH: [(&str, &str); 3] = [("ALTITUDE", "-9999 FT"), ("AIRSPEED", "999 KT"), ("AIM", "-180°")];
+pub const BREAK: [(&str, &str); 2] = [("DISTANCE", "9950 FT"), ("G", "-9.9")];
 pub const GAP: f32 = 14.0;
-pub fn gauge(inner: f32, u: f32) -> f32 {
-    (inner - 2.0 * GAP * u) / 3.0
+pub fn gauge(inner: f32, u: f32, many: usize) -> f32 {
+    (inner - (many as f32 - 1.0) * GAP * u) / many as f32
 }
 
 /// Whether the names and the widest values fit beside each other in a gauge
 /// `wide` wide.
-pub fn beside(wide: f32, size: f32, u: f32) -> bool {
+pub fn beside(gauges: &[(&str, &str)], wide: f32, size: f32, u: f32) -> bool {
     let font = render::ui::Font::DepartureMono;
-    NAMES.iter().zip(WIDEST).all(|(name, most)| font.width(name, size) + 6.0 * u + font.width(most, size) <= wide)
+    gauges.iter().all(|(name, most)| font.width(name, size) + 6.0 * u + font.width(most, size) <= wide)
 }
-const WIDEST: [&str; 3] = ["-9999 FT", "999 KT", "-180°"];
 
 /// A word of the panel's sentence: a keycap's name or a plain word, and
 /// whether it follows the last with no space, as punctuation after a
@@ -156,11 +157,13 @@ mod tests {
         // With the touch controls the title's row is theirs.
         assert!(TOP + 40.0 + 16.0 * LINES as f32 + gauges(false) - TITLE <= band(true));
         for (name, column) in SCREENS.into_iter().map(|(n, c, _)| (n, c)).chain(touch) {
-            let wide = gauge(inner(width(column, 1.0), 1.0), 1.0);
-            for what in NAMES.into_iter().chain(WIDEST) {
-                assert!(font.width(what, 8.0) <= wide, "{name}: {what} does not fit in {wide}");
+            for all in [&COACH[..], &BREAK[..]] {
+                let wide = gauge(inner(width(column, 1.0), 1.0), 1.0, all.len());
+                for what in all.iter().flat_map(|(name, most)| [name, most]) {
+                    assert!(font.width(what, 8.0) <= wide, "{name}: {what} does not fit in {wide}");
+                }
+                assert!(!name.starts_with("Deck") || beside(all, wide, 8.0, 1.0), "{name}: one line");
             }
-            assert!(!name.starts_with("Deck") || beside(wide, 8.0, 1.0), "{name}: one line");
         }
     }
 
@@ -177,7 +180,7 @@ mod tests {
         let mut faults = Vec::new();
         for (name, column, family) in &screens {
             for (id, words) in lessons::words::all(*family) {
-                let words = &words.replace("{much}", "9950 FT").replace("{time}", "99");
+                let words = &words.replace("{much}", "9950 FT").replace("{time}", "99").replace("{side}", "RIGHT").replace("{g}", "9.9").replace("{of}", "9.9");
                 let named = if *family == Family::Pad { pads.iter().map(|&p| for_pad(words, p)).collect() } else { vec![words.to_string()] };
                 let lines = named.iter().map(|w| lay_out(&split(w), inner(width(*column, 1.0), 1.0), 8.0, 1.0).1).max().unwrap_or(0);
                 if lines > LINES {

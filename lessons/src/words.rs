@@ -7,12 +7,17 @@ use combat::Combat;
 use session::tutorial::{self, Family, Section};
 
 use crate::coach::{Advice, Cost, Part};
-use crate::plan::Hint;
+use crate::broke::{Broke, HARD};
+use crate::plan::{GUIDED, Hint};
 use crate::run::{Fault, Run};
+use crate::script::COMMITS;
 
 /// m, and m/s.
 const FOOT: f64 = 0.3048;
 const KNOT: f64 = 1852.0 / 3600.0;
+
+/// How much farther off or nearer than `COMMITS` a break is still good.
+const EARLIER: f64 = 1.05;
 
 /// How long a step's own words stand in the flight before the coach's, s.
 const SAID: f64 = 2.0;
@@ -53,6 +58,10 @@ fn fault(fault: Fault) -> &'static str {
         Fault::Stalled => "again-stalled",
         Fault::Deep => "again-deep",
         Fault::Away => "again-away",
+        Fault::Early => "again-early",
+        Fault::Late => "again-late",
+        Fault::Wrong => "again-wrong",
+        Fault::Followed => "again-followed",
         Fault::Lost => "again-lost",
     }
 }
@@ -109,8 +118,61 @@ fn round(part: Part, value: f64, indicated: f64) -> String {
     amount(part, (value.abs() / one / step).round().max(1.0) * step * one, indicated)
 }
 
+/// A distance, as it is read at a glance.
+pub fn feet(range: f64) -> String {
+    round(Part::Height, range, 1.0)
+}
+
+/// The section of how a break turn was flown: to the wrong side, too soon,
+/// too late, too gently or well.
+fn verdict(b: &Broke, from: f64) -> &'static str {
+    if b.wrong() {
+        "broke-wrong"
+    } else if from > EARLIER * COMMITS.0 {
+        "broke-early"
+    } else if from < COMMITS.1 / EARLIER {
+        "broke-late"
+    } else if b.pulled < HARD * b.limit {
+        "broke-gently"
+    } else {
+        "broke-well"
+    }
+}
+
+/// What the panel says in the break turn.
+fn hunted(run: &Run, family: Family) -> String {
+    let b = &run.broke;
+    let fill = |id: &str| {
+        let numbers = [("{much}", feet(b.from.unwrap_or(0.0))), ("{side}", (if b.side < 0.0 { "LEFT" } else { "RIGHT" }).to_string())];
+        let (load, of) = if run.stands() || run.won > 0.0 { (b.pulled, b.limit) } else { (b.load, b.gives) };
+        let loads = [("{g}", format!("{load:.1}")), ("{of}", format!("{of:.1}"))];
+        numbers.iter().chain(&loads).fold(words(id, family).to_string(), |s, (name, value)| s.replace(name, value))
+    };
+    let waits = run.reads > 0.0 && (run.erred || run.rep > 0);
+    match b.from {
+        _ if run.again > 0.0 => return said(run, family).to_string(),
+        Some(from) if run.won > 0.0 => return format!("{} {}", words("good", family), fill(verdict(b, from))),
+        Some(from) if waits => return fill(verdict(b, from)),
+        _ if run.reads > 0.0 && run.rep == 0 && !run.erred => return fill("break-why"),
+        _ => {}
+    }
+    match run.hint {
+        Some(Hint::Harder) => fill("break-harder"),
+        Some(_) => said(run, family).to_string(),
+        // With the mark, each time: when to turn is the lesson.
+        None if !run.says() && run.rep >= GUIDED => String::new(),
+        // A free try that begins.
+        None if run.at == 0 && !run.erred => fill(run.step().id),
+        None if b.ahead => fill("break-behind"),
+        None => fill(run.lesson().steps[run.at].id),
+    }
+}
+
 /// What the panel says now, with the coach's numbers.
 pub fn sentence(run: &Run, family: Family, indicated: f64) -> String {
+    if run.hunted() {
+        return hunted(run, family);
+    }
     let coach = &run.coach;
     let stands = run.again > 0.0 || run.won > 0.0 || run.reads > 0.0;
     // After a repetition: as it ends, and while the next one waits.
@@ -163,12 +225,12 @@ mod tests {
     #[test]
     fn every_string_there_is_has_words_that_name_controls_the_game_has() {
         let hints = LESSONS.iter().flat_map(|l| l.steps).flat_map(|s| s.hints).map(|&h| hint(h));
-        let faults = [Fault::Overshot, Fault::Hit, Fault::Beaten, Fault::Crashed, Fault::Stalled, Fault::Deep, Fault::Away, Fault::Lost].map(fault);
+        let faults = [Fault::Overshot, Fault::Hit, Fault::Beaten, Fault::Crashed, Fault::Stalled, Fault::Deep, Fault::Away, Fault::Early, Fault::Late, Fault::Wrong, Fault::Followed, Fault::Lost].map(fault);
         let steps = LESSONS.iter().flat_map(|l| l.steps.iter().map(|s| s.id).chain([l.id]));
         let parts = [Part::Height, Part::Speed, Part::Nose];
         let costs = parts.iter().flat_map(|&p| [Cost::of(p, 1.0), Cost::of(p, -1.0)]).chain([Cost(None)]).map(cost);
         let coach = [Advice::Good, Advice::Keep, Advice::ThrottleBack, Advice::Climb, Advice::FullThrottle, Advice::EaseForSpeed, Advice::LessBank, Advice::NoseUp, Advice::NoseDown, Advice::TurnHarder, Advice::EaseTheTurn].map(advice);
-        let used: Vec<&str> = steps.chain(hints).chain(faults).chain(coach).chain(costs).chain(["end", "good", "fight-done"]).collect();
+        let used: Vec<&str> = steps.chain(hints).chain(faults).chain(coach).chain(costs).chain(["end", "good", "fight-done", "break-why", "break-harder", "break-behind", "broke-wrong", "broke-early", "broke-late", "broke-gently", "broke-well"]).collect();
         for family in FAMILIES {
             for id in &used {
                 assert!(!words(id, family).is_empty(), "{id}");
