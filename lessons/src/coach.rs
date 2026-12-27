@@ -31,6 +31,15 @@ const DIPS: (f64, f64) = (0.55, 0.07);
 const WINS: (f64, f64) = (0.85, 1.2);
 const TRAILS: (f64, f64) = (0.5, 0.9);
 
+/// The share of the height of a high yo-yo or a barrel roll that is enough.
+const ENOUGH: f64 = 0.25;
+
+/// How near to the enemy the way down ends, in the distances to be behind it.
+const NEAR: f64 = 2.5;
+
+/// How much farther the nose may be off on the way up there, rad.
+const UPWARD: f64 = 1.0;
+
 /// One that is back in its range so soon, s, needs no word.
 const SOON: f64 = 4.0;
 
@@ -228,6 +237,14 @@ fn seen(guide: Guide, goal: Goal, (enemy, rate): (&State, f64), player: &State, 
         let trails = if speed.now < theirs { TRAILS.1 } else { TRAILS.0 };
         return [height, Range { low: WINS.0 * theirs, high: WINS.1 * theirs, ..speed }, Range { low: nose.low.min(-trails), ..nose }];
     }
+    // On the way up, high enough is less than as high as it leads, and the
+    // nose need not be on the level's way. On the way down, as high as the
+    // enemy is good, and near it, so is the nose behind it.
+    let (height, nose) = match guide {
+        Guide::High | Guide::Over => (Range { low: height.low.min(ENOUGH * (goal.at - enemy.pos).dot(up)), ..height }, Range { low: nose.low - UPWARD, high: nose.high + UPWARD, ..nose }),
+        Guide::Down => (Range { low: height.low.min(-level), ..height }, Range { low: nose.low - if range < NEAR * back { TRAILS.0 } else { 0.0 }, ..nose }),
+        _ => (height, nose),
+    };
     // It climbs back to it with what the dip has won.
     let speed = if guide == Guide::Trail { Range { low: speed.low.min(WINS.0 * theirs), ..speed } } else { speed };
     [height, speed, nose]

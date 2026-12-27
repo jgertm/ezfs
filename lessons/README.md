@@ -103,7 +103,7 @@ After a repetition or a mistake, the panel shows the distance and the largest lo
 
 ## The coach
 
-The coach ([coach.rs](src/coach.rs)) compares the player with three ranges. `Lesson::coached` starts it for a lesson. Pursuit and Low yo-yo have it.
+The coach ([coach.rs](src/coach.rs)) compares the player with three ranges. `Lesson::coached` starts it for a lesson. Pursuit, the two yo-yos, and the barrel roll have it.
 
 | Gauge | Value | Middle of the range | Width |
 |---|---|---|---|
@@ -116,6 +116,11 @@ In the dive of the low yo-yo, the ranges are different:
 - ALTITUDE: from 0.07 to 0.55 of the turn radius below the enemy.
 - AIRSPEED: from 0.85 to 1.2 of the speed of the enemy.
 - AIM: also behind the enemy, by 29°, or by 52° for a player who is slower than the enemy.
+
+In the high yo-yo and the barrel roll, they are also different:
+
+- On the way up, ALTITUDE is good from a quarter of the height of the mark. AIM is wider by 57° to each side.
+- On the way down, ALTITUDE is also good at the height of the enemy. Near the enemy, AIM is also good behind it, by 29° more.
 
 The ranges thus change with the distance, the speed of the enemy, and its turn.
 The mark goes ahead of the enemy or behind it, as in the pursuit curves of the source. The good pilots of the test set the widths.
@@ -137,7 +142,7 @@ In a free try, the gauges continue. The coach then uses the marks of the guided 
 
 `flown_test` also flies pilots with one fault: too fast, too high, too low, too far ahead, or too gentle. The coach must name that fault.
 It must correct a good pilot for less than 0.3 of the time.
-In Low yo-yo, one pilot dives too deep with a throttle of 0.85. The coach must say so in 4 s. The same pilot must complete the lesson if it obeys the coach 1.5 s late.
+In Low yo-yo, one pilot dives too deep with a throttle of 0.85. The coach must say so in 4 s. The same pilot must complete the lesson if it obeys the coach 1.5 s late. This is also true in High yo-yo.
 
 ## Change the words
 
@@ -146,6 +151,7 @@ In Low yo-yo, one pilot dives too deep with a throttle of 0.85. The coach must s
 
 ## Limits
 
+- The barrel roll starts near the enemy and takes 6 to 15 s. A player who dives first cannot always correct it, also with the words of the coach.
 - In the high yo-yo, a pilot who closes the throttle early and adds power at the correct time can also stay behind the enemy. This pilot has less speed and height after it. The free try accepts this.
 - In the flight model, a turn at the stall limit is almost as quick as the best turn, if the wing does not stall. The Corsair turns at 0.251 rad/s and 0.255 rad/s.
   Thus Turn well teaches full power and a pull without a stall, not a best speed.
