@@ -70,8 +70,11 @@ fn bytes(log2_value: f32) -> vec2f {
 // the lights drawn as points at their mean over their flashes, with the
 // clouds laid over it (`laid_over`, composite.wgsl); and, for
 // `highlights`, without the light the aircraft's own landing and taxi
-// lights throw, nor the lights' cores and veils. Read as written, not
-// from the colour, so that no exposure changes it but by its scale.
+// lights throw, nor the lights' cores and veils, nor what shines over it
+// with the rotors' discs: Air Combat's tracers, flashes and fire are
+// shares of the picture's white (effects.wgsl), brighter the darker it is
+// exposed, and `highlights` would follow them for ever. Read as written,
+// not from the colour, so that no exposure changes it but by its scale.
 fn world(at: vec2i, highlights: bool) -> f32 {
     let c = clouds_at(at);
     let m = textureLoad(scene_distance, at, 0);
@@ -80,7 +83,7 @@ fn world(at: vec2i, highlights: bool) -> f32 {
     // The rotors' discs over it all.
     let d = disc_at(at);
     let y = vec3f(0.2126, 0.7152, 0.0722);
-    return (seen * c.a + dot(c.rgb, y)) * (1.0 - d.a) + dot(d.rgb, y);
+    return (seen * c.a + dot(c.rgb, y)) * (1.0 - d.a) + select(dot(d.rgb, y), 0.0, highlights);
 }
 
 // What the lights add at a point that the eye adapts to, exposed: their

@@ -83,6 +83,25 @@ fn the_bench_reports() {
     assert!(report.adapter.as_ref().is_some_and(|a| !a.description.is_empty()));
 }
 
+/// The highest exposure, EV, of the first frames of a round of Air Combat at
+/// night from the cockpit, after the few that start from the day's.
+fn highest_exposure(fires: bool) -> f64 {
+    let fight = if fires { "&fight=4" } else { "" };
+    let query = format!("?mode=combat&enemy-fire=off&bare&camera=cockpit&aircraft=bf109&airport=KPAO&runway=31&lat=37.49107&lon=-122.13387&agl=441&heading=278&speed=130&gear=up&date=2026-06-15&time=07:00&buildings=none&roads=off&landmarks=off&detail=0.05&scale=off{fight}");
+    let csv = run(&["--headless", "--query", &query, "--size", "320x180", "--trace-frames", "60"]);
+    let ev: Vec<f64> = csv.lines().skip(1).map(|line| line.split(',').nth(2).unwrap().parse().unwrap()).collect();
+    println!("{}: {ev:.2?}", if fires { "fires" } else { "holds fire" });
+    ev[5..].iter().copied().fold(f64::MIN, f64::max)
+}
+
+/// A flash and a tracer are drawn brighter as the picture gets darker. The
+/// meter must not follow them, or each darkens the picture for the next.
+#[test]
+fn guns_at_night_do_not_darken_the_picture() {
+    let [holds, fires] = [false, true].map(highest_exposure);
+    assert!(fires < holds + 1.0, "EV {fires:.2} as it fires, {holds:.2} as it does not");
+}
+
 /// Live, stationary night traces: the CSV is kept with the test log.
 /// Opt-in: 360 frames, which take SwiftShader over ten minutes.
 #[test]
