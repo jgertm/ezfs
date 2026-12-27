@@ -78,6 +78,8 @@ pub struct Fidelity {
     pub incomplete: bool,
     /// Whether only `feed` steps the controller (`fidelity=fed`).
     fed: bool,
+    /// The program flies nothing yet (`hold`).
+    held: bool,
     /// The most the picture may be, as a share of the canvas across: a
     /// device's memory's (`render::memory::plan`); 1 for none.
     most: f32,
@@ -156,7 +158,7 @@ impl Fidelity {
         let bounds = capped(scale::bounds(size, ratio), most, favoured, far);
         let state = State::new(now, bounds, saved);
         let first = (state.level, saved.is_some());
-        Fidelity { state, applied: None, base_detail, key, saved, last_done: None, slow, size, gpu_timed: None, first, applied_at: now, incomplete: false, fed, most, favoured, far, behind_since: None, display: None, ticked: None }
+        Fidelity { state, applied: None, base_detail, key, saved, last_done: None, slow, size, gpu_timed: None, first, applied_at: now, incomplete: false, fed, held: false, most, favoured, far, behind_since: None, display: None, ticked: None }
     }
 
     /// A call for a frame at `now`; `measuring` false until the picture
@@ -178,7 +180,7 @@ impl Fidelity {
             }
             self.last_done = None;
         }
-        if self.fed {
+        if self.fed || self.held {
             return;
         }
         match self.display {
@@ -198,7 +200,7 @@ impl Fidelity {
     /// again each `BEHIND` after. Within `LOADING` of a level applied
     /// the tiles it asks for are coming, and nothing is counted.
     pub fn buildings(&mut self, now: f64, kept_up: bool) {
-        if self.fed || kept_up || now - self.applied_at < LOADING {
+        if self.fed || self.held || kept_up || now - self.applied_at < LOADING {
             self.behind_since = None;
             return;
         }
@@ -216,6 +218,17 @@ impl Fidelity {
         if !self.fed && self.state.modes != known {
             self.step(modes_input(&known));
         }
+    }
+
+    /// Holds the level at `level`, whatever the frames take, while the
+    /// program loads behind another (`native::handover`); let go, the
+    /// controller starts afresh there.
+    #[cfg(not(any(target_arch = "wasm32", stage)))]
+    pub fn hold(&mut self, now: f64, level: Option<Level>, held: bool) {
+        let known = |l: &Level| l.scale.is_finite() && l.rate.is_finite();
+        let mut state = State::new(now, self.state.bounds, level.filter(known).or(Some(self.state.level)));
+        (state.display, state.modes) = (self.state.display, std::mem::take(&mut self.state.modes));
+        (self.state, self.held, self.last_done, self.ticked) = (state, held, None, None);
     }
 
     /// Whether the buildings may reach out: the page then measures what
@@ -276,7 +289,7 @@ impl Fidelity {
     /// A frame given at `given`, its work done at `done`, which took the
     /// page `cpu` ms and the GPU `gpu` ms where that is measured.
     pub fn done(&mut self, given: f64, done: f64, cpu: f64, gpu: Option<f64>) {
-        if self.fed {
+        if self.fed || self.held {
             return;
         }
         let started = self.last_done.map_or(given, |last| last.max(given));

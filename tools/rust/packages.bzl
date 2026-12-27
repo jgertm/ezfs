@@ -94,6 +94,7 @@ RUST_PACKAGES = [
     "model",
     "modeller",
     "native",
+    "native/swap",
     "noise",
     "packed",
     "paver",

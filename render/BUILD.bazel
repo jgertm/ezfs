@@ -56,6 +56,7 @@ rust_library(
         "//comparisons:__pkg__",
         "//costmap:__pkg__",
         "//native:__pkg__",
+        "//native/swap:__pkg__",
     ],
     deps = [
         "//clouds",

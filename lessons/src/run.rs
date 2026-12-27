@@ -227,7 +227,7 @@ fn chance(place: &Place, run: &Run, value: u32) -> f64 {
 /// What the starts at a place share: the ground there, m, the aircraft's
 /// mass, kg, where the fight is and what the aircraft can do there. To work
 /// it out takes the time of several frames.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Known {
     place: Place,
     ground: f64,

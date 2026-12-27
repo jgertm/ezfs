@@ -13,6 +13,10 @@ use std::time::Duration;
 mod film;
 pub use film::Lap;
 #[cfg(not(stage))]
+mod handover;
+#[cfg(not(stage))]
+pub use handover::Handover;
+#[cfg(not(stage))]
 mod hands;
 #[cfg(not(stage))]
 mod tape;

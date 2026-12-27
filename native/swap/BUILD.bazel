@@ -1,0 +1,58 @@
+load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+# The hand-over of a flight from one program to another: README.md.
+rust_library(
+    name = "swap",
+    srcs = glob(["src/*.rs"]),
+    visibility = ["//native:__pkg__"],
+    deps = [
+        "//app:app_native",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ] + select({
+        "@platforms//os:linux": ["@crates//:libc"],
+        "//conditions:default": [],
+    }),
+)
+
+# The native program's part in a swap, with no window and no GPU.
+rust_binary(
+    name = "flier",
+    testonly = True,
+    srcs = ["tests/flier.rs"],
+    compile_data = ["//native:libasound"],
+    rustc_flags = [
+        "-Clink-arg=$(execpath //native:libasound)",
+        "-Clink-arg=-Wl,--allow-shlib-undefined",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        ":swap",
+        "//app:app_native",
+        "//render:render_lean",
+        "//site",
+        "@crates//:clap",
+        "@crates//:wgpu",
+    ],
+)
+
+rust_test(
+    name = "swap_test",
+    size = "small",
+    # Two flights at a time, each with a program that loads behind it.
+    timeout = "moderate",
+    srcs = ["tests/swap.rs"],
+    data = [
+        ":flier",
+        "//native:libasound",
+        "//web:packed_site",
+        "//web:terrain_tars_index",
+    ],
+    env = {
+        "FLIER": "$(rootpath :flier)",
+        "LD_LIBRARY_PATH": "../chrome++debian_libs+chrome_libs/usr/lib/x86_64-linux-gnu",
+    },
+    tags = ["cpu:4"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = ["@crates//:serde_json"],
+)

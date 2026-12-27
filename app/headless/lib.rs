@@ -72,12 +72,25 @@ pub fn prepare_aside() {
 }
 
 fn start_site(query: &str, (width, height): (u32, u32), site: site::Site) -> Result<Sim, String> {
+    Sim::start(options(site, (width, height)), query)
+}
+
+fn options(site: site::Site, size: (u32, u32)) -> app::native::Options {
     // As the page does: a count of frames is then the same on any machine.
     if !ASIDE.load(std::sync::atomic::Ordering::Relaxed) {
         app::native::prepare_inline();
     }
-    let options = app::native::Options { target: render::NativeTarget::Null, present: wgpu::PresentMode::Fifo, size: (width, height), live: false, site };
-    Sim::start(options, query)
+    app::native::Options { target: render::NativeTarget::Null, present: wgpu::PresentMode::Fifo, size, live: false, site }
+}
+
+/// A simulator that takes `told`, another's `Sim::hand_over` as JSON, up:
+/// its place loaded, the flight held; and why it is a plain flight, if so.
+pub fn take_up(told: &str, size: (u32, u32)) -> (Sim, app::native::Handover, Option<String>) {
+    let told = app::native::Handover::parse(told).unwrap_or_else(|e| panic!("a handover: {e}"));
+    let (mut sim, why) = Sim::take_up(options(open_site(), size), || Ok(options(open_site(), size)), &told).unwrap_or_else(|e| panic!("the take-up: {e}"));
+    let loaded = (0..900).any(|_| sim.load(true));
+    assert!(loaded, "the place taken up never loaded");
+    (sim, told, why)
 }
 
 /// Frames of flight, as the display asks for them.

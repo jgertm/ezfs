@@ -13,7 +13,7 @@ use crate::enemy::{self, Enemy, Post};
 use crate::round::Kind;
 
 /// Where a round starts from: the runway's threshold, and its heading.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Place {
     pub lat: f64,
     pub lon: f64,

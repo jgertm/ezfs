@@ -33,6 +33,16 @@ pub const FORMAT: u32 = 10;
 /// The loads of a flight before format 10 have one station for a pair of tanks.
 const OLDEST: u32 = 8;
 
+/// The oldest format whose flight is one of now, but for fields that take
+/// their defaults: what a program takes over from another
+/// (native/swap/README.md).
+const AS_NOW: u32 = 10;
+
+/// Whether a flight written in `format` can be flown on as it is.
+pub fn reads(format: u32) -> bool {
+    (AS_NOW..=FORMAT).contains(&format)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Snapshot {
     pub format: u32,
@@ -132,6 +142,6 @@ pub fn restore(json: &str, page: &Page) -> Result<(Flight, Option<Combat>), Refu
         let stations = l.stations.iter().filter(|s| !s.halved).count();
         loading::split(l, &loads[..stations]).map(|loads| loading::loads(&loads))
     };
-    let loads = if snapshot.format < 10 { snapshot.flight.loads.and_then(older) } else { snapshot.flight.loads };
+    let loads = if snapshot.format < AS_NOW { snapshot.flight.loads.and_then(older) } else { snapshot.flight.loads };
     Ok((Flight { loads, ..snapshot.flight }, snapshot.combat))
 }

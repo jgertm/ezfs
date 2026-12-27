@@ -7,6 +7,7 @@ has it; no root, nothing outside the home directory.
     ezfs-deck.py install [--dir ~/Games/ezfs]     download, unpack, add to Steam
     ezfs-deck.py update [--at-start]              take a newer build, if there is one
     ezfs-deck.py uninstall                        remove it all, the Steam shortcut too
+    ezfs-deck.py swap                             update, and the flight goes on in the newer build
 
 The site's `deck/manifest.json` (deck/src/parts.rs has its format) names
 the build: its parts, tars cut into chunks, each fetched from the data
@@ -21,8 +22,12 @@ origin by its digest and checked against it. An install is a directory:
     <dir>/downloads/            chunks not yet unpacked
 
 An update fetches only the parts the installed version lacks; the others'
-files are hard links to the installed ones. The version before stays, so
-a program still running from it keeps its files.
+files are hard links to the installed ones. The other versions go, but for
+one that a program still runs from.
+
+`swap` is for a Deck in flight (native/swap/README.md): it downloads and
+unpacks at no more than --rate, and then asks the program that flies, on a
+socket in its data directory, to hand its flight to the newer build.
 
 Steam reads its non-Steam games (`userdata/<user>/config/shortcuts.vdf`)
 when it starts and writes them back from memory, so the shortcut is
@@ -35,6 +40,7 @@ import hashlib
 import json
 import os
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -52,6 +58,12 @@ HOME = Path.home()
 DIR = HOME / "Games" / NAME
 APPLICATIONS = HOME / ".local" / "share" / "applications"
 LOG = HOME / ".local" / "share" / NAME / "deck.log"
+# Where the program that flies can be asked to swap (native/swap/src/lib.rs).
+SOCKET = HOME / ".local" / "share" / NAME / "swap.sock"
+# The longest that a swap may take, s, and how much faster than the network
+# the disk is used.
+SWAPS = 900.0
+DISK = 5
 # Steam's controller template for the shortcut: Steam's own "Gamepad
 # with Mouse Trackpad", the Deck's controls as an Xbox pad, as the
 # simulator reads them (native/src/pads.rs).
@@ -149,10 +161,42 @@ def fetch(url, timeout=TIMEOUT):
         return response.read()
 
 
-def sha256_file(path):
+class Pace:
+    """No more than `rate` bytes a second, or as fast as it goes."""
+
+    def __init__(self, rate=None):
+        self.rate = rate
+        self.due = 0.0
+
+    def wait(self, size):
+        if self.rate:
+            now = time.monotonic()
+            self.due = max(self.due, now) + size / self.rate
+            time.sleep(self.due - now)
+
+
+class Paced:
+    """A file read at a pace."""
+
+    def __init__(self, file, pace):
+        self.file, self.pace = file, pace
+
+    def read(self, size=-1):
+        block = self.file.read(size)
+        self.pace.wait(len(block))
+        return block
+
+    def seek(self, *at):
+        return self.file.seek(*at)
+
+    def tell(self):
+        return self.file.tell()
+
+
+def sha256_file(path, disk=Pace()):
     h = hashlib.sha256()
     with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
+        for block in iter(lambda: Paced(f, disk).read(1 << 20), b""):
             h.update(block)
     return h.hexdigest()
 
@@ -459,9 +503,32 @@ def free_bytes(path):
     return shutil.disk_usage(path).free
 
 
-def take(root, site, data, m, ui):
-    """Makes `m`'s version the current one: the parts the current version
-    lacks downloaded, checked and unpacked, the rest linked."""
+def running(root):
+    """The versions that a program runs from."""
+    versions = (root / "versions").resolve()
+    found = set()
+    for exe in Path("/proc").glob("[0-9]*/exe"):
+        try:
+            path = Path(os.readlink(exe))
+        except OSError:
+            continue
+        if versions in path.parents:
+            found.add(path.relative_to(versions).parts[0])
+    return found
+
+
+def tidy(root, *keep):
+    """Every version goes but these and those that run."""
+    for old in (root / "versions").iterdir():
+        if old.name not in {*keep, *running(root)}:
+            shutil.rmtree(old, ignore_errors=True)
+
+
+def unpack(root, site, data, m, ui, rate=None):
+    """Makes `m`'s version in versions/: the parts the current version lacks
+    downloaded, checked and unpacked, the rest linked. At `rate` bytes a
+    second, if it says one. Gives its directory, and its installer."""
+    net, disk = Pace(rate), Pace(rate and rate * DISK)
     version = m["version"]
     current = installed(root)
     have = {p["sha256"]: p for p in current["parts"]} if current else {}
@@ -504,13 +571,13 @@ def take(root, site, data, m, ui):
             for chunk in part["chunks"]:
                 path = downloads / chunk["key"].replace("/", "_")
                 if not (path.exists() and path.stat().st_size == chunk["size"] and sha256_file(path) == chunk["sha256"]):
-                    download(f"{data}/{chunk['key']}", path, chunk, done, needed, ui)
+                    download(f"{data}/{chunk['key']}", path, chunk, done, needed, ui, net)
                 done += chunk["size"]
                 with open(path, "rb") as f:
-                    shutil.copyfileobj(f, whole, 1 << 20)
-        if sha256_file(packed) != part["sha256"]:
+                    shutil.copyfileobj(Paced(f, disk), whole, 1 << 20)
+        if sha256_file(packed, disk) != part["sha256"]:
             raise Failed(f"part {part['name']}: its chunks do not make the part")
-        with tarfile.open(packed, "r:gz" if part["gzip"] else "r:") as tar:
+        with open(packed, "rb") as f, tarfile.open(fileobj=Paced(f, disk), mode="r:gz" if part["gzip"] else "r:") as tar:
             names = tar.getnames()
             if sorted(names) != sorted(part["files"]):
                 raise Failed(f"part {part['name']}: other files than the manifest names")
@@ -534,6 +601,20 @@ def take(root, site, data, m, ui):
     if final.exists():
         shutil.rmtree(final)
     new.rename(final)
+    shutil.rmtree(downloads, ignore_errors=True)
+    return final, installer
+
+
+def take(root, site, data, m, ui, rate=None):
+    """Makes `m`'s version the current one."""
+    version, versions = m["version"], root / "versions"
+    if version in running(root):
+        # Unpacked to fly from it, and never made the current one.
+        final, installer = versions / version, fetch(f"{site}/deck/{m['installer']['path']}")
+        if hashlib.sha256(installer).hexdigest() != m["installer"]["sha256"]:
+            raise Failed("the installer the site serves is not the one its manifest names")
+    else:
+        final, installer = unpack(root, site, data, m, ui, rate)
 
     # The script and the launcher, then the switch: one rename.
     (root / "ezfs-deck.py.new").write_bytes(installer)
@@ -546,26 +627,20 @@ def take(root, site, data, m, ui):
     link = root / "current.new"
     link.unlink(missing_ok=True)
     link.symlink_to(Path("versions") / version)
-    previous = os.readlink(root / "current") if (root / "current").is_symlink() else None
     os.replace(link, root / "current")
     (root / "install.json").write_text(json.dumps({"site": site, "data": data, "version": version}))
 
-    # Every version but this and the one before goes.
-    keep = {version, Path(previous).name if previous else None}
-    for old in versions.iterdir():
-        if old.name not in keep:
-            shutil.rmtree(old, ignore_errors=True)
-    shutil.rmtree(downloads, ignore_errors=True)
+    tidy(root, version)
     log(f"{NAME} {version} is installed in {root}")
 
 
-def download(url, path, chunk, done, total, ui):
+def download(url, path, chunk, done, total, ui, net):
     h = hashlib.sha256()
     got = 0
     request = urllib.request.Request(url, headers={"User-Agent": f"{NAME}-deck/{FORMAT}"})
     last = 0.0
     with urllib.request.urlopen(request, timeout=TIMEOUT) as response, open(path, "wb") as out:
-        for block in iter(lambda: response.read(1 << 20), b""):
+        for block in iter(lambda: Paced(response, net).read(1 << 18), b""):
             out.write(block)
             h.update(block)
             got += len(block)
@@ -646,6 +721,49 @@ def update(args, ui):
                         shutil.copyfile(root / "current" / "steam" / source, grid / target.format(id_))
 
 
+def ask(program):
+    """Asks the program that flies to hand its flight to `program`, and says
+    what it answers. Whether it did."""
+    last = ""
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(SWAPS)
+        try:
+            s.connect(str(SOCKET))
+        except OSError:
+            raise Failed("the version that flies has no swap: it flies on")
+        s.sendall(f"{program}\n".encode())
+        with s.makefile() as answer:
+            for line in answer:
+                last = line.strip()
+                log(f"swap: {last}")
+    return last.startswith("swapped")
+
+
+def swap(args, ui):
+    root = Path(args.dir).expanduser().absolute()
+    site, saved_data, given = settings(root, args)
+    current = installed(root)
+    if current is None:
+        raise Failed(f"{NAME} is not installed in {root}")
+    m = manifest(site)
+    version, versions = m["version"], root / "versions"
+    data, rate = given or saved_data or data_origin(site, m, None), args.rate * 1e6
+    if args.beside:
+        tidy(root, version, current["version"])
+        if not (versions / version / ".manifest.json").exists():
+            unpack(root, site, data, m, ui, rate)
+    elif version != current["version"]:
+        take(root, site, data, m, ui, rate)
+    runs = running(root)
+    if not runs:
+        log(f"{NAME} does not run: nothing to swap")
+    elif runs == {version}:
+        log(f"{NAME} {version} runs already")
+    elif not ask((versions / version / m["program"]).resolve()):
+        raise Failed("not swapped: the version before flies on")
+    tidy(root, version, installed(root)["version"])
+
+
 def uninstall(args, ui):
     root = Path(args.dir).expanduser().absolute()
     if not installed_in(root):
@@ -670,7 +788,7 @@ def uninstall(args, ui):
 def main():
     parser = argparse.ArgumentParser(description=f"Installs {NAME} on a Steam Deck, updates it, uninstalls it")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, help_ in [("install", "download, unpack, add to Steam; again: update in place"), ("update", "take a newer build, if there is one"), ("uninstall", "remove it and its Steam shortcut")]:
+    for name, help_ in [("install", "download, unpack, add to Steam; again: update in place"), ("update", "take a newer build, if there is one"), ("uninstall", "remove it and its Steam shortcut"), ("swap", "take a newer build, and have the flight go on in it")]:
         command = commands.add_parser(name, help=help_)
         command.add_argument("--dir", default=str(DIR), help=f"where it is installed (default {DIR})")
         command.add_argument("--site", help=f"the site to install from (default: as installed, else {SITE})")
@@ -681,10 +799,13 @@ def main():
         command.add_argument("--gui", action="store_true", help="ask and tell with dialogs (zenity), not on the terminal")
         if name == "update":
             command.add_argument("--at-start", action="store_true", help="as the launcher calls it: quick, and quiet when there is nothing newer")
+        if name == "swap":
+            command.add_argument("--rate", type=float, default=8.0, help="the most to download, MB/s (default 8)")
+            command.add_argument("--beside", action="store_true", help="only fly it: the version installed stays the one that Steam starts")
     args = parser.parse_args()
     ui = Ui(args.gui, args.yes)
     try:
-        {"install": install, "update": update, "uninstall": uninstall}[args.command](args, ui)
+        {"install": install, "update": update, "uninstall": uninstall, "swap": swap}[args.command](args, ui)
         code = 0
     except (Failed, OSError, ValueError, KeyError, tarfile.TarError) as e:
         ui.done()

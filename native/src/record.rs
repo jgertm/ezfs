@@ -453,7 +453,7 @@ mod tests {
             dir
         };
         let session = |release: &str, started: f64| {
-            let header = Header { format: ::record::FORMAT, session: session_name(started), chunk: 0, started, from: started, build: String::new(), release: release.into(), seed: 0, query: "?".into(), size: [1, 1], present: "fifo".into(), gpu: String::new() };
+            let header = Header { format: ::record::FORMAT, session: session_name(started), chunk: 0, started, from: started, build: String::new(), release: release.into(), seed: 0, query: "?".into(), size: [1, 1], present: "fifo".into(), gpu: String::new(), follows: String::new() };
             let dir = records.join(format!("{}{}", header.session, release));
             std::fs::create_dir_all(&dir).unwrap();
             ChunkWriter::create(&dir, &header).unwrap().finish().unwrap();

@@ -782,7 +782,7 @@ mod tests {
         assert_eq!(device("", "Bearer deck-token"), None);
         let records = Records { dir: dir.clone(), keys: dir.join("keys"), cap: 1 << 30 };
         let session = "20261213T101500Z-1a2b";
-        let header = record::Header { format: record::FORMAT, session: session.into(), chunk: 3, started: 0.0, from: 0.0, build: String::new(), release: String::new(), seed: 0, query: "?".into(), size: [1, 1], present: "fifo".into(), gpu: String::new() };
+        let header = record::Header { format: record::FORMAT, session: session.into(), chunk: 3, started: 0.0, from: 0.0, build: String::new(), release: String::new(), seed: 0, query: "?".into(), size: [1, 1], present: "fifo".into(), gpu: String::new(), follows: String::new() };
         let mut body = record::MAGIC.to_vec();
         body.extend(serde_json::to_vec(&header).unwrap());
         body.push(b'\n');
@@ -812,7 +812,7 @@ mod tests {
             assert!(get(target) >= 400, "{target}");
         }
         let session = "20261213T101500Z-1a2b";
-        let header = record::Header { format: record::FORMAT, session: session.into(), chunk: 0, started: 0.0, from: 0.0, build: String::new(), release: String::new(), seed: 0, query: "?".into(), size: [1, 1], present: "fifo".into(), gpu: String::new() };
+        let header = record::Header { format: record::FORMAT, session: session.into(), chunk: 0, started: 0.0, from: 0.0, build: String::new(), release: String::new(), seed: 0, query: "?".into(), size: [1, 1], present: "fifo".into(), gpu: String::new(), follows: String::new() };
         let body = [record::MAGIC, &serde_json::to_vec(&header).unwrap(), b"\n"].concat();
         let post = |token: &str| {
             let head = format!("POST /records/{session}/00000.rec HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());

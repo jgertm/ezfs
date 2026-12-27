@@ -68,8 +68,15 @@ struct Program {
     gamescope: Option<crate::gamescope::Gamescope>,
     /// When the program started, for `Cli::stop_after`.
     titled_from: Instant,
-    /// The session record, while flying (`record`).
+    /// The session record, while flying (`record`), and its session.
     recorder: Option<crate::record::Recorder>,
+    session: String,
+    /// Where another program may ask this one to hand its flight over
+    /// (`swap`), and the flight that this one took over, until it is its own.
+    old: Option<swap::Old>,
+    arrived: Option<swap::Arrived>,
+    /// The flight went on in another program: this one ends unseen.
+    gone: bool,
 }
 
 /// One line for each frame finished: when, the interval, and the
@@ -212,6 +219,12 @@ fn icon() -> Option<winit::window::Icon> {
     winit::window::Icon::from_rgba(rgba, info.width, info.height).ok()
 }
 
+/// The window's size, pixels, at least one each way.
+fn inner(window: &Window) -> (u32, u32) {
+    let size = window.inner_size();
+    (size.width.max(1), size.height.max(1))
+}
+
 impl Program {
     fn present(&self) -> wgpu::PresentMode {
         match (self.cli.present_mode, &self.mode) {
@@ -238,27 +251,42 @@ impl Program {
         // none, the whole screen unless a window is asked for.
         match (self.cli.size, self.cli.windowed) {
             (Some((width, height)), _) => attributes = attributes.with_inner_size(PhysicalSize::new(width, height)).with_resizable(false),
-            (None, false) => attributes = attributes.with_fullscreen(Some(Fullscreen::Borderless(None))),
+            (None, false) => {
+                attributes = attributes.with_fullscreen(Some(Fullscreen::Borderless(None)));
+                // The size that the full screen had: no change of it follows.
+                if let Some(arrived) = &self.arrived {
+                    let (width, height) = arrived.about().size;
+                    attributes = attributes.with_inner_size(PhysicalSize::new(width, height));
+                }
+            }
             (None, true) => {}
         }
         let window = Arc::new(event_loop.create_window(attributes).map_err(|e| format!("a window: {e}"))?);
-        let size = self.cli.size.unwrap_or_else(|| {
-            let size = window.inner_size();
-            (size.width.max(1), size.height.max(1))
-        });
+        let size = self.cli.size.unwrap_or_else(|| inner(&window));
         let query = match &self.mode {
             Mode::Fly { query, .. } => query.clone(),
             Mode::Bench { scenes, .. } => Bench::first_query(scenes, size),
             Mode::Replay { replayer, .. } => replayer.query(),
         };
-        let options = Options {
-            target: render::NativeTarget::Window(wgpu::SurfaceTarget::from(window.clone())),
-            present: self.present(),
-            size,
-            live: matches!(self.mode, Mode::Fly { .. }),
-            site: crate::open_site(&self.root)?,
+        let surface = wgpu::SurfaceTarget::from(window.clone());
+        let sim = match self.sim.take() {
+            // A flight taken over: loaded before there was a window.
+            Some(mut sim) => {
+                sim.resize(size.0, size.1);
+                sim.show(surface)?;
+                sim
+            }
+            None => {
+                let options = Options {
+                    target: render::NativeTarget::Window(surface),
+                    present: self.present(),
+                    size,
+                    live: matches!(self.mode, Mode::Fly { .. }),
+                    site: crate::open_site(&self.root)?,
+                };
+                Sim::start(options, &query)?
+            }
         };
-        let sim = Sim::start(options, &query)?;
         let backend = sim.renderer().backend();
         let info = sim.renderer().adapter_info().clone();
         crate::log::line(&format!("gpu: {} on {backend}, {} {}, {}x{}, {:?}", info.name, info.driver, info.driver_info, size.0, size.1, sim.renderer().output().0));
@@ -269,21 +297,6 @@ impl Program {
                 app::native::hold_clock();
                 replayer.begin(&mut sim)?;
             }
-            Mode::Fly { .. } if !self.cli.no_record => {
-                let records = self.cli.record_dir.clone().unwrap_or_else(crate::record::root);
-                let header = header(&sim, &self.cli, &query, size);
-                match crate::record::Recorder::start(&mut sim, &records, header) {
-                    Ok(recorder) => {
-                        crate::log::line(&format!("record: session {}", crate::record::session_name(app::native::utc_ms())));
-                        self.recorder = Some(recorder);
-                        if !self.cli.no_upload {
-                            crate::record::upload(records.clone());
-                        }
-                        crate::record::keep_build(records);
-                    }
-                    Err(e) => crate::log::line(&format!("record: none: {e}")),
-                }
-            }
             Mode::Fly { .. } => {}
         }
         self.sim = Some(sim);
@@ -293,7 +306,68 @@ impl Program {
             self.gamescope = crate::gamescope::Gamescope::open();
         }
         self.tell_display();
+        if self.arrived.is_none() && matches!(self.mode, Mode::Fly { .. }) {
+            self.own(query, String::new());
+        }
         Ok(())
+    }
+
+    /// The flight is this program's alone: its session record begins, of a
+    /// flight that `follows` another session's, and it can be asked to hand
+    /// the flight over.
+    fn own(&mut self, query: String, follows: String) {
+        let (Some(sim), Some(window)) = (self.sim.as_mut(), &self.window) else { return };
+        if !self.cli.no_record {
+            let records = self.cli.record_dir.clone().unwrap_or_else(crate::record::root);
+            let size = self.cli.size.unwrap_or_else(|| inner(window));
+            let header = record::Header { follows, ..header(sim, &self.cli, &query, size) };
+            let session = header.session.clone();
+            match crate::record::Recorder::start(sim, &records, header) {
+                Ok(recorder) => {
+                    crate::log::line(&format!("record: session {session}"));
+                    (self.recorder, self.session) = (Some(recorder), session);
+                    if !self.cli.no_upload {
+                        crate::record::upload(records.clone());
+                    }
+                    crate::record::keep_build(records);
+                }
+                Err(e) => crate::log::line(&format!("record: none: {e}")),
+            }
+        }
+        // A flight of now, not a recorded one or a timed one.
+        #[cfg(target_os = "linux")]
+        if matches!(self.mode, Mode::Fly { live: None, .. }) && self.cli.stop_after.is_none() {
+            match swap::Old::listen(&crate::data_dir().join(swap::SOCKET), std::env::args_os().skip(1).collect()) {
+                Ok(old) => self.old = Some(old),
+                Err(e) => crate::log::line(&format!("swap: cannot be asked: {e}")),
+            }
+        }
+    }
+
+    /// After a frame of a flight: a step of taking it over, or of handing it
+    /// over. Whether another program flies it now.
+    fn swap(&mut self) -> bool {
+        let Some(sim) = self.sim.as_mut() else { return false };
+        if let Some(arrived) = self.arrived.as_mut() {
+            let more = arrived.frame(sim);
+            // The old program ends its record first: this one's start would
+            // take the chunk it writes for one that a crash left.
+            if self.recorder.is_none() && self.old.is_none() && arrived.flies() && arrived.alone(Duration::ZERO) {
+                let (query, follows) = (sim.address(), arrived.about().session.clone());
+                crate::log::line("swap: the flight is this program's");
+                self.own(query, follows);
+            } else if !more && self.old.is_some() {
+                self.arrived = None;
+            }
+            return false;
+        }
+        let (Some(old), Some(window)) = (self.old.as_mut(), &self.window) else { return false };
+        let (display, session) = (self.display, &self.session);
+        let about = |sim: &Sim| {
+            let format = sim.renderer().output().1;
+            swap::About { size: inner(window), format: format!("{format:?}"), display, session: session.clone() }
+        };
+        old.frame(sim, about, crate::log::line) == swap::Step::Gone
     }
 
     /// The panel's rate where gamescope says it (`gamescope`), Hz.
@@ -491,6 +565,9 @@ impl ApplicationHandler for Program {
                 };
                 sim.finger(touch.id as u32, phase, touch.location.x as f32, touch.location.y as f32)
             }
+            // A key that was down before the window had the focus was pressed
+            // for another window, or for the program before (`swap`).
+            WindowEvent::KeyboardInput { event, is_synthetic: true, .. } if event.state == ElementState::Pressed => {}
             WindowEvent::KeyboardInput { event, .. } => {
                 let Some((code, key)) = codes(&event.physical_key, &event.logical_key) else { return };
                 match event.state {
@@ -548,6 +625,14 @@ impl ApplicationHandler for Program {
                     }
                     render::stage("after the frame");
                     self.after_frame();
+                    render::stage("swap");
+                    if self.swap() {
+                        self.gone = true;
+                        if let Some(window) = &self.window {
+                            window.set_visible(false);
+                        }
+                        return event_loop.exit();
+                    }
                     render::stage("events");
                     if let Some(seconds) = self.cli.stop_after
                         && self.titled_from.elapsed().as_secs_f64() >= seconds
@@ -623,7 +708,8 @@ fn run(program: Program) -> Result<(), String> {
     let ran = event_loop.run_app(&mut program).map_err(|e| e.to_string());
     if let (Some(recorder), Some(sim)) = (program.recorder.take(), program.sim.as_mut()) {
         recorder.finish(sim);
-        if !program.cli.no_upload {
+        // The program that flies on sends it.
+        if !program.cli.no_upload && !program.gone {
             crate::record::send_at_end(&program.cli.record_dir.clone().unwrap_or_else(crate::record::root));
         }
     }
@@ -640,15 +726,37 @@ fn run(program: Program) -> Result<(), String> {
 }
 
 fn program(cli: Cli, root: PathBuf, mode: Mode) -> Program {
-    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default(), unread: 0, level: None, frame_log: None, display: None, titled_from: Instant::now(), recorder: None, #[cfg(target_os = "linux")] gamescope: None }
+    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default(), unread: 0, level: None, frame_log: None, display: None, titled_from: Instant::now(), recorder: None, session: String::new(), old: None, arrived: None, gone: false, #[cfg(target_os = "linux")] gamescope: None }
 }
 
 /// Flies from the page's address's `query`.
 pub fn fly(cli: Cli, root: PathBuf, query: String) -> Result<(), String> {
     app::native::keep_level_in(crate::data_dir().join("fidelity.json"));
     app::native::keep_pads_in(crate::data_dir().join("controls.json"));
-    let frame_log = cli.frame_log.as_deref().map(FrameLog::open).transpose()?;
+    // The program before still writes its own.
+    let of = |path: &PathBuf| if cli.take_over { path.with_extension(format!("{}.csv", std::process::id())) } else { path.clone() };
+    let frame_log = cli.frame_log.as_ref().map(of).map(|path| FrameLog::open(&path)).transpose()?;
+    if cli.take_over {
+        crate::log::open(&crate::log::path());
+        crate::log::line(&format!("swap: loads behind the program that flies: {}", crate::describe()));
+        let Some((sim, arrived)) = swap::arrive(|about| hidden(&root, about)).inspect_err(|e| crate::log::line(&format!("swap: {e}")))? else { return Ok(()) };
+        crate::log::line("swap: takes the flight over");
+        return run(Program { frame_log, sim: Some(sim), arrived: Some(arrived), ..program(cli, root, Mode::Fly { query, pads: Pads::new(), live: None }) });
+    }
     run(Program { frame_log, ..program(cli, root, Mode::Fly { query, pads: Pads::new(), live: None }) })
+}
+
+/// How the simulator starts that a window as `about` says shall show later.
+fn hidden(root: &std::path::Path, about: &swap::About) -> Result<Options, String> {
+    use wgpu::TextureFormat::{Bgra8Unorm, Rgb10a2Unorm, Rgba8Unorm, Rgba16Float};
+    let format = [Bgra8Unorm, Rgba8Unorm, Rgb10a2Unorm, Rgba16Float].into_iter().find(|format| format!("{format:?}") == about.format);
+    Ok(Options {
+        target: render::NativeTarget::Hidden(format.ok_or_else(|| format!("a window's format that is not known: {}", about.format))?),
+        present: wgpu::PresentMode::AutoVsync,
+        size: about.size,
+        live: true,
+        site: crate::open_site(root)?,
+    })
 }
 
 /// Replays a session record in a window at its recorded pace
@@ -689,6 +797,7 @@ pub fn header(sim: &Sim, cli: &Cli, query: &str, size: (u32, u32)) -> record::He
             None => "fifo".into(),
         },
         gpu: format!("{} {} {}", info.name, info.driver, info.driver_info),
+        follows: String::new(),
     }
 }
 

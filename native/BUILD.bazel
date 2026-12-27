@@ -37,6 +37,7 @@ _DEPS = [
     "//civil",
     "//app:app_native",
     "//input",
+    "//native/swap",
     "//noise",
     "//perf",
     "//record",
@@ -87,6 +88,7 @@ pick(
         "//app:__pkg__",
         "//costmap:__pkg__",
         "//deck:__pkg__",
+        "//native/swap:__pkg__",
     ],
 )
 

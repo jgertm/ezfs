@@ -15,11 +15,14 @@ import http.server
 import json
 import os
 import shlex
+import shutil
+import socket
 import struct
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import zlib
 from pathlib import Path
 
@@ -236,8 +239,73 @@ def main():
     changed = {p["name"] for p in m2["parts"] if p["sha256"] not in {q["sha256"] for q in m1["parts"]}}
     fetched = {a.rsplit("/", 1)[1].rsplit(".", 1)[0] for a in Served.asked if "/deck/" in a[1:] and not a.startswith("/deck/")}
     check(fetched == changed and fetched, f"only the parts that changed were fetched: {sorted(fetched)}")
-    check((root / "versions" / m1["version"]).is_dir(), "the version before is kept")
+    check(not (root / "versions" / m1["version"]).exists(), "the version before is gone")
     check(stale.read_bytes() == (current / "steam" / "capsule.png").read_bytes(), "the update refreshed Steam's artwork")
+
+    # 3b. Swaps, with a program that runs from the version before: it waits
+    # for a flight that nobody tells it. Another that answers for it.
+    Served.root = v1
+    short = Path(tempfile.mkdtemp(prefix="ezfs"))
+    (short / "home").symlink_to(home)
+    link = short / "home"
+    answers, asked = ["ready after 1.0 s\n", "swapped in 0.50 s\n"], []
+    listener = socket.socket(socket.AF_UNIX)
+    listener.bind(str(link / ".local" / "share" / "ezfs" / "swap.sock"))
+    listener.listen()
+
+    def answer():
+        while True:
+            connection, _ = listener.accept()
+            asked.append(connection.makefile().readline().strip())
+            connection.sendall("".join(answers).encode())
+            connection.close()
+
+    threading.Thread(target=answer, daemon=True).start()
+
+    def swap(*more, ok=True):
+        began = len(asked)
+        env["HOME"] = str(link)
+        done = run(sys.executable, installer, "swap", "--dir", root, "--site", origin, "--data", origin, *more, ok=ok)
+        env["HOME"] = str(home)
+        return done, asked[began:]
+
+    done, was = swap("--beside")
+    check("does not run" in done.stdout and not was, "nothing flies: nothing is asked")
+    check(os.readlink(current) == f"versions/{m2['version']}", "a build beside does not become the one installed")
+    flies = subprocess.Popen([root / "versions" / m2["version"] / "ezfs-native", "--take-over"], env=env, stdin=subprocess.PIPE)
+    done, was = swap("--beside")
+    check(was == [str(root / "versions" / m1["version"] / "ezfs-native")], f"the program that flies is asked for the build beside: {was}")
+    check("swapped in 0.50 s" in done.stdout, "and its answer is said")
+    listening = (link / ".local" / "share" / "ezfs") / "swap.sock"
+    os.rename(listening, (link / ".local" / "share" / "ezfs") / "elsewhere")
+    done, was = swap("--beside", ok=False)
+    check("has no swap" in done.stdout + done.stderr and not was, "a program that cannot be asked flies on, and that is said")
+    os.rename((link / ".local" / "share" / "ezfs") / "elsewhere", listening)
+    answers[-1] = "failed: it did not draw\n"
+    done, _ = swap("--beside", ok=False)
+    check(done.returncode != 0, "a swap that failed is an error")
+    answers[-1] = "swapped in 0.50 s\n"
+    began = time.monotonic()
+    shutil.rmtree(root / "versions" / m1["version"])
+    done, was = swap("--rate", "2")
+    size = sum(p["size"] for p in m1["parts"] if p["sha256"] not in {q["sha256"] for q in m2["parts"]})
+    check(time.monotonic() - began >= size / 2e6 and was, f"{size} bytes at no more than 2 MB/s")
+    check(os.readlink(current) == f"versions/{m1['version']}", "a published build is installed as well")
+    # Two builds on, the version that flies keeps its files.
+    Served.root = v2
+    (root / "versions" / "another").mkdir()
+    (current / ".manifest.json").write_text(json.dumps(m1 | {"version": "another"}))
+    os.replace(root / "versions" / m1["version"], root / "versions" / "older")
+    current.unlink()
+    current.symlink_to("versions/older")
+    done, was = swap()
+    check(not was and "runs already" in done.stdout, "a build that flies already is not asked for")
+    check(os.readlink(current) == f"versions/{m2['version']}" and flies.poll() is None, "it is the one installed")
+    check(not (root / "versions" / "another").exists(), "a version that nothing runs is gone")
+    flies.stdin.close()
+    check(flies.wait(20) == 0, "a program with no flight to take over ends")
+    listener.close()
+    shutil.rmtree(short)
 
     # 4. Installed again: nothing fetched, nothing doubled.
     Served.asked.clear()
