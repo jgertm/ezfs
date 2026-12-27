@@ -79,7 +79,7 @@ fn far_buildings_are_averaged_and_nothing_else() -> io::Result<()> {
         let end = start + shader[start..].find(to).unwrap_or_else(|| panic!("{to} in hybrid.wgsl"));
         &shader[start..end]
     };
-    let code = [part("fn distance_at(", "fn water_at("), part("const FAR_BESIDE", "fn smoothed("), MAIN].concat();
+    let code = [part("fn distance_at(", "#if JUMPS"), part("const FAR_BESIDE", "@fragment"), MAIN].concat();
     // By day, late in twilight, and at night.
     for calm in [1.0, 0.25, 0.0] {
         let bindings = format!(

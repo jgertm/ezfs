@@ -593,8 +593,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 start.samples_asked = true;
             }
             "edges" if value == "off" => start.tuning.no_edges = true,
-            "edges" if value == "mask" => start.tuning.edge_mask = true,
-            "edges" => return Err(format!("edges={value}: off, or mask (where the edges are found once, in a pass of their own)")),
+            "edges" => return Err(format!("edges={value}: off")),
             "samples" => return Err(format!("samples={value}: 1 or 4, the counts WebGPU allows, or hybrid")),
             // The scene's multisampled targets narrowed, to time their
             // bytes a sample (`render::Tuning::narrow`): not for looking at.
