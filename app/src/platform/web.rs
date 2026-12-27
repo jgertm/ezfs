@@ -112,6 +112,11 @@ pub fn now() -> f64 {
     web_sys::window().map_or(0.0, |window| clock(&window))
 }
 
+/// `now`: the page has one thread.
+pub fn shared_clock() -> impl Fn() -> f64 + Clone + Send + 'static {
+    now
+}
+
 /// The time, POSIX ms, UTC.
 pub fn utc_ms() -> f64 {
     js_sys::Date::now()

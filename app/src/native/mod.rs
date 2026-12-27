@@ -236,6 +236,10 @@ impl Sim {
         let app = &mut *borrowed;
         app.counts_drawn = true;
         crate::frame(app, now);
+        // A held clock is the test's: nothing goes on while it moves it.
+        if platform::clock_held() {
+            app.renderer.submitted();
+        }
         if std::env::var_os("EZFS_STREAM_TRACE").is_some() {
             let end = platform::now();
             eprintln!("stream-frame,{began:.3},{:.3},{:.3},{}", now - began, end - now, app.completed);

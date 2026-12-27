@@ -25,6 +25,7 @@ mod foliage;
 mod thin;
 mod scopes;
 mod gpu;
+mod queue;
 pub mod landmark;
 pub mod memory;
 pub mod metering;
