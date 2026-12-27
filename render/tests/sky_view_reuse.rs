@@ -371,12 +371,14 @@ fn airglow(sight: &Path, air: &Air, h: f64, mu: f64) -> f64 {
 /// from height `eye`, its texels those of the table made at height h:
 /// the light's own in each, and the night sky's.
 fn by_night(air: &Air, texels: &[(usize, usize)], sights: &[Path], h: f64, eye: f64, e: f64) -> Vec<(f64, f64)> {
+    // The transfers' luminance of a light of 1 lx: over that of all of it.
+    let whole: f64 = air.luminance.iter().sum();
     let glows: Vec<f64> = sights.iter().enumerate().map(|(r, sight)| airglow(sight, air, eye, texel(0, r, h).0)).collect();
     texels
         .iter()
         .map(|&(c, r)| {
             let (mu, azimuth) = texel(c, r, h);
-            (air.seen(&sights[r], eye, mu, azimuth, e, DISC), glows[r])
+            (air.seen(&sights[r], eye, mu, azimuth, e, DISC) / whole, glows[r])
         })
         .collect()
 }
