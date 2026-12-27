@@ -89,14 +89,18 @@ text: LOW YO-YO
 done (not shown): the name of the lesson.
 
 ## low-yo-yo-1 down
-text: THE ENEMY STAYS AHEAD. NOSE DOWN INSIDE ITS TURN, AND CUT THE CORNER.
-done (not shown): nearer than 0.6 times the distance at the start.
+text: DIP A LITTLE, AT FULL POWER. THE SPEED CUTS THE CORNER.
+done (not shown): as fast as the enemy, or 0.4 of the radius of its turn below it.
 
-## low-yo-yo-2 up
-text: NOW UP AGAIN, BEHIND THE ENEMY.
-done (not shown): behind the enemy, in range, as fast as it, for 1.5 s.
+## low-yo-yo-2 inside
+text: FAST ENOUGH. NO LOWER. TURN INSIDE THE ENEMY.
+done (not shown): nearer than 0.7 times the distance at the start.
 
-## low-yo-yo-3 on your own
+## low-yo-yo-3 up
+text: NEAR ENOUGH. NOSE UP, TO BEHIND THE ENEMY.
+done (not shown): behind the enemy, nearer than the radius of its turn.
+
+## low-yo-yo-4 on your own
 text: YOUR TURN, WITHOUT THE MARK. CATCH THE ENEMY.
 done (not shown): as the step before.
 
@@ -200,6 +204,12 @@ text: CRASHED. TRY AGAIN.
 ## again-stalled
 text: STALLED. TRY AGAIN.
 
+## again-deep
+text: FAR TOO LOW. TRY AGAIN.
+
+## again-away
+text: TOO FAR FROM THE ENEMY. TRY AGAIN.
+
 ## again-lost
 text: THE ENEMY IS GONE. AGAIN.
 
@@ -213,6 +223,9 @@ done (not shown): one is off, but the player does what brings it back.
 
 ## coach-throttle-back
 text: {much} TOO FAST. THROTTLE BACK.
+
+## coach-climb
+text: {much} TOO FAST. NOSE UP.
 
 ## coach-full-throttle
 text: {much} TOO SLOW. FULL THROTTLE.
@@ -236,7 +249,7 @@ text: NOSE {much} TOO FAR BEHIND. TURN HARDER.
 text: NOSE {much} TOO FAR AHEAD. EASE THE TURN.
 
 ## cost-none
-text: ALL THREE WERE GOOD.
+text: NO MISTAKE COST YOU MUCH.
 done (not shown): after a repetition. The others say which of the three cost the most.
 
 ## cost-high

@@ -47,6 +47,8 @@ pub enum Done {
     Near(f64),
     /// Nearer than this share of the distance that the lesson starts at.
     Closed(f64),
+    /// So far below the enemy, in radii of its turn, or as fast as it.
+    Dipped(f64),
     /// Behind the enemy, this near, in radii of its turn.
     Caught(f64),
     /// The enemy ahead: the player no farther round from its tail than this,
@@ -217,17 +219,18 @@ pub const LESSONS: &[Lesson] = &[
     Lesson {
         id: "low-yo-yo",
         reps: REPS,
-        coached: false,
+        coached: true,
         steps: &[
-            Step { id: "low-yo-yo-1", start: Some(LATE), script: Script::Runs, right: true, guide: Guide::Low, done: Done::Closed(0.6), hints: &[Hint::Stall] },
-            Step { id: "low-yo-yo-2", start: None, script: Script::Runs, right: true, guide: Guide::Trail, done: Done::Caught(0.8), hints: &[Hint::Stall, Hint::Fast] },
-            Step { id: "low-yo-yo-3", start: Some(LATE), script: Script::Runs, right: false, guide: Guide::None, done: Done::Caught(0.8), hints: &[Hint::Stall, Hint::Fast] },
+            Step { id: "low-yo-yo-1", start: Some(LATE), script: Script::Runs, right: true, guide: Guide::Low, done: Done::Dipped(0.4), hints: &[Hint::Stall] },
+            Step { id: "low-yo-yo-2", start: None, script: Script::Runs, right: true, guide: Guide::Low, done: Done::Closed(0.7), hints: &[Hint::Stall] },
+            Step { id: "low-yo-yo-3", start: None, script: Script::Runs, right: true, guide: Guide::Trail, done: Done::Caught(0.85), hints: &[Hint::Stall] },
+            Step { id: "low-yo-yo-4", start: Some(LATE), script: Script::Runs, right: false, guide: Guide::None, done: Done::Caught(0.85), hints: &[Hint::Stall] },
         ],
     },
     Lesson {
         id: "barrel-roll",
         reps: REPS,
-        coached: false,
+        coached: true,
         steps: &[
             Step { id: "barrel-roll-1", start: Some(NEAR), script: Script::Reverses, right: true, guide: Guide::Over, done: Done::Risen, hints: &[Hint::Stall] },
             Step { id: "barrel-roll-2", start: None, script: Script::Reverses, right: true, guide: Guide::Down, done: Done::Behind(1.5, 0.8), hints: &[Hint::Stall, Hint::Fast, Hint::Far] },

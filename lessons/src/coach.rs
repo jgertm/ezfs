@@ -11,6 +11,7 @@ use sim::{Controls, State};
 
 use crate::guide::{Goal, RISES, SLOWS};
 use crate::limits::Limits;
+use crate::plan::Guide;
 
 /// How far each may be off, at the least: the height, as a share of the
 /// radius of the enemy's turn and of the range; the speed, as a share of the
@@ -22,6 +23,13 @@ const WIDE: f64 = 25.0;
 
 /// The most that the speed to come nearer at is over the enemy's.
 const NEARER: f64 = 1.2;
+
+/// In a dip under the enemy: how far below it to be, in radii of its turn;
+/// how fast, as shares of its speed; and how far behind it the nose may be,
+/// rad, for one as fast, and for one so slow that it cannot turn after it.
+const DIPS: (f64, f64) = (0.55, 0.07);
+const WINS: (f64, f64) = (0.85, 1.2);
+const TRAILS: (f64, f64) = (0.5, 0.9);
 
 /// One that is back in its range so soon, s, needs no word.
 const SOON: f64 = 4.0;
@@ -49,7 +57,7 @@ const STEEP: f64 = 1.05;
 const FURTHER: f64 = 0.25;
 
 /// A time out of the range that is not worth a word at the end, s.
-const SPARED: f64 = 1.5;
+const SPARED: f64 = 3.0;
 
 /// The most that one thing off counts for, in widths of its range.
 const MOST: f64 = 6.0;
@@ -113,6 +121,8 @@ pub enum Advice {
     /// Not yet, but the player does what brings them there.
     Keep,
     ThrottleBack,
+    /// Too fast and too low: height for speed.
+    Climb,
     FullThrottle,
     /// Too slow at full throttle: the turn takes the speed.
     EaseForSpeed,
@@ -128,7 +138,7 @@ impl Advice {
     pub fn part(self) -> Option<Part> {
         match self {
             Advice::Good | Advice::Keep => None,
-            Advice::ThrottleBack | Advice::FullThrottle | Advice::EaseForSpeed => Some(Part::Speed),
+            Advice::ThrottleBack | Advice::Climb | Advice::FullThrottle | Advice::EaseForSpeed => Some(Part::Speed),
             Advice::LessBank | Advice::NoseUp | Advice::NoseDown => Some(Part::Height),
             Advice::TurnHarder | Advice::EaseTheTurn => Some(Part::Nose),
         }
@@ -192,7 +202,7 @@ fn bearing(player: &State, enemy: &State, rate: f64, way: DVec3) -> f64 {
 
 /// The three against their ranges. `back`: how far behind the enemy the
 /// place to be is, m; `radius`: of the enemy's turn, m.
-fn seen(goal: Goal, (enemy, rate): (&State, f64), player: &State, back: f64, radius: f64) -> Seen {
+fn seen(guide: Guide, goal: Goal, (enemy, rate): (&State, f64), player: &State, back: f64, radius: f64) -> Seen {
     let up = player.pos.normalize();
     let range = enemy.pos.distance(player.pos).max(1.0);
     let (speed, theirs) = (player.vel.length(), enemy.vel.length());
@@ -210,6 +220,13 @@ fn seen(goal: Goal, (enemy, rate): (&State, f64), player: &State, back: f64, rad
     let leads = nose - bearing(player, enemy, rate, player.vel);
     let wide = NOSE + WIDE / range;
     let nose = Range::about(nose, bearing(player, enemy, rate, goal.at - player.pos) + leads, wide, wide);
+    if guide == Guide::Low {
+        let height = Range { low: -DIPS.0 * radius, high: -DIPS.1 * radius, ..height };
+        let trails = if speed.now < theirs { TRAILS.1 } else { TRAILS.0 };
+        return [height, Range { low: WINS.0 * theirs, high: WINS.1 * theirs, ..speed }, Range { low: nose.low.min(-trails), ..nose }];
+    }
+    // It climbs back to it with what the dip has won.
+    let speed = if guide == Guide::Trail { Range { low: speed.low.min(WINS.0 * theirs), ..speed } } else { speed };
     [height, speed, nose]
 }
 
@@ -246,8 +263,8 @@ fn missing(part: Part, over: bool, me: &Flown, limits: &Limits, rate: f64, said:
 
 impl Coach {
     /// The coach a frame of `dt` s later.
-    pub fn after(self, goal: Goal, (enemy, rate): (&State, f64), me: &Flown, limits: &Limits, (back, radius): (f64, f64), dt: f64) -> Coach {
-        let seen = seen(goal, (enemy, rate), me.state, back, radius);
+    pub fn after(self, (guide, goal): (Guide, Goal), (enemy, rate): (&State, f64), me: &Flown, limits: &Limits, (back, radius): (f64, f64), dt: f64) -> Coach {
+        let seen = seen(guide, goal, (enemy, rate), me.state, back, radius);
         let theirs = enemy.vel.length().max(1.0);
         let level = HEIGHT * (radius + enemy.pos.distance(me.state.pos));
         let matter = matters(&seen, theirs, level);
@@ -264,8 +281,16 @@ impl Coach {
             if matter[i].abs() < LEAST || returns { None } else { missing(PARTS[i], off > 0.0, me, limits, rate, self.advice) }
         };
         // One that is too fast cannot turn as tight: the speed comes first.
-        let fast = wants(Part::Speed as usize) == Some(Advice::ThrottleBack);
-        let wants = |i: usize| wants(i).filter(|&a| !(fast && a == Advice::TurnHarder));
+        // Speed and height are worth each other: too fast and too low is one
+        // thing to do, and so is too slow and too high.
+        let fast = seen[Part::Speed as usize].off() > 0.0 && matter[Part::Speed as usize] > LEAST;
+        let (low, high) = (seen[Part::Height as usize].off() < 0.0, seen[Part::Height as usize].off() > 0.0);
+        let wants = |i: usize| match wants(i) {
+            Some(Advice::TurnHarder) if fast => None,
+            Some(Advice::ThrottleBack) if low => Some(Advice::Climb),
+            Some(Advice::EaseForSpeed) if high => None,
+            a => a,
+        };
         // Only what the player could do better is a cost.
         let mut lost = self.lost;
         for i in (0..3).filter(|&i| wants(i).is_some()) {

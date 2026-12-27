@@ -26,7 +26,7 @@ The crate `lessons` holds the lessons as data, the script of the enemy, and the 
 | Turn well (`turn`) | Turns on the other side of the circle | Pull hard at full power, without a stall, until the enemy stays before the nose for 1.5 s | Stall |
 | Break turn (`break`) | Comes fast from behind, and shoots | Turn hard toward it at once, until it does not point at the player for 1.5 s | Two hits |
 | High yo-yo (`high-yo-yo`) | Turns hard and level. The player comes from behind, much too fast. | Go up over the turn, then come down behind the enemy and stay there for 2 s | Overshoot |
-| Low yo-yo (`low-yo-yo`) | Turns level, near its best. The player is far round behind it, and slow. | Dive inside its turn, then come up behind it, nearer than 0.8 of its turn radius | Overshoot |
+| Low yo-yo (`low-yo-yo`) | Turns level, near its best. The player is far round behind it, and slow. | Make a short and shallow dive, stay inside its turn below it, then come up behind it, nearer than 0.85 of its turn radius | Overshoot |
 | Barrel roll (`barrel-roll`) | Turns, then turns back after 1.5 s. The player is near and too fast. | Pull up and roll over its path, then come down behind it and stay there for 1.5 s | Overshoot |
 | Scissors (`scissors`) | Beside the player. Weaves over one course, across the player's path. | Fly slower and turn back at each pass, until the enemy is ahead for 1.5 s | Far out ahead of the enemy |
 | Merge (`merge`) | Comes head-on, a little to the side. After the pass, it turns to the player. | Turn before the pass, until the enemy is ahead for 1.5 s | The enemy points at the player from behind |
@@ -89,13 +89,19 @@ The view of the two good pilots must not become [dark](../session/README.md#the-
 
 ## The coach
 
-The coach ([coach.rs](src/coach.rs)) compares the player with three ranges. `Lesson::coached` starts it for a lesson. Pursuit has it.
+The coach ([coach.rs](src/coach.rs)) compares the player with three ranges. `Lesson::coached` starts it for a lesson. Pursuit and Low yo-yo have it.
 
 | Gauge | Value | Middle of the range | Width |
 |---|---|---|---|
 | ALTITUDE | The height above the enemy | The height of the mark | 0.06 of the sum of turn radius and distance. Too much speed permits more height, and too little speed permits less. |
 | AIRSPEED | The indicated airspeed | The speed at the mark | 0.1 of the speed of the enemy. Far away, the player can be faster by the speed that a closed throttle still removes. |
 | AIM | The angle from the enemy to the nose. It is more than zero ahead of the enemy in its turn. | The direction to the mark | 13° and more when the enemy is near |
+
+In the dive of the low yo-yo, the ranges are different:
+
+- ALTITUDE: from 0.07 to 0.55 of the turn radius below the enemy.
+- AIRSPEED: from 0.85 to 1.2 of the speed of the enemy.
+- AIM: also behind the enemy, by 29°, or by 52° for a player who is slower than the enemy.
 
 The ranges thus change with the distance, the speed of the enemy, and its turn.
 The mark goes ahead of the enemy or behind it, as in the pursuit curves of the source. The good pilots of the test set the widths.
@@ -105,13 +111,17 @@ The panel shows one sentence for the value that is the farthest out of its range
 1. The coach ignores a value that returns to its range in 4 s.
 2. It ignores a value that the player already corrects. An example is a closed throttle at too much speed.
 3. It gives too much speed before too small a turn, because a fast aircraft turns wide.
-4. It keeps a sentence for 2.5 s at minimum. A different value replaces it only if that value is 1.4 times as important.
+4. If the player is too fast and too low, it says to raise the nose. If the player is too slow and too high, it says to lower it.
+5. It keeps a sentence for 2.5 s at minimum. A different value replaces it only if that value is 1.4 times as important.
+
+In a lesson with the coach, a try ends when it is lost. The player is then more than 1.2 turn radii below the enemy, or 1.9 times as far from it as at the start.
 
 After a repetition, the panel shows the value that cost the most, with its mean error and its time.
 In a free try, the gauges continue. The coach then uses the marks of the guided steps, one after the other.
 
-`flown_test` also flies pilots with one fault: too fast, too high, too low, too far ahead, and too gentle. The coach must name that fault.
-It must correct a good pilot for less than 0.2 of the time.
+`flown_test` also flies pilots with one fault: too fast, too high, too low, too far ahead, or too gentle. The coach must name that fault.
+It must correct a good pilot for less than 0.3 of the time.
+In Low yo-yo, one pilot dives too deep with a throttle of 0.85. The coach must say so in 4 s. The same pilot must complete the lesson if it obeys the coach 1.5 s late.
 
 ## Change the words
 
@@ -123,6 +133,7 @@ It must correct a good pilot for less than 0.2 of the time.
 - In the high yo-yo, a pilot who closes the throttle early and adds power at the correct time can also stay behind the enemy. This pilot has less speed and height after it. The free try accepts this.
 - In the flight model, a turn at the stall limit is almost as quick as the best turn, if the wing does not stall. The Corsair turns at 0.251 rad/s and 0.255 rad/s.
   Thus Turn well teaches full power and a pull without a stall, not a best speed.
+- The climb of the low yo-yo must wait until the enemy is near. A player who climbs as soon as the speed is sufficient loses the speed again, and does not come nearer.
 - The low yo-yo saves time only if the player starts slower than the enemy. At the same speed, a level turn to the enemy is as quick. The lesson thus starts slow.
 - The enemy in Scissors flies straight when the player is behind it. An enemy that continued to weave would be harder to hold.
 - The lessons do not use the wind. The air is calm, at noon.
