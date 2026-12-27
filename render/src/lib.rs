@@ -34,6 +34,7 @@ pub mod shader;
 pub mod shadow;
 pub mod sky_view;
 mod slots;
+mod sun_shadow;
 pub mod terrain;
 mod terrain_order;
 mod buildings_order;

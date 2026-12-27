@@ -1,7 +1,8 @@
 // Where the terrain hides the sun: for every point of the heightfield
 // around the camera, how far above the ground a point there must be to
 // see the sun's centre over the terrain towards it. Marched every frame,
-// so that the shadows follow the sun; `terrain_shadow` in common.wgsl
+// so that the shadows follow the sun, but in a clear sky only a band of
+// its rows (render/src/sun_shadow.rs); `terrain_shadow` in common.wgsl
 // reads it.
 //
 // The heightfield is two levels of HEIGHTFIELD_SIZE by HEIGHTFIELD_SIZE
