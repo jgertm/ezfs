@@ -6877,7 +6877,7 @@ struct TileUniform {
 /// Cell 0 is what a tile is drawn with until its own has come: `NO_LAND`.
 struct LandAtlas {
     /// The cell of each tile of the land held, by its key.
-    cells: HashMap<u64, u32>,
+    cells: ids::KeyMap<u64, u32>,
     free: Vec<u32>,
 }
 
@@ -6896,7 +6896,7 @@ const NO_LAND: [f32; 3] = [0.12, 0.095, 0.045];
 
 impl LandAtlas {
     fn new(queue: &wgpu::Queue, texture: &wgpu::Texture) -> LandAtlas {
-        let atlas = LandAtlas { cells: HashMap::new(), free: (1..LAND_CELLS).rev().collect() };
+        let atlas = LandAtlas { cells: Default::default(), free: (1..LAND_CELLS).rev().collect() };
         atlas.write(queue, texture, 0, &vec![land::encode_snorm(NO_LAND); land::SIDE * land::SIDE]);
         atlas
     }
@@ -7188,7 +7188,7 @@ pub struct Renderer {
     _memory_ahead: Vec<wgpu::Buffer>,
     config: wgpu::SurfaceConfiguration,
     layouts: Layouts,
-    tiles: HashMap<u64, Tile>,
+    tiles: ids::KeyMap<u64, Tile>,
     /// The uniforms of the tiles and of the pavement's chunks.
     slots: Slots,
     landmarks: ids::KeyMap<u64, Landmark>,
@@ -7217,9 +7217,9 @@ pub struct Renderer {
     copying: Option<wgpu::CommandEncoder>,
     /// The tables of roads, each as `road::grid` lays it out, and the
     /// one for where there are none.
-    roads: HashMap<u64, RoadTable>,
+    roads: ids::KeyMap<u64, RoadTable>,
     /// Airports' pavement, by the key of the landmark's level.
-    pavement: HashMap<u64, PavedLevel>,
+    pavement: ids::KeyMap<u64, PavedLevel>,
     no_roads: RoadTable,
     /// What the roads' far field is read with (`RoadTable`).
     road_far_sampler: wgpu::Sampler,
@@ -7369,9 +7369,9 @@ pub struct Renderer {
     star_count: u32,
     /// The roadway lights of each landmark, by its number in the list of
     /// landmarks (a landmark's key is that times 256 and its level).
-    landmark_lamps: HashMap<u64, crate::landmark::Lamps>,
+    landmark_lamps: ids::KeyMap<u64, crate::landmark::Lamps>,
     /// Each landmark's lit window luminance, cd/m² (`Uniform::window`).
-    landmark_windows: HashMap<u64, f32>,
+    landmark_windows: ids::KeyMap<u64, f32>,
     /// One instance for each light drawn as a point this frame, in a
     /// buffer that grows as needed, and how many.
     lamps: wgpu::Buffer,
@@ -8242,21 +8242,21 @@ impl Renderer {
             stars: star_buffer(&device, stars),
             star_count: stars.len() as u32,
             lamps: lamp_buffer(&device, 256),
-            landmark_lamps: HashMap::new(),
-            landmark_windows: HashMap::new(),
+            landmark_lamps: Default::default(),
+            landmark_windows: Default::default(),
             lamp_count: 0,
             device,
             queue: Queue::new(queue),
             backend,
             config,
             layouts,
-            tiles: HashMap::new(),
+            tiles: Default::default(),
             slots: Slots::default(),
             landmarks: Default::default(),
             billboard_art,
             billboard_sampler,
-            roads: HashMap::new(),
-            pavement: HashMap::new(),
+            roads: Default::default(),
+            pavement: Default::default(),
             no_roads,
             road_far_sampler,
             road_styles,
@@ -9780,7 +9780,7 @@ impl Renderer {
     pub fn shadow_casting(&self) -> Option<shadow::Casting> {
         let (seen, cascades) = (self.casting_seen.as_ref()?, self.cascades?);
         let b = &self.bridges;
-        let drawn: std::collections::HashSet<u64> = b.drawn.keys.iter().copied().chain(b.split.tiles.iter().map(|tile| tile.0)).collect();
+        let drawn: ids::KeySet<u64> = b.drawn.keys.iter().copied().chain(b.split.tiles.iter().map(|tile| tile.0)).collect();
         // Each cell of each tile with something in it, and whether the
         // part of it each cascade takes (`prepare_bridge_casters`) was
         // drawn there.
@@ -9894,7 +9894,7 @@ impl Renderer {
         let drawn_as = Self::opaque_buildings(&self.bridges.held, keys, camera, pixel, self.buildings_detail, hybrid.then_some(large), !self.tuning.houses_full, far.filter(|_| hybrid));
         let b = &mut self.bridges;
         let keys: Vec<u64> = keys.iter().copied().filter(|k| b.held.contains_key(k)).collect();
-        let drawn: std::collections::HashSet<u64> = keys.iter().copied().collect();
+        let drawn: ids::KeySet<u64> = keys.iter().copied().collect();
         let extra: Vec<u64> = casters.iter().copied().filter(|k| b.held.contains_key(k) && !drawn.contains(k)).collect();
         let offsets: Vec<_> = keys.iter().chain(&extra).map(|key| &b.held[key]).map(|held| (held.tile, (held.origin - camera).as_vec3().extend(0.0).to_array())).collect();
         b.place(&self.queue, offsets);
@@ -9909,7 +9909,7 @@ impl Renderer {
     /// way are written again. With other tiles, with no room left, or with
     /// the camera `REORDERED` from where it was, all are, the nearest first
     /// in each section.
-    fn split_buildings(device: &wgpu::Device, copying: &mut Option<wgpu::CommandEncoder>, b: &mut crate::bridges::Bridges, keys: &[u64], drawn_as: &HashMap<u64, Vec<crate::bridges::CellDrawn>>, camera: glam::DVec3) {
+    fn split_buildings(device: &wgpu::Device, copying: &mut Option<wgpu::CommandEncoder>, b: &mut crate::bridges::Bridges, keys: &[u64], drawn_as: &ids::KeyMap<u64, Vec<crate::bridges::CellDrawn>>, camera: glam::DVec3) {
         use crate::bridges::{Place, SECTIONS, Written, parts};
         let mut tiles: Vec<(u64, Vec<crate::bridges::CellDrawn>)> = keys
             .iter()
@@ -9982,7 +9982,7 @@ impl Renderer {
     /// height, `Held::thinnest`), and none has begun to fade, by the
     /// pixel's size on the ground as the shader takes it, for a line of
     /// sight as shallow as any to the tile can be (`landmark_fade`).
-    fn opaque_buildings(held: &ids::KeyMap<u64, crate::bridges::Held>, keys: &[u64], camera: glam::DVec3, pixel: f32, detail: f32, large: Option<f32>, cheap: bool, far_pixel: Option<f32>) -> HashMap<u64, Vec<(u32, u32)>> {
+    fn opaque_buildings(held: &ids::KeyMap<u64, crate::bridges::Held>, keys: &[u64], camera: glam::DVec3, pixel: f32, detail: f32, large: Option<f32>, cheap: bool, far_pixel: Option<f32>) -> ids::KeyMap<u64, Vec<(u32, u32)>> {
         keys.iter()
             .filter_map(|&key| {
                 let h = held.get(&key).filter(|h| h.buildings)?;
@@ -10109,18 +10109,18 @@ impl Renderer {
 
     /// `Stats::drawn_bytes` for a view.
     fn drawn_bytes(&self, view: &View, tile_vertex_bytes: u64) -> u64 {
-        use std::collections::BTreeSet;
-        let tiles: BTreeSet<u64> = view.terrain.iter().map(|draw| draw.key).filter(|key| self.tiles.contains_key(key)).collect();
-        let tables: BTreeSet<u64> = view.terrain.iter().filter_map(|draw| draw.roads.map(|roads| roads.key)).chain(view.pavement.iter().filter_map(|draw| draw.roads.map(|roads| roads.key))).collect();
-        let landmarks: BTreeSet<u64> = view.landmarks.iter().chain(&view.casters).copied().collect();
-        let paved: BTreeSet<(u64, usize)> = view.pavement.iter().map(|draw| (draw.key, draw.chunk)).collect();
+        use ids::KeySet;
+        let tiles: KeySet<u64> = view.terrain.iter().map(|draw| draw.key).filter(|key| self.tiles.contains_key(key)).collect();
+        let tables: KeySet<u64> = view.terrain.iter().filter_map(|draw| draw.roads.map(|roads| roads.key)).chain(view.pavement.iter().filter_map(|draw| draw.roads.map(|roads| roads.key))).collect();
+        let landmarks: KeySet<u64> = view.landmarks.iter().chain(&view.casters).copied().collect();
+        let paved: KeySet<(u64, usize)> = view.pavement.iter().map(|draw| (draw.key, draw.chunk)).collect();
         let paved_bytes: u64 = paved
             .iter()
             .filter_map(|(key, n)| self.pavement.get(key).and_then(|level| level.chunks.get(*n)))
             .map(|chunk| chunk.vertices.size() + chunk.indices.size())
             .sum();
         let slot_bytes = crate::bridges::SLOT_BYTES;
-        let bridges: BTreeSet<u64> = view.bridges.iter().copied().collect();
+        let bridges: KeySet<u64> = view.bridges.iter().copied().collect();
         // Tiles held only for their shadows, and the indices copied together
         // for each cascade.
         let casting_bytes = view
@@ -12257,7 +12257,7 @@ impl Renderer {
             let mut kinds: [Vec<std::ops::Range<u32>>; 2] = Default::default();
             let mut tiles = Vec::new();
             // The tiles chosen for this cascade (`View::bridge_cascaded`).
-            let cast: std::collections::HashSet<u64> = view.bridge_cascaded[layer].iter().copied().collect();
+            let cast: ids::KeySet<u64> = view.bridge_cascaded[layer].iter().copied().collect();
             // With the sun down where the cascade shades, nothing casts.
             if f64::from(sunlit_from) <= shadow::shaded_to(cascade) && shadow::sunlit(cascade, view.ground.up, view.ground.altitude, view.ground.radius + view.ground.height.max(MIN_HEIGHT), view.sun.direction, view.sun.radius) {
                 // Of the tiles chosen for the cascade
