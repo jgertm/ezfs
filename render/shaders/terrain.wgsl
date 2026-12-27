@@ -221,13 +221,16 @@ const CROWN: f32 = 14.0;
 // (`land::encode_snorm`).
 // The place in the tile is rounded to the 1/256 texel that a filter reads
 // to, before the cell's is added: the sum is then exact, and the colour
-// is the same in whichever cell the tile is.
+// is the same in whichever cell the tile is. Where a triangle covers a part
+// of a pixel and not its middle, the place there can be outside the tile, by
+// many samples far off: it is held to the tile, or the colour would be from
+// the cell beside it, of a tile that may be anywhere.
 // What people have put over the land is laid on that before the mottling:
 // `cover`, the last value of the tile's surface, is 0 for none, or above,
 // where there is water, and runs down to -1, a garden at a third of the
 // way, asphalt at two and concrete at the end.
 fn land(grid: vec2f, g: vec2f, grain: f32, cover: f32) -> vec3f {
-    let texel = round(grid * tile.land.x * 256.0) / 256.0 + tile.land.yz;
+    let texel = round(clamp(grid, vec2f(0.0), vec2f(256.0)) * tile.land.x * 256.0) / 256.0 + tile.land.yz;
     let root = 0.5 * textureSampleLevel(wave_tiles, wave_sampler, texel / 256.0, i32(tile.land.w), 0.0).rgb + 0.5;
     let at = -3.0 * cover;
     let paved = saturate(at - 1.0);
