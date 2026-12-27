@@ -365,15 +365,12 @@ impl<'a> Lit<'a> {
                 let ([x, y], r) = heights.place(n, [middle(i, light.w_axis.x), middle(i, light.w_axis.y)], [half + reach; 2]);
                 (squares(x, r[0]), squares(y, r[1]))
             });
-            // Along x, then along y.
-            let highest = |held: &[f32]| held.iter().fold(NO_TOP, |a, b| a.max(*b));
-            let mut rows = [[NO_TOP; HEIGHTS]; TOPS];
-            for (y, row) in heights.held[n * HEIGHTS * HEIGHTS..][..HEIGHTS * HEIGHTS].chunks_exact(HEIGHTS).enumerate() {
-                for (x, rows) in rows.iter_mut().enumerate() {
-                    rows[y] = highest(&row[at[x].0.clone()]);
-                }
+            // Along y, whole rows at once, then along x.
+            let mut bands = [[NO_TOP; HEIGHTS]; TOPS];
+            for (band, (_, y)) in bands.iter_mut().zip(&at) {
+                heights.held[n * HEIGHTS * HEIGHTS..][y.start * HEIGHTS..y.end * HEIGHTS].chunks_exact(HEIGHTS).for_each(|row| highest_of(band, row));
             }
-            std::array::from_fn(|i| highest(&rows[i % TOPS][at[i / TOPS].1.clone()]) + higher)
+            std::array::from_fn(|i| bands[i / TOPS][at[i % TOPS].0.clone()].iter().fold(NO_TOP, |a, b| if *b > a { *b } else { a }) + higher)
         })
     }
 

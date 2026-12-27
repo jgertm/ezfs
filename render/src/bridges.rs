@@ -728,7 +728,7 @@ pub(crate) struct Bridges {
     /// Tiles not put on the GPU because the arenas are as large as the
     /// device allows (`Ranges::most`), and not dropped since: wanted, and
     /// not drawn.
-    pub refused: std::collections::HashSet<u64>,
+    pub refused: ids::KeySet<u64>,
 }
 
 impl Bridges {

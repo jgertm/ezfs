@@ -84,6 +84,8 @@ pub struct Lights {
     near_of: Option<(Vec<usize>, bool, usize)>,
     /// Where the eye last was, and what it had in view (`lamps`).
     seen_from: Option<(DVec3, render::glare::Field)>,
+    /// How many lamps the last frame had: room for this one's.
+    lamps: usize,
     /// The roadway lights of landmarks that have arrived and are not yet
     /// in the renderer, by the landmark's number in the list: they light
     /// its deck.
@@ -240,6 +242,7 @@ impl Lights {
             self.near_of = Some((chosen.draws, day, self.placed.len()));
         }
         laps.lap("lamps: sorted");
+        out.reserve(self.lamps);
         for &n in &self.near {
             let position = self.drawn[n as usize];
             if !field.holds(position - eye) {
@@ -265,6 +268,7 @@ impl Lights {
             }
         }
         self.seen_from = Some((eye, field));
+        self.lamps = out.len();
         laps.lap("lamps: seen");
     }
 
