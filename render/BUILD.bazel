@@ -204,6 +204,7 @@ rust_test(
     ("haze", "a_kept_sky_view_is_within_its_tolerance_in_haze"),
     ("volume", "a_kept_haze_volume_is_within_its_tolerance"),
     ("night", "a_table_kept_at_night_is_within_a_step_of_the_picture"),
+    ("unlit", "no_city_glows_while_the_camera_may_go_on"),
 ]]
 
 # Writes the waves' tiles: //assets/waves:tiles, `waves::tiles`.

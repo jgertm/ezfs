@@ -21,11 +21,13 @@
 //!   the city's lights are off (`gpu::DAY_ELEVATION`);
 //! - at night, the sun lower than that, the sun and the moon each within
 //!   `NIGHT_TURN` of where they were, and the camera within
-//!   `GLOW_TRAVEL` of where it was, for the city's glow; and the limits
+//!   `GLOW_TRAVEL` of where it was, for the city's glow, or anywhere
+//!   while the sky keeps the city's lights off (`UNLIT`); and the limits
 //!   on the climb and the horizon below `NIGHT_CLIMB` as wide;
 //! - the camera's height, at least `MIN_HEIGHT` above the sphere the sky
 //!   is drawn on, within `CLIMB` of it in ln h, and the horizon's angle
-//!   within `HORIZON_SHIFT`;
+//!   within `HORIZON_SHIFT`; or, however low, both radii the same in the
+//!   32-bit floats of the shaders (`radii`), which make the same table;
 //! - the planet's radius under the camera within `RADIUS_DRIFT`, and
 //!   the sun's light within `LIGHT_DRIFT`, relative;
 //! - the air and the renderer's tuning as they were (`Renderer`
@@ -166,14 +168,35 @@ fn same_light(a: &[f32; 3], b: &[f32; 3]) -> bool {
     a.iter().zip(b).all(|(a, b)| ((b - a).abs() as f64) <= LIGHT_DRIFT * (*a as f64).abs())
 }
 
-/// Whether the night at `now` is that at `made`, within the rule.
+/// The sun's elevation, degrees, from which the sky is too bright for any
+/// photocell to switch the city's lights on (`city_night`, common.wgsl), the
+/// highest that the camera may then be, m, and the least of the sun's light
+/// outside the air, lx, which an eclipse takes: half of the whole.
+pub const UNLIT: f64 = 0.0;
+pub const UNLIT_HEIGHT: f64 = 3000.0;
+pub const UNLIT_LIGHT: f64 = 64_000.0;
+
+/// Whether no city glows in the air: `GLOW_TRAVEL` is then no limit.
+fn unlit(made: &Made) -> bool {
+    let light = Vec3::from(made.sun_light).dot(Vec3::new(0.2126, 0.7152, 0.0722)) as f64;
+    made.sun_elevation >= UNLIT && made.height <= UNLIT_HEIGHT && light >= UNLIT_LIGHT
+}
+
+/// Whether the night at `now` is that at `made`, within the rule, but for
+/// how far the camera moved.
 fn same_night(made: &Night, now: &Night) -> bool {
     let turned = |a: Vec3, b: Vec3| a.as_dvec3().distance(b.as_dvec3()) <= NIGHT_TURN.to_radians();
     turned(made.sun, now.sun)
         && turned(made.moon, now.moon)
-        && made.camera.distance(now.camera) <= GLOW_TRAVEL
         && same_light(&made.moon_light, &now.moon_light)
         && same_light(&made.sky, &now.sky)
+}
+
+/// The radii of the camera and of the planet as the shaders have them
+/// (`gpu::FrameUniform::sky_x`, `sky_y`): half a metre is the least step of
+/// 32-bit floats so far from the planet's centre.
+pub fn radii(made: &Made) -> [f32; 2] {
+    [(made.radius + made.height) as f32, made.radius as f32]
 }
 
 /// Whether a table made for `made` stands for the sky at `now` within
@@ -185,14 +208,15 @@ pub fn holds(made: &Made, now: &Made) -> bool {
     let high = made.height >= MIN_HEIGHT && now.height >= MIN_HEIGHT;
     let lights = match (is_day(made), is_day(now)) {
         (true, true) => (now.sun_elevation - made.sun_elevation).abs() <= sun_turn(made.sun_elevation.min(now.sun_elevation)) && same_exposure(made, now, REEXPOSED_DAY),
-        (false, false) => same_night(&made.night, &now.night) && same_exposure(made, now, REEXPOSED),
+        (false, false) => same_night(&made.night, &now.night) && (unlit(made) && unlit(now) || made.night.camera.distance(now.night.camera) <= GLOW_TRAVEL) && same_exposure(made, now, REEXPOSED),
         _ => false,
     };
     let part = climb_kept(is_day(made));
     let climb = (now.height / made.height).ln().abs() <= part * CLIMB;
     let horizon = (horizon(now.height, now.radius) - horizon(made.height, made.radius)).abs() <= part * HORIZON_SHIFT;
     let radius = (now.radius - made.radius).abs() <= RADIUS_DRIFT;
-    clear && high && lights && climb && horizon && radius && same_light(&made.sun_light, &now.sun_light)
+    let seen_alike = radii(made) == radii(now) || (high && climb && horizon && radius);
+    clear && lights && seen_alike && same_light(&made.sun_light, &now.sun_light)
 }
 
 /// The share of `CLIMB` and `HORIZON_SHIFT` kept by day or at night.
@@ -230,10 +254,17 @@ mod tests {
             let [low, high] = kept_heights(h, R, true);
             assert!(low <= h.max(MIN_HEIGHT) && high > h, "{h}: {low} {high}");
             assert!(holds(&at(h, 30.0), &at(high * (1.0 - 1e-12), 30.0)), "{h}");
-            assert!(!holds(&at(h, 30.0), &at(high * (1.0 + 1e-6), 30.0)), "{h}");
+            let above = at(high * (1.0 + 1e-6), 30.0);
+            assert_eq!(holds(&at(h, 30.0), &above), radii(&at(h, 30.0)) == radii(&above), "{h}");
         }
         assert!(holds(&at(1000.0, 30.0), &at(1000.0, 30.0 + 0.99 * sun_turn(30.0))));
         assert!(!holds(&at(1000.0, 30.0), &at(1000.0, 30.0 + 1.01 * sun_turn(30.0))));
+        // Low down, half a metre up or down is another table, by day and at
+        // night, and less is the same one.
+        for (height, elevation) in [(-1.0, 30.0), (0.0, 30.0), (30.0, 30.0), (30.0, -30.0)] {
+            let step = |by: f64| holds(&at(height + 0.2, elevation), &at(height + 0.2 + by, elevation));
+            assert!(step(0.2) && step(-0.2) && !step(0.6) && !step(-0.6), "{height} {elevation}");
+        }
         // A table made at a night's exposure does not serve the day.
         let exposed = |times: f32| {
             let day = at(1000.0, 30.0);
@@ -257,6 +288,10 @@ mod tests {
         assert!(holds(&made, &made));
         assert!(night(&|n| n.camera.x += 0.9 * GLOW_TRAVEL));
         assert!(!night(&|n| n.camera.x += 1.1 * GLOW_TRAVEL));
+        // With the sun up no city glows: the camera may go on.
+        let gone = |made: Made| holds(&made, &Made { night: Night { camera: made.night.camera + DVec3::X * 1.0e3, ..made.night }, ..made });
+        assert!(gone(at(1000.0, 1.0)));
+        assert!(!gone(at(1000.0, -1.0)) && !gone(at(9000.0, 1.0)) && !gone(Made { sun_light: [1.0e4; 3], ..at(1000.0, 1.0) }));
         assert!(night(&|n| n.sun = turned(n.sun, 0.9 * NIGHT_TURN)));
         assert!(!night(&|n| n.sun = turned(n.sun, 1.1 * NIGHT_TURN)));
         assert!(!night(&|n| n.moon = turned(n.moon, 1.1 * NIGHT_TURN)));
