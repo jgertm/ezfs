@@ -20,7 +20,10 @@ rust_library(
     name = "laps",
     srcs = glob(
         ["src/**/*.rs"],
-        exclude = ["src/ids.rs"],
+        exclude = [
+            "src/ids.rs",
+            "src/shards.rs",
+        ],
     ),
     visibility = ["//visibility:public"],
     deps = [
@@ -33,4 +36,14 @@ rust_test(
     name = "laps_test",
     size = "small",
     crate = ":laps",
+)
+
+# The items that one shard of a test takes. The data tools do not see it, so
+# that a change to it builds no data.
+rust_library(
+    name = "shards",
+    testonly = True,
+    srcs = ["src/shards.rs"],
+    crate_root = "src/shards.rs",
+    visibility = ["//visibility:public"],
 )

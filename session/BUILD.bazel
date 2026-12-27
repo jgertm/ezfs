@@ -544,10 +544,13 @@ rust_test(
     edition = "2024",
     # Its pools have the threads its tag gives it (laps::parallel).
     env = {"EZFS_THREADS": "8"},
+    # One aircraft to a shard: as many as `SPUN` has.
+    shard_count = 5,
     tags = ["cpu:8"],
     deps = [
         "//flightlab",
         "//laps",
+        "//laps:shards",
         "//sim",
         "@crates//:glam",
     ],

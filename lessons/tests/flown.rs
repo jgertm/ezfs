@@ -213,12 +213,7 @@ fn fly(ac: &Aircraft, lesson: usize, pilot: Pilot, place: &Place) -> Went {
 
 /// The lessons that this shard of the test flies: one each.
 fn mine() -> impl Iterator<Item = usize> + Clone {
-    let number = |name| std::env::var(name).ok().and_then(|v| v.parse::<usize>().ok());
-    let (index, of) = (number("TEST_SHARD_INDEX").unwrap_or(0), number("TEST_TOTAL_SHARDS").unwrap_or(1));
-    if let Ok(status) = std::env::var("TEST_SHARD_STATUS_FILE") {
-        std::fs::write(status, "").expect("the status file");
-    }
-    (0..LESSONS.len()).filter(move |n| n % of == index)
+    shards::mine(LESSONS.len())
 }
 
 #[test]

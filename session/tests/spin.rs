@@ -12,6 +12,13 @@ use sim::{Aircraft, Controls, Earth, State, step, telemetry};
 
 const HEIGHT: f64 = 5000.0;
 
+/// The aircraft that go into a spin and are flown on the stick and the
+/// rudder, the loads of the turns that they spin from, and how many of the
+/// tries must be spins. An SR22 at 5 g is beyond its engine. The nose of
+/// the T-38A comes down from a stall as the pull on the stick ends
+/// (T.O. 1T-38A-1, section VI). A shard of the test takes one aircraft.
+const SPUN: [(&str, &[f64], usize); 5] = [("f4u", &[1.0, 3.0, 5.0], 16), ("bf109", &[3.0, 5.0], 8), ("pc21", &[3.0, 5.0], 8), ("sr22", &[3.0], 4), ("t38a", &[3.0, 5.0], 0)];
+
 fn aircraft(id: &str) -> Aircraft {
     Aircraft::from_json(&std::fs::read_to_string(format!("assets/aircraft/{id}/flight.json")).unwrap()).unwrap()
 }
@@ -102,37 +109,31 @@ fn spins(id: &str, loads: &[f64], turns: &[f64]) -> Vec<(Entry, Spin)> {
     told
 }
 
+#[test]
+fn every_aircraft_leaves_a_spin() {
+    for (id, loads, least) in shards::mine(SPUN.len()).map(|n| SPUN[n]) {
+        let told = spins(id, loads, &[1.0, 4.0]);
+        // It still spins for a pilot who wants it to.
+        let spun: Vec<_> = told.iter().filter(|(entry, spin)| spin.spun.abs() >= entry.turns).collect();
+        assert!(spun.len() >= least, "{id}: {} of {} spun", spun.len(), told.len());
+        for (entry, spin) in &told {
+            assert!(spin.out.is_some(), "{id} {entry:?}: {spin:?}");
+        }
+        if id == "f4u" {
+            as_the_handbook_says(&spun);
+        } else {
+            // For these no measured recovery was found.
+            assert!(told.iter().all(|(_, spin)| spin.out.unwrap()[0] < 3.0), "{id}: {told:?}");
+        }
+    }
+}
+
 /// The handbook's spins, and the same with full power, which held the F4U
 /// flat for as long as it had height.
-#[test]
-fn the_corsair_leaves_a_spin_as_its_handbook_says() {
-    let told = spins("f4u", &[1.0, 3.0, 5.0], &[1.0, 4.0]);
-    // It still spins for a pilot who wants it to.
-    let spun: Vec<_> = told.iter().filter(|(entry, spin)| spin.spun.abs() >= entry.turns).collect();
-    assert!(spun.len() >= 16, "{} of {} spun", spun.len(), told.len());
-    for (entry, spin) in &told {
-        assert!(spin.out.is_some(), "{entry:?}: {spin:?}");
-    }
+fn as_the_handbook_says(spun: &[&(Entry, Spin)]) {
     let idle: Vec<f64> = spun.iter().filter(|(entry, _)| entry.throttle == 0.0 && entry.turns == 4.0).map(|(_, spin)| spin.out.unwrap()[0]).collect();
     let mean = idle.iter().sum::<f64>() / idle.len() as f64;
     println!("{mean:.2} turns on average, 1.5 in the handbook");
     assert!(idle.len() >= 4 && mean < 1.5, "{idle:?}");
     assert!(spun.iter().all(|(_, spin)| spin.alpha < 80.0), "flat");
-}
-
-/// The other aircraft that go into a spin and are flown on the stick and
-/// the rudder. For these no measured recovery was found. The T-38A's nose
-/// comes down from a stall as the pull on the stick ends (T.O. 1T-38A-1,
-/// section VI).
-#[test]
-fn the_others_leave_a_spin() {
-    let mut spun = 0;
-    // An SR22 at 5 g is beyond its engine.
-    for (id, loads) in [("bf109", &[3.0, 5.0][..]), ("pc21", &[3.0, 5.0]), ("sr22", &[3.0]), ("t38a", &[3.0, 5.0])] {
-        for (entry, spin) in spins(id, loads, &[1.0, 4.0]) {
-            spun += (spin.spun.abs() >= entry.turns) as usize;
-            assert!(spin.out.is_some_and(|out| out[0] < 3.0), "{id} {entry:?}: {spin:?}");
-        }
-    }
-    assert!(spun >= 12, "{spun} spun");
 }
