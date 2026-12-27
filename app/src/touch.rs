@@ -73,7 +73,9 @@ fn get(object: &JsValue, key: &str) -> JsValue {
     Reflect::get(object, &JsValue::from_str(key)).unwrap_or(JsValue::UNDEFINED)
 }
 
-fn number(object: &JsValue, key: &str) -> f64 {
+/// An event's number as the browser gives it. A finger's `pointerId` on an
+/// iPhone has more digits than an f32 holds.
+pub(crate) fn number(object: &JsValue, key: &str) -> f64 {
     get(object, key).as_f64().unwrap_or(0.0)
 }
 

@@ -827,3 +827,46 @@ fn an_iphone_with_its_toolbar_shown_and_hidden() -> io::Result<()> {
     }
     Ok(())
 }
+
+/// The menu under a finger whose id is as long as an iPhone's, which an
+/// f32 does not hold: a drag scrolls the rows, and a tap opens one.
+/// Chrome gives its own fingers short ids, so the page's script makes
+/// these events. A browser test: the ids come through the page's
+/// listeners.
+#[test]
+fn a_finger_with_a_long_id_scrolls_and_taps_the_menu() -> io::Result<()> {
+    let (_server, mut chrome) = open(&format!("wind=0,0&{}&{}", page::COARSE, page::DAY))?;
+    let c = &mut chrome;
+    c.evaluate(
+        "window.finger = (kind, x, y) => document.getElementById('view').dispatchEvent(new PointerEvent('pointer' + kind, \
+         {pointerId: 1234567891, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true})); \
+         window.drawn = () => JSON.parse(document.body.dataset.touch ?? '{}').drawn; \
+         window.middle = i => { const [l, t, r, b] = drawn().rows[i]; return [(l + r) / 2, (t + b) / 2]; }; true",
+    )?;
+    Hands::new().tap(c, 9, (PHONE.0 as f64 / 2.0, 40.0))?;
+    c.wait_for("JSON.parse(document.body.dataset.touch ?? '{}').shown === true", c.patience())?;
+    for (size, by) in [(PHONE, 2), ((390, 699), 3)] {
+        emulate(c, size)?;
+        settle(c)?;
+        let point = at(c, Side::Right, "pause")?;
+        Hands::new().tap(c, 3, point)?;
+        wait_menu(c, "Paused")?;
+        settle(c)?;
+        let first = "drawn().first";
+        assert_eq!(c.evaluate(first)?, 0);
+        c.evaluate(&format!(
+            "(() => {{ const [x, y] = middle({by}), to = middle(0)[1]; finger('down', x, y); finger('move', x, (y + to) / 2); \
+             finger('move', x, to); finger('up', x, to); return true; }})()"
+        ))?;
+        settle(c)?;
+        assert_eq!(c.evaluate(first)?, by, "{size:?}: the rows follow the finger");
+        // The first row shown is now the one that opens a screen.
+        let opens = page::pause(c)?["actions"][by]["screen"].clone();
+        c.evaluate("(() => { const [x, y] = middle(0); finger('down', x, y); finger('up', x, y); return true; })()")?;
+        wait_menu(c, opens.as_str().expect("a row that opens a screen"))?;
+        let point = at(c, Side::Right, "pause")?;
+        Hands::new().tap(c, 3, point)?;
+        c.wait_for("!document.body.dataset.menu", c.patience())?;
+    }
+    Ok(())
+}
