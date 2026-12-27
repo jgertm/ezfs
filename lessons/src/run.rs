@@ -14,7 +14,7 @@ use crate::broke::{Broke, HARD, Slip};
 use crate::coach::{Coach, Cost, Flown};
 use crate::guide;
 use crate::limits::{Limits, Turn, beside};
-use crate::plan::{Done, GUIDED, Hint, LESSONS, Lesson, Step};
+use crate::plan::{Done, GUIDED, Guide, Hint, LESSONS, Lesson, Step};
 use crate::script::{self, Script};
 use crate::situation::Situation;
 
@@ -72,6 +72,11 @@ const LOSES: f64 = 3.5;
 /// from the last one lets go first.
 const LETS_GO: f64 = 1.5;
 
+/// As slow as this share of the enemy's speed is slow enough in the
+/// scissors, and this share of the height of a yo-yo is down.
+const SLOW: f64 = 0.9;
+const LOW: f64 = 0.35;
+
 /// How long a step runs before an overshoot counts, s.
 const SETTLED: f64 = 1.0;
 
@@ -127,6 +132,9 @@ pub struct Run {
     /// The break turn of this repetition, and until it begins, of the one before.
     #[serde(default)]
     pub broke: Broke,
+    /// What the step's words ask for first is done: the others are said.
+    #[serde(default)]
+    pub then: bool,
     pub ended: bool,
 }
 
@@ -158,7 +166,7 @@ impl Run {
     pub fn new(lesson: usize, rep: usize) -> Run {
         let step = if rep < GUIDED { 0 } else { LESSONS[lesson].steps.len() - 1 };
         let reads = if rep == 0 || rep == GUIDED { READS } else { READY };
-        Run { lesson, step, rep, won: 0.0, erred: false, since: 0.0, held: 0.0, stalled: 0.0, top: 0.0, fault: None, again: 0.0, reads, mistakes: 0, place: true, hint: None, hinted: 0.0, rate: 0.0, at: if rep < GUIDED { step } else { 0 }, coach: Coach::default(), cost: None, broke: Broke::default(), ended: false }
+        Run { lesson, step, rep, won: 0.0, erred: false, since: 0.0, held: 0.0, stalled: 0.0, top: 0.0, fault: None, again: 0.0, reads, mistakes: 0, place: true, hint: None, hinted: 0.0, rate: 0.0, at: if rep < GUIDED { step } else { 0 }, coach: Coach::default(), cost: None, broke: Broke::default(), then: false, ended: false }
     }
 
     pub fn lesson(&self) -> &'static Lesson {
@@ -332,6 +340,18 @@ pub fn met(step: &Step, limits: &Limits, guns: &Guns, run: &Run, s: &Situation, 
     }
 }
 
+/// Whether the first thing that a step's words say is done, and they are
+/// others from here on (`words::said`): the enemy passed, the player as slow
+/// as the scissors want, or down again near the enemy's height.
+fn then(step: &Step, limits: &Limits, s: &Situation) -> bool {
+    match step.guide {
+        Guide::Meet => s.closure < 0.0,
+        Guide::Weave => s.speed < SLOW * s.enemy_speed,
+        Guide::Down => s.above < LOW * guide::height(limits, step.script),
+        _ => false,
+    }
+}
+
 /// The hint that the situation calls for.
 fn hint(run: &Run, limits: &Limits, me: &Flown, s: &Situation, firing: bool, (near, reach): (f64, f64)) -> Option<Hint> {
     let step = run.step();
@@ -405,6 +425,7 @@ pub fn advance(run: Run, ac: &Aircraft, limits: &Limits, me: &Flown, combat: &Co
     let s = Situation::of(player, &e.state);
     let step = run.step();
     let run = Run { since: run.since + dt, rate: run.rate + (turns - run.rate) * (dt / SMOOTHS).min(1.0), top: run.top.max(s.above), stalled: if stalled { run.stalled + dt } else { 0.0 }, ..run };
+    let run = Run { then: run.then || then(step, limits, &s), ..run };
     let run = if run.hunted() { Run { broke: broken(&run, limits, &e.state, &s, player, dt), ..run } } else { run };
     let run = coached(run, limits, guns, &e.state, &s, me, dt);
     let phase = run.lesson().steps[run.at].done;
@@ -452,7 +473,7 @@ pub fn advance(run: Run, ac: &Aircraft, limits: &Limits, me: &Flown, combat: &Co
     if done {
         // A kill ends what leads up to it as well.
         let last = shot || run.step + 1 >= run.lesson().steps.len() - 1;
-        return if last { Run { won: WON, hint: None, cost: run.lesson().coached.then(|| run.coach.cost()), ..run } } else { Run { step: run.step + 1, at: run.step + 1, since: 0.0, held: 0.0, hint: None, hinted: 0.0, ..run } };
+        return if last { Run { won: WON, hint: None, cost: run.lesson().coached.then(|| run.coach.cost()), ..run } } else { Run { step: run.step + 1, at: run.step + 1, then: false, since: 0.0, held: 0.0, hint: None, hinted: 0.0, ..run } };
     }
     // A hint comes when it has been meant for a while, and then stays a while.
     let meant = hint(&run, limits, me, &s, combat.firing(), (guns.converge, guns.range));

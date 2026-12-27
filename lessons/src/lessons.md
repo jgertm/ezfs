@@ -120,6 +120,10 @@ done (not shown): the height is won, or part of it and the closure is gone.
 text: ROLL TOWARD THE ENEMY. LET THE NOSE COME DOWN BEHIND IT.
 done (not shown): behind the enemy, in range, as fast as it, for 2 s.
 
+## high-yo-yo-2-then down there
+text: LOW ENOUGH. NOW STAY BEHIND THE ENEMY.
+done (not shown): as the step before. These words replace it when most of the height is gone.
+
 ## high-yo-yo-3 on your own
 text: YOUR TURN, WITHOUT THE MARK. STAY BEHIND THE ENEMY.
 done (not shown): as the step before, any way that works.
@@ -156,6 +160,10 @@ done (not shown): the height is won, or part of it and the closure is gone.
 text: COME DOWN ON THE OTHER SIDE, BEHIND THE ENEMY.
 done (not shown): behind the enemy, in range, as fast as it, for 1.5 s.
 
+## barrel-roll-2-then down there
+text: LOW ENOUGH. NOW STAY BEHIND THE ENEMY.
+done (not shown): as the step before. These words replace it when most of the height is gone.
+
 ## barrel-roll-3 on your own
 text: YOUR TURN, WITHOUT THE MARK. DO NOT FLY PAST THE ENEMY.
 done (not shown): as the step before.
@@ -167,6 +175,10 @@ done (not shown): the name of the lesson.
 ## scissors-1 turn back
 text: LESS POWER. TURN BACK EACH TIME YOU CROSS. WHO IS SLOWER WINS.
 done (not shown): the enemy is ahead.
+
+## scissors-1-then slow
+text: SLOW ENOUGH. TURN BACK EACH TIME YOU CROSS.
+done (not shown): as the step before. These words replace it when the aircraft is slower than the enemy.
 
 ## scissors-2 behind it
 text: THE ENEMY IS AHEAD. NOW STAY BEHIND IT.
@@ -183,6 +195,10 @@ done (not shown): the name of the lesson.
 ## merge-1 lead turn
 text: THE ENEMY COMES HEAD-ON. TURN TO ITS TAIL BEFORE YOU PASS IT.
 done (not shown): the enemy is ahead.
+
+## merge-1-then passed
+text: YOU PASSED IT. KEEP THE TURN, TO ITS TAIL.
+done (not shown): as the step before. These words replace it when the enemy has passed.
 
 ## merge-2 behind it
 text: THE ENEMY IS AHEAD. NOW STAY BEHIND IT.

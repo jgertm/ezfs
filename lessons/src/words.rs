@@ -195,6 +195,7 @@ fn said(run: &Run, family: Family) -> &'static str {
         _ if run.won > 0.0 => "good",
         (_, Some(h)) => hint(h),
         _ if !run.says() => return "",
+        _ if run.then => return words(&format!("{}-then", run.step().id), family),
         _ => run.step().id,
     };
     words(id, family)
@@ -230,7 +231,7 @@ mod tests {
         let parts = [Part::Height, Part::Speed, Part::Nose];
         let costs = parts.iter().flat_map(|&p| [Cost::of(p, 1.0), Cost::of(p, -1.0)]).chain([Cost(None)]).map(cost);
         let coach = [Advice::Good, Advice::Keep, Advice::ThrottleBack, Advice::Climb, Advice::FullThrottle, Advice::EaseForSpeed, Advice::LessBank, Advice::NoseUp, Advice::NoseDown, Advice::TurnHarder, Advice::EaseTheTurn].map(advice);
-        let used: Vec<&str> = steps.chain(hints).chain(faults).chain(coach).chain(costs).chain(["end", "good", "fight-done", "break-why", "break-harder", "break-behind", "broke-wrong", "broke-early", "broke-late", "broke-gently", "broke-well"]).collect();
+        let used: Vec<&str> = steps.chain(hints).chain(faults).chain(coach).chain(costs).chain(["end", "good", "fight-done", "break-why", "break-harder", "break-behind", "broke-wrong", "broke-early", "broke-late", "broke-gently", "broke-well", "high-yo-yo-2-then", "barrel-roll-2-then", "scissors-1-then", "merge-1-then"]).collect();
         for family in FAMILIES {
             for id in &used {
                 assert!(!words(id, family).is_empty(), "{id}");
