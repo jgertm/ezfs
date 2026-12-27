@@ -357,7 +357,7 @@ const WARNED: f64 = 4.0;
 /// ends at -1.
 const LOW: f64 = -1.25;
 
-const SLIPPED: [(&str, Pilot, &[Advice]); 10] = {
+const SLIPPED: [(&str, Pilot, &[Advice]); 19] = {
     use Advice::*;
     [
         ("pursuit", Pilot::Follows, &[]),
@@ -370,6 +370,15 @@ const SLIPPED: [(&str, Pilot, &[Advice]); 10] = {
         ("low-yo-yo", Pilot::With(Slip::High), &[NoseDown]),
         ("low-yo-yo", Pilot::With(Slip::Deep), &[FullThrottle, NoseUp, LessBank, Climb]),
         ("low-yo-yo", Pilot::Learns, &[FullThrottle, NoseUp, LessBank, Climb]),
+        ("high-yo-yo", Pilot::Follows, &[NoseUp, Climb]),
+        ("high-yo-yo", Pilot::With(Slip::Fast), &[ThrottleBack, Climb, NoseUp]),
+        ("high-yo-yo", Pilot::With(Slip::High), &[NoseDown]),
+        ("high-yo-yo", Pilot::With(Slip::Low), &[NoseUp, LessBank, Climb, ThrottleBack]),
+        ("high-yo-yo", Pilot::Learns, &[NoseUp, LessBank, Climb, FullThrottle, NoseDown]),
+        ("barrel-roll", Pilot::Follows, &[NoseUp, Climb]),
+        ("barrel-roll", Pilot::With(Slip::Fast), &[ThrottleBack, Climb, NoseUp]),
+        ("barrel-roll", Pilot::With(Slip::High), &[NoseDown]),
+        ("barrel-roll", Pilot::With(Slip::Low), &[NoseUp, LessBank, Climb]),
     ]
 };
 
@@ -389,7 +398,8 @@ fn the_coach_names_what_is_wrong() {
         let long = |of: &dyn Fn(Advice) -> bool| w.coach.iter().filter(|(a, _)| of(*a)).map(|(_, t)| t).sum::<f64>();
         let named = long(&|a| says.contains(&a));
         let other = long(&|a| !says.contains(&a) && a.part().is_some());
-        if says.is_empty() {
+        // A good one is told what the first step says, if anything.
+        if *p == Pilot::Follows {
             assert!(other < CORRECTED * w.flown, "{which}");
         } else {
             assert!(named > NAMED && named > other, "{which}");
