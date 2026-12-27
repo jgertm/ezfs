@@ -7320,6 +7320,11 @@ pub struct Renderer {
     /// (`aerial_reach`) they were made with: they are kept while
     /// `sky_view::holds`.
     sky_view_made: Option<(crate::sky_view::Made, [u32; 4], [[f32; 4]; 2], f32, [f32; 2])>,
+    /// The table of the terrain's and the clouds' shadows as it stands, and
+    /// the band of it that this frame makes: all of it for none
+    /// (`sun_shadow`).
+    sun_shadow_made: Option<crate::sun_shadow::Made>,
+    sun_shadow_band: Option<u32>,
     /// Whether the buildings are drawn before the ground is shaded, where
     /// the GPU's times decide it (`Tuning::depth_timed`).
     order: Order,
@@ -8277,6 +8282,8 @@ impl Renderer {
             refused: None,
             refreshed: None,
             sky_view_made: None,
+            sun_shadow_made: None,
+            sun_shadow_band: None,
             order: Order::default(),
             clouded: false,
             picture,
@@ -8642,6 +8649,7 @@ impl Renderer {
         self.clouds_kept_for = 0;
         self.dark_seen = None;
         self.sky_view_made = None;
+        self.sun_shadow_made = None;
     }
 
     /// Has a still drawn at `ev100` from now on: forgets its sky-view
@@ -8653,6 +8661,7 @@ impl Renderer {
             self.drop_kept_clouds();
         }
         self.sky_view_made = None;
+        self.sun_shadow_made = None;
     }
 
     /// Forgets the order in which the buildings and bridges are drawn: a
@@ -8809,6 +8818,7 @@ impl Renderer {
         self.shaders = shaders.clone();
         self.counting.pipelines = None;
         self.sky_view_made = None;
+        self.sun_shadow_made = None;
         self.precompute();
         Ok(())
     }
@@ -8819,6 +8829,7 @@ impl Renderer {
         self.note("atmosphere".into());
         self.atmosphere = Some(atmosphere.clone());
         self.sky_view_made = None;
+        self.sun_shadow_made = None;
         self.queue.write_buffer(&self.atmosphere_buffer, 0, bytemuck::bytes_of(&atmosphere_uniform(atmosphere)));
         self.precompute();
     }
@@ -8854,6 +8865,7 @@ impl Renderer {
             },
         );
         self.set_marine(&field.marine);
+        self.sun_shadow_made = None;
         self.field = FieldFrame {
             reference,
             origin: field.origin,
@@ -10674,6 +10686,12 @@ impl Renderer {
         if previous.is_none() {
             self.clouds_gathered_at = exposure;
         }
+        // The terrain's and the clouds' shadows: a band of the table, or the
+        // whole under clouds, after a cut, and where the pass draws nothing,
+        // only a clear.
+        let whole = clouded || previous.is_none() || self.tuning.leaves_out(Draw::SunShadow);
+        let (band, made) = crate::sun_shadow::turn(self.sun_shadow_made.filter(|_| !whole), view.sun.direction.normalize());
+        (self.sun_shadow_band, self.sun_shadow_made) = (band, Some(made).filter(|_| !clouded));
         self.clouds_kept = Some(kept);
         // A still picture, complete and with nothing moved since the
         // frame before, has its clouds' turns marched back to back, each
@@ -10882,6 +10900,10 @@ impl Renderer {
             if desc.draws.contains(&Draw::BuildingsSolid) {
                 pass.set_blend_constant(FAR_MARK);
             }
+            if let Some(band) = self.band_of(desc) {
+                let (width, rows) = (HEIGHTFIELD_TEXELS.0, HEIGHTFIELD_TEXELS.1 / crate::sun_shadow::BANDS);
+                pass.set_scissor_rect(0, band * rows, width, rows);
+            }
             // The rotors' shadow is softened by a texel of the aircraft's
             // shadow map, and drawn at its texels, in a corner of its layer
             // (`rotor_through`, common.wgsl).
@@ -11019,6 +11041,12 @@ impl Renderer {
         held.layers.get(layer as usize).expect("a target with layers")
     }
 
+    /// The band of its table that a pass draws in this frame, if not the
+    /// whole (`sun_shadow`).
+    fn band_of(&self, desc: &Pass) -> Option<u32> {
+        self.sun_shadow_band.filter(|_| desc.name == "sun shadow")
+    }
+
     /// Begins a pass of `PASSES`, with its targets cleared. `surface` is
     /// the canvas, for a pass that draws into it.
     fn begin_pass<'e>(
@@ -11047,7 +11075,7 @@ impl Renderer {
         // A table made once is made in bands (`precompute_bands`), each
         // a pass of its own over the rows before it: every texel is
         // drawn, so nothing is cleared.
-        let load = if matches!(desc.name, "scene compose" | "scene lights" | "rotor decal, one pass") || desc.when == When::Once { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(clear) };
+        let load = if matches!(desc.name, "scene compose" | "scene lights" | "rotor decal, one pass") || desc.when == When::Once || self.band_of(desc).is_some() { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(clear) };
         // A colour target with several samples is only there to be
         // resolved, and depth only serves the pass that wrote it, so
         // neither is kept.
