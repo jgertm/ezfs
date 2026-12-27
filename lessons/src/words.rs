@@ -51,6 +51,8 @@ fn fault(fault: Fault) -> &'static str {
         Fault::Hit => "again-hit",
         Fault::Crashed => "again-crashed",
         Fault::Stalled => "again-stalled",
+        Fault::Deep => "again-deep",
+        Fault::Away => "again-away",
         Fault::Lost => "again-lost",
     }
 }
@@ -61,6 +63,7 @@ fn advice(advice: Advice) -> &'static str {
         Advice::Good => "coach-good",
         Advice::Keep => "coach-keep",
         Advice::ThrottleBack => "coach-throttle-back",
+        Advice::Climb => "coach-climb",
         Advice::FullThrottle => "coach-full-throttle",
         Advice::EaseForSpeed => "coach-ease-for-speed",
         Advice::LessBank => "coach-less-bank",
@@ -160,11 +163,11 @@ mod tests {
     #[test]
     fn every_string_there_is_has_words_that_name_controls_the_game_has() {
         let hints = LESSONS.iter().flat_map(|l| l.steps).flat_map(|s| s.hints).map(|&h| hint(h));
-        let faults = [Fault::Overshot, Fault::Hit, Fault::Beaten, Fault::Crashed, Fault::Stalled, Fault::Lost].map(fault);
+        let faults = [Fault::Overshot, Fault::Hit, Fault::Beaten, Fault::Crashed, Fault::Stalled, Fault::Deep, Fault::Away, Fault::Lost].map(fault);
         let steps = LESSONS.iter().flat_map(|l| l.steps.iter().map(|s| s.id).chain([l.id]));
         let parts = [Part::Height, Part::Speed, Part::Nose];
         let costs = parts.iter().flat_map(|&p| [Cost::of(p, 1.0), Cost::of(p, -1.0)]).chain([Cost(None)]).map(cost);
-        let coach = [Advice::Good, Advice::Keep, Advice::ThrottleBack, Advice::FullThrottle, Advice::EaseForSpeed, Advice::LessBank, Advice::NoseUp, Advice::NoseDown, Advice::TurnHarder, Advice::EaseTheTurn].map(advice);
+        let coach = [Advice::Good, Advice::Keep, Advice::ThrottleBack, Advice::Climb, Advice::FullThrottle, Advice::EaseForSpeed, Advice::LessBank, Advice::NoseUp, Advice::NoseDown, Advice::TurnHarder, Advice::EaseTheTurn].map(advice);
         let used: Vec<&str> = steps.chain(hints).chain(faults).chain(coach).chain(costs).chain(["end", "good", "fight-done"]).collect();
         for family in FAMILIES {
             for id in &used {

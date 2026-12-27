@@ -61,6 +61,9 @@ enum Pilot {
     Late,
     /// Flies to the mark with one fault.
     With(Slip),
+    /// As `Slip::Deep`, but does what the coach says, late, and starts each
+    /// repetition with the same habit.
+    Learns,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,7 +74,36 @@ enum Slip {
     High,
     Low,
     Ahead,
+    /// Dives and dives, short of full power.
+    Deep,
 }
+
+/// What a learner flies: how far above the mark, in radii of the enemy's
+/// turn, and whether at full power.
+#[derive(Clone, Copy, Debug)]
+struct Habit {
+    over: f64,
+    full: bool,
+}
+
+/// One who dives and dives, short of full power.
+const DIVES: Habit = Habit { over: -1.3, full: false };
+
+/// The habit after the coach has said a thing for long enough.
+fn heard(habit: Habit, says: Advice) -> Habit {
+    match says {
+        Advice::NoseUp | Advice::LessBank | Advice::Climb => Habit { over: 0.4, ..habit },
+        Advice::NoseDown => Habit { over: -0.4, ..habit },
+        Advice::FullThrottle => Habit { full: true, ..habit },
+        Advice::Good | Advice::Keep => Habit { over: 0.0, ..habit },
+        _ => habit,
+    }
+}
+
+/// How long a slow learner takes to do what it is told, s, and the most
+/// throttle that it uses before.
+const HEARS: f64 = 1.5;
+const LAZY: f64 = 0.85;
 
 /// How far a slip flies beside the mark: above or below it, m, and ahead of
 /// it in the turn, rad.
@@ -106,6 +138,8 @@ struct Went {
     /// cost.
     coach: Vec<(Advice, f64)>,
     costs: Vec<String>,
+    /// The longest that it was too low while the coach did not say so, s.
+    unwarned: f64,
     /// What the lesson says at its end.
     said: String,
 }
@@ -115,7 +149,7 @@ fn sees(s: &State) -> Player {
 }
 
 /// What the pilot does now, and whether it holds the trigger.
-fn flies(pilot: Pilot, run: &Run, shown: usize, ac: &Aircraft, earth: &Earth, l: &Limits, me: &State, c: &Combat) -> (Order, bool) {
+fn flies(pilot: Pilot, habit: Habit, run: &Run, shown: usize, ac: &Aircraft, earth: &Earth, l: &Limits, me: &State, c: &Combat) -> (Order, bool) {
     let e = &c.enemies[0].state;
     let s = Situation::of(me, e);
     let guns = ac.guns().expect("guns");
@@ -143,6 +177,7 @@ fn flies(pilot: Pilot, run: &Run, shown: usize, ac: &Aircraft, earth: &Earth, l:
             Pilot::With(Slip::Ahead) => (goal.at, ASTRAY.1 * run.rate.signum(), goal.speed),
             _ => (goal.at, 0.0, goal.speed),
         };
+        let at = if matches!(pilot, Pilot::With(Slip::Deep) | Pilot::Learns) { at + up * habit.over * step.script.turn(l).radius() } else { at };
         let way = glam::DQuat::from_axis_angle(-up, turned) * (at - me.pos).normalize();
         return (Order { way, pull: l.load, speed }, false);
     }
@@ -164,6 +199,8 @@ fn fly(ac: &Aircraft, lesson: usize, pilot: Pilot, place: &Place, most: f64) -> 
     let mut eyes = session::eyes::Eyes::default();
     let mut acts: Option<(Order, bool)> = None;
     let mut now: Option<(Limits, Enemy, Combat)> = None;
+    let (mut habit, mut says) = (DIVES, (None, 0.0));
+    let mut unwarned = 0.0;
     while !run.ended && flown < if bad(lesson).contains(&pilot) && went.reps.is_empty() { TRIES } else { most } {
         if run.place || now.is_none() {
             let b = run::begin(&run, ac, &earth, place, known);
@@ -174,6 +211,14 @@ fn fly(ac: &Aircraft, lesson: usize, pilot: Pilot, place: &Place, most: f64) -> 
             eyes = Default::default();
         }
         let (l, mut me, c) = now.take().expect("placed");
+        if run.since <= 0.0 && run.step == run.from() {
+            (habit, says) = (DIVES, (None, 0.0));
+        }
+        // What it was told last, and for how long.
+        says = if says.0 == run.coach.advice { (says.0, says.1 + STEPS as f64 * DT) } else { (run.coach.advice, 0.0) };
+        if let (Pilot::Learns, (Some(a), true)) = (pilot, (says.0, says.1 > HEARS)) {
+            habit = heard(habit, a);
+        }
         if run.stands() {
             run = run::advance(run, ac, &l, &Flown { state: &me.state, controls: &me.controls, stalled: false }, &c, STEPS as f64 * DT);
             now = Some((l, me, c));
@@ -181,7 +226,7 @@ fn fly(ac: &Aircraft, lesson: usize, pilot: Pilot, place: &Place, most: f64) -> 
         }
         let before = me.state;
         if pilot != Pilot::Clumsy || frame.is_multiple_of(if c.targets[0].after(0.0).distance(before.pos) < 1.6 * ac.guns().expect("guns").converge { 15 } else { 50 }) || acts.is_none() {
-            acts = Some(flies(pilot, &run, run.at, ac, &earth, &l, &before, &c));
+            acts = Some(flies(pilot, habit, &run, run.at, ac, &earth, &l, &before, &c));
         }
         let (order, trigger) = acts.expect("an order");
         let order = if pilot == Pilot::Clumsy { Order { pull: 0.75 * order.pull, ..order } } else if pilot == Pilot::Gentle { Order { pull: 1.6, ..order } } else { order };
@@ -192,8 +237,10 @@ fn fly(ac: &Aircraft, lesson: usize, pilot: Pilot, place: &Place, most: f64) -> 
         for i in 0..STEPS as u64 {
             let was = me;
             me = me.advance(ac, &earth, &sees(&c.enemies[0].state), &[], [0; 3], frame * STEPS as u64 + i);
-            if pilot == Pilot::Hauls {
-                me.controls.pitch = 1.0;
+            let lazy = matches!(pilot, Pilot::With(Slip::Deep) | Pilot::Learns) && !habit.full;
+            if pilot == Pilot::Hauls || lazy {
+                me.controls.pitch = if lazy { me.controls.pitch } else { 1.0 };
+                me.controls.throttle = if lazy { me.controls.throttle.min(LAZY) } else { me.controls.throttle };
                 me.state = sim::step(ac, &earth, &was.state, &me.controls, DT);
             }
             eyes = eyes.flown(ac, &me.state, DT);
@@ -213,6 +260,9 @@ fn fly(ac: &Aircraft, lesson: usize, pilot: Pilot, place: &Place, most: f64) -> 
         {
             went.hints.push(format!("{h:?}@{flown:.0}"));
         }
+        let up = matches!(next.coach.advice, Some(Advice::NoseUp | Advice::LessBank | Advice::Climb));
+        unwarned = if up || next.coach.seen.is_none_or(|seen| seen[0].off() >= 0.0) { 0.0 } else { unwarned + STEPS as f64 * DT };
+        went.unwarned = went.unwarned.max(unwarned);
         if let Some(a) = next.coach.advice.filter(|_| !next.stands() && next.won <= 0.0) {
             match went.coach.last_mut().filter(|(last, _)| *last == a) {
                 Some((_, time)) => *time += STEPS as f64 * DT,
@@ -279,26 +329,32 @@ const SLIPS: f64 = 60.0;
 const NAMED: f64 = 3.0;
 /// How long words must stand, s.
 const READ: f64 = 2.0;
-const CORRECTED: f64 = 0.2;
+const CORRECTED: f64 = 0.3;
+/// How long one may be too low before the coach says so, s.
+const WARNED: f64 = 4.0;
 
-const SLIPPED: [(Pilot, &[Advice]); 6] = {
+const SLIPPED: [(&str, Pilot, &[Advice]); 10] = {
     use Advice::*;
     [
-        (Pilot::Follows, &[]),
-        (Pilot::With(Slip::Fast), &[ThrottleBack]),
-        (Pilot::With(Slip::High), &[NoseDown]),
-        (Pilot::With(Slip::Low), &[NoseUp, LessBank]),
-        (Pilot::With(Slip::Ahead), &[EaseTheTurn]),
-        (Pilot::Gentle, &[TurnHarder]),
+        ("pursuit", Pilot::Follows, &[]),
+        ("pursuit", Pilot::With(Slip::Fast), &[ThrottleBack]),
+        ("pursuit", Pilot::With(Slip::High), &[NoseDown]),
+        ("pursuit", Pilot::With(Slip::Low), &[NoseUp, LessBank]),
+        ("pursuit", Pilot::With(Slip::Ahead), &[EaseTheTurn]),
+        ("pursuit", Pilot::Gentle, &[TurnHarder]),
+        ("low-yo-yo", Pilot::Follows, &[]),
+        ("low-yo-yo", Pilot::With(Slip::High), &[NoseDown]),
+        ("low-yo-yo", Pilot::With(Slip::Deep), &[FullThrottle, NoseUp, LessBank, Climb]),
+        ("low-yo-yo", Pilot::Learns, &[FullThrottle, NoseUp, LessBank, Climb]),
     ]
 };
 
 #[test]
 fn the_coach_names_what_is_wrong() {
-    let cases: Vec<_> = ARMED.iter().flat_map(|&id| mine().filter(|&n| LESSONS[n].coached).flat_map(move |n| SLIPPED.iter().map(move |&(p, says)| (id, n, p, says)))).collect();
-    let rows = laps::parallel::map_singly(&cases, |_, &(id, n, p, _)| fly(&aircraft(id), n, p, &PLACES[0], SLIPS));
+    let cases: Vec<_> = ARMED.iter().flat_map(|&id| mine().flat_map(move |n| SLIPPED.iter().filter(move |(lesson, ..)| *lesson == LESSONS[n].id).map(move |&(_, p, says)| (id, n, p, says)))).collect();
+    let rows = laps::parallel::map_singly(&cases, |_, &(id, n, p, _)| fly(&aircraft(id), n, p, &PLACES[0], if p == Pilot::Learns { LONGEST } else { SLIPS }));
     for ((id, n, p, _), w) in cases.iter().zip(&rows) {
-        println!("{id:5} {:12} {p:?}: {:.1?} {:?}", LESSONS[*n].id, w.coach, w.costs);
+        println!("{id:5} {:12} {p:?}: ended {} reps {:.0?} faults {:?} unwarned {:.1} {:.1?} {:?}", LESSONS[*n].id, w.ended, w.reps, w.faults, w.unwarned, w.coach, w.costs);
     }
     for ((id, n, p, says), w) in cases.iter().zip(&rows) {
         let which = format!("{id} {} {p:?}: {:.1?} {:?}", LESSONS[*n].id, w.coach, w.costs);
@@ -310,6 +366,8 @@ fn the_coach_names_what_is_wrong() {
         } else {
             assert!(named > NAMED && named > other, "{which}");
         }
+        assert!(!matches!(p, Pilot::With(Slip::Deep) | Pilot::Learns) || w.unwarned < WARNED, "{which}: {:.1} s", w.unwarned);
+        assert!(*p != Pilot::Learns || w.ended, "{which}");
         // Only the end of a repetition takes words back before they can be read.
         let short = w.coach.iter().filter(|(_, t)| *t < READ).count();
         assert!(short <= w.reps.len() + w.faults.len() + 1, "{which}");

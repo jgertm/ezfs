@@ -55,6 +55,11 @@ const SOON: f64 = 4.0;
 /// its turn.
 const WEAVES: f64 = 0.6;
 
+/// How far below the enemy a coached try is lost, in the same, and how far
+/// from it, in the distances that it starts at.
+const DEEP: f64 = 1.2;
+const AWAY: f64 = 1.9;
+
 /// How long a step runs before an overshoot counts, s.
 const SETTLED: f64 = 1.0;
 
@@ -120,6 +125,9 @@ pub enum Fault {
     Hit,
     Crashed,
     Stalled,
+    /// Far below the enemy, or far from it: there is no way back in time.
+    Deep,
+    Away,
     /// No fault of the player's: the enemy is lost.
     Lost,
 }
@@ -275,15 +283,19 @@ fn holds(done: Done, s: &Situation, guns: &Guns, turn: Turn) -> bool {
     }
 }
 
+/// How far from the enemy the repetition starts, m.
+fn started(run: &Run, limits: &Limits, guns: &Guns) -> f64 {
+    let step = &run.lesson().steps[run.from()];
+    step.start.unwrap_or(crate::plan::BEHIND).place(guns.converge, step.script.turn(limits).radius()).length()
+}
+
 /// Whether a step is done, short of a kill.
 pub fn met(step: &Step, limits: &Limits, guns: &Guns, run: &Run, s: &Situation, dt: f64) -> bool {
     let high = guide::height(limits, step.script);
     match step.done {
         Done::Near(ranges) => s.range < ranges * guns.converge && s.off_tail < 1.0,
-        Done::Closed(share) => {
-            let start = run.lesson().steps[run.from()].start.unwrap_or(crate::plan::BEHIND);
-            s.range < share * start.place(guns.converge, step.script.turn(limits).radius()).length()
-        }
+        Done::Closed(share) => s.range < share * started(run, limits, guns),
+        Done::Dipped(radii) => s.speed > s.enemy_speed || -s.above > radii * step.script.turn(limits).radius(),
         Done::Caught(radii) => s.range < radii * step.script.turn(limits).radius() && s.off_tail < 0.9,
         Done::Ahead(tail) => s.off_tail < tail && run.since > SETTLED,
         Done::Down => false,
@@ -318,7 +330,7 @@ fn coached(run: Run, limits: &Limits, guns: &Guns, enemy: &State, s: &Situation,
     let cost = if run.since > READS { None } else { run.cost };
     let goal = run.lesson().coached.then(|| guide::goal(step.guide, step.script, limits, guns, (enemy, run.rate), me.state)).flatten();
     let place = (guide::behind(limits, step.script, guns), step.script.turn(limits).radius());
-    let coach = goal.map_or(run.coach, |goal| run.coach.after(goal, (enemy, run.rate), me, limits, place, dt));
+    let coach = goal.map_or(run.coach, |goal| run.coach.after((step.guide, goal), (enemy, run.rate), me, limits, place, dt));
     Run { at, cost, coach, ..run }
 }
 
@@ -370,6 +382,10 @@ pub fn advance(run: Run, ac: &Aircraft, limits: &Limits, me: &Flown, combat: &Co
         Some(Fault::Lost)
     } else if run.stalled > STALLED {
         Some(Fault::Stalled)
+    } else if run.lesson().coached && -s.above > DEEP * step.script.turn(limits).radius() {
+        Some(Fault::Deep)
+    } else if run.lesson().coached && s.range > AWAY * started(&run, limits, guns) {
+        Some(Fault::Away)
     } else if up && step.script == Script::Weaves && -s.range * s.off_tail.cos() > WEAVES * step.script.turn(limits).radius() {
         Some(Fault::Overshot)
     } else if up && !matches!(step.done, Done::Shaken | Done::Turned) && !matches!(step.script, Script::Weaves | Script::Meets | Script::Fights) && run.since > SETTLED && s.off_tail > 95f64.to_radians() && s.range < guns.range {
