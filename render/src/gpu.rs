@@ -1041,7 +1041,7 @@ impl Tuning {
             Draw::PavementUnder | Draw::PavementUnflag => self.no_pavement,
             Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => self.no_terrain,
             Draw::BuildingsSolid | Draw::SolidUnder => self.no_buildings || !self.hybrid,
-            Draw::LandmarkShadow | Draw::TreesShadow | Draw::BridgesShadow | Draw::LandmarkFaint | Draw::AircraftShadow => self.no_casters,
+            Draw::LandmarkShadow | Draw::TreesShadow | Draw::BuildingsShadow | Draw::BridgesShadow | Draw::LandmarkFaint | Draw::AircraftShadow => self.no_casters,
             Draw::RotorShadow | Draw::RotorDecal => self.no_casters || self.no_rotor_discs || self.rotor_shadow_off,
             Draw::Rotor => self.no_rotor_discs,
             Draw::Glare1 | Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 | Draw::GlareSum => self.no_glare,
@@ -1724,8 +1724,12 @@ enum Draw {
     /// The trees of those, which need no fragment shader.
     TreesShadow,
     LandmarkFaint,
-    /// The map's bridges from the sun, all in one draw a cascade
-    /// (`bridges`).
+    /// The ordinary buildings that no part of is thinner than a texel, from
+    /// the sun, all in one draw a cascade (`bridges`): as `TreesShadow`,
+    /// without a `discard`.
+    BuildingsShadow,
+    /// The map's bridges and the other buildings from the sun, all in one
+    /// draw a cascade (`bridges`).
     BridgesShadow,
     Terrain,
     /// An airport's pavement where it covers whole pixels, its depth
@@ -1920,7 +1924,7 @@ fn waits(draw: Draw) -> bool {
     cfg!(target_arch = "wasm32") && (OF_COMBAT.contains(&draw) || OF_RAIN.contains(&draw))
 }
 
-const DRAWS: [Draw; 79] = [
+const DRAWS: [Draw; 80] = [
     Draw::Transmittance,
     Draw::MultipleScatteringSlices,
     Draw::MultipleScattering,
@@ -1936,6 +1940,7 @@ const DRAWS: [Draw; 79] = [
     Draw::LandmarkShadow,
     Draw::TreesShadow,
     Draw::LandmarkFaint,
+    Draw::BuildingsShadow,
     Draw::BridgesShadow,
     Draw::PavementDepth,
     Draw::Terrain,
@@ -2025,6 +2030,7 @@ impl Draw {
             Draw::LandmarkShadow => "landmark shadow",
             Draw::TreesShadow => "trees shadow",
             Draw::LandmarkFaint => "landmark shadow, faint parts",
+            Draw::BuildingsShadow => "buildings shadow",
             Draw::BridgesShadow => "bridges shadow",
             Draw::Terrain => "terrain",
             Draw::OpenWater => "open water",
@@ -2106,7 +2112,7 @@ impl Draw {
             Draw::SunShadow => &["common", "atmosphere", "noise", "clouds", "lut", "sun_shadow"],
             Draw::AircraftShadow | Draw::RotorShadow => &["common", "atmosphere", "noise", "clouds", "aircraft_shadow"],
             Draw::RotorDecal => &["common", "atmosphere", "noise", "clouds", "rotor_decal"],
-            Draw::LandmarkShadow | Draw::TreesShadow | Draw::LandmarkFaint | Draw::BridgesShadow => {
+            Draw::LandmarkShadow | Draw::TreesShadow | Draw::LandmarkFaint | Draw::BuildingsShadow | Draw::BridgesShadow => {
                 &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark_shadow"]
             }
             // The waves' declarations for their tiles, where the land's
@@ -2184,6 +2190,7 @@ impl Draw {
                 | Draw::LandmarkShadow
                 | Draw::TreesShadow
                 | Draw::LandmarkFaint
+                | Draw::BuildingsShadow
                 | Draw::BridgesShadow
                 | Draw::LargeUnder
                 | Draw::BodiesUnder
@@ -2237,10 +2244,11 @@ impl Draw {
             Draw::PlantsFar => &["BATCH", "PLACED", "PLANTS", "FAR"],
             Draw::PlantsLarge => &["BATCH", "PLACED", "PLANTS", "DRY"],
             Draw::LandmarkShadow => &["BATCH", "PLACED"],
-            Draw::TreesShadow => &["BATCH", "PLACED", "WHOLE_TREES"],
+            Draw::TreesShadow => &["BATCH", "PLACED", "DEPTH_ALONE", "WHOLE_TREES"],
             Draw::LandmarkFaint => &["BATCH", "FADED", "PLACED", "DECK_PAINT"],
             // The bridges are landmarks drawn many at once.
             Draw::Bridges => &["BATCH", "DECK_PAINT"],
+            Draw::BuildingsShadow => &["BATCH", "DEPTH_ALONE"],
             Draw::BridgesShadow => &["BATCH"],
             // The buildings share the bridges' tables, not their materials
             // (`BUILDING`): neither's shader has the other's branches in it,
@@ -2299,7 +2307,7 @@ impl Draw {
             Draw::Aerial => Stage::Aerial,
             Draw::SunShadow => Stage::SunShadow,
             Draw::AircraftShadow | Draw::RotorShadow => Stage::AircraftShadow,
-            Draw::LandmarkShadow | Draw::TreesShadow | Draw::LandmarkFaint | Draw::BridgesShadow => Stage::Cascades,
+            Draw::LandmarkShadow | Draw::TreesShadow | Draw::LandmarkFaint | Draw::BuildingsShadow | Draw::BridgesShadow => Stage::Cascades,
             _ => Stage::Scene,
         }
     }
@@ -2389,7 +2397,7 @@ const fn cascade_pass(name: &'static str, layer: u32) -> Pass {
         depth: Some(Target::Cascades),
         // The faint parts after every whole one, whose depth they are
         // tested against.
-        draws: &[Draw::LandmarkShadow, Draw::TreesShadow, Draw::BridgesShadow, Draw::LandmarkFaint],
+        draws: &[Draw::BuildingsShadow, Draw::LandmarkShadow, Draw::TreesShadow, Draw::BridgesShadow, Draw::LandmarkFaint],
         when: When::Always,
         layer: Some(layer),
     }
@@ -3600,7 +3608,7 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         // And what the thin pass covers, which hides it (`DISC_LAYER`).
         Draw::Rotor => &[Group::Frame, Group::Aircraft, Group::Lamps],
         Draw::Landmark | Draw::LandmarkLarge | Draw::BodiesUnder => &[Group::Frame, Group::Landmark],
-        Draw::Placed | Draw::Plants | Draw::PlantsFar | Draw::PlantsLarge | Draw::PlantsUnder | Draw::LandmarkShadow | Draw::TreesShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
+        Draw::Placed | Draw::Plants | Draw::PlantsFar | Draw::PlantsLarge | Draw::PlantsUnder | Draw::LandmarkShadow | Draw::TreesShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BuildingsShadow | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
         Draw::Tonemap | Draw::Rain => &[Group::Empty, Group::Tonemap],
         Draw::DepthPrime => &[Group::Empty, Group::Prime],
         Draw::Compose => &[Group::Empty, Group::Compose],
@@ -4224,7 +4232,7 @@ fn pipelines(
         };
         let depth_use = match draw {
             Draw::DepthPrime => Some(DepthUse::Prime),
-            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::Aircraft | Draw::Targets | Draw::Landmark | Draw::LandmarkLarge | Draw::Placed | Draw::Plants | Draw::PlantsFar | Draw::PlantsLarge | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::TreesShadow | Draw::BridgesShadow => {
+            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::Aircraft | Draw::Targets | Draw::Landmark | Draw::LandmarkLarge | Draw::Placed | Draw::Plants | Draw::PlantsFar | Draw::PlantsLarge | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::TreesShadow | Draw::BuildingsShadow | Draw::BridgesShadow => {
                 Some(DepthUse::Surface)
             }
             // The pavement's surface where it covers whole pixels, before
@@ -4313,7 +4321,7 @@ fn pipelines(
             None
         };
         // The parts drawn whole write depth alone.
-        let write_mask = if matches!(draw, Draw::LandmarkShadow | Draw::TreesShadow | Draw::BridgesShadow | Draw::PavementDepth | Draw::TerrainDepth | Draw::DepthPrime | Draw::LargeUnder | Draw::BodiesUnder | Draw::PlantsUnder | Draw::SolidUnder | Draw::PavementUnder) { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
+        let write_mask = if matches!(draw, Draw::LandmarkShadow | Draw::TreesShadow | Draw::BuildingsShadow | Draw::BridgesShadow | Draw::PavementDepth | Draw::TerrainDepth | Draw::DepthPrime | Draw::LargeUnder | Draw::BodiesUnder | Draw::PlantsUnder | Draw::SolidUnder | Draw::PavementUnder) { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
         let targets: Vec<Option<wgpu::ColorTargetState>> = pass
             .colors
             .iter()
@@ -4434,7 +4442,7 @@ fn pipelines(
             Draw::Aircraft | Draw::Blades | Draw::AircraftShadow => vec![Some(model_layout)],
             Draw::Landmark | Draw::LandmarkLarge | Draw::BodiesUnder | Draw::Placed | Draw::Plants | Draw::PlantsFar | Draw::PlantsLarge | Draw::PlantsUnder => vec![Some(landmark_layout), Some(placements)],
             Draw::LandmarkShadow | Draw::TreesShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements), Some(cascade_layout)],
-            Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow | Draw::LargeUnder | Draw::SolidUnder => vec![Some(landmark_layout)],
+            Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BuildingsShadow | Draw::BridgesShadow | Draw::LargeUnder | Draw::SolidUnder => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
             Draw::Lights | Draw::GlareSplat => vec![Some(lamp_layout)],
             _ => vec![],
@@ -9750,7 +9758,10 @@ impl Renderer {
         // Each cell of each tile with something in it, and whether the
         // part of it each cascade takes (`prepare_bridge_casters`) was
         // drawn there.
-        let covered = |layer: usize, range: std::ops::Range<u32>| range.is_empty() || b.casters[layer].ranges.iter().any(|r| r.start <= range.start && range.end <= r.end);
+        // The ranges have no index twice, and a cell can lie in two of them.
+        let covered = |layer: usize, range: std::ops::Range<u32>| {
+            b.casters[layer].ranges.iter().map(|r| r.end.min(range.end).saturating_sub(r.start.max(range.start))).sum::<u32>() == range.len() as u32
+        };
         let mut tiles = Vec::new();
         for key in &b.casting {
             let held = &b.held[key];
@@ -11408,7 +11419,7 @@ impl Renderer {
             Draw::LandmarkShadow | Draw::TreesShadow | Draw::LandmarkFaint => {
                 self.draw_casters(pass, layer.expect("a cascade"), draw)
             }
-            Draw::BridgesShadow => self.draw_bridge_casters(pass, layer.expect("a cascade")),
+            Draw::BuildingsShadow | Draw::BridgesShadow => self.draw_bridge_casters(pass, layer.expect("a cascade"), draw == Draw::BuildingsShadow),
             Draw::Stars => self.draw_stars(pass),
             Draw::Lights => {
                 // What the hybrid scene's thin pass covers, to hide them
@@ -12157,7 +12168,7 @@ impl Renderer {
     fn cascade_empty(&self, layer: u32) -> bool {
         let landmarks = self.caster_batches[layer as usize].iter().all(|batch| batch.count == 0 && batch.placed.is_empty());
         let bridges = self.bridges.casters.get(layer as usize).is_none_or(|casters| casters.ranges.is_empty());
-        let left_out = [Draw::LandmarkShadow, Draw::TreesShadow, Draw::LandmarkFaint, Draw::BridgesShadow].iter().all(|&d| self.tuning.leaves_out(d));
+        let left_out = [Draw::LandmarkShadow, Draw::TreesShadow, Draw::LandmarkFaint, Draw::BuildingsShadow, Draw::BridgesShadow].iter().all(|&d| self.tuning.leaves_out(d));
         left_out || (landmarks && bridges)
     }
 
@@ -12204,7 +12215,9 @@ impl Renderer {
         let mut cells: Vec<Vec<bool>> = vec![Vec::new(); b.casting.len()];
         for (layer, casters) in b.casters.iter_mut().enumerate() {
             let cascade = &cascades[layer];
-            let mut ranges: Vec<std::ops::Range<u32>> = Vec::new();
+            // Those with nothing thinner than a texel, and the others
+            // (`Casters::ranges`).
+            let mut kinds: [Vec<std::ops::Range<u32>>; 2] = Default::default();
             let mut tiles = Vec::new();
             // The tiles chosen for this cascade (`View::bridge_cascaded`).
             let cast: std::collections::HashSet<u64> = view.bridge_cascaded[layer].iter().copied().collect();
@@ -12225,14 +12238,14 @@ impl Renderer {
                 // texel across the sunlight is left out of the map's
                 // depth anyway (`widened` in parts.wgsl, `WHOLE` in
                 // landmark_shadow.wgsl).
-                let half_texel = (cascade.texel * crate::bridges::CUT_TEXELS[layer]) as f32;
-                let mut add = |held: &crate::bridges::Held, range: std::ops::Range<u32>| {
+                let mut add = |held: &crate::bridges::Held, whole: bool, range: std::ops::Range<u32>| {
                     if range.is_empty() {
                         return;
                     }
                     if tiles.last() != Some(&held.made) {
                         tiles.push(held.made);
                     }
+                    let ranges = &mut kinds[usize::from(!whole)];
                     match ranges.last_mut().filter(|r| r.end == range.start) {
                         Some(last) => last.end = range.end,
                         None => ranges.push(range),
@@ -12254,7 +12267,7 @@ impl Renderer {
                     casts.resize(held.cells.len(), false);
                     if held.cells.len() < 2 {
                         casts.fill(true);
-                        add(held, tile..end);
+                        add(held, false, tile..end);
                         continue;
                     }
                     for (n, cell) in held.cells.iter().enumerate() {
@@ -12263,12 +12276,17 @@ impl Renderer {
                         if cell.count == 0 || (layer >= crate::bridges::HOUSE_CASCADES && cell.thickest <= crate::HOUSE_THICKNESS) || !needs(cell.centre, cell.radius) {
                             continue;
                         }
-                        let count = cell.bands.iter().find(|band| band.thinnest <= half_texel).map_or(cell.count, |band| band.indices);
                         casts[n] = true;
-                        add(held, tile + cell.offset..tile + cell.offset + count);
+                        let from = tile + cell.offset;
+                        let (count, whole) = cell.cast(cascade.texel, crate::bridges::CUT_TEXELS[layer]);
+                        let whole = if layer < crate::bridges::WHOLE_CASCADES { whole } else { 0 };
+                        add(held, true, from..from + whole);
+                        add(held, false, from + whole..from + count);
                     }
                 }
             }
+            casters.whole = kinds[0].len();
+            let ranges = kinds.concat();
             if casters.tiles == tiles && casters.ranges == ranges {
                 continue;
             }
@@ -12305,17 +12323,22 @@ impl Renderer {
         }
     }
 
-    /// The bridges drawn into one cascade of the shadow maps: the tiles
-    /// chosen for it (`prepare_bridge_casters`).
-    fn draw_bridge_casters(&self, pass: &mut wgpu::RenderPass, layer: u32) -> Drawn {
+    /// The buildings with nothing thinner than a texel, or the bridges and
+    /// the other buildings, drawn into one cascade of the shadow maps: the
+    /// tiles chosen for it (`prepare_bridge_casters`).
+    fn draw_bridge_casters(&self, pass: &mut wgpu::RenderPass, layer: u32, whole: bool) -> Drawn {
         let b = &self.bridges;
         let Some(casters) = b.casters.get(layer as usize) else {
             return Drawn::default();
         };
-        let (buffer, range) = match &casters.ranges[..] {
-            [] => return Drawn::default(),
-            [range] => (&b.indices, range.clone()),
-            ranges => (casters.packed.as_ref().unwrap(), 0..ranges.iter().map(|r| r.len() as u32).sum()),
+        let indices = |ranges: &[std::ops::Range<u32>]| ranges.iter().map(|r| r.len() as u32).sum::<u32>();
+        // Packed, the ones after the others.
+        let (first, last) = casters.ranges.split_at(casters.whole);
+        let (before, ranges) = if whole { (0, first) } else { (indices(first), last) };
+        let (buffer, range) = match (ranges, &casters.ranges[..]) {
+            ([], _) => return Drawn::default(),
+            (_, [range]) => (&b.indices, range.clone()),
+            _ => (casters.packed.as_ref().unwrap(), before..before + indices(ranges)),
         };
         pass.set_bind_group(1, &b.bind_group, &[]);
         pass.set_vertex_buffer(0, b.vertices.slice(..));
