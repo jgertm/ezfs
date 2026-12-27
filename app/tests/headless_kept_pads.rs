@@ -1,5 +1,5 @@
-//! The tuning of a gamepad and of the mouse, and the automatic rudder, are
-//! there again in the next run of the native program (app/src/native/gamepad.rs).
+//! The tuning of a gamepad and of the mouse, the automatic rudder, and that
+//! the first-flight tutorial is completed are there again in the next run of the native program (app/src/native/gamepad.rs).
 
 use headless::{PLAIN, SMALL, Sim, action, choose, focus_row, frames, key, menu, pad, pause, resume, settled, tap, until};
 
@@ -67,4 +67,27 @@ fn the_next_run_has_the_tuning_of_the_last() {
     assert!(has(&run(false), "Invert pitch   on"));
     let sim = run(true);
     assert!(has(&sim, "Travel   450 px") && sim.address().contains("&auto-rudder=on"));
+    drop(sim);
+
+    // The tutorial's prompt, in each run until the last step is done.
+    let offered = |sim: &Sim| sim.body("data-tutorial").is_some_and(|t| t.contains("offer"));
+    let visit = |more: &str| settled(&format!("?offer&{more}date=2026-04-20&time=17:30&{PLAIN}"), SMALL);
+    for _ in 0..2 {
+        let mut sim = visit("");
+        until(&mut sim, 60, "the prompt", offered);
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("tutorial"), "kept before the tutorial is completed");
+    }
+    let mut sim = visit("tutorial=menu&");
+    until(&mut sim, 600, "the last step", |sim| sim.body("data-tutorial").is_some_and(|t| t.contains("\"menu\"")));
+    key(&mut sim, "Escape");
+    until(&mut sim, 60, "the menu", |sim| menu(sim) == "Paused");
+    resume(&mut sim);
+    until(&mut sim, 600, "the end", |sim| sim.body("data-tutorial").is_some_and(|t| t.contains("ended")));
+    kept("tutorial");
+    app::native::skip_clock(5000.0);
+    until(&mut sim, 60, "the end's line gone", |sim| sim.body("data-tutorial").is_none());
+    drop(sim);
+    let mut sim = visit("");
+    frames(&mut sim, 5);
+    assert!(sim.body("data-tutorial").is_none(), "the prompt after the tutorial is completed");
 }

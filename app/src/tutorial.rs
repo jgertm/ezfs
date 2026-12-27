@@ -14,13 +14,13 @@
 //! `step` is the index in `session::tutorial::STEPS`; `n` and `of` are
 //! the counter's; `focus` is the intro's row in focus, 0 START or 1
 //! SKIP. Ended, the attribute is `{"ended": true}` while the end's line
-//! shows (`END`). With no tutorial and the first visit's TUTORIAL
-//! control shown, it is `{"offer": true}`.
+//! shows (`END`). With no tutorial and the TUTORIAL prompt shown, it is
+//! `{"offer": true}`.
 //!
 //! A tutorial starts from its address (`?tutorial`, `?tutorial=<step>`),
-//! from the Paused screen's TUTORIAL row, or from the first visit's
-//! control. The page offers that control once per browser: local storage
-//! keeps `ezfs.tutorial.offered`. The native program never offers it.
+//! from the Paused screen's TUTORIAL row, or from the prompt. The prompt
+//! shows on each visit until the last step is done. That is kept with the
+//! pads' settings (`crate::gamepad`); nothing is kept before it.
 //! Started in a flight, the tutorial flies the 172 from Palo Alto 31,
 //! calm, at noon, and END TUTORIAL gives the flight before it back.
 
@@ -86,26 +86,20 @@ pub fn follow(app: &mut App, run: Option<Run>) {
     let before = app.tutorial.map(|r| r.progress.step);
     app.tutorial = run.filter(|r| !r.ended);
     if run.is_some_and(|r| r.ended) && before.is_some() {
+        crate::gamepad::save_tutorial(&app.window);
+        app.tutorial_offer = false;
         // Ended: the flight goes on from where the tutorial left it, the
         // autopilot flying it.
         app.tutorial_before = None;
         stay(app);
-        app.tutorial_end = Some(crate::platform::utc_ms() / 1000.0 + END);
-    }
-    // The first visit's control: until the first flight input or its
-    // time is up, and never with a tutorial.
-    if let Some(until) = app.tutorial_offer {
-        let flying = !app.keys.is_empty() || app.pads.pad.as_ref().is_some_and(|p| p.axes.iter().any(|a| a.abs() > 0.3));
-        if app.tutorial.is_some() || flying || crate::platform::utc_ms() / 1000.0 > until {
-            app.tutorial_offer = None;
-        }
+        app.tutorial_end = Some(crate::platform::clock(&app.window) / 1000.0 + END);
     }
     let now = app.tutorial.map(|r| r.progress.step);
     if before != now {
         app.start.settings.tutorial = now.map(|n| STEPS[n].name.to_string());
         crate::remember(app, if now.is_none() { &PLACE } else { &[] });
     }
-    let shown = if app.tutorial.is_none() && app.tutorial_offer.is_some() {
+    let shown = if offers(app) {
         serde_json::json!({ "offer": true }).to_string()
     } else {
         shown(app.tutorial.as_ref().map(|r| (r, sentence(app, r))), run.is_some() || ending(app), app.tutorial_focus)
@@ -214,7 +208,7 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         draw_end(app, frame);
     }
     let Some(run) = app.tutorial.as_ref() else {
-        if app.tutorial_offer.is_some() {
+        if offers(app) {
             draw_offer(app, frame);
         }
         return;
@@ -328,17 +322,7 @@ fn said(frame: &mut Frame, [left, top, width, height]: [f32; 4], title: &str, co
     frame.text(left + width - 12.0 * u - font.width(count, size), y + 4.0 * u, size, count, GOLD);
     let y = if title.is_empty() { y } else { y + typeset::TITLE * u };
     for (word, &(x, l)) in words.iter().zip(places) {
-        let (x, ty) = (x0 + x, y + l as f32 * 16.0 * u + 4.0 * u);
-        if word.cap {
-            let cw = font.width(word.text, size) + 8.0 * u;
-            let (top, bottom) = (ty - 3.0 * u, ty + size + 3.0 * u);
-            for [a, b] in [[[x, top], [x + cw, top]], [[x, bottom], [x + cw, bottom]], [[x + u / 2.0, top], [x + u / 2.0, bottom]], [[x + cw - u / 2.0, top], [x + cw - u / 2.0, bottom]]] {
-                frame.line(a, b, u, CAP);
-            }
-            frame.text(x + 4.0 * u, ty, size, word.text, WHITE);
-        } else {
-            frame.text(x, ty, size, word.text, WHITE);
-        }
+        self::word(frame, word, x0 + x, y + l as f32 * 16.0 * u + 4.0 * u, WHITE);
     }
     y
 }
@@ -477,24 +461,65 @@ fn draw_end(app: &App, frame: &mut Frame) {
 
 /// Whether the end's line shows: for `END` after a run ends.
 fn ending(app: &App) -> bool {
-    app.tutorial_end.is_some_and(|until| crate::platform::utc_ms() / 1000.0 < until)
+    app.tutorial_end.is_some_and(|until| crate::platform::clock(&app.window) / 1000.0 < until)
 }
 
 /// How long the end's line shows, s.
 const END: f64 = 2.0;
 
-/// The first visit's control: one quiet TUTORIAL chip where the panel
-/// goes.
+/// Whether the prompt shows now: not while anything else has the player,
+/// nor where the tutorial cannot start.
+fn offers(app: &App) -> bool {
+    let busy = app.tutorial.is_some()
+        || ending(app)
+        || app.pause.is_some()
+        || app.flight.actions.open
+        || app.setup.is_some()
+        || app.replay_hold
+        || app.replay_waiting.is_some()
+        || app.start.path.is_some()
+        || app.start.settings.mode == Mode::Combat
+        || app.combat.is_some()
+        || crate::lesson::runs(app)
+        || crate::lesson::ending(app)
+        || app.flight.wreck.is_some();
+    app.tutorial_offer && !busy && can_start(app)
+}
+
+/// The prompt: one quiet TUTORIAL chip where the panel goes, with the key
+/// or the button that opens the menu whose row starts it too.
 fn draw_offer(app: &App, frame: &mut Frame) {
     let (left, top, width, u) = place(app, frame, Some(typeset::band(false)));
     let size = frame.text_size;
-    let label = tutorial::text("first visit", 0);
-    let w = render::ui::Font::DepartureMono.width(label, size) + 20.0 * u;
-    let (x, h) = (left + (width - w) / 2.0, size + 14.0 * u);
+    let family = family(app);
+    let label = named_as(app, tutorial::words("first visit", family).unwrap_or_default(), family);
+    let words = typeset::split(&label);
+    let (places, _) = typeset::lay_out(&words, typeset::inner(width, u), size, u);
+    let font = render::ui::Font::DepartureMono;
+    let wide = words.last().zip(places.last()).map_or(0.0, |(word, (x, _))| x + font.width(word.text, size) + if word.cap { 8.0 * u } else { 0.0 });
+    let (w, h) = (wide + 20.0 * u, size + 14.0 * u);
+    let x = left + (width - w) / 2.0;
     frame.rect(x, top, w, h, PANEL);
     frame.rect(x, top, 2.0 * u, h, GOLD);
-    frame.text(x + 10.0 * u, top + 7.0 * u, size, label, INK);
+    for (word, (at, _)) in words.iter().zip(&places) {
+        self::word(frame, word, x + 10.0 * u + at, top + 7.0 * u, INK);
+    }
     app.tutorial_hits.borrow_mut().push(([x, top, w, h], Hit::Offer));
+}
+
+/// A word of a sentence, or a control's name in its keycap.
+fn word(frame: &mut Frame, word: &typeset::Word, x: f32, y: f32, color: [f32; 4]) {
+    let size = frame.text_size;
+    let u = size / 8.0;
+    if !word.cap {
+        return frame.text(x, y, size, word.text, color);
+    }
+    let cw = render::ui::Font::DepartureMono.width(word.text, size) + 8.0 * u;
+    let (top, bottom) = (y - 3.0 * u, y + size + 3.0 * u);
+    for [a, b] in [[[x, top], [x + cw, top]], [[x, bottom], [x + cw, bottom]], [[x + u / 2.0, top], [x + u / 2.0, bottom]], [[x + cw - u / 2.0, top], [x + cw - u / 2.0, bottom]]] {
+        frame.line(a, b, u, CAP);
+    }
+    frame.text(x + 4.0 * u, y, size, word.text, color);
 }
 
 /// A rectangle's edge, `t` thick, inside it.
@@ -604,7 +629,7 @@ fn bracket(frame: &mut Frame, [x, y, w, h]: [f32; 4], u: f32) {
 }
 
 /// What a pointer can hit of the tutorial's: the intro's rows, and the
-/// first visit's control.
+/// prompt.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Hit {
     Start,
@@ -799,8 +824,7 @@ pub fn pads(app: &mut App) -> bool {
 }
 
 /// A pointer at (x, y), renderer pixels, on a row of the intro or on the
-/// first visit's control. True where it was.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+/// prompt. True where it was.
 pub fn point(app: &mut App, x: f32, y: f32) -> bool {
     if app.pause.is_some() {
         return false;
@@ -815,43 +839,24 @@ pub fn point(app: &mut App, x: f32, y: f32) -> bool {
             app.tutorial_focus = 1;
             choose(app);
         }
-        Some(Hit::Offer) if app.tutorial.is_none() && app.tutorial_offer.is_some() => {
-            app.tutorial_offer = None;
-            start(app, 0);
-        }
+        Some(Hit::Offer) if offers(app) => start(app, 0),
         _ => return false,
     }
     true
 }
 
-/// When the first visit's control shows until, UTC seconds: on a page
-/// that starts with no tutorial and an address that says no date or
-/// time, in a browser that has not been offered it. Asking marks it
-/// offered: once, used or not. Every test's page and gallery scene says
-/// when it is (`app/tests/page.rs`), so none shows the control unless it
-/// asks for it with `offer`.
-pub fn offer(start: &Start) -> Option<f64> {
+/// Whether this visit has the prompt: on a page that starts at an address
+/// that says no date or time, for a player who has not completed the
+/// tutorial. Every test's page and gallery scene says when it is
+/// (`app/tests/page.rs`), so none shows the prompt unless it asks for it
+/// with `offer`.
+pub fn offer(window: &crate::platform::Window, start: &Start) -> bool {
     let plain = start.settings.date.is_none() && start.settings.time.is_none() && !start.driven && !start.bare;
-    if start.settings.tutorial.is_some() || !(plain || start.offer) {
-        return None;
-    }
-    first_visit().then(|| crate::platform::utc_ms() / 1000.0 + OFFER)
+    (plain || start.offer) && !crate::gamepad::saved_tutorial(window)
 }
 
-/// How long the first visit's control shows, s.
-const OFFER: f64 = 20.0;
-
-#[cfg(target_arch = "wasm32")]
-fn first_visit() -> bool {
-    const KEY: &str = "ezfs.tutorial.offered";
-    let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) else { return false };
-    if storage.get_item(KEY).ok().flatten().is_some() {
-        return false;
-    }
-    storage.set_item(KEY, "1").is_ok()
-}
-
+/// Where the prompt was last drawn, renderer pixels, for the tests.
 #[cfg(not(target_arch = "wasm32"))]
-fn first_visit() -> bool {
-    false
+pub fn prompt(app: &App) -> Option<[f32; 4]> {
+    app.tutorial_hits.borrow().iter().find(|(_, hit)| *hit == Hit::Offer).map(|(at, _)| *at)
 }

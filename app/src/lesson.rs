@@ -59,6 +59,11 @@ pub(crate) fn runs(app: &App) -> bool {
     app.lesson.run.is_some()
 }
 
+/// Whether it is said that one has ended.
+pub(crate) fn ending(app: &App) -> bool {
+    app.lesson.ended.is_some()
+}
+
 /// Whether one holds the flight, for its words or after a mistake.
 pub(crate) fn stands(lesson: &State) -> bool {
     lesson.run.is_some_and(|r| r.stands())

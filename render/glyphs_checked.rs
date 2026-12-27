@@ -19,13 +19,13 @@ struct Args {
 
 /// The drawn lines of a script in the tutorial's format
 /// (`session/src/tutorial.md`): the words after `keys:`, `mouse:`,
-/// `pad:`, `touch:` and `text:`, (line, value).
+/// `pad:`, `stick:`, `touch:` and `text:`, (line, value).
 fn script(text: &str) -> Vec<(usize, String)> {
     text.lines()
         .enumerate()
         .filter_map(|(n, line)| {
             let (kind, words) = line.split_once(": ")?;
-            matches!(kind, "keys" | "mouse" | "pad" | "touch" | "text").then(|| (n + 1, words.to_string()))
+            matches!(kind, "keys" | "mouse" | "pad" | "stick" | "touch" | "text").then(|| (n + 1, words.to_string()))
         })
         .collect()
 }

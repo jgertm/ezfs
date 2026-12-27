@@ -763,7 +763,7 @@ mod tests {
 
     #[test]
     fn the_page_finds_each_text_it_draws() {
-        for (id, n) in [("panel", 1), ("intro choices", 1), ("again", 0), ("end", 0), ("12b", 0), ("pause menu rows", 2), ("first visit", 0)] {
+        for (id, n) in [("panel", 1), ("intro choices", 1), ("again", 0), ("end", 0), ("12b", 0), ("pause menu rows", 2)] {
             assert!(!text(id, n).is_empty(), "{id}");
         }
     }
@@ -774,6 +774,10 @@ mod tests {
             for family in [Family::Keys, Family::Mouse, Family::Pad, Family::Stick, Family::Touch] {
                 assert_eq!(words(step.id, family).is_some(), shown(n, family), "{} for {family:?}", step.id);
             }
+        }
+        for family in [Family::Keys, Family::Mouse, Family::Pad, Family::Stick, Family::Touch] {
+            let prompt = words("first visit", family).unwrap();
+            assert!(keycaps(prompt).iter().all(|name| names_a_control(name, family)), "{prompt}");
         }
         for family in [Family::Pad, Family::Stick, Family::Touch] {
             assert!(words("11b", family).is_some());

@@ -174,5 +174,9 @@ text: END TUTORIAL
 done (not shown): "TUTORIAL" is the row that starts the tutorial (after Restart on runway and Restart on final). While the tutorial runs the row shows the step; left and right on it go to the previous or next step, OK starts this step again. END TUTORIAL stops the tutorial and gives back the flight the player had.
 
 ## first visit
-text: TUTORIAL
-done (not shown): proposed, not yet agreed (open question 2): on a first visit only, one quiet control with this label until the first flight input or 20 s.
+keys: TUTORIAL [P]
+mouse: TUTORIAL [P]
+pad: TUTORIAL [START]
+stick: TUTORIAL [PAUSE]
+touch: TUTORIAL
+done (not shown): the prompt, on each visit until the player has completed the tutorial. A click or a tap on it starts the tutorial. The key or the button opens the pause menu, which has the TUTORIAL row.
