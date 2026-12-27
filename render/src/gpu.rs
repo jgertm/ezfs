@@ -2814,24 +2814,35 @@ fn glare_drawn(view: &View, atmosphere: Option<&Atmosphere>, exposure: f64, pict
             .fold(f64::MAX, f64::min)
             .max(0.0)
     };
+    let modes = if sun_up >= crate::glare::DAY_SUN { 1 } else { 3 };
+    // The tests from the cheapest to the dearest, for there are thousands of
+    // lamps: the haze only takes light away, so a light too faint without it
+    // needs none worked out.
     let mut lights: Vec<(f64, glam::DVec3)> = view
         .lamps
         .iter()
-        .map(|lamp| {
-            let modes = [(lamp.day, lamp.mean[0], lamp.glare[0]), (lamp.twilight, lamp.mean[1], lamp.glare[1]), (lamp.night, lamp.mean[2], lamp.glare[2])];
-            let modes = if sun_up >= crate::glare::DAY_SUN { &modes[..1] } else { &modes[..] };
-            let cd = modes.iter().map(|(c, mean, share)| luminance(*c).max(*mean as f64) * *share as f64).fold(0.0, f64::max);
+        .filter_map(|lamp| {
             let offset = lamp.offset.as_dvec3();
             let d = offset.length();
-            let high = view.ground.altitude + up.dot(offset).max(0.0);
+            // A light by the eye draws its own (`glare::EYE`).
             let near = if lamp.switch[0] >= 1e9 { crate::glare::OWN } else { crate::glare::EYE };
-            (cd / (d * d).max(0.25) * (-haze(high) * d).exp(), offset, near)
+            if d < near || !in_field(offset) {
+                return None;
+            }
+            let cd = [lamp.day, lamp.twilight, lamp.night]
+                .iter()
+                .zip(lamp.mean.iter().zip(&lamp.glare))
+                .take(modes)
+                .map(|(c, (mean, share))| luminance(*c).max(*mean as f64) * *share as f64)
+                .fold(0.0, f64::max);
+            let clear = cd / (d * d).max(0.25);
+            if !crate::glare::drawn(clear, exposure, pixel_degrees) {
+                return None;
+            }
+            let high = view.ground.altitude + up.dot(offset).max(0.0);
+            let e = clear * (-haze(high) * d).exp();
+            crate::glare::drawn(e, exposure, pixel_degrees).then_some((e, offset))
         })
-        .filter(|&(e, ..)| crate::glare::drawn(e, exposure, pixel_degrees))
-        // A light by the eye draws its own (`glare::EYE`).
-        .filter(|&(_, offset, near)| offset.length() >= near)
-        .map(|(e, offset, _)| (e, offset))
-        .filter(|&(_, offset)| in_field(offset))
         .collect();
     lights.sort_by(|a, b| b.0.total_cmp(&a.0));
     // Few, whatever hides them: the clouds need no march.
