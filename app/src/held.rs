@@ -4,7 +4,7 @@
 //! go of as any other is.
 
 use std::collections::HashMap;
-use std::hash::Hash;
+use std::hash::{BuildHasher, Hash};
 
 /// The last use of a thing that has just arrived, until `note` gives it
 /// one.
@@ -13,7 +13,7 @@ pub const ARRIVED: u64 = u64::MAX / 2;
 /// Notes in `held` what was `used` in `frame`. What has arrived and was
 /// not used counts from the frame before, so that a picture that keeps
 /// only what `frame` used does not keep it.
-pub fn note<K: Eq + Hash, T>(held: &mut HashMap<K, (T, u64)>, used: &[K], frame: u64) {
+pub fn note<K: Eq + Hash, T, S: BuildHasher>(held: &mut HashMap<K, (T, u64), S>, used: &[K], frame: u64) {
     for (_, last) in held.values_mut().filter(|(_, last)| *last == ARRIVED) {
         *last = frame.saturating_sub(1);
     }
@@ -26,7 +26,7 @@ pub fn note<K: Eq + Hash, T>(held: &mut HashMap<K, (T, u64)>, used: &[K], frame:
 
 /// How many frames before `frame` a thing was last of use; one that never
 /// was counts from the frame this first asks.
-pub fn idle<K: Eq + Hash>(last_used: &mut HashMap<K, u64>, id: K, frame: u64) -> u64 {
+pub fn idle<K: Eq + Hash, S: BuildHasher>(last_used: &mut HashMap<K, u64, S>, id: K, frame: u64) -> u64 {
     frame - *last_used.entry(id).or_insert(frame)
 }
 

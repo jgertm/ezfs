@@ -1,7 +1,6 @@
 //! Terrain on screen: turning tiles into meshes, and choosing which tiles
 //! to draw.
 
-use std::collections::HashMap;
 
 use glam::DVec3;
 use render::terrain::{GRID, STRIDES, TerrainVertex, VERTICES, grid_vertex, skirt_vertex};
@@ -296,7 +295,7 @@ const WAVES_BELOW: f64 = 10.0;
 /// chord under the earth's curve (an edge's square over eight times the
 /// earth's radius): the quarter's lowest sample less that and the
 /// waves.
-pub fn ground(draws: &[render::TileDraw], bounds: &HashMap<TileId, Bounds>, eye: DVec3) -> scene::Ground {
+pub fn ground(draws: &[render::TileDraw], bounds: &ids::KeyMap<TileId, Bounds>, eye: DVec3) -> scene::Ground {
     scene::Ground::new(eye, draws.iter().flat_map(|draw| {
         let id = tile(draw.key);
         let b = bounds.get(&id);
@@ -435,7 +434,7 @@ pub struct Selection {
 /// what tiles below it are asked for ahead by.
 struct Quadtree<'a> {
     tiles: &'a Tiles,
-    bounds: &'a HashMap<TileId, Bounds>,
+    bounds: &'a ids::KeyMap<TileId, Bounds>,
     /// Where the heights the terrain's shadows are worked out from may
     /// be taken, a point and how far from it: they are taken from the
     /// finest tiles loaded there, drawn or not (`heightfield`).
@@ -541,7 +540,7 @@ impl scene::Tree for Quadtree<'_> {
 /// without them.
 /// At most `most` tiles are drawn, and never more than `MOST_TILES`: a
 /// device's memory may allow fewer (`render::memory::tile_cap`).
-pub fn select(tiles: &Tiles, bounds: &HashMap<TileId, Bounds>, eye: &Eye, shadowed: (DVec3, f64), most: usize) -> Selection {
+pub fn select(tiles: &Tiles, bounds: &ids::KeyMap<TileId, Bounds>, eye: &Eye, shadowed: (DVec3, f64), most: usize) -> Selection {
     let view = eye.view();
     let tree = Quadtree { tiles, bounds, shadowed, view: &view };
     let chosen = scene::traverse(&tree, &view, FLAT_ENOUGH, scene::Limits { draws: most.min(MOST_TILES), ahead: MOST_AHEAD });
@@ -583,7 +582,7 @@ impl Drawn {
 /// (`perf::Counts::terrain`): by tile level and stride (`L13 s04`), by
 /// how far the nearest of each quadrant is from the eye (`d 3-10 km`),
 /// and those whose quadrant holds a shore (`shore`, `Quadrant::shore`).
-pub fn tally(draws: &[render::TileDraw], bounds: &HashMap<TileId, Bounds>, eye: DVec3) -> std::collections::BTreeMap<String, u64> {
+pub fn tally(draws: &[render::TileDraw], bounds: &ids::KeyMap<TileId, Bounds>, eye: DVec3) -> std::collections::BTreeMap<String, u64> {
     static PER_QUADRANT: std::sync::OnceLock<Vec<u64>> = std::sync::OnceLock::new();
     let per_quadrant = PER_QUADRANT.get_or_init(|| STRIDES.iter().map(|&s| render::terrain::indices(s).len() as u64 / 12).collect());
     let mut out = std::collections::BTreeMap::new();

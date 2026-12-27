@@ -130,7 +130,7 @@ mod solids;
 pub mod turn;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -351,14 +351,14 @@ struct App {
     /// The land's colour: its index, and the tiles in the renderer.
     land: land::Shared,
     /// The bounds of every tile that has a mesh in the renderer.
-    meshes: HashMap<TileId, terrain_view::Bounds>,
+    meshes: ids::KeyMap<TileId, terrain_view::Bounds>,
     /// The tiles whose meshes are made on other threads.
     meshes_aside: meshing::Aside,
     /// The tile that has its mesh and is not the renderer's yet, where
     /// the frame's thread makes them.
     half_meshed: Option<(TileId, render::TileMesh, terrain_view::Bounds)>,
     /// When each loaded tile was last of use, as a frame count.
-    last_used: HashMap<TileId, u64>,
+    last_used: ids::KeyMap<TileId, u64>,
     frame: u64,
     /// The airport flights start at, and the runway they start from:
     /// its location indicator, its record, the end's designator and the
@@ -1710,7 +1710,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     drop(cache);
     survey(app, now);
     if pruning {
-        let keep: std::collections::HashSet<TileId> = selection.used.iter().chain(&needed).copied().collect();
+        let keep: ids::KeySet<TileId> = selection.used.iter().chain(&needed).copied().collect();
         let mut cache = app.terrain.borrow_mut();
         for id in cache.tiles.loaded().collect::<Vec<_>>() {
             if !keep.contains(&id) {
@@ -3778,10 +3778,10 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         buildings,
         roads,
         land,
-        meshes: HashMap::new(),
+        meshes: Default::default(),
         half_meshed: None,
         meshes_aside: Default::default(),
-        last_used: HashMap::new(),
+        last_used: Default::default(),
         frame: 0,
         code,
         airport,

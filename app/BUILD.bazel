@@ -1424,7 +1424,7 @@ rust_test(
     edition = "2024",
     size = "small",
     tags = ["cpu:8"],
-    deps = ["//assets/terrain:built", "//render:render_lean", "//scene", "//sim", "//terrain", "@crates//:glam"],
+    deps = ["//assets/terrain:built", "//laps:ids", "//render:render_lean", "//scene", "//sim", "//terrain", "@crates//:glam"],
 )
 
 rust_test(

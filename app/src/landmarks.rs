@@ -52,10 +52,10 @@ pub struct Landmarks {
     /// The levels of airports held without their pavement, which the
     /// far mesh drew all of when they were fetched (`far_covers`), and
     /// those whose pavement is on its way by itself.
-    unpaved: HashSet<Level>,
-    paving_in_flight: HashSet<Level>,
+    unpaved: ids::KeySet<Level>,
+    paving_in_flight: ids::KeySet<Level>,
     /// Where each chunk of each level's pavement in the renderer is.
-    paved: HashMap<Level, Vec<Chunk>>,
+    paved: ids::KeyMap<Level, Vec<Chunk>>,
     /// Levels in the renderer, and the frame each was last drawn in.
     held: ids::KeyMap<Level, u64>,
     in_flight: ids::KeySet<Level>,
@@ -83,9 +83,9 @@ pub async fn open(vegetation: bool) -> Result<Shared, Error> {
         index,
         arrived: Vec::new(),
         arrived_far: Vec::new(),
-        unpaved: HashSet::new(),
-        paving_in_flight: HashSet::new(),
-        paved: HashMap::new(),
+        unpaved: Default::default(),
+        paving_in_flight: Default::default(),
+        paved: Default::default(),
         held: Default::default(),
         in_flight: Default::default(),
         failed: Default::default(),

@@ -1,7 +1,7 @@
 //! The ground's meshes, made on other threads while a flight is flown.
 
 use std::cell::RefCell;
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -19,7 +19,7 @@ type Made = (TileMesh, PreparedTile, Bounds);
 /// or two of a flight.
 #[derive(Default)]
 pub struct Aside {
-    asked: HashSet<TileId>,
+    asked: ids::KeySet<TileId>,
     come: Rc<RefCell<VecDeque<(TileId, Result<Made, String>)>>>,
 }
 
