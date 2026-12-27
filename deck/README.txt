@@ -35,6 +35,7 @@ Set the refresh rate
 --------------------
 
 The Deck OLED panel runs at 90 Hz. The simulator then holds 90, 45, or 30 frames per second.
+It holds 90 only where the full picture with full detail permits it. In other places it holds 45.
 Outside cities, the Deck needs approximately 16 ms for a frame. That is too slow for 90 and fast enough for 60.
 The simulator cannot set the panel rate itself. Use the Steam setting for the game.
 

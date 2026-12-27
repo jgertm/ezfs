@@ -12,10 +12,20 @@
 //!
 //! **The rates.** The display's own (60, 90, 120 Hz...), estimated from
 //! its ticks, and whole fractions of it down to 30 (`rates`). The page
-//! keeps the highest of them that a scale of at least `FAVOURED` of the
+//! keeps the highest of them, up to `SMOOTH`, that a scale of at least `FAVOURED` of the
 //! most it may draw holds at full detail; where none does, it holds the
 //! lowest, 30 or a little over, at the largest picture that holds it. 30 is the floor, not the aim: a device that holds 60
 //! at full size today still does.
+//!
+//! **Over 60.** A rate over `SMOOTH` is worth neither a smaller picture
+//! nor less detail. It is taken only from the most scale and full detail,
+//! where the frame would hold it with room (`quicker`). It is held while
+//! its frames come as often as it says; else the rate falls, and the
+//! picture stays as it is where the lower rate holds it (`slower`). The
+//! next try waits `QUICK_HOLD`, and twice as long after each that did not
+//! last. So a 90 Hz panel holds 45 over a city, and a 120 Hz one 60.
+//! Where the next rate is under `EVEN`, as on a 75 Hz display, a rate over
+//! `SMOOTH` is as any other.
 //!
 //! **Display modes.** Where the program can set the display's rate
 //! (`Input::Modes`), the rates are also those of each mode and their
@@ -64,7 +74,8 @@
 //! longer at a low rate than at a high one. By how much is measured as the
 //! rate falls (`State::slowed`). So a higher rate, up to `SMOOTH`, is also
 //! tried where the frame would hold it with its times that much shorter,
-//! at the scale of `FAVOURED`. What was measured then may not be so any
+//! at the scale of `FAVOURED`. (A rate over `SMOOTH` is tried with
+//! `CLOCKS` alone, and so may not hold: hence its long waits.) What was measured then may not be so any
 //! more: once in `RATE_KEPT` it is tried with `CLOCKS`, the most. A rate
 //! that falls within `RATE_KEPT` of its rise is not tried again for as
 //! long, so that the rate does not swing. Where the page's own time took
@@ -157,6 +168,14 @@ pub const RATE_KEPT: f64 = 60_000.0;
 /// The rate, Hz, up to which a higher rate is worth a smaller picture: a
 /// choice.
 pub const SMOOTH: f64 = 60.0;
+/// The rate, Hz, under which a rate over `SMOOTH` does not fall to spare the
+/// picture: a choice. A 75 Hz display has only 37.5 below.
+pub const EVEN: f64 = 45.0;
+/// How long after a rate over `SMOOTH` fell one is tried again, ms, and the
+/// most: twice as long each time where it had not held for `QUICK_HOLD`.
+/// Chosen: a try that fails is a few seconds of uneven frames.
+pub const QUICK_HOLD: f64 = 120_000.0;
+pub const LONGEST_QUICK_HOLD: f64 = 480_000.0;
 /// The frames in a row, each with a GPU time of its own over the budget,
 /// that lower the scale before the window's end: a choice. One long frame
 /// does not.
@@ -329,7 +348,18 @@ pub struct Level {
     pub reach: usize,
 }
 
+/// Whether a rate, of the `rates` there are, is worth no smaller picture
+/// and no less detail: one over `SMOOTH` with one of `EVEN` or more below.
+fn quick(rate: f64, rates: &[f64]) -> bool {
+    rate > SMOOTH + 0.5 && rates.iter().any(|&r| r < rate - 0.5 && r > EVEN - 0.5)
+}
+
 impl Level {
+    /// Whether it draws the whole picture at full detail.
+    fn whole(&self, bounds: &Bounds) -> bool {
+        self.rung == 0 && self.scale >= bounds.most
+    }
+
     pub fn rung(&self) -> &'static Rung {
         &LADDER[self.rung.min(LADDER.len() - 1)]
     }
@@ -457,6 +487,12 @@ pub struct State {
     /// When the rate last rose and last fell, ms.
     raised: f64,
     fell: f64,
+    /// When the rate last rose over `SMOOTH`, ms, and from which; when it
+    /// last fell from there, and how long it then waits.
+    quickened: f64,
+    held: f64,
+    left: f64,
+    quick_hold: f64,
     /// The windows in a row that the page's own time missed the rate.
     over: u32,
     /// The frames in a row over the budget on the GPU, what they took, and
@@ -506,6 +542,7 @@ impl State {
             Some(l) => (Level { scale: l.scale.clamp(bounds.least, bounds.most), rung: l.rung.min(LADDER.len() - 1), rate: l.rate.clamp(30.0, 240.0), reach: if l.rung == 0 { l.reach.min(bounds.reach) } else { 0 } }, Why::Saved),
             None => (Level { scale: bounds.start, rung: 0, rate: 60.0, reach: 0 }, Why::Start),
         };
+        let level = Level { rate: if level.whole(&bounds) { level.rate } else { level.rate.min(SMOOTH) }, ..level };
         State {
             level,
             bounds,
@@ -523,6 +560,10 @@ impl State {
             slowed: 1.0,
             raised: f64::NEG_INFINITY,
             fell: f64::NEG_INFINITY,
+            quickened: f64::NEG_INFINITY,
+            held: 0.0,
+            left: f64::NEG_INFINITY,
+            quick_hold: QUICK_HOLD,
             over: 0,
             hot: 0,
             heat: 0.0,
@@ -585,6 +626,21 @@ fn paces(hz: f64, rate: f64) -> bool {
 }
 
 impl State {
+    /// The level's rate, or the nearest to it that the display or a mode the
+    /// program can set keeps evenly: one over `SMOOTH` only for a level that
+    /// has one, with the whole picture.
+    fn kept_rate(&self) -> f64 {
+        let over = self.level.rate > SMOOTH + 0.5 && self.level.whole(&self.bounds);
+        let rates = choices(self.display, &self.modes);
+        let nearest = rates.iter().copied().filter(|&r| over || !quick(r, &rates)).min_by(|a, b| (a - self.level.rate).abs().total_cmp(&(b - self.level.rate).abs()));
+        nearest.filter(|r| (r - self.level.rate).abs() >= 0.5).unwrap_or(self.level.rate)
+    }
+
+    /// `quick`, of the rates of its display and modes.
+    fn quick(&self, rate: f64) -> bool {
+        rate > SMOOTH + 0.5 && quick(rate, &choices(self.display, &self.modes))
+    }
+
     /// The display rate the level asks for, Hz: the display's own where
     /// it paces the level's rate; else the highest mode that does
     /// (`Input::Modes`). The program sets it where it is not the
@@ -661,14 +717,10 @@ pub fn step(mut s: State, input: Input) -> State {
                 if let Some(hz) = display_rate(&s.ticks) {
                     if hz != s.display {
                         s.display = hz;
-                        // A rate neither the display nor a mode the
-                        // program can set keeps evenly is replaced by
-                        // the nearest that one does.
-                        let rates = choices(hz, &s.modes);
-                        if !rates.iter().any(|&r| (r - s.level.rate).abs() < 0.5) {
-                            let rate = rates.iter().copied().min_by(|a, b| (a - s.level.rate).abs().total_cmp(&(b - s.level.rate).abs())).unwrap_or(hz);
-                            s.level.rate = rate;
-                        }
+                        s.level.rate = s.kept_rate();
+                        // Frames of two displays are not one window.
+                        s.frames.clear();
+                        s.from = s.from.max(now + SETTLE);
                     }
                 }
             }
@@ -686,6 +738,7 @@ pub fn step(mut s: State, input: Input) -> State {
             s.level.scale = s.level.scale.clamp(bounds.least, bounds.most);
             // The reach is found again for the new picture, from in.
             s.level.reach = 0;
+            s.level.rate = s.kept_rate();
             s.why = Why::Resized;
             s.before = None;
             interrupt(s, now)
@@ -733,8 +786,12 @@ fn interrupt(mut s: State, now: f64) -> State {
 /// The scale lowered at once, where the last `HOT` frames were each over
 /// the budget on the GPU: more came into view than the scale was set for,
 /// and each frame until the window's end would be late. Never below the
-/// scale of `FAVOURED`, and by a step at least; `down` does the rest.
+/// scale of `FAVOURED`, and by a step at least; `down` does the rest. Not at
+/// a rate that is not worth it (`quick`).
 fn hot(mut s: State, sample: Sample) -> State {
+    if s.quick(s.level.rate) {
+        return s;
+    }
     let gpu = sample.gpu.unwrap_or(0.0);
     // The time of a frame that is not known yet is that of the one before.
     // After an interruption nothing counts for as long as for `frame`.
@@ -800,7 +857,15 @@ fn frame(mut s: State, sample: Sample) -> State {
 
 fn change(mut s: State, now: f64, level: Level, load: Load, why: Why) -> State {
     s.before = Some((s.level, load, why));
-    if level.rate > s.level.rate + 0.5 {
+    if s.quick(level.rate.max(s.level.rate)) && level.rate != s.level.rate {
+        if level.rate > s.level.rate {
+            s.quickened = now;
+            s.held = s.level.rate;
+        } else {
+            s.quick_hold = if now - s.quickened < QUICK_HOLD { (s.quick_hold * if s.left.is_finite() { 2.0 } else { 1.0 }).min(LONGEST_QUICK_HOLD) } else { QUICK_HOLD };
+            s.left = now;
+        }
+    } else if level.rate > s.level.rate + 0.5 {
         s.raised = now;
     } else if level.rate < s.level.rate - 0.5 {
         // Tiles that came together say nothing about the next minute: a
@@ -895,13 +960,19 @@ fn judge(mut s: State, load: Load, now: f64) -> State {
             s.hold = (s.hold / 2.0).max(HOLD);
         }
     }
+    let rates = choices(s.display, &s.modes);
+    let lowest = *rates.last().unwrap_or(&30.0);
+    // A rate over `SMOOTH` is held where its frames come as often as it
+    // says, whatever they cost: on a Steam Deck they came 16.6 ms apart at
+    // 90 with 7.3 ms of the page's and 8.1 of the GPU's (2026-12-27).
+    if quick(s.level.rate, &rates) && (load.interval > MISSED * budget || (load.late > LATE && frame > HIGH * budget)) {
+        return slower(s, load, now, &rates, lowest);
+    }
     // The reach gives way first, and before a frame is late.
     if s.level.reach > 0 && (frame > REACH_HIGH * budget || missed(&load, budget, frame)) {
         let nearer = Level { reach: s.level.reach - 1, ..s.level };
         return change(s, now, nearer, load, Why::Nearer);
     }
-    let rates = choices(s.display, &s.modes);
-    let lowest = *rates.last().unwrap_or(&30.0);
     if missed(&load, budget, frame) {
         return down(s, load, now, &rates, lowest);
     }
@@ -932,6 +1003,32 @@ fn missed(load: &Load, budget: f64, frame: f64) -> bool {
     load.interval > MISSED * budget && frame > HIGH * budget
 }
 
+/// The rate below one over `SMOOTH` that is not held: after `PATIENCE`
+/// windows, or at once where the GPU's time is over by more than a little.
+/// The picture and its detail stay where the lower rate holds them.
+fn slower(mut s: State, load: Load, now: f64, rates: &[f64], lowest: f64) -> State {
+    let level = Level { reach: 0, ..s.level };
+    let scale = level.scale as f64;
+    let little = Load { cpu: 0.0, gpu: load.gpu * HIGH / NEARLY, ..load };
+    if s.over + 1 < PATIENCE && holds_at(&little, level.scale, s.share, scale, level.rate) {
+        s.over += 1;
+        return s;
+    }
+    let below: Vec<f64> = rates.iter().copied().filter(|&r| r < level.rate - 0.5).collect();
+    // The rate it was tried from held a moment ago, whatever share of its
+    // budget the frame took.
+    let back = |r: f64| now - s.quickened < QUICK_HOLD && (r - s.held).abs() < 0.5 && load.frame() <= 1000.0 / r;
+    match below.iter().find(|&&r| back(r) || holds_at(&load, level.scale, s.share, scale, r)) {
+        Some(&rate) => change(s, now, Level { rate, ..level }, load, Why::Rate),
+        None => {
+            // From the lowest rate over `SMOOTH`, or under it, as any other.
+            let below: Vec<f64> = below.into_iter().filter(|&r| !quick(r, rates)).collect();
+            s.level.reach = 0;
+            down(s, load, now, &below, lowest)
+        }
+    }
+}
+
 /// The rate, scale and rung for a frame over its budget.
 fn down(s: State, load: Load, now: f64, rates: &[f64], lowest: f64) -> State {
     let (b, level) = (s.bounds, s.level);
@@ -949,7 +1046,7 @@ fn down(s: State, load: Load, now: f64, rates: &[f64], lowest: f64) -> State {
     // cost: tried before the rate is halved, where what is left of it
     // could save enough.
     let ladder = level.rung + 1 < LADDER.len() && now >= s.ladder_from;
-    if rate < level.rate && ladder {
+    if rate < level.rate && ladder && !s.quick(level.rate) {
         let left = (LADDER.len() - 1 - level.rung) as i32;
         let hope = 1.0 - (1.0 - RUNG_HOPE).powi(left);
         let at = load_at(&load, level.scale, (favoured as f32).max(b.least), s.share);
@@ -1014,21 +1111,37 @@ fn holds_at(load: &Load, scale: f32, share: f64, favoured: f64, rate: f64) -> bo
 /// with faster clocks (`State::slowed`).
 fn faster(s: &State, load: &Load, rates: &[f64], now: f64) -> Option<Level> {
     let (b, level) = (s.bounds, s.level);
-    if now - s.changed < HOLD || now - s.fell < s.rate_hold {
+    let &rate = rates.iter().filter(|&&r| r > level.rate + 0.5).last()?;
+    if now - s.changed < HOLD {
         return None;
     }
-    let &rate = rates.iter().filter(|&&r| r > level.rate + 0.5).last()?;
+    if quick(rate, rates) {
+        return quicker(s, load, rate, now);
+    }
+    if now - s.fell < s.rate_hold {
+        return None;
+    }
     let favoured = b.favoured * b.most as f64;
     if let Some(sc) = scale_for(load, level.scale, s.share, AIM * 1000.0 / rate).filter(|&sc| down_to_step(sc) as f64 >= favoured + STEP as f64) {
         return Some(Level { scale: down_to_step(sc).clamp(b.least, b.most), rate, ..level });
-    }
-    if rate > SMOOTH + 0.5 {
-        return None;
     }
     let slowed = if now - s.fell.max(s.raised) >= RATE_KEPT { CLOCKS } else { s.slowed };
     let quick = Load { cpu: load.cpu / slowed, gpu: load.gpu / slowed, ..*load };
     let least = up_to_step(favoured).clamp(b.least, b.most);
     holds_at(&quick, level.scale, s.share, favoured, rate).then_some(Level { scale: least, rate, ..level })
+}
+
+/// A rate over `SMOOTH`, where the whole picture at full detail would hold
+/// it with room: each of its times under `AIM` of the budget, and the page's
+/// with half the GPU's within it, for part of the GPU's work waits for the
+/// page's (`up`). A Steam Deck with 7.3 ms and 8.1 did not hold 90.
+fn quicker(s: &State, load: &Load, rate: f64, now: f64) -> Option<Level> {
+    if !s.level.whole(&s.bounds) || now - s.left < s.quick_hold {
+        return None;
+    }
+    let budget = 1000.0 / rate;
+    let quick = Load { cpu: load.cpu / CLOCKS, gpu: load.gpu / CLOCKS, ..*load };
+    (quick.frame() <= AIM * budget && quick.cpu + 0.5 * quick.gpu <= budget).then_some(Level { rate, ..s.level })
 }
 
 /// One step up, if the frame would still be under `AIM` of its budget:
@@ -1424,6 +1537,133 @@ mod tests {
         let (s, levels) = fly(start(MAC), |_| device(120.0, 4.0, 4.0, 45.0), 0.0, 40.0, &[]);
         println!("{levels:?}");
         assert!(s.level.rate == 30.0 || s.level.rate == 40.0, "{:?}", s.level);
+    }
+
+    /// The Steam Deck's own 90 Hz panel on the flight of 2026-12-27, 04:57 to
+    /// 05:00 UTC, over the Peninsula: what the whole picture at full detail
+    /// took there, as the program's log has it, ms: from when, the page's
+    /// time and the GPU's.
+    const PENINSULA: [(f64, f64, f64); 8] = [(0.0, 8.1, 12.5), (74.8, 10.7, 19.2), (102.7, 11.4, 19.9), (138.0, 11.3, 18.0), (153.0, 12.6, 17.9), (159.7, 11.3, 16.6), (193.7, 12.4, 17.3), (215.0, 14.4, 33.4)];
+
+    /// Flies it for `seconds`. At 90 the frames came 16.6 ms apart, whatever
+    /// the picture's size and detail.
+    fn fly_peninsula(mut s: State, seconds: f64) -> Vec<(f64, Level)> {
+        let (mut now, mut tick, mut levels) = (0.0, 0.0, vec![(0.0, s.level)]);
+        while now < seconds * 1000.0 {
+            let (_, cpu, gpu) = *PENINSULA.iter().rev().find(|row| row.0 * 1000.0 <= now).unwrap();
+            let gpu = gpu * (0.46 + 0.54 * (s.level.scale as f64).powi(2)) * [1.0, 0.95, 0.9][s.level.rung];
+            let least = if s.level.rate > 60.0 { 16.6 } else { 1000.0 / s.level.rate };
+            let interval = least.max(cpu).max(gpu);
+            now += interval;
+            while tick <= now {
+                s = step(s, Input::Tick(tick));
+                tick += 1000.0 / 90.0;
+            }
+            s = step(s, Input::Frame(Sample { now, interval, cpu, gpu: Some(gpu) }));
+            if levels.last().map(|l| l.1) != Some(s.level) {
+                levels.push((now, s.level));
+            }
+        }
+        levels
+    }
+
+    /// There it holds 45 with the whole picture at full detail, after one try
+    /// at 90 of a few seconds. The controller of that day changed 23 times.
+    #[test]
+    fn a_90_hz_panel_holds_45_over_the_peninsula() {
+        let levels = fly_peninsula(start(DECK), 215.0);
+        println!("{levels:?}");
+        assert!(levels.iter().all(|(_, l)| l.scale == 1.0 && l.rung == 0), "{levels:?}");
+        let tries: Vec<f64> = levels.windows(2).filter(|w| w[0].1.rate == 90.0).map(|w| w[1].0 - w[0].0).collect();
+        assert!(tries.len() <= 1 && tries.iter().all(|t| *t <= 5000.0), "{levels:?}");
+        assert_eq!(levels.last().unwrap().1.rate, 45.0);
+        // The last seconds, where the GPU took 33 ms: a lower level, by the
+        // rules for 60 and less.
+        let levels = fly_peninsula(start(DECK), 235.0);
+        let l = levels.last().unwrap().1;
+        assert!(l.rate <= 45.0 && l.rate >= 30.0, "{levels:?}");
+    }
+
+    /// A light scene on that panel holds 90, though its clocks are slow at
+    /// 45: high over the sea, and with a level saved at 45.
+    #[test]
+    fn a_90_hz_panel_holds_90_over_the_sea() {
+        for idles in [1.0, 1.4] {
+            let d = Device { idles, ..device(90.0, 4.5, 2.0, 4.0) };
+            for saved in [None, Some(Level { scale: 1.0, rung: 0, rate: 45.0, reach: 0 })] {
+                let (s, levels) = fly(State::new(0.0, DECK, saved), |_| d, 0.0, 120.0, &[]);
+                println!("{levels:?}");
+                assert_eq!((s.level.rate, s.level.scale, s.level.rung), (90.0, 1.0, 0), "{levels:?}");
+                let since = levels.iter().find(|(_, l)| l.rate == 90.0).unwrap().0;
+                assert!(since < 10_000.0 && levels.iter().all(|(at, l)| *at < since || l.rate == 90.0), "{levels:?}");
+            }
+        }
+    }
+
+    /// A 75 Hz display, with only 37.5 below, holds 75 with a smaller picture.
+    /// One that can be set to 60 holds that with the whole picture.
+    #[test]
+    fn a_75_hz_display_does_not_fall_to_37() {
+        let d = device(75.0, 5.0, 2.0, 13.0);
+        let (s, levels) = fly(start(DECK), |_| d, 0.0, 120.0, &[]);
+        assert!(levels.iter().all(|(_, l)| l.rate > 45.0), "{levels:?}");
+        assert!(s.level.rate == 75.0 && (0.75..1.0).contains(&s.level.scale), "{levels:?}");
+        let s = step(start(DECK), Input::Modes([75.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]));
+        let (s, levels) = fly(s, |_| d, 0.0, 120.0, &[]);
+        assert_eq!((s.level.rate, s.level.scale, s.level.rung), (60.0, 1.0, 0), "{levels:?}");
+    }
+
+    /// No rate over 60 has a smaller picture or less detail, on a display with
+    /// a rate of 45 or more below it, for any load; and what drops out of one does not come back at once.
+    #[test]
+    fn a_rate_over_60_costs_no_picture_and_does_not_swing() {
+        for hz in [90.0, 120.0, 144.0] {
+            for period in [5_000.0, 13_000.0, 47_000.0, 170_000.0] {
+                let (light, heavy) = (Device { idles: 1.4, ..device(hz, 3.0, 1.0, 3.0) }, Device { idles: 1.4, ..device(hz, 11.0, 5.0, 17.0) });
+                let d = |now: f64| if (now / period) as u64 % 2 == 0 { light } else { heavy };
+                for bounds in [DECK, MAC] {
+                    let (_, levels) = fly(start(bounds), d, 0.0, 1200.0, &[]);
+                    assert!(levels.iter().all(|(_, l)| l.rate <= 60.0 || (l.scale == bounds.most && l.rung == 0)), "{hz} {period}: {levels:?}");
+                    let over = |l: &Level| l.rate > 60.0;
+                    let left: Vec<f64> = levels.windows(2).filter(|w| over(&w[0].1) && !over(&w[1].1)).map(|w| w[1].0).collect();
+                    let back: Vec<f64> = levels.windows(2).filter(|w| !over(&w[0].1) && over(&w[1].1)).map(|w| w[1].0).collect();
+                    assert!(period < 47_000.0 || !left.is_empty(), "{hz} {period}: it holds the light scene");
+                    for at in &left {
+                        assert!(back.iter().all(|b| b < at || b - at >= QUICK_HOLD), "{hz} {period}: left {left:?}, back {back:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// A try that fails goes back to the rate that held before it, though the
+    /// frame takes nearly all of that rate's budget.
+    #[test]
+    fn a_failed_try_goes_back_to_where_it_came_from() {
+        let d = device(144.0, 8.25, 2.475, 14.025);
+        let s = step(start(DECK), Input::Modes([144.0, 120.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0]));
+        let (_, levels) = fly(s, |_| d, 0.0, 60.0, &[]);
+        assert!(levels.iter().all(|(_, l)| l.rate >= 60.0 && l.scale == 1.0), "{levels:?}");
+        assert_eq!(levels.last().unwrap().1.rate, 60.0);
+    }
+
+    /// Tiles that arrive together for two seconds do not cost 90; the page's
+    /// own time over it for longer does.
+    #[test]
+    fn a_burst_of_tiles_does_not_leave_90() {
+        let d = |until: f64| move |now: f64| device(90.0, if (30_000.0..until).contains(&now) { 14.0 } else { 4.0 }, 2.0, 4.0);
+        let (_, short) = fly(start(DECK), d(31_500.0), 0.0, 60.0, &[]);
+        assert!(short.iter().all(|(at, l)| *at < 10_000.0 || l.rate == 90.0), "{short:?}");
+        let (s, long) = fly(start(DECK), d(60_000.0), 0.0, 60.0, &[]);
+        assert_eq!((s.level.rate, s.level.scale, s.level.rung), (45.0, 1.0, 0), "{long:?}");
+    }
+
+    /// A level saved with a rate over 60 and less than the whole picture
+    /// starts at a rate up to 60.
+    #[test]
+    fn a_saved_rate_over_60_needs_the_whole_picture() {
+        let saved = |scale, rung| State::new(0.0, DECK, Some(Level { scale, rung, rate: 90.0, reach: 0 })).level.rate;
+        assert_eq!([saved(1.0, 0), saved(0.75, 0), saved(1.0, 1)], [90.0, 60.0, 60.0]);
     }
 
     /// Without the GPU's timestamps (Firefox) the GPU's time is the
