@@ -82,8 +82,8 @@ pub struct Lights {
     /// lights there were.
     near: Vec<u32>,
     near_of: Option<(Vec<usize>, bool, usize)>,
-    /// Where the eye last was (`lamps`).
-    eye: DVec3,
+    /// Where the eye last was, and what it had in view (`lamps`).
+    seen_from: Option<(DVec3, render::glare::Field)>,
     /// The roadway lights of landmarks that have arrived and are not yet
     /// in the renderer, by the landmark's number in the list: they light
     /// its deck.
@@ -204,8 +204,9 @@ impl Lights {
     /// With `day`, every light's control has it in its day's mode
     /// (`render::Renderer::day`): the fixtures that send nothing in it
     /// are left out before anything is worked out for them. Most lights
-    /// are roadway lights, which are among them.
-    pub fn lamps(&mut self, ground: &dyn Fn(f64, f64) -> f64, changes: u64, at_once: bool, day: bool, eye: DVec3, utc: f64, out: &mut Vec<Lamp>, laps: &mut render::Laps) {
+    /// are roadway lights, which are among them. So are those that show
+    /// nowhere in the picture (`field`).
+    pub fn lamps(&mut self, ground: &dyn Fn(f64, f64) -> f64, changes: u64, at_once: bool, day: bool, eye: DVec3, field: render::glare::Field, utc: f64, out: &mut Vec<Lamp>, laps: &mut render::Laps) {
         let count = self.placed.len();
         if self.grounded_at.is_none() || self.drawn.len() != count || (at_once && (self.grounded_at != Some(changes) || self.grounded < count)) {
             // The lights have moved with the ground, or more have come.
@@ -240,11 +241,14 @@ impl Lights {
         }
         laps.lap("lamps: sorted");
         for &n in &self.near {
+            let position = self.drawn[n as usize];
+            if !field.holds(position - eye) {
+                continue;
+            }
             let light = &self.placed[n as usize];
             if (light.at - eye).length_squared() > FARTHEST * FARTHEST {
                 continue;
             }
-            let position = self.drawn[n as usize];
             if !steady(&light.fixture) {
                 push(out, &light.fixture, position, light.axes, light.phase, eye, utc);
                 continue;
@@ -260,7 +264,7 @@ impl Lights {
                 push_seen(out, lights::Seen { offset: (position - eye).as_vec3(), ..seen });
             }
         }
-        self.eye = eye;
+        self.seen_from = Some((eye, field));
         laps.lap("lamps: seen");
     }
 
@@ -289,16 +293,20 @@ impl Lights {
         self.near.iter().map(|&n| self.drawn[n as usize]).collect()
     }
 
-    /// For a test: the steady lights as the last frame had them.
+    /// For a test: the steady lights that the last frame had in view.
     pub fn kept(&self) -> KeptLights {
         let mut lights = KeptLights::default();
+        let Some((eye, field)) = &self.seen_from else { return lights };
         for &n in &self.near {
             let light = &self.placed[n as usize];
             let Some(kept) = self.kept.get(n as usize).and_then(Option::as_ref).filter(|_| steady(&light.fixture)) else { continue };
             let position = self.drawn[n as usize];
+            if !field.holds(position - *eye) {
+                continue;
+            }
             lights.all += 1;
-            lights.held += usize::from(kept.eye != self.eye);
-            lights.turned = lights.turned.max((kept.eye - position).angle_between(self.eye - position));
+            lights.held += usize::from(kept.eye != *eye);
+            lights.turned = lights.turned.max((kept.eye - position).angle_between(*eye - position));
             lights.other += usize::from(kept.seen != lights::seen(&light.fixture, position, light.axes, light.phase, kept.eye, 0.0));
         }
         lights

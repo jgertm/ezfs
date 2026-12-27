@@ -231,7 +231,7 @@ fn a_flight_does_not_wait_for_ground_that_has_failed() {
 /// again once the eye has moved enough to tell (`TURN` in
 /// `app/src/lights.rs`): carried at night past the lights of the
 /// Peninsula, 0.6 m a step, as far as a flight at 36 m/s goes in a
-/// frame. More than a third of the lights are kept ones. In every frame,
+/// frame. More than a third of the lights in view are kept ones. In every frame,
 /// from the first, while the ground they stand on still comes, each light
 /// sends exactly what its fixture does in a direction within a
 /// milliradian of the eye's. How much that differs from what it would
