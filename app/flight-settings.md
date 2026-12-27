@@ -48,6 +48,9 @@ The address holds the tuning of the gamepad that flies, when it differs from the
 | `mouse` | the mouse yoke: travel and dead zone, CSS pixels, and wheel pixels a trim step, negative to reverse the wheel | `400,8,40` |
 | `invert` | the axes that work the other way: `pitch`, `roll`, `yaw`, `throttle`, `look-x`, `look-y` | none |
 
+Add `auto-rudder=on` for the [automatic rudder](../session/README.md#automatic-rudder). Controls has the same switch.
+The device keeps this setting for the next flights.
+
 A tuning in the address applies to every gamepad of the page, the mouse and the touch controls included.
 For the ranges, see [the tuning](../input/src/tuning.rs).
 

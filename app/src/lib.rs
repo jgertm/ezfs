@@ -1216,6 +1216,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     app.raw_pads = raw;
 
     laps.lap("input");
+    app.flight.auto_rudder = app.flight.auto_rudder.set(app.start.settings.auto_rudder);
     place_again(app);
     let unseen = unseen_now(app);
     let noiseless = !cloud_noise(app);
@@ -3277,6 +3278,13 @@ fn toggle_damage(app: &mut App) {
     remember(app, &[]);
 }
 
+/// The automatic rudder on or off, from the menu: kept for the next flights.
+fn toggle_auto_rudder(app: &mut App) {
+    app.start.settings.auto_rudder ^= true;
+    gamepad::save_auto_rudder(&app.window, app.start.settings.auto_rudder);
+    remember(app, &[]);
+}
+
 /// Mandatory linked attribution is also accessible to assistive technology.
 #[cfg(target_arch = "wasm32")]
 fn watch_credits(app: &Shared) {
@@ -3430,7 +3438,9 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     // A recorded flight says where and when it is.
     let (start, opened) = recorded::opened(&window, start, None).await?;
     recorded::address(&window, &start);
-    let address = start::kept(&start);
+    let mut address = start::kept(&start);
+    let kept_rudder = !address.auto_rudder && gamepad::saved_auto_rudder(&window);
+    address.auto_rudder |= kept_rudder;
     let start = start::flown(&start);
     loading::began(&window, "assets", "");
     // Everything the first frame needs, asked for at once: on a slow
@@ -3954,6 +3964,11 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         app.this = shared;
         start_round(app);
         app.hud.set("backend", app.renderer.backend());
+        // The automatic rudder as it was kept: the address says it from now
+        // on, for the record and for a program that takes the flight up.
+        if kept_rudder {
+            remember(app, &[]);
+        }
     }
     Ok(app)
 }

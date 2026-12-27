@@ -320,6 +320,30 @@ The airliners also decrease speed through each flap position to the published re
 In moderate turbulence a downdraught can take more power than a light aircraft has.
 There the test permits 300 ft for 95 % of the time, and no stall and no disconnect.
 
+## Automatic rudder
+
+The automatic rudder holds the slip at zero while the feet of the pilot are off the pedals. It is a [setting](../app/flight-settings.md), off by default.
+It pushes the pedals with the force of a pilot (`Controls::yaw`). The force, the travel, and the damage of the rudder limit it as they limit the pilot.
+[auto_rudder.rs](src/auto_rudder.rs) has its rules and its numbers.
+
+| Condition | Automatic rudder |
+|---|---|
+| The pilot pushes a pedal or turns the twist | Off in 0.2 s. It starts again 1 s after the pilot stops, and has its full force 2 s later. |
+| The wheels are on the ground | Off |
+| The airspeed is less than 1.3 times the stall speed at the present load factor | Off |
+| The airspeed is from 1.3 to 1.5 times that stall speed | Part of its force |
+| The flow starts to leave the wing | Part of its force, then off |
+| The autopilot is on | Off. The autopilot has its own rudder. |
+| The aircraft is a helicopter | None |
+
+- Near the stall, the steady force against the propeller decreases in 2 s. A faster decrease turns the nose and can start a spin.
+- It measures the effect of the pedals and of a slip on the flight model four times per second. Thus no aircraft has its own gains.
+- A pedal force of less than 2 % does not stop it.
+- The yaw damper of an aircraft operates at the same time.
+- After a start, it waits for the [stall speeds](src/stall.rs), which take some seconds to calculate.
+
+`//session:auto_rudder_test` compares each aircraft with the same flight without it: rolls, turns, spins, a kick of the pedals, slips, and landings in a crosswind.
+
 ## FMS
 
 The FMS (`src/fms.rs`) flies the aircraft along a [flight path](../flightpath/README.md) in time, for example a recorded flight.

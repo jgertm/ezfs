@@ -28,6 +28,7 @@
 //! | `damage` | Paused's Damage row | `off`: the aircraft goes through everything but the ground | on |
 //! | `lesson` | Paused's Fighter lessons | a lesson's name, as `guns`, with `mode=combat` | none |
 //! | `tutorial` | Paused's Tutorial row | a step's name, as `climb`; empty for the first | none |
+//! | `auto-rudder` | Controls | `on`: feet that hold the slip at zero while the pilot's are off the pedals (`session::auto_rudder`); without it the one kept from the last flight | `off` |
 //! | `stick` | Controls | the flying pad's stick: dead zone %, curve %, snap °, as `12,30,7`; or `relaxed`, `direct` | `12,30,7` |
 //! | `trigger` | Controls | the flying pad's triggers' dead zone, % | `12` |
 //! | `look` | Controls | the flying pad's look speed, % | `100` |
@@ -85,7 +86,7 @@ pub const DEFAULT_WIND: (f64, f64) = (300.0, 5.0);
 /// The keys of the settings, in the order they are printed.
 pub const KEYS: &[&str] = &[
     "aircraft", "armament", "airport", "runway", "mode", "enemy-fire", "date", "time", "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds",
-    "marine", "turbulence", "load", "sound", "damage", "tutorial", "lesson", "stick", "trigger", "look", "touch", "invert", "mouse",
+    "marine", "turbulence", "load", "sound", "damage", "tutorial", "lesson", "auto-rudder", "stick", "trigger", "look", "touch", "invert", "mouse",
 ];
 
 /// What is played: a flight with nothing to do but fly, or a round of
@@ -169,6 +170,8 @@ pub struct Settings {
     pub tutorial: Option<String>,
     /// The fighter lesson that runs, by its name (`lessons::LESSONS`).
     pub lesson: Option<String>,
+    /// The automatic rudder (`session::auto_rudder`).
+    pub auto_rudder: bool,
     /// The flying pad's tuning, if the address gives one.
     pub tuning: Option<input::tuning::Tuning>,
     /// The mouse yoke's travel, dead zone and wheel (`input::mouse`).
@@ -200,6 +203,7 @@ impl Default for Settings {
             damage: true,
             tutorial: None,
             lesson: None,
+            auto_rudder: false,
             tuning: None,
             mouse: input::mouse::Tuning::default(),
         }
@@ -353,6 +357,9 @@ impl Settings {
                     })?;
                     s.tutorial = Some(name.to_string());
                 }
+                "auto-rudder" if value == "off" => s.auto_rudder = false,
+                "auto-rudder" if value == "on" || value.is_empty() => s.auto_rudder = true,
+                "auto-rudder" => return Err(format!("auto-rudder={value}: off or on")),
                 "stick" => s.tuning.get_or_insert_default().parse_stick(value)?,
                 "trigger" => s.tuning.get_or_insert_default().parse_trigger(value)?,
                 "look" => s.tuning.get_or_insert_default().parse_look(value)?,
@@ -406,6 +413,7 @@ impl Settings {
         put("damage", !self.damage, "off".into());
         put("lesson", self.lesson.is_some(), self.lesson.clone().unwrap_or_default());
         put("tutorial", self.tutorial.is_some(), self.tutorial.clone().unwrap_or_default());
+        put("auto-rudder", self.auto_rudder, "on".into());
         if let Some(t) = &self.tuning {
             for (key, value) in [("stick", t.print_stick()), ("trigger", t.print_trigger()), ("look", t.print_look()), ("touch", t.print_touch()), ("invert", t.print_invert())] {
                 if let Some(value) = value {
@@ -521,7 +529,7 @@ mod tests {
     /// Every setting set, each away from its default.
     const EVERY: &str = "aircraft=pc21&armament=cannon&airport=KSQL&runway=30&mode=combat&enemy-fire=off&date=2026-06-21&time=05:42:30&wind=270,15&temperature=22.5\
         &pressure=1002&visibility=12&aerosol=maritime-clean&haze-height=600&clouds=SCT035CU+BKN080SC/095&marine=427,300\
-        &turbulence=light&load=170,120.5,0,10,0,40&sound=off&lesson=guns&tutorial=climb";
+        &turbulence=light&load=170,120.5,0,10,0,40&sound=off&lesson=guns&tutorial=climb&auto-rudder=on";
 
     #[test]
     fn an_address_printed_reads_back_as_itself() {
@@ -576,6 +584,7 @@ mod tests {
                 damage: u(i, 49) < 0.5,
                 tutorial: (u(i, 31) < 0.5).then(|| session::tutorial::STEPS[(u(i, 32) * session::tutorial::STEPS.len() as f64) as usize].name.into()),
                 lesson: (u(i, 53) < 0.5).then(|| lessons::LESSONS[(u(i, 54) * lessons::LESSONS.len() as f64) as usize].id.into()),
+                auto_rudder: u(i, 55) < 0.5,
                 tuning: (u(i, 31) < 0.5)
                     .then(|| {
                         let mut t = input::tuning::Tuning {
@@ -630,7 +639,7 @@ mod tests {
         for bad in [
             "date=2026-02-30", "time=24:00", "wind=270", "wind=270,-1", "temperature=warm", "pressure=", "aerosol=smog", "clouds=BKN30",
             "marine=427", "load=", "load=1,,2", "load=-1", "load=1,2,3,4,5,6,7,8,9", "sound=loud", "airport=SQL", "runway=", "aircraft=", "armament=", "tutorial=nowhere",
-            "marine=427", "load=", "load=1,,2", "load=-1", "load=1,2,3,4,5,6,7,8,9", "sound=loud", "mouse=10", "mouse=400,500", "stick=12,30", "stick=99,30,7", "trigger=x", "look=0", "invert=sideways", "airport=SQL", "runway=", "aircraft=",
+            "marine=427", "load=", "load=1,,2", "load=-1", "load=1,2,3,4,5,6,7,8,9", "sound=loud", "auto-rudder=loud", "mouse=10", "mouse=400,500", "stick=12,30", "stick=99,30,7", "trigger=x", "look=0", "invert=sideways", "airport=SQL", "runway=", "aircraft=",
         ] {
             let (key, value) = bad.split_once('=').unwrap();
             assert!(Settings::default().read(key, value).unwrap().is_err(), "{bad}");

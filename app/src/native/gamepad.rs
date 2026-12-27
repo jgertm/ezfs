@@ -1,7 +1,7 @@
 //! The gamepads of a native program: what it read last
 //! (`crate::native::Sim::set_pads`), already as the browser's Gamepad
-//! API gives them; the layouts set up, and the tuning of
-//! each pad and of the mouse, are kept while it runs, and from run to run
+//! API gives them; the layouts set up, the tuning of each pad and of the
+//! mouse, and the automatic rudder are kept while it runs, and from run to run
 //! in the file that `keep_in` names.
 
 use std::path::PathBuf;
@@ -76,6 +76,20 @@ pub fn save_mouse(window: &Window, tuning: &input::mouse::Tuning) {
         window.layouts.borrow_mut().remove("mouse");
     } else {
         window.layouts.borrow_mut().insert("mouse".into(), format!("{},{},{}", tuning.travel, tuning.deadzone, tuning.trim_px));
+    }
+    store(window);
+}
+
+/// The automatic rudder, kept there too while it is on.
+pub fn saved_auto_rudder(window: &Window) -> bool {
+    window.layouts.borrow().contains_key("auto-rudder")
+}
+
+pub fn save_auto_rudder(window: &Window, on: bool) {
+    if on {
+        window.layouts.borrow_mut().insert("auto-rudder".into(), "on".into());
+    } else {
+        window.layouts.borrow_mut().remove("auto-rudder");
     }
     store(window);
 }

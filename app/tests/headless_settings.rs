@@ -16,7 +16,7 @@ type Sim = headless::Sim;
 /// Every setting, each away from its default.
 const EVERY: &str = "aircraft=c172sp&airport=KSQL&runway=12&date=2026-04-20&time=17:30:15&wind=270,15&temperature=22.5\
     &pressure=1002&visibility=12&aerosol=maritime-clean&haze-height=600&clouds=SCT035CU+BKN080SC/095&marine=427,300&turbulence=light\
-    &load=170,120.5,0,10,40&sound=off";
+    &load=170,120.5,0,10,40&sound=off&auto-rudder=on";
 
 /// Switches that are not settings, which the menu leaves as they are.
 const OTHERS: &str = "scale=off&pixels=320x200&fresh";
@@ -152,6 +152,12 @@ fn the_address_is_the_session() {
     // The sound, at once: it is not staged.
     screen(sim, "Sound");
     assert!(rows(sim).contains(&"Sound   on".to_string()));
+    // And the automatic rudder.
+    screen(sim, "Controls");
+    assert!(rows(sim).contains(&"Auto rudder   on".to_string()));
+    choose(sim, "Auto rudder");
+    assert!(rows(sim).contains(&"Auto rudder   off".to_string()));
+    key(sim, "Escape");
     resume(sim);
     until(sim, 3000, "on the runway", |sim| flight(sim)["datum_height"].as_f64() < Some(5.0));
 

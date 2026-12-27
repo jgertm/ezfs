@@ -248,6 +248,7 @@ enum Action {
     Exit,
     Sound,
     Damage,
+    AutoRudder,
     Fullscreen,
     /// A row of the pad's tuning (`tune.rs`).
     Tune(crate::tune::Knob),
@@ -1090,11 +1091,16 @@ fn screen_rows(app: &App) -> Vec<Row> {
             }
         }
         Screen::Help => {
-            // The pad that flies, live, and its tuning; the keys.
-            vec![
+            // The pad that flies, live, and its tuning; the keys; and the
+            // feet that every device can do without, but for a helicopter's.
+            let mut r = vec![
                 row("Gamepad", Action::Screen(Screen::Pad)).with(gamepad_name(app), ""),
                 row("Keys", Action::Screen(Screen::Keys)),
-            ]
+            ];
+            if app.aircraft.helicopter.is_none() {
+                r.push(row("Auto rudder", Action::AutoRudder).switch(app.start.settings.auto_rudder));
+            }
+            r
         }
         // The pad that flies: the readout is beside the rows (`draw`).
         Screen::Pad => {
@@ -1220,6 +1226,7 @@ fn activate(app: &mut App, action: Action) {
         Action::Exit => platform::exit(&app.window),
         Action::Sound => crate::toggle_sound(app),
         Action::Damage => crate::toggle_damage(app),
+        Action::AutoRudder => crate::toggle_auto_rudder(app),
         Action::Fullscreen => crate::fullscreen::toggle(app),
         Action::Resume => resume(app),
         Action::Mode => turn_mode(app),

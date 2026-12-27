@@ -80,7 +80,7 @@ fn on_both_sides(query: &str, n: usize, pilot: impl Fn(&mut Sim)) -> (Value, Val
 
 #[test]
 fn a_flight_goes_on_as_it_was() {
-    let (old, new) = on_both_sides(&query(&format!("{ALOFT}&clouds=FEW030")), 120, |sim| {
+    let (old, new) = on_both_sides(&query(&format!("{ALOFT}&clouds=FEW030&auto-rudder=on")), 120, |sim| {
         let mut stick = pad("stick", "standard");
         (stick.axes[0], stick.axes[1]) = (0.5, 0.2);
         sim.set_pads(vec![stick.clone()]);
@@ -91,6 +91,7 @@ fn a_flight_goes_on_as_it_was() {
         fly(sim, 60);
     });
     assert_eq!(differ(&old, &new, CLOCKS), Vec::<String>::new(), "two seconds later");
+    assert_eq!(new["auto_rudder"]["on"], true, "{}", new["auto_rudder"]);
 }
 
 #[test]
