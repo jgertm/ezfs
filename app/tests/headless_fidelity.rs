@@ -84,7 +84,8 @@ fn sim() -> headless::Sim {
 }
 
 /// A Steam Deck OLED's 90 Hz panel. A frame of 16.5 ms holds 60 where the panel can be set to 60, and 45 where it
-/// cannot. A frame of 12 ms holds 90 at a smaller picture. A frame of 26 ms holds 45, which only 90 Hz paces.
+/// cannot. A frame of 12 ms would hold 90 only at a smaller picture, and holds 60. A frame of 8 ms holds 90. A frame of
+/// 26 ms holds 45, which only 90 Hz paces.
 #[test]
 fn a_ninety_hz_panel() {
     let mut sim = sim();
@@ -96,9 +97,10 @@ fn a_ninety_hz_panel() {
     // Gamescope's Xwayland lists one rate: the same as no modes.
     let one = fly(&mut sim, 90.0, &[90.0], 16.5);
     assert_eq!((one.rate(), one.panel), (45.0, 90.0), "{}", one.fidelity);
-    let light = fly(&mut sim, 90.0, &both, 12.0);
-    assert_eq!((light.rate(), light.panel), (90.0, 90.0), "{}", light.fidelity);
-    assert!(light.scale() >= 0.75, "{}", light.fidelity);
+    let over = fly(&mut sim, 90.0, &both, 12.0);
+    assert_eq!((over.rate(), over.panel, over.scale()), (60.0, 60.0, 1.0), "{}", over.fidelity);
+    let light = fly(&mut sim, 90.0, &[], 8.0);
+    assert_eq!((light.rate(), light.panel, light.scale()), (90.0, 90.0, 1.0), "{}", light.fidelity);
     let heavy = fly(&mut sim, 90.0, &both, 26.0);
     assert_eq!((heavy.rate(), heavy.panel), (45.0, 90.0), "{}", heavy.fidelity);
 }
@@ -119,11 +121,10 @@ fn panels_of_120_and_144_hz() {
     let mut sim = sim();
     let flown = fly(&mut sim, 120.0, &[120.0, 60.0], 16.5);
     assert_eq!((flown.rate(), flown.panel), (60.0, 120.0), "{}", flown.fidelity);
-    // 144 Hz paces 72 only at the least favoured scale, and 48 at full scale. Where 120 Hz is a mode, 60 at full
-    // scale is held on it; where not, a whole fraction of 144.
+    // Where 120 Hz is a mode, 60 at full scale is held on it; where not, 48, for 72 would cost the picture's size.
     let flown = fly(&mut sim, 144.0, &[144.0, 120.0, 60.0], 16.5);
     assert_eq!((flown.rate(), flown.panel, flown.scale()), (60.0, 120.0, 1.0), "{}", flown.fidelity);
     let fixed = fly(&mut sim, 144.0, &[], 16.5);
     assert_eq!(fixed.panel, 144.0, "{}", fixed.fidelity);
-    assert!([72.0, 48.0].contains(&fixed.rate()), "{}", fixed.fidelity);
+    assert_eq!((fixed.rate(), fixed.scale()), (48.0, 1.0), "{}", fixed.fidelity);
 }

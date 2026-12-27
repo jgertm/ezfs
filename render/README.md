@@ -108,7 +108,12 @@ The controller in `render::scale` holds the display rate or a whole fraction of 
 A 90 Hz display thus gives 90, 45, or 30. A 60 Hz display gives 60 or 30.
 
 - The program can tell the controller the display rates that it can set (`Input::Modes`). The controller then also uses the fractions of each of these rates.
-- The controller uses one rule for all rates. It keeps the highest rate that a picture of at least 0.75 of full size holds.
+- Up to 60, the controller keeps the highest rate that a picture of at least 0.75 of full size holds.
+- A rate above 60 costs neither picture size nor detail. The controller uses it only when full size and full detail hold it with room.
+- When frames miss a rate above 60, the controller uses the next lower rate. It waits 2 minutes before the next try, then up to 8 minutes if tries fail.
+- A 90 Hz display thus holds 45 above a city. A 120 Hz display holds 60, because 60 divides 120.
+- This rule applies only when the next lower rate is 45 or more. A 75 Hz display has only 37.5, so it keeps 75 with a smaller picture.
+- A GPU can be slower at a lower rate, so only a try shows if a rate above 60 holds. A failed try takes 2 to 5 seconds.
 - At a lower rate, the picture is as large as the rate permits.
 - A GPU can decrease its clock at a lower rate. The controller measures this change before it tries a higher rate again.
 - When three frames in a row are over the budget on the GPU, the controller decreases the picture size at once.
