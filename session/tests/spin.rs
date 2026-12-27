@@ -49,7 +49,7 @@ fn turning(s: &State) -> f64 {
     s.omega.dot(s.att.conjugate() * (sim::geodesy::local(s.pos).frame * glam::DVec3::Z))
 }
 
-fn spin(ac: &Aircraft, stall: f64, entry: Entry) -> Spin {
+fn spin(ac: &Aircraft, stall: f64, ailerons: f64, entry: Entry) -> Spin {
     let earth = &Earth::SMOOTH;
     let t = flightlab::trim::trim(ac, earth, &flightlab::trim::Problem::level(HEIGHT, 1.15 * stall * entry.g.sqrt()));
     assert!(t.converged, "{entry:?}");
@@ -73,10 +73,12 @@ fn spin(ac: &Aircraft, stall: f64, entry: Entry) -> Spin {
     }
     let q = telemetry(ac, earth, &s);
     let mut found = Spin { spun, alpha: q.alpha.to_degrees(), out: None };
-    let against = -spun.signum();
     let (mut turns, mut calm) = (0.0f64, 0.0);
     for n in 0..(40.0 / DT) as usize {
-        s = step(ac, earth, &s, &Controls { pitch: -1.0, yaw: against, roll: against, throttle: 0.0, ..start }, DT);
+        // Against the turn that there is, all of it from half a radian a second.
+        // Held after the turn has stopped, they would spin it the other way.
+        let against = (-2.0 * turning(&s)).clamp(-1.0, 1.0);
+        s = step(ac, earth, &s, &Controls { pitch: -1.0, yaw: against, roll: ailerons * against, throttle: 0.0, ..start }, DT);
         turns += turning(&s) * DT / std::f64::consts::TAU;
         let now = telemetry(ac, earth, &s);
         calm = if now.alpha.abs() < 15f64.to_radians() && s.omega.z.abs() < 0.6 { calm + DT } else { 0.0 };
@@ -101,7 +103,11 @@ fn spins(id: &str, loads: &[f64], turns: &[f64]) -> Vec<(Entry, Spin)> {
             }
         }
     }
-    let flown = laps::parallel::map(&entries, |_, &entry| spin(&ac, stall, entry));
+    // "If full aileron deflection in the direction of the spin is not
+    // maintained throughout the recovery, the spin recovery may be prolonged
+    // or prevented" (T.O. 1T-38A-1, section VI). The others: against it.
+    let ailerons = if id == "t38a" { -1.0 } else { 1.0 };
+    let flown = laps::parallel::map(&entries, |_, &entry| spin(&ac, stall, ailerons, entry));
     let told: Vec<_> = entries.into_iter().zip(flown).collect();
     for (entry, spin) in &told {
         println!("{id} {entry:?}: {spin:.1?}");

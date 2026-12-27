@@ -127,8 +127,9 @@ After four turns at idle power, the model needs 1 turn on average. After a spin 
 - The elevator trim moves slower above 140 knots, as the pilot turns its wheel less. The speed limit is an estimate.
 - With the rudder trim at zero, the tab holds the fin offset in fast level flight. Use the rudder and aileron trims at other speeds.
 - The aircraft starts with flaps 20 and the tabs of the handbook for the take-off. At full power the tabs balance at 80 knots, near the lift-off.
-- At higher speeds these tabs are too strong. At 120 knots with the controls free, the aircraft rolls right at 6° per second. Trim again in the climb.
-- At full power with the flaps down, the ailerons need up to 8° more to the right than the F4U-4 (NACA RM A7C05, figure 23(e)).
+- At higher speeds these tabs are too strong. At 120 knots with the controls free, the aircraft rolls right at 7° per second. Trim again in the climb.
+- At full power with the flaps down, the ailerons need up to 7.4° more to the right than the F4U-4 (NACA RM A7C05, figure 23(e)).
+- The fuselage decreases the dihedral effect by 1.5 times the value of the DATCOM formula. The formula is for a straight wing. No measured value was found.
 - The travel of the rudder and aileron tabs is published. The effect of each tab on its surface is an estimate.
 - At full power the rudder is within 2° of the F4U-4 above 110 knots (NACA RM A7C05, figure 23). At 81 knots it is approximately 3° too small.
 - The pictures do not show the rudder and aileron tabs.

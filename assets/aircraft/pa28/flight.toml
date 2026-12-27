@@ -259,14 +259,14 @@ delta = -0.35
 # heavy wing's from neutral at its control rod (mm:57-50-00).
 # `wing_incidence` stands for that.
 [lateral_trim]
-wing_incidence = -0.0021784          # rad, the right wing's less the left's; rigged
+wing_incidence = -0.0021571          # rad, the right wing's less the left's; rigged
 
 # The rudder trim is a spring in the pedals' torque tube, set by a knob
 # below the throttle quadrant (poh:7-3, 7-4). It moves the neutral of the
 # rudder itself. Its travel is not published.
 [lateral_trim.rudder]
 gearing = 1.0
-rig = 0.01011                     # rad, positive trailing edge left (nose right); rigged
+rig = 0.010123                     # rad, positive trailing edge left (nose right); rigged
 travel = [-0.14, 0.14]        # rad, 8 degrees either way with the rigging; estimated
 cockpit = [-0.105, 0.105]     # rad, 6 degrees either way; estimated
 # poh:4-4 has both trims neutral before the flight, and poh:4-17 the pitch trim "slightly aft of

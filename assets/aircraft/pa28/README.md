@@ -72,7 +72,7 @@ These differences remain:
 No measured derivatives of an Archer were found.
 The [handling tests](handling_test.rs) use flight data of a similar airplane with a low wing and a stabilator (NASA TP-1306).
 The lift slope, the roll damping, the control moments, and the trimmed angle of the stabilator agree.
-The model rolls out of a sideslip 21 % harder than that airplane. Its side force is 34 % smaller, and its yaw damping is half as large.
+The model rolls out of a sideslip 20 % harder than that airplane. Its side force is 34 % smaller, and its yaw damping is half as large.
 It needs more stabilator for a change of speed: it is too stable in pitch, as is the 172S.
 
 The stabilator goes only 2° down. Thus full forward pressure in cruise gives no more than approximately −1 g.

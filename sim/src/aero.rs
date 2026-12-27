@@ -368,14 +368,13 @@ fn strip_loads(strip: &Strip, air: &Air, flow: DVec3, attached: f64, flap: &Flap
     )
 }
 
-/// The velocity a body adds at a point beside it by pushing the
-/// sideways flow aside: a circular cylinder of the body's local radius
-/// in the sideways part of the flow.
-pub(crate) fn beside_body(flow: DVec3, at: DVec3, centre: DVec3, radius: f64) -> DVec3 {
-    let across = DVec3::new(0.0, flow.y, 0.0);
+/// The velocity a body adds at a point beside it, over the sideways flow
+/// that it pushes aside: a circular cylinder of the body's local radius in
+/// that part of the flow.
+pub(crate) fn beside_body(at: DVec3, centre: DVec3, radius: f64) -> DVec3 {
     let r = DVec3::new(0.0, at.y - centre.y, at.z - centre.z);
     let r2 = r.length_squared().max(radius * radius);
-    (across * r2 - r * (2.0 * across.dot(r))) * (radius * radius / (r2 * r2))
+    (DVec3::Y * r2 - r * (2.0 * r.y)) * (radius * radius / (r2 * r2))
 }
 
 /// The loads with the controls where the forces on them balance.
@@ -449,9 +448,7 @@ pub fn evaluate_after(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, groun
         for j in 0..n {
             flow += ac.influence[row + j] * s.circulation[j] + ac.influence_delayed[row + j] * s.wake[j];
         }
-        if let Some((centre, radius)) = strip.beside {
-            flow += beside_body(free, strip.at, centre, radius);
-        }
+        flow += strip.beside * free.y;
         flows[i] = flow;
         if ac.rotor.present() && strip.behind_disc > 0.0 {
             let off = slipstream.carried(&ac.rotor, strip.behind_disc, hub_flow, flow, reach);

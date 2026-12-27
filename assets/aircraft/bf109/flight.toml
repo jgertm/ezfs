@@ -266,12 +266,12 @@ delta = -0.28
 # on the ground. The gearings and travels are estimates.
 [lateral_trim.rudder]
 gearing = 0.5
-rig = -0.0264879
+rig = -0.0261347
 travel = [-0.26, 0.26]
 
 [lateral_trim.aileron]
 gearing = 0.5
-rig = 0.0336382
+rig = 0.0338397
 travel = [-0.26, 0.26]
 
 # rae: flaps at 20 degrees for the take-off. The trim is computed by //session:takeoff_trim_test.
