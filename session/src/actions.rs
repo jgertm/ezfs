@@ -58,6 +58,10 @@ pub struct State {
     pub autothrottle: bool,
     #[serde(skip)]
     pub follow: Option<bool>,
+    /// The automatic rudder as the list has just set it, for the app to
+    /// keep as its setting.
+    #[serde(skip)]
+    pub auto_rudder: Option<bool>,
     /// The aircraft's panel has a map (the app says so).
     #[serde(skip)]
     pub map: bool,
@@ -93,6 +97,7 @@ pub enum Action {
     RollTrim,
     YawTrim,
     YawDamper,
+    AutoRudder,
     Back,
     Autopilot,
     Lateral,
@@ -122,7 +127,7 @@ pub struct Row {
 }
 
 /// The list's order.
-const ORDER: [Action; 17] = [
+const ORDER: [Action; 18] = [
     Action::Gear,
     Action::Airbrake,
     Action::Reverse,
@@ -140,6 +145,7 @@ const ORDER: [Action; 17] = [
     Action::RollTrim,
     Action::YawTrim,
     Action::YawDamper,
+    Action::AutoRudder,
 ];
 
 /// The rows of the autopilot's panel, always these while it is on.
@@ -170,6 +176,7 @@ pub(crate) fn has(ac: &Aircraft, action: Action) -> bool {
         Action::ExteriorLights | Action::LandingLights | Action::Fuel | Action::PitchTrim | Action::MapRange => true,
         Action::LevelTrim | Action::Panel => crate::autopilot::fitted(ac),
         Action::Governor | Action::Throttle => ac.helicopter.is_some(),
+        Action::AutoRudder => ac.helicopter.is_none(),
         a => PANEL.contains(&a),
     }
 }
@@ -284,6 +291,7 @@ fn row(ac: &Aircraft, flight: &Flight, action: Action) -> Row {
         Action::RollTrim => ("Aileron trim", 2, trim(c.roll_trim)),
         Action::YawTrim => ("Rudder trim", 2, trim(c.yaw_trim)),
         Action::YawDamper => ("Yaw damper", 2, on(!c.damper_off)),
+        Action::AutoRudder => ("Auto rudder", 2, on(flight.auto_rudder.on())),
     };
     let (note, dim) = stands(flight, action);
     let offers = action == Action::Altitude && matches!(note, "FLC" | "VS");
@@ -436,6 +444,11 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
         Action::RollTrim => c.roll_trim = (c.roll_trim + step).clamp(-1.0, 1.0),
         Action::YawTrim => c.yaw_trim = (c.yaw_trim + step).clamp(-1.0, 1.0),
         Action::YawDamper => c.damper_off = !toggle(!c.damper_off),
+        Action::AutoRudder => {
+            let on = toggle(flight.auto_rudder.on());
+            flight.auto_rudder = flight.auto_rudder.set(on);
+            flight.actions.auto_rudder = Some(on);
+        }
     }
 }
 

@@ -1216,6 +1216,9 @@ fn frame(app: &mut App, now: f64) -> bool {
     app.raw_pads = raw;
 
     laps.lap("input");
+    if let Some(on) = app.flight.actions.auto_rudder.take() {
+        keep_auto_rudder(app, on);
+    }
     app.flight.auto_rudder = app.flight.auto_rudder.set(app.start.settings.auto_rudder);
     place_again(app);
     let unseen = unseen_now(app);
@@ -3278,10 +3281,11 @@ fn toggle_damage(app: &mut App) {
     remember(app, &[]);
 }
 
-/// The automatic rudder on or off, from the menu: kept for the next flights.
-fn toggle_auto_rudder(app: &mut App) {
-    app.start.settings.auto_rudder ^= true;
-    gamepad::save_auto_rudder(&app.window, app.start.settings.auto_rudder);
+/// The automatic rudder on or off, from Aircraft Actions: kept for the next
+/// flights.
+fn keep_auto_rudder(app: &mut App, on: bool) {
+    app.start.settings.auto_rudder = on;
+    gamepad::save_auto_rudder(&app.window, on);
     remember(app, &[]);
 }
 

@@ -1,7 +1,7 @@
 //! The tuning of a gamepad and of the mouse, and the automatic rudder, are
 //! there again in the next run of the native program (app/src/native/gamepad.rs).
 
-use headless::{PLAIN, SMALL, Sim, choose, focus_row, frames, key, menu, pad, pause, settled, tap, until};
+use headless::{PLAIN, SMALL, Sim, action, choose, focus_row, frames, key, menu, pad, pause, resume, settled, tap, until};
 
 const ID: &str = "Fake Pad (STANDARD GAMEPAD Vendor: 2dc8 Product: 6003)";
 
@@ -56,20 +56,15 @@ fn the_next_run_has_the_tuning_of_the_last() {
     key(&mut sim, "ArrowRight");
     assert!(has(&sim, "Travel   450 px"));
     kept("mouse");
-    // Beside the Gamepad row.
-    key(&mut sim, "Escape");
-    until(&mut sim, 600, "Controls", |sim| menu(sim) == "Controls");
-    focus_row(&mut sim, "Auto rudder");
-    assert!(has(&sim, "Auto rudder   off") && !sim.address().contains("auto-rudder"));
-    key(&mut sim, "Enter");
-    assert!(has(&sim, "Auto rudder   on") && sim.address().contains("&auto-rudder=on"));
+    // From Aircraft Actions, in flight.
+    resume(&mut sim);
+    assert!(!sim.address().contains("auto-rudder"));
+    action(&mut sim, "AutoRudder");
+    assert!(sim.address().contains("&auto-rudder=on"));
     kept("auto-rudder");
     drop(sim);
 
     assert!(has(&run(false), "Invert pitch   on"));
-    let mut sim = run(true);
-    assert!(has(&sim, "Travel   450 px"));
-    key(&mut sim, "Escape");
-    until(&mut sim, 600, "Controls", |sim| menu(sim) == "Controls");
-    assert!(has(&sim, "Auto rudder   on") && sim.address().contains("&auto-rudder=on"));
+    let sim = run(true);
+    assert!(has(&sim, "Travel   450 px") && sim.address().contains("&auto-rudder=on"));
 }
