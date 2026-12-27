@@ -167,9 +167,9 @@ impl Sim {
         self.app.borrow_mut().touch.viewport = css;
     }
 
-    /// Where the tutorial's prompt is, window pixels, if it shows.
-    pub fn tutorial_prompt(&self) -> Option<[f32; 4]> {
-        crate::tutorial::prompt(&self.app.borrow())
+    /// Where the tutorial's prompt or card is, window pixels, if one shows.
+    pub fn tutorial_tapped(&self) -> Option<[f32; 4]> {
+        crate::tutorial::tapped(&self.app.borrow())
     }
 
     /// A finger down at (`x`, `y`), window pixels, where the touch

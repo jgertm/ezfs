@@ -57,7 +57,7 @@ fn it_stays_until_the_tutorial_is_completed() {
     act(sim, "row", "END TUTORIAL");
     wait_prompt(sim);
     // By a click, and skipped.
-    let (x, y) = middle(sim.tutorial_prompt().expect("the prompt is drawn"));
+    let (x, y) = middle(sim.tutorial_tapped().expect("the prompt is drawn"));
     assert!(sim.pointer(x, y));
     wait_step(sim, "intro");
     key(sim, "ArrowDown");
@@ -91,7 +91,7 @@ fn it_is_clear_of_the_instruments_and_the_touch_controls() {
     let apart = |a: [f32; 4], b: [f32; 4]| a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1];
     let sim = &mut settled(&format!("?offer&{DAY}&{PLAIN}&detail=0.01"), SMALL);
     wait_prompt(sim);
-    let around = |sim: &Sim, k: f32| sim.tutorial_prompt().map(|[l, t, w, h]| [l / k, t / k, (l + w) / k, (t + h) / k]).expect("the prompt is drawn");
+    let around = |sim: &Sim, k: f32| sim.tutorial_tapped().map(|[l, t, w, h]| [l / k, t / k, (l + w) / k, (t + h) / k]).expect("the prompt is drawn");
     for d in reach::devices() {
         let k = d.screen.ratio.round() as f32;
         sim.resize((d.width as f32 * k) as u32, (d.height as f32 * k) as u32);
@@ -117,7 +117,7 @@ fn it_is_clear_of_the_instruments_and_the_touch_controls() {
         }
     }
     // A finger's tap starts it.
-    let (x, y) = middle(sim.tutorial_prompt().unwrap());
+    let (x, y) = middle(sim.tutorial_tapped().unwrap());
     sim.finger(1, record::Phase::Down, x, y);
     sim.finger(1, record::Phase::Up, x, y);
     wait_step(sim, "intro");

@@ -636,6 +636,7 @@ rust_test(
         "//input",
         "//noise",
         "//sim",
+        "@crates//:serde_json",
     ],
 )
 
