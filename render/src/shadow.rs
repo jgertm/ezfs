@@ -693,6 +693,53 @@ impl Sight {
     }
 }
 
+/// The part of a cascade's map that a picture reads, texels from its first
+/// column and row: the first and the count each way. All in the camera's
+/// view and in the cascade's cube, whichever finer cascade holds it, and
+/// each of `apart`: a sphere, its centre relative to the camera, that reads
+/// the map though it may be out of the view, such as a rotor's hub. The rest
+/// of the map need not be drawn. `Sight::sees_shadow` leaves out the casters
+/// by the same view.
+///
+/// About it go the texels that a lookup reads (`cascade_texels`,
+/// common.wgsl) with the normal's offset, and a thirtieth of the cascade's
+/// reach: a tree far off is lit at its corners, some of them out of the view.
+pub fn read(cascade: &Cascade, sight: &Sight, apart: &[(Vec3, f32)], size: u32) -> [u32; 4] {
+    let back = cascade.light.inverse();
+    let corner = |i: usize| Vec3::new(if i & 1 == 0 { -1.0 } else { 1.0 }, if i & 2 == 0 { -1.0 } else { 1.0 }, if i & 4 == 0 { 0.0 } else { 1.0 });
+    // How far a point of the cube is within a side of the view.
+    let within = |at: Vec3, side: Vec3| side.dot(sight.turn * back.transform_point3(at));
+    // The view is a pyramid from the camera, so what it holds of the cube is
+    // between the camera and what it holds of the cube's faces.
+    let faces = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]];
+    let seen = faces.iter().flat_map(|face| {
+        sight.sides.iter().fold(face.map(corner).to_vec(), |polygon, &(side, ..)| {
+            (0..polygon.len()).flat_map(|i| {
+                let (a, b) = (polygon[i], polygon[(i + 1) % polygon.len()]);
+                let (in_a, in_b) = (within(a, side), within(b, side));
+                let crossed = (in_a >= 0.0) != (in_b >= 0.0);
+                [(in_a >= 0.0).then_some(a), crossed.then(|| a.lerp(b, in_a / (in_a - in_b)))].into_iter().flatten()
+            }).collect()
+        })
+    });
+    let camera = cascade.light.transform_point3(Vec3::ZERO);
+    let spheres = apart.iter().flat_map(|&(centre, radius)| {
+        let (at, across) = (cascade.light.transform_point3(centre), Vec3::splat(radius / cascade.reach as f32));
+        [at - across, at + across]
+    });
+    let (low, high) = seen.chain(spheres).fold((camera, camera), |(low, high), at| (low.min(at), high.max(at)));
+    let texels = size as f32;
+    let margin = 8.0 + texels / 60.0;
+    // The map's rows go down as its y goes up.
+    let span = |low: f32, high: f32| {
+        let first = ((low * 0.5 + 0.5) * texels - margin).floor().clamp(0.0, texels) as u32;
+        let end = ((high * 0.5 + 0.5) * texels + margin).ceil().clamp(0.0, texels) as u32;
+        [first, end - first]
+    };
+    let ([x, width], [y, height]) = (span(low.x, high.x), span(-high.y, -low.y));
+    [x, y, width, height]
+}
+
 /// The radius of the sphere of the atmosphere's tables, m: `R_TABLES`
 /// in atmosphere.wgsl.
 const R_TABLES: f64 = 6_371_008.8;
@@ -802,6 +849,51 @@ impl Sunlight {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every point that a picture can show has the texels that its lookup
+    /// reads in the part of each map that is drawn, however the camera is
+    /// turned, and by a level view that part is a good deal less than the map.
+    #[test]
+    fn a_picture_reads_the_part_of_a_map_that_is_drawn() {
+        let (tan_y, aspect) = (0.47_f32, 1.6_f32);
+        let camera = DVec3::new(-2.7e6, -4.3e6, 3.8e6);
+        let up = camera.normalize().as_vec3();
+        let east = Vec3::Z.cross(up).normalize();
+        let turned = |yaw: f32, pitch: f32, roll: f32| {
+            let north = up.cross(east);
+            glam::Quat::from_mat3(&glam::Mat3::from_cols(east, up, -north)) * glam::Quat::from_euler(glam::EulerRot::YXZ, yaw, pitch, roll)
+        };
+        let mut shares = Vec::new();
+        for elevation in [0.03_f32, 0.5, 1.5] {
+            let sun = (east * elevation.cos() + up * elevation.sin()).normalize();
+            let all = cascades(camera, sun);
+            for (yaw, pitch, roll) in (0..12).flat_map(|k| [(0.0, 0.0), (-0.6, 0.4), (1.2, 3.0)].map(|(pitch, roll)| (k as f32 * 0.55, pitch, roll))) {
+                let rotation = turned(yaw, pitch, roll);
+                let sight = Sight::new(sun, rotation, tan_y, aspect);
+                for cascade in &all {
+                    let [x, y, width, height] = read(cascade, &sight, &[], CASCADE_SIZE);
+                    assert!(x + width <= CASCADE_SIZE && y + height <= CASCADE_SIZE);
+                    if pitch == 0.0 {
+                        shares.push((width * height) as f64 / (CASCADE_SIZE as f64).powi(2));
+                    }
+                    for k in 0..20 * 20 * 12 {
+                        let part = |n: u32| (n as f32 + 0.5) / 20.0 * 2.0 - 1.0;
+                        let ray = rotation * Vec3::new(part(k % 20) * tan_y * aspect, part(k / 20 % 20) * tan_y, -1.0);
+                        let at = cascade.light.transform_point3(ray * cascade.reach as f32 * 1.8 * ((k / 400) as f32 + 0.5) / 12.0);
+                        if at.x.abs().max(at.y.abs()) >= 1.0 || !(0.0..=1.0).contains(&at.z) {
+                            continue;
+                        }
+                        let texel = (Vec3::new(at.x, -at.y, 0.0) * 0.5 + 0.5) * CASCADE_SIZE as f32;
+                        let drawn = |t: f32, first: u32, count: u32| (t - 6.0).max(0.0) >= first as f32 && (t + 6.0).min(CASCADE_SIZE as f32) <= (first + count) as f32;
+                        assert!(drawn(texel.x, x, width) && drawn(texel.y, y, height), "{texel} outside {x} {y} {width} {height}");
+                    }
+                }
+            }
+        }
+        let mean = shares.iter().sum::<f64>() / shares.len() as f64;
+        println!("a level view reads {:.0} % of a map", 100.0 * mean);
+        assert!(mean < 0.6, "{mean}");
+    }
 
     /// `landmark_shadow` in common.wgsl finds a point in every cascade
     /// from its place in the first: each cascade's map is the first's
