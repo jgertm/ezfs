@@ -145,11 +145,17 @@ pub fn button(pad: &Pad, index: usize) -> f64 {
 }
 
 /// The twist of a joystick's grip, or pedals, -1..1, right positive,
-/// without its dead zone: linear, for it has the travel of a wrist.
+/// without its dead zone. About the middle it gives `TWIST_GAIN` of a
+/// linear one, for small corrections with the travel of a wrist. The stops
+/// are where they were.
 pub fn twist(pad: &Pad) -> f64 {
     let value = function::YAW.axis.and_then(|axis| pad.axes.get(axis)).copied().unwrap_or(0.0);
-    value.signum() * rescale(value.abs(), pad.tuning.trigger).min(1.0)
+    let x = rescale(value.abs(), pad.tuning.trigger).min(1.0);
+    value.signum() * x * (TWIST_GAIN + (1.0 - TWIST_GAIN) * x * x)
 }
+
+/// A choice.
+const TWIST_GAIN: f64 = 0.3;
 
 /// An axis as the simulator takes it.
 pub fn axis(pad: &Pad, axis: usize) -> f64 {
