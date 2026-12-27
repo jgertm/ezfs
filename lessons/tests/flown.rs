@@ -351,6 +351,10 @@ const SLIPPED: [(&str, Pilot, &[Advice]); 10] = {
 
 #[test]
 fn the_coach_names_what_is_wrong() {
+    // No lesson has a coach that nothing here tests.
+    for n in mine() {
+        assert_eq!(LESSONS[n].coached, SLIPPED.iter().any(|(lesson, ..)| *lesson == LESSONS[n].id), "{}", LESSONS[n].id);
+    }
     let cases: Vec<_> = ARMED.iter().flat_map(|&id| mine().flat_map(move |n| SLIPPED.iter().filter(move |(lesson, ..)| *lesson == LESSONS[n].id).map(move |&(_, p, says)| (id, n, p, says)))).collect();
     let rows = laps::parallel::map_singly(&cases, |_, &(id, n, p, _)| fly(&aircraft(id), n, p, &PLACES[0], if p == Pilot::Learns { LONGEST } else { SLIPS }));
     for ((id, n, p, _), w) in cases.iter().zip(&rows) {

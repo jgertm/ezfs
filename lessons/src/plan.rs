@@ -230,7 +230,7 @@ pub const LESSONS: &[Lesson] = &[
     Lesson {
         id: "barrel-roll",
         reps: REPS,
-        coached: true,
+        coached: false,
         steps: &[
             Step { id: "barrel-roll-1", start: Some(NEAR), script: Script::Reverses, right: true, guide: Guide::Over, done: Done::Risen, hints: &[Hint::Stall] },
             Step { id: "barrel-roll-2", start: None, script: Script::Reverses, right: true, guide: Guide::Down, done: Done::Behind(1.5, 0.8), hints: &[Hint::Stall, Hint::Fast, Hint::Far] },
