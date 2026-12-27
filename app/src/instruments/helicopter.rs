@@ -2,7 +2,7 @@
 //! vertical speed, airspeed and both tachometers, and heading, altitude and
 //! manifold pressure under them; then the fuel. The places are those of the
 //! R22's (its handbook, RTR 061, p. 7-21); the faces are our own.
-use super::{Color, FACE, Face, GOLD, WHITE, altimeter, arc, climb_dial, dial, disc, heading_card, instrument_mount, pointer, polar, radial};
+use super::{Color, Dial, FACE, Face, GOLD, WHITE, altimeter, arc, climb_dial, dial_scale, disc, heading_card, instrument_mount, pointer, polar, radial};
 use render::ui::Frame;
 use sim::Telemetry;
 use sim::telemetry::Drive;
@@ -139,7 +139,9 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry, drive: &Drive, m: &Marks) {
 
     let knots = (t.ias * 1.943844) as f32;
     let speed = |v: f32| -160. + v / 130. * 320.;
-    dial(f, 168., top, -160., 320., 130., 13, knots.clamp(0., 130.), "KNOTS");
+    let scale = Dial { start: -160., sweep: 320., max: 130., steps: 13, label: "KNOTS" };
+    dial_scale(f, 168., top, scale);
+    scale.pointer(f, 168., top, knots.clamp(0., 130.));
     let [slow, fast] = m.airspeed;
     arc(f, 168., top, 45.5, (speed(slow), speed(fast)), GREEN);
     radial(f, 168., top, speed(fast), 40., 47.5, 2.6, RED);
@@ -150,11 +152,7 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry, drive: &Drive, m: &Marks) {
     heading_card(f, 60., low, t.heading.to_degrees() as f32);
     altimeter(f, 168., low, t.altitude, 9.);
     manifold(f, 276., low, (drive.manifold / INCH) as f32, m);
-    for y in rows {
-        for x in [60., 168., 276.] {
-            instrument_mount(f, x, y);
-        }
-    }
+    f.put_kept("helicopter mounts", &[], |f| rows.iter().for_each(|&y| [60., 168., 276.].iter().for_each(|&x| instrument_mount(f, x, y))));
     for (i, name) in ["MAIN FUEL", "AUX FUEL"].into_iter().enumerate() {
         tank(f, 66. + i as f32 * 112., 262., name, t.fuel[i] as f32 / m.tanks[i].max(0.1));
     }

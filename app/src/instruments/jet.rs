@@ -188,9 +188,7 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
     turn_and_slip(f, 60., 176., t, omega);
     heading(f, 168., 176., t);
     climb(f, 276., 176., t);
-    for (x, y) in rounds {
-        instrument_mount(f, x, y);
-    }
+    f.put_kept("jet mounts", &[], |f| rounds.iter().for_each(|&(x, y)| instrument_mount(f, x, y)));
     // The engines, side by side.
     for (jet, x) in t.jets.iter().flatten().zip([352., 408.]) {
         gauge(f, x, 40., (jet.speed * 100.) as f32, 110., "RPM");

@@ -74,24 +74,30 @@ fn airspeed_angle(knots: f32) -> f32 {
     angles[low] + (angles[low + 1] - angles[low]) * index.fract()
 }
 
-fn dial(
-    f: &mut Frame,
-    x: f32,
-    y: f32,
+/// A round scale: its first mark's angle, how far round it goes, the value
+/// at its end, its numbered steps and its label.
+#[derive(Clone, Copy)]
+struct Dial {
     start: f32,
     sweep: f32,
     max: f32,
     steps: i32,
-    value: f32,
-    label: &str,
-) {
-    let angle = |fraction: f32| {
-        if label == "KNOTS" && max == 200. {
-            airspeed_angle(fraction * max)
-        } else {
-            start + fraction * sweep
-        }
-    };
+    label: &'static str,
+}
+
+impl Dial {
+    fn angle(&self, fraction: f32) -> f32 {
+        if self.label == "KNOTS" && self.max == 200. { airspeed_angle(fraction * self.max) } else { self.start + fraction * self.sweep }
+    }
+
+    fn pointer(&self, f: &mut Frame, x: f32, y: f32, value: f32) {
+        pointer(f, x, y, self.angle(value / self.max), 39.);
+    }
+}
+
+fn dial_scale(f: &mut Frame, x: f32, y: f32, dial: Dial) {
+    let Dial { sweep, max, steps, label, .. } = dial;
+    let angle = |fraction: f32| dial.angle(fraction);
     let first = if label == "KNOTS" && max == 200. { 4 } else { 0 };
     for i in first * 5..steps * 5 {
         if i % 5 != 0 {
@@ -121,7 +127,6 @@ fn dial(
     } else {
         Face::Dial.centered(f, x, y - 16., 7., label, WHITE);
     }
-    pointer(f, x, y, angle(value / max), 39.);
 }
 
 // Retaining lips, bevels and fasteners use directional shading to show relief.
@@ -238,19 +243,12 @@ fn analogue_attitude(f: &mut Frame, t: &Telemetry) {
         );
     }
     // The recessed drum moves behind a separate bank-scale carrier.
-    ring(f, x, y, 40., 5., 0.035, -0.02);
-    for a in [-60_f32, -30., -20., -10., 0., 10., 20., 30., 60.] {
-        radial(
-            f,
-            x,
-            y,
-            a,
-            if a.abs() % 30. == 0. { 39. } else { 42. },
-            46.,
-            1.2,
-            WHITE,
-        );
-    }
+    f.put_kept("bank scale", &[], |f| {
+        ring(f, x, y, 40., 5., 0.035, -0.02);
+        for a in [-60_f32, -30., -20., -10., 0., 10., 20., 30., 60.] {
+            radial(f, x, y, a, if a.abs() % 30. == 0. { 39. } else { 42. }, 46., 1.2, WHITE);
+        }
+    });
     let tip = polar(x, y, 38., -t.roll.to_degrees() as f32);
     for a in [-4., 4.] {
         f.line(
@@ -260,6 +258,11 @@ fn analogue_attitude(f: &mut Frame, t: &Telemetry) {
             WHITE,
         );
     }
+}
+
+/// What stands still over the attitude drum and its bank pointer.
+fn attitude_bridge(f: &mut Frame) {
+    let (x, y) = (168., 60.);
     // Fixed aircraft bridge floats above the drum and casts a small shadow.
     for (dy, color) in [(1.4, [0., 0., 0., 1.]), (0., [0.89, 0.78, 0.48, 1.])] {
         for sign in [-1., 1.] {
@@ -284,7 +287,23 @@ fn analogue_attitude(f: &mut Frame, t: &Telemetry) {
 
 /// The ball in its glass, centred on (`x`, `y`).
 fn slip_glass(f: &mut Frame, x: f32, y: f32, beta: f32) {
-    let curve = |u: f32| y - u * u * 0.012;
+    slip_tube(f, x, y);
+    slip_ball(f, x, y, beta);
+    slip_lines(f, x, y);
+}
+
+/// The height of the glass's middle, `u` right of its centre.
+fn slip_curve(y: f32, u: f32) -> f32 {
+    y - u * u * 0.012
+}
+
+fn slip_ball(f: &mut Frame, x: f32, y: f32, beta: f32) {
+    let u = (beta * 100.).clamp(-20., 20.);
+    disc(f, x + u, slip_curve(y, u), 3.5, 0., 0., [FACE; 2]);
+}
+
+fn slip_tube(f: &mut Frame, x: f32, y: f32) {
+    let curve = |u: f32| slip_curve(y, u);
     // The tube and its shadow are each one band: no seam between the
     // pieces of the curve.
     let band = |f: &mut Frame, dy: f32, width: f32, color: Color| {
@@ -299,8 +318,11 @@ fn slip_glass(f: &mut Frame, x: f32, y: f32, beta: f32) {
     };
     band(f, 1., 9., [0., 0., 0., 1.]);
     band(f, 0., 7., [0.40, 0.43, 0.39, 1.]);
-    let u = (beta * 100.).clamp(-20., 20.);
-    disc(f, x + u, curve(u), 3.5, 0., 0., [FACE; 2]);
+}
+
+/// The glass's edges and its two marks, over the ball.
+fn slip_lines(f: &mut Frame, x: f32, y: f32) {
+    let curve = |u: f32| slip_curve(y, u);
     for u in -24..24 {
         let (a, b) = (u as f32, (u + 1) as f32);
         for (dy, color) in [(-3.5, WHITE), (3.5, [0.22, 0.24, 0.22, 1.])] {
@@ -399,20 +421,21 @@ fn turn_needle(t: &Telemetry, omega: glam::DVec3) -> f32 {
     (rate.to_degrees() as f32 / 3.).clamp(-2., 2.) * 20.
 }
 
-/// Needle and ball turn indicator and a directional gyro with a horizontal drum.
-fn corsair_gyros(f: &mut Frame, turn: f32, heading: f32) {
+/// The scale of the Corsair's needle and ball turn indicator, under its needle.
+fn corsair_turn_scale(f: &mut Frame) {
     for (angle, mark) in [(-20., "L"), (0., ""), (20., "R")] {
         radial(f, 60., 174., angle, 33., 41., 2., WHITE);
         let [x, y] = polar(60., 174., 41., angle * 2.);
         Face::Dial.centered(f, x, y - 4., 8., mark, WHITE);
     }
-    radial(f, 60., 174., turn, -4., 38., 2.6, WHITE);
+}
+
+/// What the Corsair's turn needle and directional gyro have over them.
+fn corsair_labels(f: &mut Frame) {
     disc(f, 60., 174., 4., 0., 0., [WHITE; 2]);
     Face::Dial.centered(f, 42., 159., 6., "2", WHITE);
     Face::Dial.centered(f, 78., 159., 6., "MIN", WHITE);
-
     Face::Dial.centered(f, 168., 139., 6., "DIRECTION", WHITE);
-    drum(f, 168., 168., heading);
     knob(f, 168., 196.);
 }
 
@@ -445,7 +468,11 @@ fn drum(f: &mut Frame, x: f32, y: f32, heading: f32) {
 
 /// An altimeter for a height, m, whose window is `window` right of its centre.
 fn altimeter(f: &mut Frame, x: f32, y: f32, altitude: f64, window: f32) {
-    let feet = (altitude * 3.28084) as f32;
+    altimeter_scale(f, x, y, window);
+    altimeter_hands(f, x, y, altitude);
+}
+
+fn altimeter_scale(f: &mut Frame, x: f32, y: f32, window: f32) {
     for n in 0..50 {
         radial(
             f,
@@ -469,6 +496,10 @@ fn altimeter(f: &mut Frame, x: f32, y: f32, altitude: f64, window: f32) {
     f.rect(left, y - 3., 19., 12., [0.003, 0.004, 0.004, 1.]);
     Face::Dial.centered(f, left + 9.5, y, 4.5, "29.92", WHITE);
     f.line([left, y - 3.], [left + 19., y - 3.], 1., [0.09, 0.10, 0.10, 1.]);
+}
+
+fn altimeter_hands(f: &mut Frame, x: f32, y: f32, altitude: f64) {
+    let feet = (altitude * 3.28084) as f32;
     for (offset, color) in [(1., [0., 0., 0., 1.]), (0., WHITE)] {
         let (x, y, a) = (x + offset, y + offset, feet * 0.036);
         radial(f, x, y, a, 0., 13., 2., color);
@@ -489,8 +520,17 @@ fn altimeter(f: &mut Frame, x: f32, y: f32, altitude: f64, window: f32) {
 /// A vertical speed indicator: `limit` marks each way, `increment` between
 /// their figures, the unit under them, and thousands of feet a minute at the
 /// ends; UP and DN are `side` left of its centre.
-fn climb_dial(f: &mut Frame, x: f32, y: f32, climb: f64, (limit, increment, unit, full_scale): (i32, i32, &str, f32), side: f32) {
+fn climb_dial(f: &mut Frame, x: f32, y: f32, climb: f64, scale: (i32, i32, &str, f32), side: f32) {
+    climb_scale(f, x, y, scale, side);
+    climb_hand(f, x, y, climb, scale.3);
+}
+
+fn climb_hand(f: &mut Frame, x: f32, y: f32, climb: f64, full_scale: f32) {
     let vsi = (climb * 196.8504 / 1000.) as f32;
+    pointer(f, x, y, -90. + (vsi / full_scale).clamp(-1., 1.) * 160., 39.);
+}
+
+fn climb_scale(f: &mut Frame, x: f32, y: f32, (limit, increment, unit, _): (i32, i32, &str, f32), side: f32) {
     let step = 160. / limit as f32;
     for n in -limit..=limit {
         let a = -90. + n as f32 * step;
@@ -507,89 +547,103 @@ fn climb_dial(f: &mut Frame, x: f32, y: f32, climb: f64, (limit, increment, unit
             radial(f, x, y, -90. + n as f32 * (step / 5.), 44., 46., 0.7, WHITE);
         }
     }
-    pointer(f, x, y, -90. + (vsi / full_scale).clamp(-1., 1.) * 160., 39.);
 }
 
+/// Where the six round instruments are.
+const SIX: [(f32, f32); 6] = [(60., 60.), (168., 60.), (276., 60.), (60., 168.), (168., 168.), (276., 168.)];
+
 /// Six round instruments. `marks` are the airspeed dial's of a light aircraft;
-/// without them the dials are the Corsair's.
+/// without them the dials are the Corsair's. What stands still is kept
+/// (`Frame::put_kept`): what is under every hand, and what is over them. No
+/// instrument reaches into another, so it may be drawn for all at once.
 fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3, marks: Option<&AirspeedMarks>) {
     let corsair = marks.is_none();
-    for y in [60., 168.] {
-        for x in [60., 168., 276.] {
+    let speed = if corsair {
+        Dial { start: -150., sweep: 300., max: 400., steps: 8, label: "KNOTS" }
+    } else {
+        Dial { start: -25., sweep: 350., max: 200., steps: 20, label: "KNOTS" }
+    };
+    // Give the Corsair room for its full-power climb.
+    let climb = if corsair { (5_i32, 1, "1000 FPM", 5.) } else { (4, 5, "100 FPM", 2.) };
+    let figures = marks.map_or([0; 5], |m| [m.white[0], m.white[1], m.green[0], m.green[1], m.red]);
+    f.put_kept("six pack under", &figures, |f| {
+        if corsair {
+            corsair_board(f);
+        }
+        for (x, y) in SIX {
             disc(f, x, y, 52., 0., 0., [FACE; 2]);
         }
-    }
-    if let Some(marks) = marks {
-        dial(
-            f,
-            60.,
-            60.,
-            -25.,
-            350.,
-            200.,
-            20,
-            (t.ias * 1.943844).clamp(0., 200.) as f32,
-            "KNOTS",
-        );
-        let speed_angle = airspeed_angle;
-        for (low, high, r, color) in [
-            (marks.white[0], marks.white[1], 42., WHITE),
-            (marks.green[0], marks.green[1], 45., [0.16, 0.72, 0.34, 1.]),
-            (marks.green[1], marks.red, 45., GOLD),
-        ] {
-            for k in low..high {
-                f.line(
-                    polar(60., 60., r, speed_angle(k as f32)),
-                    polar(60., 60., r, speed_angle((k + 1) as f32)),
-                    2.,
-                    color,
-                );
+        dial_scale(f, 60., 60., speed);
+        if let Some(marks) = marks {
+            airspeed_arcs(f, marks);
+        }
+        altimeter_scale(f, 276., 60., if corsair { 8. } else { 17. });
+        if corsair {
+            corsair_turn_scale(f);
+        } else {
+            for a in [-110., -90., 90., 110.] {
+                radial(f, 60., 158., a, 34., 43., 2., WHITE);
             }
+            Face::Dial.centered(f, 60., 137., 6., "TURN", WHITE);
+            Face::Dial.centered(f, 60., 173., 7., "2 MIN", WHITE);
         }
-        radial(
-            f,
-            60.,
-            60.,
-            speed_angle(marks.red as f32),
-            42.,
-            47.,
-            3.,
-            [0.95, 0.16, 0.12, 1.],
-        );
-    } else {
-        dial(f, 60., 60., -150., 300., 400., 8, (t.ias * 1.943844).clamp(0., 400.) as f32, "KNOTS");
-    }
+        slip_tube(f, 60., 193.);
+        climb_scale(f, 276., 168., climb, if corsair { 20. } else { 31. });
+    });
+    speed.pointer(f, 60., 60., (t.ias * 1.943844).clamp(0., speed.max as f64) as f32);
     analogue_attitude(f, t);
-    altimeter(f, 276., 60., t.altitude, if corsair { 8. } else { 17. });
+    altimeter_hands(f, 276., 60., t.altitude);
     let bank = turn_needle(t, omega);
+    let heading = t.heading.to_degrees() as f32;
     if corsair {
-        corsair_gyros(f, bank, t.heading.to_degrees() as f32);
+        radial(f, 60., 174., bank, -4., 38., 2.6, WHITE);
+        drum(f, 168., 168., heading);
     } else {
-        for a in [-110., -90., 90., 110.] {
-            radial(f, 60., 158., a, 34., 43., 2., WHITE);
-        }
         radial(f, 60., 158., 90. + bank, -30., 30., 2.7, WHITE);
         radial(f, 60., 158., bank, 0., 10., 2., WHITE);
         radial(f, 60., 158., 90. + bank, -6., 6., 4., WHITE);
-        Face::Dial.centered(f, 60., 137., 6., "TURN", WHITE);
-        Face::Dial.centered(f, 60., 173., 7., "2 MIN", WHITE);
-        heading_card(f, 168., 168., t.heading.to_degrees() as f32);
+        heading_card(f, 168., 168., heading);
     }
-    slip_glass(f, 60., 193., t.beta as f32);
-    // Give the Corsair room for its full-power climb.
-    let (limit, increment, unit, full_scale) = if corsair {
-        (5_i32, 1, "1000 FPM", 5.)
-    } else {
-        (4, 5, "100 FPM", 2.)
-    };
-    climb_dial(f, 276., 168., t.vertical_speed, (limit, increment, unit, full_scale), if corsair { 20. } else { 31. });
-    for y in [60., 168.] {
-        for x in [60., 168., 276.] {
+    slip_ball(f, 60., 193., t.beta as f32);
+    climb_hand(f, 276., 168., t.vertical_speed, climb.3);
+    f.put_kept("six pack over", &[u32::from(corsair)], |f| {
+        attitude_bridge(f);
+        if corsair {
+            corsair_labels(f);
+        }
+        slip_lines(f, 60., 193.);
+        for (x, y) in SIX {
             instrument_mount(f, x, y);
         }
+        for (x, y) in [(24., 98.), (168., 102.), (238., 100.), (132., 208.)] {
+            knob(f, x, y);
+        }
+    });
+}
+
+/// The arcs of a light aircraft's airspeed dial, and its red line.
+fn airspeed_arcs(f: &mut Frame, marks: &AirspeedMarks) {
+    for (low, high, r, color) in [
+        (marks.white[0], marks.white[1], 42., WHITE),
+        (marks.green[0], marks.green[1], 45., [0.16, 0.72, 0.34, 1.]),
+        (marks.green[1], marks.red, 45., GOLD),
+    ] {
+        for k in low..high {
+            f.line(polar(60., 60., r, airspeed_angle(k as f32)), polar(60., 60., r, airspeed_angle((k + 1) as f32)), 2., color);
+        }
     }
-    for (x, y) in [(24., 98.), (168., 102.), (238., 100.), (132., 208.)] {
-        knob(f, x, y);
+    radial(f, 60., 60., airspeed_angle(marks.red as f32), 42., 47., 3., [0.95, 0.16, 0.12, 1.]);
+}
+
+/// The Corsair's board, and its rim.
+fn corsair_board(f: &mut Frame) {
+    let rim = [[-8., 66.], [0., 33.], [13., 14.], [34., 4.], [82., 0.],
+               [254., 0.], [302., 4.], [323., 14.], [336., 33.], [344., 66.]];
+    let mut outline = rim.to_vec();
+    outline.extend([[344., 262.], [-8., 262.]]);
+    f.polygon(&outline, [0.011, 0.015, 0.013, 1.]);
+    for edge in rim.windows(2) {
+        f.line(edge[0], edge[1], 4., [0.044, 0.049, 0.041, 1.]);
     }
 }
 
@@ -770,17 +824,7 @@ pub fn draw(
     let mut panel = Frame::new(size, false);
     match kind {
         PanelKind::SixPack => six_pack(&mut panel, t, omega, Some(&placed.airspeed.expect("a six pack has airspeed marks"))),
-        PanelKind::FighterSixPack => {
-            let rim = [[-8., 66.], [0., 33.], [13., 14.], [34., 4.], [82., 0.],
-                       [254., 0.], [302., 4.], [323., 14.], [336., 33.], [344., 66.]];
-            let mut outline = rim.to_vec();
-            outline.extend([[344., 262.], [-8., 262.]]);
-            panel.polygon(&outline, [0.011, 0.015, 0.013, 1.]);
-            for edge in rim.windows(2) {
-                panel.line(edge[0], edge[1], 4., [0.044, 0.049, 0.041, 1.]);
-            }
-            six_pack(&mut panel, t, omega, None);
-        }
+        PanelKind::FighterSixPack => six_pack(&mut panel, t, omega, None),
         PanelKind::Glass => {
             // The rounded shroud in the tandem cockpit sits behind all three bezels.
             let (cx, half) = (113., 400.);

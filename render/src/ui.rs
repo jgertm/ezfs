@@ -182,8 +182,19 @@ impl Frame {
             let column = |q: [f32; 3]| [q[0] - o[0], q[1] - o[1], q[2] - o[2], 0.0];
             self.sheets.push((first + at, part, Sheet { clip: [column(x), column(y), [o[0], o[1], o[2], 0.0]], ..sheet }));
         }
-        panel.inline();
-        self.vertices.extend(panel.vertices.into_iter().map(|vertex| Vertex { position: project(vertex.position), ..vertex }));
+        if panel.parts.iter().any(|(.., moved)| moved.is_some()) {
+            panel.inline();
+        }
+        // The panel's corners in drawing order, its parts' among them.
+        self.vertices.reserve(panel.vertices.len() + panel.parts.iter().map(|(_, part, _)| part.vertices.len()).sum::<usize>());
+        let mut projected = |corners: &[Vertex]| self.vertices.extend(corners.iter().map(|vertex| Vertex { position: project(vertex.position), ..*vertex }));
+        let mut from = 0;
+        for (at, part, _) in &panel.parts {
+            projected(&panel.vertices[from..*at]);
+            projected(&part.vertices);
+            from = *at;
+        }
+        projected(&panel.vertices[from..]);
     }
     /// Whether any of a rectangle (x, y, width, height, pixels) of a panel
     /// of `size` is in the picture, where `project_panel` puts it.
@@ -348,6 +359,21 @@ impl Frame {
     /// refused: its corners are in that frame's clip space.
     pub fn put(&mut self, part: &Part) -> bool {
         self.place(part, None)
+    }
+    /// Puts what `draw` draws, which is always the same for its `name` and
+    /// `marks` in a frame of this size: drawn once, and kept until the name
+    /// has other marks or another size.
+    pub fn put_kept(&mut self, name: &'static str, marks: &[u32], draw: impl FnOnce(&mut Self)) {
+        KEPT.with_borrow_mut(|kept| {
+            let held = kept.get(name).filter(|(of, part)| of == marks && part.fits(self));
+            let part = held.map(|(_, part)| part.clone()).unwrap_or_else(|| {
+                let mut own = Frame::new(self.size, false);
+                draw(&mut own);
+                own.part(0)
+            });
+            self.put(&part);
+            kept.insert(name, (marks.to_vec(), part));
+        });
     }
     /// `put`, moved: what the GPU holds of the part stays there, so a map
     /// is dragged and zoomed at no cost until it is drawn again.
@@ -1209,6 +1235,11 @@ pub fn ears(corners: &[[f32; 2]]) -> Vec<[usize; 3]> {
     })
 }
 
+thread_local! {
+    /// What `Frame::put_kept` holds by name, each with its marks.
+    static KEPT: std::cell::RefCell<std::collections::HashMap<&'static str, (Vec<u32>, Part)>> = std::cell::RefCell::default();
+}
+
 /// How many outlines that are not convex are kept with their triangles:
 /// chosen, more than an instrument panel has.
 const OUTLINES: usize = 16;
@@ -1332,6 +1363,36 @@ mod tests {
                 assert_eq!(font.width(label, 12.), font.width(expected, 12.));
                 assert_eq!(draw(label), draw(expected));
             }
+        }
+    }
+
+    /// What is kept is drawn once for its marks and size, between what is
+    /// drawn before and after it, and a panel of it projects as if drawn.
+    #[test]
+    fn what_is_kept_is_drawn_once() {
+        use super::Frame;
+        let drawn = std::cell::Cell::new(0);
+        let square = |f: &mut Frame, x: f32| f.rect(x, 20., 30., 10., [x / 100., 1., 1., 1.]);
+        let panel = |size, mark: u32, kept: bool| {
+            let mut f = Frame::new(size, false);
+            square(&mut f, 5.);
+            let still = |f: &mut Frame| square(f, mark as f32);
+            if kept {
+                f.put_kept("square", &[mark], |f| {
+                    drawn.set(drawn.get() + 1);
+                    still(f);
+                });
+            } else {
+                still(&mut f);
+            }
+            square(&mut f, 60.);
+            let mut out = Frame::new((640, 480), false);
+            out.project_panel(f, glam::vec3(0.1, 0.0, -1.0), glam::Quat::from_rotation_y(0.2), 0.01, 1.2);
+            out.corners()
+        };
+        for (size, mark, times) in [((200, 100), 40, 1), ((200, 100), 40, 1), ((200, 100), 50, 2), ((300, 100), 50, 3), ((300, 100), 50, 3)] {
+            assert_eq!(panel(size, mark, true), panel(size, mark, false));
+            assert_eq!(drawn.get(), times);
         }
     }
 
