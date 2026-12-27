@@ -122,6 +122,8 @@ pub struct Frame {
 impl Frame {
     pub fn new(size: (u32, u32), paused: bool) -> Self {
         Self {
+            // Most frames' and panels': they do not grow, corner by corner.
+            vertices: Vec::with_capacity(1 << 14),
             size,
             paused,
             ..Self::default()
@@ -655,10 +657,10 @@ pub(crate) struct Overlay {
     )>,
     pub(crate) frozen: bool,
     frame: Frame,
-    /// The triangles of `frame` on the GPU, if they are the same as
-    /// those of a frame already drawn: a menu at rest, with its map,
-    /// is not sent again each frame.
+    /// The triangles of a frame on the GPU, and whether they are those of
+    /// `frame`: a menu at rest, with its map, is not sent again each frame.
     buffer: Option<wgpu::Buffer>,
+    sent: bool,
     /// The parts' triangles on the GPU, by the part: those the last
     /// frame put.
     parts: std::collections::HashMap<u64, wgpu::Buffer>,
@@ -805,6 +807,7 @@ impl Overlay {
             frozen: false,
             frame: Frame::default(),
             buffer: None,
+            sent: false,
             parts: std::collections::HashMap::new(),
             places: None,
         }
@@ -909,13 +912,14 @@ impl Overlay {
     pub fn set_frame(&mut self, frame: Frame) {
         let last = std::mem::replace(&mut self.frame, frame);
         if bytemuck::cast_slice::<Vertex, u8>(&last.vertices) != bytemuck::cast_slice::<Vertex, u8>(&self.frame.vertices) {
-            self.buffer = None;
+            self.sent = false;
         }
     }
 
     pub fn draw(
         &mut self,
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         output: &wgpu::TextureView,
     ) {
@@ -985,13 +989,21 @@ impl Overlay {
         });
         if !self.frame.vertices.is_empty() || !self.frame.parts.is_empty() {
             let own = (!self.frame.vertices.is_empty()).then(|| {
-                &*self.buffer.get_or_insert_with(|| {
-                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                let bytes: &[u8] = bytemuck::cast_slice(&self.frame.vertices);
+                self.buffer.take_if(|buffer| buffer.size() < bytes.len() as u64);
+                let buffer = &*self.buffer.get_or_insert_with(|| {
+                    self.sent = false;
+                    device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("UI text"),
-                        contents: bytemuck::cast_slice(&self.frame.vertices),
-                        usage: wgpu::BufferUsages::VERTEX,
+                        size: (bytes.len() as u64).next_power_of_two(),
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
                     })
-                })
+                });
+                if !std::mem::replace(&mut self.sent, true) {
+                    queue.write_buffer(buffer, 0, bytes);
+                }
+                buffer
             });
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("UI"),
