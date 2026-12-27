@@ -99,7 +99,7 @@ The reach is the factor that moves the house fade and the building tile choice f
 - The tile pyramid sets no limit. Level 11 and finer tiles hold all houses, and the root level covers all building data.
 - The cost limit is the cost of a dense city at reach 1 on the same picture height. The cost is the number of tiles, the triangles, and the bytes of the tiles. The page estimates the cost from the tile metadata for each step. It uses the larger cost from the camera and from a point 10 s ahead on the track.
 - The frame limit is the measured frame time. The page increases the reach only at full detail, at full picture size, and at the display rate.
-- The page increases the reach by one step when the next step costs less than 0.8 of the budget. It decreases the reach immediately when the current step costs more than the budget. After a decrease, it waits before the next increase. The wait doubles for each decrease within 64 s.
+- The page increases the reach by one step when the next step costs less than 0.8 of the budget. It decreases the reach immediately when the current step costs more than the budget. After a decrease for any reason, it waits 60 s before the next increase. It waits 120 s if the last decrease was less than 120 s before.
 - The drawn reach moves to a new step in approximately 0.4 s. The fade moves with it ([frame rate](#frame-rate)).
 
 ## Frame rate
