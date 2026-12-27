@@ -487,6 +487,8 @@ asked(
             ":app_native",
         ],
         "trees": [
+            ":app_native",
+            "//record",
             "//render",
         ],
         "tuning": [

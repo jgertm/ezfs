@@ -100,7 +100,7 @@ The reach is the factor that moves the house fade and the building tile choice f
 - The cost limit is the cost of a dense city at reach 1 on the same picture height. The cost is the number of tiles, the triangles, and the bytes of the tiles. The page estimates the cost from the tile metadata for each step. It uses the larger cost from the camera and from a point 10 s ahead on the track.
 - The frame limit is the measured frame time. The page increases the reach only at full detail, at full picture size, and at the display rate.
 - The page increases the reach by one step when the next step costs less than 0.8 of the budget. It decreases the reach immediately when the current step costs more than the budget. After a decrease, it waits before the next increase. The wait doubles for each decrease within 64 s.
-- The drawn reach moves to a new step in approximately 1 s. The fade moves with it.
+- The drawn reach moves to a new step in approximately 0.4 s. The fade moves with it ([frame rate](#frame-rate)).
 
 ## Frame rate
 
@@ -113,6 +113,7 @@ A 90 Hz display thus gives 90, 45, or 30. A 60 Hz display gives 60 or 30.
 - A GPU can decrease its clock at a lower rate. The controller measures this change before it tries a higher rate again.
 - When three frames in a row are over the budget on the GPU, the controller decreases the picture size at once.
 - When more than one frame in 20 is late, the controller decreases the detail by one step.
+- The drawn detail moves to a new step in approximately 3 s, by 12 % each second (`scale::eased`). Far objects change first. The controller then measures the new step.
 - The native program keeps the last level in `fidelity.json`, in its data directory. The next flight starts at this level.
 - `State::wanted` gives the display rate for the level. The program sets that rate.
 - No program sets a display rate at this time. The browser cannot. Gamescope on the Steam Deck has no request for the rate of one program ([Deck guide](../deck/README.txt)).
