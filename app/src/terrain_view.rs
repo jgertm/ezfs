@@ -312,13 +312,13 @@ pub fn ground(draws: &[render::TileDraw], bounds: &ids::KeyMap<TileId, Bounds>, 
 }
 
 /// The stride to draw quadrant `n` at, or 0 if none of it can be seen
-/// (out of the view, or all of it over the horizon: `beyond_horizon`,
+/// (out of the view, or all of it over the horizon: `Horizon::hides`,
 /// which a coarse tile's quadrant, hundreds of kilometres across, is
 /// where its sphere is not): the coarsest that neither spreads samples
 /// too far apart on screen nor is needed to hold the shape of the ground.
-fn stride(view: &scene::View, id: TileId, n: usize, quadrant: &Quadrant, finer_ground: bool) -> usize {
+fn stride(view: &scene::View, horizon: Option<&Horizon>, id: TileId, n: usize, quadrant: &Quadrant, finer_ground: bool) -> usize {
     let sphere = scene::Volume::sphere(quadrant.centre, quadrant.radius);
-    if !view.sees(&sphere) || view.horizon.is_some_and(|eye| beyond_horizon(eye, id, n, quadrant.highest)) {
+    if !view.sees(&sphere) || horizon.is_some_and(|horizon| horizon.hides(id, n, quadrant.highest)) {
         return 0;
     }
     let scale = view.pixels_per_metre(&sphere);
@@ -440,6 +440,7 @@ struct Quadtree<'a> {
     /// finest tiles loaded there, drawn or not (`heightfield`).
     shadowed: (DVec3, f64),
     view: &'a scene::View,
+    horizon: Option<Horizon>,
 }
 
 impl scene::Tree for Quadtree<'_> {
@@ -522,7 +523,7 @@ impl scene::Tree for Quadtree<'_> {
     fn draw(&self, id: TileId, _level: usize, parts: u64) -> Option<TileDraw> {
         let bounds = &self.bounds[&id];
         let finer_ground = self.tiles.index.is_finer(id);
-        let strides: [usize; 4] = std::array::from_fn(|quadrant| if parts & 1 << quadrant != 0 { stride(self.view, id, quadrant, &bounds.quadrants[quadrant], finer_ground) } else { 0 });
+        let strides: [usize; 4] = std::array::from_fn(|quadrant| if parts & 1 << quadrant != 0 { stride(self.view, self.horizon.as_ref(), id, quadrant, &bounds.quadrants[quadrant], finer_ground) } else { 0 });
         (strides != [0; 4]).then(|| TileDraw {
             key: key(id),
             strides,
@@ -542,7 +543,7 @@ impl scene::Tree for Quadtree<'_> {
 /// device's memory may allow fewer (`render::memory::tile_cap`).
 pub fn select(tiles: &Tiles, bounds: &ids::KeyMap<TileId, Bounds>, eye: &Eye, shadowed: (DVec3, f64), most: usize) -> Selection {
     let view = eye.view();
-    let tree = Quadtree { tiles, bounds, shadowed, view: &view };
+    let tree = Quadtree { tiles, bounds, shadowed, view: &view, horizon: view.horizon.map(Horizon::new) };
     let chosen = scene::traverse(&tree, &view, FLAT_ENOUGH, scene::Limits { draws: most.min(MOST_TILES), ahead: MOST_AHEAD });
     Selection {
         draws: chosen.draws,
@@ -586,6 +587,7 @@ pub fn tally(draws: &[render::TileDraw], bounds: &ids::KeyMap<TileId, Bounds>, e
     static PER_QUADRANT: std::sync::OnceLock<Vec<u64>> = std::sync::OnceLock::new();
     let per_quadrant = PER_QUADRANT.get_or_init(|| STRIDES.iter().map(|&s| render::terrain::indices(s).len() as u64 / 12).collect());
     let mut out = std::collections::BTreeMap::new();
+    let horizon = Horizon::new(eye);
     for draw in draws {
         let id = tile(draw.key);
         for (n, &stride) in draw.strides.iter().enumerate() {
@@ -600,7 +602,7 @@ pub fn tally(draws: &[render::TileDraw], bounds: &ids::KeyMap<TileId, Bounds>, e
                 if q.shore {
                     *out.entry("shore".to_string()).or_insert(0) += triangles;
                 }
-                if beyond_horizon(eye, id, n, q.highest) {
+                if horizon.hides(id, n, q.highest) {
                     *out.entry("beyond the horizon".to_string()).or_insert(0) += triangles;
                 }
             }
@@ -615,39 +617,61 @@ pub fn tally(draws: &[render::TileDraw], bounds: &ids::KeyMap<TileId, Bounds>, e
 /// Journal of Geophysical Research 117, 2012, section 7).
 const GEOID_HIGHEST: f64 = 85.8;
 
-/// Whether every point of quadrant `n` of tile `id`, none higher than
-/// `highest` above sea level, is hidden from `eye` by the earth's curve:
-/// whether the angle at the earth's centre between the eye and the
-/// nearest point of the quadrant is more than the eye's horizon angle and
-/// the quadrant's highest point's together, on a sphere of the
-/// ellipsoid's major axis, which puts the horizon furthest.
-pub fn beyond_horizon(eye: DVec3, id: TileId, n: usize, highest: f64) -> bool {
-    let r = WGS84.a;
-    let e = geodesy::from_ecef(eye);
-    let half = id.size() / 2.0;
-    let south = (id.south() + if n >= 2 { half } else { 0.0 }).to_radians();
-    let west = (id.west() + if n % 2 == 1 { half } else { 0.0 }).to_radians();
-    let (north, east) = (south + half.to_radians(), west + half.to_radians());
-    let angle_to = |lat: f64, lon: f64| {
-        let d = (e.lat.sin() * lat.sin() + e.lat.cos() * lat.cos() * (lon - e.lon).cos()).clamp(-1.0, 1.0);
-        d.acos()
-    };
-    // The nearest point of the rectangle: on the eye's meridian if that
-    // crosses it, else on its nearer edge meridian, at the point of that
-    // meridian nearest the eye, atan(tan(lat) / cos(dlon)), held to it;
-    // beyond a quarter turn of longitude, the end towards the eye's pole.
-    use std::f64::consts::{PI, TAU};
-    let width = east - west;
-    let past = (e.lon - west).rem_euclid(TAU);
-    let nearest = if past <= width {
-        angle_to(e.lat.clamp(south, north), e.lon)
-    } else {
-        let (dlon, lon) = if past - width < TAU - past { (past - width, east) } else { (TAU - past, west) };
-        let lat = if dlon < PI / 2.0 { (e.lat.tan() / dlon.cos()).atan() } else if e.lat > 0.0 { north } else { south };
-        angle_to(lat.clamp(south, north), lon)
-    };
-    let horizon = |height: f64| (r / (r + height.max(0.0))).clamp(-1.0, 1.0).acos();
-    nearest > horizon(e.height) + horizon(highest + GEOID_HIGHEST) + 1e-4
+/// The horizon of an eye on a sphere of the ellipsoid's major axis, which
+/// puts it furthest.
+pub struct Horizon {
+    eye: geodesy::Geodetic,
+    sin: f64,
+    cos: f64,
+    tan: f64,
+    /// The angle at the earth's centre from the eye to it.
+    angle: f64,
+}
+
+impl Horizon {
+    pub fn new(eye: DVec3) -> Horizon {
+        let eye = geodesy::from_ecef(eye);
+        Horizon { eye, sin: eye.lat.sin(), cos: eye.lat.cos(), tan: eye.lat.tan(), angle: Horizon::from_height(eye.height) }
+    }
+
+    /// The angle at the earth's centre from a point `height` m up to its
+    /// horizon.
+    fn from_height(height: f64) -> f64 {
+        let r = WGS84.a;
+        (r / (r + height.max(0.0))).clamp(-1.0, 1.0).acos()
+    }
+
+    /// Whether every point of quadrant `n` of tile `id`, none higher than
+    /// `highest` above sea level, is hidden from the eye by the earth's
+    /// curve: whether the angle at the earth's centre between the eye and
+    /// the nearest point of the quadrant is more than the eye's horizon
+    /// angle and the quadrant's highest point's together.
+    pub fn hides(&self, id: TileId, n: usize, highest: f64) -> bool {
+        let e = &self.eye;
+        let half = id.size() / 2.0;
+        let south = (id.south() + if n >= 2 { half } else { 0.0 }).to_radians();
+        let west = (id.west() + if n % 2 == 1 { half } else { 0.0 }).to_radians();
+        let (north, east) = (south + half.to_radians(), west + half.to_radians());
+        let angle_to = |lat: f64, lon: f64| {
+            let d = (self.sin * lat.sin() + self.cos * lat.cos() * (lon - e.lon).cos()).clamp(-1.0, 1.0);
+            d.acos()
+        };
+        // The nearest point of the rectangle: on the eye's meridian if that
+        // crosses it, else on its nearer edge meridian, at the point of that
+        // meridian nearest the eye, atan(tan(lat) / cos(dlon)), held to it;
+        // beyond a quarter turn of longitude, the end towards the eye's pole.
+        use std::f64::consts::{PI, TAU};
+        let width = east - west;
+        let past = (e.lon - west).rem_euclid(TAU);
+        let nearest = if past <= width {
+            angle_to(e.lat.clamp(south, north), e.lon)
+        } else {
+            let (dlon, lon) = if past - width < TAU - past { (past - width, east) } else { (TAU - past, west) };
+            let lat = if dlon < PI / 2.0 { (self.tan / dlon.cos()).atan() } else if e.lat > 0.0 { north } else { south };
+            angle_to(lat.clamp(south, north), lon)
+        };
+        nearest > self.angle + Horizon::from_height(highest + GEOID_HIGHEST) + 1e-4
+    }
 }
 
 
