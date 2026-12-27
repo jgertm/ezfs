@@ -10778,7 +10778,7 @@ impl Renderer {
         if let Some(copying) = self.copying.take() {
             self.queue.submit([copying.finish()]);
         }
-        let lit = shadow::Lit::new(&heights, view.sun.direction.normalize(), view.sun.radius);
+        let lit = shadow::Lit::new(&mut heights, view.sun.direction.normalize(), view.sun.radius);
         self.pavement_runs = self.find_pavement_runs(view, &lit);
         let cascades_uniform = CascadesUniform {
             cascades: std::array::from_fn(|n| CascadeUniform {
