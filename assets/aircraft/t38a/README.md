@@ -73,9 +73,11 @@ The [flight checks](flight_test.rs) also compare the lateral derivatives with th
 - The travel of the yaw damper is an estimate. It shares the 2° of the rudder trim, because one actuator moves both.
 - The model omits the aileron-to-rudder signal of NASA CR-96008. The manual does not name it.
 - With the yaw damper off, the yaw oscillation decays slowly at low speed. Its damping ratio is 0.05 at Mach 0.35.
-- A sideslip rolls the aircraft with 0.5 to 0.9 of the moment in the wind tunnel.
+- A sideslip rolls the aircraft with 0.6 to 1.2 times the moment in the wind tunnel.
 - The roll rate gives too little yaw (`cn_p`). The roll damping is up to 1.8 times that of the wind tunnel near Mach 1.
 - The manual gives a flat spin. In the model, full back stick holds the nose high but the aircraft turns slowly or not at all.
+- As in the manual, full aileron in the direction of the turn and the opposite pedal stop it. Aileron against the turn can prevent the recovery.
+- The manual holds the stick aft during the recovery. The model recovers from all tested entries with the stick forward, and from none with the stick aft.
 - The two inertia tables of NASA CR-96008 disagree about roll. The model uses the smaller value, which agrees with the thin wing.
 - The springs, the bobweight, the trim travel, and the aileron angles are estimates.
 - A full pull at Mach 0.9 and sea level gives more than the limit of 7.33 g.

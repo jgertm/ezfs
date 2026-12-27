@@ -663,9 +663,9 @@ pub struct Strip {
     /// shaft.
     pub behind_disc: f64,
     pub off_shaft: DVec3,
-    /// The fuselage whose displaced flow it feels: its centre line at the
-    /// strip (y, z) and its radius there. Only for the main wing.
-    pub beside: Option<(DVec3, f64)>,
+    /// The velocity that the fuselage adds at it, over the flow to the
+    /// right. Only for the main wing.
+    pub beside: DVec3,
     /// Whether the pitch control's surface is on this strip.
     pub pitch_surface: bool,
     /// Whether it is part of the main wing: the surface of largest area.
@@ -838,6 +838,9 @@ pub fn fraction_inside(a: DVec3, b: DVec3, origin: DVec3, axis: DVec3, radius: f
     (t1.min(1.0) - t0.max(0.0)).max(0.0)
 }
 
+/// The points across a strip at which the flow round the fuselage is taken.
+const BESIDE_POINTS: usize = 32;
+
 /// The sidewash at the upright surfaces behind the main wing, over the
 /// sideslip, from the lift that the flow round the fuselage gives the wing
 /// (`Strip::beside`): the vortices that this lift sheds pass the fin. The
@@ -846,7 +849,7 @@ fn shed_sidewash(strips: &[Strip], influence: &[DVec3], influence_delayed: &[DVe
     let n = strips.len();
     let wing: Vec<usize> = (0..n).filter(|&i| strips[i].main).collect();
     let gain = |i: usize| 0.5 * strips[i].chord * strips[i].section.steepest();
-    let upwash = |i: usize| strips[i].beside.map_or(0.0, |(centre, radius)| crate::aero::beside_body(DVec3::Y, strips[i].at, centre, radius).dot(strips[i].normal));
+    let upwash = |i: usize| strips[i].beside.dot(strips[i].normal);
     let circulation = (0..100).fold(vec![0.0; n], |mut c, _| {
         for &i in &wing {
             let others: f64 = wing.iter().filter(|&&j| j != i).map(|&j| influence[i * n + j].dot(strips[i].normal) * c[j]).sum();
@@ -951,15 +954,23 @@ impl Aircraft {
                 let normal = chord_dir.cross(span).normalize();
                 let at = 0.5 * (s.a + s.b);
                 let (behind_disc, off_shaft) = behind(at);
-                // The body's circle at this station, if the strip is
-                // alongside it.
-                let beside = fuselage.and_then(|body| {
-                    let p = &body.profile;
+                // The fuselage's circle at a point's station, if it is
+                // alongside the fuselage.
+                let circle = |at: DVec3| {
+                    let p = &fuselage?.profile;
                     let i = p.windows(2).position(|w| at.x <= w[0][0] && at.x >= w[1][0])?;
                     let t = (at.x - p[i][0]) / (p[i + 1][0] - p[i][0]);
                     let lerp = |k: usize| p[i][k] + t * (p[i + 1][k] - p[i][k]);
                     Some((DVec3::new(0.0, lerp(1), lerp(2)), lerp(3)))
-                });
+                };
+                // The mean over the strip's width: the flow is strongest at
+                // the fuselage's side, and a strip can reach from the centre
+                // line to well outside.
+                let beside = (0..BESIDE_POINTS)
+                    .map(|n| s.a + span * ((n as f64 + 0.5) / BESIDE_POINTS as f64))
+                    .filter_map(|p| circle(p).map(|(centre, radius)| crate::aero::beside_body(p, centre, radius)))
+                    .sum::<DVec3>()
+                    / BESIDE_POINTS as f64;
                 let mut controls = [None; STRIP_CONTROLS];
                 for (slot, c) in controls.iter_mut().zip(&s.controls) {
                     *slot = Some(*c);
@@ -1062,7 +1073,7 @@ impl Aircraft {
                     main,
                     // Only the main wing: `sidewash` has what the tail
                     // meets in a sideslip.
-                    beside: strip.beside.filter(|_| main),
+                    beside: if main { strip.beside } else { DVec3::ZERO },
                     section: strip.section.on_surface(plan, d.aero.profile_scale),
                     stubby: plan.aspect.max(1.0).powi(-2),
                     ..strip

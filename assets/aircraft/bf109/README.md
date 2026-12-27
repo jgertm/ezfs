@@ -89,7 +89,7 @@ The slats, the fin and the ailerons are fitted to these values. The slat speed w
 - The model omits the rating of 1.40 ata for one minute. Nothing enforces the time limits of the engine.
 - The model has no coolant temperature, so the radiators cannot overheat.
 - Nothing trims the ailerons or the rudder in flight. At 330 knots and full power with the controls free, the aircraft rolls right at 13° per second.
-- At that speed with the pedals free, full left stick gives only 19° of bank in 3 seconds. The left pedal increases it to 57°. R&M 2361 gives the same behaviour without numbers.
+- At that speed with the pedals free, full left stick gives only 17° of bank in 3 seconds. The left pedal increases it to 57°. R&M 2361 gives the same behaviour without numbers.
 - At full power and climb speed the ball is out by 0.03 g, because the autopilot has no pedals.
 - No recording from a cockpit was found. The sound there is an estimate from the sound outside.
 - At take-off with the pedals free, the model swings 18° to the left before 40 km/h. The RAE trial found no tendency to swing. A quarter of the pedal holds the model straight.

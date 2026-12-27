@@ -230,7 +230,7 @@ fn the_ailerons_for_full_power_against_flight() {
     });
     for ([mph, book], total) in points.iter().zip(&flown) {
         println!("{mph} mph: ailerons {total:+.1} degrees in all, flight {book:+.1}");
-        assert!((total - book).abs() < 8.0, "{total:.1} degrees at {mph} mph, {book:.1} in flight");
+        assert!((total - book).abs() < 7.5, "{total:.1} degrees at {mph} mph, {book:.1} in flight");
     }
 }
 

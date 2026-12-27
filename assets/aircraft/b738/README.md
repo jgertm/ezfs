@@ -75,6 +75,7 @@ The noise of the flaps and the gear is thus in the level of the fan.
 - Pilots report the decelerations of the autobrake. No published figure was found.
 - The inertia comes from a published simulation model whose basis was not examined.
 - The slats go to their full travel at flaps 1. The aircraft has a position between, and extends the slats from it near the stall.
+- The yaw and the side force in a sideslip are probably about two times too large. This is a judgement from typical jet transports. No measured data was found.
 - After the stall, the lift with flaps 40 falls less than Boeing's curve does. At 25 degrees it is 85% of the greatest lift, and the curve has 65%.
 - The aircraft has no stick shaker, stick pusher, speed trim, Mach trim, or elevator feel that changes with the speed.
 - The take-off trim is Boeing's for flaps 1 and 5. The aircraft starts with flaps 5. The zero of the trim indicator is an estimate.
