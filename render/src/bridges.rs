@@ -171,6 +171,11 @@ pub fn deck_cells(count: usize) -> Vec<u32> {
 /// texels of the buildings' shapes (`app::bridges::CAST_TEXELS`).
 pub const CUT_TEXELS: [f64; crate::shadow::CASCADES] = [0.5, 0.5, 0.5, 0.5, 1.0];
 
+/// The cascades, from the finest, whose buildings with nothing thinner than a
+/// texel have a draw of their own (`Casters::whole`). A building covers little
+/// of a coarser map, which gains nothing, and more ranges cost the CPU.
+pub const WHOLE_CASCADES: usize = 3;
+
 /// Cells along a side of a tile of buildings: 4, so that a cell's
 /// farthest point from a camera a few kilometres off is within a third
 /// or so of its nearest (a level-14 tile's cells are 600 m across), and
@@ -418,6 +423,19 @@ pub struct Cell {
     pub thickest: f32,
 }
 
+impl Cell {
+    /// How many of its first indices a map of texels of `texel` m draws, with
+    /// those less than `cut` texels thick across left out (`CUT_TEXELS`), and
+    /// how many of these are of buildings that it has whole, wherever the sun
+    /// is: nothing in them is widened or thinned out (`widened`, parts.wgsl).
+    pub fn cast(&self, texel: f64, cut: f64) -> (u32, u32) {
+        let least = (texel * cut) as f32;
+        let drawn = self.bands.iter().find(|band| band.thinnest <= least).map_or(self.count, |band| band.indices);
+        let whole = self.bands.iter().rev().find(|band| band.thinnest >= (0.5 * texel) as f32).map_or(0, |band| band.indices);
+        (drawn, whole.min(drawn))
+    }
+}
+
 /// The first `indices` of a tile of buildings' triangles: those of the
 /// buildings no part of which is less than `thinnest` across, m, as half
 /// its plan's extents and half its height measure it (what the vertex
@@ -541,8 +559,11 @@ pub(crate) fn made() -> u64 {
 pub(crate) struct Casters {
     /// `Held::made` of each tile with a range here.
     pub tiles: Vec<u64>,
-    /// Their ranges in `Bridges::indices`, adjacent ones joined.
+    /// Their ranges in `Bridges::indices`, adjacent ones joined: those of
+    /// buildings no part of which is thinner than a texel, then the others.
     pub ranges: Vec<std::ops::Range<u32>>,
+    /// How many of the ranges are of such buildings.
+    pub whole: usize,
     /// The ranges copied together, when there is more than one.
     pub packed: Option<wgpu::Buffer>,
 }
@@ -775,6 +796,61 @@ mod band_tests {
             assert_eq!((a.indices, a.thinnest, a.fade_start), (b.indices, b.thinnest, b.fade_start));
         }
         assert!(made.1.windows(2).any(|w| w[0].indices != w[1].indices), "one band holds everything");
+    }
+}
+
+#[cfg(test)]
+mod whole_tests {
+    use super::{Building, Mesh, Part, Prepared};
+    use glam::Vec3;
+
+    /// The share of a texel that a box covers, seen from the sun, by the
+    /// rule of `widened` (parts.wgsl): 1 if it is drawn whole.
+    fn cover(half: Vec3, sight: Vec3, texel: f32) -> f32 {
+        let thin = Vec3::Z.cross(sight).normalize();
+        let long = sight.cross(thin);
+        let section = |way: Vec3| half.x * way.x.abs() + half.y * way.y.abs();
+        let (thick, across, along) = (section(thin), section(long), half.z * long.z.abs());
+        let widen = (0.5 * texel / thick).max(1.0);
+        let lengthen = ((0.5 * texel - along) / across).max(1.0);
+        (along + across) / (along + lengthen * across) / widen
+    }
+
+    #[test]
+    fn a_building_taken_as_whole_is_as_wide_as_a_texel_from_every_side() {
+        // Boxes from 0.1 m to 100 m across each way, a triangle each.
+        let sizes: Vec<f32> = (0..13).map(|n| 0.1 * 10f32.powf(n as f32 / 4.0)).collect();
+        let halves: Vec<Vec3> = sizes.iter().flat_map(|&x| sizes.iter().flat_map({ let sizes = &sizes; move |&y| sizes.iter().map(move |&z| Vec3::new(x, y, z)) })).collect();
+        let vertices = halves.iter().enumerate().flat_map(|(part, half)| [[1.0, 1.0], [-1.0, 1.0], [1.0, -1.0]].map(|[x, y]| crate::landmark::Vertex {
+            position: [half.x * x, half.y * y, half.z],
+            place: [x, y, half.z],
+            reach_right: [half.x, 0.0, 0.0],
+            reach_up: [0.0, half.y, 0.0],
+            material: (part as u32) << 8,
+            ..bytemuck::Zeroable::zeroed()
+        })).collect::<Vec<_>>();
+        let parts = halves.iter().map(|_| Part { lines: Vec::new(), fade: [1.0, 2.0], building: Building::default() }).collect();
+        let count = vertices.len() as u32;
+        let tile = Prepared::new(Mesh { origin: glam::DVec3::X * 6.4e6, vertices, indices: (0..count).collect(), parts, tallest: 200.0, buildings: true, cells: vec![count] });
+        let mut taken = 0;
+        for texel in [0.024, 0.146, 0.878, 5.27, 23.4] {
+            // As many in all as without the choice, in every map.
+            let cell = &tile.cells[0];
+            for cut in super::CUT_TEXELS {
+                let (drawn, whole) = cell.cast(f64::from(texel), cut);
+                assert!(whole <= drawn && drawn <= cell.count, "{whole} of {drawn} at {texel} m, {cut}");
+            }
+            for &index in &tile.indices[..cell.cast(f64::from(texel), 0.5).1 as usize] {
+                let half = halves[(index / 3) as usize];
+                taken += 1;
+                for n in 0..64 {
+                    let (azimuth, elevation) = (n as f32 * 2.4, (n as f32 / 64.0) * 1.55 + 0.01);
+                    let sight = -Vec3::new(azimuth.cos() * elevation.cos(), azimuth.sin() * elevation.cos(), elevation.sin());
+                    assert!(cover(half, sight, texel) > 0.999, "{half} at {texel} m along {sight}");
+                }
+            }
+        }
+        assert!(taken > 10_000, "{taken}");
     }
 }
 

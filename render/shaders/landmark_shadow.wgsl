@@ -59,7 +59,8 @@ fn vs(in: VsIn, @builtin(instance_index) cascade: u32) -> ShadowOut {
     return ShadowOut(clip, w.cover);
 }
 
-#if WHOLE_TREES
+// `Draw::BuildingsShadow` has only parts that are drawn whole.
+#if DEPTH_ALONE
 @fragment
 fn fs() -> @location(0) vec4f {
     return vec4f(1.0);
