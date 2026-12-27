@@ -137,6 +137,8 @@ pub struct Lesson {
     pub id: &'static str,
     /// How many times it is flown: `REPS`, or once.
     pub reps: usize,
+    /// Whether the coach (`crate::coach`) speaks in it.
+    pub coached: bool,
     /// The guided steps, and last the free try.
     pub steps: &'static [Step],
 }
@@ -167,6 +169,7 @@ pub const LESSONS: &[Lesson] = &[
     Lesson {
         id: "guns",
         reps: REPS,
+        coached: false,
         steps: &[
             Step { id: "guns-1", start: Some(TRAIL), script: Script::Gentle, right: true, guide: Guide::Trail, done: Done::Near(1.6), hints: &[Hint::Stall, Hint::Far] },
             Step { id: "guns-2", start: None, script: Script::Gentle, right: true, guide: Guide::Aim, done: Done::Down, hints: &[Hint::Stall, Hint::Close, Hint::Fast, Hint::Far, Hint::Fire] },
@@ -176,15 +179,17 @@ pub const LESSONS: &[Lesson] = &[
     Lesson {
         id: "pursuit",
         reps: REPS,
+        coached: true,
         steps: &[
-            Step { id: "pursuit-1", start: Some(OUTSIDE), script: Script::Turns, right: true, guide: Guide::Lead, done: Done::Closed(0.55), hints: &[Hint::Stall, Hint::Far] },
-            Step { id: "pursuit-2", start: None, script: Script::Turns, right: true, guide: Guide::Lag, done: Done::Behind(6.0, 1.1), hints: &[Hint::Stall, Hint::Fast, Hint::Far] },
-            Step { id: "pursuit-3", start: Some(OUTSIDE), script: Script::Turns, right: false, guide: Guide::None, done: Done::Behind(6.0, 1.1), hints: &[Hint::Stall, Hint::Fast, Hint::Far] },
+            Step { id: "pursuit-1", start: Some(OUTSIDE), script: Script::Turns, right: true, guide: Guide::Lead, done: Done::Closed(0.55), hints: &[Hint::Stall] },
+            Step { id: "pursuit-2", start: None, script: Script::Turns, right: true, guide: Guide::Lag, done: Done::Behind(6.0, 1.1), hints: &[Hint::Stall] },
+            Step { id: "pursuit-3", start: Some(OUTSIDE), script: Script::Turns, right: false, guide: Guide::None, done: Done::Behind(6.0, 1.1), hints: &[Hint::Stall] },
         ],
     },
     Lesson {
         id: "turn",
         reps: REPS,
+        coached: false,
         steps: &[
             Step { id: "turn-1", start: Some(ACROSS), script: Script::Chased, right: true, guide: Guide::Round, done: Done::Turned, hints: &[Hint::Stall, Hint::Slow, Hint::Harder] },
             Step { id: "turn-2", start: Some(ACROSS), script: Script::Chased, right: false, guide: Guide::None, done: Done::Turned, hints: &[Hint::Stall, Hint::Slow, Hint::Harder] },
@@ -193,6 +198,7 @@ pub const LESSONS: &[Lesson] = &[
     Lesson {
         id: "break",
         reps: REPS,
+        coached: false,
         steps: &[
             Step { id: "break-1", start: Some(HUNTED), script: Script::Attacks, right: true, guide: Guide::Break, done: Done::Shaken, hints: &[Hint::Stall, Hint::Harder] },
             Step { id: "break-2", start: Some(HUNTED), script: Script::Attacks, right: false, guide: Guide::None, done: Done::Shaken, hints: &[Hint::Stall, Hint::Harder] },
@@ -201,6 +207,7 @@ pub const LESSONS: &[Lesson] = &[
     Lesson {
         id: "high-yo-yo",
         reps: REPS,
+        coached: false,
         steps: &[
             Step { id: "high-yo-yo-1", start: Some(HOT), script: Script::Turns, right: true, guide: Guide::High, done: Done::Risen, hints: &[Hint::Stall] },
             Step { id: "high-yo-yo-2", start: None, script: Script::Turns, right: true, guide: Guide::Down, done: Done::Behind(2.0, 0.6), hints: &[Hint::Stall, Hint::Fast, Hint::Far] },
@@ -210,6 +217,7 @@ pub const LESSONS: &[Lesson] = &[
     Lesson {
         id: "low-yo-yo",
         reps: REPS,
+        coached: false,
         steps: &[
             Step { id: "low-yo-yo-1", start: Some(LATE), script: Script::Runs, right: true, guide: Guide::Low, done: Done::Closed(0.6), hints: &[Hint::Stall] },
             Step { id: "low-yo-yo-2", start: None, script: Script::Runs, right: true, guide: Guide::Trail, done: Done::Caught(0.8), hints: &[Hint::Stall, Hint::Fast] },
@@ -219,6 +227,7 @@ pub const LESSONS: &[Lesson] = &[
     Lesson {
         id: "barrel-roll",
         reps: REPS,
+        coached: false,
         steps: &[
             Step { id: "barrel-roll-1", start: Some(NEAR), script: Script::Reverses, right: true, guide: Guide::Over, done: Done::Risen, hints: &[Hint::Stall] },
             Step { id: "barrel-roll-2", start: None, script: Script::Reverses, right: true, guide: Guide::Down, done: Done::Behind(1.5, 0.8), hints: &[Hint::Stall, Hint::Fast, Hint::Far] },
@@ -228,6 +237,7 @@ pub const LESSONS: &[Lesson] = &[
     Lesson {
         id: "scissors",
         reps: REPS,
+        coached: false,
         steps: &[
             Step { id: "scissors-1", start: Some(BESIDE), script: Script::Weaves, right: true, guide: Guide::Weave, done: Done::Ahead(0.9), hints: &[Hint::Stall] },
             Step { id: "scissors-2", start: None, script: Script::Weaves, right: true, guide: Guide::Trail, done: Done::Before(1.5), hints: &[Hint::Stall] },
@@ -237,6 +247,7 @@ pub const LESSONS: &[Lesson] = &[
     Lesson {
         id: "merge",
         reps: REPS,
+        coached: false,
         steps: &[
             Step { id: "merge-1", start: Some(AHEAD), script: Script::Meets, right: true, guide: Guide::Meet, done: Done::Ahead(0.9), hints: &[Hint::Stall] },
             Step { id: "merge-2", start: None, script: Script::Meets, right: true, guide: Guide::Trail, done: Done::Before(1.5), hints: &[Hint::Stall, Hint::Fast] },
@@ -246,6 +257,7 @@ pub const LESSONS: &[Lesson] = &[
     Lesson {
         id: "fight",
         reps: 1,
+        coached: false,
         steps: &[Step { id: "fight-1", start: Some(FAR), script: Script::Fights, right: true, guide: Guide::None, done: Done::Down, hints: &[Hint::Stall] }],
     },
 ];

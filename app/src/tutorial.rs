@@ -314,7 +314,8 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
 }
 
 /// A panel's title, its count at the right, and its sentence with the
-/// keycaps. Gives where the sentence's lines begin.
+/// keycaps; with no title, no row for it. Gives where the sentence's lines
+/// begin.
 fn said(frame: &mut Frame, [left, top, width, height]: [f32; 4], title: &str, count: &str, words: &[typeset::Word], places: &[(f32, usize)]) -> f32 {
     let size = frame.text_size;
     let u = size / 8.0;
@@ -325,7 +326,7 @@ fn said(frame: &mut Frame, [left, top, width, height]: [f32; 4], title: &str, co
     let y = top + 8.0 * u;
     frame.text(x0, y + 4.0 * u, size, title, GOLD);
     frame.text(left + width - 12.0 * u - font.width(count, size), y + 4.0 * u, size, count, GOLD);
-    let y = y + 22.0 * u;
+    let y = if title.is_empty() { y } else { y + typeset::TITLE * u };
     for (word, &(x, l)) in words.iter().zip(places) {
         let (x, ty) = (x0 + x, y + l as f32 * 16.0 * u + 4.0 * u);
         if word.cap {
@@ -342,24 +343,67 @@ fn said(frame: &mut Frame, [left, top, width, height]: [f32; 4], title: &str, co
     y
 }
 
+/// One of the coach's gauges: a scale with the range to be in from -1 to 1,
+/// and where the value is on it.
+pub(crate) struct Gauge {
+    pub name: &'static str,
+    pub value: String,
+    pub place: f32,
+    pub good: bool,
+}
+
+/// How much of a scale its range takes, and the green of the range.
+const RANGE: f32 = 0.34;
+const GREEN: [f32; 4] = [0.42, 0.78, 0.47, 1.0];
+
 /// A fighter lesson's panel (`crate::lesson`), where the tutorial's is, with
-/// a bar at its foot that is this full.
-pub(crate) fn panel(app: &App, frame: &mut Frame, title: &str, count: &str, sentence: &str, bar: Option<f32>) -> f32 {
+/// a bar at its foot that is this full. `gauges`: the coach's, and which of
+/// them the sentence is about; they take the title's row where the touch
+/// controls leave little room. Gives its lower edge.
+pub(crate) fn panel(app: &App, frame: &mut Frame, title: &str, count: &str, sentence: &str, bar: Option<f32>, gauges: Option<(&[Gauge; 3], Option<usize>)>) -> f32 {
     let (left, top, width, u) = place(app, frame, Some(typeset::band(true)));
+    let bare = gauges.is_some() && crate::touch::layout(app).is_some();
+    let (title, count) = if bare { ("", "") } else { (title, count) };
     let inner = typeset::inner(width, u);
+    let wide = typeset::gauge(inner, u);
+    let beside = typeset::beside(wide, frame.text_size, u);
+    let more = if gauges.is_some() { typeset::gauges(beside) } else { 0.0 } - if bare { typeset::TITLE } else { 0.0 } + if gauges.is_some() && !bare { 5.0 } else { 0.0 };
     let words = typeset::split(sentence);
     let (places, lines) = typeset::lay_out(&words, inner, frame.text_size, u);
-    // Without a sentence, the title alone.
-    let lines = if words.is_empty() { 0 } else { lines };
-    let height = (40.0 + 16.0 * lines as f32) * u;
+    // Without a sentence, the title alone. With the gauges, one line is
+    // kept for it, so that they stand still.
+    let lines = if words.is_empty() { usize::from(gauges.is_some()) } else { lines };
+    let height = (40.0 + 16.0 * lines as f32 + more) * u;
     let y = said(frame, [left, top, width, height], title, count, &words, &places);
+    let x0 = left + 12.0 * u;
+    let y = y + (16.0 * lines as f32 + 3.0) * u;
     if let Some(full) = bar {
-        let x0 = left + 12.0 * u;
-        let y = y + (16.0 * lines as f32 + 3.0) * u;
         frame.rect(x0, y, inner, 2.0 * u, TRACK);
         frame.rect(x0, y, inner * full, 2.0 * u, BAR);
     }
+    if let Some((gauges, on)) = gauges {
+        for (i, g) in gauges.iter().enumerate() {
+            let x = x0 + i as f32 * (wide + typeset::GAP * u);
+            self::gauge(frame, g, on == Some(i), beside, [x, y + 9.0 * u, wide]);
+        }
+    }
     top + height
+}
+
+fn gauge(frame: &mut Frame, g: &Gauge, on: bool, beside: bool, [x, y, wide]: [f32; 3]) {
+    let size = frame.text_size;
+    let u = size / 8.0;
+    let color = if g.good { GREEN } else { GOLD };
+    frame.text(x, y, size, g.name, if on { GOLD } else { INK });
+    let (at, y) = if beside { (x + wide - render::ui::Font::DepartureMono.width(&g.value, size), y) } else { (x, y + typeset::BELOW * u) };
+    frame.text(at, y, size, &g.value, if g.good { WHITE } else { GOLD });
+    let y = y + size + 6.0 * u;
+    frame.rect(x, y, wide, 4.0 * u, TRACK);
+    let half = wide * RANGE / 2.0;
+    let middle = x + wide / 2.0;
+    frame.rect(middle - half, y, 2.0 * half, 4.0 * u, [GREEN[0], GREEN[1], GREEN[2], 0.45]);
+    let at = (middle + g.place * half).clamp(x + 1.5 * u, x + wide - 1.5 * u);
+    frame.rect(at - 1.5 * u, y - 3.0 * u, 3.0 * u, 10.0 * u, color);
 }
 
 /// TRY AGAIN in the middle, after a mistake.

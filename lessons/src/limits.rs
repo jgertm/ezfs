@@ -31,6 +31,8 @@ pub struct Limits {
     pub sustained: Turn,
     /// The most speed that a lesson has the player fly at.
     pub fast: f64,
+    /// The airspeed that the instruments show, as a share of the true one.
+    pub indicated: f64,
 }
 
 /// A level turn: its true airspeed, m/s, and its load factor.
@@ -112,7 +114,7 @@ impl Limits {
         });
         let sustained = turns.max_by(|a, b| a.rate().total_cmp(&b.rate())).expect("turns");
         let never = ac.structure.as_ref().map_or(f64::INFINITY, |s| s.never_exceed * (SEA_LEVEL_DENSITY / density).sqrt());
-        Limits { stall, load, corner, sustained, fast: (0.85 * never).min(1.25 * corner) }
+        Limits { stall, load, corner, sustained, fast: (0.85 * never).min(1.25 * corner), indicated: (density / SEA_LEVEL_DENSITY).sqrt() }
     }
 }
 

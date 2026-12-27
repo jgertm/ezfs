@@ -203,6 +203,60 @@ text: STALLED. TRY AGAIN.
 ## again-lost
 text: THE ENEMY IS GONE. AGAIN.
 
+## coach-good
+text: ALL THREE GOOD. HOLD THEM.
+done (not shown): the height, the airspeed and the nose are in their ranges.
+
+## coach-keep
+text: IT COMES BACK. KEEP DOING THAT.
+done (not shown): one is off, but the player does what brings it back.
+
+## coach-throttle-back
+text: {much} TOO FAST. THROTTLE BACK.
+
+## coach-full-throttle
+text: {much} TOO SLOW. FULL THROTTLE.
+
+## coach-ease-for-speed
+text: {much} TOO SLOW. EASE THE TURN.
+
+## coach-less-bank
+text: {much} TOO LOW. LESS BANK.
+
+## coach-nose-up
+text: {much} TOO LOW. NOSE UP.
+
+## coach-nose-down
+text: {much} TOO HIGH. NOSE DOWN.
+
+## coach-turn-harder
+text: NOSE {much} TOO FAR BEHIND. TURN HARDER.
+
+## coach-ease-the-turn
+text: NOSE {much} TOO FAR AHEAD. EASE THE TURN.
+
+## cost-none
+text: ALL THREE WERE GOOD.
+done (not shown): after a repetition. The others say which of the three cost the most.
+
+## cost-high
+text: ALTITUDE COST THE MOST: {much} TOO HIGH FOR {time} S.
+
+## cost-low
+text: ALTITUDE COST THE MOST: {much} TOO LOW FOR {time} S.
+
+## cost-fast
+text: AIRSPEED COST THE MOST: {much} TOO FAST FOR {time} S.
+
+## cost-slow
+text: AIRSPEED COST THE MOST: {much} TOO SLOW FOR {time} S.
+
+## cost-ahead
+text: AIM COST THE MOST: {much} TOO FAR AHEAD FOR {time} S.
+
+## cost-behind
+text: AIM COST THE MOST: {much} TOO FAR BEHIND FOR {time} S.
+
 ## good
 text: GOOD.
 done (not shown): one of the five times is done.

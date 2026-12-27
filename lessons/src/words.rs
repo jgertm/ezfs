@@ -6,8 +6,16 @@ use std::sync::OnceLock;
 use combat::Combat;
 use session::tutorial::{self, Family, Section};
 
+use crate::coach::{Advice, Cost, Part};
 use crate::plan::Hint;
 use crate::run::{Fault, Run};
+
+/// m, and m/s.
+const FOOT: f64 = 0.3048;
+const KNOT: f64 = 1852.0 / 3600.0;
+
+/// How long a step's own words stand in the flight before the coach's, s.
+const SAID: f64 = 2.0;
 
 pub const SCRIPT: &str = include_str!("lessons.md");
 
@@ -47,8 +55,76 @@ fn fault(fault: Fault) -> &'static str {
     }
 }
 
-/// What the panel says now; nothing in a repetition that goes well.
-pub fn sentence(run: &Run, family: Family) -> &'static str {
+/// The section of what the coach says.
+fn advice(advice: Advice) -> &'static str {
+    match advice {
+        Advice::Good => "coach-good",
+        Advice::Keep => "coach-keep",
+        Advice::ThrottleBack => "coach-throttle-back",
+        Advice::FullThrottle => "coach-full-throttle",
+        Advice::EaseForSpeed => "coach-ease-for-speed",
+        Advice::LessBank => "coach-less-bank",
+        Advice::NoseUp => "coach-nose-up",
+        Advice::NoseDown => "coach-nose-down",
+        Advice::TurnHarder => "coach-turn-harder",
+        Advice::EaseTheTurn => "coach-ease-the-turn",
+    }
+}
+
+/// The section of what cost the most.
+fn cost(Cost(most): Cost) -> &'static str {
+    match most.map(|(part, off)| (part, off.mean() > 0.0)) {
+        None => "cost-none",
+        Some((Part::Height, true)) => "cost-high",
+        Some((Part::Height, false)) => "cost-low",
+        Some((Part::Speed, true)) => "cost-fast",
+        Some((Part::Speed, false)) => "cost-slow",
+        Some((Part::Nose, true)) => "cost-ahead",
+        Some((Part::Nose, false)) => "cost-behind",
+    }
+}
+
+/// How much of a part, as the game's other numbers have it. `indicated`:
+/// the airspeed that the instruments show, as a share of the true one.
+pub fn amount(part: Part, value: f64, indicated: f64) -> String {
+    let (value, unit) = match part {
+        Part::Height => (value / FOOT, " FT"),
+        Part::Speed => (value * indicated / KNOT, " KT"),
+        Part::Nose => (value.to_degrees(), "°"),
+    };
+    // Whole, and not -0.
+    format!("{:.0}{unit}", value.round() + 0.0)
+}
+
+/// The same, round: it is read at a glance.
+fn round(part: Part, value: f64, indicated: f64) -> String {
+    let (one, step) = match part {
+        Part::Height => (FOOT, 50.0),
+        Part::Speed => (KNOT / indicated, 5.0),
+        Part::Nose => (1f64.to_radians(), 5.0),
+    };
+    amount(part, (value.abs() / one / step).round().max(1.0) * step * one, indicated)
+}
+
+/// What the panel says now, with the coach's numbers.
+pub fn sentence(run: &Run, family: Family, indicated: f64) -> String {
+    let coach = &run.coach;
+    let stands = run.again > 0.0 || run.won > 0.0 || run.reads > 0.0;
+    // After a repetition: as it ends, and while the next one waits.
+    let tells = run.won > 0.0 || run.reads > 0.0 && (run.erred || !run.says());
+    if let Some(Cost(most)) = run.cost.filter(|_| tells) {
+        let first = if run.won > 0.0 { words("good", family) } else { "" };
+        let (much, long) = most.map_or_else(Default::default, |(part, off)| (round(part, off.mean(), indicated), format!("{:.0}", off.time)));
+        return format!("{first} {}", words(cost(Cost(most)), family).replace("{much}", &much).replace("{time}", &long)).trim().to_string();
+    }
+    match coach.advice.filter(|_| run.lesson().coached && !stands && run.hint.is_none() && (run.since > SAID || !run.says())) {
+        Some(a) => words(advice(a), family).replace("{much}", &a.part().map_or_else(String::new, |p| round(p, coach.by, indicated))),
+        None => said(run, family).to_string(),
+    }
+}
+
+/// What the panel says without the coach; nothing in a repetition that goes well.
+fn said(run: &Run, family: Family) -> &'static str {
     let id = match (run.fault, run.hint) {
         (Some(f), _) if run.again > 0.0 => fault(f),
         _ if run.won > 0.0 => "good",
@@ -86,7 +162,10 @@ mod tests {
         let hints = LESSONS.iter().flat_map(|l| l.steps).flat_map(|s| s.hints).map(|&h| hint(h));
         let faults = [Fault::Overshot, Fault::Hit, Fault::Beaten, Fault::Crashed, Fault::Stalled, Fault::Lost].map(fault);
         let steps = LESSONS.iter().flat_map(|l| l.steps.iter().map(|s| s.id).chain([l.id]));
-        let used: Vec<&str> = steps.chain(hints).chain(faults).chain(["end", "good", "fight-done"]).collect();
+        let parts = [Part::Height, Part::Speed, Part::Nose];
+        let costs = parts.iter().flat_map(|&p| [Cost::of(p, 1.0), Cost::of(p, -1.0)]).chain([Cost(None)]).map(cost);
+        let coach = [Advice::Good, Advice::Keep, Advice::ThrottleBack, Advice::FullThrottle, Advice::EaseForSpeed, Advice::LessBank, Advice::NoseUp, Advice::NoseDown, Advice::TurnHarder, Advice::EaseTheTurn].map(advice);
+        let used: Vec<&str> = steps.chain(hints).chain(faults).chain(coach).chain(costs).chain(["end", "good", "fight-done"]).collect();
         for family in FAMILIES {
             for id in &used {
                 assert!(!words(id, family).is_empty(), "{id}");
