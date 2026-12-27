@@ -6079,7 +6079,7 @@ pub struct PreparedLandmark {
     batched: bool,
     caster_groups: Vec<CasterGroup>,
     bounds: (Vec3, f32),
-    merged_groups: Vec<Vec<CasterGroup>>,
+    merged_groups: Merged,
     /// The bytes of its placements and of its own shape.
     pub bytes: usize,
 }
@@ -6151,7 +6151,7 @@ impl PreparedLandmark {
             runs: placements.chunks(PLACED_RUN).enumerate().map(|(n, run)| Stretch::of(run, (n * PLACED_RUN) as u32, 0)).collect(),
             halved: 0,
             near_crown: 0.0,
-            merged_groups: merged,
+            merged_groups: Merged::of(&merged),
             placements,
             batched,
             bounds: about(&caster_groups),
@@ -6210,7 +6210,7 @@ impl PreparedLandmark {
             batched: true,
             bounds: about(&caster_groups),
             caster_groups,
-            merged_groups: merged,
+            merged_groups: Merged::of(&merged),
             bytes: size_of_val(&placements[..]),
             placements,
         }
@@ -6278,7 +6278,7 @@ struct Landmark {
     /// Bounds by place (`merged_groups`), for how high it reaches where
     /// (`Renderer::caster_heights`): of all of it, or, where it is placed, of
     /// each run, whose few copies may stand all over an airport.
-    merged_groups: Vec<Vec<CasterGroup>>,
+    merged_groups: Merged,
 }
 
 /// Keys in original draw order. A single mesh uses its existing arena
@@ -6478,6 +6478,29 @@ fn placed_groups(placements: &[crate::landmark::Placement], prototype: &[CasterG
             })
         })
         .collect()
+}
+
+/// The bounds of each run's `merged_groups`, one run after another: every
+/// frame reads them all, so they are in one place in memory.
+struct Merged {
+    groups: Vec<shadow::Bounds>,
+    /// Where each run's end.
+    ends: Vec<u32>,
+}
+
+impl Merged {
+    fn of(runs: &[Vec<CasterGroup>]) -> Merged {
+        Merged {
+            groups: runs.iter().flatten().map(|g| shadow::Bounds { centre: g.centre, radius: g.radius, low: g.low, high: g.high }).collect(),
+            ends: runs.iter().scan(0, |end, run| { *end += run.len() as u32; Some(*end) }).collect(),
+        }
+    }
+
+    /// Those of the runs from `first` up to `end`, or to the last.
+    fn runs(&self, first: usize, end: usize) -> &[shadow::Bounds] {
+        let start = |n: usize| n.checked_sub(1).map_or(0, |n| self.ends[n] as usize);
+        &self.groups[start(first)..start(end.min(self.ends.len()))]
+    }
 }
 
 /// Conservative bounds of contiguous instance runs, built once at upload.
@@ -12017,8 +12040,8 @@ impl Renderer {
                 return nearest;
             }
             let vertical = landmark.origin.normalize().as_vec3();
-            landmark.merged_groups.iter().flatten().fold(nearest, |nearest, g| {
-                nearest.min(sunlight.nearest_of(&shadow::Bounds { centre: g.centre, radius: g.radius, low: g.low, high: g.high }.from_camera(offset, vertical, up)))
+            landmark.merged_groups.groups.iter().fold(nearest, |nearest, group| {
+                nearest.min(sunlight.nearest_of(&group.from_camera(offset, vertical, up)))
             })
         });
         view.bridges.iter().filter_map(|key| self.bridges.held.get(key)).fold(nearest, |nearest, held| {
@@ -12047,45 +12070,50 @@ impl Renderer {
                 let offset = (landmark.origin - view.camera_pos).as_vec3();
                 reaches(offset + landmark.bounds.0, landmark.bounds.1).then_some((key, landmark, offset))
             }).collect();
-            for (mode, batch) in self.caster_batches[layer].iter_mut().enumerate() {
-                let faint = mode == 1;
-                // With the shape that each run casts with.
-                let mut placed: Vec<(u64, usize, usize, std::ops::Range<u32>)> = Vec::new();
-                let mut keys = Vec::new();
-                for &(key, landmark, offset) in &cast {
-                    let visible = |group: &CasterGroup| {
-                        let centre = offset + group.centre;
-                        // GONE in parts.wgsl and WHOLE in landmark_shadow.wgsl.
-                        let covered = if faint { group.thinnest < texel && group.widest >= texel / 16.0 } else { group.widest >= 0.999 * texel };
-                        covered && reaches(centre, group.radius)
-                    };
-                    if let Some(instances) = &landmark.placed {
+            // What each of the two passes draws: what casts whole, and faintly.
+            // With the shape that each run casts with.
+            let mut placed: [Vec<(u64, usize, usize, std::ops::Range<u32>)>; 2] = Default::default();
+            let mut keys: [Vec<u64>; 2] = Default::default();
+            // GONE in parts.wgsl and WHOLE in landmark_shadow.wgsl.
+            let covered = |group: &CasterGroup| [group.widest >= 0.999 * texel, group.thinnest < texel && group.widest >= texel / 16.0];
+            for &(key, landmark, offset) in &cast {
+                let Some(instances) = landmark.placed.as_ref().filter(|_| !landmark.turbine) else {
+                    let mut seen = [false; 2];
+                    for group in &landmark.caster_groups {
+                        let more = std::array::from_fn(|mode| covered(group)[mode] && !seen[mode]);
+                        if more != [false; 2] && reaches(offset + group.centre, group.radius) {
+                            seen = std::array::from_fn(|mode| seen[mode] || more[mode]);
+                        }
+                        if seen == [true; 2] { break; }
+                    }
+                    match &landmark.placed {
                         // The whole project shares one prototype. Only resolved
                         // silhouettes cast; issue at most one draw per cascade.
-                        if landmark.turbine {
-                            if !faint && landmark.caster_groups.iter().any(visible) {
-                                placed.push((*key, 0, 0, 0..instances.count));
-                            }
-                            continue;
+                        Some(instances) if seen[0] => placed[0].push((*key, 0, 0, 0..instances.count)),
+                        Some(_) => {}
+                        None => (0..2).filter(|&mode| seen[mode]).for_each(|mode| keys[mode].push(*key)),
+                    }
+                    continue;
+                };
+                for (group, run) in landmark.caster_groups.iter().zip(&instances.runs) {
+                    let covered = covered(group);
+                    if covered == [false; 2] || !reaches(offset + group.centre, group.radius) { continue; }
+                    let prototype = &instances.prototypes[run.prototype];
+                    let near = ((offset + group.centre).length() - group.radius - crate::cull::STEP_OFF).max(1.0);
+                    if prototype.crown && crate::thin::gone(2.0 * run.across / (near * pixel), instances.near_crown) { continue; }
+                    let (start, end) = (run.range.start, run.range.end);
+                    let shape = prototype.shapes.iter().rposition(|shape| shape.error * run.across <= CASTER_ERROR[usize::from(layer >= SPARSE_FROM)] * texel).unwrap_or(0);
+                    for (placed, _) in placed.iter_mut().zip(covered).filter(|(_, covered)| *covered) {
+                        // Coalesce adjacent runs without changing draw order.
+                        if let Some((_, _, _, range)) = placed.last_mut().filter(|(k, p, s, r)| k == key && *p == run.prototype && *s == shape && r.end == start) {
+                            range.end = end;
+                        } else {
+                            placed.push((*key, run.prototype, shape, start..end));
                         }
-                        for (group, run) in landmark.caster_groups.iter().zip(&instances.runs) {
-                            if !visible(group) { continue; }
-                            let prototype = &instances.prototypes[run.prototype];
-                            let near = ((offset + group.centre).length() - group.radius - crate::cull::STEP_OFF).max(1.0);
-                            if prototype.crown && crate::thin::gone(2.0 * run.across / (near * pixel), instances.near_crown) { continue; }
-                            let (start, end) = (run.range.start, run.range.end);
-                            let shape = prototype.shapes.iter().rposition(|shape| shape.error * run.across <= CASTER_ERROR[usize::from(layer >= SPARSE_FROM)] * texel).unwrap_or(0);
-                            // Coalesce adjacent runs without changing draw order.
-                            if let Some((_, _, _, range)) = placed.last_mut().filter(|(k, p, s, r)| k == key && *p == run.prototype && *s == shape && r.end == start) {
-                                range.end = end;
-                            } else {
-                                placed.push((*key, run.prototype, shape, start..end));
-                            }
-                        }
-                    } else if landmark.caster_groups.iter().any(visible) {
-                        keys.push(*key);
                     }
                 }
+            }
+            for ((batch, placed), keys) in self.caster_batches[layer].iter_mut().zip(placed).zip(keys) {
                 // The runs of each prototype in one shape one after another, each
                 // prototype's in the order they came, the prototypes in
                 // the order of their first.
@@ -12183,8 +12211,7 @@ impl Renderer {
             let landmark = &self.landmarks[&key];
             let offset = (landmark.origin - view.camera_pos).as_vec3();
             let vertical = landmark.origin.normalize().as_vec3();
-            for group in landmark.merged_groups[first..end.min(landmark.merged_groups.len())].iter().flatten() {
-                let group = shadow::Bounds { centre: group.centre, radius: group.radius, low: group.low, high: group.high };
+            for group in landmark.merged_groups.runs(first, end) {
                 heights.add(&group.from_camera(offset, vertical, view.ground.up));
             }
         }
