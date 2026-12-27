@@ -24,6 +24,9 @@
 //! `NIGHT_TURN` at the same edges, over the night sky's own light, may
 //! change no texel by a step of the picture (`steps_between`). The
 //! city's glow is not in it: `GLOW_TRAVEL` bounds that.
+//!
+//! The fourth is of when no city glows (`render::sky_view::UNLIT`): the sky
+//! keeps the photocells off.
 
 use std::f64::consts::PI;
 
@@ -31,7 +34,7 @@ use sim::atmosphere::{Aerosol, AerosolKind, Weather};
 use sky::atmosphere::Atmosphere;
 use sky::scattering::{GROUND_ALBEDO, Path, RADIUS, Sky};
 
-use render::sky_view::{DAY_ELEVATION, GLOW_TRAVEL, HORIZON_SHIFT, NIGHT_TURN, TOLERANCE, kept_heights, sun_turn};
+use render::sky_view::{DAY_ELEVATION, GLOW_TRAVEL, HORIZON_SHIFT, NIGHT_TURN, TOLERANCE, UNLIT, UNLIT_HEIGHT, UNLIT_LIGHT, kept_heights, sun_turn};
 
 fn horizon(h: f64) -> f64 {
     render::sky_view::horizon(h, RADIUS)
@@ -472,4 +475,27 @@ fn a_table_kept_at_night_is_within_a_step_of_the_picture() {
     }
     eprintln!("by night, the most: {:.3} steps, {}", worst.0, worst.1);
     assert!(worst.0 < 1.0, "{:.3} steps, {}", worst.0, worst.1);
+}
+
+/// Below this illuminance on a surface facing the northern sky the first of
+/// the city's lights comes on, lx: `city_night`, common.wgsl, which gives it
+/// half of the sky's light on level ground.
+const FIRST_SWITCH: f64 = 2.0 * 16.1459;
+
+#[test]
+fn no_city_glows_while_the_camera_may_go_on() {
+    let atmosphere: Atmosphere = serde_json::from_slice(&read("ATMOSPHERE")).unwrap();
+    for aerosol in [
+        Aerosol::CLEAR,
+        Aerosol { visibility: 8_000.0, scale_height: 2000.0, kind: AerosolKind::Urban },
+        Aerosol { visibility: 15_000.0, scale_height: 1000.0, kind: AerosolKind::MaritimePolluted },
+    ] {
+        let air = Air::new(&atmosphere, &Weather { aerosol, ..Weather::STANDARD });
+        for (height, elevation) in [0.0, 1000.0, UNLIT_HEIGHT].into_iter().flat_map(|h| [UNLIT, 1.0, DAY_ELEVATION].map(|e| (h, e))) {
+            let sky: f64 = air.sky.irradiance(height, elevation.to_radians().sin(), 12).iter().zip(&air.luminance).map(|(e, w)| e * w).sum();
+            let north = 0.5 * UNLIT_LIGHT * sky;
+            eprintln!("{:?} {height} m, the sun at {elevation}°: {north:.0} lx", aerosol.kind);
+            assert!(north > FIRST_SWITCH, "{north} lx");
+        }
+    }
 }
