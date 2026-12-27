@@ -177,6 +177,10 @@ pub struct View {
     pub focal: f64,
 }
 
+/// How far from its bound a quick test must come out to be trusted without
+/// the exact one, m: far more than the numbers are rounded by.
+const CLEAR: f64 = 1e-3;
+
 impl View {
     /// Whether any of a volume could matter: inside the cull and not
     /// over the horizon.
@@ -197,11 +201,16 @@ impl View {
             }
             Cull::Ball { centre: from, reach } => volume.distance(*from) <= *reach,
             Cull::Planes { planes, sweep } => {
+                let away = planes.last().map_or(DVec3::ZERO, |last| last.normal);
+                // Most of what is looked at is a sphere clear of a side that
+                // no shadow runs against, and how high it stands is dear.
+                if planes.iter().any(|plane| plane.normal.dot(centre) + plane.offset < -radius - CLEAR && plane.normal.dot(away) < 1e-12) {
+                    return false;
+                }
                 // With a sweep, the last plane faces away from the sun. A
                 // shadow as long as the sweep says runs against each plane
                 // by as much of it as goes the last one's way.
                 let length = sweep.map_or(0.0, |sweep| (volume.top_height() - sweep.floor).max(0.0) * sweep.per_metre);
-                let away = planes.last().map_or(DVec3::ZERO, |last| last.normal);
                 planes.iter().all(|plane| {
                     let extra = length * plane.normal.dot(away).max(0.0);
                     plane.normal.dot(centre) + plane.offset + extra >= -volume.extent(plane.normal)
@@ -248,10 +257,20 @@ fn this_side_of_the_horizon(eye: DVec3, distance: f64, volume: &Volume, ground: 
     {
         return over_the_ground_drawn(under, distance, volume, ground);
     }
-    let earth = smallest_radius(eye, volume.centre, volume.radius) + LOWEST;
-    let reach = |from_centre: f64| (from_centre * from_centre - earth * earth).max(0.0).sqrt();
-    let top = volume.centre.length() + volume.radius;
-    distance - volume.radius <= reach(eye.length()) + reach(top)
+    let (from_centre, top) = (eye.length(), volume.centre.length() + volume.radius);
+    let sees_over = |earth: f64| {
+        let reach = |from_centre: f64| (from_centre * from_centre - earth * earth).max(0.0).sqrt();
+        distance - volume.radius <= reach(from_centre) + reach(top)
+    };
+    // The larger the ball, the less is seen over it: what is seen over the
+    // largest there is, or not over the smallest, needs no radius worked out.
+    if sees_over(WGS84.a + LOWEST + CLEAR) {
+        return true;
+    }
+    if !sees_over(WGS84.a * (1.0 - WGS84.f) + LOWEST - CLEAR) {
+        return false;
+    }
+    sees_over(smallest_radius(eye, volume.centre, volume.radius) + LOWEST)
 }
 
 /// `this_side_of_the_horizon` with the ground drawn known (`Ground`):
