@@ -3731,13 +3731,8 @@ pub(crate) fn watch_pointer(shared: &crate::Shared) {
     crate::listen(&window, "pointerdown", {
         let shared = shared.clone();
         move |event: web_sys::Event| {
-            let get = |key: &str| {
-                js_sys::Reflect::get(event.as_ref(), &JsValue::from_str(key))
-                    .ok()
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0) as f32
-            };
-            let (x, y) = (get("clientX"), get("clientY"));
+            let get = |key: &str| crate::touch::number(event.as_ref(), key);
+            let (x, y) = (get("clientX") as f32, get("clientY") as f32);
             let app = &mut *shared.borrow_mut();
             // While the mouse flies its buttons are its own (`mouse`).
             if app.mouse.state.captured {
@@ -3781,7 +3776,7 @@ pub(crate) fn watch_pointer(shared: &crate::Shared) {
     for name in ["pointermove", "pointerup", "pointercancel"] {
         let shared = shared.clone();
         crate::listen(&window, name, move |event: web_sys::Event| {
-            let get = |key: &str| js_sys::Reflect::get(event.as_ref(), &JsValue::from_str(key)).ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let get = |key: &str| crate::touch::number(event.as_ref(), key);
             let touch = js_sys::Reflect::get(event.as_ref(), &JsValue::from_str("pointerType")).ok().and_then(|t| t.as_string()).as_deref() == Some("touch");
             let Ok(mut app) = shared.try_borrow_mut() else { return };
             let app = &mut *app;

@@ -956,9 +956,9 @@ browser_test(
 # The touch controls on the page, with touch emulated: a take-off and a
 # turn by thumbs, each key once, the menus to a nearby airport, what lets
 # go of the thumbs, full screen, a tablet; and an iPhone's viewports,
-# Safari's toolbar shown and hidden, the labels' contrast. What each
-# control shows and does is //input:input_test's. Two cases, each a page
-# and a Chrome of its own.
+# Safari's toolbar shown and hidden, the labels' contrast; and the menu
+# under a finger with a long id. What each control shows and does is
+# //input:input_test's. Three cases, each a page and a Chrome of its own.
 browser_test(
     name = "touch_test",
     tags = NEEDS_GPU,
@@ -966,7 +966,7 @@ browser_test(
         "tests/page.rs",
         "tests/touch.rs",
     ],
-    apart = 2,
+    apart = 3,
     crate_root = "tests/touch.rs",
     data = ["//server:packed"],
     edition = "2024",
