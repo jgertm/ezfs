@@ -44,8 +44,7 @@ Full screen shows only when the page can go full screen and is not full screen.
 
 ## Controls
 
-Controls opens Gamepad and Keys. It also has Auto rudder, the switch of the [automatic rudder](../session/README.md#automatic-rudder).
-The switch operates at once, for each device. A helicopter does not have the row.
+Controls opens Gamepad and Keys.
 
 ## Map
 
@@ -104,6 +103,7 @@ These shapes use filled polygons (`Frame::polygon`).
 The list title is ACTIONS and the aircraft type.
 It shows only the controls that the aircraft has, in three groups: levers; lights and fuel; flaps and trims.
 The Autopilot row opens the [autopilot's panel](../session/README.md#panel) in place of the list. The title then has AUTOPILOT too.
+The Auto rudder row is the switch of the [automatic rudder](../session/README.md#automatic-rudder). A helicopter does not have the row.
 On a keyboard, `1` opens the list. The arrow keys, Enter, and Backspace operate it while it is open.
 A small grey word before a value shows its state. A row whose value has no function at this time is dim.
 The focused value is amber. Tests find rows by action (`actions_row`, `actions_rows`).

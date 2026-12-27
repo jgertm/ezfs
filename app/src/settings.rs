@@ -28,7 +28,7 @@
 //! | `damage` | Paused's Damage row | `off`: the aircraft goes through everything but the ground | on |
 //! | `lesson` | Paused's Fighter lessons | a lesson's name, as `guns`, with `mode=combat` | none |
 //! | `tutorial` | Paused's Tutorial row | a step's name, as `climb`; empty for the first | none |
-//! | `auto-rudder` | Controls | `on`: feet that hold the slip at zero while the pilot's are off the pedals (`session::auto_rudder`); without it the one kept from the last flight | `off` |
+//! | `auto-rudder` | Aircraft Actions | `on`: feet that hold the slip at zero while the pilot's are off the pedals (`session::auto_rudder`); without it the one kept from the last flight | `off` |
 //! | `stick` | Controls | the flying pad's stick: dead zone %, curve %, snap °, as `12,30,7`; or `relaxed`, `direct` | `12,30,7` |
 //! | `trigger` | Controls | the flying pad's triggers' dead zone, % | `12` |
 //! | `look` | Controls | the flying pad's look speed, % | `100` |

@@ -308,6 +308,23 @@ pub fn resume(sim: &mut Sim) {
     until(sim, 600, "the menu closed", |sim| menu(sim).is_empty());
 }
 
+/// Works a row of Aircraft Actions in flight, by its action's name
+/// (`actions_rows`), as Enter does, with the list opened for it and shut.
+pub fn action(sim: &mut Sim, name: &str) {
+    // What the flight shows is some frames old while it flies.
+    key(sim, "Digit1");
+    until(sim, 600, "the list open", |sim| flight(sim)["actions"] == true);
+    let shown = flight(sim);
+    let rows: Vec<&str> = shown["actions_rows"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let at = |name: &str| rows.iter().position(|r| *r == name).unwrap_or_else(|| panic!("no {name} in {rows:?}"));
+    let down = (at(name) + rows.len() - at(shown["actions_row"].as_str().unwrap())) % rows.len();
+    (0..down).for_each(|_| key(sim, "ArrowDown"));
+    until(sim, 600, name, |sim| flight(sim)["actions_row"] == name);
+    key(sim, "Enter");
+    key(sim, "Digit1");
+    until(sim, 600, "the list shut", |sim| flight(sim)["actions"] == false);
+}
+
 /// Drops what is staged in the menu and resumes the flight.
 pub fn discard(sim: &mut Sim) {
     if menu(sim) != "Paused" {

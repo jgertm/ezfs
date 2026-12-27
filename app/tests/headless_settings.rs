@@ -8,7 +8,7 @@
 //! That the browser's address changes with no reload and no step in its
 //! history is the browser's smoke test's (`tests/smoke.rs`).
 
-use headless::{PLAIN, act, choose, discard, fill, flight, json, key, menu, loaded, pause, press, resume, until};
+use headless::{PLAIN, act, action, choose, discard, fill, flight, json, key, menu, loaded, pause, press, resume, until};
 use serde_json::{Value, json};
 
 type Sim = headless::Sim;
@@ -152,14 +152,14 @@ fn the_address_is_the_session() {
     // The sound, at once: it is not staged.
     screen(sim, "Sound");
     assert!(rows(sim).contains(&"Sound   on".to_string()));
-    // And the automatic rudder.
-    screen(sim, "Controls");
-    assert!(rows(sim).contains(&"Auto rudder   on".to_string()));
-    choose(sim, "Auto rudder");
-    assert!(rows(sim).contains(&"Auto rudder   off".to_string()));
-    key(sim, "Escape");
     resume(sim);
     until(sim, 3000, "on the runway", |sim| flight(sim)["datum_height"].as_f64() < Some(5.0));
+    // And the automatic rudder, in flight: once the new start is placed,
+    // from when its clock runs.
+    let placed = flight(sim)["utc"].as_f64();
+    until(sim, 3000, "the flight under way", |sim| flight(sim)["utc"].as_f64() > placed);
+    assert!(sim.address().contains("&auto-rudder=on"));
+    action(sim, "AutoRudder");
 
     // The address says it all, in place of what it said, the other
     // switches as they were, the defaults (no marine layer, the sound
