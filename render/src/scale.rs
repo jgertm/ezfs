@@ -47,7 +47,8 @@
 //! rate falls for the page's own time, or for a GPU's that is over by
 //! little (`NEARLY`), only after `PATIENCE` windows in a row: tiles that
 //! arrive together take a second or two. Where the
-//! median holds and more than `LATE` of the frames do not, a rung.
+//! median holds and more than `LATE` of the frames do not, a rung. Where
+//! no rung of the ladder saved anything, to its last, the detail comes back.
 //!
 //! A window is a second, and what comes into view can be too much at
 //! once. So the scale also falls after `HOT` frames in a row that are
@@ -862,11 +863,14 @@ fn judge(mut s: State, load: Load, now: f64) -> State {
         if s.level.rung > was.rung {
             let saved = 1.0 - frame / before.frame().max(1e-6);
             s.bought[s.level.rung] = Some(saved);
-            if saved < RUNG_BOUGHT && missed(&load, budget, frame) {
-                // A rung that saved nothing is a loss for nothing: back,
-                // and no rung climbed for a while.
+            // The view changes while the detail eases, and a heavier one hides
+            // what a rung saved: only a ladder of which no rung saved
+            // anything, to its last, is a loss for nothing. Back up it, and
+            // none climbed for a while.
+            let nothing = s.level.rung + 1 == LADDER.len() && s.bought[1..].iter().all(|b| b.is_some_and(|b| b < RUNG_BOUGHT));
+            if nothing && missed(&load, budget, frame) {
                 s.ladder_from = now + RUNG_RETRY;
-                let back = Level { rung: was.rung, ..s.level };
+                let back = Level { rung: 0, ..s.level };
                 return change(s, now, back, load, Why::Futile);
             }
         }
@@ -1034,7 +1038,7 @@ fn up(s: &State, load: &Load, rates: &[f64], now: f64) -> Option<(Level, Why)> {
     let budget = 1000.0 / level.rate;
     // A rung back: what it saved comes back.
     if level.rung > 0 {
-        let saved = s.bought[level.rung].unwrap_or(0.25).clamp(0.0, 0.5);
+        let saved = s.bought[level.rung].filter(|b| *b >= RUNG_BOUGHT).unwrap_or(0.25).min(0.5);
         if load.frame() / (1.0 - saved) <= AIM * budget {
             return Some((Level { rung: level.rung - 1, ..level }, Why::Up));
         }
@@ -1580,6 +1584,42 @@ mod tests {
         assert!(short.iter().all(|(_, l)| l.rate == 60.0), "{short:?}");
         let (_, long) = fly(start(DECK), d(60_000.0), 0.0, 60.0, &[]);
         assert!(long.iter().any(|(_, l)| l.rate == 30.0), "{long:?}");
+    }
+
+    /// Palo Alto on the Steam Deck (the flight of 2026-12-27, 02:57 UTC): the
+    /// view gets heavier while the detail eases, by nearly as much as the first
+    /// rung saves. The detail stays down.
+    #[test]
+    fn a_view_that_gets_heavier_does_not_take_the_detail_back() {
+        let mut s = State { level: Level { scale: 0.75, rung: 0, rate: 60.0, reach: 0 }, ..start(DECK) };
+        let (mut now, mut tick, mut rungs) = (0.0, 0.0, vec![0]);
+        while now < 25_000.0 {
+            // The page's time, the GPU's and between the frames, as measured
+            // at the first two; the last is lighter.
+            let (cpu, gpu, interval) = [(14.9, 16.4, 20.2), (14.1, 16.0, 19.3), (12.5, 14.0, 16.7)][s.level.rung];
+            now += interval;
+            while tick <= now {
+                s = step(s, Input::Tick(tick));
+                tick += 1000.0 / 60.0;
+            }
+            s = step(s, Input::Frame(Sample { now, interval, cpu, gpu: Some(gpu) }));
+            if rungs.last() != Some(&s.level.rung) {
+                rungs.push(s.level.rung);
+            }
+        }
+        assert_eq!((rungs, s.level.rate), (vec![0, 1, 2], 60.0), "{:?}", s.why);
+    }
+
+    /// Where no rung saves anything, the detail comes back, and is not taken
+    /// again at once.
+    #[test]
+    fn a_ladder_that_saves_nothing_is_left() {
+        let d = |now: f64| Device { rung_saves: 0.0, ..if now < 30_000.0 { deck(10.0, 3.0, 9.0) } else { deck(15.5, 5.0, 23.0) } };
+        let (_, levels) = fly(start(DECK), d, 0.0, 90.0, &[]);
+        println!("{levels:?}");
+        let back = levels.windows(2).find(|w| w[1].1.rung < w[0].1.rung).expect("the detail comes back")[1];
+        assert_eq!(back.1.rung, 0, "{levels:?}");
+        assert!(levels.iter().all(|(at, l)| *at <= back.0 || *at >= back.0 + RUNG_RETRY || l.rung == 0), "{levels:?}");
     }
 
     /// One long frame, or two, of the GPU, and any number of the page's
