@@ -165,9 +165,7 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry, omega: glam::DVec3, drive: &Dri
     RPM.draw(f, 378., lower, "RPM X 100");
     RPM.limits(f, 378., lower, m.rpm);
     pointer(f, 378., lower, RPM.angle(t.rpm as f32 * m.gear), 38.);
-    for (x, y) in dials {
-        instrument_mount(f, x, y);
-    }
+    f.put_kept("metric fighter mounts", &[], |f| dials.iter().for_each(|&(x, y)| instrument_mount(f, x, y)));
     knob(f, 216., upper + 36.);
 
     let litres = t.fuel.iter().sum::<f64>() as f32 / m.tank[2];
