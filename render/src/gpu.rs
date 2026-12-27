@@ -115,14 +115,6 @@ fn depth_made() -> bool {
     hybrid() && SCENE_DEPTH_MADE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Whether the hybrid scene's edges are found in a pass of their own
-/// before their pass mixes them (`Tuning::edge_mask`).
-static SCENE_EDGE_MASK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-fn edge_mask() -> bool {
-    hybrid() && SCENE_EDGE_MASK.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 /// What of the scene's targets a tuning chooses, as a value: what the
 /// statics above hold once it is set (`set_scene`), for working out
 /// what a tuning would make without making it (`account`).
@@ -132,13 +124,12 @@ struct Scene {
     narrow: u32,
     hybrid: bool,
     depth_made: bool,
-    edge_mask: bool,
     cascade: u32,
 }
 
 impl Scene {
     fn of(tuning: Tuning) -> Scene {
-        Scene { samples: tuning.samples, narrow: tuning.narrow, hybrid: tuning.hybrid, depth_made: tuning.hybrid && tuning.depth_made(), edge_mask: tuning.hybrid && tuning.edge_mask, cascade: tuning.cascade_size }
+        Scene { samples: tuning.samples, narrow: tuning.narrow, hybrid: tuning.hybrid, depth_made: tuning.hybrid && tuning.depth_made(), cascade: tuning.cascade_size }
     }
 
     fn now() -> Scene {
@@ -148,7 +139,6 @@ impl Scene {
             narrow: SCENE_NARROW.load(Relaxed),
             hybrid: hybrid(),
             depth_made: depth_made(),
-            edge_mask: edge_mask(),
             cascade: SCENE_CASCADE.load(Relaxed),
         }
     }
@@ -174,7 +164,6 @@ impl Scene {
         let unused = (!clouded && CLOUD_TARGETS.contains(&desc.target))
             || (!self.hybrid && HYBRID_TARGETS.contains(&desc.target))
             || (!self.depth_made && DEPTH_FIRST_TARGETS.contains(&desc.target))
-            || (!self.edge_mask && desc.target == Target::EdgeJumps)
             || (!self.hybrid && SEA_TARGETS.contains(&desc.target));
         if unused {
             (1, 1)
@@ -279,7 +268,6 @@ fn set_scene(tuning: Tuning) {
     SCENE_HYBRID.store(tuning.hybrid, std::sync::atomic::Ordering::Relaxed);
     SCENE_DEPTH_FIRST.store(tuning.depth_first, std::sync::atomic::Ordering::Relaxed);
     SCENE_DEPTH_MADE.store(tuning.depth_made(), std::sync::atomic::Ordering::Relaxed);
-    SCENE_EDGE_MASK.store(tuning.edge_mask, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The shadow maps' size now (`Tuning::cascade_size`).
@@ -309,7 +297,7 @@ const PROBED: [Draw; 4] = [Draw::Terrain, Draw::Shore, Draw::OpenWater, Draw::Se
 const UNBOUNDED_LOOPS: [Draw; 5] = [Draw::Terrain, Draw::Shore, Draw::Clouds, Draw::RainClouds, Draw::RainMap];
 
 /// The targets only the hybrid scene draws into, a texel each otherwise.
-const HYBRID_TARGETS: [Target; 5] = [Target::SceneSolid, Target::SceneSolidDepth, Target::SceneThin, Target::SceneDistanceThin, Target::RotorDisc];
+const HYBRID_TARGETS: [Target; 6] = [Target::EdgeJumps, Target::SceneSolid, Target::SceneSolidDepth, Target::SceneThin, Target::SceneDistanceThin, Target::RotorDisc];
 
 /// A target's samples: one, or the scene's now.
 fn samples_of(desc: &TargetDesc) -> u32 {
@@ -582,7 +570,7 @@ pub fn sunless(elevation: f64, altitude: f64, radius: f64) -> bool {
 
 fn variant_name(draw: Draw, defines: &[&str]) -> String {
     // Each variant's defines, in one order, after the draw's name.
-    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "SELF_ROTOR_SHADOW", "SEA_SHADE", "SPOT_ONCE", "ROADS_NEARER", "ROADS_SKIP", "EDGE_MASK", "HAZE_TRUTH", "TERRAIN_FLAT"]
+    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "SELF_ROTOR_SHADOW", "SEA_SHADE", "SPOT_ONCE", "ROADS_NEARER", "ROADS_SKIP", "HAZE_TRUTH", "TERRAIN_FLAT"]
         .into_iter()
         .chain(WATER_VARIANTS)
         .filter(|variant| defines.contains(variant))
@@ -648,12 +636,6 @@ pub struct Tuning {
     /// In the hybrid scene, the solid surfaces' edges left as drawn with
     /// one sample (`Draw::Edges`): to see and time what that pass does.
     pub no_edges: bool,
-    /// In the hybrid scene, whether there is an edge between each pixel
-    /// and its neighbours right and below worked out once, in a pass of
-    /// its own (`Draw::EdgeJumps`), for the edges' pass to read where it
-    /// worked it out for every step of every run it follows (`EDGE_MASK`,
-    /// hybrid.wgsl; `edges=mask`): a timing switch, the picture the same.
-    pub edge_mask: bool,
     /// In the hybrid scene, the buildings drawn in its solid pass with
     /// one sample a pixel (`Draw::BuildingsSolid`), not its thin pass.
     pub solid_buildings: bool,
@@ -879,7 +861,6 @@ impl Default for Tuning {
             prepass: None,
             hybrid: true,
             no_edges: false,
-            edge_mask: false,
             solid_buildings: false,
             houses_full: false,
             depth_first: false,
@@ -1146,8 +1127,8 @@ enum Target {
     SolidUnder,
     SceneSolidMasked,
     /// Whether there is an edge between each pixel of the solid surfaces
-    /// and the one to its right (bit 0) and below (bit 1), for the edges'
-    /// pass (`Tuning::edge_mask`, `Draw::EdgeJumps`).
+    /// and the one to its right and below, and whether a far building's is
+    /// there, as bits, for the edges' pass (`Draw::EdgeJumps`).
     EdgeJumps,
     /// The hybrid scene's rotors' discs, one sample a pixel: their light,
     /// exposed and compressed as the scene's is (`compressed`), by their
@@ -1467,7 +1448,7 @@ const TARGETS: [TargetDesc; 49] = [
     TargetDesc {
         target: Target::EdgeJumps,
         label: "edge jumps",
-        format: wgpu::TextureFormat::R8Uint,
+        format: wgpu::TextureFormat::R8Unorm,
         samples: 1,
         size: None,
         layers: 1,
@@ -1885,7 +1866,7 @@ enum Draw {
     /// pass reads written as the terrain would have (hybrid.wgsl, `MASK`).
     ThinMask,
     /// Where the solid surfaces' edges are, for the edges' pass to read
-    /// (`Tuning::edge_mask`, `Target::EdgeJumps`; hybrid.wgsl, `JUMPS`).
+    /// (`Target::EdgeJumps`; hybrid.wgsl, `JUMPS`).
     EdgeJumps,
     /// Lights drawn as points: `lights`.
     Lights,
@@ -2581,7 +2562,8 @@ const PASSES: [Pass; 46] = [
         when: When::Always,
         layer: None,
     },
-    // Where the solid surfaces' edges are (`Tuning::edge_mask`).
+    // Where the solid surfaces' edges are, once for each pixel: their pass
+    // reads it for every step of every run it follows.
     Pass {
         name: "scene jumps",
         colors: &[Target::EdgeJumps],
@@ -2708,12 +2690,11 @@ const HEARTBEAT_MS: f64 = 5000.0;
 /// Whether a pass is drawn as the scene is drawn now: the one scene pass,
 /// or the hybrid's (`Tuning::hybrid`), in the dark or not.
 fn drawn_now(pass: &Pass, dark: bool) -> bool {
-    let of_hybrid = matches!(pass.name, "scene edges" | "scene lights" | "rotor disc");
+    let of_hybrid = matches!(pass.name, "scene jumps" | "scene edges" | "scene lights" | "rotor disc");
     match pass.name {
         "scene" | "rotor decal, one pass" => !hybrid(),
         "sea state" => sea_split(),
         "scene under" => !dark && depth_first(),
-        "scene jumps" => edge_mask(),
         // The one solid pass or the other (`depth_first`).
         "scene dark" => hybrid() && dark,
         "scene thin" | "scene compose" => hybrid() && !dark,
@@ -3797,9 +3778,9 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
                 filtered_entry(4, wgpu::TextureViewDimension::D2),
                 wgpu::BindGroupLayoutEntry { binding: 5, visibility: fragment, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
             ];
-            // Where the edges are (`Tuning::edge_mask`).
+            // Where the edges are.
             if group == Group::Edges {
-                entries.push(unfiltered_entry(7, wgpu::TextureSampleType::Uint));
+                entries.push(filtered_entry(7, wgpu::TextureViewDimension::D2));
                 entries.push(uniform_entry(8, fragment));
             }
             entries
@@ -3915,7 +3896,7 @@ pub fn variants() -> Vec<Variant> {
         .chain(every_counted_draw().map(|draw| (draw, true, None)))
         .chain([(Draw::Pavement, false, PaintShown::Cover), (Draw::Pavement, false, PaintShown::Black)].map(|(d, c, p)| (d, c, Some(p.defines()))))
         .map(|(draw, counted, extra)| (draw, counted, extra.map(<[&str]>::to_vec)))
-        .chain([(Draw::Buildings, "SAMPLE_MASK"), (Draw::BuildingsCheap, "SAMPLE_MASK"), (Draw::Edges, "EDGES_OFF"), (Draw::Edges, "EDGE_MASK"), (Draw::Terrain, "WET_ALPHA"), (Draw::Shore, "WET_ALPHA"), (Draw::OpenWater, "LIVE_PROBE"), (Draw::Rotor, "DISC_LAYER"), (Draw::Effects, "DISC_LAYER"), (Draw::Aircraft, "SELF_ROTOR_SHADOW")].map(|(draw, define)| (draw, false, Some(vec![define]))))
+        .chain([(Draw::Buildings, "SAMPLE_MASK"), (Draw::BuildingsCheap, "SAMPLE_MASK"), (Draw::Edges, "EDGES_OFF"), (Draw::Terrain, "WET_ALPHA"), (Draw::Shore, "WET_ALPHA"), (Draw::OpenWater, "LIVE_PROBE"), (Draw::Rotor, "DISC_LAYER"), (Draw::Effects, "DISC_LAYER"), (Draw::Aircraft, "SELF_ROTOR_SHADOW")].map(|(draw, define)| (draw, false, Some(vec![define]))))
         .chain([Draw::Terrain, Draw::Shore].map(|draw| (draw, false, Some(vec!["WET_ALPHA", "LIVE_PROBE"]))))
         // The roads' far field nearer (`Tuning::roads_far`), drawn in
         // either way and counted.
@@ -4150,10 +4131,6 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
         defines.push("ROADS_SKIP");
     }
     // The solid surfaces' edges left as drawn (`Tuning::no_edges`).
-    // The edges read where they are from their pass (`Tuning::edge_mask`).
-    if draw == Draw::Edges && tuning.edge_mask {
-        defines.push("EDGE_MASK");
-    }
     if draw == Draw::Edges && tuning.no_edges {
         defines.push("EDGES_OFF");
     }
@@ -4168,7 +4145,7 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
 fn pipeline_key(tuning: Tuning) -> String {
     let defines: Vec<String> = DRAWS.iter().map(|&draw| format!("{}: {}", draw.name(), draw_defines(draw, false, PaintShown::Lit, tuning).join(" "))).collect();
     format!(
-        "{} | coverage {} hybrid {} samples {} narrow {} solid buildings {} depth first {} made {} edge mask {}",
+        "{} | coverage {} hybrid {} samples {} narrow {} solid buildings {} depth first {} made {}",
         defines.join("; "),
         tuning.coverage,
         tuning.hybrid,
@@ -4176,8 +4153,7 @@ fn pipeline_key(tuning: Tuning) -> String {
         tuning.narrow,
         tuning.solid_buildings,
         tuning.depth_first,
-        tuning.depth_made(),
-        tuning.edge_mask
+        tuning.depth_made()
     )
 }
 
@@ -8786,7 +8762,7 @@ impl Renderer {
         // The light's variants are the renderer's to choose, and the
         // shadow maps' size the start's.
         let tuning = Tuning { light: self.tuning.light, cascade_size: self.tuning.cascade_size, ..tuning }.on(&self.adapter_info, self.timing.is_some()).lit();
-        let resample = tuning.samples != self.tuning.samples || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid || tuning.depth_first != self.tuning.depth_first || tuning.depth_made() != self.tuning.depth_made() || tuning.edge_mask != self.tuning.edge_mask;
+        let resample = tuning.samples != self.tuning.samples || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid || tuning.depth_first != self.tuning.depth_first || tuning.depth_made() != self.tuning.depth_made();
         // Include all shader variants and other pipeline settings in `pipeline_key`.
         let remake = resample || pipeline_key(tuning) != pipeline_key(self.tuning);
         let refilter = tuning.anisotropy != self.tuning.anisotropy;
@@ -13159,7 +13135,6 @@ mod tests {
             ("narrow", Tuning { narrow: 1, ..base }),
             ("hybrid", Tuning { hybrid: !base.hybrid, ..base }),
             ("no_edges", Tuning { no_edges: !base.no_edges, ..base }),
-            ("edge_mask", Tuning { edge_mask: !base.edge_mask, ..base }),
             ("solid_buildings", Tuning { solid_buildings: !base.solid_buildings, ..base }),
             ("houses_full", Tuning { houses_full: !base.houses_full, ..base }),
             ("depth_first", Tuning { depth_first: !base.depth_first, ..base }),
@@ -13269,7 +13244,7 @@ mod tests {
             assert_ne!(pipeline_key(tuning), pipeline_key(base), "{name} changes a shader and not the pipelines' key");
         }
         // And what changes the passes rather than a shader.
-        for (name, tuning) in [("depth_first", Tuning { depth_first: true, ..base }), ("depth_timed", Tuning { depth_timed: true, ..base }), ("edge_mask", Tuning { edge_mask: true, ..base })] {
+        for (name, tuning) in [("depth_first", Tuning { depth_first: true, ..base }), ("depth_timed", Tuning { depth_timed: true, ..base })] {
             assert_ne!(pipeline_key(tuning), pipeline_key(base), "{name} changes the passes and not the pipelines' key");
         }
         // And the one that was forgotten.
@@ -13340,6 +13315,7 @@ mod tests {
                 "sea state",
                 "scene solid",
                 "scene thin",
+                "scene jumps",
                 "scene edges",
                 "scene compose",
                 "scene lights",
@@ -13385,6 +13361,9 @@ mod tests {
         // floats, its whitecaps' share in one, and the solid pass's depth.
         let sea = stats.remove(13);
         assert_eq!((sea.name, sea.pixels, sea.bytes_written), ("sea state", pixels, pixels * (8 + 2 + 4)));
+        // Where the solid surfaces' edges are: a byte.
+        let jumps = stats.remove(15);
+        assert_eq!((jumps.name, jumps.pixels, jumps.bytes_written), ("scene jumps", pixels, pixels));
         // The hybrid scene: the solid surfaces with one sample of
         // colour, distance and depth; what is thin with four, resolved.
         assert_eq!((stats[13].name, stats[13].pixels, stats[13].samples), ("scene solid", pixels, 1));

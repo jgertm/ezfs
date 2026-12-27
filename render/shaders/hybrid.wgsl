@@ -25,12 +25,9 @@ struct Tone {
     far: vec4f,
 }
 @group(1) @binding(8) var<uniform> tone: Tone;
-#endif
-#if EDGE_MASK
-// Where the edges are, worked out once (`render::Tuning::edge_mask`,
-// `JUMPS` below): bit 0 between a pixel and the one to its right, bit 1
-// between it and the one below.
-@group(1) @binding(7) var edge_jumps: texture_2d<u32>;
+// Where the edges are, worked out once for each pixel (`JUMPS` below),
+// 255ths: `JUMP_RIGHT`, `JUMP_DOWN` and `MARKED`.
+@group(1) @binding(7) var edge_jumps: texture_2d<f32>;
 #endif
 #endif
 #if COMPOSE
@@ -77,109 +74,57 @@ const EDGE_JUMP = 0.015;
 // ends are not found is taken as straight, and not mixed.
 const EDGE_SEARCH = 64;
 
+// The bits of `edge_jumps`: an edge between the pixel and the one to its
+// right, and the one below; and whether it or one of the four beside it is
+// a far building's (`calmed`).
+const JUMP_RIGHT = 1u;
+const JUMP_DOWN = 2u;
+const MARKED = 4u;
+
 fn distance_at(p: vec2i) -> f32 {
     let size = vec2i(textureDimensions(solid_distance));
     return textureLoad(solid_distance, clamp(p, vec2i(0), size - 1), 0).r;
 }
 
-fn water_at(p: vec2i) -> f32 {
-    let size = vec2i(textureDimensions(solid));
-    return clamp(textureLoad(solid, clamp(p, vec2i(0), size - 1), 0).a, 0.0, 1.0);
-}
-
-// Whether pixel p and the one `step` from it lie on either side of an
-// edge.
-#if EDGE_MASK
-// Read from where `JUMPS` wrote it for the pair, the upper or left of the
-// two: the same test of the same distances, either way round (its
-// differences are taken whole, and its products and greatest are the
-// same in either order). Where p, or the one beyond it, is off the
-// picture along `step`, the clamped distances there are one and the same
-// and there is none; across `step` the distances are the clamped
-// pixel's, as the mask's are.
-fn jump(p: vec2i, step: vec2i) -> bool {
-    let size = vec2i(textureDimensions(edge_jumps));
-    let q = p + step;
-    let along_x = step.x != 0;
-    let lim = select(size.y, size.x, along_x);
-    let pa = select(p.y, p.x, along_x);
-    let qa = select(q.y, q.x, along_x);
-    if pa < 0 || pa >= lim || qa < 0 || qa >= lim {
-        return false;
-    }
-    let at = clamp(min(p, q), vec2i(0), size - 1);
-    return (textureLoad(edge_jumps, at, 0).r & select(2u, 1u, along_x)) != 0u;
-}
-
-// Whether there is an edge between p and each neighbour, down, up, right
-// and left, from the mask.
-fn jumps(p: vec2i) -> vec4<bool> {
-    return vec4<bool>(jump(p, vec2i(0, 1)), jump(p, vec2i(0, -1)), jump(p, vec2i(1, 0)), jump(p, vec2i(-1, 0)));
-}
-#else
-fn jump(p: vec2i, step: vec2i) -> bool {
-    let a0 = distance_at(p - step);
-    let a = distance_at(p);
-    let b = distance_at(p + step);
-    let b1 = distance_at(p + 2 * step);
-    let across = abs(b - a);
-    let silhouette = across > max(EDGE_JUMP, EDGE_STEEPER * max(abs(a - a0), abs(b1 - b)));
+#if JUMPS
+// Whether an edge lies between two pixels side by side, by the distances
+// of the one before them, of the two and of the one after, and by the two
+// pixels' share of water.
+fn jump(distances: vec4f, water: vec2f) -> bool {
+    let across = abs(distances.z - distances.y);
+    let silhouette = across > max(EDGE_JUMP, EDGE_STEEPER * max(abs(distances.y - distances.x), abs(distances.w - distances.z)));
     // A shore where the water's share crosses a half between the two:
     // one edge however many pixels its blend spans.
-    return silhouette || (water_at(p) - 0.5) * (water_at(p + step) - 0.5) < 0.0;
+    let shares = clamp(water, vec2f(0.0), vec2f(1.0)) - 0.5;
+    return silhouette || shares.x * shares.y < 0.0;
 }
 
-// The four texels of `t`'s channel `c` about the corner `corner`
-// pixels from p, between pixels corner - 1 and corner on each axis: x
-// at (-1, 0) from the corner, y at (0, 0), z at (0, -1), w at (-1, -1)
-// (WGSL's `textureGather`).
-fn gathered_distance(p: vec2i, corner: vec2i) -> vec4f {
-    return textureGather(0, solid_distance, gather, vec2f(p + corner) / vec2f(textureDimensions(solid_distance)));
-}
-
-fn gathered_water(p: vec2i, corner: vec2i) -> vec4f {
-    return clamp(textureGather(3, solid, gather, vec2f(p + corner) / vec2f(textureDimensions(solid))), vec4f(0.0), vec4f(1.0));
-}
-
-#endif
-
-#if EDGE_MASK
-#else
-// Whether there is an edge between p and each neighbour, down, up, right
-// and left (`jump` each way), from seven gathers rather than 24 loads:
-// most pixels have none, and are done with this.
-fn jumps(p: vec2i) -> vec4<bool> {
-    let a = gathered_distance(p, vec2i(-1, 1));
-    let b = gathered_distance(p, vec2i(1, 1));
-    let c = gathered_distance(p, vec2i(2, 1));
-    let e = gathered_distance(p, vec2i(1, -1));
-    let f = gathered_distance(p, vec2i(1, 2));
-    let g = gathered_water(p, vec2i(0, 0));
-    let h = gathered_water(p, vec2i(1, 1));
-    let here = b.w;
-    // Distances along the row from -2 to 2, and along the column.
-    let row = array<f32, 5>(a.w, a.z, here, b.z, c.z);
-    let column = array<f32, 5>(e.w, e.x, here, b.x, f.x);
-    let water_here = g.y;
-    // Down (+y), up (-y), right (+x), left (-x).
-    let sides = array<vec4f, 4>(
-        vec4f(column[1], column[3], column[4], h.x),
-        vec4f(column[3], column[1], column[0], g.z),
-        vec4f(row[1], row[3], row[4], h.z),
-        vec4f(row[3], row[1], row[0], g.x),
-    );
-    var out = vec4<bool>(false);
-    for (var i = 0; i < 4; i++) {
-        let s = sides[i];
-        let across = abs(s.y - here);
-        let silhouette = across > max(EDGE_JUMP, EDGE_STEEPER * max(abs(here - s.x), abs(s.z - s.y)));
-        out[i] = silhouette || (water_here - 0.5) * (s.w - 0.5) < 0.0;
+// Where the edges are (`render::Draw::EdgeJumps`): to the right and below,
+// once for each pair of pixels, for the edges' pass to read for every step
+// of every run it follows. A gather has the four texels about a corner:
+// x at (-1, 0) from it, y at (0, 0), z at (0, -1), w at (-1, -1).
+@fragment
+fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+    let p = vec2i(at.xy);
+    let size = vec2f(textureDimensions(solid));
+    let near = textureGather(0, solid_distance, gather, vec2f(p + 1) / size);
+    let row = vec4f(distance_at(p - vec2i(1, 0)), near.w, near.z, distance_at(p + vec2i(2, 0)));
+    let column = vec4f(distance_at(p - vec2i(0, 1)), near.w, near.x, distance_at(p + vec2i(0, 2)));
+    let before = textureGather(3, solid, gather, vec2f(p) / size);
+    let after = textureGather(3, solid, gather, vec2f(p + 1) / size);
+    var bits = select(0u, JUMP_RIGHT, jump(row, after.wz)) | select(0u, JUMP_DOWN, jump(column, after.wx));
+    if min(before.y, min(min(before.x, before.z), min(after.x, after.z))) < 0.0 {
+        bits |= MARKED;
     }
-    return out;
+    return vec4f(f32(bits) / 255.0, 0.0, 0.0, 1.0);
 }
-#endif
+#else
+// The bits about the corner `corner`, in the order of a gather.
+fn jumps_about(corner: vec2i) -> vec4u {
+    return vec4u(textureGather(0, edge_jumps, gather, vec2f(corner) / vec2f(textureDimensions(edge_jumps))) * 255.0 + 0.5);
+}
 
-// Where the edge between p and p + n runs out going along `along`, in
+// Where the edge between p and p + n runs out going one way along it, in
 // pixels from p to the seam it ends at, less a half; and which way it
 // turns there: a half towards p's side, a half away, or straight on.
 struct End {
@@ -187,28 +132,12 @@ struct End {
     turn: f32,
 }
 
-fn end_of(p: vec2i, n: vec2i, along: vec2i) -> End {
-    var k = 1;
-    for (; k <= EDGE_SEARCH; k++) {
-        if !jump(p + along * k, n) {
-            break;
-        }
-    }
-    let last = p + along * (k - 1);
-    let near = jump(last, along);
-    let far = jump(last + n, along);
-    let turn = select(0.0, select(-0.5, 0.5, near), near != far);
-    return End(f32(k) - 0.5, turn);
-}
+// A run that goes on to the picture's border, or beyond the search.
+const ENDLESS = End(f32(EDGE_SEARCH) + 0.5, 0.0);
 
-// How much of pixel p lies across the edge between it and p + n.
-fn across(p: vec2i, n: vec2i) -> f32 {
-    if !jump(p, n) {
-        return 0.0;
-    }
-    let along = vec2i(n.y, n.x);
-    let a = end_of(p, n, -along);
-    let b = end_of(p, n, along);
+// How much of pixel p lies across the edge between it and the neighbour,
+// from the run's two ends.
+fn across(a: End, b: End) -> f32 {
     var h: f32;
     if a.turn != 0.0 && a.turn == b.turn {
         // Turning the same way at both ends: two lines, each from its end
@@ -222,16 +151,102 @@ fn across(p: vec2i, n: vec2i) -> f32 {
     return max(h, 0.0);
 }
 
-#if JUMPS
-// Where the edges are (`render::Draw::EdgeJumps`, `Tuning::edge_mask`):
-// `jump` to the right and below, once for each pair of pixels, for the
-// edges' pass to read for every step of every run it follows.
-@fragment
-fn fs(@builtin(position) at: vec4f) -> @location(0) u32 {
-    let p = vec2i(at.xy);
-    return select(0u, 1u, jump(p, vec2i(1, 0))) | select(0u, 2u, jump(p, vec2i(0, 1)));
+// The first of `sides`' bits from `least` on, or 4.
+fn next_side(sides: u32, least: u32) -> u32 {
+    return min(firstTrailingBit((sides | 16u) & (~0u << least)), 4u);
 }
-#else
+
+// Pixel p, `here` in the solid surfaces, with its edges on `sides` (bits:
+// down, up, right, left) smoothed.
+//
+// One loop for all sides and both ways along each, not a loop in a loop: the
+// GPU takes as many turns as the pixel with the most in a group of them,
+// and the longest runs of its pixels thus overlap. A turn reads two steps
+// of the run, on both sides of the edge.
+fn smoothed(p: vec2i, here: vec3f, sides: u32) -> vec3f {
+    let size = vec2i(textureDimensions(edge_jumps));
+    var sum = vec4f(0.0);
+    var share = 0.0;
+    var side = next_side(sides, 0u);
+    // The way the run is followed: first against `s` below, then with it.
+    var second = false;
+    var turn = 0;
+    // The bits either side of the edge a step before.
+    var last = vec2u(0u);
+    var first_end = ENDLESS;
+    loop {
+        // The run lies along x where the neighbour is above or below.
+        let level = side < 2u;
+        // The neighbour's way, and the way that is followed.
+        let s = select(1, -1, (side & 1u) != 0u);
+        let d = select(-s, s, second);
+        let at = select(p.yx, p.xy, level);
+        let end = select(size.y, size.x, level);
+        // The two steps are at `high - 1` and `high`, along the run.
+        let high = select(at.x - 1 - 2 * turn, at.x + 1 + 2 * turn, d > 0);
+        let corner = vec2i(high, at.y + max(s, 0));
+        let bits = jumps_about(select(corner.yx, corner, level));
+        // On both sides of the edge, the lesser coordinate first.
+        let below = select(bits.wz, bits.wx, level);
+        let above = select(bits.xy, bits.zy, level);
+        let run = select(JUMP_RIGHT, JUMP_DOWN, level);
+        // The steps in the order they are taken: how far from p, where, the
+        // bits there, and the bits of the pair that the run would turn in.
+        let ahead = d > 0;
+        let near_k = select(2 * turn + 1, 2 * turn, ahead);
+        let near_bits = select(above, below, ahead);
+        let near_turn = select(above, last, ahead);
+        let far_bits = select(below, above, ahead);
+        let near_at = at.x + d * near_k;
+        let far_at = near_at + d;
+        var found = ENDLESS;
+        var pair = vec2u(0u);
+        var done = true;
+        if near_at < 0 || near_at >= end {
+        } else if near_k > 0 && ((near_bits.x & run) == 0u || near_k > EDGE_SEARCH) {
+            found.reach = f32(near_k) - 0.5;
+            pair = near_turn;
+        } else if far_at < 0 || far_at >= end {
+        } else if (far_bits.x & run) == 0u || near_k + 1 > EDGE_SEARCH {
+            found.reach = f32(near_k) + 0.5;
+            pair = below;
+        } else {
+            done = false;
+        }
+        last = above;
+        turn += 1;
+        if !done {
+            continue;
+        }
+        let turns = (pair & vec2u(run ^ (JUMP_RIGHT | JUMP_DOWN))) != vec2u(0u);
+        if turns.x != turns.y {
+            found.turn = select(-0.5, 0.5, select(turns.y, turns.x, s > 0));
+        }
+        turn = 0;
+        if !second {
+            first_end = found;
+            second = true;
+            continue;
+        }
+        second = false;
+        let w = across(first_end, found);
+        if w > 0.0 {
+            let n = select(vec2i(s, 0), vec2i(0, s), level);
+            sum += w * vec4f(textureLoad(solid, p + n, 0).rgb, 1.0);
+            share += w;
+        }
+        side = next_side(sides, side + 1u);
+        if side > 3u {
+            break;
+        }
+    }
+    if share <= 0.0 {
+        return here;
+    }
+    let total = max(share, 1.0);
+    return ((sum + vec4f(here, 1.0) * (total - share)) / total).rgb;
+}
+
 // The far buildings, smaller than a pixel in part and drawn with one
 // sample, sparkle as they pass from pixel to pixel: the edges' pass has
 // no straight edge to find among them. `render::gpu::MARKS_FAR` writes
@@ -312,44 +327,32 @@ fn averaged(p: vec2i) -> vec4f {
     return vec4f(sum, 1.0 - smoothstep(FEW, ENOUGH, alike));
 }
 
-// Pixel p with its edges smoothed.
-fn smoothed(p: vec2i) -> vec4f {
-    // The colour's alpha is the solid pass's water share; the scene's
-    // is 1.
-    let here = vec4f(textureLoad(solid, p, 0).rgb, 1.0);
-    if !any(jumps(p)) {
-        return here;
-    }
-    var sum = vec4f(0.0);
-    var share = 0.0;
-    for (var side = 0; side < 4; side++) {
-        let n = array<vec2i, 4>(vec2i(0, 1), vec2i(0, -1), vec2i(1, 0), vec2i(-1, 0))[side];
-        let w = across(p, n);
-        if w > 0.0 {
-            sum += w * vec4f(textureLoad(solid, p + n, 0).rgb, 1.0);
-            share += w;
-        }
-    }
-    if share <= 0.0 {
-        return here;
-    }
-    let total = max(share, 1.0);
-    return (sum + here * (total - share)) / total;
-}
-
 @fragment
 fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let p = vec2i(at.xy);
 #if EDGES_OFF
     return vec4f(textureLoad(solid, p, 0).rgb, 1.0);
 #else
-    let calm = calmed(p);
-    let sharp = smoothed(p);
+    let here = textureLoad(solid, p, 0).rgb;
+    let bits = jumps_about(p);
+    // Nothing is above the first row, nor left of the first column.
+    let sides = select(0u, 1u, (bits.y & JUMP_DOWN) != 0u)
+        | select(0u, 2u, p.y > 0 && (bits.z & JUMP_DOWN) != 0u)
+        | select(0u, 4u, (bits.y & JUMP_RIGHT) != 0u)
+        | select(0u, 8u, p.x > 0 && (bits.x & JUMP_RIGHT) != 0u);
+    var sharp = here;
+    if sides != 0u {
+        sharp = smoothed(p, here, sides);
+    }
+    var calm = 0.0;
+    if (bits.y & MARKED) != 0u {
+        calm = calmed(p);
+    }
     if calm <= 0.0 {
-        return sharp;
+        return vec4f(sharp, 1.0);
     }
     let average = averaged(p);
-    return vec4f(mix(sharp.rgb, average.rgb, calm * average.a), 1.0);
+    return vec4f(mix(sharp, average.rgb, calm * average.a), 1.0);
 #endif
 }
 #endif
