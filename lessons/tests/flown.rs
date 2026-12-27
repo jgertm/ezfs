@@ -59,6 +59,10 @@ enum Pilot {
     Gentle,
     /// Straight on until the enemy has passed, then pulls at it.
     Late,
+    /// In the break turn: turns at once, when it is nearly too late, or away.
+    Hasty,
+    Tardy,
+    Astray,
     /// Flies to the mark with one fault.
     With(Slip),
     /// As `Slip::Deep`, but does what the coach says, late, and starts each
@@ -109,6 +113,9 @@ const LAZY: f64 = 0.85;
 /// it in the turn, rad.
 const ASTRAY: (f64, f64) = (400.0, 1.0);
 
+/// From how far off a late one breaks, m.
+const TARDY: f64 = 235.0;
+
 /// Those who must not do a lesson.
 fn bad(lesson: usize) -> [Pilot; 2] {
     match LESSONS[lesson].id {
@@ -126,6 +133,7 @@ fn bad(lesson: usize) -> [Pilot; 2] {
 #[derive(Clone, Debug, Default)]
 struct Went {
     reps: Vec<f64>,
+    flown: f64,
     faults: Vec<Fault>,
     ended: bool,
     fired: u32,
@@ -140,6 +148,8 @@ struct Went {
     costs: Vec<String>,
     /// The longest that it was too low while the coach did not say so, s.
     unwarned: f64,
+    /// How long all three were said to be good while one was not, s.
+    flattered: f64,
     /// What the lesson says at its end.
     said: String,
 }
@@ -166,7 +176,15 @@ fn flies(pilot: Pilot, habit: Habit, run: &Run, shown: usize, ac: &Aircraft, ear
     if pilot == Pilot::Runs || pilot == Pilot::Late && s.closure > 0.0 && run.since < 60.0 && s.off_tail > 1.6 {
         return (Order { way: me.vel.normalize(), pull: l.load, speed: 2.0 * l.fast }, false);
     }
-    let goal = guide::goal(guide, step.script, l, guns, (e, run.rate), me).expect("a mark");
+    // A turn on the level, to the right.
+    let round = |right: f64| Order { way: glam::DQuat::from_axis_angle(me.pos.normalize(), -right) * me.vel.normalize(), pull: l.load, speed: 2.0 * l.fast };
+    match pilot {
+        Pilot::Hasty if guide == Guide::Wait => return (round(1.0), false),
+        Pilot::Astray if guide == Guide::Break => return (round(-run.broke.side), false),
+        Pilot::Tardy if guide == Guide::Break && s.range > TARDY && run.broke.from.is_none() => return (Order { way: me.vel.normalize(), pull: l.load, speed: s.speed }, false),
+        _ => {}
+    }
+    let goal = guide::goal(guide, step.script, l, guns, (e, run.rate), me, run.broke.side).expect("a mark");
     if guide != Guide::Aim {
         let up = me.pos.normalize();
         let (at, turned, speed) = match pilot {
@@ -261,16 +279,19 @@ fn fly(ac: &Aircraft, lesson: usize, pilot: Pilot, place: &Place, most: f64) -> 
             went.hints.push(format!("{h:?}@{flown:.0}"));
         }
         let up = matches!(next.coach.advice, Some(Advice::NoseUp | Advice::LessBank | Advice::Climb));
-        unwarned = if up || next.coach.seen.is_none_or(|seen| seen[0].off() >= 0.0) { 0.0 } else { unwarned + STEPS as f64 * DT };
+        unwarned = if up || next.coach.seen.is_none_or(|seen| seen[0].place() > LOW) { 0.0 } else { unwarned + STEPS as f64 * DT };
         went.unwarned = went.unwarned.max(unwarned);
+        if next.coach.advice == Some(Advice::Good) && next.coach.seen.is_some_and(|seen| seen.iter().any(|r| r.off() != 0.0)) {
+            went.flattered += STEPS as f64 * DT;
+        }
         if let Some(a) = next.coach.advice.filter(|_| !next.stands() && next.won <= 0.0) {
             match went.coach.last_mut().filter(|(last, _)| *last == a) {
                 Some((_, time)) => *time += STEPS as f64 * DT,
                 None => went.coach.push((a, 0.0)),
             }
         }
-        if next.cost.is_some() && (next.won > 0.0 && run.won <= 0.0 || next.again > 0.0 && run.again <= 0.0) {
-            went.costs.push(lessons::words::sentence(&Run { again: 0.0, won: 1.0, ..next }, session::tutorial::Family::Keys, l.indicated));
+        if (next.cost.is_some() || next.hunted()) && (next.won > 0.0 && run.won <= 0.0 || next.again > 0.0 && run.again <= 0.0) {
+            went.costs.push(lessons::words::sentence(&if next.hunted() && next.again > 0.0 { Run { reads: 1.0, erred: true, ..next.restarted() } } else { Run { again: 0.0, won: 1.0, ..next } }, session::tutorial::Family::Keys, l.indicated));
         }
         if next.won > 0.0 && run.won <= 0.0 {
             went.reps.push(flown - went.reps.iter().sum::<f64>());
@@ -282,7 +303,7 @@ fn fly(ac: &Aircraft, lesson: usize, pilot: Pilot, place: &Place, most: f64) -> 
             break;
         }
     }
-    went.ended = run.ended;
+    (went.ended, went.flown) = (run.ended, flown);
     if let Some((.., c)) = &now {
         went.said = lessons::words::ended(&run, c, session::tutorial::Family::Keys);
     }
@@ -332,6 +353,9 @@ const READ: f64 = 2.0;
 const CORRECTED: f64 = 0.3;
 /// How long one may be too low before the coach says so, s.
 const WARNED: f64 = 4.0;
+/// Its place on the scale of the height from which on it is too low: the range
+/// ends at -1.
+const LOW: f64 = -1.25;
 
 const SLIPPED: [(&str, Pilot, &[Advice]); 10] = {
     use Advice::*;
@@ -366,14 +390,41 @@ fn the_coach_names_what_is_wrong() {
         let named = long(&|a| says.contains(&a));
         let other = long(&|a| !says.contains(&a) && a.part().is_some());
         if says.is_empty() {
-            assert!(other < CORRECTED * long(&|_| true), "{which}");
+            assert!(other < CORRECTED * w.flown, "{which}");
         } else {
             assert!(named > NAMED && named > other, "{which}");
         }
         assert!(!matches!(p, Pilot::With(Slip::Deep) | Pilot::Learns) || w.unwarned < WARNED, "{which}: {:.1} s", w.unwarned);
         assert!(*p != Pilot::Learns || w.ended, "{which}");
-        // Only the end of a repetition takes words back before they can be read.
-        let short = w.coach.iter().filter(|(_, t)| *t < READ).count();
+        assert!(w.flattered == 0.0, "{which}: {:.1} s", w.flattered);
+        // Only the end of a repetition takes words back before they can be
+        // read, and all three good goes at once.
+        let short = w.coach.iter().filter(|(a, t)| *t < READ && *a != Advice::Good).count();
         assert!(short <= w.reps.len() + w.faults.len() + 1, "{which}");
+    }
+}
+
+/// A break too soon, too late, away from the attacker and too gently: what
+/// goes wrong, and what is said after it. A good one is said to be good.
+#[test]
+fn the_break_turn_says_what_went_wrong() {
+    let cases: &[(Pilot, &[Fault], &str)] = &[
+        (Pilot::Follows, &[], "GOOD. YOU BROKE AT"),
+        (Pilot::Hasty, &[Fault::Early], "WAIT UNTIL 1,500"),
+        (Pilot::Runs, &[Fault::Late], "WAIT UNTIL IT IS AT 1,500 FT"),
+        (Pilot::Tardy, &[Fault::Hit, Fault::Late], "1,500"),
+        (Pilot::Astray, &[Fault::Wrong], "TURN TOWARD IT"),
+        (Pilot::Gentle, &[Fault::Hit, Fault::Followed], "PULL HARDER"),
+    ];
+    let cases: Vec<_> = ARMED.iter().flat_map(|&id| mine().filter(|&n| LESSONS[n].id == "break").flat_map(move |n| cases.iter().map(move |c| (id, n, c)))).collect();
+    let rows = laps::parallel::map_singly(&cases, |_, &(id, n, (p, ..))| fly(&aircraft(id), n, *p, &PLACES[0], SLIPS));
+    for ((id, _, (p, ..)), w) in cases.iter().zip(&rows) {
+        println!("{id:5} {p:?}: reps {:.0?} faults {:?} {:?} {:?}", w.reps, w.faults, w.costs, w.hints);
+    }
+    for ((id, _, (p, faults, line)), w) in cases.iter().zip(&rows) {
+        let which = format!("{id} {p:?}: {w:.1?}");
+        // A late break can still work.
+        assert!(w.faults.iter().all(|f| faults.contains(f)) && (faults.is_empty() || !w.faults.is_empty() || *p == Pilot::Tardy), "{which}");
+        assert!(!w.costs.is_empty() && w.costs.iter().all(|c| c.contains(line)), "{which}");
     }
 }

@@ -691,7 +691,7 @@ pub fn for_pad(words: &str, pad: input::family::Family) -> String {
 
 /// The names a `stick:` line has for the controls of a joystick that are
 /// called differently on each, and what they do.
-pub const STICK_PLACES: [(&str, input::Function); 3] = [("TRIGGER", input::Function::Brake), ("ACTIONS", input::Function::Actions), ("PAUSE", input::Function::Pause)];
+pub const STICK_PLACES: [(&str, input::Function); 4] = [("VIEW", input::Function::Camera), ("TRIGGER", input::Function::Brake), ("ACTIONS", input::Function::Actions), ("PAUSE", input::Function::Pause)];
 
 /// A `stick:` line with each control in brackets named as the joystick
 /// prints it: `[PAUSE]` is `[F3]` on a VKB Gladiator EVO.

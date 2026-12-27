@@ -9,7 +9,7 @@ use sim::armament::Guns;
 
 use crate::limits::{Limits, Turn};
 use crate::plan::Guide;
-use crate::script::Script;
+use crate::script::{self, Script};
 use crate::situation::Situation;
 
 /// Where to fly to, ECEF, m, and the speed for it, m/s.
@@ -56,6 +56,9 @@ const CARROT: f64 = 3.5;
 /// How far off the nose the enemy is for one who still has to turn, rad.
 const ROUND: f64 = 0.6;
 
+/// The same for one who turns back after an attacker that has flown past.
+const TURNED: f64 = 1.2;
+
 /// The points of a line that is drawn.
 const POINTS: usize = 24;
 
@@ -94,7 +97,8 @@ pub fn height(limits: &Limits, script: Script) -> f64 {
 }
 
 /// `rate`: how fast the enemy turns (`turns`), without its hands' unrest.
-pub fn goal(guide: Guide, script: Script, limits: &Limits, guns: &Guns, (enemy, rate): (&State, f64), player: &State) -> Option<Goal> {
+/// `side`: of a break turn and of the turn back after it (`crate::broke`).
+pub fn goal(guide: Guide, script: Script, limits: &Limits, guns: &Guns, (enemy, rate): (&State, f64), player: &State, side: f64) -> Option<Goal> {
     let s = Situation::of(player, enemy);
     let back = behind(limits, script, guns);
     // Faster while it is far, and as fast as the enemy once there.
@@ -139,17 +143,16 @@ pub fn goal(guide: Guide, script: Script, limits: &Limits, guns: &Guns, (enemy, 
             let round = if ahead > until && s.closure > 0.0 { 1e-3 } else { turn.rate() * right };
             Some(Goal { at: along(player, round, CARROT) - up * s.above, speed: turns })
         }
-        Guide::Break => {
-            // Level, to the side the enemy is on.
-            let right = player.vel.cross(up).dot(enemy.pos - player.pos);
-            let round = Turn { speed: s.speed, load: limits.load }.rate() * if right < 0.0 { -1.0 } else { 1.0 };
-            Some(Goal { at: along(player, round, CARROT), speed: 2.0 * limits.fast })
+        Guide::Wait => Some(Goal { at: player.pos + (player.vel - up * player.vel.dot(up)) * CARROT, speed: s.speed }),
+        Guide::Break | Guide::Back if guide == Guide::Break || s.off_nose > TURNED => {
+            let round = Turn { speed: s.speed, load: limits.load }.rate() * side;
+            Some(Goal { at: along(player, round, CARROT), speed: if guide == Guide::Back { turns } else { 2.0 * limits.fast } })
         }
         Guide::Lag => {
             let back = (0.65 * guns.range).min(0.9 * script.turn(limits).radius());
             Some(Goal { at: trail(back.min(s.range - AHEAD_OF * s.speed)), speed: s.enemy_speed + 0.1 * (s.range - back).max(-400.0) })
         }
-        Guide::Trail => Some(Goal { at: trail(back.min(s.range - AHEAD_OF * s.speed)), speed: if s.off_nose > ROUND { speed.min(turns.max(s.enemy_speed)) } else { speed } }),
+        Guide::Trail | Guide::Break | Guide::Back => Some(Goal { at: trail(back.min(s.range - AHEAD_OF * s.speed)), speed: if s.off_nose > ROUND { speed.min(turns.max(s.enemy_speed)) } else { speed } }),
         Guide::Down => {
             let spare = (s.speed.powi(2) - s.enemy_speed.powi(2)).max(0.0) / (2.0 * sim::atmosphere::G0);
             let short = (s.closure.max(0.0).powi(2) / (2.0 * SLOWS) - (s.range - back)).clamp(0.0, 300.0);
@@ -169,17 +172,28 @@ pub struct Aid {
     pub way: Vec<DVec3>,
     /// The enemy's path, on from it.
     pub path: Vec<DVec3>,
+    /// From an attacker to where it must aim to hit, and whether it is near
+    /// enough to shoot.
+    pub threat: Option<(Vec<DVec3>, bool)>,
 }
 
-pub fn aid(guide: Guide, script: Script, limits: &Limits, guns: &Guns, (enemy, rate): (&State, f64), player: &State) -> Aid {
-    let Some(goal) = goal(guide, script, limits, guns, (enemy, rate), player) else { return Aid::default() };
-    let path = (0..=POINTS).map(|i| along(enemy, rate, AHEAD * i as f64 / POINTS as f64)).collect();
+pub fn aid(guide: Guide, script: Script, limits: &Limits, guns: &Guns, (enemy, rate): (&State, f64), player: &State, side: f64) -> Aid {
+    let Some(goal) = goal(guide, script, limits, guns, (enemy, rate), player, side) else { return Aid::default() };
+    let threat = matches!(guide, Guide::Wait | Guide::Break).then(|| {
+        let at = script::aims(guns, enemy, player);
+        ((0..=POINTS).map(|i| enemy.pos.lerp(at, i as f64 / POINTS as f64)).collect(), enemy.pos.distance(player.pos) < script::COMMITS.1)
+    });
+    if guide == Guide::Wait {
+        return Aid { threat, ..Aid::default() };
+    }
+    // The way of an attacker is that line.
+    let path = if threat.is_some() { Vec::new() } else { (0..=POINTS).map(|i| along(enemy, rate, AHEAD * i as f64 / POINTS as f64)).collect() };
     if guide == Guide::Aim {
         return Aid { path, ..Aid::default() };
     }
     // A cubic that leaves along the player's way and arrives along the enemy's.
     let far = goal.at.distance(player.pos);
-    let ends = if matches!(guide, Guide::Round | Guide::Break | Guide::Weave | Guide::Meet) { (goal.at - player.pos).normalize() } else { enemy.vel.normalize() };
+    let ends = if matches!(guide, Guide::Round | Guide::Break | Guide::Weave | Guide::Meet | Guide::Back) { (goal.at - player.pos).normalize() } else { enemy.vel.normalize() };
     let (from, to) = (player.pos, goal.at);
     let (out, back) = (from + player.vel.normalize() * 0.4 * far, to - ends * 0.3 * far);
     let at = |t: f64| {
@@ -188,7 +202,7 @@ pub fn aid(guide: Guide, script: Script, limits: &Limits, guns: &Guns, (enemy, r
     };
     // From clear of the aircraft on.
     let way = (0..=POINTS).map(|i| at(0.12 + 0.88 * i as f64 / POINTS as f64)).collect();
-    Aid { mark: Some(goal.at), way, path }
+    Aid { mark: Some(goal.at), way, path, threat }
 }
 
 /// Where the mark is drawn, from its place before the camera (behind it is

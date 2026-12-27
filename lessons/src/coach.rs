@@ -62,6 +62,9 @@ const SPARED: f64 = 3.0;
 /// The most that one thing off counts for, in widths of its range.
 const MOST: f64 = 6.0;
 
+/// All three are good from this much of their ranges.
+const INSIDE: f64 = 0.85;
+
 /// The least that is worth a word, in the same.
 const LEAST: f64 = 0.4;
 
@@ -299,29 +302,37 @@ impl Coach {
             *o = Off { time: o.time + dt, sum: o.sum + off.abs() * dt, weight: o.weight + matter[i].abs() * dt };
         }
         let best = (0..3).filter_map(|i| Some((wants(i)?, matter[i].abs()))).max_by(|a, b| a.1.total_cmp(&b.1));
-        let good = if matter.iter().all(|m| m.abs() < LEAST) { Advice::Good } else { Advice::Keep };
+        // All three good comes with a little to spare, and goes at once when one
+        // is out. Nothing is said of one that is out too little to matter.
+        let within = |most: f64| seen.iter().all(|r| r.place().abs() <= most);
+        let was_good = self.advice == Some(Advice::Good);
+        let calm = if within(if was_good { 1.0 } else { INSIDE }) {
+            Some(Advice::Good)
+        } else {
+            matter.iter().any(|m| m.abs() >= LEAST).then_some(Advice::Keep)
+        };
         // Another thing must matter more than what is said, while that is so.
         let now = self.advice.and_then(|a| {
             let i = PARTS.iter().position(|&p| Some(p) == a.part())?;
             Some((wants(i)?, matter[i].abs()))
         });
         let meant = match (now, best) {
-            (Some((still, now)), Some((_, best))) if best < MORE * now => still,
-            (_, Some((advice, _))) => advice,
-            (_, None) => good,
+            (Some((still, now)), Some((_, best))) if best < MORE * now => Some(still),
+            (_, Some((advice, _))) => Some(advice),
+            (_, None) => calm,
         };
         let by = |a: Advice| a.part().map_or(0.0, |p| seen[p as usize].off().abs());
         let next = Coach { seen: Some(seen), rates, lost, ..self };
         match self.advice {
-            Some(a) if a == meant || self.stood < STAYS || self.meant < MEANT => {
-                let meant = if a == meant { 0.0 } else { self.meant + dt };
+            Some(a) if Some(a) == meant || (self.stood < STAYS || self.meant < MEANT) && !was_good => {
+                let meant = if Some(a) == meant { 0.0 } else { self.meant + dt };
                 let stood = self.stood + dt;
                 // The number stays that of the last time it was off.
                 let new = self.counted >= COUNTS && by(a) > 0.0;
                 Coach { stood, meant, by: if new { by(a) } else { self.by }, counted: if new { 0.0 } else { self.counted + dt }, ..next }
             }
-            None if self.meant < MEANT => Coach { meant: self.meant + dt, ..next },
-            _ => Coach { advice: Some(meant), by: by(meant), stood: 0.0, meant: 0.0, counted: 0.0, ..next },
+            None if meant.is_none() || self.meant < MEANT => Coach { meant: if meant.is_none() { 0.0 } else { self.meant + dt }, ..next },
+            _ => Coach { advice: meant, by: meant.map_or(0.0, by), stood: 0.0, meant: 0.0, counted: 0.0, ..next },
         }
     }
 

@@ -82,10 +82,16 @@ const TRACKS: f64 = 2.0;
 /// to shoot on the first pass. A worse one sees no chance to.
 pub const SKILL: f64 = 0.35;
 
-/// How near it comes, m, and how much faster than the player it is there for
-/// each metre that it is farther, 1/s.
-const NEAR: f64 = 120.0;
-const SLOWS: f64 = 0.15;
+/// The attack is pressed from the first of these on, m, too fast to follow a
+/// hard turn, and it shoots from the second on: 1,500 ft, where the source
+/// has the defender break (P-821, section 1014), and 1,000 ft.
+pub const COMMITS: (f64, f64) = (457.2, 304.8);
+
+/// The least that it is faster than the player, m/s.
+const CLOSES: f64 = 25.0;
+
+/// The player so far off its nose, rad, has made it fly past.
+pub const PAST: f64 = 1.1;
 
 /// It shoots this near to its aim, rad, for so long, s, in each so long.
 const SURE: f64 = 0.05;
@@ -147,14 +153,28 @@ pub fn role(script: Script, limits: &Limits, guns: &Guns, e: &Enemy, player: &St
 fn attack(limits: &Limits, guns: &Guns, s: &State, player: &State, time: f64) -> Role {
     let to = player.pos - s.pos;
     let far = to.length().max(1.0);
+    let pull = PULLS * limits.load;
+    let nose = s.att * DVec3::X;
+    let turn = Script::Attacks.turn(limits);
+    // It has flown past: straight on, slower.
+    if nose.angle_between(to) > PAST {
+        let up = s.pos.normalize();
+        return Role::Told { order: Order { way: turned(s.vel, up, 0.0), pull, speed: limits.sustained.speed }, fires: false };
+    }
     let moves = player.vel - s.vel;
     // Where the player will be when the rounds are there.
-    let at = to + moves * (far / guns.round.muzzle_velocity);
-    let off = at / far - s.att * DVec3::X;
+    let at = aims(guns, s, player) - s.pos;
+    let off = at / far - nose;
     let round = (moves - to * (moves.dot(to) / (far * far))) / far;
     let way = (s.vel.normalize() + off * TRACKS + round).normalize();
-    // Not past one who flies on: as fast as the player, once it is there.
-    let speed = Script::Attacks.turn(limits).speed.min(player.vel.length() + SLOWS * (far - NEAR).max(0.0));
-    let fires = far < guns.range && off.length() < SURE && time.rem_euclid(EACH) < BURST;
-    Role::Told { order: Order { way, pull: PULLS * limits.load, speed }, fires }
+    // Too fast to follow a hard turn, and faster than one who runs.
+    let speed = turn.speed.max(player.vel.length() + CLOSES);
+    let fires = far < COMMITS.1 && off.length() < SURE && time.rem_euclid(EACH) < BURST;
+    Role::Told { order: Order { way, pull, speed }, fires }
+}
+
+/// Where an attacker must aim to hit the player.
+pub fn aims(guns: &Guns, s: &State, player: &State) -> DVec3 {
+    let to = player.pos - s.pos;
+    player.pos + (player.vel - s.vel) * (to.length() / guns.round.muzzle_velocity)
 }
