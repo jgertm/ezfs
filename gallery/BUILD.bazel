@@ -303,6 +303,14 @@ rust_binary(
     ],
 )
 
+# What the native program's picture is held to (native/tests/drawn.rs).
+filegroup(
+    name = "native_reference",
+    srcs = ["kpao-runway.png"],
+    tags = ["manual"],
+    visibility = ["//native:__pkg__"],
+)
+
 # The hybrid scene, the default, against the scene with four samples,
 # drawn at the user's canvas each way (gallery/hybrid_test.rs): at night,
 # a skyline (downtown's towers against the sky and each other), a shore
