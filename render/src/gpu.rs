@@ -7200,6 +7200,9 @@ pub struct Renderer {
     /// nothing drawn into them. A cascade with nothing to draw again is
     /// not cleared again (`cascade_empty`).
     cleared_cascades: [bool; shadow::CASCADES],
+    /// The part of each cascade's map that this frame reads and draws
+    /// (`shadow::read`).
+    read_cascades: [[u32; 4]; shadow::CASCADES],
     placed: [PlacedBatch; 2],
     /// The map's bridges: `bridges`.
     bridges: crate::bridges::Bridges,
@@ -8218,6 +8221,7 @@ impl Renderer {
             landmark_arena,
             caster_batches: Default::default(),
             cleared_cascades: [false; shadow::CASCADES],
+            read_cascades: [[0; 4]; shadow::CASCADES],
             placed: Default::default(),
             failure,
             scopes: Vec::new(),
@@ -10734,6 +10738,10 @@ impl Renderer {
         // casting a shadow is: once, for every draw of it.
         let cascades = shadow::cascades_of(view.camera_pos, view.sun.direction, self.tuning.cascade_size);
         self.cascades = Some(cascades);
+        // The discs are lit at their corners, wherever the camera looks.
+        let discs: Vec<(Vec3, f32)> = rotors.iter().filter(|rotor| rotor.hub[3] > 0.0).map(|rotor| (Vec3::from_slice(&rotor.hub), 1.5 * rotor.first[3])).collect();
+        let sight = shadow::Sight::new(view.sun.direction, view.camera_rot, (view.fov_y * 0.5).tan(), self.picture.0 as f32 / self.picture.1 as f32);
+        self.read_cascades = cascades.map(|cascade| shadow::read(&cascade, &sight, &discs, self.tuning.cascade_size));
         let mut turn_turbines = false;
         let mut placed = ids::KeySet::default();
         let mut offsets = Vec::with_capacity(view.landmarks.len() + view.casters.len());
@@ -10899,6 +10907,10 @@ impl Renderer {
             let mut pass = self.begin_pass(&mut encoder, Some(scene_surface.as_ref().unwrap_or(&surface)), desc, wgpu::Color::BLACK, timestamps);
             if desc.draws.contains(&Draw::BuildingsSolid) {
                 pass.set_blend_constant(FAR_MARK);
+            }
+            if let (Some(Target::Cascades), Some(layer)) = (desc.depth, desc.layer) {
+                let [x, y, width, height] = self.read_cascades[layer as usize];
+                pass.set_scissor_rect(x, y, width, height);
             }
             if let Some(band) = self.band_of(desc) {
                 let (width, rows) = (HEIGHTFIELD_TEXELS.0, HEIGHTFIELD_TEXELS.1 / crate::sun_shadow::BANDS);
