@@ -1368,6 +1368,15 @@ rust_test(
     deps = ["//clouds", "//input", "//lessons", "//session", "//sim", "//sky"],
 )
 
+# How long the program waits before a frame begins, alone.
+rust_test(
+    name = "lead_test",
+    srcs = ["src/native/lead.rs"],
+    crate_root = "src/native/lead.rs",
+    edition = "2024",
+    size = "small",
+)
+
 # The reach's budget, the air's bound on it, its easing and its gauge,
 # alone.
 rust_test(

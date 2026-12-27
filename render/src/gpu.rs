@@ -7317,6 +7317,9 @@ pub struct Renderer {
     /// (`REFRESH_WAIT`), ms on the renderer's clock: just after one of
     /// the display's refreshes, with a FIFO surface (`refreshed`).
     refreshed: Option<f64>,
+    /// How long the last frame waited for the picture before it to be
+    /// presented and for a texture, ms (`waited`).
+    waited: f64,
     /// What the sky-view table and the haze volume were made for, with
     /// the renderer's tuning then, and the axes with the radii
     /// (`FrameUniform::sky_x`, `sky_y`), the exposure and the haze reach
@@ -8285,6 +8288,7 @@ impl Renderer {
             traffic_sent: [0; 36],
             refused: None,
             refreshed: None,
+            waited: 0.0,
             sky_view_made: None,
             sun_shadow_made: None,
             sun_shadow_band: None,
@@ -8736,6 +8740,13 @@ impl Renderer {
     /// surface, or one that never made a frame wait.
     pub fn refreshed(&self) -> Option<f64> {
         self.refreshed
+    }
+
+    /// How long the last frame waited until it had a texture to draw into,
+    /// ms: until the picture before it was presented, and then for the
+    /// surface. None of it is work.
+    pub fn waited(&self) -> f64 {
+        self.waited
     }
 
     /// Whether the last frame had a texture to draw into: the surface
@@ -10524,9 +10535,11 @@ impl Renderer {
                 // The picture before is presented first.
                 self.queue.wait();
                 laps.lap("render: queue");
+                self.waited = laps.took.last().map_or(0.0, |(_, ms)| *ms);
                 let current = surface.get_current_texture();
                 // A wait for the display, not work: out of the CPU's time (`ACQUIRE`).
                 laps.lap(ACQUIRE);
+                self.waited += laps.took.last().map_or(0.0, |(_, ms)| *ms);
                 if laps.took.last().is_some_and(|(_, ms)| *ms >= REFRESH_WAIT) {
                     self.refreshed = Some(laps.at());
                 }
