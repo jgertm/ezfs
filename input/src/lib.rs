@@ -325,6 +325,18 @@ mod tests {
         assert_eq!(c, Controls::default());
     }
 
+    /// The twist of a joystick is gentle about the middle, rises all the
+    /// way, and has its stops.
+    #[test]
+    fn the_twist_is_gentle_about_the_middle() {
+        let twist = |x: f64| gamepad::twist(&Pad { axes: vec![0.0, 0.0, 0.0, 0.0, x], ..resting() });
+        let linear = |x: f64| gamepad::button(&pad(&[], &[(7, x)]), 7);
+        assert_eq!([-1.0, 0.0, 1.0].map(twist), [-1.0, 0.0, 1.0]);
+        assert!(twist(0.2) > 0.0 && twist(0.2) < 0.35 * linear(0.2), "{}", twist(0.2));
+        assert!((1..=100).all(|i| twist(f64::from(i) / 100.0) >= twist(f64::from(i - 1) / 100.0)));
+        assert!(close(twist(-0.5), -twist(0.5)));
+    }
+
     #[test]
     fn yaw_has_fine_travel_and_keeps_both_stops() {
         let none = keys(&[]);

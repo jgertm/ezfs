@@ -106,7 +106,8 @@ A throttle or pedals add their controls to the pad that flies. If no pad is conn
 
 ## Joystick response
 
-The stick has a dead zone of 2 % and the twist has a dead zone of 5 %. The response is linear.
+The stick has a dead zone of 2 % and the twist has a dead zone of 5 %. The response of the stick is linear.
+The twist and the pedals have 30 % of the linear response near the middle. Half of the travel gives a quarter of the full rudder force.
 The last 1 % of the travel at each end is the stop.
 
 `src/lever.rs` connects a lever to the throttle. A lever does not set the throttle until the pilot moves it by 2 % of its travel.
