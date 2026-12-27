@@ -1,7 +1,7 @@
 //! The native program draws as the page does, on SwiftShader, with no
 //! window. The aircraft in the chase view is held to the picture Chrome's
-//! WebGPU drew of it (`testdata/kpao-runway.png`); and `--bench` writes a
-//! report that the tools read. README, "Native".
+//! WebGPU draws of it in the same build (`//gallery:kpao-runway`); and
+//! `--bench` writes a report that the tools read. README, "Native".
 //!
 //! Not a timing.
 

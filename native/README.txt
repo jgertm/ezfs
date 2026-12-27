@@ -98,6 +98,8 @@ Use --port for a forwarded port and --jobs for the number of connections.
 Inspect frame output
 --------------------
 
+Run //native:drawn_test after a rendering change. It compares the runway scene with the picture that Chrome draws in the same build.
+
 Use --headless with --trace-frames to write one CSV record per frame.
 Select a fixed position, time, camera, and size for comparisons.
 Use the same solar time and scene with hold-exposure or lights=off to inspect changes.
