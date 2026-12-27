@@ -90,10 +90,10 @@ id = "guns"
 name = "2 X MG 17, 2 X MG FF"
 mass = 184
 at = [1.24, -0.03, 0.60]
-# The muzzles: rae, the drawing, for the MG 17. The place of an MG FF along the wing is read from
-# photographs and is an estimate.
-muzzles = [[-0.21, -0.215, 2.27]]
-second_muzzles = [[-0.74, 0.497, 0.15]]
+# The muzzles [BL, WL, FS], first of the MG FF: rae, the drawing, for the MG 17. The place of an
+# MG FF along the wing is read from photographs and is an estimate.
+muzzles = [[2.27, -0.215, -0.21]]
+second_muzzles = [[0.15, 0.497, -0.74]]
 
 # The pilot's eye, through which the sight line runs forward: an estimate.
 [gunsight]

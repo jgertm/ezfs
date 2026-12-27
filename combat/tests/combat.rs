@@ -355,6 +355,10 @@ fn two_kinds_of_guns_fire_together() {
     let earth = Earth::SMOOTH;
     let path = "assets/aircraft/bf109/flight.json";
     let ac = Aircraft::from_json(&std::fs::read_to_string(path).expect(path)).expect("the flight model").armed(Some(0));
+    // The cannon are out in the wings, the machine guns over the engine, all ahead of the pilot.
+    let places: Vec<_> = ac.batteries().map(|g| (g.muzzles.clone(), g.sight)).collect();
+    assert!(places.iter().flat_map(|(muzzles, sight)| muzzles.iter().map(move |m| m.x - sight.x)).all(|ahead| ahead > 1.0), "{places:?}");
+    assert!(places[0].0.iter().all(|m| m.y.abs() > 2.0) && places[1].0.iter().all(|m| m.y.abs() < 0.3), "{places:?}");
     let s = pointed(place_high(), place_high() + DVec3::X, 100.0);
     let c = (0..300).fold(begin(&ac, &earth), |c, _| fly(c, &ac, &earth, &s, &s, true));
     let seconds = c.time();

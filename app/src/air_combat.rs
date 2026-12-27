@@ -779,6 +779,16 @@ const STREAK: f64 = 1.0 / 30.0;
 /// How long a gun's flash lasts, s.
 const MUZZLE: f64 = 0.022;
 
+/// The radius of the flash of the Corsair's 20 mm cannon, m, and the energy
+/// that one of its rounds leaves with, J.
+const FLASH: (f64, f64) = (0.55, 45.5e3);
+
+/// The radius of a gun's flash, m. A blast keeps its shape, and its size goes
+/// with the cube root of its energy (Hopkinson).
+fn flash(guns: &sim::armament::Guns) -> f64 {
+    FLASH.0 * (guns.energy() / FLASH.1).cbrt()
+}
+
 /// What is heard of the round where the camera is.
 pub(crate) fn heard(ac: &sim::Aircraft, earth: &Earth, combat: Option<&Combat>, flight: &Flight, camera: DVec3, speed_of_sound: f64) -> sound::Blasts {
     let who = round::Listener { at: camera, moves: moves(flight), speed_of_sound };
@@ -815,7 +825,7 @@ pub(crate) fn picture(app: &App) -> Option<Fight> {
     use render::combat::{Kind as Shape, Target as Drawn};
     guns(app)?;
     let c = app.combat.as_ref()?;
-    let muzzles: Vec<DVec3> = app.aircraft.batteries().flat_map(|guns| guns.muzzles.iter().copied()).collect();
+    let muzzles: Vec<(DVec3, f64)> = app.aircraft.batteries().flat_map(|guns| guns.muzzles.iter().map(|&m| (m, flash(guns)))).collect();
     let now = c.time();
     let state = &app.flight.state;
     // A balloon folds in five seconds; a zeppelin's skin burns away in
@@ -837,10 +847,10 @@ pub(crate) fn picture(app: &App) -> Option<Fight> {
     });
     let own = c.guns.iter().map(|gun| (state, gun)).zip(&muzzles);
     let theirs = c.enemies.iter().filter(|e| !e.state.crashed).flat_map(|e| e.guns.iter().map(move |gun| (&e.state, gun)).zip(&muzzles));
-    let flashes = own.chain(theirs).filter_map(|((state, gun), &muzzle)| {
+    let flashes = own.chain(theirs).filter_map(|((state, gun), &(muzzle, radius))| {
         let since = gun.since(now)?;
-        let at = state.pos + state.att * (muzzle + DVec3::X * 0.35);
-        (0.0..MUZZLE).contains(&since).then(|| Sprite { look: Look::Flash, from: at, to: at, radius: 0.55, glow: Vec3::new(5.0, 3.0, 1.1), number: number(gun.last, muzzle), age: (since / MUZZLE) as f32 * 0.6, ..LIGHT })
+        let at = state.pos + state.att * (muzzle + DVec3::X * (0.64 * radius));
+        (0.0..MUZZLE).contains(&since).then(|| Sprite { look: Look::Flash, from: at, to: at, radius: radius as f32, glow: Vec3::new(5.0, 3.0, 1.1), number: number(gun.last, muzzle), age: (since / MUZZLE) as f32 * 0.6, ..LIGHT })
     });
     let discs = discs.into_iter().flatten().map(|(hub, axis, tip)| Sprite { look: Look::Disc, from: hub, to: hub + axis, radius: tip, smoke: 0.05, cover: 0.35, ..LIGHT });
     Some(Fight { targets: targets.collect(), flyers, sprites: discs.chain(tracers).chain(flashes).chain(puffs(&c.puffs, now)).collect() })
