@@ -5,7 +5,7 @@
 # Everything here is manual: the bundle is the whole site, gigabytes,
 # and the page built with -c opt; nothing else is built from it.
 
-load("@rules_python//python:defs.bzl", "py_test")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("//deck:bundle.bzl", "deck_download", "deck_layout", "deck_tar")
 load("//native:defs.bzl", "native_layout")
@@ -257,4 +257,27 @@ py_test(
         "@platforms//cpu:x86_64",
         "@platforms//os:linux",
     ],
+)
+
+# The flight on a Deck goes on in the build that is published
+# (native/swap/README.md): bazelisk run //deck:swap -- deck@steamdeck.local
+py_binary(
+    name = "swap",
+    srcs = ["swap.py"],
+    data = ["install/ezfs-deck.py"],
+    legacy_create_init = 0,
+)
+
+# The same with this checkout's build.
+py_binary(
+    name = "swap_checkout",
+    srcs = ["swap.py"],
+    args = ["--download $(rootpath :download)"],
+    data = [
+        "install/ezfs-deck.py",
+        ":download",
+    ],
+    legacy_create_init = 0,
+    main = "swap.py",
+    tags = ["manual"],
 )

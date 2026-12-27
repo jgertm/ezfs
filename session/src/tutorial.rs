@@ -581,7 +581,7 @@ fn level(world: &World, flight: &Flight) -> Option<Flight> {
 
 /// A tutorial running: the step and how far into it, and the time left
 /// of a mistake's pause before the step starts again.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Run {
     pub progress: Progress,
     pub family: Family,

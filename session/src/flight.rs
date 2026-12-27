@@ -36,6 +36,10 @@ pub struct Flight {
     /// The guns' trigger is held (`input::trigger`).
     #[serde(skip)]
     pub trigger: bool,
+    /// It does nothing until it is let go: it was held as the flight came
+    /// from another program (native/swap/README.md).
+    #[serde(default)]
+    pub trigger_safe: bool,
     #[serde(skip)]
     pub throttle_gesture: input::throttle::Throttle,
     /// The keys and buttons of a helicopter's collective, and its cyclic
@@ -212,7 +216,7 @@ impl Flight {
             state: State { flap: ac.takeoff_flaps, ..State::parked(ac, earth, lat, lon, heading) },
             controls: Controls { brake: 0.0, ..ready(ac) },
             camera: Camera::Chase,
-            look: Default::default(), actions: Default::default(), captured: 0, trigger: false,
+            look: Default::default(), actions: Default::default(), captured: 0, trigger: false, trigger_safe: false,
             throttle_gesture: Default::default(),
             collective: Default::default(),
             rests: Default::default(),
@@ -267,6 +271,12 @@ impl Flight {
         self.actions.press = Default::default();
         self.captured = crate::actions::CAPTURE;
         self.throttle_gesture = Default::default();
+    }
+
+    /// The flight as another program takes it up: what the pilot holds down
+    /// does nothing until it is let go.
+    pub fn taken_up(self) -> Flight {
+        Flight { captured: crate::actions::CAPTURE, trigger_safe: true, trigger: false, ..self }
     }
 
     /// On final for the runway: 5 km out on its centreline, 300 m above
@@ -845,7 +855,8 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
     }
     let throttle_before = next.controls.throttle;
     let inputs = &Inputs::new(inputs.keys, &filtered).at(inputs.duty);
-    next.trigger = input::trigger(inputs);
+    next.trigger_safe &= input::trigger(inputs);
+    next.trigger = input::trigger(inputs) && !next.trigger_safe;
     next.look.advance(next.camera, inputs, dt);
     let (mut controls, trim_holds) = input::controls(&next.controls, &next.trim_holds, inputs, dt);
     // The keys of a trim the aircraft does not have do nothing, not even

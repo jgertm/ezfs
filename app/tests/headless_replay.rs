@@ -121,7 +121,7 @@ fn a_recorded_flight_replays_exactly() {
     // The size on disk, as the native program writes it: in a chunk
     // file, compressed with a flush each buffer of 192 KiB.
     let dir = std::path::PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("run by bazel"));
-    let header = record::Header { format: record::FORMAT, session: "20261213T101500Z-1".into(), chunk: 0, started: 0.0, from: 0.0, build: String::new(), release: String::new(), seed: 0, query: query(), size: [640, 360], present: "fifo".into(), gpu: String::new() };
+    let header = record::Header { format: record::FORMAT, session: "20261213T101500Z-1".into(), chunk: 0, started: 0.0, from: 0.0, build: String::new(), release: String::new(), seed: 0, query: query(), size: [640, 360], present: "fifo".into(), gpu: String::new(), follows: String::new() };
     let mut writer = record::files::ChunkWriter::create(&dir, &header).unwrap();
     for buffer in bytes.chunks(record::TAPE_FULL) {
         writer.write(buffer).unwrap();

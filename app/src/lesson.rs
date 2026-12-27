@@ -69,6 +69,26 @@ pub(crate) fn ground_points(app: &App) -> Option<Vec<(f64, f64)>> {
     app.lesson.run.map(|_| lessons::run::ground_points(&crate::air_combat::place(&app.site)))
 }
 
+/// A lesson as another program carries it on (`native::handover`).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) type Carried = (Run, Option<Known>);
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn carried(app: &App) -> Option<Carried> {
+    app.lesson.run.map(|run| (run, app.lesson.known.get()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn take_up(app: &mut App, carried: Option<Carried>) {
+    app.lesson = State { run: carried.map(|(run, _)| run), known: Cell::new(carried.and_then(|(_, known)| known)), ..std::mem::take(&mut app.lesson) };
+}
+
+/// Whether its step is still to be put at its start.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn places(app: &App) -> bool {
+    app.lesson.run.is_some_and(|run| run.place)
+}
+
 fn beginning(app: &App, earth: &Earth) -> Option<lessons::run::Beginning> {
     let run = app.lesson.run.as_ref()?;
     let b = lessons::run::begin(run, &app.aircraft, earth, &crate::air_combat::place(&app.site), app.lesson.known.get());

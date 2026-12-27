@@ -25,6 +25,12 @@ pub fn kept(start: &crate::start::Start) -> bool {
     !start.driven && !start.still
 }
 
+/// Whether the start may find a flight that a reload left: a tutorial and a
+/// lesson start afresh.
+pub fn left(start: &crate::start::Start) -> bool {
+    kept(start) && start.settings.tutorial.is_none() && start.settings.lesson.is_none()
+}
+
 /// The settings of the page's address that define its flight.
 fn settings(window: &web_sys::Window) -> String {
     snapshot::settings(&window.location().search().unwrap_or_default(), crate::start::DEFINING)

@@ -31,6 +31,19 @@ pub struct Lever {
     met: bool,
 }
 
+impl Lever {
+    /// The device it is on.
+    pub fn of(&self) -> u32 {
+        self.of
+    }
+
+    /// The same, in a program that takes the flight over and knows the device
+    /// as `of`: where the lever was moved meanwhile, the throttle runs to it.
+    pub fn handed(self, of: u32) -> Lever {
+        Lever { of, met: false, ..self }
+    }
+}
+
 /// The throttle `dt` seconds on: `throttle` is where everything else
 /// leaves it, `lever` where the lever is, if it is there and says so.
 pub fn advance(state: Lever, throttle: f64, lever: Option<(u32, f64)>, dt: f64) -> (Lever, f64) {

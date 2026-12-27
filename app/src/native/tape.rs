@@ -135,7 +135,7 @@ impl Sim {
         }
         let bit = |on: bool, bit: u8| if on { bit } else { 0 };
         let flags = bit(app.rendered, flags::GAVE)
-            | bit(app.waited, flags::WAITING)
+            | bit(app.waited || app.replay_hold, flags::WAITING)
             | bit(flight.paused, flags::PAUSED)
             | bit(app.pause.is_some(), flags::MENU)
             | bit(app.completed, flags::COMPLETE)

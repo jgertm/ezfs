@@ -204,6 +204,7 @@ rust_library(
         "//comparisons:__pkg__",
         "//costmap:__pkg__",
         "//native:__pkg__",
+        "//native/swap:__pkg__",
     ],
     deps = _SHARED_DEPS + _FULL_DEPS + [
         "//record",
@@ -230,6 +231,7 @@ rust_library(
         ["src/**/*.rs"],
         exclude = _UI + [
             "src/native/audio.rs",
+            "src/native/handover.rs",
             "src/native/hands.rs",
             "src/native/tape.rs",
             "src/native/touch.rs",
@@ -389,6 +391,11 @@ asked(
             ":app_native",
         ],
         "gamepad": [
+            ":app_native",
+            "//input",
+            "@crates//:serde_json",
+        ],
+        "handover": [
             ":app_native",
             "//input",
             "@crates//:serde_json",

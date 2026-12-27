@@ -125,7 +125,7 @@ See the [credits guide](credits/README.md) for attribution, derived data, and un
 |---|---|
 | Flight dynamics, aircraft systems, and model tests | [Flight model](sim/), [flight tests](flightlab/), [collisions](solids/), [aircraft data](assets/aircraft/README.md) |
 | Controls, flight state, and instruments | [Controls](input/), [flight session](session/), [instruments](app/src/instruments.md) |
-| Native program and Steam Deck installation | [Native guide](native/README.txt), [Steam Deck guide](deck/README.txt) |
+| Native program and Steam Deck installation | [Native](native/README.txt), [swap](native/swap/README.md), [Steam Deck](deck/README.txt) |
 | Remote actions on the Steam Deck | [Deck worker](deck/worker/README.md) |
 | Remote actions on the Mac | [Mac worker](mac/worker/README.md) |
 | Browser application and public site | [Application](app/), [web files](web/), [server](server/), [deployment guide](deploy/README.md) |

@@ -732,6 +732,19 @@ fn noted<'a>(app: &App, p: &'a State) -> &'a str {
     let waits = p.busy || app.index_asked && matches!(p.screen, Screen::Airport | Screen::NearbyAirports);
     if waits && platform::connection::lost() { "No connection" } else { &p.note }
 }
+
+/// Whether the menu works at something that ends later.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn busy(p: &State) -> bool {
+    p.busy
+}
+
+/// Whether the first menu is open, and nothing in it is being changed.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn at_root(p: &State) -> bool {
+    p.screen == Screen::Root && p.edit.is_none()
+}
+
 pub(crate) fn back(app: &mut App) {
     if let Some(p) = &mut app.pause {
         if p.busy {

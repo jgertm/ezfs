@@ -1194,7 +1194,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     let pause_input = tutorial::pads(app) || pause::pads(app);
     // A button still held from a menu or the Actions list says nothing
     // until let go (`Flight::captures`).
-    if !pause_input { for command in commands { if !app.flight.captures(command, app.pads.pad.as_ref()) { obey(app, command); } } }
+    // Nor does one pressed while a flight is held for another program.
+    if !pause_input && !app.replay_hold { for command in commands { if !app.flight.captures(command, app.pads.pad.as_ref()) { obey(app, command); } } }
     app.hud.set("pad", &input::gamepad::describe(&app.pads));
     let (taught, own, helicopter) = (air_combat::taught(app), flying_pad(app).map(|pad| &pad.own), app.aircraft.helicopter.is_some());
     let same = |(duty, was, rotors): &(input::Duty, Option<input::device::Own>, bool)| *duty == taught && *rotors == helicopter && was.as_ref().map(input::device::Own::controls) == own.map(input::device::Own::controls);
@@ -1340,7 +1341,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     }
     let hidden = app.hide_aircraft;
     app.waited = waiting;
-    app.audio.frame(&heard.0, passing.as_ref(), heard.1, flight.paused || app.pause.is_some());
+    app.audio.frame(&heard.0, passing.as_ref(), heard.1, flight.paused || app.pause.is_some() || app.replay_hold);
     // Where the propeller's blades are drawn, for tests: `data-flight`.
     let propeller_marks = scene::blade_marks(&app.visual, &view, flight.state.propeller_speed(), app.renderer.size());
     // A step is taken, and counted, in a frame the flight could move
@@ -3591,7 +3592,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         };
         let chosen = start::chosen(&start, &home, based, index.as_deref()).map_err(error)?;
         // The flight a reload left, if it is of this page's flight.
-        let restored = (resume::kept(&start) && start.settings.tutorial.is_none() && start.settings.lesson.is_none()).then(|| resume::take(&window, &entries[entry].id, &base, &chosen.airport)).flatten();
+        let restored = resume::left(&start).then(|| resume::take(&window, &entries[entry].id, &base, &chosen.airport)).flatten();
         // The ground under the runway has to be there before an aircraft
         // can be stood on it; under a resumed flight, and where it will
         // be in ten seconds, before it flies on. Meanwhile the loading

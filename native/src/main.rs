@@ -164,6 +164,11 @@ pub struct Cli {
     #[arg(long)]
     no_record: bool,
 
+    /// Take over the flight of the program that starts this one, which tells
+    /// it on standard input (native/swap/README.md)
+    #[arg(long, hide = true, conflicts_with_all = ["headless", "bench", "replay"])]
+    take_over: bool,
+
     /// Keep the session record on this machine: send it to no server,
     /// whatever record.toml says (a timed flight that records)
     #[arg(long)]

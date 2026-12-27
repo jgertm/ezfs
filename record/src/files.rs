@@ -238,7 +238,7 @@ mod tests {
     use crate::{Encoder, Frame};
 
     fn header(chunk: u32, from: f64) -> Header {
-        Header { format: crate::FORMAT, session: "20261213T101500Z-1a2b".into(), chunk, started: 1000.0, from, build: "{}".into(), release: String::new(), seed: 1, query: "?".into(), size: [1280, 800], present: "fifo".into(), gpu: "test".into() }
+        Header { format: crate::FORMAT, session: "20261213T101500Z-1a2b".into(), chunk, started: 1000.0, from, build: "{}".into(), release: String::new(), seed: 1, query: "?".into(), size: [1280, 800], present: "fifo".into(), gpu: "test".into(), follows: String::new() }
     }
 
     fn frame(now: f64) -> Frame {

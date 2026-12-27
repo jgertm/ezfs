@@ -52,6 +52,10 @@ pub struct Header {
     pub present: String,
     /// The GPU and its driver, as wgpu names them.
     pub gpu: String,
+    /// The session that this one took its flight over from
+    /// (native/swap/README.md), or empty.
+    #[serde(default)]
+    pub follows: String,
 }
 
 /// Bits of `Frame::flags`.

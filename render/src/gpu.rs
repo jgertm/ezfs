@@ -7590,6 +7590,9 @@ enum Output {
 pub enum NativeTarget {
     Window(wgpu::SurfaceTarget<'static>),
     Offscreen,
+    /// No window yet: a texture in the format of the window's surface, which
+    /// comes later (`Renderer::show_in`).
+    Hidden(wgpu::TextureFormat),
     /// No GPU: wgpu's no-op device, which checks every call and draws
     /// nothing. For tests of what the program does, not of its picture.
     Null,
@@ -7717,7 +7720,7 @@ impl Renderer {
         }
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(target).map_err(|e| e.to_string())?;
-        Renderer::start(instance, Some(surface), None, width, height, scale, shaders, late, said, broken, tuning, 0).await
+        Renderer::start(instance, Some(surface), OFFSCREEN_FORMAT, None, width, height, scale, shaders, late, said, broken, tuning, 0).await
     }
 
     /// The renderer of a native program (native/): the same as the
@@ -7746,20 +7749,25 @@ impl Renderer {
             },
             _ => wgpu::InstanceDescriptor { backends: wgpu::Backends::PRIMARY, ..wgpu::InstanceDescriptor::new_without_display_handle_from_env() },
         });
+        let hidden = match target {
+            NativeTarget::Hidden(format) => Some(format),
+            _ => None,
+        };
         let surface = match target {
             NativeTarget::Window(target) => Some(instance.create_surface(target).map_err(|e| e.to_string())?),
-            NativeTarget::Offscreen | NativeTarget::Null => None,
+            NativeTarget::Offscreen | NativeTarget::Hidden(_) | NativeTarget::Null => None,
         };
-        Renderer::start(instance, surface, Some(present), width, height, scale, shaders, late, said, None, tuning, ahead).await
+        Renderer::start(instance, surface, hidden.unwrap_or(OFFSCREEN_FORMAT), Some(present), width, height, scale, shaders, late, said, None, tuning, ahead).await
     }
 
     /// The start that the page's renderer and a native program's share:
     /// the adapter, the device, the pipelines and everything they draw
-    /// with. With no surface, frames are drawn into a texture.
+    /// with. With no surface, frames are drawn into a texture of `offscreen_format`.
     #[allow(clippy::too_many_arguments)]
     async fn start(
         instance: wgpu::Instance,
         surface: Option<wgpu::Surface<'static>>,
+        offscreen_format: wgpu::TextureFormat,
         present: Option<wgpu::PresentMode>,
         width: u32,
         height: u32,
@@ -7860,7 +7868,7 @@ impl Renderer {
                 .ok_or("the surface is not supported by this adapter")?,
             None => wgpu::SurfaceConfiguration {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                format: OFFSCREEN_FORMAT,
+                format: offscreen_format,
                 width: width.max(1),
                 height: height.max(1),
                 present_mode: wgpu::PresentMode::Fifo,
@@ -8774,6 +8782,18 @@ impl Renderer {
             return Ok(());
         }
         let surface = self.instance.create_surface(target).map_err(|e| e.to_string())?;
+        surface.configure(&self.device, &self.config);
+        self.output = Output::Surface(surface);
+        Ok(())
+    }
+
+    /// Draws into a window from now on: for a renderer that started
+    /// `NativeTarget::Hidden`. A surface that has not its format is an error
+    /// of the device's.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn show_in(&mut self, target: wgpu::SurfaceTarget<'static>) -> Result<(), String> {
+        let surface = self.instance.create_surface(target).map_err(|e| e.to_string())?;
+        self.config.usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
         surface.configure(&self.device, &self.config);
         self.output = Output::Surface(surface);
         Ok(())
