@@ -6420,6 +6420,7 @@ struct CastingSeen {
     cast: [Vec<u64>; shadow::CASCADES],
 }
 
+#[derive(Clone, Copy)]
 struct CasterGroup {
     centre: Vec3,
     radius: f32,
@@ -6515,10 +6516,6 @@ fn enclosing(held: &[CasterGroup]) -> CasterGroup {
     }
 }
 
-/// The side of the bins that `merged_groups` merges a landmark's groups in,
-/// m: about a square of `shadow::Heights` in the third cascade. Chosen.
-const MERGED: f32 = 100.0;
-
 /// The most copies in a run whose groups are merged into one for each copy: a few
 /// aircraft on an apron, whose sphere together covers most of a finer
 /// cascade's squares. Chosen.
@@ -6528,25 +6525,11 @@ const FEW: usize = 8;
 /// every frame of every group, and downtown has thousands of
 /// `caster_groups`.
 fn merged_groups(groups: &[CasterGroup]) -> Vec<CasterGroup> {
-    let mut bins: HashMap<glam::IVec3, Vec<&CasterGroup>> = HashMap::new();
-    for group in groups {
-        bins.entry((group.centre / MERGED).floor().as_ivec3()).or_default().push(group);
-    }
-    bins.into_values()
-        .map(|held| {
-            let low = held.iter().map(|g| g.centre - g.radius).fold(Vec3::INFINITY, Vec3::min);
-            let far = held.iter().map(|g| g.centre + g.radius).fold(Vec3::NEG_INFINITY, Vec3::max);
-            let centre = (low + far) / 2.0;
-            CasterGroup {
-                centre,
-                radius: held.iter().map(|g| (g.centre - centre).length() + g.radius).fold(0.0, f32::max),
-                high: held.iter().map(|g| g.high).fold(f32::NEG_INFINITY, f32::max),
-                low: held.iter().map(|g| g.low).fold(f32::INFINITY, f32::min),
-                thinnest: held.iter().map(|g| g.thinnest).fold(f32::INFINITY, f32::min),
-                widest: held.iter().map(|g| g.widest).fold(0.0, f32::max),
-            }
-        })
-        .collect()
+    let tight = |held: Vec<CasterGroup>| {
+        let about = enclosing(&held);
+        CasterGroup { radius: held.iter().map(|g| (g.centre - about.centre).length() + g.radius).fold(0.0, f32::max), ..about }
+    };
+    shadow::lumps(groups.to_vec(), |group| group.centre).into_iter().map(tight).collect()
 }
 
 /// A terrain tile on the GPU.
@@ -11995,17 +11978,14 @@ impl Renderer {
 
     fn prepare_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES], sunlit_from: f32) {
         let pixel = crate::cull::Eye::new(view.camera_pos, view.camera_rot, view.fov_y, self.picture).pixel / self.landmarks_detail;
+        let sight = shadow::Sight::new(view.sun.direction, view.camera_rot, (view.fov_y * 0.5).tan(), self.picture.0 as f32 / self.picture.1 as f32);
         for (layer, cascade) in cascades.iter().enumerate() {
             // With the sun down where the cascade shades, nothing casts.
             let lit = f64::from(sunlit_from) <= shadow::shaded_to(cascade) && shadow::sunlit(cascade, view.ground.up, view.ground.altitude, view.ground.radius + view.ground.height.max(MIN_HEIGHT), view.sun.direction, view.sun.radius);
             let texel = cascade.texel as f32;
             let reaches = |centre: Vec3, radius: f32| {
                 shadow::casts_into(cascade, centre, radius + 4.0 * texel)
-                    && shadow::shadow_in_view(
-                        cascade, centre, radius, view.sun.direction,
-                        view.camera_rot, (view.fov_y * 0.5).tan(),
-                        self.picture.0 as f32 / self.picture.1 as f32,
-                    )
+                    && sight.sees_shadow(cascade, centre, radius, f32::INFINITY)
             };
             // Those that either pass can draw, and where each is.
             let cast: Vec<(&u64, &Landmark, Vec3)> = view.cascaded[layer].iter().filter(|_| lit).filter_map(|key| {
@@ -12137,7 +12117,14 @@ impl Renderer {
         });
         let mut casters: Vec<(u64, usize, usize)> = whole.chain(runs).collect();
         casters.sort_unstable();
-        casters.dedup();
+        // Where cascades draw runs in common, those once.
+        casters.dedup_by(|next, held| {
+            let common = next.0 == held.0 && next.1 <= held.2;
+            if common {
+                held.2 = held.2.max(next.2);
+            }
+            common
+        });
         for (key, first, end) in casters {
             let landmark = &self.landmarks[&key];
             let offset = (landmark.origin - view.camera_pos).as_vec3();
@@ -12196,8 +12183,7 @@ impl Renderer {
     fn prepare_bridge_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES], heights: &mut shadow::Heights, sunlit_from: f32) {
         let b = &mut self.bridges;
         let elevation = view.sun.direction.dot(view.ground.up).asin();
-        let tan_y = (view.fov_y * 0.5).tan();
-        let aspect = self.picture.0 as f32 / self.picture.1 as f32;
+        let sight = shadow::Sight::new(view.sun.direction, view.camera_rot, (view.fov_y * 0.5).tan(), self.picture.0 as f32 / self.picture.1 as f32);
         // Whether each cell of each tile casts into any.
         let mut cells: Vec<Vec<bool>> = vec![Vec::new(); b.casting.len()];
         for (layer, casters) in b.casters.iter_mut().enumerate() {
@@ -12244,7 +12230,7 @@ impl Renderer {
                     }
                     let offset = (held.origin - view.camera_pos).as_vec3();
                     let length = shadow::shadow_length(held.tallest, elevation);
-                    let needs = |centre: Vec3, radius: f32| shadow::needs(cascades, layer, offset + centre, radius, length, view.sun.direction, view.camera_rot, tan_y, aspect);
+                    let needs = |centre: Vec3, radius: f32| shadow::needs(cascades, layer, offset + centre, radius, length, &sight);
                     if !needs(held.centre, held.around) {
                         continue;
                     }
@@ -12714,7 +12700,7 @@ mod tests {
         for sun in [Vec3::new(0.7, 0.3, 0.6).normalize(), Vec3::new(-0.8, 0.1, 0.1).normalize()] {
             for cascade in shadow::cascades(glam::DVec3::new(6378137., 0., 0.), sun) {
                 let visible = |centre, radius| shadow::casts_into(&cascade, centre, radius + 4. * cascade.texel as f32)
-                    && shadow::shadow_in_view(&cascade, centre, radius, sun, glam::Quat::IDENTITY, 0.7, 16. / 9.);
+                    && shadow::Sight::new(sun, glam::Quat::IDENTITY, 0.7, 16. / 9.).sees_shadow(&cascade, centre, radius, f32::INFINITY);
                 for (i, p) in placements.iter().enumerate() {
                     let centre = Vec3::from(p.translation) + glam::Quat::from_array(p.rotation) * (Vec3::from(p.scale) * prototype[0].centre);
                     let run = &runs[i / PLACED_RUN];
