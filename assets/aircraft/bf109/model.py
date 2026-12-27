@@ -246,13 +246,10 @@ def exhausts(body):
     return symmetric(meshes)
 
 
-GUNS = (.150, .497, -.74)  # the muzzles of the MG 17 in the cowling: BL, WL, FS
-
-
-def troughs(body):
+def troughs(body, gun):
     """The slots of the two machine guns in the top of the cowling, the barrels, and the hump behind them."""
     meshes = []
-    y, z, muzzle = GUNS
+    y, _, muzzle = gun
 
     def crown(x):
         low, high = 0, body["top"](x)
@@ -842,12 +839,12 @@ def tail_leg():
 
 # --- the aircraft ------------------------------------------------------------
 
-def wing_guns(shape):
+def wing_guns(shape, gun):
     """The barrels of the two MG FF in the leading edge."""
     at, _ = shape
     out = []
     for sign in (-1, 1):
-        y, z, muzzle = CANNON
+        y, z, muzzle = gun
         x = at(y)["le"][0]
         out.append(lathe("metal", (muzzle, sign*y, z), AFT, [(.03, .011), (0, .012), (0, .019), (.10, .019), (.11, .024), (x-muzzle+.06, .024)], 14))
         out.append(lathe("green", (x-.05, sign*y, z), AFT, [(0, .026), (.02, .036), (.12, .050)], 16))
@@ -859,9 +856,6 @@ def wing_guns(shape):
     return out
 
 
-CANNON = (2.27, -.215, -.21)  # the muzzles of the MG FF: BL, WL, FS
-
-
 def build(airframe):
     parts = []
 
@@ -870,8 +864,10 @@ def build(airframe):
         parts.append(dict(name=name, meshes=list(meshes), pivot=pivot, articulation=joint, parent=parent, **more))
 
     body = hull(airframe)
+    guns, = airframe["armament"]
+    (cannon,), (machine_gun,) = guns["muzzles"], guns["second_muzzles"]
     surfaces = {s["name"]: s for s in airframe["aero"]["surface"]}
-    fixed = [*nose(body), tub(body), tail(body), *scoop(body), *intake(body), *exhausts(body), *troughs(body), mast(body),
+    fixed = [*nose(body), tub(body), tail(body), *scoop(body), *intake(body), *exhausts(body), *troughs(body, machine_gun), mast(body),
              *braces(body), *tail_leg(), *cockpit(body), *lettering(body, "J-347", 3.02, .07, .42)]
     add("fuselage", fixed)
     add("cabin_top", canopy(body), parent="fuselage", outside_only=True)
@@ -884,7 +880,7 @@ def build(airframe):
         main_gear(add, side, sign)
     add("fin", fin(add, surfaces["fin"]))
     add("tail_wheel", wheel_meshes(TAIL_AXLE, RIGHT, .145, .050), TAIL_AXLE, LEFT)
-    add("armament_guns", wing_guns(surface_shape(surfaces["wing"])), (1.0, 0, 0), armament="guns")
+    add("armament_guns", wing_guns(surface_shape(surfaces["wing"]), cannon), (1.0, 0, 0), armament="guns")
 
     ground = airframe["checks"]["ground"]
     pitch = math.radians(ground["pitch"])
