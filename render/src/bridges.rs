@@ -28,6 +28,7 @@ use crate::shadow::Bounds;
 use bytemuck::{Pod, Zeroable};
 use glam::DVec3;
 
+use crate::covers::Tall;
 use crate::landmark::{Line, Vertex};
 
 /// A tile of decks as the renderer takes it.
@@ -52,6 +53,8 @@ pub struct Mesh {
     /// Empty for decks: the renderer makes theirs as they arrive
     /// (`deck_cells`), for the shadows' casters alone.
     pub cells: Vec<u32>,
+    /// Its tall buildings, which hide others from the shadow maps.
+    pub tall: Vec<Tall>,
 }
 
 /// A tile with what `gpu::Renderer::upload_bridges` works out of it: made
@@ -71,12 +74,14 @@ pub struct Prepared {
     pub(crate) around: f32,
     pub(crate) cells: Vec<Cell>,
     pub(crate) far: Vec<Far>,
+    pub(crate) tall: Vec<CellTall>,
 }
 
 impl Prepared {
     pub fn new(mesh: Mesh) -> Prepared {
         use glam::Vec3;
-        let Mesh { origin, vertices, indices, parts, tallest, buildings, cells } = mesh;
+        let Mesh { origin, vertices, indices, parts, tallest, buildings, cells, tall } = mesh;
+        let mut tall: std::collections::HashMap<u32, Tall> = tall.into_iter().map(|tall| (tall.part, tall)).collect();
         // A sphere about the box of its vertices.
         let (low, high) = vertices.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(l, h), v| {
             let p = Vec3::from_array(v.position);
@@ -94,6 +99,7 @@ impl Prepared {
         let cell_counts = if buildings { cells } else { deck_cells(indices.len()) };
         let mut sorted = Vec::with_capacity(indices.len());
         let mut held_cells = Vec::with_capacity(cell_counts.len());
+        let mut cells_tall = Vec::with_capacity(cell_counts.len());
         let mut at = 0usize;
         let thinnest = if buildings { thinnest(&vertices, parts.len(), 0) } else { Vec::new() };
         for &count in &cell_counts {
@@ -115,6 +121,7 @@ impl Prepared {
             let thickest = if !buildings { f32::INFINITY } else { slice.iter().map(|&i| parts.get(((vertices[(i) as usize].material >> 8)) as usize).map_or(f32::INFINITY, |p| p.fade[0] / 8.0)).fold(0.0, f32::max) };
             let lumps = lumps(&points, up.as_vec3());
             held_cells.push(Cell { offset, count: slice.len() as u32, centre: middle, radius, up: up.as_vec3(), whole: whole(middle, radius, &lumps), lumps, bands, thickest });
+            cells_tall.push(standing(&vertices, &sorted, offset, &mut tall));
         }
         sorted.extend_from_slice(&indices[at..]);
         if held_cells.is_empty() {
@@ -122,7 +129,7 @@ impl Prepared {
             held_cells.push(Cell { offset: 0, count: indices.len() as u32, centre, radius, up: origin.normalize().as_vec3(), whole: whole(centre, radius, &lumps), lumps, bands: Vec::new(), thickest: f32::INFINITY });
         }
         let around = held_cells.iter().map(|c| (c.centre - centre).length() + c.radius).fold(radius, f32::max);
-        Prepared { origin, vertices, indices: sorted, parts, tallest, buildings, centre, radius, around, cells: held_cells, far: Vec::new() }
+        Prepared { origin, vertices, indices: sorted, parts, tallest, buildings, centre, radius, around, cells: held_cells, far: Vec::new(), tall: cells_tall }
     }
 
     /// A tile of decks, with what tells which of it is seen from far off
@@ -152,6 +159,25 @@ impl Prepared {
         tile.far = far;
         tile
     }
+}
+
+/// The tall buildings among a cell's indices, which are the tile's from
+/// `offset` on, taken out of `tall`: those whose triangles are together.
+fn standing(vertices: &[Vertex], sorted: &[u32], offset: u32, tall: &mut std::collections::HashMap<u32, Tall>) -> CellTall {
+    if tall.is_empty() {
+        return Vec::new();
+    }
+    let mut runs: Vec<(u32, std::ops::Range<u32>)> = Vec::new();
+    for (n, triangle) in sorted[offset as usize..].chunks_exact(3).enumerate() {
+        let (part, at) = (vertices[triangle[0] as usize].material >> 8, offset + 3 * n as u32);
+        match runs.last_mut().filter(|run| run.0 == part) {
+            Some(run) => run.1.end = at + 3,
+            None => runs.push((part, at..at + 3)),
+        }
+    }
+    let mut seen = std::collections::HashMap::new();
+    runs.iter().for_each(|run| *seen.entry(run.0).or_insert(0) += 1);
+    runs.into_iter().filter(|run| seen[&run.0] == 1).filter_map(|(part, range)| Some((range, tall.remove(&part)?))).collect()
 }
 
 /// The share of a pixel's width under which nothing of a part is drawn: its
@@ -483,7 +509,12 @@ pub(crate) struct Held {
     pub cells: Vec<Cell>,
     /// Of each cell of a tile of decks of more than one.
     pub far: Vec<Far>,
+    /// Of each cell of a tile of buildings (`standing`).
+    pub tall: Vec<CellTall>,
 }
+
+/// A cell's tall buildings, each with its indices in the tile's, in order.
+pub type CellTall = Vec<(std::ops::Range<u32>, Tall)>;
 
 /// A cell of a tile of buildings as held: where its indices begin in the
 /// tile's, from their start, and how many; a sphere about it, its middle
@@ -691,6 +722,12 @@ pub(crate) struct Casters {
     pub whole: usize,
     /// The ranges copied together, when there is more than one.
     pub packed: Option<wgpu::Buffer>,
+    /// What is drawn instead, range by range, where some of it can be drawn
+    /// for less (`covers::open`).
+    pub open: Option<crate::covers::Open>,
+    /// Whether the buildings drawn cover all of the map that is read: nothing
+    /// else drawn into it changes it.
+    pub full: bool,
 }
 
 /// How a cell of buildings is drawn: how many of its indices are large
@@ -977,7 +1014,7 @@ mod whole_tests {
         })).collect::<Vec<_>>();
         let parts = halves.iter().map(|_| Part { lines: Vec::new(), fade: [1.0, 2.0], building: Building::default() }).collect();
         let count = vertices.len() as u32;
-        let tile = Prepared::new(Mesh { origin: glam::DVec3::X * 6.4e6, vertices, indices: (0..count).collect(), parts, tallest: 200.0, buildings: true, cells: vec![count] });
+        let tile = Prepared::new(Mesh { origin: glam::DVec3::X * 6.4e6, vertices, indices: (0..count).collect(), parts, tallest: 200.0, buildings: true, cells: vec![count], tall: Vec::new() });
         let mut taken = 0;
         for texel in [0.024, 0.146, 0.878, 5.27, 23.4] {
             // As many in all as without the choice, in every map.
@@ -1086,7 +1123,7 @@ mod seen_tests {
         let fades = [[4.0, 8.0], [20.0, 40.0]];
         let part = |fade| Part { lines: Vec::new(), fade, building: Building::default() };
         let before = indices.clone();
-        let tile = Prepared::decks(Mesh { origin, vertices, indices, parts: fades.map(part).into(), tallest: 30.0, buildings: false, cells: Vec::new() }, 0.0..f32::INFINITY);
+        let tile = Prepared::decks(Mesh { origin, vertices, indices, parts: fades.map(part).into(), tallest: 30.0, buildings: false, cells: Vec::new(), tall: Vec::new() }, 0.0..f32::INFINITY);
         assert_eq!(before, tile.indices[..before.len()], "near by it is as it was");
         let pixel = 1.5e-3;
         let (mut drawn, mut near) = (0, 0);

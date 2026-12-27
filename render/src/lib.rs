@@ -20,6 +20,7 @@ pub mod floodlight;
 pub mod glare;
 pub mod bridges;
 mod aside;
+pub mod covers;
 mod cull;
 mod foliage;
 mod thin;
