@@ -64,6 +64,7 @@ pub const NO_TOP: f32 = -1e9;
 /// many times as wide as the cascade's map that is, for what is read past
 /// the map's edges: 35 m of the third cascade's 1.8 km. Chosen.
 const HEIGHTS: usize = 64;
+const BLOCKS: usize = HEIGHTS.ilog2() as usize;
 const WIDER: f64 = 1.25;
 
 /// How far across the sunlight a caster in the way of what the shaders read
@@ -157,6 +158,10 @@ pub struct Heights<'a> {
     held: Vec<f32>,
     /// The highest of each row of squares.
     rows: Vec<f32>,
+    /// What is not yet in either (`settle`): in each cascade's place, how high
+    /// what covers the block of 2, 4, ... `HEIGHTS` squares a side from each
+    /// square on reaches. Empty where no block of a size has any.
+    blocks: [[Vec<f32>; BLOCKS]; CASCADES],
     cascades: &'a [Cascade; CASCADES],
     /// The camera's vertical, and how much of it is along each of the two
     /// axes of the maps, which the cascades share.
@@ -176,7 +181,7 @@ impl<'a> Heights<'a> {
     /// Without casters, over ground `below` m under the camera.
     pub fn new(cascades: &'a [Cascade; CASCADES], up: Vec3, below: f32) -> Heights<'a> {
         let places = cascades.each_ref().map(|Cascade { light, reach, .. }| ((1.0 / (reach * WIDER)) as f32, [light.w_axis.x / WIDER as f32, light.w_axis.y / WIDER as f32]));
-        let mut heights = Heights { held: vec![NO_TOP; CASCADES * HEIGHTS * HEIGHTS], rows: vec![NO_TOP; CASCADES * HEIGHTS], cascades, up, lean: [0.0; 2], level: [0.0; 2], places, range: [[-below; 2]; CASCADES] };
+        let mut heights = Heights { held: vec![NO_TOP; CASCADES * HEIGHTS * HEIGHTS], rows: vec![NO_TOP; CASCADES * HEIGHTS], blocks: Default::default(), cascades, up, lean: [0.0; 2], level: [0.0; 2], places, range: [[-below; 2]; CASCADES] };
         heights.lean = heights.across(up);
         heights.level = heights.lean.map(|lean| (1.0 - lean * lean).max(0.0).sqrt());
         heights
@@ -206,13 +211,53 @@ impl<'a> Heights<'a> {
             }
             let [low, high] = &mut self.range[n];
             (*low, *high) = (low.min(caster.low), high.max(caster.high));
-            for y in squares(y, r[1]) {
-                let row = &mut self.rows[n * HEIGHTS + y];
-                *row = row.max(caster.high);
-                for held in &mut self.held[(n * HEIGHTS + y) * HEIGHTS..][squares(x, r[0])] {
+            // In the largest blocks that fit, which lie over each other at
+            // the end: near the camera one caster covers half the squares.
+            let (x, y) = (squares(x, r[0]), squares(y, r[1]));
+            let Some(size) = x.len().min(y.len()).checked_ilog2() else { continue };
+            let (side, size) = (1 << size, size as usize);
+            let held = match size.checked_sub(1) {
+                None => &mut self.held[n * HEIGHTS * HEIGHTS..],
+                Some(size) => {
+                    let blocks = &mut self.blocks[n][size];
+                    blocks.resize(HEIGHTS * HEIGHTS, NO_TOP);
+                    &mut blocks[..]
+                }
+            };
+            for at_y in y.clone().step_by(side) {
+                for at_x in x.clone().step_by(side) {
+                    let held = &mut held[at_y.min(y.end - side) * HEIGHTS + at_x.min(x.end - side)];
                     *held = held.max(caster.high);
                 }
             }
+        }
+    }
+
+    /// Puts the blocks in the squares: each in the four of half its size.
+    fn settle(&mut self) {
+        for n in 0..CASCADES {
+            for size in (0..BLOCKS).rev() {
+                let blocks = std::mem::take(&mut self.blocks[n][size]);
+                if blocks.is_empty() {
+                    continue;
+                }
+                let half = 1 << size;
+                let held = match size.checked_sub(1) {
+                    None => &mut self.held[n * HEIGHTS * HEIGHTS..][..HEIGHTS * HEIGHTS],
+                    Some(size) => {
+                        self.blocks[n][size].resize(HEIGHTS * HEIGHTS, NO_TOP);
+                        &mut self.blocks[n][size][..]
+                    }
+                };
+                for (down, across) in [(0, 0), (0, half), (half, 0), (half, half)] {
+                    for (from, to) in blocks.chunks_exact(HEIGHTS).zip(held.chunks_exact_mut(HEIGHTS).skip(down)) {
+                        highest_of(&mut to[across..], from);
+                    }
+                }
+            }
+        }
+        for (row, held) in self.rows.iter_mut().zip(self.held.chunks_exact(HEIGHTS)) {
+            *row = held.iter().fold(NO_TOP, |a, b| a.max(*b));
         }
     }
 
@@ -244,6 +289,13 @@ impl<'a> Heights<'a> {
     }
 }
 
+/// Each of `to`, or of `from` where that is higher.
+fn highest_of(to: &mut [f32], from: &[f32]) {
+    for (to, from) in to.iter_mut().zip(from) {
+        *to = if *from > *to { *from } else { *to };
+    }
+}
+
 /// The squares of a `Heights` within `r` of `x`, both as the map has them.
 fn squares(x: f32, r: f32) -> std::ops::Range<usize> {
     let square = |x: f32| ((x * 0.5 + 0.5) * HEIGHTS as f32).floor();
@@ -272,7 +324,9 @@ pub struct Lit<'a> {
 
 impl<'a> Lit<'a> {
     /// `sun`: its direction, and its angular radius, rad.
-    pub fn new(heights: &'a Heights<'a>, sun: Vec3, sun_radius: f32) -> Lit<'a> {
+    pub fn new(heights: &'a mut Heights<'a>, sun: Vec3, sun_radius: f32) -> Lit<'a> {
+        heights.settle();
+        let heights = &*heights;
         let (sin_e, tan_r) = (sun.dot(heights.up), sun_radius.tan());
         let searched = std::array::from_fn(|n| {
             let [low, high] = heights.range[n];
@@ -867,6 +921,35 @@ mod tests {
         assert!(casts_into(&all[3], -sun() * 5000.0, 10.0));
     }
 
+    /// Each square has the highest of the casters that cover it, however many
+    /// squares each covers.
+    #[test]
+    fn each_square_has_the_highest_caster_over_it() {
+        let all = cascades(DVec3::new(6_378_137.0, 0.0, 0.0), sun());
+        let mut heights = Heights::new(&all, Vec3::X, 60.0);
+        let mut want = vec![NO_TOP; CASCADES * HEIGHTS * HEIGHTS];
+        for n in 0..600_u32 {
+            let any = |stream: u32| noise::xxh32(stream, &[n]) as f32 / 2.0_f32.powi(32);
+            let wide = 10.0_f32.powf(4.0 * any(1));
+            let place = |stream: u32| (any(stream) - 0.5) * 10.0_f32.powf(1.0 + 3.0 * any(5));
+            let caster = Bounds { centre: Vec3::new(place(2), place(3), place(4)), radius: wide, low: 0.0, high: 100.0 * any(6) };
+            heights.add(&caster);
+            let (at, half) = (heights.across(caster.centre), caster.along(heights.up, heights.lean, heights.level));
+            for k in 0..CASCADES {
+                let ([x, y], r) = heights.place(k, at, half);
+                for y in squares(y, r[1]) {
+                    for x in squares(x, r[0]) {
+                        let square = &mut want[(k * HEIGHTS + y) * HEIGHTS + x];
+                        *square = square.max(caster.high);
+                    }
+                }
+            }
+        }
+        heights.settle();
+        assert!(heights.held == want);
+        assert!(want.iter().any(|h| *h == NO_TOP) && want.iter().any(|h| *h > 0.0));
+    }
+
     /// Nothing a caster holds is farther in front of a point than its
     /// square's top allows (`cascade_front`, common.wgsl), however far off
     /// their verticals are, wherever the caster is under its top and the
@@ -897,7 +980,7 @@ mod tests {
                     let caster = Bounds { centre: (vertical * (tall / 2.0)).as_vec3(), radius: (tall / 2.0).hypot(half) as f32, low: 0.0, high: tall as f32 };
                     let mut heights = Heights::new(&all, up, 300.0);
                     heights.add(&caster.from_camera((origin - camera).as_vec3(), vertical.as_vec3(), up));
-                    let lit = Lit::new(&heights, sun.as_vec3(), sun_radius);
+                    let lit = Lit::new(&mut heights, sun.as_vec3(), sun_radius);
                     let (tops, texel) = (lit.tops()[k], all[lit.searched[k]].texel);
                     for (sideways, rise) in [(-1.0, 1.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (-1.0, 0.5)] {
                         let caster = origin + side * (half * sideways) + vertical * (tall * rise);
@@ -949,7 +1032,7 @@ mod tests {
                 heights.add(&caster);
                 let ground = foot + DVec3::new(0.0, part(13, of), part(47, of));
                 let wide = 5.0 + f64::from(i % 4) * 25.0;
-                let lit = Lit::new(&heights, sun.as_vec3(), sun_radius);
+                let lit = Lit::new(&mut heights, sun.as_vec3(), sun_radius);
                 let is = lit.shadows(&Bounds { centre: ground.as_vec3(), radius: wide as f32, low: ground.x as f32, high: ground.x as f32 });
                 said[is as usize] += 1;
                 for (y, z) in (-4..=4).flat_map(|y| (-4..=4).map(move |z| (f64::from(y) / 4.0, f64::from(z) / 4.0))).filter(|(y, z)| y.hypot(*z) <= 1.0) {
