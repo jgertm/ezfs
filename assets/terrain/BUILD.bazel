@@ -324,8 +324,8 @@ filegroup(
     visibility = ["//assets/landmarks:__pkg__"],
 )
 
-# The tutorial's end flown over the terrain: the autopilot from every
-# heading meets no hill for a minute and a half.
+# The tutorial's flight over the terrain: the autopilot from every heading
+# meets no hill for two minutes, and the way to San Carlos clears the ground.
 rust_test(
     name = "tutorial_test",
     size = "small",
@@ -335,6 +335,7 @@ rust_test(
         ":terrain",
         "//assets/aircraft/c172sp:flight",
         "//assets/airports:kpao_runways",
+        "//assets/airports:ksql_runways",
         "//assets/geoid:egm2008",
     ],
     deps = [
@@ -343,5 +344,6 @@ rust_test(
         "//session",
         "//sim",
         "//terrain",
+        "@crates//:glam",
     ],
 )

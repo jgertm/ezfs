@@ -6,15 +6,19 @@
 //! `data-tutorial` on the body, while a tutorial runs, is JSON:
 //!
 //! ```json
-//! {"step": 8, "name": "climb", "n": 8, "of": 12, "family": "touch",
-//!  "words": "KEEP THE NOSE ...", "card": null, "phase": 0, "again": false,
-//!  "ways": [false, false], "mistakes": 0}
+//! {"step": 19, "name": "join", "n": 19, "of": 23, "family": "touch",
+//!  "words": "TOO HIGH. SLIDE ...", "card": null, "phase": 2, "again": false,
+//!  "ways": [true, false], "coach": "HighPower", "gauges": [1.3, 0.1, -0.2],
+//!  "heading": "235", "mistakes": 0}
 //! ```
 //!
 //! `step` is the index in `session::tutorial::STEPS`; `n` and `of` are
 //! the counter's; `focus` is the intro's row in focus, 0 START or 1
 //! SKIP; `card` is the card that the flight stands still for, from 0, whose
-//! words `words` then are. Ended, the attribute is `{"ended": true}` while the end's line
+//! words `words` then are. On the way to San Carlos, `coach` is the
+//! coach's advice (`session::arrival::Advice`), null for the step's own
+//! words; `gauges` are the height, the airspeed and the track, each -1 to 1
+//! inside its range; `heading` is the way's. Ended, the attribute is `{"ended": true}` while the end's line
 //! shows (`END`). With no tutorial and the TUTORIAL prompt shown, it is
 //! `{"offer": true}`.
 //!
@@ -23,8 +27,11 @@
 //! shows on each visit until the last step is done. That is kept with the
 //! pads' settings (`crate::gamepad`); nothing is kept before it.
 //! Started in a flight, the tutorial flies the 172 from Palo Alto 31,
-//! calm, at noon, and END TUTORIAL gives the flight before it back.
+//! calm, at noon, and END TUTORIAL gives the flight before it back. The
+//! last step leaves the aircraft at San Carlos.
 
+use lessons::guide::{self, Aid};
+use session::airport::{Airport, Site};
 use session::tutorial::{self, Family, Run, STEPS};
 
 use crate::settings::Mode;
@@ -38,6 +45,27 @@ use crate::{App, start::Start};
 pub fn starting(start: &Start) -> Option<Run> {
     let step = tutorial::named(start.settings.tutorial.as_deref()?)?;
     Some(tutorial::begin(step, Family::Keys))
+}
+
+/// The airport that the tutorial lands at, and its runway.
+pub(crate) type Lands = (Airport, Site);
+
+pub(crate) async fn lands() -> Result<Lands, crate::platform::Error> {
+    let path = crate::assets::LANDS;
+    let airport = Airport::from_json(&crate::assets::load_text(path).await?).map_err(|e| crate::platform::Error::from(format!("{path}: {e}")))?;
+    let site = airport.takeoff(tutorial::LANDS.1).ok_or(format!("{path}: no runway {}", tutorial::LANDS.1))?;
+    Ok((airport, site))
+}
+
+pub(crate) fn site(app: &App) -> &Site {
+    &app.lands.1
+}
+
+/// The places whose ground the step needs that is to be put at its place,
+/// degrees.
+pub(crate) fn ground_points(app: &App) -> Vec<(f64, f64)> {
+    let step = app.tutorial.filter(|r| r.place).map(|r| r.progress.step);
+    step.into_iter().flat_map(|n| tutorial::ground(n, site(app))).map(|p| (p.lat.to_degrees(), p.lon.to_degrees())).collect()
 }
 
 /// The family of input that flies: the touch controls, the mouse, a
@@ -55,7 +83,7 @@ pub fn family(app: &App) -> Family {
 /// The words that show now (`session::tutorial::sentence`), each button
 /// named as the pad or the joystick that flies prints it.
 pub fn sentence(app: &App, run: &Run) -> Option<String> {
-    Some(named_as(app, tutorial::sentence(run)?, run.family))
+    Some(named_as(app, &tutorial::sentence(run)?, run.family))
 }
 
 /// `words` for a family, each control in brackets named as the pad or the
@@ -85,9 +113,11 @@ pub fn follow(app: &mut App, run: Option<Run>) {
     if run.is_some_and(|r| r.ended) && before.is_some() {
         crate::gamepad::save_tutorial(&app.window);
         app.tutorial_offer = false;
-        // Ended: the flight goes on from where the tutorial left it, the
-        // autopilot flying it.
+        // Ended: the flight goes on from where the tutorial left it, on
+        // the runway at San Carlos.
         app.tutorial_before = None;
+        (app.airport, app.site) = app.lands.clone();
+        (app.code, app.runway) = (tutorial::LANDS.0.to_string(), tutorial::LANDS.1.to_string());
         stay(app);
         app.tutorial_end = Some(crate::platform::clock(&app.window) / 1000.0 + END);
     }
@@ -112,11 +142,12 @@ pub(crate) const PLACE: [&str; 5] = ["lat", "lon", "agl", "heading", "pitch"];
 
 /// The flight goes on from the tutorial's: the address is for its
 /// airport, not for the one before, so that a reload resumes it. No
-/// `airport` is Palo Alto, which the tutorial flies from.
+/// `airport` is Palo Alto.
 fn stay(app: &mut App) {
-    app.start.settings.airport = None;
+    let home = app.code == crate::start::HOME;
+    app.start.settings.airport = (!home).then(|| app.code.clone());
     // The usual runway is no choice: another aircraft goes to its own airport.
-    app.start.settings.runway = (app.runway != crate::start::RUNWAY).then(|| app.runway.clone());
+    app.start.settings.runway = (!home || app.runway != crate::start::RUNWAY).then(|| app.runway.clone());
     app.start.place = None;
     app.start.agl = 0.0;
     app.start.heading = None;
@@ -140,7 +171,7 @@ fn shown(run: Option<(&Run, Option<String>)>, ran: bool, focus: usize) -> String
     let Some((run, words)) = run else {
         return if ran { serde_json::json!({ "ended": true }).to_string() } else { String::new() };
     };
-    let step = run.progress.step;
+    let (step, coach) = (run.progress.step, &run.progress.coach);
     let (n, of) = tutorial::count(step, run.family);
     serde_json::json!({
         "step": step,
@@ -154,6 +185,9 @@ fn shown(run: Option<(&Run, Option<String>)>, ran: bool, focus: usize) -> String
         "tapped": run.progress.tapped,
         "again": run.again > 0.0,
         "ways": run.progress.ways,
+        "coach": coach.said.advice.map(|a| format!("{a:?}")),
+        "gauges": coach.seen.map(|seen| seen.map(|r| (r.place() * 20.0).round() / 20.0)),
+        "heading": coach.seen.map(|_| tutorial::heading(coach.heading)),
         "taps": run.progress.taps,
         "mistakes": run.mistakes,
         "focus": focus,
@@ -215,6 +249,23 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     let step = run.progress.step;
     let spec = &STEPS[step];
     let intro = step == 0;
+    let card = run.card.is_some();
+    // On the way to San Carlos: the coach's gauges, the way and the place.
+    if tutorial::coached(spec) && !card {
+        let brackets: Vec<[f32; 4]> = tutorial::targets(spec.name).iter().filter_map(|&t| target(app, view, frame, t)).collect();
+        for r in brackets.iter().filter(|_| run.again <= 0.0 && run.progress.coach.said.advice.is_none()) {
+            bracket(frame, *r, frame.text_size / 8.0);
+        }
+        let gauges = gauges(app, run);
+        let on = run.progress.coach.said.advice.map(|a| a.part());
+        let foot = panel(app, frame, tutorial::text("panel", 0), &counted(run), &sentence(app, run).unwrap_or_default(), None, gauges.as_ref().map(|g| (&g[..], on)));
+        if run.again > 0.0 {
+            try_again(frame);
+        } else {
+            the_way(app, run, view, frame, foot);
+        }
+        return;
+    }
     let size = frame.text_size;
     let (left, mut top, width, u) = place(app, frame, (!intro).then(|| if run.card.is_some() { typeset::card_band() } else { typeset::band(typeset::foot(&spec.done)) }));
     let (w, h) = (frame.size.0 as f32, frame.size.1 as f32);
@@ -228,7 +279,6 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     let (places, lines) = typeset::lay_out(&words, inner, size, u);
     let line = 16.0 * u;
     let gap = 6.0 * u;
-    let card = run.card.is_some();
     let ways = !card && matches!(spec.done, tutorial::Done::BothWays(..));
     let bar = match spec.done {
         tutorial::Done::Taps { axis, times, .. } if !card => Some((axis, times)),
@@ -253,12 +303,7 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
             frame.line([px, py], [tx, ty], u, GOLD);
         }
     }
-    let count = if intro {
-        String::new()
-    } else {
-        let (n, of) = tutorial::count(step, run.family);
-        tutorial::text("panel", 1).replace("{n}", &n.to_string()).replace("{of}", &of.to_string())
-    };
+    let count = if intro { String::new() } else { counted(run) };
     let x0 = left + 12.0 * u;
     let mut y = said(frame, [left, top, width, height], tutorial::text("panel", 0), &count, &words, &places);
     y += lines as f32 * line;
@@ -272,6 +317,9 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
             self::word(frame, word, x + at, y + gap + 4.0 * u, GOLD);
         }
         app.tutorial_hits.borrow_mut().push(([left, top, width, height], Hit::Next));
+        if tutorial::coached(spec) {
+            the_way(app, run, view, frame, top + height);
+        }
     }
     if ways {
         y += gap;
@@ -316,6 +364,72 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     if run.again > 0.0 {
         try_again(frame);
     }
+}
+
+/// The counter of the steps.
+fn counted(run: &Run) -> String {
+    let (n, of) = tutorial::count(run.progress.step, run.family);
+    tutorial::text("panel", 1).replace("{n}", &n.to_string()).replace("{of}", &of.to_string())
+}
+
+/// `run` with the way to San Carlos (`session::arrival`) and the world.
+fn on_the_way<T>(app: &App, run: impl FnOnce(&session::arrival::Arrival, &session::pilot::World) -> T) -> T {
+    let cache = app.terrain.borrow();
+    crate::with_earth_for_now(&app.geoid, &cache.tiles, crate::air(&app.flight), |earth| {
+        let world = session::pilot::World { aircraft: &app.aircraft, earth, site: &app.site };
+        run(&tutorial::arrival(&world, site(app)), &world)
+    })
+}
+
+/// The coach's three for the panel, as the instruments show them.
+fn gauges(app: &App, run: &Run) -> Option<[Gauge; 3]> {
+    let seen = run.progress.coach.seen?;
+    let (field, heading) = on_the_way(app, |way, world| (way.field, session::pilot::see(world, &app.flight).telemetry.heading));
+    let values = [
+        format!("{:.0} FT", ((seen[0].now + field) / 0.3048 / 10.0).round() * 10.0),
+        format!("{:.0} KT", seen[1].now * 3600.0 / 1852.0),
+        format!("{:03.0}°", heading.to_degrees().round().rem_euclid(360.0)),
+    ];
+    let mut values = values.into_iter();
+    Some(std::array::from_fn(|i| Gauge { kind: typeset::ARRIVAL[i], value: values.next().unwrap_or_default(), place: seen[i].place() as f32, good: seen[i].off() == 0.0 }))
+}
+
+/// The way to San Carlos in the world and the mark on it, and where San
+/// Carlos is, under the panel, whose lower edge is `foot`.
+fn the_way(app: &App, run: &Run, view: &render::View, frame: &mut Frame, foot: f32) {
+    let (state, coach) = (&app.flight.state, &run.progress.coach);
+    let (aid, (far, threshold)) = on_the_way(app, |way, world| {
+        let earth = world.earth;
+        let aid = Aid { mark: Some(way.mark(earth, state, coach)), way: way.drawn(earth, state, coach), ..Aid::default() };
+        (aid, way.threshold(earth, state))
+    });
+    crate::lesson::lines(view, frame, &aid, foot);
+    // Its name over the runway, or at the edge towards it, until it is near
+    // enough to be seen by itself.
+    let miles = far / 1852.0;
+    if miles < 0.7 {
+        return;
+    }
+    let size = frame.text_size;
+    let u = size / 8.0;
+    let (w, h) = (frame.size.0 as f32, frame.size.1 as f32);
+    let f = h / 2.0 / (view.fov_y / 2.0).tan();
+    let seen = view.camera_rot.conjugate() * (threshold - view.camera_pos).as_vec3();
+    let ([x, y], out) = guide::held(seen, f, [w, h], [12.0 * u, foot + 34.0 * u, w - 12.0 * u, h * 0.7]);
+    let name = tutorial::text("place", 0).replace("{nm}", &format!("{miles:.1}"));
+    let name = match out {
+        Some([dx, _]) if dx < 0.0 => format!("◄ {name}"),
+        Some(_) => format!("{name} ►"),
+        None => name,
+    };
+    let wide = render::ui::Font::DepartureMono.width(&name, size);
+    let left = (x - wide / 2.0).clamp(12.0 * u, (w - 12.0 * u - wide).max(12.0 * u));
+    if out.is_none() {
+        frame.line([x, y - 20.0 * u], [x, y], 3.0 * u, SHADE);
+        frame.line([x, y - 20.0 * u], [x, y], u, GOLD);
+    }
+    frame.rect(left - 4.0 * u, y - 33.0 * u, wide + 8.0 * u, size + 6.0 * u, SHADE);
+    frame.text(left, y - 30.0 * u, size, &name, GOLD);
 }
 
 /// A panel's title, its count at the right, and its sentence with the
@@ -452,8 +566,8 @@ fn draw_resume(app: &App, frame: &mut Frame) {
     }
 }
 
-/// The two seconds after the end: the line that says how the autopilot
-/// lets go, for the family that flies, over the picture; in lines where
+/// The seconds after the end: the line that says well done,
+/// over the picture; in lines where
 /// the screen is narrow (`typeset::end_lines`).
 fn draw_end(app: &App, frame: &mut Frame) {
     let size = frame.text_size;
@@ -476,7 +590,7 @@ fn ending(app: &App) -> bool {
 }
 
 /// How long the end's line shows, s.
-const END: f64 = 2.0;
+const END: f64 = 4.0;
 
 /// Whether the prompt shows now: not while anything else has the player,
 /// nor where the tutorial cannot start.

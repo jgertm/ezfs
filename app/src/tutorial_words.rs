@@ -47,6 +47,8 @@ pub const BELOW: f32 = 11.0;
 /// The break turn's (`lessons::broke`) are two.
 pub const COACH: [(&str, &str); 3] = [("ALTITUDE", "-9999 FT"), ("AIRSPEED", "999 KT"), ("AIM", "-180°")];
 pub const BREAK: [(&str, &str); 2] = [("DISTANCE", "9950 FT"), ("G", "-9.9")];
+/// The tutorial's on the way to a runway (`session::arrival`).
+pub const ARRIVAL: [(&str, &str); 3] = [("ALTITUDE", "9990 FT"), ("AIRSPEED", "999 KT"), ("HEADING", "360°")];
 pub const GAP: f32 = 14.0;
 pub fn gauge(inner: f32, u: f32, many: usize) -> f32 {
     (inner - (many as f32 - 1.0) * GAP * u) / many as f32
@@ -134,6 +136,7 @@ mod tests {
     use super::*;
     use input::touch::{Layout, Mode, reach};
     use input::family::Family as Pad;
+    use session::arrival::Advice;
     use session::tutorial::{Family, STEPS, for_pad, said, sections, words};
 
     /// The screens without touch: a desktop's window, a small one, and
@@ -165,7 +168,7 @@ mod tests {
         // With the touch controls the title's row is theirs.
         assert!(TOP + 40.0 + 16.0 * LINES as f32 + gauges(false) - TITLE <= band(true));
         for (name, column) in SCREENS.into_iter().map(|(n, c, _)| (n, c)).chain(touch) {
-            for all in [&COACH[..], &BREAK[..]] {
+            for all in [&COACH[..], &BREAK[..], &ARRIVAL[..]] {
                 let wide = gauge(inner(width(column, 1.0), 1.0), 1.0, all.len());
                 for what in all.iter().flat_map(|(name, most)| [name, most]) {
                     assert!(font.width(what, 8.0) <= wide, "{name}: {what} does not fit in {wide}");
@@ -209,10 +212,12 @@ mod tests {
         let pads = [Pad::Deck, Pad::Xbox, Pad::PlayStation, Pad::Nintendo, Pad::Generic];
         let mut out = Vec::new();
         for s in STEPS.iter().filter(|s| s.only.is_none_or(|only| only == family)) {
-            let column = if s.name == "intro" { intro } else { steps(foot(&s.done)) };
+            let coached = session::tutorial::coached(s);
+            let column = if s.name == "intro" { intro } else { steps(foot(&s.done) || coached) };
             let sentences = sections(s.id).filter_map(|x| said(x, family)).map(|w| (w.to_string(), column, 0));
+            let advice = Advice::ALL.into_iter().filter(|_| coached).filter_map(|a| words(a.section(), family)).map(|w| (w.replace("{hdg}", "360"), column, 0));
             let cards = session::tutorial::cards(s.id).map(|w| (w.to_string(), cards, CARD_LINES - LINES));
-            for (sentence, column, over) in sentences.chain(cards) {
+            for (sentence, column, over) in sentences.chain(advice).chain(cards) {
                 let named: Vec<String> = if family == Family::Pad { pads.iter().map(|&p| for_pad(&sentence, p)).collect() } else { vec![sentence.clone()] };
                 let n = named.iter().map(|w| lay_out(&split(w), inner(width(column, 1.0), 1.0), 8.0, 1.0).1).max().unwrap_or(0);
                 out.push((s.name, n.saturating_sub(over), sentence));

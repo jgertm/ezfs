@@ -13,6 +13,7 @@ load(":files.bzl", "files")
     for name, src in {
         "shipped_assets_airports_airports": "//assets/airports:airports",
         "shipped_assets_airports_kpao_runways": "//assets/airports:kpao_runways",
+        "shipped_assets_airports_ksql_runways": "//assets/airports:ksql_runways",
         "shipped_assets_bridges": "//assets/bridges",
         "shipped_assets_chart": "//assets/chart",
         "shipped_assets_buildings_bay_area": "//assets/buildings:bay_area",
@@ -257,6 +258,7 @@ filegroup(
         "//assets/aircraft:menu",
         ":shipped_assets_airports_airports",
         ":shipped_assets_airports_kpao_runways",
+        ":shipped_assets_airports_ksql_runways",
         # The pause menu's map's tiles and their index (app/src/map.rs).
         ":shipped_assets_chart",
         ":shipped_assets_clouds_noise",
@@ -269,6 +271,9 @@ filegroup(
     ],
 )
 
+# The runways of the airport that the tutorial lands at.
+_TUTORIAL_START = "assets/airports/ksql.runways.json"
+
 # The files a start asks for by name, by their served paths, the code's
 # aside: the loading bar counts their bytes (web/stamp.py, `{{START}}`;
 # app/progress/src/lib.rs). The stamp fails on a path not among the
@@ -278,6 +283,7 @@ START = [
     "assets/aircraft/c172sp/c172sp.glb",
     "assets/aircraft/c172sp/flight.json",
     "assets/airports/kpao.runways.json",
+    _TUTORIAL_START,
     "assets/bridges/bridges.json",
     "assets/buildings/buildings.json",
     "assets/clouds/noise.bin.fspk",
@@ -361,6 +367,7 @@ filegroup(
         "//assets/aircraft:menu",
         ":shipped_assets_airports_airports",
         ":shipped_assets_airports_kpao_runways",
+        ":shipped_assets_airports_ksql_runways",
         # The pause menu's map's tiles and their index (app/src/map.rs).
         ":shipped_assets_chart",
         ":shipped_assets_clouds_noise",
@@ -395,10 +402,12 @@ filegroup(
         # The aircraft, and the list of them the page reads.
         "//assets/aircraft",
         ":shipped_assets_geoid_egm2008",
-        # Where flights start: the runways of Palo Alto's airport, and
+        # Where flights start: the runways of Palo Alto's airport,
+        # of San Carlos, where the tutorial ends, and
         # the index of every airport they can start at.
         ":shipped_assets_airports_airports",
         ":shipped_assets_airports_kpao_runways",
+        ":shipped_assets_airports_ksql_runways",
         # The pause menu's map's tiles and their index (app/src/map.rs).
         ":shipped_assets_chart",
         # The landmarks: the list of them and their meshes.
@@ -502,7 +511,8 @@ _LIFECYCLE_FILES = [
 ]
 
 # The page and the build's id in a directory of their own, which
-# //server:lifecycle serves at / (server/defs.bzl, `page`).
+# //server:lifecycle serves at / (server/defs.bzl, `page`). It has no
+# tutorial, nor the runways that it lands on.
 genrule(
     name = "lifecycle_index",
     srcs = [
@@ -514,7 +524,7 @@ genrule(
         "lifecycle/build.txt",
     ],
     cmd = "$(execpath :stamp) --page $(execpath page.html) --out $(execpath lifecycle/index.html) --build-out $(execpath lifecycle/build.txt) " +
-          "--code app/stage/stage --sized $(execpaths :start_sized) --start app/stage/stage.js app/stage/stage_bg.wasm " + " ".join(START) +
+          "--code app/stage/stage --sized $(execpaths :start_sized) --start app/stage/stage.js app/stage/stage_bg.wasm " + " ".join([f for f in START if f != _TUTORIAL_START]) +
           " -- " + " ".join(["$(execpaths %s)" % f for f in _LIFECYCLE_FILES]),
     tools = [":stamp"],
 )

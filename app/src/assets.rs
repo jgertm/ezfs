@@ -24,6 +24,9 @@ pub const GEOID_TILES: &str = "assets/geoid/tiles/";
 pub const TERRAIN_INDEX: &str = "assets/terrain/terrain.json";
 /// The runways of the airport flights start at: `session::airport`.
 pub const AIRPORT: &str = "assets/airports/kpao.runways.json";
+/// Those of the airport the tutorial lands at: San Carlos.
+#[cfg(not(stage))]
+pub const LANDS: &str = "assets/airports/ksql.runways.json";
 /// The index of every airport flights can start at: `session::index`.
 /// Fetched only when an airport is asked for.
 pub const AIRPORTS: &str = "assets/airports/airports.json";

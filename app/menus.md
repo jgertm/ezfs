@@ -48,7 +48,8 @@ The prompt is a small TUTORIAL chip at the top of the picture ([tutorial.rs](src
 It shows on each visit until the player completes the last step of the tutorial, also while the player flies.
 A click or a tap on it starts the tutorial. The keycap in it names the control that opens Paused, which has a TUTORIAL row.
 It does not show with a menu, a tutorial, a lesson, Air Combat, or a recorded flight, or if the aircraft is not the 172.
-SKIP and END TUTORIAL do not complete the tutorial.
+SKIP and END TUTORIAL do not complete the tutorial. The last step ends when the aircraft stops on the runway at San Carlos.
+The game keeps nothing before that. The address keeps the step, so a reload continues there. The TUTORIAL row in Paused starts any step.
 The browser keeps the completion in its local storage. The native program keeps it with the gamepad settings.
 An address with a date or a time shows no prompt.
 

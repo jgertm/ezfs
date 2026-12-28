@@ -62,10 +62,10 @@ fn the_paused_screen_starts_moves_and_ends_the_tutorial() {
     // Right on the step's row: the next step.
     key(sim, "Escape");
     assert_eq!(menu(sim), "Paused");
-    focus_action(sim, "row", "TUTORIAL 1/19");
+    focus_action(sim, "row", "TUTORIAL 1/24");
     key(sim, "ArrowRight");
     until(sim, 600, "the next step", |sim| tutorial(sim)["name"] == "tap");
-    assert!(pause(sim)["rows"].as_array().unwrap().iter().any(|r| r.as_str().unwrap_or("").starts_with("TUTORIAL 2/19")), "{}", pause(sim));
+    assert!(pause(sim)["rows"].as_array().unwrap().iter().any(|r| r.as_str().unwrap_or("").starts_with("TUTORIAL 2/24")), "{}", pause(sim));
 
     // END TUTORIAL: the flight the player had, on 13.
     act(sim, "row", "END TUTORIAL");
@@ -93,23 +93,18 @@ fn another_aircraft_s_loads_stay_out_of_the_tutorial() {
     sim.set_scene(&own).expect("its address opens");
 }
 
-/// Flown to its end from an address of another airport: the address is
-/// then for the airport flown from, so that a reload resumes the flight.
+/// The wind in the address is not the tutorial's: a pause that changes
+/// nothing leaves the air calm. Under the menu nothing of the way to San
+/// Carlos is done or lost.
 #[test]
-fn a_tutorial_ended_leaves_an_address_of_its_flight() {
-    let sim = &mut settled(&format!("?airport=KSQL&runway=30&lat=37.51&lon=-122.25&wind=270,30&tutorial=menu&{DAY}&{}", headless::PLAIN), headless::SMALL);
+fn a_pause_leaves_the_tutorial_s_own_weather() {
+    let sim = &mut settled(&format!("?wind=270,30&tutorial=menu&{DAY}&{}", headless::PLAIN), headless::SMALL);
     wait_step(sim, "menu");
     paused(sim);
     frames(sim, 2);
-    // The wind in the address is not the tutorial's: a pause that changes
-    // nothing leaves the air calm.
     resume(sim);
     assert_eq!(json(sim, "data-weather")["wind"], serde_json::json!([0.0, 0.0, 0.0]));
-    until(sim, 600, "the end", |sim| tutorial(sim)["ended"] == true);
-    frames(sim, 2);
-    let after = sim.address();
-    assert_eq!(flight(sim)["airport"], "KPAO");
-    assert!(!after.contains("KSQL") && !after.contains("lat=") && !after.contains("runway=30") && after.contains("wind=270"), "{after}");
+    wait_step(sim, "join");
 }
 
 /// Air Combat and the Corsair chosen in the tutorial: it is over, and

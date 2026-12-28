@@ -1,9 +1,10 @@
-//! The flight at the end of the tutorial, over the built terrain. The
-//! tutorial leaves the heading and the altitude to the learner: a stall is
-//! recovered at any height from `FLOOR` above the ground. After
-//! the tutorial the autopilot flies (`session::autopilot`: wings level,
-//! altitude hold). It does not steer, and the end's line
-//! says so and how to take control.
+//! The tutorial's flight over the built terrain, whose heading and altitude
+//! are the learner's: a stall is recovered at any height from `FLOOR` above
+//! the ground. Then the way to San Carlos, from wherever a step or a
+//! go-around leaves the learner, clears the ground.
+//!
+//! In the steps about the autopilot it flies (`session::autopilot`: wings
+//! level, altitude hold), and it does not steer.
 //!
 //! The hills west of the Bay rise to 2,800 ft within 16 km of the
 //! runway. So a flight left on the autopilot towards them meets them.
@@ -24,11 +25,11 @@ use terrain::{Geoid, TileId, Tiles};
 
 /// How long a flight is followed, s.
 const FOLLOWED: f64 = 3.5 * 60.0;
-/// The least time, minutes, from the end of the tutorial to the ground
-/// on the autopilot, from any heading at `ALTITUDES`: 3.9 at `FLOOR` towards
-/// 187 degrees true, less a margin.
-const LEAST: f64 = 3.0;
-/// The altitudes the tutorial is left at, ft above sea level.
+/// The least time, minutes, from the autopilot's step to the ground
+/// on the autopilot, from any heading at `ALTITUDES`: 2.3 at `FLOOR` towards
+/// 172 degrees true, less a margin.
+const LEAST: f64 = 2.0;
+/// The altitudes of the autopilot's step, ft above sea level.
 const ALTITUDES: [f64; 2] = [FLOOR, HIGH];
 /// How long the steps over the Bay have flown straight on before that, s.
 const AFTER: [f64; 2] = [0.0, 240.0];
@@ -64,6 +65,11 @@ fn with_world<T>(run: impl FnOnce(&World) -> T) -> T {
     run(&World { aircraft: &ac, earth: &earth, site: &site })
 }
 
+fn runway_30() -> Site {
+    let text = fs::read_to_string("assets/airports/ksql.runways.json").unwrap();
+    Airport::from_json(&text).unwrap().takeoff(tutorial::LANDS.1).unwrap()
+}
+
 fn runway_31() -> Site {
     let text = fs::read_to_string("assets/airports/kpao.runways.json").unwrap();
     Airport::from_json(&text).unwrap().site("31").unwrap()
@@ -75,7 +81,7 @@ fn runway_31() -> Site {
 fn to_the_ground(feet: f64, after: f64, right: f64) -> Option<f64> {
     with_world(|world| {
         let (ac, earth, site) = (world.aircraft, world.earth, world.site);
-        let mut flight = tutorial::place(world, &Flight::on_runway(ac, earth, site), Place::Cruise { feet, off: 0.0 }).unwrap();
+        let mut flight = tutorial::place(world, &runway_30(), &Flight::on_runway(ac, earth, site), Place::Cruise { feet, off: 0.0 }).unwrap();
         flight = session::pilot::wait(world, session::flight::apply(ac, earth, site, &flight, input::Command::ToggleAutopilot), after);
         flight = session::flight::apply(ac, earth, site, &flight, input::Command::ToggleAutopilot);
         assert!(!flight.state.crashed, "{feet:.0} ft: a hill in {after:.0} s");
@@ -107,7 +113,7 @@ fn to_the_ground(feet: f64, after: f64, right: f64) -> Option<f64> {
 }
 
 #[test]
-fn the_autopilot_after_the_tutorial_meets_no_hill_for_three_minutes() {
+fn the_autopilot_in_the_tutorial_meets_no_hill_for_two_minutes() {
     let runs: Vec<(f64, f64, f64)> = ALTITUDES.iter().flat_map(|&a| AFTER.iter().flat_map(move |&s| headings().map(move |h| (a, s, h)))).collect();
     let times: Vec<Option<f64>> = std::thread::scope(|s| {
         let handles: Vec<_> = runs.iter().map(|&(feet, after, right)| s.spawn(move || to_the_ground(feet, after, right))).collect();
@@ -126,4 +132,32 @@ fn the_autopilot_after_the_tutorial_meets_no_hill_for_three_minutes() {
             assert!(*t >= LEAST * 60.0, "{feet:.0} ft after {after:.0} s, {right:.0} degrees right of the runway: the ground after {:.1} min", t / 60.0);
         }
     }
+}
+
+/// The way as it is drawn from the practice area at both altitudes, from
+/// round about it, and round the traffic pattern from a go-around: 60 m above the
+/// ground at least until the last 1,500 m, and above it on those.
+#[test]
+fn the_way_to_san_carlos_clears_the_ground() {
+    with_world(|world| {
+        let way = tutorial::arrival(world, &runway_30());
+        println!("the runway is {:.1} m above sea level", way.field);
+        assert!((way.field - 1.7).abs() < 1.5, "{:.1} m: the FAA has 5.5 ft", way.field);
+        let start = tutorial::place(world, &runway_30(), &Flight::on_runway(world.aircraft, world.earth, world.site), Place::Inbound).unwrap();
+        let starts = [(12_000.0, 9000.0), (9000.0, 12_000.0), (16_000.0, 6000.0), (12_000.0, 3000.0), (-1500.0, 0.0), (-3000.0, 800.0), (-900.0, -200.0)];
+        for (at, feet) in starts.iter().flat_map(|&at| if at.0 > 0.0 { vec![(at, FLOOR), (at, HIGH)] } else { vec![(at, 500.0)] }) {
+            // A go-around flies along the runway.
+            let (sin, cos) = way.site.heading.sin_cos();
+            let vel = if at.0 > 0.0 { start.state.vel } else { way.site.frame * glam::DVec3::new(cos, sin, 0.0) * 40.0 };
+            let state = sim::State { pos: way.place(world.earth, at, feet * 0.3048), vel, ..start.state };
+            let mut least = f64::INFINITY;
+            for pos in way.drawn(world.earth, &state, &Default::default()) {
+                let (g, (out, _)) = (sim::geodesy::from_ecef(pos), way.over(pos));
+                let clear = g.height - (world.earth.ground)(g.lat, g.lon);
+                assert!(clear > if (-200.0..1500.0).contains(&out) { 3.0 } else { 60.0 }, "from {at:?}, {feet} ft: {clear:.0} m over the ground {out:.0} m out");
+                least = least.min(if out > 1500.0 { clear } else { f64::INFINITY });
+            }
+            println!("from {at:?} at {feet} ft: {least:.0} m over the ground at the least");
+        }
+    });
 }

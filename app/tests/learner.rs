@@ -5,10 +5,11 @@
 //!
 //! The touch learner is a pad with the touch controls' id: the controls'
 //! own model turns thumbs into that pad (`input::touch`) and has its own
-//! tests. At the end the autopilot flies.
+//! tests. On the way to San Carlos the learner does what the words say and
+//! nothing else, half a second late and by steps.
 //!
-//! Two tests share it: headless_tutorial.rs and
-//! headless_tutorial_sloppy.rs. Each uses a part of it.
+//! headless_tutorial.rs, headless_tutorial_sloppy.rs and
+//! headless_kept_pads.rs share it. Each uses a part of it.
 #![allow(dead_code)]
 
 use std::collections::HashSet;
@@ -55,7 +56,8 @@ impl Hands {
 pub enum Style {
     Careful,
     /// The turn held on to `overshoot` degrees, the wings `bank` degrees
-    /// off level after it, and the climb stopped at `level` ft.
+    /// off level after it, and the climb stopped at `level` ft. On the way
+    /// down, the throttle is moved by more at a time.
     Sloppy { overshoot: f64, bank: f64, level: f64 },
 }
 
@@ -94,6 +96,12 @@ struct Mind {
     feet: f64,
     /// The step's phase, and the frames in it.
     phase: (i64, usize),
+    /// On the way down: the attitude, degrees, and the power held, and for
+    /// how many frames the words have been the same.
+    aim: f64,
+    power: f64,
+    heard: usize,
+    words: u64,
 }
 
 /// The way from `from` to `to`, degrees, -180 to 180.
@@ -120,6 +128,8 @@ enum Press {
     LevelTrim,
     FlapsDown,
     FlapsUp,
+    /// The mouse on the picture: it flies again after a menu.
+    Click,
 }
 
 /// The runway: where the aircraft starts on it, degrees, and its heading.
@@ -130,9 +140,18 @@ struct Runway {
     heading: f64,
 }
 
+/// San Carlos's runway 30, from its threshold (`ksql.runways.json`): what a
+/// pilot sees ahead in the landing.
+const SAN_CARLOS: Runway = Runway { lat: 37.509_190_6, lon: -122.246_521_4, heading: 318.03 };
+
 impl Runway {
     fn from(flight: &Value) -> Runway {
         Runway { lat: number(flight, "lat"), lon: number(flight, "lon"), heading: number(flight, "heading") }
+    }
+
+    /// The heading back to the runway's centre line, and along it, degrees.
+    fn line(&self, flight: &Value) -> f64 {
+        self.heading - (2.0 * self.right_of(flight)).clamp(-10.0, 10.0)
     }
 
     /// How far right of the runway's centre line `flight` is, m.
@@ -145,11 +164,18 @@ impl Runway {
     }
 }
 
+/// The heading that the coach's words say to turn to, degrees.
+fn heading_said(tutorial: &Value) -> Option<f64> {
+    let turns = matches!(tutorial["coach"].as_str(), Some("Left" | "Right"));
+    let words = tutorial["words"].as_str().filter(|_| turns)?;
+    words.split("HDG ").nth(1)?.get(..3)?.parse().ok()
+}
+
 fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) {
     let (t, f) = (&seen.tutorial, &seen.flight);
     let step = t["step"].as_i64().unwrap_or(-1);
     let (pitch, bank, heading) = (number(f, "pitch"), number(f, "bank"), number(f, "heading"));
-    let fresh = Mind { step, held: seen.controls.pitch, yaw: seen.controls.yaw, pitch, bank, heading, keep: heading, feet: number(f, "alt"), ..Mind::default() };
+    let fresh = Mind { step, held: seen.controls.pitch, yaw: seen.controls.yaw, pitch, bank, heading, keep: heading, feet: number(f, "alt"), aim: pitch, power: seen.controls.throttle, ..Mind::default() };
     let mut mind = if mind.step == step { mind } else { fresh };
     mind.frames += 1;
     let phase = t["phase"].as_i64().unwrap_or(0);
@@ -176,8 +202,8 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
         stick
     };
     let wings = |to: f64| (2.0 * (to - bank).to_radians() - 0.5 * p.to_radians()).clamp(-0.5, 0.5);
-    // Back to the runway's centre line, and along it.
-    let line = runway.heading - (2.0 * runway.right_of(f)).clamp(-10.0, 10.0);
+    let line = runway.line(f);
+    let landing = SAN_CARLOS.line(f);
     // Along the line with the pedals, on the ground.
     let pedals = |mind: &mut Mind| {
         let off = turned(heading, line).to_radians();
@@ -208,9 +234,9 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
         }
         "turn" => {
             let roll = match style {
-                Style::Careful => if ways(1) { wings(0.0) } else { wings(-24.0) },
+                Style::Careful => if ways(1) { wings(0.0) } else { wings(24.0) },
                 Style::Sloppy { overshoot, bank, .. } => {
-                    if -turned(mind.keep, heading) < overshoot { wings(-26.0) } else { wings(-bank) }
+                    if turned(mind.keep, heading) < overshoot { wings(26.0) } else { wings(bank) }
                 }
             };
             want(Wanted { pitch: nose(&mut mind, 7.0), roll, throttle: 1.0, ..idle })
@@ -218,7 +244,7 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
         "level" => {
             let (feet, off, gain) = match style {
                 Style::Careful => (1000.0, 0.0, 0.01),
-                Style::Sloppy { bank, level, .. } => (level, -bank, 0.03),
+                Style::Sloppy { bank, level, .. } => (level, bank, 0.03),
             };
             // A nose for the vertical speed the altitude wants: a sloppy
             // hand goes past it.
@@ -264,6 +290,58 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
             Want { controls: None, press }
         }
         "menu" => Want { controls: None, press: matches!(mind.frames, 15 | 45).then_some(Press::Pause) },
+        "join" | "approach" | "final" | "land" if name != "land" || phase == 0 => {
+            // The coach's advice, or the step's own words.
+            let said = t["coach"].as_str().unwrap_or("");
+            let words = said.bytes().fold(1, |n: u64, b| n.wrapping_mul(31).wrapping_add(b as u64));
+            mind.heard = if mind.words == words { mind.heard + 1 } else { 0 };
+            mind.words = words;
+            let power = if careful { 0.1 } else { 0.13 };
+            // Half a second to read; then again if it is still said after three and a half.
+            if mind.heard >= 15 && (mind.heard - 15) % 105 == 0 {
+                match said {
+                    "HighPower" | "FastPower" | "Floats" => mind.power -= power,
+                    "LowPower" | "SlowPower" | "Sinks" => mind.power += power,
+                    "HighNose" | "SlowNose" | "Climbs" => mind.aim -= 2.0,
+                    "LowNose" | "FastNose" => mind.aim += 2.0,
+                    "" if matches!(name, "approach" | "final") && phase < 2 && mind.heard < 30 => mind.power -= 0.1,
+                    _ => {}
+                }
+            }
+            if name == "join" && mind.phase == (1, 30) && said.is_empty() {
+                mind.power -= 0.25 + 0.5 * power;
+            }
+            mind.power = mind.power.clamp(0.0, 1.0);
+            // A turn until HDG shows what the words say.
+            let to = heading_said(t).filter(|_| mind.heard >= 15).map_or(0.0, |to| turned(heading, to));
+            let roll = if to.abs() > 2.0 { wings((2.0 * to).clamp(-19.0, 19.0)) } else if name == "land" { keep(landing, 8.0) } else { wings(0.1 * lean) };
+            let press = match (name, mind.phase) {
+                ("join", (0, 15)) if t["words"].as_str().is_some_and(|w| w.starts_with("CLICK")) => Some(Press::Click),
+                ("approach", (1, 15)) | ("final", (1, 15 | 30)) => Some(Press::FlapsDown),
+                _ => None,
+            };
+            // The stick lets go of the autopilot, past its `BREAKOUT`.
+            let aim = mind.aim;
+            let pitch = if name == "join" && phase == 0 { 0.6 } else { nose(&mut mind, aim) };
+            Want { press, ..want(Wanted { pitch, roll, throttle: mind.power, ..idle }) }
+        }
+        // The nose up slowly, to eight degrees, and along the runway.
+        "land" => {
+            mind.aim = (mind.aim + if phase == 2 { 2.0 } else { 0.6 } * DT).min(8.0);
+            let aim = mind.aim;
+            want(Wanted { pitch: nose(&mut mind, aim), roll: keep(landing, 8.0), throttle: 0.0, ..idle })
+        }
+        "stop" => {
+            let off = turned(heading, landing).to_radians();
+            want(Wanted { yaw: (4.0 * off - 1.5 * r.to_radians()).clamp(-1.0, 1.0), throttle: 0.0, brake: phase == 1, ..idle })
+        }
+        "around" => {
+            let ias = number(f, "ias");
+            let aim = if ias < 58.0 { 2.0 } else { 6.0 + 0.6 * (ias - 70.0) };
+            let press = matches!(mind.phase, (1, 15) | (3, 15 | 30 | 45)).then_some(Press::FlapsUp);
+            let to = heading_said(t).map_or(0.0, |to| turned(heading, to));
+            Want { press, ..want(Wanted { pitch: nose(&mut mind, aim.clamp(0.0, 11.0)), roll: wings((2.0 * to).clamp(-17.0, 17.0)), throttle: 1.0, ..idle }) }
+        }
         other => panic!("no learner for the step {other:?}: {t}"),
     };
     (mind, wanted)
@@ -316,6 +394,11 @@ impl Body {
                     Some(Press::LevelTrim) => Some("Equal"),
                     Some(Press::FlapsDown) => Some("KeyX"),
                     Some(Press::FlapsUp) => Some("KeyZ"),
+                    Some(Press::Click) => {
+                        sim.mouse_captured();
+                        self.mouse = (0.0, 0.0);
+                        None
+                    }
                     None => None,
                 };
                 for gone in self.keys.difference(&keys) {
@@ -349,9 +432,10 @@ impl Body {
                 self.button = match want.press {
                     // A finger on the card.
                     Some(Press::Choose) if self.hands == Hands::Touch => {
-                        // It is where it was drawn: one frame in twenty is.
-                        // The flight stands still in them.
+                        // It is where it was drawn: one frame in twenty is, when the
+                        // GPU is not behind. The flight stands still in them.
                         (0..20).for_each(|_| frame(sim));
+                        headless::until(sim, 400, "the card drawn", |sim| sim.tutorial_tapped().is_some());
                         let [x, y, w, h] = sim.tutorial_tapped().expect("a card to tap");
                         assert!(sim.pointer(x + w / 2.0, y + h / 2.0));
                         None
@@ -363,7 +447,7 @@ impl Body {
                     Some(Press::Autopilot) => Some((2, (1.0 / DT) as usize)),
                     Some(Press::Tap) => Some((2, 3)),
                     Some(Press::Pause) => Some((9, 3)),
-                    None => self.button,
+                    Some(Press::Click) | None => self.button,
                 };
                 if let Some((b, left)) = self.button {
                     buttons[b] = 1.0;
@@ -394,23 +478,48 @@ fn frame(sim: &mut Sim) {
 /// The tutorial flown with `hands` in `style` to its end: from its intro
 /// when careful, from the climb when sloppy.
 pub fn fly(hands: Hands, style: Style) {
-    let began = Instant::now();
     let careful = style == Style::Careful;
     let first = if careful { "intro" } else { "climb" };
     let address = if careful { ADDRESS.to_string() } else { ADDRESS.replace("?tutorial&", "?tutorial=climb&") };
     let mut sim = headless::start(&format!("{address}&{}", headless::PLAIN), SIZE);
-    let mut body = Body::new(hands);
     if hands == Hands::Mouse {
         sim.mouse_captured();
     }
-    headless::until(&mut sim, 1200, first, |sim| sim.body("data-tutorial").is_some_and(|t| t.contains(&format!("\"{first}\""))));
+    let (names, tapped) = finish(&mut sim, hands, style, first);
+    let family = match hands {
+        Hands::Keys => session::tutorial::Family::Keys,
+        Hands::Pad => session::tutorial::Family::Pad,
+        Hands::Mouse => session::tutorial::Family::Mouse,
+        Hands::Touch => session::tutorial::Family::Touch,
+    };
+    let from = session::tutorial::named(first).unwrap();
+    let steps: Vec<&str> = session::tutorial::STEPS[from..].iter().filter(|s| !s.aside && s.only.is_none_or(|only| only == family)).map(|s| s.name).collect();
+    // Each step in its order; a go-around has some of them again.
+    let mut once = names.clone();
+    let mut seen = HashSet::new();
+    once.retain(|n| n != "around" && seen.insert(n.clone()));
+    assert_eq!(once, steps);
+    assert!(names.iter().filter(|n| *n == "around").count() <= 1, "{hands:?} {style:?}: {names:?}");
+    // A tap on a pad or touch opened the list, which the step closed.
+    assert_eq!(tapped, !careful && matches!(hands, Hands::Pad | Hands::Touch), "{hands:?} {style:?}");
+}
+
+/// The tutorial flown in `sim` from its step `first` until it ends, standing
+/// on San Carlos's runway: the steps in turn, and whether a tap in the
+/// autopilot's step was seen.
+pub fn finish(sim: &mut Sim, hands: Hands, style: Style, first: &str) -> (Vec<String>, bool) {
+    let began = Instant::now();
+    let mut body = Body::new(hands);
+    headless::until(sim, 1200, first, |sim| sim.body("data-tutorial").is_some_and(|t| t.contains(&format!("\"{first}\""))));
+    // The aircraft is placed for the step in the frame after.
+    (0..2).for_each(|_| frame(sim));
     let mut mind = Mind::default();
     let (mut names, mut frames, mut tapped) = (Vec::<String>::new(), 0usize, false);
     // The runway's line: the flight starts on it, at the runway or in
     // the climb, pointing along it.
-    let runway = Runway::from(&headless::json(&sim, "data-flight"));
+    let runway = Runway::from(&headless::json(sim, "data-flight"));
     loop {
-        let seen = see(&sim);
+        let seen = see(sim);
         if seen.tutorial["ended"] == true {
             break;
         }
@@ -428,29 +537,13 @@ pub fn fly(hands: Hands, style: Style) {
         assert!(name == "intro" || name == first || seen.tutorial["family"] == hands.family(), "{}", seen.tutorial);
         let (next, want) = learn(mind, &seen, runway, style);
         mind = next;
-        body.act(&mut sim, &want, &seen.controls);
-        frame(&mut sim);
+        body.act(sim, &want, &seen.controls);
+        frame(sim);
         frames += 1;
-        assert!(frames < (600.0 / DT) as usize, "{hands:?} {style:?}: not done after 600 s, in {name}");
+        assert!(frames < (1500.0 / DT) as usize, "{hands:?} {style:?}: not done after 1500 s, in {name}");
     }
-    let family = match hands {
-        Hands::Keys => session::tutorial::Family::Keys,
-        Hands::Pad => session::tutorial::Family::Pad,
-        Hands::Mouse => session::tutorial::Family::Mouse,
-        Hands::Touch => session::tutorial::Family::Touch,
-    };
-    let from = session::tutorial::named(first).unwrap();
-    let expected: Vec<&str> = session::tutorial::STEPS[from..].iter().filter(|s| s.only.is_none_or(|only| only == family)).map(|s| s.name).collect();
-    assert_eq!(names, expected);
-    // A tap on a pad or touch opened the list, which the step closed.
-    assert_eq!(tapped, !careful && matches!(hands, Hands::Pad | Hands::Touch), "{hands:?} {style:?}");
-    let end = headless::json(&sim, "data-flight");
-    assert_eq!(end["autopilot"], true, "{end}");
-    eprintln!(
-        "{hands:?} {style:?}: ended after {:.1} s, {:.0} degrees from the runway's heading, {:.0} ft ({:.1} s here)",
-        frames as f64 * DT,
-        turned(runway.heading, number(&end, "heading")),
-        number(&end, "alt"),
-        began.elapsed().as_secs_f64()
-    );
+    let end = headless::json(sim, "data-flight");
+    assert!(end["airport"] == "KSQL" && end["on_ground"] == true && end["crashed"] == false && number(&end, "ias") < 1.0, "{end}");
+    eprintln!("{hands:?} {style:?}: ended after {:.1} s ({:.1} s here)", frames as f64 * DT, began.elapsed().as_secs_f64());
+    (names, tapped)
 }

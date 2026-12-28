@@ -22,13 +22,13 @@ Format, kept stable so the edited file can be read back by a program:
 - `done (not shown):`: what the learner must do for the step to end. Context for the editor; the learner never sees it.
 - `{n}` and `{of}`: numbers the game fills in.
 
-Steps: 00 to 18 on every device (19 steps, the intro not counted: 18), and 01K on keys only (keys: 19 counted).
+Steps: 00 to 23 on every device (24 steps, the intro not counted: 23), and 01K on keys only (keys: 24 counted). Step 24 is a go-around: only a poor approach leads to it, and it is not counted.
 A section with a `b`, `c`, or `d` after the number of a step is not a step. Its words replace the words of the step as soon as the learner has done the part before.
 A section with a `w` after the number has the cards of the step, one on each line. They show before the step, one idea on each, while the flight stands still.
 A card stays until the learner goes on (`go on`). It shows again only if the learner starts the step from the menu.
-Steps 12, 13, and 14 start at 4,000 ft again if the learner comes to them below 3,000 ft above the ground.
+Steps 12, 13, and 14 start at 3,500 ft again if the learner comes to them below 2,800 ft above the ground.
 A step ends when the learner has used its control and seen what it does. No step ends in its first 1.5 s.
-Only a crash, a stall that is not recovered, too little height for a stall, or the wheels off the pavement on the ground sends the learner back (TRY AGAIN).
+Only a crash, a stall that is not recovered, too little height for a stall, or the wheels off the runway sends the learner back (TRY AGAIN).
 
 Sources of the ideas and numbers:
 - PHAK: Pilot's Handbook of Aeronautical Knowledge, FAA-H-8083-25B (2016).
@@ -37,7 +37,7 @@ Sources of the ideas and numbers:
 - The airspeed that the game shows (IAS) is calibrated airspeed. So the words give the calibrated airspeeds of the POH. `session/tests/tutorial.rs` flies them.
 
 ## 00 intro
-text: THIS FLIGHT TAKES ABOUT SEVEN MINUTES.
+text: PALO ALTO TO SAN CARLOS: 15 MINUTES.
 done (not shown): choose START (SKIP ends the tutorial).
 
 ## 01 pitch
@@ -141,12 +141,12 @@ text: TILTED WINGS PULL YOU ROUND. LESS OF THEIR LIFT THEN HOLDS YOU UP, SO PULL
 done (not shown): the horizontal part of the lift turns the aircraft, and the vertical part is then less: PHAK p. 5-22. Back pressure in the turn: p. 5-25 and 6-3.
 
 ## 09 turn
-keys: TAP [A] TO TILT THE WINGS WELL TO THE LEFT.
-mouse: MOVE THE MOUSE LEFT TO TILT THE WINGS WELL TO THE LEFT.
-pad: MOVE [L STICK] LEFT TO TILT THE WINGS WELL TO THE LEFT.
-stick: MOVE [STICK] LEFT TO TILT THE WINGS WELL TO THE LEFT.
-touch: SLIDE [PITCH · ROLL] LEFT TO TILT THE WINGS WELL TO THE LEFT.
-done (not shown): a bank of 20 degrees or more, either way.
+keys: TAP [D] TO TILT THE WINGS WELL TO THE RIGHT.
+mouse: MOVE THE MOUSE RIGHT TO TILT THE WINGS WELL TO THE RIGHT.
+pad: MOVE [L STICK] RIGHT TO TILT THE WINGS WELL TO THE RIGHT.
+stick: MOVE [STICK] RIGHT TO TILT THE WINGS WELL TO THE RIGHT.
+touch: SLIDE [PITCH · ROLL] RIGHT TO TILT THE WINGS WELL TO THE RIGHT.
+done (not shown): a bank of 20 degrees or more, either way. To the right is the Bay, and the traffic pattern of runway 31 (NASR).
 
 ## 09b pull
 keys: TAP [S] TO KEEP THE NOSE UP. HDG CHANGES: YOU TURN.
@@ -173,8 +173,8 @@ touch: SLIDE [PITCH · ROLL] UP TO PUT THE NOSE ON THE HORIZON. THE CLIMB STOPS.
 done (not shown): at 500 ft above the runway or higher, the vertical speed within 300 ft/min of zero for 1 s. TRY AGAIN starts the step at 850 ft. The altitude and heading are free.
 
 ## 11w why
-text: YOU ARE NOW AT 4,000 FEET: ROOM TO TRY THINGS. LET GO, AND THE NOSE RISES. TRIM MAKES IT STAY.
-done (not shown): the step always starts at 4,000 ft over the Bay, level at 95 kt on the power for it, the trim a little nose up. Trim relieves the pilot of the force on the control: PHAK p. 6-10.
+text: WE SKIP THE LONG CLIMB: 3,500 FEET, ROOM TO TRY THINGS. LET GO: THE NOSE RISES. TRIM STOPS THAT.
+done (not shown): the step always starts at 3,500 ft over the salt ponds south of the Dumbarton Bridge: under the Class B airspace of San Francisco, which begins at 4,000 ft there. It starts level at 95 kt on the power for it, the trim a little nose up. Trim relieves the pilot of the force on the control: PHAK p. 6-10.
 
 ## 11 trim
 keys: PRESS [=] TO TRIM FOR LEVEL FLIGHT.
@@ -333,14 +333,273 @@ stick: PRESS [PAUSE] TO PAUSE FOR RESTART OR TUTORIAL OPTIONS.
 touch: TAP [PAUSE] TO PAUSE FOR RESTART OR TUTORIAL OPTIONS.
 done (not shown): open the pause menu.
 
+## 19w why
+text: SAN CARLOS IS YOUR AIRPORT. THE LINE LEADS TO ITS RUNWAY, 30. KEEP THE DIAMOND AHEAD OF YOU.
+text: WITH LESS POWER YOU GO DOWN. THE NOSE STILL SETS THE AIRSPEED: LOWER IT, AND YOU KEEP 90 KNOTS.
+done (not shown): the way down on less power with the nose for the airspeed: AFH chapter 9, p. 9-3. The way is a straight-in final: no pattern to learn, and the longest time on final to settle. The runway, its slope of 3 degrees and its traffic pattern (right, 800 ft) are in NASR, `third_party/faa_nasr`.
+
+## 19 join
+keys: PITCH OR ROLL TO STOP THE AUTOPILOT, AND FOLLOW THE LINE.
+mouse: CLICK, THEN MOVE THE MOUSE TO STOP THE AUTOPILOT. FOLLOW THE LINE.
+pad: MOVE [L STICK] TO STOP THE AUTOPILOT, AND FOLLOW THE LINE.
+stick: MOVE [STICK] TO STOP THE AUTOPILOT, AND FOLLOW THE LINE.
+touch: MOVE [PITCH · ROLL] TO STOP THE AUTOPILOT, AND FOLLOW THE LINE.
+done (not shown): the autopilot off.
+
+## 19b less power
+keys: HOLD [F] A MOMENT: LESS POWER TO GO DOWN.
+mouse: HOLD [F] A MOMENT: LESS POWER TO GO DOWN.
+pad: PRESS [L1] ONCE: LESS POWER TO GO DOWN.
+stick: PULL [THROTTLE] BACK A LITTLE: LESS POWER TO GO DOWN.
+touch: SLIDE [POWER] DOWN A LITTLE TO GO DOWN.
+done (not shown): the throttle at three quarters or less.
+
+## 19c follow
+text: GOOD. FOLLOW THE LINE DOWN: IAS 90, HDG {hdg}.
+done (not shown): near the centre line of the final and along it, 3.5 nautical miles from the runway or less. The coach's sections (below) take this sentence's place when something is off.
+
+## 20w why
+text: YOU ARE ON FINAL: THE RUNWAY IS STRAIGHT AHEAD. NOW SLOW DOWN. FLAPS HELP: MORE LIFT, MORE DRAG.
+done (not shown): flaps on final: AFH chapter 9, p. 9-3.
+
+## 20 approach
+keys: HOLD [F] A MOMENT: LESS POWER, AND KEEP THE NOSE UP UNTIL IAS SHOWS 95.
+mouse: HOLD [F] A MOMENT: LESS POWER, AND KEEP THE NOSE UP UNTIL IAS SHOWS 95.
+pad: PRESS [L1] ONCE: LESS POWER, AND KEEP THE NOSE UP UNTIL IAS SHOWS 95.
+stick: PULL [THROTTLE] BACK A LITTLE: LESS POWER, AND KEEP THE NOSE UP UNTIL IAS SHOWS 95.
+touch: SLIDE [POWER] DOWN A LITTLE. KEEP THE NOSE UP UNTIL IAS SHOWS 95.
+done (not shown): the airspeed at 95 kt or less. The limit for 10 degrees is 107.
+
+## 20b flaps 10
+keys: PRESS [X] FOR FLAPS 10°.
+mouse: PRESS [X] FOR FLAPS 10°.
+pad: PRESS THE D-PAD, [→], FOR FLAPS 10°.
+stick: PRESS [FLAPS DOWN] FOR FLAPS 10°.
+touch: TAP [FLAPS DN] FOR FLAPS 10°.
+done (not shown): the flap lever at 10 degrees or more.
+
+## 20c slow to 75
+keys: TAP [S] UNTIL IAS SHOWS 75. FOLLOW THE LINE.
+mouse: PULL THE MOUSE A LITTLE UNTIL IAS SHOWS 75. FOLLOW THE LINE.
+pad: PULL [L STICK] A LITTLE UNTIL IAS SHOWS 75. FOLLOW THE LINE.
+stick: PULL [STICK] A LITTLE UNTIL IAS SHOWS 75. FOLLOW THE LINE.
+touch: SLIDE [PITCH · ROLL] DOWN A LITTLE UNTIL IAS SHOWS 75. FOLLOW THE LINE.
+done (not shown): the airspeed at 82 kt or less, or 1.7 nautical miles to go. The POH gives 65 to 75 KIAS for an approach with the flaps up.
+
+## 21w why
+text: LAND WITH FULL FLAPS, 30°, AT 65 KNOTS. THE LIMIT FOR THEM IS 85.
+text: THE POINT THAT STAYS STILL IN THE PICTURE IS WHERE YOU WILL ARRIVE. KEEP IT AT THE START OF THE RUNWAY.
+done (not shown): the aiming point: AFH chapter 9, p. 9-4. The POH gives 60 to 70 KIAS for an approach with the flaps down, and 85 as the limit.
+
+## 21 final
+keys: HOLD [F] A MOMENT: LESS POWER UNTIL IAS IS BELOW 80.
+mouse: HOLD [F] A MOMENT: LESS POWER UNTIL IAS IS BELOW 80.
+pad: PRESS [L1] ONCE: LESS POWER UNTIL IAS IS BELOW 80.
+stick: PULL [THROTTLE] BACK A LITTLE: LESS POWER UNTIL IAS IS BELOW 80.
+touch: SLIDE [POWER] DOWN A LITTLE: LESS POWER UNTIL IAS IS BELOW 80.
+done (not shown): the airspeed at 80 kt or less.
+
+## 21b flaps 30
+keys: PRESS [X] TWICE FOR FLAPS 30°.
+mouse: PRESS [X] TWICE FOR FLAPS 30°.
+pad: PRESS THE D-PAD, [→], TWICE FOR FLAPS 30°.
+stick: PRESS [FLAPS DOWN] TWICE FOR FLAPS 30°.
+touch: TAP [FLAPS DN] TWICE FOR FLAPS 30°.
+done (not shown): the flap lever at 30 degrees.
+
+## 21c aim
+text: THE NOSE HOLDS 65 KNOTS. THE POWER KEEPS YOU ON THE LINE.
+done (not shown): 100 ft above the runway. An approach that is not stable below 300 ft is given up (step 24): AFH p. 9-6.
+
+## 22w why
+text: NEARLY THERE. OVER THE RUNWAY, CLOSE THE THROTTLE.
+text: THEN RAISE THE NOSE SLOWLY, A LITTLE AT A TIME. LET THE AIRCRAFT SINK ONTO ITS MAIN WHEELS.
+done (not shown): the round out, or flare, from 10 to 20 ft: AFH p. 9-8.
+
+## 22 land
+text: KEEP 65 KNOTS AND THE LINE. WAIT FOR 20 FEET OVER THE RUNWAY.
+done (not shown): about 25 ft above the ground, or three seconds from it for a fast descent.
+
+## 22b throttle
+keys: NOW HOLD [F]: THROTTLE CLOSED.
+mouse: NOW HOLD [F]: THROTTLE CLOSED.
+pad: NOW PRESS [L1] TWICE: THROTTLE CLOSED.
+stick: NOW PULL [THROTTLE] FULLY BACK: THROTTLE CLOSED.
+touch: NOW SLIDE [POWER] TO THE BOTTOM: THROTTLE CLOSED.
+done (not shown): the throttle closed.
+
+## 22c flare
+keys: TAP [S], AGAIN AND AGAIN: THE NOSE UP SLOWLY.
+mouse: PULL THE MOUSE A LITTLE, AGAIN AND AGAIN: THE NOSE UP SLOWLY.
+pad: PULL [L STICK] A LITTLE, AGAIN AND AGAIN: THE NOSE UP SLOWLY.
+stick: PULL [STICK] A LITTLE, AGAIN AND AGAIN: THE NOSE UP SLOWLY.
+touch: SLIDE [PITCH · ROLL] DOWN A LITTLE, AGAIN AND AGAIN: THE NOSE UP SLOWLY.
+done (not shown): the wheels on the runway. In the air 400 m past its start (600 m if the wheels are nearly down), or beside it: a go-around (step 24).
+
+## 23 stop
+keys: DOWN! HOLD [F]: THROTTLE CLOSED.
+mouse: DOWN! HOLD [F]: THROTTLE CLOSED.
+pad: DOWN! PRESS [L1] TWICE: THROTTLE CLOSED.
+stick: DOWN! PULL [THROTTLE] FULLY BACK: THROTTLE CLOSED.
+touch: DOWN! SLIDE [POWER] TO THE BOTTOM: THROTTLE CLOSED.
+done (not shown): the throttle closed.
+
+## 23b brake
+keys: HOLD [SPACE] TO STOP. STAY ON THE LINE: TAP [Q] OR [E].
+mouse: HOLD [SPACE] TO STOP. STAY ON THE LINE: TAP [Q] OR [E].
+pad: HOLD [A] TO STOP. STAY ON THE LINE: USE [L2] AND [R2].
+stick: HOLD [TRIGGER] TO STOP. STAY ON THE LINE: TURN [TWIST].
+touch: HOLD [BRAKE] TO STOP. STAY ON THE LINE: MOVE [YAW].
+done (not shown): standing on the runway for half a second. This completes the tutorial. The wheels off the runway are a mistake: the learner starts again on short final.
+
+## 24w why
+text: THIS APPROACH IS NOT GOOD ENOUGH TO LAND. PILOTS THEN GO AROUND: THEY CLIMB AND TRY AGAIN.
+done (not shown): the go-around, a normal manoeuvre: AFH p. 9-10 to 9-12. The card shows at the first one only.
+
+## 24 around
+keys: HOLD [R]: FULL POWER. HOLD THE NOSE JUST ABOVE THE HORIZON.
+mouse: HOLD [R]: FULL POWER. HOLD THE NOSE JUST ABOVE THE HORIZON.
+pad: PRESS [R1] TWICE: FULL POWER. HOLD THE NOSE JUST ABOVE THE HORIZON.
+stick: PUSH [THROTTLE] FULLY FORWARD: FULL POWER. HOLD THE NOSE JUST ABOVE THE HORIZON.
+touch: SLIDE [POWER] TO THE TOP: FULL POWER. HOLD THE NOSE JUST ABOVE THE HORIZON.
+done (not shown): the throttle at 95 % or more. Power, attitude, configuration, in this order: AFH p. 9-11.
+
+## 24b flaps 20
+keys: PRESS [Z] ONCE: FLAPS 20°.
+mouse: PRESS [Z] ONCE: FLAPS 20°.
+pad: PRESS THE D-PAD, [←], ONCE: FLAPS 20°.
+stick: PRESS [FLAPS UP] ONCE: FLAPS 20°.
+touch: TAP [FLAPS UP] ONCE: FLAPS 20°.
+done (not shown): the flap lever at 20 degrees or less.
+
+## 24c climb
+text: CLIMB STRAIGHT AHEAD. THE NOSE HOLDS 70 KNOTS.
+done (not shown): 500 ft above the runway.
+
+## 24d flaps up
+keys: PRESS [Z] TWICE: FLAPS UP. THEN FOLLOW THE LINE ROUND.
+mouse: PRESS [Z] TWICE: FLAPS UP. THEN FOLLOW THE LINE ROUND.
+pad: PRESS THE D-PAD, [←], TWICE: FLAPS UP. THEN FOLLOW THE LINE ROUND.
+stick: PRESS [FLAPS UP] TWICE: FLAPS UP. THEN FOLLOW THE LINE ROUND.
+touch: TAP [FLAPS UP] TWICE: FLAPS UP. THEN FOLLOW THE LINE ROUND.
+done (not shown): the flap lever up. The line then leads round the traffic pattern, on the right, to another final (step 19).
+
 ## resume
 text: SELECT RESUME TO CONTINUE WITH THE AUTOPILOT ON.
-done (not shown): choose Resume in the pause menu. The tutorial ends and the normal game continues with the autopilot still on: pausing and resuming do not disconnect it (t3/wing-level-autopilot: the autopilot command is ignored while paused, and only stick or trim input disconnects it). It holds the wings level and the altitude at which it engaged. The throttle stays the learner's.
+done (not shown): choose Resume in the pause menu. The flight continues with the autopilot still on: pausing and resuming do not disconnect it (t3/wing-level-autopilot: the autopilot command is ignored while paused, and only stick or trim input disconnects it). It holds the wings level and the altitude at which it engaged. The throttle stays the learner's.
+
+## high-power coach
+keys: TOO HIGH. HOLD [F] A MOMENT: LESS POWER.
+mouse: TOO HIGH. HOLD [F] A MOMENT: LESS POWER.
+pad: TOO HIGH. PRESS [L1] ONCE: LESS POWER.
+stick: TOO HIGH. PULL [THROTTLE] BACK A LITTLE: LESS POWER.
+touch: TOO HIGH. SLIDE [POWER] DOWN A LITTLE: LESS POWER.
+done (not shown): the coach's (`session/src/arrival.rs`): it takes the place of a step's words when the height, the airspeed or the track is off and does not come back by itself. `{hdg}` is the heading of the way.
+
+## high-nose coach
+keys: TOO HIGH. TAP [W]: LOWER THE NOSE.
+mouse: TOO HIGH. PUSH THE MOUSE A LITTLE: LOWER THE NOSE.
+pad: TOO HIGH. PUSH [L STICK] A LITTLE: LOWER THE NOSE.
+stick: TOO HIGH. PUSH [STICK] A LITTLE: LOWER THE NOSE.
+touch: TOO HIGH. SLIDE [PITCH · ROLL] UP A LITTLE: LOWER THE NOSE.
+done (not shown): as `high-power`.
+
+## low-power coach
+keys: TOO LOW. HOLD [R] A MOMENT: MORE POWER.
+mouse: TOO LOW. HOLD [R] A MOMENT: MORE POWER.
+pad: TOO LOW. PRESS [R1] ONCE: MORE POWER.
+stick: TOO LOW. PUSH [THROTTLE] A LITTLE: MORE POWER.
+touch: TOO LOW. SLIDE [POWER] UP A LITTLE: MORE POWER.
+done (not shown): as `high-power`.
+
+## low-nose coach
+keys: TOO LOW. TAP [S]: RAISE THE NOSE.
+mouse: TOO LOW. PULL THE MOUSE A LITTLE: RAISE THE NOSE.
+pad: TOO LOW. PULL [L STICK] A LITTLE: RAISE THE NOSE.
+stick: TOO LOW. PULL [STICK] A LITTLE: RAISE THE NOSE.
+touch: TOO LOW. SLIDE [PITCH · ROLL] DOWN A LITTLE: RAISE THE NOSE.
+done (not shown): as `high-power`.
+
+## sinks coach
+keys: YOU SINK TOO FAST. HOLD [R] A MOMENT: MORE POWER.
+mouse: YOU SINK TOO FAST. HOLD [R] A MOMENT: MORE POWER.
+pad: YOU SINK TOO FAST. PRESS [R1] ONCE: MORE POWER.
+stick: YOU SINK TOO FAST. PUSH [THROTTLE] A LITTLE: MORE POWER.
+touch: YOU SINK TOO FAST. SLIDE [POWER] UP A LITTLE: MORE POWER.
+done (not shown): as `high-power`.
+
+## floats coach
+keys: YOU COME DOWN TOO SLOWLY. HOLD [F] A MOMENT: LESS POWER.
+mouse: YOU COME DOWN TOO SLOWLY. HOLD [F] A MOMENT: LESS POWER.
+pad: YOU COME DOWN TOO SLOWLY. PRESS [L1] ONCE: LESS POWER.
+stick: YOU COME DOWN TOO SLOWLY. PULL [THROTTLE] BACK A LITTLE: LESS POWER.
+touch: YOU COME DOWN TOO SLOWLY. SLIDE [POWER] DOWN A LITTLE: LESS POWER.
+done (not shown): as `high-power`.
+
+## climbs coach
+keys: YOU CLIMB, AND IAS FALLS. TAP [W]: LOWER THE NOSE.
+mouse: YOU CLIMB, AND IAS FALLS. PUSH THE MOUSE A LITTLE: LOWER THE NOSE.
+pad: YOU CLIMB, AND IAS FALLS. PUSH [L STICK] A LITTLE: LOWER THE NOSE.
+stick: YOU CLIMB, AND IAS FALLS. PUSH [STICK] A LITTLE: LOWER THE NOSE.
+touch: YOU CLIMB, AND IAS FALLS. SLIDE [PITCH · ROLL] UP A LITTLE.
+done (not shown): the nose sets the airspeed: AFH chapter 9, p. 9-3.
+
+## fast-power coach
+keys: TOO FAST. HOLD [F] A MOMENT: LESS POWER.
+mouse: TOO FAST. HOLD [F] A MOMENT: LESS POWER.
+pad: TOO FAST. PRESS [L1] ONCE: LESS POWER.
+stick: TOO FAST. PULL [THROTTLE] BACK A LITTLE: LESS POWER.
+touch: TOO FAST. SLIDE [POWER] DOWN A LITTLE: LESS POWER.
+done (not shown): as `high-power`.
+
+## fast-nose coach
+keys: TOO FAST. TAP [S]: RAISE THE NOSE.
+mouse: TOO FAST. PULL THE MOUSE A LITTLE: RAISE THE NOSE.
+pad: TOO FAST. PULL [L STICK] A LITTLE: RAISE THE NOSE.
+stick: TOO FAST. PULL [STICK] A LITTLE: RAISE THE NOSE.
+touch: TOO FAST. SLIDE [PITCH · ROLL] DOWN A LITTLE: RAISE THE NOSE.
+done (not shown): as `high-power`.
+
+## slow-power coach
+keys: TOO SLOW. HOLD [R] A MOMENT: MORE POWER.
+mouse: TOO SLOW. HOLD [R] A MOMENT: MORE POWER.
+pad: TOO SLOW. PRESS [R1] ONCE: MORE POWER.
+stick: TOO SLOW. PUSH [THROTTLE] A LITTLE: MORE POWER.
+touch: TOO SLOW. SLIDE [POWER] UP A LITTLE: MORE POWER.
+done (not shown): as `high-power`.
+
+## slow-nose coach
+keys: TOO SLOW. TAP [W]: LOWER THE NOSE.
+mouse: TOO SLOW. PUSH THE MOUSE A LITTLE: LOWER THE NOSE.
+pad: TOO SLOW. PUSH [L STICK] A LITTLE: LOWER THE NOSE.
+stick: TOO SLOW. PUSH [STICK] A LITTLE: LOWER THE NOSE.
+touch: TOO SLOW. SLIDE [PITCH · ROLL] UP A LITTLE: LOWER THE NOSE.
+done (not shown): as `high-power`.
+
+## left coach
+keys: TAP [A]: TURN LEFT TO HDG {hdg}, THEN LEVEL THE WINGS.
+mouse: MOVE THE MOUSE LEFT: TURN LEFT TO HDG {hdg}, THEN LEVEL THE WINGS.
+pad: MOVE [L STICK] LEFT: TURN LEFT TO HDG {hdg}, THEN LEVEL THE WINGS.
+stick: MOVE [STICK] LEFT: TURN LEFT TO HDG {hdg}, THEN LEVEL THE WINGS.
+touch: SLIDE [PITCH · ROLL] LEFT: TURN LEFT TO HDG {hdg}, THEN LEVEL THE WINGS.
+done (not shown): as `high-power`.
+
+## right coach
+keys: TAP [D]: TURN RIGHT TO HDG {hdg}, THEN LEVEL THE WINGS.
+mouse: MOVE THE MOUSE RIGHT: TURN RIGHT TO HDG {hdg}, THEN LEVEL THE WINGS.
+pad: MOVE [L STICK] RIGHT: TURN RIGHT TO HDG {hdg}, THEN LEVEL THE WINGS.
+stick: MOVE [STICK] RIGHT: TURN RIGHT TO HDG {hdg}, THEN LEVEL THE WINGS.
+touch: SLIDE [PITCH · ROLL] RIGHT: TURN RIGHT TO HDG {hdg}, THEN LEVEL THE WINGS.
+done (not shown): as `high-power`.
 
 ## panel
 text: FIRST FLIGHT
 text: {n}/{of}
 done (not shown): the title and step counter at the top of every step's panel.
+
+## place
+text: SAN CARLOS 30: {nm} NM
+done (not shown): over the runway, or at the edge towards it, until it is 0.7 nautical miles away.
 
 ## intro choices
 text: START
@@ -360,10 +619,8 @@ text: TRY AGAIN.
 done (not shown): shown for 1 s after a mistake (`Mistake` in `tutorial.rs`); then the step starts again from its start position.
 
 ## end
-text: AP HOLDS ALT, NOT HDG. MOVE THE STICK TO DISCONNECT AP.
-keys: AP HOLDS ALT, NOT HDG. PITCH OR ROLL TO DISCONNECT AP.
-mouse: AP HOLDS ALT, NOT HDG. MOVE THE MOUSE TO DISCONNECT AP.
-done (not shown): shown for 2 s after the tutorial ends; then nothing. The autopilot stays on until the learner moves the stick or the trim. It does not steer: the learner must turn away from the hills.
+text: SAN CARLOS. YOU FLEW THE WHOLE WAY. WELL DONE!
+done (not shown): shown for 4 s after the stop on the runway; then nothing. The aircraft is the learner's, and the flight goes on from San Carlos.
 
 ## pause menu rows
 text: TUTORIAL
