@@ -244,10 +244,9 @@ rust_test(
     deps = [":session", "//input", "//sim", "@crates//:serde_json"],
 )
 
-# Trim for level flight, end to end: each aircraft from a climb, a
-# descent, slow with flaps, fast and gear down, trimmed through the
-# page's command and flown hands off, wings held level, to level flight;
-# and refused where the power cannot hold it.
+# Trim for level flight, end to end: the solver's level flight, flown to; and
+# the pilot's press in each aircraft and situation, by the height that it
+# keeps in the 10, 30 and 60 s after the hand lets go.
 rust_test(
     name = "level_trim_test",
     size = "medium",
@@ -267,11 +266,13 @@ rust_test(
     edition = "2024",
     # Its pools have the threads its tag gives it (laps::parallel).
     env = {"EZFS_THREADS": "8"},
+    shard_count = 3,
     tags = ["cpu:8"],
     deps = [
         ":session",
         "//input",
         "//laps",
+        "//laps:shards",
         "//sim",
     ],
 )

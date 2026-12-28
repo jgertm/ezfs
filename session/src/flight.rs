@@ -13,6 +13,7 @@ use sim::{Aircraft, Controls, DT, Earth, Geodetic, State, step};
 use flightpath::Path;
 
 use crate::airport::Site;
+use crate::level_trim::Outcome;
 use crate::observer::Observer;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -691,12 +692,18 @@ pub fn apply(
 /// too. One held for longer goes on from there. As long as a tap lasts.
 const SLIP: f64 = input::trim::DELAY;
 
+/// How long the trim takes to run to where level trim sends it, s: a hand
+/// that still holds the force which the trim takes off has the time to let
+/// go. In one frame, the two together would throw the nose up or down.
+const RUN: f64 = 1.0;
+
 /// The flight with a trim for level flight asked for, which is solved over
 /// the frames that follow, in `fly`. The autopilot, if it is on, has the trim.
 fn leveled(ac: &Aircraft, earth: &Earth, flight: &Flight) -> Flight {
     let mut next = *flight;
-    next.actions.level = None;
+    (next.actions.level, next.actions.running) = (None, None);
     if flight.autopilot.engaged {
+        next.actions.level = Some((Outcome::Autopilot, flight.state.time));
         return next;
     }
     // The step of a direction that the press touched on its way.
@@ -705,7 +712,7 @@ fn leveled(ac: &Aircraft, earth: &Earth, flight: &Flight) -> Flight {
         next.controls.roll_trim -= f64::from(roll.direction) * input::trim::STEP;
     }
     next.actions.slip = SLIP;
-    next.leveling = Some(crate::level_trim::start(ac, earth, &next.state, next.controls));
+    next.leveling = Some(crate::level_trim::within(ac, earth, &next.state, next.controls));
     next
 }
 
@@ -849,10 +856,14 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
         next.leveling = Some(solve);
         if let Some(found) = solve.outcome() {
             next.leveling = None;
-            let asked = !next.autopilot.engaged;
-            next.actions.level = asked.then_some(found.is_some());
-            if let Some(level) = found.filter(|_| asked) {
-                next.controls.trim = level.tab;
+            if !next.autopilot.engaged {
+                let refused = || match sim::telemetry(ac, earth, &flight.state) {
+                    t if t.on_ground => Outcome::OnGround,
+                    t if t.stalled => Outcome::Stalled,
+                    _ => Outcome::Unable,
+                };
+                next.actions.level = Some((found.as_ref().map_or_else(refused, Outcome::of), flight.state.time));
+                next.actions.running = found.map(|level| (level.tab, RUN));
             }
         }
     }
@@ -894,6 +905,13 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
         (controls.trim, controls.roll_trim) = (next.controls.trim, next.controls.roll_trim);
         next.actions.slip -= dt;
     }
+    // On to where level trim sends it, until the pilot trims by hand or the
+    // autopilot does.
+    let by_hand = controls.trim != next.controls.trim;
+    next.actions.running = next.actions.running.filter(|_| !by_hand && !next.autopilot.engaged).and_then(|(tab, left)| {
+        controls.trim += (tab - controls.trim) * (dt / left).min(1.0);
+        (left > dt).then_some((tab, left - dt))
+    });
     if ac.helicopter.is_some() {
         (next.collective, controls.throttle) = next.collective.advance(next.controls.throttle, input::held(input::function::THROTTLE, inputs), dt);
         (next.rests, controls) = crate::rotorcraft::hands(next.rests, ac, &flight.state, controls);

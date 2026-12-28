@@ -286,11 +286,10 @@ fn a_fast_aircraft_s_pitch_trim_moves_slower_from_every_device() {
 }
 
 /// Trim for level flight from the Aircraft Actions list: OK on its row
-/// asks for it as the command does; found, the trim is set and the row
-/// says "set"; with the engine at idle no level flight is to be had,
-/// and the row says "unable", the trim as it was.
+/// asks for it as the command does; the trim runs to it, and the row says
+/// "set", or that the aircraft, with the engine at idle, sinks.
 #[test]
-fn the_list_trims_for_level_flight_or_says_it_is_unable() {
+fn the_list_trims_for_level_flight_and_says_how_it_came_out() {
     let ac = aircraft("c172sp");
     let row = |f: &Flight| actions::rows(&ac, f).into_iter().find(|r| r.action == actions::Action::LevelTrim).unwrap();
     let index = actions::rows(&ac, &Flight::in_air(&ac, &Earth::SMOOTH, &site()))
@@ -299,7 +298,7 @@ fn the_list_trims_for_level_flight_or_says_it_is_unable() {
         .unwrap();
     let pitch = actions::rows(&ac, &Flight::in_air(&ac, &Earth::SMOOTH, &site())).iter().position(|r| r.action == actions::Action::PitchTrim).unwrap();
     assert_eq!(index, pitch + 1, "with the pitch trim");
-    for (power, set) in [(None, true), (Some(0.0), false)] {
+    for (power, value) in [(None, "set"), (Some(0.0), "sinks")] {
         let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
         if let Some(throttle) = power {
             f.controls.throttle = throttle;
@@ -324,13 +323,11 @@ fn the_list_trims_for_level_flight_or_says_it_is_unable() {
             f = frame(&ac, f, &mut tracking, pad(&[], &[]));
         }
         assert!(f.leveling.is_none(), "solved within ten seconds");
-        if set {
-            assert_eq!(row(&f).value, "set");
-            assert_ne!(f.controls.trim, trim);
-        } else {
-            assert_eq!(row(&f).value, "unable");
-            assert_eq!(f.controls.trim, trim);
+        for _ in 0..60 {
+            f = frame(&ac, f, &mut tracking, pad(&[], &[]));
         }
+        assert_eq!(row(&f).value, value);
+        assert_ne!(f.controls.trim, trim);
         assert_eq!(f.controls.brake, 0.0, "OK applied nothing else");
     }
 }
@@ -452,7 +449,7 @@ fn a_stick_held_as_the_list_opens_waits_to_be_let_go() {
 }
 
 /// With the autopilot on, whose trim moves all the time, the level trim
-/// found is not set, and the row does not say that it is.
+/// is not touched, and the screen says why.
 #[test]
 fn a_level_trim_not_set_is_not_called_set() {
     let ac = aircraft("c172sp");
@@ -466,7 +463,7 @@ fn a_level_trim_not_set_is_not_called_set() {
     f.actions.asked = true;
     f = frame(&ac, f, &mut tracking, pad(&[], &[]));
     assert!(f.leveling.is_none());
-    assert_eq!(f.actions.level, None);
+    assert_eq!(actions::trimmed(&f), Some(("NO TRIM: AUTOPILOT ON", false)));
 }
 
 /// A press of level trim that touches a direction of the hat too, before it,
@@ -486,19 +483,19 @@ fn a_press_that_touches_a_direction_is_the_press() {
             f = frame(&ac, f, &mut tracking, pad(&down(n), &[]));
         }
         assert!(f.leveling.is_none());
-        (f.actions.level, f.controls.trim)
+        (f.actions.level.map(|(outcome, _)| outcome), f.controls.trim)
     };
     let pressed = |n: usize| if (10..18).contains(&n) { vec![press] } else { vec![] };
     let clean = after(&pressed);
-    assert_eq!(clean.0, Some(true));
+    assert!(clean.0.is_some());
     for (from, to) in [(7, 12), (10, 11), (11, 16), (14, 25), (18, 24)] {
         let touched = after(&|n| if (from..to).contains(&n) { [pressed(n), vec![up]].concat() } else { pressed(n) });
         assert_eq!(touched.0, clean.0, "touched from {from} to {to}");
         // Before the press it moved the aircraft for some frames.
-        assert!((touched.1 - clean.1).abs() < 2e-4, "touched from {from} to {to}: {} and {}", touched.1, clean.1);
+        assert!((touched.1 - clean.1).abs() < 5e-4, "touched from {from} to {to}: {} and {}", touched.1, clean.1);
     }
     let wished = after(&|n| if (40..44).contains(&n) { vec![up] } else { pressed(n) });
-    assert!((wished.1 - clean.1).abs() > 2e-4, "a step afterwards is a wish: {} and {}", wished.1, clean.1);
+    assert!((wished.1 - clean.1).abs() > 3e-4, "a step afterwards is a wish: {} and {}", wished.1, clean.1);
     let held = after(&|n| if n >= 10 { [pressed(n), vec![up]].concat() } else { vec![] });
     assert!((held.1 - clean.1).abs() > 2e-4, "held on, it trims: {} and {}", held.1, clean.1);
 }

@@ -275,6 +275,33 @@ The address switch `autopilot` engages it at the start (`app/src/start.rs`).
 - `//app:autopilot_test` tests the long and short press on touch and on a gamepad, and the key, on the page.
 - `//session:modes_test`, and one test for each jet (for example `b738_modes_test`), selects speeds, altitudes, and headings in each aircraft: in still air, in the living air of an afternoon, and in moderate turbulence. See [Autothrottle](#autothrottle).
 
+## Level trim
+
+One press sets the pitch trim for level flight ([level_trim.rs](src/level_trim.rs)). It is a trim only. It does not steer after the press.
+
+The trim holds a speed. It holds the altitude only if the power is correct for that speed.
+The press uses the level speed of the power if 50 ft of height or less gives that speed. If not, it goes 50 ft of height toward it.
+More power than level flight needs then makes the aircraft climb. Less power makes it sink.
+
+The trim moves to its new position in 1 s, so that a hand can release its force.
+For 0.3 s after the press, a touched direction of the hat moves no trim. A trim input after that has priority.
+The solution uses the final positions of the flaps, the gear, and the airbrake.
+
+The screen shows the result for 4 s:
+
+| Text | Condition |
+|---|---|
+| `TRIM: LEVEL` | The vertical speed is 100 ft/min or less. |
+| `TRIM: CLIMBS, REDUCE POWER` | The power is too high for that speed. |
+| `TRIM: SINKS, ADD POWER` | The power is too low for that speed. |
+| `TRIM: AT ITS STOP` | The trim travel is not sufficient. |
+| `NO TRIM:` and a cause | The trim did not move. |
+
+The press does not set the aileron trim or the rudder trim. A propeller aircraft at high power slowly rolls when the pilot releases the stick.
+In a bank, the trim is still the trim for level wings. The aircraft then sinks slowly.
+
+`//session:level_trim_test` gives the height after 10, 30, and 60 s for each aircraft in seven situations.
+
 ## Flaps cue
 
 The screen shows `FLAPS UP` in amber when the pilot forgets the flaps after a take-off or a go-around ([flaps_up.rs](src/flaps_up.rs)).

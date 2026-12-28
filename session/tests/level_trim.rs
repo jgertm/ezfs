@@ -1,14 +1,14 @@
-//! Trim for level flight, end to end: each aircraft is put into a
-//! climb, a descent, slow with flaps, fast, gear down, through the
-//! page's own command (`Command::LevelTrim`, `flight::apply`), and then
-//! flown hands off, the wings alone held level (so that the spiral mode
-//! does not take it, and what is measured is the pitch). Its vertical
-//! speed, averaged over each period of its phugoid, comes to level and
-//! stays there; so does its height. Where the power cannot hold level
-//! flight, the command does nothing.
+//! Trim for level flight, end to end. The solver's (`level_trim::level`, a
+//! start's): each aircraft from a climb, a descent, slow with flaps, fast,
+//! gear down, is flown hands off with the trim found, the wings alone held
+//! level; its vertical speed, averaged over each period of its phugoid, comes
+//! to level and stays there; so does its height. The pilot's press
+//! (`Command::LevelTrim`): what height each aircraft keeps in each situation
+//! in which a player presses it, and what the screen says of it.
 use input::Command;
 use session::flight::{self, Flight};
-use session::level_trim;
+use session::level_trim::{self, Outcome};
+use session::pilot::{self, FRAME, Hand, Seen, Wanted, World, see};
 use sim::{Aircraft, Controls, DT, Earth, State};
 
 const FPM: f64 = 0.3048 / 60.0;
@@ -56,19 +56,6 @@ fn high(ac: &Aircraft, site: &session::airport::Site) -> Flight {
     Flight { state: State::at(at, t.heading, t.tas).airborne(ac, &low.controls), ..low }
 }
 
-/// The page's frames after the command, flown hands off, until the trim
-/// is solved: the flight then, and how many frames it took.
-fn by_frames(ac: &Aircraft, mut f: Flight) -> (Flight, usize) {
-    let (keys, tracking) = (input::Keys::new(), input::Tracking::default());
-    let mut frames = 0;
-    while f.leveling.is_some() {
-        f = flight::tick(ac, &Earth::SMOOTH, &f, &input::Inputs::new(&keys, &tracking), 1.0 / 60.0);
-        frames += 1;
-        assert!(frames < 30, "solved within half a second");
-    }
-    (f, frames)
-}
-
 struct Case {
     name: &'static str,
     aircraft: &'static str,
@@ -107,18 +94,17 @@ fn means(trace: &[(f64, f64)], period: f64) -> Vec<f64> {
     trace.chunks_exact(n).map(|c| c.iter().map(|x| x.0).sum::<f64>() / n as f64).collect()
 }
 
-struct Outcome {
+struct Flown {
     report: String,
     failures: Vec<String>,
 }
 
-fn run(case: &Case) -> Outcome {
+fn run(case: &Case) -> Flown {
     let ac = aircraft(case.aircraft);
     let site = site();
     let start = if case.low { Flight::in_air(&ac, &Earth::SMOOTH, &site) } else { high(&ac, &site) };
     let controls = Controls { by_position: false, ..case.controls };
     let (state, _) = fly(&ac, start.state, controls, case.before);
-    let set = Flight { state, controls, ..start };
     let t = sim::telemetry(&ac, &Earth::SMOOTH, &state);
     let clock = std::time::Instant::now();
     let level = level_trim::level(&ac, &Earth::SMOOTH, &state, controls);
@@ -130,7 +116,6 @@ fn run(case: &Case) -> Outcome {
         solve = level_trim::advance(&ac, &Earth::SMOOTH, &solve);
         (evaluations, most) = (evaluations + solve.spent(), most.max(solve.spent()));
     }
-    let (trimmed, frames) = by_frames(&ac, flight::apply(&ac, &Earth::SMOOTH, &site, &set, Command::LevelTrim));
     let mut report = format!(
         "{}: at {:.0} KTAS, {:.0} m, {:+.0} fpm, tab {:+.4}",
         case.name,
@@ -147,21 +132,20 @@ fn run(case: &Case) -> Outcome {
     }
     let Some(level) = level else {
         failures.push(format!("{}: no level flight found", case.name));
-        return Outcome { report, failures };
+        return Flown { report, failures };
     };
-    assert_eq!(trimmed.controls.trim, level.tab);
+    let trimmed = Controls { trim: level.tab, ..controls };
     // The phugoid's period, Lanchester's: pi sqrt(2) V / g.
     let period = std::f64::consts::PI * 2f64.sqrt() * level.speed / 9.81;
-    let (end, trace) = fly(&ac, state, trimmed.controls, case.after);
+    let (end, trace) = fly(&ac, state, trimmed, case.after);
     let m = means(&trace, period);
     let e = sim::telemetry(&ac, &Earth::SMOOTH, &end);
     report += &format!(
-        " -> tab {:+.5} for {:.1} KTAS (solved in {:.0} ms, {} evaluations; in the page over {} frames, at most {} a frame); period {:.0} s; means, fpm: {}; at the end {:.1} KTAS",
+        " -> tab {:+.5} for {:.1} KTAS (solved in {:.0} ms, {} evaluations, at most {} a frame); period {:.0} s; means, fpm: {}; at the end {:.1} KTAS",
         level.tab,
         level.speed / 0.514_444,
         solved * 1000.0,
         evaluations,
-        frames,
         most,
         period,
         m.iter().map(|v| format!("{:+.0}", v / FPM)).collect::<Vec<_>>().join(" "),
@@ -179,7 +163,7 @@ fn run(case: &Case) -> Outcome {
     if high - low > 50.0 {
         failures.push(format!("{}: the height wanders over {:.0} m in the second half", case.name, high - low));
     }
-    Outcome { report, failures }
+    Flown { report, failures }
 }
 
 #[test]
@@ -192,17 +176,6 @@ fn level_trim_levels_each_aircraft_from_each_state() {
         failures.extend(o.failures);
     }
     assert!(failures.is_empty(), "{failures:#?}");
-}
-
-#[test]
-fn where_the_power_cannot_hold_level_nothing_is_trimmed() {
-    let ac = aircraft("c172sp");
-    let site = site();
-    let start = Flight::in_air(&ac, &Earth::SMOOTH, &site);
-    let idle = Flight { controls: Controls { throttle: 0.0, trim: 0.05, ..start.controls }, ..start };
-    assert!(level_trim::level(&ac, &Earth::SMOOTH, &idle.state, idle.controls).is_none());
-    let (after, _) = by_frames(&ac, flight::apply(&ac, &Earth::SMOOTH, &site, &idle, Command::LevelTrim));
-    assert_eq!(after.controls.trim, 0.05);
 }
 
 /// A start in the air at speed puts a governor's blades near where they
@@ -269,4 +242,173 @@ fn the_moment_of_the_press_does_not_change_the_trim() {
     });
     let failures: Vec<String> = failures.into_iter().flatten().collect();
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Where a player presses level trim.
+#[derive(Clone, Copy)]
+struct Press {
+    name: &'static str,
+    /// In stall speeds, the flaps up.
+    speed: f64,
+    /// The flap lever's detent.
+    flaps: usize,
+    /// More throttle than level flight at that speed takes.
+    more: f64,
+    /// The slope flown before, and for how long, s; then level for so long.
+    slope: f64,
+    sloped: f64,
+    level: f64,
+    bank: f64,
+    says: Option<Outcome>,
+}
+
+const CRUISE: Press = Press { name: "cruise", speed: 2.0, flaps: 0, more: 0.0, slope: 0.0, sloped: 0.0, level: 3.0, bank: 0.0, says: Some(Outcome::Level) };
+
+const PRESSES: [Press; 7] = [
+    CRUISE,
+    Press { name: "nose a little up", slope: 0.02, sloped: 3.0, level: 0.0, ..CRUISE },
+    Press { name: "banked", bank: 0.17, ..CRUISE },
+    Press { name: "slow, flaps", speed: 1.35, flaps: 1, ..CRUISE },
+    Press { name: "levelled off at climb power", speed: 1.5, more: 1.0, slope: 0.08, sloped: 8.0, says: Some(Outcome::Climbs), ..CRUISE },
+    Press { name: "after a descent", more: -0.15, slope: -0.05, sloped: 10.0, says: Some(Outcome::Sinks), ..CRUISE },
+    Press { name: "less power", more: -0.2, says: Some(Outcome::Sinks), ..CRUISE },
+];
+
+const AIRCRAFT: [&str; 9] = ["c172sp", "pa28", "sr22", "pc21", "f4u", "bf109", "t38a", "crj7", "b738"];
+
+/// The keys of a pilot who flies a slope and a bank.
+fn flown(hand: Hand, seen: &Seen, slope: f64, bank: f64) -> (Hand, Wanted) {
+    let t = &seen.telemetry;
+    let path = (t.vertical_speed / t.tas).clamp(-1.0, 1.0).asin();
+    let (hand, pitch) = hand.hold(seen, (t.pitch + 1.5 * (slope - path)).clamp(-0.2, 0.4));
+    let roll = (1.5 * (bank - t.roll) - 0.4 * seen.state.omega.x).clamp(-0.5, 0.5);
+    (hand, Wanted { pitch, roll, yaw: 0.0, throttle: seen.controls.throttle, brake: false })
+}
+
+/// `press` made in an aircraft, the stick held level for `held` s after it and
+/// then let go but for the wings: the least and the most height, ft, 10, 30
+/// and 60 s after it was let go, and how it came out.
+fn pressed(id: &str, press: &Press, held: f64) -> ([[f64; 2]; 3], Outcome) {
+    let (ac, site, earth) = (aircraft(id), site(), Earth::SMOOTH);
+    let world = World { aircraft: &ac, earth: &earth, site: &site };
+    let at = sim::Geodetic { height: 1800.0, ..site.start() };
+    let density = earth.weather.air(at.height).density;
+    let speed = press.speed * flight::stall_speed(&ac) * (sim::atmosphere::SEA_LEVEL_DENSITY / density).sqrt();
+    let controls = Controls { throttle: 0.5, flaps: ac.flap_positions()[press.flaps].1, gear: 1.0, ..Controls::default() };
+    let state = State::at(at, 0.5, speed).airborne(&ac, &controls);
+    let made = Flight { state, controls, parking_brake: false, ..Flight::in_air(&ac, &earth, &site) };
+    let mut f = flight::begin_level(&ac, &earth, made).solved(&ac, &earth);
+    f.controls.throttle = (f.controls.throttle + press.more).clamp(0.0, 1.0);
+    let mut hand = Hand::on(&f.controls);
+    let mut fly = |mut f: Flight, seconds: f64, slope: f64, bank: f64| {
+        for _ in 0..(seconds / FRAME).round() as usize {
+            let (next, wanted) = flown(hand, &see(&world, &f), slope, bank);
+            hand = next;
+            f = pilot::frame(&world, &f, &pilot::hands(&wanted, &f.controls));
+        }
+        f
+    };
+    f = fly(f, press.sloped, press.slope, press.bank);
+    f = fly(f, press.level, 0.0, press.bank);
+    f = flight::apply(&ac, &earth, &site, &f, Command::LevelTrim);
+    f = fly(f, held, 0.0, press.bank);
+    let from = see(&world, &f).telemetry.altitude;
+    let mut heights = [[0.0f64; 2]; 3];
+    for n in 1..=(60.0 / FRAME) as usize {
+        let seen = see(&world, &f);
+        let (_, wings) = flown(hand, &seen, 0.0, press.bank);
+        f = pilot::frame(&world, &f, &pilot::hands(&Wanted { pitch: 0.0, ..wings }, &f.controls));
+        let height = (see(&world, &f).telemetry.altitude - from) / 0.3048;
+        for (range, seconds) in heights.iter_mut().zip([10.0, 30.0, 60.0]) {
+            if n as f64 * FRAME <= seconds {
+                *range = [range[0].min(height), range[1].max(height)];
+            }
+        }
+    }
+    (heights, f.actions.level.expect("it came out somehow").0)
+}
+
+/// After the press the aircraft keeps its height as well as a trim can: level
+/// where the power is that of about this speed; with more it climbs and with
+/// less it sinks, and in neither does it first go far the other way.
+#[test]
+fn a_press_of_level_trim_keeps_the_height() {
+    let cases: Vec<(&str, Press, f64)> = AIRCRAFT.iter().flat_map(|&id| PRESSES.iter().flat_map(move |&press| [0.0, 3.0].map(|held| (id, press, held)))).collect();
+    let cases: Vec<_> = shards::mine(cases.len()).map(|n| cases[n]).collect();
+    let failures = laps::parallel::map(&cases, |_, (id, press, held)| {
+        let (heights, outcome) = pressed(id, press, *held);
+        let line = format!("{id}, {}, held {held} s: {outcome:?}, {}", press.name, heights.map(|[a, b]| format!("{a:+.0} {b:+.0} ft")).join(" | "));
+        println!("{line}");
+        let within = |most: [f64; 3], up: bool| heights.iter().zip(most).all(|(range, most)| if up { range[1] <= most } else { -range[0] <= most });
+        let good = match outcome {
+            Outcome::Level => {
+                let most = if press.bank != 0.0 || press.slope != 0.0 && *held == 0.0 { DISTURBED } else { LEVEL };
+                within(most, true) && within(most, false)
+            }
+            Outcome::Climbs => within(OTHER_WAY, false),
+            Outcome::Sinks => within(OTHER_WAY, true) && within(SINK, false),
+            _ => false,
+        };
+        (!good || press.says.is_some_and(|says| says != outcome)).then_some(line)
+    });
+    let failures: Vec<String> = failures.into_iter().flatten().collect();
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// The most height, ft, that is lost or gained in 10, 30 and 60 s: where the
+/// trim is level; where the bank is held, with less lift, or the nose was up
+/// as the hand let go; the way that the power does not take the aircraft; and by
+/// too little power.
+const LEVEL: [f64; 3] = [70.0, 120.0, 140.0];
+const DISTURBED: [f64; 3] = [140.0, 300.0, 300.0];
+const OTHER_WAY: [f64; 3] = [100.0, 130.0, 130.0];
+const SINK: [f64; 3] = [70.0, 620.0, 1300.0];
+
+/// A press at almost the same speed and power gives almost the same trim.
+#[test]
+fn the_trim_does_not_jump_with_the_speed_or_the_power() {
+    let fleet: Vec<&str> = shards::mine(3).map(|n| ["c172sp", "pc21", "b738"][n]).collect();
+    let failures = laps::parallel::map(&fleet, |_, id| {
+        let ac = aircraft(id);
+        let at = sim::Geodetic { height: 1500.0, ..site().start() };
+        let tab = |speed: f64, throttle: f64| {
+            let controls = Controls { throttle, gear: 1.0, ..Controls::default() };
+            let state = State::at(at, 0.5, speed * flight::stall_speed(&ac)).airborne(&ac, &controls);
+            let mut solve = level_trim::within(&ac, &Earth::SMOOTH, &state, controls);
+            while solve.outcome().is_none() {
+                solve = level_trim::advance(&ac, &Earth::SMOOTH, &solve);
+                assert!(solve.spent() <= 600, "{id}: a step of {} evaluations", solve.spent());
+            }
+            solve.outcome().flatten().unwrap_or_else(|| panic!("{id}: no trim at {speed} stall speeds, throttle {throttle}")).tab
+        };
+        // How much one step differs from the next: near the stall the tab goes
+        // far with the speed, but evenly.
+        let jumps = |tabs: Vec<f64>| tabs.windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0.0, f64::max);
+        let by_speed = [0.0, 0.3, 0.6].map(|throttle| jumps((0..60).map(|n| tab(1.3 + 0.02 * n as f64, throttle)).collect()));
+        let by_power = [1.4, 1.8, 2.2].map(|speed| jumps((0..=50).map(|n| tab(speed, 0.02 * n as f64)).collect()));
+        println!("{id}: by speed {by_speed:.4?}, by power {by_power:.4?}");
+        by_speed.into_iter().chain(by_power).any(|jump| jump > 0.04).then(|| format!("{id}: by speed {by_speed:.4?}, by power {by_power:.4?}"))
+    });
+    let failures: Vec<String> = failures.into_iter().flatten().collect();
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// What the screen says, and for how long; on the ground nothing is set.
+#[test]
+fn the_screen_says_how_it_came_out() {
+    let (ac, site) = (aircraft("c172sp"), site());
+    let world = World { aircraft: &ac, earth: &Earth::SMOOTH, site: &site };
+    let said = |start: Flight| {
+        let f = flight::apply(&ac, &Earth::SMOOTH, &site, &start, Command::LevelTrim);
+        let f = pilot::wait(&world, f, 1.5);
+        let said = session::actions::trimmed(&f).map(|(said, _)| said);
+        assert_eq!(session::actions::trimmed(&pilot::wait(&world, f, 4.0)), None);
+        (said, f.controls.trim)
+    };
+    let air = Flight::in_air(&ac, &Earth::SMOOTH, &site);
+    let at = |throttle: f64| said(Flight { controls: Controls { throttle, ..air.controls }, ..air }).0;
+    assert_eq!(at(1.0), Some("TRIM: CLIMBS, REDUCE POWER"));
+    assert_eq!(at(0.0), Some("TRIM: SINKS, ADD POWER"));
+    let ground = Flight::on_runway(&ac, &Earth::SMOOTH, &site);
+    assert_eq!(said(ground), (Some("NO TRIM: ON THE GROUND"), ground.controls.trim));
 }

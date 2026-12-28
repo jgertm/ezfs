@@ -242,6 +242,37 @@ fn the_stick_has_every_control() {
     assert_eq!(seen.last().map(|c| [c[1], c[2]]), Some([1.0, 1.0]), "the airbrake's and the gear's levers");
 }
 
+/// A press of the hat A3 trims for level flight, also one that touches a
+/// direction of it, and the screen says for a while how it came out.
+#[test]
+fn a_press_of_the_hat_trims_for_level_flight() {
+    for touched in [None, Some(5), Some(6)] {
+        let mut rig = Rig::new("?aircraft=pc21&agl=1500&speed=90");
+        rig.plug(STICK);
+        rig.frames(30);
+        assert_eq!(text(&rig.sim, "trimmed"), "");
+        let trims = |rig: &Rig| (rig.control("trim"), rig.control("roll_trim"));
+        let start = trims(&rig);
+        // The stick's first button is the kernel's 288.
+        for (button, frames) in [(Some(9), 1), (touched, 4)] {
+            if let Some(button) = button {
+                rig.devices[0].take(&format!("K {} 1", 288 + button));
+            }
+            rig.frames(frames);
+        }
+        for button in [Some(9), touched].into_iter().flatten() {
+            rig.devices[0].take(&format!("K {} 0", 288 + button));
+        }
+        rig.frames(90);
+        let end = trims(&rig);
+        assert!((end.0 - start.0).abs() > 0.005, "{touched:?}: the trim moved: {start:?} to {end:?}");
+        assert_eq!(end.1, start.1, "{touched:?}");
+        assert!(text(&rig.sim, "trimmed").starts_with("TRIM: "), "{touched:?}: {}", text(&rig.sim, "trimmed"));
+        rig.frames(300);
+        assert_eq!(text(&rig.sim, "trimmed"), "");
+    }
+}
+
 /// The menus and the list, by the stick alone.
 #[test]
 fn the_stick_works_the_menus() {

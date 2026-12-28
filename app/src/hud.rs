@@ -127,6 +127,7 @@ pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: Optio
             Camera::Observer => "observer",
         }.into()),
         ("warning", warning.into()),
+        ("trimmed", if warning.is_empty() { session::actions::trimmed(flight).map_or("", |(said, _)| said) } else { "" }.into()),
     ]
 }
 
