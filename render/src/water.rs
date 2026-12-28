@@ -391,6 +391,23 @@ pub fn visible_parameter(i: usize, count: usize) -> f64 {
 /// across the line of sight, where the facets are seen evenly.
 pub const ACROSS: ([f64; 2], [f64; 2]) = ([-1.0, 1.0], [0.5, 0.5]);
 
+/// The cosines of the view from the normal between which the nodes across
+/// the line of sight part: 12° and 20° above the surface.
+pub const ACROSS_NONE: f64 = 0.2079;
+pub const ACROSS_ALL: f64 = 0.3420;
+
+/// How far apart the nodes across the line of sight are, a share of
+/// `ACROSS`, for a view at cosine `v_z` from the normal. Seen low, a
+/// facet tilted across the line of sight turns the mirrored direction
+/// little, by its tilt times about twice `v_z`: the two nodes mirror
+/// nearly the same sky, and one between them is as near the integral.
+/// The shader then reads the sky four times instead of eight. The spread
+/// grows smoothly, so that no line shows on the water.
+pub fn spread_across(v_z: f64) -> f64 {
+    let t = ((v_z - ACROSS_NONE) / (ACROSS_ALL - ACROSS_NONE)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// The share of light arriving evenly from every direction on one side
 /// of a level surface that it reflects, from above (`n`) or, with
 /// 1 / n, from below, where past the critical angle all is reflected:
@@ -885,13 +902,14 @@ mod tests {
         let c = (v[2].asin() / 2.0).tan() / sigma_t;
         let (x, w) = table_nodes(uniform, a, c);
         let lambda_v = lambda_of(v, s);
+        let spread = spread_across(v[2]);
         let (mut sum, mut total) = (0.0, 0.0);
         for i in 0..NODES {
             let t = x[i] * sigma_t;
             let mean_q = cov / var_t * t;
             let sigma_q = (var_q - cov * cov / var_t).max(0.0).sqrt();
             for j in 0..cx.len() {
-                let q = mean_q + cx[j] * sigma_q;
+                let q = mean_q + spread * cx[j] * sigma_q;
                 let zx = t * d[0] + q * across[0];
                 let zy = t * d[1] + q * across[1];
                 let m = normalized([-zx, -zy, 1.0]);
@@ -935,7 +953,7 @@ mod tests {
         for (name, sky) in &skies {
             for wind in [0.0, 5.0, 12.0] {
                 let s = slopes(wind);
-                for degrees in [1.0, 3.0, 8.0, 20.0, 45.0, 89.0f64] {
+                for degrees in [1.0, 3.0, 8.0, 12.0, 16.0, 20.0, 45.0, 89.0f64] {
                     for azimuth in [0.0, 0.8, 1.57, 3.14f64] {
                         let e = degrees.to_radians();
                         let v = [e.cos() * azimuth.cos(), e.cos() * azimuth.sin(), e.sin()];
@@ -949,5 +967,15 @@ mod tests {
             }
         }
         println!("worst: {worst}");
+    }
+
+    /// The shader has the angles written out.
+    #[test]
+    fn the_shader_spreads_the_nodes_at_the_same_angles() {
+        let shader = include_str!("../shaders/water.wgsl");
+        for (name, value) in [("WATER_ACROSS_NONE", ACROSS_NONE), ("WATER_ACROSS_ALL", ACROSS_ALL)] {
+            assert!(shader.contains(&format!("const {name} = {value:.4};")), "{name} is not {value:.4}");
+        }
+        assert!((ACROSS_NONE - 12f64.to_radians().sin()).abs() < 1e-4 && (ACROSS_ALL - 20f64.to_radians().sin()).abs() < 1e-4);
     }
 }
