@@ -1078,6 +1078,37 @@ browser_test(
     ],
 )
 
+# Pictures of the page in each other language, by touch at the sizes of an
+# iPad and a phone. For the translator; nothing is built from them: manual.
+[
+    browser_test(
+        name = "language_pictures_%s_test" % code,
+        srcs = [
+            "tests/language_pictures.rs",
+            "tests/page.rs",
+        ],
+        apart = 9,
+        crate_root = "tests/language_pictures.rs",
+        data = ["//server:packed"],
+        edition = "2024",
+        env = {
+            "LANGUAGE": code,
+            "SERVER": "$(rootpath //server:packed)",
+        },
+        size = "large",
+        tags = [
+            "cpu:8",
+            "manual",
+        ],
+        deps = [
+            "//browser",
+            "//gallery",
+            "@crates//:serde_json",
+        ],
+    )
+    for code in LANGUAGES
+]
+
 # The survey (`?telemetry&survey`), end to end: every step timed and
 # labelled in the server's file.
 browser_test(

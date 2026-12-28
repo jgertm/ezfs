@@ -51,6 +51,11 @@ Reload the page after {} s.
 2. Write the catalogue in `<code>/`.
 3. Add its technical names to the [player words](../app/player-words.md).
 
+## Look at the pictures
+
+Run `bazelisk test --config=rbe //app:language_pictures_de_test`. It saves pictures of the page at the sizes of tablets and phones.
+It fails if a label leaves its touch control.
+
 ## Limits
 
 - The instruments in a cockpit keep the legends of the aircraft manual.
