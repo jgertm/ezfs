@@ -11,8 +11,12 @@
 //! has changed, goes further. The speed, on the parabola through the
 //! acceleration along the path at the present speed and at both ends of that
 //! reach, is where it vanishes, or, where the power holds no speed level,
-//! where the aircraft sinks least; so that it does not jump with the speed or
-//! the power.
+//! where the aircraft sinks least; and it goes there only as far as the
+//! aircraft climbs or sinks the less for it, for on the way it swings up or
+//! down. So level flight keeps its speed, and the trim does not jump with the
+//! speed or the power. A trim that does not reach the present speed is at its
+//! stop; and where there is no steady flight at that speed, near the stall,
+//! the trim is that of the faster end of the reach.
 //!
 //! Level flight hands off at a throttle is the speed, angle of attack,
 //! sideslip, tab, roll force and engine state at which, with the flight
@@ -77,11 +81,13 @@ pub struct Level {
     pub beta: f64,
     /// How fast it climbs at that speed on the power it has to spare, m/s.
     pub climb: f64,
+    /// The trim is at its stop, and that holds no speed near the present one.
+    pub short: bool,
 }
 
 impl From<&Point> for Level {
     fn from(p: &Point) -> Level {
-        Level { tab: p.x[TAB], roll_trim: p.roll_trim, yaw_trim: p.x[YAW].clamp(-1.0, 1.0), speed: p.speed, alpha: p.x[ALPHA], beta: p.x[BETA], climb: p.along * p.speed / sim::atmosphere::G0 }
+        Level { tab: p.x[TAB], roll_trim: p.roll_trim, yaw_trim: p.x[YAW].clamp(-1.0, 1.0), speed: p.speed, alpha: p.x[ALPHA], beta: p.x[BETA], climb: p.along * p.speed / sim::atmosphere::G0, short: false }
     }
 }
 
@@ -108,7 +114,7 @@ impl Outcome {
     /// Of a level flight found.
     pub fn of(level: &Level) -> Outcome {
         match level.climb {
-            _ if level.tab.abs() >= 1.0 => Outcome::Stop,
+            _ if level.short => Outcome::Stop,
             climb if climb > LEVEL => Outcome::Climbs,
             climb if climb < -LEVEL => Outcome::Sinks,
             _ => Outcome::Level,
@@ -170,8 +176,12 @@ enum Stage {
     Refine { low: Point, high: Point, fl: f64, fh: f64, side: i32, steps: u32 },
     /// Of a press: the present speed solved, the slower end of its reach is
     /// next; then the faster one; then the speed between them.
-    /// The trim does not reach the present speed: perhaps the faster end.
-    Again { at: Point, speed: f64 },
+    /// There is no steady flight at the present speed, or the trim does not
+    /// reach it, at this stop: perhaps at an end of the reach.
+    Again { start: Point, speed: f64, stop: Option<f64> },
+    /// The trim holds that end, `at`; whether it is at its stop at the
+    /// present speed, `from`, is what a speed a little nearer to it tells.
+    Edge { at: Point, from: f64, stop: f64 },
     Slower { here: Point },
     Faster { here: Point, slower: Option<Point> },
     Between { here: Point, speed: f64 },
@@ -181,6 +191,10 @@ enum Stage {
 /// The height that the way to the speed trimmed for may cost, m: 50 ft, a
 /// choice. At 91 kt that is 6 kt, and at 225 kt 2.5 kt.
 const TRADE: f64 = 15.24;
+
+/// How much less it must climb or sink at another speed to go all the way
+/// there, m/s: 50 ft/min, a choice.
+const WORTH: f64 = LEVEL / 2.0;
 
 /// How often a press goes on with one speed in the next frame, and the
 /// evaluations after which it leaves the rest to that.
@@ -195,9 +209,8 @@ fn fallen(speed: f64, height: f64) -> f64 {
 
 /// The speed to trim for: where the acceleration along the path goes from
 /// forward to back, on the parabola through three speeds in rising order, or
-/// the line through two, or where it is the most; within them. And where it is
-/// the most.
-fn between(points: &[&Point]) -> [f64; 2] {
+/// the line through two, or where it is the most; within them.
+fn between(points: &[&Point]) -> f64 {
     let (first, last) = (points[0], points[points.len() - 1]);
     let ends = |v: f64| v.clamp(first.speed, last.speed);
     let slope = |a: &Point, b: &Point| (b.along - a.along) / (b.speed - a.speed);
@@ -206,11 +219,18 @@ fn between(points: &[&Point]) -> [f64; 2] {
         if bend < 0.0 {
             let top = (a.speed + b.speed - slope(a, b) / bend) / 2.0;
             let most = b.along - bend * (b.speed - top).powi(2);
-            return [ends(top + (most / -bend).max(0.0).sqrt()), ends(top)];
+            return ends(top + (most / -bend).max(0.0).sqrt());
         }
     }
     let line = slope(first, last);
-    if line < 0.0 { [ends(last.speed - last.along / line), first.speed] } else { [last.speed; 2] }
+    if line < 0.0 { ends(last.speed - last.along / line) } else { last.speed }
+}
+
+/// The acceleration along the path at a speed, on the polynomial through those
+/// of `points`.
+fn along(points: &[&Point], speed: f64) -> f64 {
+    let share = |p: &Point| points.iter().filter(|q| q.speed != p.speed).map(|q| (speed - q.speed) / (p.speed - q.speed)).product::<f64>();
+    points.iter().map(|p| p.along * share(p)).sum()
 }
 
 /// The solve for level flight from a state at a throttle, nothing solved
@@ -287,7 +307,8 @@ fn nearer(ac: &Aircraft, earth: &Earth, solve: &Solve) -> Solve {
     let problem = Problem { ac, earth, controls: solve.controls, ned: solve.ned, heading: solve.heading, spent: Default::default(), most: MOST };
     let (speed, from, rounds) = match &solve.stage {
         Stage::Here { start, .. } => (start.speed, start, FIRST),
-        Stage::Again { at, speed } => (*speed, at, TRIAL),
+        Stage::Again { start, speed, .. } => (*speed, start, FIRST),
+        Stage::Edge { at, from, .. } => (at.speed + (from - at.speed) / 4.0, at, TRIAL),
         Stage::Slower { here } => (fallen(here.speed, -TRADE), here, TRIAL),
         Stage::Faster { here, .. } => (fallen(here.speed, TRADE), here, TRIAL),
         Stage::Between { here, speed } => (*speed, here, TRIAL),
@@ -303,21 +324,35 @@ fn nearer(ac: &Aircraft, earth: &Earth, solve: &Solve) -> Solve {
     }
     let stage = match (solve.stage, found) {
         (Stage::Here { .. }, Ok(here)) => Stage::Slower { here },
-        (Stage::Here { .. }, Err(Unsolved::Stop(at))) => Stage::Again { at, speed: fallen(speed, TRADE) },
+        // Nose up the trim reaches faster speeds, and nose down slower ones.
+        (Stage::Here { start, .. }, Err(Unsolved::Stop(at))) => Stage::Again { start, speed: fallen(speed, TRADE * at.x[TAB].signum()), stop: Some(at.x[TAB].signum()) },
+        // No steady flight so slow, near the stall: perhaps at the faster end.
+        (Stage::Here { start, .. }, Err(_)) => Stage::Again { start, speed: fallen(speed, TRADE), stop: None },
+        (Stage::Again { start, stop: Some(stop), .. }, Ok(at)) => Stage::Edge { at, from: start.speed, stop },
         (Stage::Again { .. }, Ok(p)) => Stage::Done(Some((&p).into())),
-        // As far as the trim goes.
-        (Stage::Again { .. }, Err(Unsolved::Stop(at))) => Stage::Done(Some(Level { tab: at.x[TAB].signum(), ..(&at).into() })),
+        // As far as the trim goes; but near the stall not onto its stop.
+        (Stage::Again { .. }, Err(Unsolved::Stop(at))) if !sim::telemetry(ac, earth, &at.sample).stalled => {
+            Stage::Done(Some(Level { tab: at.x[TAB].signum(), short: true, ..(&at).into() }))
+        }
+        // At its stop, if it gets there on the way to the present speed; if
+        // not, it is the stall that is in the way.
+        (Stage::Edge { at, from, stop }, found) => {
+            let there = found.map_or(at.x[TAB], |p| at.x[TAB] + (p.x[TAB] - at.x[TAB]) * (from - at.speed) / (p.speed - at.speed));
+            let tab = if there * stop >= 1.0 { stop } else { at.x[TAB] };
+            Stage::Done(Some(Level { tab, ..(&at).into() }))
+        }
         (Stage::Slower { here }, found) => Stage::Faster { here, slower: found.ok() },
         (Stage::Faster { here, slower }, found) => {
             let faster = found.ok();
             let points: Vec<&Point> = [slower.as_ref(), Some(&here), faster.as_ref()].into_iter().flatten().collect();
-            let [to, top] = if points.len() > 1 { between(&points) } else { [here.speed; 2] };
-            // Where it flies level already it stays: about the speed of the
-            // least drag, a little more power holds another speed far off.
-            // Well below that speed it does not hold the one it has.
-            let off = Level::from(&here).climb.abs() / LEVEL;
-            let below = (top - here.speed) / (fallen(here.speed, TRADE) - here.speed);
-            Stage::Between { here, speed: here.speed + (to - here.speed) * off.max(below).clamp(0.0, 1.0) }
+            let to = if points.len() > 1 { between(&points) } else { here.speed };
+            // As far on as it climbs or sinks the less for it: where it flies
+            // level already it stays, and below the speed of the least drag,
+            // with power to spare, it would climb the more, faster. To get to
+            // another speed it swings up or down first, for little.
+            let climb = |along: f64, speed: f64| (along * speed / sim::atmosphere::G0).abs();
+            let less = climb(here.along, here.speed) - climb(along(&points, to), to);
+            Stage::Between { here, speed: here.speed + (to - here.speed) * (less / WORTH).clamp(0.0, 1.0) }
         }
         (Stage::Between { here, .. }, found) => Stage::Done(Some((&found.unwrap_or(here)).into())),
         _ => Stage::Done(None),
@@ -334,7 +369,7 @@ pub fn advance(ac: &Aircraft, earth: &Earth, solve: &Solve) -> Solve {
     let problem = Problem { ac, earth, controls: solve.controls, ned: solve.ned, heading: solve.heading, spent: Default::default(), most: usize::MAX };
     let march = |here: Point, direction: f64| Stage::March { here, previous: here, direction, slope: None, growing: 0, steps: 0 };
     let stage = match solve.stage {
-        Stage::Again { .. } | Stage::Slower { .. } | Stage::Faster { .. } | Stage::Between { .. } => solve.stage,
+        Stage::Again { .. } | Stage::Edge { .. } | Stage::Slower { .. } | Stage::Faster { .. } | Stage::Between { .. } => solve.stage,
         Stage::Done(found) => Stage::Done(found),
         // Slower if it decelerates here and that is the front side;
         // otherwise faster.

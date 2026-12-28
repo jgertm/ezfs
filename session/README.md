@@ -285,7 +285,10 @@ One press sets the pitch trim for level flight ([level_trim.rs](src/level_trim.r
 The press also sets the aileron trim and the rudder trim, if the cockpit has them. The wings are then level, and the ball is in the centre.
 
 The trim holds a speed. It holds the altitude only if the power is correct for that speed.
-The press uses the level speed of the power if 50 ft of height or less gives that speed. If not, it goes 50 ft of height toward it.
+A press in level flight keeps the present speed.
+If the power is different, the press goes toward the level speed of that power, by a maximum of 50 ft of height.
+It goes the full distance only if the aircraft then climbs or sinks 50 ft/min less. The aircraft swings up or down on the way.
+Near the stall, a steady flight is not always possible at the present speed. The press then uses a speed that is slightly faster.
 More power than level flight needs then makes the aircraft climb. Less power makes it sink.
 
 Each trim moves to its new position in 1 s, so that a hand can release its force.
@@ -307,6 +310,7 @@ The C172 and the Bf 109 have neither trim, and the PA-28 has no aileron trim. Ho
 In a bank, the trim is still the trim for level wings. The aircraft then sinks slowly.
 
 `//session:level_trim_test` gives the height after 10, 30, and 60 s for each aircraft in seven situations.
+It also presses in level flight at each position of the flaps, from near the stall to the flap limit.
 
 ## Autothrottle
 
