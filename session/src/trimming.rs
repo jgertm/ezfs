@@ -50,6 +50,10 @@ const BANK: f64 = 0.32;
 const STEADY: f64 = 3.0;
 /// How long the words stay for one who does not trim, s.
 const LONG: f64 = 10.0;
+/// How long the words to release the trim stay at least, s. They come only for
+/// one who holds it so long after the words that asked for it.
+const RELEASES: f64 = 1.0;
+const LATE: f64 = 0.6;
 /// What is another flight condition: so much more or less speed, m/s, or
 /// throttle.
 const CHANGES: (f64, f64) = (8.0 * KNOT, 0.15);
@@ -83,6 +87,10 @@ pub struct Trimming {
     asks: bool,
     told: f64,
     asked: Option<Asked>,
+    /// Which way the trim still runs after it is right, + nose up, and since
+    /// when, s.
+    #[serde(default)]
+    past: Option<(f64, f64)>,
 }
 
 impl Trimming {
@@ -106,13 +114,21 @@ impl Trimming {
         let left = (off - runs * REACTS) * self.asked.map_or(way, |a| a.way);
         let told = if !self.asks || moved * way > 0.0 { 0.0 } else { self.told + if heard { dt } else { 0.0 } };
         let asks = may && if self.asks { left > LIGHT && told < LONG } else { anew && steady >= STEADY };
+        // The hand yields a moment after the trim: what it still holds is not new.
+        let steady = if self.asks && left <= LIGHT { 0.0 } else { steady };
         let asked = match () {
             _ if asks => Some(Asked { ias: t.ias, throttle: c.throttle, flaps: c.flaps, way }),
             // Trimmed away: a force that comes later is another one.
             _ if self.asks && left <= LIGHT => None,
             _ => self.asked,
         };
-        Trimming { off, was: Some((c.trim, t.ias)), rate, runs, taken: self.taken + took, steady, asks, told, asked }
+        let past = match self.past {
+            _ if !may || asks => None,
+            None => (self.asks && left <= LIGHT).then_some((self.asked.map_or(way, |a| a.way), 0.0)),
+            // Released in time, nothing is said.
+            Some((way, since)) => (moved * way > 0.0 || (LATE..LATE + RELEASES).contains(&since)).then_some((way, since + dt)),
+        };
+        Trimming { off, was: Some((c.trim, t.ias)), rate, runs, taken: self.taken + took, steady, asks, told, asked, past }
     }
 
     /// The same with other words to read first.
@@ -120,9 +136,16 @@ impl Trimming {
         Trimming { steady: 0.0, ..self }
     }
 
-    /// What it asks for: the trim to the side that the force is held to.
+    /// What it asks for: the trim to the side that the force is held to, and
+    /// then its release.
     pub fn advice(&self) -> Option<Advice> {
-        self.asks.then_some(if self.off > 0.0 { Advice::TrimUp } else { Advice::TrimDown })
+        let past = self.past.filter(|(_, since)| *since >= LATE).map(|(way, _)| if way > 0.0 { Advice::ReleaseUp } else { Advice::ReleaseDown });
+        if self.asks { Some(if self.off > 0.0 { Advice::TrimUp } else { Advice::TrimDown }) } else { past }
+    }
+
+    /// Whether the trim runs now.
+    pub fn runs(&self) -> bool {
+        self.runs.abs() > STILL
     }
 
     /// Whether a push has been trimmed away, or will be when the pilot has

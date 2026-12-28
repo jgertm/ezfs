@@ -228,7 +228,7 @@ mod tests {
         for s in STEPS.iter().filter(|s| s.only.is_none_or(|only| only == family)) {
             let coached = session::tutorial::coached(s);
             let column = if s.name == "intro" { intro } else { steps(foot(&s.done) || coached) };
-            let sentences = sections(s.id).filter_map(|x| said(x, family)).map(|w| (w.to_string(), column));
+            let sentences = sections(s.id).chain(session::tutorial::closed(s.id)).filter_map(|x| said(x, family)).map(|w| (w.to_string(), column));
             // On the way all of the coach's; elsewhere those on the trim.
             let trims = s.trims.is_some() || s.name == "trim";
             let advice = Advice::ALL.into_iter().filter(|a| coached || trims && a.part() == 3).filter_map(|a| words(a.section(), family)).map(|w| (w.replace("{hdg}", "360").replace("{thr}", "100"), column));

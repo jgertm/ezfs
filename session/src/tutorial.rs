@@ -130,6 +130,12 @@ pub fn cards(id: &str) -> impl Iterator<Item = &'static str> + use<> {
     script().iter().filter(move |s| s.id == own).flat_map(|s| &s.lines).map(|(_, words)| words.as_str())
 }
 
+/// The section of a step that begins with less power, for one whose throttle is
+/// closed already: that with an `x` after the step's id.
+pub fn closed(id: &str) -> Option<&'static Section> {
+    script().iter().find(|s| s.id.strip_suffix('x') == Some(id))
+}
+
 /// The sections that a step's sentence is from: its own, then those with a
 /// letter after its id, one for each phase of the step from the second on.
 pub fn sections(id: &'static str) -> impl Iterator<Item = &'static Section> {
@@ -146,6 +152,9 @@ pub fn sentence(run: &Run) -> Option<String> {
     let coach = &run.progress.coach;
     if let Some(advice) = coach.said.advice {
         return words(advice.section(), run.family).map(|w| w.replace("{hdg}", &heading(coach.heading)).replace("{thr}", &format!("{:.0}", coach.power * 100.0)));
+    }
+    if let Some(section) = closed(id).filter(|_| run.progress.closed && run.progress.phase == 0) {
+        return said(section, run.family).map(str::to_string);
     }
     let all: Vec<_> = sections(id).filter_map(|s| said(s, run.family)).collect();
     all.get(run.progress.phase).or(all.first()).map(|w| w.replace("{hdg}", &heading(coach.heading)))
@@ -404,6 +413,9 @@ const SPEAKS: f64 = 4.0;
 /// The throttle for the way down, at most.
 const EASED: f64 = 0.75;
 
+/// The throttle counts as closed at so much, and until it is at so much again.
+const CLOSED: (f64, f64) = (0.02, 0.12);
+
 /// The least time a sentence shows before the step can end or call
 /// a mistake that is not a crash, s.
 pub const READ: f64 = 1.5;
@@ -617,8 +629,8 @@ pub fn marks(run: &Run) -> Vec<Target> {
 fn advice_targets(advice: Advice) -> &'static [Target] {
     use Target::*;
     match advice {
-        Advice::TrimUp | Advice::Falls => &[Readout("trim"), TrimUp],
-        Advice::TrimDown | Advice::Rises => &[Readout("trim"), TrimDown],
+        Advice::TrimUp | Advice::ReleaseUp | Advice::Falls => &[Readout("trim"), TrimUp],
+        Advice::TrimDown | Advice::ReleaseDown | Advice::Rises => &[Readout("trim"), TrimDown],
         a if a.is_power() => &[Power],
         _ => &[],
     }
@@ -696,6 +708,9 @@ pub struct Progress {
     pub met: bool,
     #[serde(default)]
     pub coach: Coach,
+    /// Whether the throttle is closed: no words then ask for less power.
+    #[serde(default)]
+    pub closed: bool,
 }
 
 /// A step written by its name, so that a flight handed over to another
@@ -730,7 +745,7 @@ mod by_name {
 impl Progress {
     /// The start of `step`, nothing done.
     pub fn new(step: usize) -> Progress {
-        Progress { step, since: 0.0, ways: [false; 2], mean: 0.0, peak: 0.0, taps: 0, presses: 0, held: 0.0, from_heading: 0.0, paused: false, stalled: 0.0, tapped: false, phase: 0, met: false, coach: Coach::default() }
+        Progress { step, since: 0.0, ways: [false; 2], mean: 0.0, peak: 0.0, taps: 0, presses: 0, held: 0.0, from_heading: 0.0, paused: false, stalled: 0.0, tapped: false, phase: 0, met: false, coach: Coach::default(), closed: false }
     }
 
     /// The start of `step` with the flight as it is.
@@ -824,6 +839,7 @@ pub fn advance(world: &World, to: &Site, p: &Progress, flight: &Flight, asked: &
     // them while its trim is found and runs.
     let levels = flight.leveling.is_some() || flight.actions.running.is_some();
     p.coach.trim = p.coach.trim.after(&seen, may && !levels, heard, dt);
+    p.closed = flight.controls.throttle <= if p.closed { CLOSED.1 } else { CLOSED.0 };
     let phase = p.phase;
     p.coach = match step.coach {
         // The lesson on trim has words of its own.
@@ -922,8 +938,7 @@ pub fn advance(world: &World, to: &Site, p: &Progress, flight: &Flight, asked: &
             } else if level && off.abs() < trimming::LIGHT {
                 p.mean = 0.0;
             }
-            let advice = if p.mean > 0.0 { Some(Advice::Rises) } else if p.mean < 0.0 { Some(Advice::Falls) } else { None };
-            p.coach.said = p.coach.said.after(advice, false, dt).0;
+            p.coach = p.coach.lets_go(p.mean, dt);
             p.held >= for_s && p.phase == 2
         }
         Done::Traded { slow, fast } => {
@@ -1283,7 +1298,7 @@ pub fn frame(world: &World, to: &Site, run: &Run, flight: &Flight, inputs: &Inpu
             (Run { progress: Progress::at(n, &see(world, &next)), card, arounds: run.arounds + around as u32, ..*run }, next)
         }
         Event::Next => match self::next(run.progress.step, run.family) {
-            Some(n) => (Run { progress: Progress::at(n, &see(world, &next)), card: first_card(n).filter(|_| run.arounds == 0), place: see(world, &next).telemetry.height < STEPS[n].least * FOOT, ..*run }, hold(&next, STEPS[n].hold)),
+            Some(n) => (Run { progress: Progress { coach: if matches!((step.coach, STEPS[n].coach), (Watch::Way(_), Watch::Way(_))) { progress.coach.carried() } else { Coach::default() }, ..Progress::at(n, &see(world, &next)) }, card: first_card(n).filter(|_| run.arounds == 0), place: see(world, &next).telemetry.height < STEPS[n].least * FOOT, ..*run }, hold(&next, STEPS[n].hold)),
             None => (Run { progress, ended: true, ..*run }, next),
         },
     }
@@ -1391,7 +1406,7 @@ mod tests {
         for (n, step) in STEPS.iter().enumerate() {
             for family in [Family::Keys, Family::Mouse, Family::Pad, Family::Stick, Family::Touch] {
                 let advice = crate::arrival::Advice::ALL.iter().map(|a| section(a.section()));
-                for section in sections(step.id).filter(|_| shown(n, family)).chain(advice) {
+                for section in sections(step.id).chain(closed(step.id)).filter(|_| shown(n, family)).chain(advice) {
                     for name in said(section, family).map(keycaps).unwrap_or_default() {
                         assert!(names_a_control(name, family), "{} for {family:?}: [{name}] names no control the game has", section.id);
                     }
