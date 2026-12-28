@@ -11,4 +11,4 @@ licence_statement = "The data.gov record of the National Bridge Inventory, publi
 licence_source = "https://catalog.data.gov/dataset/national-bridge-inventory"
 licence_checked = "2026-11-27"
 url = "https://www.fhwa.dot.gov/bridge/nbi/ascii.cfm"
-use = "What cannot be seen of a bridge: its spans, clearances, materials and lanes."
+use = "Bridges: their spans, clearances, materials and lanes."

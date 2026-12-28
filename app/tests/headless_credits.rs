@@ -40,7 +40,7 @@ fn the_credits_open_and_close() {
     }
     let cie = sources.iter().find(|s| s["name"].as_str().unwrap().contains("CIE 1931")).unwrap();
     assert!(cie["licence"].as_str().unwrap().contains("Creative Commons Attribution-ShareAlike 4.0 International"));
-    assert!(cie["changes"].as_str().unwrap().contains("Not shipped as published"));
+    assert!(cie["changes"].as_str().unwrap().contains("does not contain the published data"));
     let crates = credits["crates"].as_array().unwrap();
     assert!(crates.len() > 20 && crates.iter().any(|c| c["name"] == "wgpu"));
     let rows = pause(sim)["rows"].to_string();

@@ -10,7 +10,7 @@ licence_statement = "The subscription's page and its README state no licence or 
 licence_source = "https://nfdc.faa.gov/webContent/28DaySub/2026-11-26/README.txt, https://www.law.cornell.edu/uscode/text/17/105"
 licence_checked = "2026-11-27"
 url = "https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/"
-use = "Airports: where their runways' ends are, how long and wide they are, their surfaces, markings and lights."
+use = "Airports: the ends, lengths, widths, surfaces, markings and lights of their runways."
 
 [[source]]
 name = "NASR 28-day subscription, class airspace and VFR waypoints"

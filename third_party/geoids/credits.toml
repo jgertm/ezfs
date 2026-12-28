@@ -10,7 +10,7 @@ licence_statement = "PROJ-data, us_nga_README.txt, \"Vertical grid: EGM2008 geoi
 licence_source = "https://raw.githubusercontent.com/OSGeo/PROJ-data/master/us_nga/us_nga_README.txt"
 licence_checked = "2026-11-27"
 url = "https://earth-info.nga.mil/"
-use = "Sea level: the geoid's height above the WGS 84 ellipsoid, world-wide."
+use = "Sea level: the height of the geoid above the WGS 84 ellipsoid, for the full world."
 
 [[source]]
 name = "GEOID18"
@@ -20,7 +20,7 @@ licence_statement = "PROJ-data, us_noaa_README.txt, \"USA GEOID18 model: NAVD88/
 licence_source = "https://raw.githubusercontent.com/OSGeo/PROJ-data/master/us_noaa/us_noaa_README.txt"
 licence_checked = "2026-11-27"
 url = "https://geodesy.noaa.gov/GEOID/GEOID18/"
-use = "Takes US elevation data from NAVD 88 heights to heights above the ellipsoid, during the build."
+use = "The build uses it to change US heights from NAVD 88 to heights above the ellipsoid."
 
 [[source]]
 name = "NADCON5 CONUS adjustment grids, NAD83(1986) through NAD83(2011)"
@@ -30,4 +30,4 @@ licence_statement = "The grid's TIFF copyright tag reads \"Derived from work by 
 licence_source = "https://cdn.proj.org/us_noaa_nadcon5_nad83_2007_nad83_2011_conus.tif"
 licence_checked = "2026-11-28"
 url = "https://geodesy.noaa.gov/NCAT/"
-use = "Transforms Golden Gate lidar and USWTDB horizontal coordinates into NAD83(2011)."
+use = "The build uses it to change Golden Gate lidar and USWTDB positions to NAD83(2011)."

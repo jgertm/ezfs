@@ -11,7 +11,7 @@ licence_source = "https://heasarc.gsfc.nasa.gov/W3Browse/catalog/bsc5p.html, htt
 licence_checked = "2026-11-27"
 url = "https://cdsarc.cds.unistra.fr/viz-bin/cat/V/50"
 use = "The stars: their places, motions, brightness and colours."
-changes = "The build keeps each star's position, proper motion and V magnitude, and works out its colour from its B-V index."
+changes = "The build keeps the position, proper motion and V magnitude of each star. It calculates the colour from the B-V index."
 
 [[source]]
 name = "CIE 1931 colour-matching functions, 2 degree observer"
@@ -22,8 +22,8 @@ licence_statement = "The data set's metadata, CIE_xyz_1931_2deg.csv_metadata.jso
 licence_source = "https://files.cie.co.at/Publications-datasets/CIE_xyz_1931_2deg.csv_metadata.json, https://doi.org/10.25039/CIE.DS.xvudnb9b"
 licence_checked = "2026-11-27"
 url = "https://doi.org/10.25039/CIE.DS.xvudnb9b"
-use = "Turns spectra into the colours of the sky, the sun and the stars, during the build."
-changes = "Not shipped as published: the build integrates the tables against spectra into colour weights and star colours."
+use = "The build uses it to calculate the colours of the sky, the sun and the stars from spectra."
+changes = "The simulator does not contain the published data. The build calculates colour weights and star colours from it."
 
 [[source]]
 name = "TSIS-1 Hybrid Solar Reference Spectrum, version 2"
@@ -35,7 +35,7 @@ licence_source = "https://lasp.colorado.edu/lisird/data/tsis1_hsrs_p1nm"
 licence_checked = "2026-11-27"
 url = "https://lasp.colorado.edu/lisird/data/tsis1_hsrs_p1nm"
 use = "The sun's light, by wavelength, before the atmosphere."
-changes = "Not shipped as published: the build folds the spectrum, at 1 nm, into the renderer's sixteen wavelengths and the sun's colour."
+changes = "The simulator does not contain the published data. The build changes the 1 nm spectrum to the sixteen wavelengths of the renderer and the colour of the sun."
 
 [[source]]
 name = "Ozone absorption cross-sections"
@@ -45,8 +45,8 @@ licence_statement = "Neither the data page nor the file states a licence or term
 licence_source = "https://www.iup.uni-bremen.de/gruppen/molspec/databases/referencespectra/o3spectra2011/, https://www.iup.uni-bremen.de/gruppen/molspec/downloads/serdyuchenkogorshelev5digits.dat"
 licence_checked = "2026-11-27"
 url = "https://www.iup.uni-bremen.de/gruppen/molspec/databases/referencespectra/o3spectra2011/"
-use = "What the ozone layer takes out of sunlight: the blue of twilight."
-changes = "Not shipped as published: the build takes the 293 K cross-sections at the renderer's sixteen wavelengths and into its colour weights."
+use = "The light that the ozone layer absorbs. This makes the twilight blue."
+changes = "The simulator does not contain the published data. The build uses the 293 K cross-sections at the sixteen wavelengths of the renderer and for its colour weights."
 
 [[source]]
 name = "CIE standard illuminant D65"
@@ -57,5 +57,5 @@ licence_statement = "The data set's metadata, CIE_std_illum_D65.csv_metadata_v2.
 licence_source = "https://files.cie.co.at/Publications-datasets/CIE_std_illum_D65.csv_metadata_v2.json, https://doi.org/10.25039/CIE.DS.hjfjmt59"
 licence_checked = "2026-12-01"
 url = "https://doi.org/10.25039/CIE.DS.hjfjmt59"
-use = "The white the land's reflectances are converted to the renderer's colours under, during the build."
-changes = "Not shipped: the build integrates it into a matrix."
+use = "The white light that the build uses to change land reflectances to the colours of the renderer."
+changes = "The simulator does not contain the published data. The build calculates a matrix from it."

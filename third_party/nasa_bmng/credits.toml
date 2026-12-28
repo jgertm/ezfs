@@ -11,4 +11,4 @@ licence_source = "https://assets.science.nasa.gov/content/dam/science/esd/eo/con
 licence_checked = "2026-12-01"
 url = "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/"
 use = "The colour of the land: its surface reflectance by month."
-changes = "Not shipped as published: the build turns the images back into reflectances, converts them to the renderer's colours and averages them onto the terrain's tiles."
+changes = "The simulator does not contain the published data. The build changes the images to reflectances and then to the colours of the renderer. It uses the mean for each part of a terrain tile."

@@ -10,7 +10,7 @@ licence_statement = "The survey's metadata on NOAA's Digital Coast, under its li
 licence_source = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/14673/metadata_ca2025_sanfran_bay.xml"
 licence_checked = "2026-11-27"
 url = "https://www.fisheries.noaa.gov/inport/item/80225"
-use = "Landmark measurements including the Dumbarton Bridge, the transit sheds and cranes at Pier 80, and Naval Air Station Alameda with USS Hornet."
+use = "Measurements of landmarks: the Dumbarton Bridge, the transit sheds and cranes at Pier 80, and Naval Air Station Alameda with USS Hornet."
 
 [[source]]
 name = "2010 USGS Lidar: San Francisco (CA)"
@@ -20,7 +20,7 @@ licence_statement = "Neither NOAA's metadata for the survey nor the USGS metadat
 licence_source = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/1406/metadata_2010_usgs_SanFranBay.xml, https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/1406/2010_usgs_SanFranBay_metadata.xml"
 licence_checked = "2026-11-27"
 url = "https://www.fisheries.noaa.gov/inport/item/50115"
-use = "An independent survey the build's tests hold the first to."
+use = "An independent survey. The tests compare the 2025 survey with it."
 
 [[source]]
 name = "2020 Lidar: Santa Clara County, CA"
@@ -40,7 +40,7 @@ licence_statement = "NOAA lists access constraints as \"None\" and states \"Thes
 licence_source = "https://www.fisheries.noaa.gov/inport/item/49640"
 licence_checked = "2026-11-28"
 url = "https://www.fisheries.noaa.gov/inport/item/49640"
-use = "Measures the Cow Palace arena and its roof, the Golden Gate Bridge deck, and the western Bay Bridge."
+use = "Measurements of the Cow Palace arena and its roof, the Golden Gate Bridge deck, and the western Bay Bridge."
 
 [[source]]
 name = "2018 - 2019 USGS QL2 Lidar: Northern California Wildfires"
@@ -50,4 +50,4 @@ licence_statement = 'NOAA gives "Access Constraints: None" and states "Users sho
 licence_source = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/9036/metadata_ca2018_wildfire_ql2.xml"
 licence_checked = "2026-11-29"
 url = "https://www.fisheries.noaa.gov/inport/item/58957"
-use = "Measures California Memorial Stadium in Berkeley after its renovation."
+use = "Measurements of California Memorial Stadium in Berkeley after its renovation."
