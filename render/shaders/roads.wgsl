@@ -795,6 +795,17 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
         let reaches = road_reach(dqdx, dqdy) > ROAD_NEAR;
         let count = (counts >> select(select(10u, 20u, night), 0u, reaches)) & 1023u;
         let segments = road_table[3];
+        // By day a small pixel reads only the segments whose bands it meets
+        // (`road::grid::Band`); by night a street's light falls farther.
+        let depth = counts >> 30u;
+        let banded = depth != 0u && !night && !reaches;
+        let side = ROAD_SIDE / f32(1u << (depth + ROAD_DENSE - 1u));
+        let ratio = bitcast<f32>(road_table[15]);
+        let held = clamp(q, vec2f(0.0), vec2f(ROAD_SIDE - 1e-3));
+        let from_middle = (held - (floor(held / side) + 0.5) * side) * vec2f(ratio, 1.0);
+        let half_diagonal = 0.5 * side * sqrt(1.0 + ratio * ratio) + 0.01;
+        // Half the pixel, whatever way it lies.
+        let pixel_half = 0.51 * (length(dx) + length(dy)) / spacing + 1e-3;
         // The segment on top, and how much of the pixel segments of
         // other chains cover.
         var best = 0u;
@@ -803,7 +814,16 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
         var best_chain = 0u;
         var others = 0.0;
         for (var n = 0u; n < count; n++) {
-            let s = segments + road_table[first + n] * ROAD_SEGMENT;
+            let reference = road_table[first + n];
+            if banded {
+                let turn = f32(reference >> 25u) * (PI / 128.0);
+                let place = (f32((reference >> 20u) & 31u) * (2.0 / 31.0) - 1.0) * half_diagonal;
+                let share = 1.0 - f32((reference >> 16u) & 15u) / 16.0;
+                if abs(dot(from_middle, vec2f(cos(turn), sin(turn))) - place) > 2.0 * half_diagonal * share * share + pixel_half {
+                    continue;
+                }
+            }
+            let s = segments + (reference & 0xffffu) * ROAD_SEGMENT;
             let segment = road_segment(s);
             let a = segment.a;
             let b = segment.b;
@@ -1131,7 +1151,7 @@ fn road_vehicles(walk: u32, q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, n
         } else {
             break;
         }
-        let s = segments + road_table[first + n] * ROAD_SEGMENT;
+        let s = segments + (road_table[first + n] & 0xffffu) * ROAD_SEGMENT;
         let segment = road_segment(s);
         let entry = (segment.chain >> 16u) & 0x7fffu;
         if entry == 0u {

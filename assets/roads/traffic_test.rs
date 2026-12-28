@@ -323,7 +323,7 @@ fn walked(routed: u32, count: usize) -> Vec<usize> {
 fn the_vehicles_walk_finds_every_segment_on_a_route_in_each_cell() {
     let held = Held::at(ON_101.0, ON_101.1);
     let words = &held.words;
-    let entry = |reference: u32| words[words[3] as usize + reference as usize * grid::SEGMENT_WORDS + 7] >> 16 & 0x7fff;
+    let entry = |reference: u32| words[words[3] as usize + (reference & 0xffff) as usize * grid::SEGMENT_WORDS + 7] >> 16 & 0x7fff;
     let mut cells_with_routes = 0;
     for index in 0..words[9] as usize {
         let listed = grid::listed(words, index);
