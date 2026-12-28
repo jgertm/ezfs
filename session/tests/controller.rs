@@ -465,11 +465,60 @@ fn a_level_trim_not_set_is_not_called_set() {
     }
     f.actions.asked = true;
     f = frame(&ac, f, &mut tracking, pad(&[], &[]));
-    assert!(f.leveling.is_some());
-    while f.leveling.is_some() {
-        f = frame(&ac, f, &mut tracking, pad(&[], &[]));
-    }
+    assert!(f.leveling.is_none());
     assert_eq!(f.actions.level, None);
+}
+
+/// A press of level trim that touches a direction of the hat too, before it,
+/// in it or after it, sets the trim that a clean press does, and moves no
+/// other. A direction pressed afterwards, or held on, trims.
+#[test]
+fn a_press_that_touches_a_direction_is_the_press() {
+    let ac = aircraft("pc21");
+    let (press, up) = (10, 12);
+    // Which buttons are down in each frame; the trims half a second on.
+    let after = |down: &dyn Fn(usize) -> Vec<usize>| {
+        let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
+        f.controls.trim += 0.1;
+        let mut tracking = Tracking::default();
+        f = frame(&ac, f, &mut tracking, pad(&[], &[]));
+        for n in 0..60 {
+            f = frame(&ac, f, &mut tracking, pad(&down(n), &[]));
+        }
+        assert!(f.leveling.is_none());
+        (f.actions.level, f.controls.trim)
+    };
+    let pressed = |n: usize| if (10..18).contains(&n) { vec![press] } else { vec![] };
+    let clean = after(&pressed);
+    assert_eq!(clean.0, Some(true));
+    for (from, to) in [(7, 12), (10, 11), (11, 16), (14, 25), (18, 24)] {
+        let touched = after(&|n| if (from..to).contains(&n) { [pressed(n), vec![up]].concat() } else { pressed(n) });
+        assert_eq!(touched.0, clean.0, "touched from {from} to {to}");
+        // Before the press it moved the aircraft for some frames.
+        assert!((touched.1 - clean.1).abs() < 2e-4, "touched from {from} to {to}: {} and {}", touched.1, clean.1);
+    }
+    let wished = after(&|n| if (40..44).contains(&n) { vec![up] } else { pressed(n) });
+    assert!((wished.1 - clean.1).abs() > 2e-4, "a step afterwards is a wish: {} and {}", wished.1, clean.1);
+    let held = after(&|n| if n >= 10 { [pressed(n), vec![up]].concat() } else { vec![] });
+    assert!((held.1 - clean.1).abs() > 2e-4, "held on, it trims: {} and {}", held.1, clean.1);
+}
+
+/// The same of the hat's sideways directions, the roll trim's.
+#[test]
+fn a_press_that_touches_a_side_moves_no_roll_trim() {
+    for id in ["pc21", "c172sp"] {
+        let ac = aircraft(id);
+        let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
+        let from = f.controls.roll_trim;
+        for n in 0..60 {
+            if n == 10 {
+                f = flight::apply(&ac, &Earth::SMOOTH, &site(), &f, input::Command::LevelTrim);
+            }
+            let keys: Keys = if (7..20).contains(&n) { ["BracketRight".to_string()].into() } else { Keys::new() };
+            f = flight::tick(&ac, &Earth::SMOOTH, &f, &Inputs::new(&keys, &Tracking::default()), 1.0 / 60.0);
+        }
+        assert!((f.controls.roll_trim - from).abs() < 1e-12, "{id}: {} from {from}", f.controls.roll_trim);
+    }
 }
 
 /// The 172 has no aileron or rudder trim: their keys do not disconnect
