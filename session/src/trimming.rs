@@ -73,6 +73,9 @@ pub struct Trimming {
     /// How fast the trim takes the force away now, 1/s.
     #[serde(default)]
     runs: f64,
+    /// The force that the trim has taken away since the step began, + a pull.
+    #[serde(default)]
+    pub taken: f64,
     /// How long a force has been held steadily, s.
     steady: f64,
     /// Whether trim is asked for now, for how long without an answer, s, and
@@ -109,7 +112,7 @@ impl Trimming {
             _ if self.asks && left <= LIGHT => None,
             _ => self.asked,
         };
-        Trimming { off, was: Some((c.trim, t.ias)), rate, runs, steady, asks, told, asked }
+        Trimming { off, was: Some((c.trim, t.ias)), rate, runs, taken: self.taken + took, steady, asks, told, asked }
     }
 
     /// The same with other words to read first.

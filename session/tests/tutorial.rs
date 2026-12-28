@@ -45,7 +45,10 @@ enum Style {
     /// degrees off level after it, and the climb stopped at `level`
     /// ft, after an overshoot. On the way down, the throttle stopped
     /// `power` past the setting in the words, or short of it. The trim held `past` s too long at first.
-    Sloppy { overshoot: f64, bank: f64, level: f64, power: f64, past: f64 },
+    /// One who `levels` presses the trim for level flight instead: where the
+    /// words ask for trim, on each card, a second into each step in the air,
+    /// and a second after each change of the flaps.
+    Sloppy { overshoot: f64, bank: f64, level: f64, power: f64, past: f64, levels: bool },
 }
 
 /// What the learner remembers within a step.
@@ -71,11 +74,15 @@ struct Mind {
     /// The trim's key: which way, 1 nose up, for how many frames the words have
     /// asked for it, and for how many more it is held.
     trims: (f64, i32, i32),
+    /// The trim for level flight pressed now.
+    levels: bool,
+    /// Where a hand on a stick has the controls, and the way of its trim.
+    wants: (Wanted, f64),
 }
 
 impl Mind {
     fn new(step: usize, flight: &Flight, heading: f64) -> Mind {
-        Mind { step, hand: Hand::on(&flight.controls), straight: Straight::from(flight, heading), frames: 0, keep: 0.0, height: 0.0, phase: (0, 0), aim: 0.0, ias: 0.0, power: 0.0, heard: (None, 0), felt: flight.controls.pitch, trims: (0.0, 0, 0) }
+        Mind { step, hand: Hand::on(&flight.controls), straight: Straight::from(flight, heading), frames: 0, keep: 0.0, height: 0.0, phase: (0, 0), aim: 0.0, ias: 0.0, power: 0.0, heard: (None, 0), felt: flight.controls.pitch, trims: (0.0, 0, 0), levels: false, wants: (Wanted { pitch: 0.0, roll: 0.0, yaw: 0.0, throttle: flight.controls.throttle, brake: false }, 0.0) }
     }
 }
 
@@ -99,7 +106,8 @@ fn learn(world: &World, style: Style, run: &Run, flight: &Flight, mind: Mind) ->
     mind.phase = if mind.phase.0 == p.phase { (p.phase, mind.phase.1 + 1) } else { (p.phase, 1) };
     // A card: read, and on.
     if run.card.is_some() {
-        return (Mind { frames: 0, phase: (p.phase, 0), ..mind }, Keys::new(), Asked { chosen: true, ..Asked::default() });
+        let levels = matches!(style, Style::Sloppy { levels: true, .. });
+        return (Mind { frames: 0, phase: (p.phase, 0), levels, ..mind }, Keys::new(), Asked { chosen: true, ..Asked::default() });
     }
     let sloppy = matches!(style, Style::Sloppy { .. });
     // The bank a hand leaves in the steps at height, rad.
@@ -107,6 +115,8 @@ fn learn(world: &World, style: Style, run: &Run, flight: &Flight, mind: Mind) ->
     let idle = Wanted { pitch: 0.0, roll: 0.0, yaw: 0.0, throttle: flight.controls.throttle, brake: false };
     let both = |ways: [bool; 2]| if ways[0] { -0.8 } else { 0.8 };
     let mut asked = Asked::default();
+    (mind.wants, mind.levels) = ((idle, 0.0), false);
+    let off = mind;
     let wanted = match STEPS[p.step].name {
         "intro" => {
             asked.chosen = mind.frames > 30;
@@ -214,17 +224,22 @@ fn learn(world: &World, style: Style, run: &Run, flight: &Flight, mind: Mind) ->
         }
         // Hands off: the autopilot flies, and a hand on the stick would
         // disconnect it.
-        "hold" => return (mind, Keys::new(), asked),
+        "hold" => return (off, Keys::new(), asked),
         "menu" => {
             asked.paused = (30..60).contains(&mind.frames);
-            return (mind, Keys::new(), asked);
+            return (off, Keys::new(), asked);
         }
         "join" | "approach" | "final" | "land" | "stop" | "around" => arrive(style, run, &seen, &mut mind),
         other => panic!("no learner for {other}"),
     };
+    let trim = trims(style, run, flight, &mut mind);
+    if matches!(style, Style::Sloppy { levels: true, .. }) {
+        mind.levels = trim.is_some_and(|_| mind.trims.1 == 31) || !t.on_ground && (mind.frames == 60 || mind.phase.1 == 90);
+        return (Mind { wants: (wanted, 0.0), ..mind }, hands(&wanted, &flight.controls), asked);
+    }
     let mut keys = hands(&wanted, &flight.controls);
-    keys.extend(trims(style, run, flight, &mut mind).map(str::to_string));
-    (mind, keys, asked)
+    keys.extend(trim.map(str::to_string));
+    (Mind { wants: (wanted, trim.map_or(0.0, |k| if k == "KeyG" { 1.0 } else { -1.0 })), ..mind }, keys, asked)
 }
 
 /// The trim key that the learner holds: the one the words name, until
@@ -334,6 +349,22 @@ fn arrive(style: Style, run: &Run, seen: &Seen, mind: &mut Mind) -> Wanted {
     }
 }
 
+/// A stick held where the learner has the controls, with its throttle lever and
+/// its trim hat, as the browser reports it (`input/devices`).
+fn gladiator(mind: &Mind, held: f64, time: f64) -> input::Pad {
+    let (wanted, trim) = mind.wants;
+    let mut axes = vec![0.0; 10];
+    (axes[0], axes[1], axes[5]) = (wanted.roll, wanted.pitch, -wanted.yaw);
+    // At exactly 0 a lever has not said where it is.
+    // The first time it is seen it says where it was: it takes the throttle when it moves.
+    axes[2] = 2.0 * if mind.frames <= 1 { held } else { wanted.throttle } - 1.0 + 1e-6;
+    let mut buttons = vec![0.0; 30];
+    buttons[0] = f64::from(wanted.brake);
+    buttons[5] = f64::from(trim < 0.0);
+    buttons[7] = f64::from(trim > 0.0);
+    input::Pad { id: "VKBsim Gladiator EVO R (Vendor: 231d Product: 0200)".into(), timestamp: time * 1000.0, axes, buttons, ..input::Pad::default() }
+}
+
 /// The steps that end in trim, and the most force left at their end: that for
 /// which the coach asks for trim, 0.04, and twice that on the way down, where a
 /// sloppy pilot's speed changes to the end. Without trim, 0.13 and more is left
@@ -361,13 +392,22 @@ fn fly_on(world: &World, style: Style, family: Family, step: usize, start: Fligh
     let mut run = tutorial::start(world, step, family, &start);
     let (mut flight, mut mind, mut seen) = (start, Mind::new(step, &start, world.site.heading), vec![step]);
     let mut last = (usize::MAX, 0, None);
+    let mut tracking = input::gamepad::Tracking::default();
     for _ in 0..(within / FRAME) as usize {
         if run.ended {
             return Ok((run, seen, flight));
         }
         let (next, keys, asked) = learn(world, style, &run, &flight, mind);
         mind = next;
-        let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
+        let stick = family == Family::Stick;
+        if stick {
+            (tracking, _) = input::gamepad::poll(&tracking, &[gladiator(&mind, flight.controls.throttle, flight.state.time)], &Default::default());
+        }
+        let none = Keys::new();
+        let inputs = if stick { input::Inputs::new(&none, &tracking) } else { input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() } };
+        if mind.levels {
+            flight = session::flight::apply(world.aircraft, world.earth, world.site, &flight, input::Command::LevelTrim);
+        }
         // The keys of the steps that ask for one, pressed half a second in.
         let press = match (STEPS[run.progress.step].name, mind.phase) {
             ("hold", (_, 30)) => Some(input::Command::ToggleAutopilot),
@@ -458,9 +498,9 @@ fn a_learner_at_the_keyboard_flies_the_whole_tutorial() -> Result<(), String> {
 fn sloppy_learners_fly_the_whole_tutorial_without_a_mistake() -> Result<(), String> {
     let (ac, site) = (aircraft(), runway_31());
     let styles = [
-        Style::Sloppy { overshoot: 50.0, bank: 12.0, level: 600.0, power: 0.0, past: 0.15 },
-        Style::Sloppy { overshoot: 45.0, bank: -10.0, level: 1500.0, power: -0.04, past: 0.15 },
-        Style::Sloppy { overshoot: 12.0, bank: 15.0, level: 1100.0, power: 0.04, past: 0.15 },
+        Style::Sloppy { overshoot: 50.0, bank: 12.0, level: 600.0, power: 0.0, past: 0.15, levels: false },
+        Style::Sloppy { overshoot: 45.0, bank: -10.0, level: 1500.0, power: -0.04, past: 0.15, levels: false },
+        Style::Sloppy { overshoot: 12.0, bank: 15.0, level: 1100.0, power: 0.04, past: 0.15, levels: false },
     ];
     // Each also a little faster or slower where a step places the aircraft.
     let flights: Vec<(Style, f64)> = styles.iter().flat_map(|&style| SPREAD.map(|faster| (style, faster))).collect();
@@ -491,7 +531,7 @@ fn clumsy_learners_land_on_the_approach_they_are_on() {
         let step = tutorial::named(name).unwrap();
         let fly = |n: u32| {
             let world = &World { aircraft: &ac, earth: EARTH, site: &site };
-            let style = Style::Sloppy { overshoot: 0.0, bank: 30.0 * unit(n, 0) - 15.0, level: 0.0, power: 0.1 * unit(n, 1) - 0.05, past: 0.3 * unit(n, 3) };
+            let style = Style::Sloppy { overshoot: 0.0, bank: 30.0 * unit(n, 0) - 15.0, level: 0.0, power: 0.1 * unit(n, 1) - 0.05, past: 0.3 * unit(n, 3), levels: false };
             let mut start = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
             start.controls.trim += 0.1 * unit(n, 2) - 0.05;
             let (run, ..) = fly_on(world, style, Family::Keys, step, start, 1000.0, 0.0).map_err(|e| format!("{style:?}: {e}"))?;
@@ -504,6 +544,111 @@ fn clumsy_learners_land_on_the_approach_they_are_on() {
     }
 }
 
+/// One who presses the trim for level flight wherever the coach asks for trim
+/// has done what it asks: it does not ask again, and the lesson on trim
+/// goes on.
+#[test]
+fn a_press_of_level_trim_answers_the_coach() -> Result<(), String> {
+    let (ac, site) = (aircraft(), runway_31());
+    let world = &World { aircraft: &ac, earth: EARTH, site: &site };
+    let style = Style::Sloppy { overshoot: 12.0, bank: 5.0, level: 1100.0, power: 0.0, past: 0.0, levels: true };
+    for family in [Family::Keys, Family::Stick] {
+        let (run, seen, flight) = fly(world, style, family, 0, 1500.0, 0.0).map_err(|e| format!("{family:?}: {e}"))?;
+        lands(&flight);
+        assert_eq!((run.mistakes, seen), (0, in_order().into_iter().filter(|&n| STEPS[n].only.is_none_or(|only| only == family)).collect()), "{family:?}");
+    }
+    Ok(())
+}
+
+/// The lesson on trim with the hands off the stick: each way out of a trim that
+/// needs no push. A press of level trim on a card does nothing: the lesson
+/// begins out of trim. A press in the step, and the trim held without a push,
+/// go on to its end.
+#[test]
+fn the_lesson_on_trim_ends_for_one_who_never_pushes() -> Result<(), String> {
+    let (ac, site) = (aircraft(), runway_31());
+    let world = &World { aircraft: &ac, earth: EARTH, site: &site };
+    let step = tutorial::named("trim").unwrap();
+    let start = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
+    let level = |f: &Flight| session::flight::apply(&ac, EARTH, &site, f, input::Command::LevelTrim);
+    for (what, on_card, after) in [("on a card", true, None), ("in the step", false, Some(true)), ("by hand", false, Some(false))] {
+        let (mut run, mut flight, mut time) = (tutorial::start(world, step, Family::Pad, &start), start, 0.0);
+        while run.card.is_some() {
+            flight = if on_card { level(&flight) } else { flight };
+            (run, flight) = tutorial::frame(world, &runway_30(), &run, &flight, &input::Inputs { keys: &Keys::new(), pad: None, pad_before: None, duty: Default::default() }, &Asked { chosen: true, ..Asked::default() }, FRAME);
+        }
+        if on_card {
+            for _ in 0..(3.0 / FRAME) as usize {
+                (run, flight) = tutorial::frame(world, &runway_30(), &run, &flight, &input::Inputs { keys: &Keys::new(), pad: None, pad_before: None, duty: Default::default() }, &Asked::default(), FRAME);
+            }
+            let up = see(world, &flight).telemetry.vertical_speed / 0.3048 * 60.0;
+            assert!(flight.controls.trim == start.controls.trim && run.progress.phase == 0 && up > 300.0, "{what}: trim {:+.3}, {up:.0} ft/min", flight.controls.trim);
+            continue;
+        }
+        let mut mind = Mind::new(step, &flight, site.heading);
+        while run.progress.step == step {
+            let t = see(world, &flight).telemetry;
+            // The trim first, and only then what the words say.
+            let keys: Keys = if after == Some(true) { Keys::new() } else if time < 2.0 { ["KeyT".to_string()].into() } else {
+                let (next, keys, _) = learn(world, Style::Careful, &run, &flight, mind);
+                mind = next;
+                keys
+            };
+            flight = if after == Some(true) && (time * 60.0) as usize == 60 { level(&flight) } else { flight };
+            (run, flight) = tutorial::frame(world, &runway_30(), &run, &flight, &input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() }, &Asked::default(), FRAME);
+            time += FRAME;
+            assert!(run.mistakes == 0 && time < 120.0, "{what}: phase {} after {time:.0} s, {:.0} ft/min, trim {:+.3}", run.progress.phase, t.vertical_speed * 196.85, flight.controls.trim);
+        }
+        println!("{what}: {time:.0} s");
+    }
+    Ok(())
+}
+
+/// The throttle closed 130 ft above the runway, off the heading too: within two
+/// seconds the coach asks for power, whatever it says of the turn, and no card
+/// stops the flight from there to the runway.
+#[test]
+fn power_near_the_ground_comes_before_a_turn() -> Result<(), String> {
+    let (ac, site) = (aircraft(), runway_31());
+    let world = &World { aircraft: &ac, earth: EARTH, site: &site };
+    let step = tutorial::named("final").unwrap();
+    assert_eq!(tutorial::cards(STEPS[tutorial::named("land").unwrap()].id).count(), 0);
+    let start = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), Place::Final { out: 650.0, knots: 65.0, flaps: 1.0 })?;
+    let (mut run, mut flight) = (read(tutorial::start(world, step, Family::Keys, &start)), start);
+    let mut hand = Hand::on(&flight.controls);
+    let (mut closed, mut turns) = (None, false);
+    for frame in 0..(20.0 / FRAME) as usize {
+        let time = frame as f64 * FRAME;
+        let seen = see(world, &flight);
+        let up = seen.telemetry.altitude - tutorial::arrival(world, &runway_30()).field;
+        // Off to the left until the coach says so, and then the throttle closed.
+        let (next, pitch) = hand.hold(&seen, start_pitch(world, &start));
+        hand = next;
+        let said = run.progress.coach.said.advice;
+        turns |= said == Some(Advice::Right);
+        if turns && closed.is_none() && up < 130.0 * 0.3048 {
+            closed = Some(time);
+        }
+        let throttle = if closed.is_some() { 0.0 } else { start.controls.throttle };
+        let keys = hands(&Wanted { pitch, roll: bank(&seen, if turned(runway_30().heading, seen.telemetry.heading) > -0.2 { -0.1 } else { 0.0 }), yaw: 0.0, throttle, brake: false }, &flight.controls);
+        let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
+        (run, flight) = tutorial::frame(world, &runway_30(), &run, &flight, &inputs, &Asked::default(), FRAME);
+        if let Some(from) = closed {
+            if run.progress.coach.said.advice.is_some_and(Advice::is_power) {
+                println!("power after {:.1} s, {:.0} ft up", time - from, up / 0.3048);
+                assert!(time - from < 2.0, "power after {:.1} s", time - from);
+                return Ok(());
+            }
+        }
+    }
+    Err(format!("no word on power; closed at {closed:?}"))
+}
+
+/// The attitude that a flight starts with, rad.
+fn start_pitch(world: &World, start: &Flight) -> f64 {
+    see(world, start).telemetry.pitch
+}
+
 /// One who holds the trim key much too long goes past, is told so, trims back
 /// and lets go.
 #[test]
@@ -512,7 +657,7 @@ fn a_learner_who_trims_too_far_comes_back() -> Result<(), String> {
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
     let step = tutorial::named("trim").unwrap();
     for past in [0.0, 0.3, 0.5, 0.6] {
-        let style = Style::Sloppy { overshoot: 0.0, bank: 0.0, level: 0.0, power: 0.1, past };
+        let style = Style::Sloppy { overshoot: 0.0, bank: 0.0, level: 0.0, power: 0.1, past, levels: false };
         let start = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
         let (mut run, mut flight, mut mind) = (tutorial::start(world, step, Family::Keys, &start), start, Mind::new(step, &start, site.heading));
         let (mut time, mut least, mut falls) = (0.0, f64::INFINITY, false);
@@ -539,7 +684,7 @@ fn an_approach_that_is_too_high_goes_around_and_lands() -> Result<(), String> {
     let (ac, site) = (aircraft(), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
     let at = |name: &str| tutorial::named(name).unwrap();
-    for (style, faster) in [Style::Careful, Style::Sloppy { overshoot: 0.0, bank: 12.0, level: 0.0, power: 0.0, past: 0.15 }].into_iter().flat_map(|style| SPREAD.map(|faster| (style, faster))) {
+    for (style, faster) in [Style::Careful, Style::Sloppy { overshoot: 0.0, bank: 12.0, level: 0.0, power: 0.0, past: 0.15, levels: false }].into_iter().flat_map(|style| SPREAD.map(|faster| (style, faster))) {
         let mut start = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), Place::Final { out: 1300.0, knots: 75.0 + faster, flaps: 1.0 / 3.0 })?;
         start.state.pos += start.state.pos.normalize() * 80.0;
         let (run, seen, flight) = fly_on(world, style, Family::Keys, at("final"), start, 900.0, faster).map_err(|e| format!("{style:?}: {e}"))?;

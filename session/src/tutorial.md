@@ -190,7 +190,7 @@ mouse: MOVE THE MOUSE AWAY FROM YOU A LITTLE TO KEEP THE VS NEAR 0. THE NOSE RIS
 pad: PUSH [L STICK] FORWARD A LITTLE TO KEEP THE VS NEAR 0. THE NOSE RISES WHEN YOU STOP THE PUSH.
 stick: PUSH [STICK] FORWARD A LITTLE TO KEEP THE VS NEAR 0. THE NOSE RISES WHEN YOU STOP THE PUSH.
 touch: SLIDE [PITCH · ROLL] UP A LITTLE TO KEEP THE VS NEAR 0. KEEP YOUR THUMB THERE.
-done (not shown): a steady push, with the vertical speed within 700 ft/min of zero, for 3 s. The learner feels what the trim is for.
+done (not shown): a steady push, with the vertical speed within 700 ft/min of zero, for 3 s. The learner feels what the trim is for. One who has trimmed already, and lets go in level flight for 5 s, goes on to 11c. One who trims the push away without it goes on to 11b. So does a press of level trim at once, from here and from 11b.
 
 ## 11b trim
 keys: HOLD [T] TO TRIM THE NOSE DOWN. RELEASE [T] WHEN THE VS STAYS NEAR 0 AND YOU DO NOT NEED [W].
@@ -423,7 +423,9 @@ text: LAND WITH THE FLAPS AT 30° AND THE AIRSPEED AT 65 KNOTS.
 text: DO NOT SET THE FLAPS TO 30° WHEN THE AIRSPEED IS MORE THAN 85 KNOTS.
 text: ONE POINT ON THE GROUND DOES NOT MOVE IN THE PICTURE. THE AIRCRAFT FLIES TOWARD THIS POINT.
 text: KEEP THIS POINT AT THE START OF THE RUNWAY.
-done (not shown): the aiming point: AFH chapter 9, p. 9-4. The POH gives 60 to 70 KIAS for an approach with the flaps down, and 85 as the limit.
+text: WHEN YOU ARE 20 FEET ABOVE THE RUNWAY, CLOSE THE THROTTLE.
+text: THEN RAISE THE NOSE SLOWLY. THE MAIN WHEELS MUST TOUCH THE RUNWAY FIRST.
+done (not shown): the last two are for the landing, and are read here: no card stops the flight near the ground. The round out, or flare, from 10 to 20 ft: AFH p. 9-8. The aiming point: AFH chapter 9, p. 9-4. The POH gives 60 to 70 KIAS for an approach with the flaps down, and 85 as the limit.
 
 ## 21 final
 keys: HOLD [F] FOR A SHORT TIME TO DECREASE THE ENGINE POWER. WAIT UNTIL THE IAS IS LESS THAN 80 KNOTS.
@@ -444,11 +446,6 @@ done (not shown): the flap lever at 30 degrees.
 ## 21c aim
 text: RAISE OR LOWER THE NOSE TO KEEP THE IAS AT 65 KNOTS. ADJUST THE THROTTLE TO STAY ON THE LINE.
 done (not shown): 100 ft above the runway. An approach that is not stable below 300 ft is given up (step 24): AFH p. 9-6.
-
-## 22w why
-text: WHEN YOU ARE 20 FEET ABOVE THE RUNWAY, CLOSE THE THROTTLE.
-text: THEN RAISE THE NOSE SLOWLY. THE MAIN WHEELS MUST TOUCH THE RUNWAY FIRST.
-done (not shown): the round out, or flare, from 10 to 20 ft: AFH p. 9-8.
 
 ## 22 land
 text: KEEP THE IAS AT 65 KNOTS. FOLLOW THE LINE UNTIL YOU ARE 20 FEET ABOVE THE RUNWAY.
