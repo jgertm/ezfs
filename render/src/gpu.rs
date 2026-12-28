@@ -7329,7 +7329,7 @@ pub struct Renderer {
     cascades_buffer: wgpu::Buffer,
     /// The rotors' uniform (`RotorsUniform`), written every frame.
     rotors_buffer: wgpu::Buffer,
-    cascades: Option<[shadow::Cascade; shadow::CASCADES]>,
+    cascades: Option<shadow::Made>,
     /// What the frame being drawn chose its casters from
     /// (`shadow_casting`).
     casting_seen: Option<CastingSeen>,
@@ -8715,7 +8715,10 @@ impl Renderer {
             *slot = new;
         }
         self.targets = bind_targets(&self.device, &self.layouts, held, &self.tone_buffer, &self.tables);
+        // The shadow maps' grid goes on: only the weather has changed.
+        let grid = self.cascades;
         self.drop_kept_clouds();
+        self.cascades = grid;
     }
 
     /// Copies the clouds resolved into what is kept of them, for the
@@ -8746,8 +8749,10 @@ impl Renderer {
     /// Forgets the clouds kept from the frames before: after a cut, a
     /// new scene or start, the next frame's clouds are its own. And the
     /// sky-view table, which is made again: a still is drawn from tables
-    /// made for it.
+    /// made for it. And the grid of the shadow maps, which goes on from
+    /// frame to frame.
     pub fn drop_kept_clouds(&mut self) {
+        self.cascades = None;
         self.clouds_kept = None;
         self.clouds_kept_for = 0;
         self.dark_seen = None;
@@ -9860,11 +9865,17 @@ impl Renderer {
         seen
     }
 
+    /// The cascades of the landmarks' shadow maps in the next frame, for a
+    /// camera at `camera`, ECEF, with the sun towards `sun`.
+    pub fn cascades(&self, camera: glam::DVec3, sun: Vec3) -> [shadow::Cascade; shadow::CASCADES] {
+        shadow::cascades_after(self.cascades.as_ref(), camera, sun, self.tuning.cascade_size)
+    }
+
     /// What the last frame drew into the shadow maps, and what it drew
     /// in sight: for a test that no shadow in the picture is missing
     /// (app/tests/headless_shadow_pop.rs).
     pub fn shadow_casting(&self) -> Option<shadow::Casting> {
-        let (seen, cascades) = (self.casting_seen.as_ref()?, self.cascades?);
+        let (seen, cascades) = (self.casting_seen.as_ref()?, self.cascades?.cascades);
         let b = &self.bridges;
         let drawn: ids::KeySet<u64> = b.drawn.keys.iter().copied().chain(b.split.tiles.iter().map(|tile| tile.0)).collect();
         // Each cell of each tile with something in it, and whether the
@@ -10701,7 +10712,7 @@ impl Renderer {
         // none looks up the landmarks' where it lights nothing so near.
         let sunlit_from = self.sunlit_from(view);
         let no_shadows = self.tuning.no_shadows || sunlit_from == f32::INFINITY;
-        let last = shadow::cascades_of(view.camera_pos, view.sun.direction, self.tuning.cascade_size)[shadow::CASCADES - 1];
+        let last = self.cascades(view.camera_pos, view.sun.direction)[shadow::CASCADES - 1];
         let no_landmark_shadow = self.tuning.no_landmark_shadow || f64::from(sunlit_from) > shadow::shaded_to(&last);
         uniform.tuning[0] = Tuning { no_shadows, no_landmark_shadow, ..self.tuning }.bits();
         uniform.tuning[2] = self.tuning.roads_far;
@@ -10889,8 +10900,8 @@ impl Renderer {
             .write_buffer(&self.aircraft.uniform, 0, bytemuck::cast_slice(&nodes));
         // The landmarks' shadow maps, and where each landmark drawn or
         // casting a shadow is: once, for every draw of it.
-        let cascades = shadow::cascades_of(view.camera_pos, view.sun.direction, self.tuning.cascade_size);
-        self.cascades = Some(cascades);
+        let cascades = self.cascades(view.camera_pos, view.sun.direction);
+        self.cascades = Some(shadow::Made { camera: view.camera_pos, sun: view.sun.direction, size: self.tuning.cascade_size, cascades });
         // The discs are lit at their corners, wherever the camera looks.
         let discs: Vec<(Vec3, f32)> = rotors.iter().filter(|rotor| rotor.hub[3] > 0.0).map(|rotor| (Vec3::from_slice(&rotor.hub), 1.5 * rotor.first[3])).collect();
         let sight = shadow::Sight::new(view.sun.direction, view.camera_rot, (view.fov_y * 0.5).tan(), self.picture.0 as f32 / self.picture.1 as f32);
