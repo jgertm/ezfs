@@ -95,10 +95,8 @@ pub enum Outcome {
     Sinks,
     /// Set as far as the trim goes, and that is not enough.
     Stop,
-    /// Not set.
-    OnGround,
-    Stalled,
-    Autopilot,
+    /// Not set: on the ground, stalled, with the autopilot on, or with no
+    /// steady flight to be had.
     Unable,
 }
 
@@ -114,22 +112,6 @@ impl Outcome {
             climb if climb > LEVEL => Outcome::Climbs,
             climb if climb < -LEVEL => Outcome::Sinks,
             _ => Outcome::Level,
-        }
-    }
-
-    /// What the screen says, with the throttle where it is.
-    pub fn says(self, throttle: f64) -> &'static str {
-        match self {
-            Outcome::Level => "TRIM: LEVEL",
-            Outcome::Climbs if throttle > 0.0 => "CLIMBS: DECREASE THROTTLE",
-            Outcome::Climbs => "TRIM: CLIMBS",
-            Outcome::Sinks if throttle < 1.0 => "SINKS: INCREASE THROTTLE",
-            Outcome::Sinks => "TRIM: SINKS",
-            Outcome::Stop => "TRIM: AT ITS LIMIT",
-            Outcome::OnGround => "NO TRIM: ON THE GROUND",
-            Outcome::Stalled => "NO TRIM: STALLED",
-            Outcome::Autopilot => "NO TRIM: AUTOPILOT ON",
-            Outcome::Unable => "NO TRIM: NOT STEADY",
         }
     }
 }

@@ -30,7 +30,6 @@ pub mod tutorial;
 pub mod actions;
 pub mod autopilot;
 pub mod autothrottle;
-pub mod flaps_up;
 pub mod fms;
 pub mod head;
 pub mod level_trim;

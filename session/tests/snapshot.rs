@@ -189,7 +189,7 @@ fn a_snapshot_of_an_older_build_resumes_and_another_format_does_not() {
     older["flight"]["observer"] = serde_json::json!({
         "eye": old_eye, "along": [1.0, 0.0, 0.0], "since": 0.0
     });
-    for field in ["lights", "parking_brake", "loads", "turn", "carried", "idle_released", "flaps_up", "eyes"] {
+    for field in ["lights", "parking_brake", "loads", "turn", "carried", "idle_released", "eyes"] {
         older["flight"].as_object_mut().unwrap().remove(field).expect(field);
     }
     older["flight"]["look"].as_object_mut().unwrap().remove("lock").expect("lock");
@@ -202,6 +202,8 @@ fn a_snapshot_of_an_older_build_resumes_and_another_format_does_not() {
     for jet in older["flight"]["state"]["jets"].as_array_mut().unwrap() {
         jet.as_object_mut().unwrap().remove("reverse").expect("reverse");
     }
+    // A part of the flight that is no longer there.
+    older["flight"]["flaps_up"] = serde_json::json!({"on": true, "faster": 1.0, "excess": 0.1, "slope": 0.0});
     let resumed = restore(&older.to_string(), &on).expect("an older snapshot resumes").0;
     assert!(!resumed.controls.damper_off);
     assert_eq!(resumed.state.pos, flight.state.pos);

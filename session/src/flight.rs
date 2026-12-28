@@ -137,9 +137,6 @@ pub struct Flight {
     /// The FMS, while there is a path to fly (`fms`).
     #[serde(default)]
     pub fms: crate::fms::Fms,
-    /// The cue to raise the flaps (`flaps_up`).
-    #[serde(default)]
-    pub flaps_up: crate::flaps_up::Cue,
     /// Which of `actions::MAP_RANGES` the cockpit's map has.
     #[serde(default = "map_range")]
     pub map_range: u8,
@@ -247,7 +244,6 @@ impl Flight {
             autothrottle: Default::default(),
             auto_rudder: Default::default(),
             past: Default::default(),
-            flaps_up: Default::default(),
             eyes: Default::default(),
             wreck: None,
             idle_released: false,
@@ -703,7 +699,7 @@ fn leveled(ac: &Aircraft, earth: &Earth, flight: &Flight) -> Flight {
     let mut next = *flight;
     (next.actions.level, next.actions.running) = (None, None);
     if flight.autopilot.engaged {
-        next.actions.level = Some((Outcome::Autopilot, flight.state.time));
+        next.actions.level = Some(Outcome::Unable);
         return next;
     }
     // The step of a direction that the press touched on its way.
@@ -857,12 +853,7 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
         if let Some(found) = solve.outcome() {
             next.leveling = None;
             if !next.autopilot.engaged {
-                let refused = || match sim::telemetry(ac, earth, &flight.state) {
-                    t if t.on_ground => Outcome::OnGround,
-                    t if t.stalled => Outcome::Stalled,
-                    _ => Outcome::Unable,
-                };
-                next.actions.level = Some((found.as_ref().map_or_else(refused, Outcome::of), flight.state.time));
+                next.actions.level = Some(found.as_ref().map_or(Outcome::Unable, Outcome::of));
                 next.actions.running = found.map(|level| ([level.tab, level.roll_trim, level.yaw_trim], RUN));
             }
         }
@@ -981,7 +972,6 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
     // turns in the simulation (`State::propeller_angle`).
     let simulated = steps * DT;
     let past = flight.past.after(ac, earth, (&flight.state, &state), &controls, &telemetry, simulated);
-    let flaps_up = flight.flaps_up.after(ac, &flight.state, (&state, &telemetry), (controls.flaps, !fms.engaged && !autothrottle.engaged()), simulated);
     let rolling = if telemetry.on_ground { (state.att.conjugate() * state.vel).x } else { 0.0 };
     Flight {
         state,
@@ -999,7 +989,6 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
         auto_rudder,
         past,
         fms,
-        flaps_up,
         ..next
     }
 }

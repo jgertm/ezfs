@@ -29,9 +29,9 @@ pub struct State {
     /// the flight, which has the earth to solve it on (`flight::fly`).
     #[serde(skip)]
     pub asked: bool,
-    /// How the last trim for level flight came out, and when, `State::time`.
+    /// How the last trim for level flight came out.
     #[serde(skip)]
-    pub level: Option<(Outcome, f64)>,
+    pub level: Option<Outcome>,
     /// Where the pitch, the roll and the yaw trim are on their way to, and how
     /// long it still takes, s (`flight::RUN`).
     #[serde(skip)]
@@ -189,16 +189,6 @@ pub(crate) fn has(ac: &Aircraft, action: Action) -> bool {
     }
 }
 
-/// How long the screen says how a trim for level flight came out, s.
-const SAID: f64 = 4.0;
-
-/// What the screen says of the last trim for level flight, for a while, and
-/// whether the aircraft now flies level.
-pub fn trimmed(flight: &Flight) -> Option<(&'static str, bool)> {
-    let (outcome, at) = flight.actions.level?;
-    (flight.leveling.is_none() && flight.state.time < at + SAID).then(|| (outcome.says(flight.controls.throttle), outcome == Outcome::Level))
-}
-
 /// What the list holds for the aircraft, in its order: what the flight
 /// goes by. `rows` is the same list as it is drawn.
 pub fn listed(ac: &Aircraft) -> Vec<Action> {
@@ -281,10 +271,10 @@ fn row(ac: &Aircraft, flight: &Flight, action: Action) -> Row {
             2,
             match (flight.leveling.is_some(), flight.actions.level) {
                 (true, _) => "...",
-                (false, Some((Outcome::Level | Outcome::Stop, _))) => "set",
-                (false, Some((Outcome::Climbs, _))) => "climbs",
-                (false, Some((Outcome::Sinks, _))) => "sinks",
-                (false, Some(_)) => "unable",
+                (false, Some(Outcome::Level | Outcome::Stop)) => "set",
+                (false, Some(Outcome::Climbs)) => "climbs",
+                (false, Some(Outcome::Sinks)) => "sinks",
+                (false, Some(Outcome::Unable)) => "unable",
                 (false, None) => "",
             }
             .to_string(),

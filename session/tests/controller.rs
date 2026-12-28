@@ -463,7 +463,7 @@ fn a_level_trim_not_set_is_not_called_set() {
     f.actions.asked = true;
     f = frame(&ac, f, &mut tracking, pad(&[], &[]));
     assert!(f.leveling.is_none());
-    assert_eq!(actions::trimmed(&f), Some(("NO TRIM: AUTOPILOT ON", false)));
+    assert_eq!(f.actions.level, Some(session::level_trim::Outcome::Unable));
 }
 
 /// A press of level trim that touches a direction of the hat too, before it,
@@ -483,7 +483,7 @@ fn a_press_that_touches_a_direction_is_the_press() {
             f = frame(&ac, f, &mut tracking, pad(&down(n), &[]));
         }
         assert!(f.leveling.is_none());
-        (f.actions.level.map(|(outcome, _)| outcome), f.controls.trim)
+        (f.actions.level, f.controls.trim)
     };
     let pressed = |n: usize| if (10..18).contains(&n) { vec![press] } else { vec![] };
     let clean = after(&pressed);
