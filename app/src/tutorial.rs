@@ -665,6 +665,13 @@ pub(crate) fn below(app: &App, frame: &Frame) -> f32 {
     top + (typeset::card_band() - typeset::TOP + 6.0) * u
 }
 
+/// The same for a lesson's panel (`panel`), whose band is the tallest that
+/// it can be: with its gauges it has no title.
+pub(crate) fn panel_below(app: &App, frame: &Frame) -> f32 {
+    let (_, top, _, u) = place(app, frame, Some(typeset::band(true)));
+    top + (typeset::band(true) - typeset::TOP + 6.0) * u
+}
+
 /// A word of a sentence, or a control's name in its keycap.
 fn word(frame: &mut Frame, word: &typeset::Word, x: f32, y: f32, color: [f32; 4]) {
     let size = frame.text_size;

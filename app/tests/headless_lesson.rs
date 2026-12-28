@@ -70,6 +70,25 @@ fn an_address_starts_a_lesson_and_the_mark_leads_through_its_first_step() {
     assert!(lesson(&sim)["words"].as_str().unwrap().contains("[A]"), "{}", lesson(&sim));
 }
 
+/// Upright and across, on the smallest phones, the panel is clear of the
+/// radar with each lesson's words, and with the coach's gauges.
+#[test]
+fn between_the_touch_controls_the_radar_is_below_the_panel() {
+    for (size, css) in [((750, 1106), (375.0, 553.0)), ((1334, 750), (667.0, 375.0))] {
+        let mut sim = loaded(&format!("?aircraft=f4u&mode=combat&lesson=break&date=2026-04-20&time=17:30&stepped={RATE}&camera=cockpit&{}", headless::PLAIN), size);
+        sim.show_touch(Some(css));
+        until(&mut sim, 900, "the lesson on its ground", |sim| data(sim, "data-combat")["ready"] == true && sim.lesson_and_radar().is_some());
+        for stands in [true, false] {
+            if !stands {
+                begun(&mut sim, 0);
+            }
+            frames(&mut sim, 2);
+            let (panel, [_, top, _, height]) = sim.lesson_and_radar().expect("a panel and the radar");
+            assert!(top >= panel && top + height < 0.7 * size.1 as f32, "{css:?} {stands}: panel to {panel}, radar {top} to {}", top + height);
+        }
+    }
+}
+
 #[test]
 fn a_mistake_starts_the_step_again_and_the_menu_starts_and_ends_lessons() {
     let mut sim = start("");

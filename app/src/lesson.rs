@@ -54,6 +54,14 @@ pub(crate) struct State {
     shown: Option<String>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+impl State {
+    /// The one that runs.
+    pub(crate) fn running(&self) -> Option<Run> {
+        self.run
+    }
+}
+
 /// Whether a lesson runs.
 pub(crate) fn runs(app: &App) -> bool {
     app.lesson.run.is_some()
@@ -285,6 +293,34 @@ fn gauges(seen: &lessons::coach::Seen, indicated: f64) -> [Gauge; 3] {
     })
 }
 
+/// The panel of the lesson that runs. Gives its lower edge, renderer pixels.
+pub(crate) fn panel(app: &App, frame: &mut Frame, run: &Run) -> f32 {
+    let count = if run.lesson().reps > 1 { format!("{} / {}", run.rep + 1, run.lesson().reps) } else { String::new() };
+    // While the flight stands for the words, a bar that runs out.
+    let waits = (run.reads > 0.0).then_some((run.reads / READS) as f32);
+    // With the touch controls the gauges take the title's row, so not while
+    // the flight stands.
+    let room = !(run.stands() && crate::touch::layout(app).is_some());
+    let seen = run.coach.seen.filter(|_| run.lesson().coached);
+    let shown = if run.hunted() {
+        breaks(app, run).filter(|_| !run.stands()).map(|(g, on)| (Vec::from(g), Some(on)))
+    } else {
+        seen.map(|seen| (Vec::from(gauges(&seen, indicated(app))), run.coach.advice.and_then(|a| a.part()).map(|p| p as usize)))
+    };
+    let shown = shown.filter(|_| room);
+    crate::tutorial::panel(app, frame, name(run.lesson), &count, &sentence(app, run), waits, shown.as_ref().map(|(g, on)| (&g[..], *on)))
+}
+
+/// How far down the picture that panel can go with the touch controls,
+/// renderer pixels: the radar and the bar go below it, in their narrow
+/// column. 0 where it has the middle of a wide picture to itself.
+pub(crate) fn below(app: &App, frame: &Frame) -> f32 {
+    if !runs(app) || crate::touch::layout(app).is_none() {
+        return 0.0;
+    }
+    crate::tutorial::panel_below(app, frame)
+}
+
 /// The lines in the world and the panel over the flight. Nothing while
 /// paused.
 pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
@@ -295,20 +331,7 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         crate::tutorial::panel(app, frame, name(*lesson), "", words, None, None);
     }
     let Some(run) = app.lesson.run else { return };
-    let count = if run.lesson().reps > 1 { format!("{} / {}", run.rep + 1, run.lesson().reps) } else { String::new() };
-    // While the flight stands for the words, a bar that runs out.
-    let waits = (run.reads > 0.0).then_some((run.reads / READS) as f32);
-    // With the touch controls the gauges take the title's row, so not while
-    // the flight stands.
-    let room = !(run.stands() && crate::touch::layout(app).is_some());
-    let seen = run.coach.seen.filter(|_| run.lesson().coached);
-    let shown = if run.hunted() {
-        breaks(app, &run).filter(|_| !run.stands()).map(|(g, on)| (Vec::from(g), Some(on)))
-    } else {
-        seen.map(|seen| (Vec::from(gauges(&seen, indicated(app))), run.coach.advice.and_then(|a| a.part()).map(|p| p as usize)))
-    };
-    let shown = shown.filter(|_| room);
-    let foot = crate::tutorial::panel(app, frame, name(run.lesson), &count, &sentence(app, &run), waits, shown.as_ref().map(|(g, on)| (&g[..], *on)));
+    let foot = panel(app, frame, &run);
     lines(view, frame, &aid(app), foot);
     if run.again > 0.0 {
         crate::tutorial::try_again(frame);

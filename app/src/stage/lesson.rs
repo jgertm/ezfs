@@ -15,6 +15,10 @@ pub(crate) fn runs(_: &App) -> bool {
     false
 }
 
+pub(crate) fn below(_: &App, _: &Frame) -> f32 {
+    0.0
+}
+
 pub(crate) fn stands(_: &State) -> bool {
     false
 }

@@ -451,11 +451,12 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     let middle = [w / 2.0, h / 2.0];
     let on_screen = |v: Vec3| [middle[0] + v.x / v.z * f, middle[1] - v.y / v.z * f];
 
-    // Where the display's edges are: clear of the touch controls.
+    // Where the display's edges are: clear of the touch controls, and of a
+    // lesson's panel between them.
     let area = match crate::touch::layout(app) {
         Some(layout) => {
             let (r, k) = (layout.panel(), w / layout.width as f32);
-            [r.left as f32 * k + 4.0 * u, r.top as f32 * k + 8.0 * u, r.right as f32 * k - 4.0 * u, r.bottom as f32 * k]
+            [r.left as f32 * k + 4.0 * u, (r.top as f32 * k + 8.0 * u).max(crate::lesson::below(app, b.frame)), r.right as f32 * k - 4.0 * u, r.bottom as f32 * k]
         }
         None => [24.0 * u, 20.0 * u, w - 24.0 * u, h - 100.0 * u],
     };
@@ -526,7 +527,11 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         }
         y += ts + size + 11.0 * u;
     }
-    round_about(app, &mut b, c, right, top, narrow);
+    // Between the touch controls the words for the wait have its place, and
+    // nothing flies meanwhile.
+    if !(app.waited && crate::touch::layout(app).is_some()) {
+        round_about(app, &mut b, c, right, top, narrow);
+    }
 
     // What was shot down, and for how much.
     let called: Vec<_> = c.events.iter().rev().filter_map(|e| if let Happened::Down { points, times } = e.what { Some(((points, times), now - e.time)) } else { None }).filter(|&(_, age)| age < CALLED).take(3).collect();
@@ -726,6 +731,13 @@ fn round_about(app: &App, b: &mut Brush, c: &Combat, right: f32, top: f32, narro
     let line = |x0: f32, y0: f32, x1: f32, y1: f32| [[at[0] + x0 * u, at[1] + y0 * u], [at[0] + x1 * u, at[1] + y1 * u]];
     b.lines(&[line(0.0, -5.0, 0.0, 5.0), line(-5.0, -1.0, 5.0, -1.0), line(-2.0, 4.5, 2.0, 4.5)], 1.2 * u, INK);
     app.combat_hits.borrow_mut().push(([at[0] - r, at[1] - r, 2.0 * r, 2.0 * r], Hit::Radar));
+}
+
+/// Where the radar was drawn last, renderer pixels as [left, top, width,
+/// height]: for the tests.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn radar_place(app: &App) -> Option<[f32; 4]> {
+    app.combat_hits.borrow().iter().find(|(_, hit)| matches!(hit, Hit::Radar)).map(|(at, _)| *at)
 }
 
 /// How the round ended, and how to play another.
