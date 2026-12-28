@@ -297,7 +297,8 @@ The screen shows the result for 4 s:
 | `TRIM: AT ITS STOP` | The trim travel is not sufficient. |
 | `NO TRIM:` and a cause | The trim did not move. |
 
-The press does not set the aileron trim or the rudder trim. A propeller aircraft at high power slowly rolls when the pilot releases the stick.
+The press does not set the aileron trim or the rudder trim. A propeller aircraft at high power rolls when the pilot releases the stick, and a fast one then goes into a dive.
+Hold the wings level, or use the other trims.
 In a bank, the trim is still the trim for level wings. The aircraft then sinks slowly.
 
 `//session:level_trim_test` gives the height after 10, 30, and 60 s for each aircraft in seven situations.
