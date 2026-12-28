@@ -95,8 +95,16 @@ pub fn inner(width: f32, u: f32) -> f32 {
     width - 24.0 * u
 }
 
-/// The sentence laid out in lines inside `width`: each word's place from
-/// the first line's left, and the number of lines.
+/// Whether the word at `i` is the number of a later step of a procedure:
+/// "2." after a full stop.
+fn step(words: &[Word], i: usize) -> bool {
+    let number = words[i].text.strip_suffix('.').is_some_and(|n| n.parse::<u32>().is_ok());
+    i > 0 && number && !words[i].cap && words[i - 1].text.ends_with('.')
+}
+
+/// The sentence laid out in lines inside `width`, each step of a procedure
+/// on a line of its own: each word's place from the first line's left, and
+/// the number of lines.
 pub fn lay_out(words: &[Word], width: f32, size: f32, u: f32) -> (Vec<(f32, usize)>, usize) {
     let font = render::ui::Font::DepartureMono;
     let space = 7.0 * u;
@@ -104,7 +112,7 @@ pub fn lay_out(words: &[Word], width: f32, size: f32, u: f32) -> (Vec<(f32, usiz
     for (i, word) in words.iter().enumerate() {
         let w = font.width(word.text, size) + if word.cap { 8.0 * u } else { 0.0 };
         let gap = if i == 0 || word.joined { 0.0 } else { space };
-        if x > 0.0 && x + gap + w > width && !word.joined {
+        if step(words, i) || x > 0.0 && x + gap + w > width && !word.joined {
             (x, line) = (0.0, line + 1);
         } else {
             x += gap;
@@ -155,6 +163,13 @@ mod tests {
     /// and step: the words want cutting. The test fails when one of
     /// these fits, so that the list only shrinks.
     const LONG: &[(&str, &str)] = &[];
+
+    #[test]
+    fn each_step_of_a_procedure_starts_a_line() {
+        let lines = |text: &str| end_lines(text, 1000.0, 8.0, 1.0);
+        assert_eq!(lines("1. PUT THE NOSE DOWN. 2. WAIT."), ["1. PUT THE NOSE DOWN.", "2. WAIT."]);
+        assert_eq!(lines("KEEP THE VS NEAR 0. THEN TRIM."), ["KEEP THE VS NEAR 0. THEN TRIM."]);
+    }
 
     /// The names and the values of the coach's gauges, on two lines if need be.
     #[test]
