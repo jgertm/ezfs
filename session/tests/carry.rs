@@ -172,10 +172,11 @@ fn observer_pauses_and_resets_with_the_existing_camera_controls() {
     assert_eq!(frozen.observer.unwrap().eye, paused.observer.unwrap().eye);
     assert_eq!(frozen.state.time, paused.state.time);
     let restart = apply(&ac, EARTH, &site, &flight, input::Command::StartOnRunway);
-    assert_eq!(restart.camera, Camera::Observer);
+    // Nobody flies a take-off from the ground observer: a start leaves it.
+    assert_eq!(restart.camera, Camera::Chase);
     assert!(restart.observer.is_none());
-    let parked = carried(&ac, Flight { carried: true, ..restart }, 1200);
-    assert_eq!(parked.observer.unwrap().eye, carried(&ac, Flight { carried: true, ..restart }, 1).observer.unwrap().eye);
+    let watched = Flight { carried: true, camera: Camera::Observer, ..restart };
+    assert_eq!(carried(&ac, watched, 1200).observer.unwrap().eye, carried(&ac, watched, 1).observer.unwrap().eye);
     let chase = apply(&ac, EARTH, &site, &flight, input::Command::ToggleCamera);
     assert_eq!(chase.camera, Camera::Chase);
     let cockpit = apply(&ac, EARTH, &site, &chase, input::Command::ToggleCamera);

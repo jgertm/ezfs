@@ -550,10 +550,12 @@ fn trimmed(flight: Flight, level: Option<crate::level_trim::Level>) -> Flight {
     Flight { controls, ..flight }
 }
 
-/// The start `made` with what a start keeps of the flight before.
+/// The start `made` with what a start keeps of the flight before. It keeps the
+/// view, but not the ground observer's: from there nobody can fly a take-off.
 pub fn started_again(before: &Flight, made: Flight) -> Flight {
+    let camera = before.wreck.map_or(before.camera, |wreck| wreck.camera);
     Flight {
-        camera: before.wreck.map_or(before.camera, |wreck| wreck.camera),
+        camera: if camera == Camera::Observer { Camera::Chase } else { camera },
         look: before.look,
         utc: before.utc,
         weather: before.weather,
