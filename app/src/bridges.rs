@@ -385,7 +385,13 @@ async fn fetch(bridges: &Shared, node: Node) -> Result<(), Error> {
         if tile.id != id {
             return Err("not the tile its node names".into());
         }
-        let made = render::bridges::Prepared::new(mesh(&tile));
+        let made = render::bridges::Prepared::decks(mesh(&tile), {
+            // The pixels it is drawn at, m: from its tolerance to its
+            // parent's, and twice as far to spare, as its nearest point is
+            // not that of its box.
+            let coarser = if id.level > bridges::ROOT_LEVEL { 2.0 * bridges::tolerance(id.level - 1) as f32 } else { f32::INFINITY };
+            bridges::tolerance(id.level) as f32..coarser
+        });
         Ok((tile, made))
     })
     .await?;
