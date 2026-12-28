@@ -28,6 +28,6 @@ pub fn pads(_: &mut App) -> bool {
     false
 }
 
-pub fn offer(_: &Start) -> Option<f64> {
-    None
+pub fn offer(_: &crate::platform::Window, _: &Start) -> bool {
+    false
 }

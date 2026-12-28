@@ -123,7 +123,7 @@ pub struct Start {
     pub locked: bool,
     pub paused: bool,
     pub bare: bool,
-    /// Offer the tutorial as on a first visit though the address says
+    /// Show the tutorial's prompt though the address says
     /// when it is (`tutorial::offer`): for its test.
     pub offer: bool,
     /// Air Combat: the round is so many seconds old, the guns firing on

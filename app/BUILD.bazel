@@ -514,6 +514,11 @@ asked(
             "//input",
             "@crates//:serde_json",
         ],
+        "tutorial_prompt": [
+            ":app_native",
+            "//input",
+            "//record",
+        ],
         "tutorial_menu": [
             "@crates//:serde_json",
         ],

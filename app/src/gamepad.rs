@@ -71,6 +71,20 @@ pub fn save_lessons(window: &Window, done: &[&str]) {
     }
 }
 
+/// The first-flight tutorial completed (`crate::tutorial`),
+/// `ezfs.tutorial.completed.v1`: there once it is.
+const TUTORIAL_KEY: &str = "ezfs.tutorial.completed.v1";
+
+pub fn saved_tutorial(window: &Window) -> bool {
+    storage(window).and_then(|s| s.get_item(TUTORIAL_KEY).ok().flatten()).is_some()
+}
+
+pub fn save_tutorial(window: &Window) {
+    if let Some(storage) = storage(window) {
+        let _ = storage.set_item(TUTORIAL_KEY, "1");
+    }
+}
+
 /// The mouse yoke's tuning, as the address writes it (`settings.rs`):
 /// `ezfs.mouse.v1`; none at the default.
 const MOUSE_KEY: &str = "ezfs.mouse.v1";

@@ -141,12 +141,12 @@ fn keys_at_a_desktop_in_between() -> io::Result<()> {
     save(chrome, "desktop", "23-paused")?;
     page::press(chrome, "Escape")?;
     ending(chrome, "desktop", "keys", |chrome| page::press(chrome, "Escape"))?;
-    // The first visit's control, in a page that asks for it.
+    // The prompt, in a page that asks for it.
     let q = format!("offer&{}&{}", page::SCALE, page::DAY);
     chrome.open(&format!("http://localhost:{}/?{q}", server.port))?;
     chrome.wait_for("performance.getEntriesByName('ezfs:complete').length > 0", chrome.patience())?;
     chrome.wait_for("JSON.parse(document.body.dataset.tutorial ?? '{}').offer === true", chrome.patience())?;
-    save(chrome, "desktop", "24-first-visit")
+    save(chrome, "desktop", "24-prompt")
 }
 
 #[test]

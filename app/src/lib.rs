@@ -295,15 +295,15 @@ struct App {
     tutorial_shown: String,
     /// The intro's row in focus: START, or SKIP.
     tutorial_focus: usize,
-    /// Where the tutorial's rows and the first visit's control were
+    /// Where the tutorial's rows and its prompt were
     /// last drawn, for a pointer.
     tutorial_hits: std::cell::RefCell<Vec<([f32; 4], tutorial::Hit)>>,
     /// The flight the player had before the tutorial started in it, for
     /// END TUTORIAL.
     tutorial_before: Option<tutorial::Before>,
-    /// Until when, UTC seconds, the first visit's TUTORIAL control shows.
-    tutorial_offer: Option<f64>,
-    /// Until when, UTC seconds, the end's line shows.
+    /// Whether this visit has the TUTORIAL prompt (`tutorial::offer`).
+    tutorial_offer: bool,
+    /// Until when, the page's seconds, the end's line shows.
     tutorial_end: Option<f64>,
     /// The fighter lesson that runs (`lesson`).
     lesson: lesson::State,
@@ -3765,6 +3765,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     if start.settings.mouse == input::mouse::Tuning::default() {
         start.settings.mouse = gamepad::saved_mouse(&window).unwrap_or_default();
     }
+    let tutorial_offer = tutorial::offer(&window, &start);
     let app = Rc::new(RefCell::new(App {
         flight,
         geoid: Arc::new(geoid),
@@ -3813,7 +3814,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         tutorial_focus: 0,
         tutorial_hits: Default::default(),
         tutorial_before: None,
-        tutorial_offer: tutorial::offer(&start),
+        tutorial_offer,
         tutorial_end: None,
         lesson: Default::default(),
         flight_shown: String::new(),
@@ -4179,6 +4180,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     platform::clear_marks(&app.window);
     mark(&app.window, "scene");
     app.tutorial = tutorial::starting(&start);
+    app.tutorial_offer = tutorial::offer(&app.window, &start);
     app.start = start::Start { settings: address, ..start };
     app.combat = None;
     app.placing = None;

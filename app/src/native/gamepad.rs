@@ -106,6 +106,16 @@ pub fn save_lessons(window: &Window, done: &[&str]) {
     }
 }
 
+/// The first-flight tutorial completed, kept there too.
+pub fn saved_tutorial(window: &Window) -> bool {
+    window.layouts.borrow().contains_key("tutorial")
+}
+
+pub fn save_tutorial(window: &Window) {
+    window.layouts.borrow_mut().insert("tutorial".into(), "completed".into());
+    store(window);
+}
+
 pub fn forget_layout(window: &Window, id: &str) {
     window.layouts.borrow_mut().remove(id);
     store(window);

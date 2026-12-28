@@ -42,6 +42,16 @@ A restart applies staged changes, restarts the flight, and resumes.
 About shows the short commit identifier of the build (`//web:commit`). A site without a commit, such as `//server:packed`, shows no identifier.
 Full screen shows only when the page can go full screen and is not full screen.
 
+## The tutorial's prompt
+
+The prompt is a small TUTORIAL chip at the top of the picture ([tutorial.rs](src/tutorial.rs)).
+It shows on each visit until the player completes the last step of the tutorial, also while the player flies.
+A click or a tap on it starts the tutorial. The keycap in it names the control that opens Paused, which has a TUTORIAL row.
+It does not show with a menu, a tutorial, a lesson, Air Combat, or a recorded flight, or if the aircraft is not the 172.
+SKIP and END TUTORIAL do not complete the tutorial.
+The browser keeps the completion in its local storage. The native program keeps it with the gamepad settings.
+An address with a date or a time shows no prompt.
+
 ## Controls
 
 Controls opens Gamepad and Keys.

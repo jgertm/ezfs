@@ -32,7 +32,8 @@ impl Sim {
         if let Some(tape) = self.tape() {
             tape.encoder().pointer(x, y);
         }
-        crate::pause::pointer(&mut self.app.borrow_mut(), x, y)
+        let app = &mut *self.app.borrow_mut();
+        crate::tutorial::point(app, x, y) || crate::pause::pointer(app, x, y)
     }
 
     /// The pointer moved with a menu open: over its map, or dragging it.
@@ -63,7 +64,7 @@ impl Sim {
         let (app, id) = (&mut *self.app.borrow_mut(), (id & 0xffff) as i32);
         match phase {
             record::Phase::Down => {
-                let _ = crate::roam::down(app, id, x, y) || crate::pause::pointer(app, x, y);
+                let _ = crate::roam::down(app, id, x, y) || crate::tutorial::point(app, x, y) || crate::pause::pointer(app, x, y);
             }
             record::Phase::Move => drop(crate::roam::moved(app, id, x, y)),
             record::Phase::Up => drop(crate::roam::up(app, id)),
@@ -164,6 +165,11 @@ impl Sim {
     /// window's pixels over `css` are the page's device pixel ratio.
     pub fn show_touch(&mut self, css: Option<(f64, f64)>) {
         self.app.borrow_mut().touch.viewport = css;
+    }
+
+    /// Where the tutorial's prompt is, window pixels, if it shows.
+    pub fn tutorial_prompt(&self) -> Option<[f32; 4]> {
+        crate::tutorial::prompt(&self.app.borrow())
     }
 
     /// A finger down at (`x`, `y`), window pixels, where the touch

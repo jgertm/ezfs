@@ -3,7 +3,7 @@
 //! and a click each reach the simulator through the page's own
 //! listeners; a link opens a tab; a setting applied is written to the
 //! address; a reload starts from that address; the browser's storage
-//! keeps a pad's layout and that the tutorial was offered; and a click
+//! keeps a pad's layout; and a click
 //! on the picture locks the pointer.
 //!
 //! What the simulator does with each of these is tested without a
@@ -53,7 +53,7 @@ fn the_page_takes_keys_touch_a_pad_and_clicks_and_keeps_its_address() -> io::Res
     assert_eq!(notice, "© OpenStreetMap contributors");
     let history = c.evaluate("history.length")?;
 
-    // A first visit: the tutorial is offered.
+    // The tutorial is not completed: its prompt shows.
     c.wait_for("JSON.parse(document.body.dataset.tutorial ?? '{}').offer === true", patience)?;
 
     // A key: the flap lever.
@@ -148,8 +148,8 @@ fn the_page_takes_keys_touch_a_pad_and_clicks_and_keeps_its_address() -> io::Res
     c.wait_for(&format!("Math.abs(JSON.parse(document.body.dataset.flight).utc - {clock}) > 600"), patience)?;
     let utc = flight(c)?["utc"].as_f64().expect("a clock");
 
-    // A reload: the page starts from its address, at the time set, and
-    // does not offer the tutorial again.
+    // A reload: the page starts from its address, at the time set. An
+    // address that says when it is has no prompt, completed or not.
     let href = c.evaluate("location.href")?;
     c.open(href.as_str().expect("an address"))?;
     c.wait_for("document.body?.dataset.settled === 'true'", patience)?;
