@@ -60,7 +60,7 @@ fn the_flight_is_ready_before_its_picture_is_complete_and_a_stopped_loop_is_said
     // The loop stops: within 15 s and a little, said, in view.
     chrome.evaluate("window.__still = true")?;
     let said = chrome.wait_for("document.querySelector('#status.fatal')?.textContent", Duration::from_secs(25))?;
-    assert!(said.as_str().is_some_and(|s| s.contains("stopped drawing")), "{said}");
+    assert!(said.as_str().is_some_and(|s| s.contains("The picture stopped")), "{said}");
     page::fatal_in_view(chrome)?;
     // It draws again: unsaid.
     chrome.evaluate("window.__still = false")?;

@@ -60,7 +60,7 @@ The enemy uses the same flight model and the same controls as in [Air Combat](..
 [script.rs](src/script.rs) tells it where to fly (`Role::Told`).
 In the break turn, it aims ahead of the player, and pulls less than the player can. It is always faster than the player.
 Thus it can follow a gentle turn, but flies past a player who turns hard. It then flies straight on and becomes slower.
-It shoots also when Enemies shoot is off in the menu. In the other lessons, it waits in a wide and slow turn while the player is far behind.
+It shoots also when Enemy fire is off in the menu. In the other lessons, it waits in a wide and slow turn while the player is far behind.
 
 ## The mark
 

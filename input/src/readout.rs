@@ -77,7 +77,7 @@ pub const HAND: &[(&[Function], &str)] = {
         (&[Throttle, ThrottleDown, ThrottleUp], "THROTTLE"),
         (&[TrimDown, TrimUp], "TRIM"),
         (&[Brake], "BRAKES"),
-        (&[RollTrimLeft, RollTrimRight], "ROLL TRIM"),
+        (&[RollTrimLeft, RollTrimRight], "AILERON TRIM"),
         (&[LookUp, LookDown, LookLeft, LookRight, LookX, LookY], "LOOK"),
         (&[LevelTrim], "LEVEL TRIM"),
         (&[LookAhead], "CENTRE VIEW"),
@@ -88,7 +88,7 @@ pub const HAND: &[(&[Function], &str)] = {
         (&[AirbrakeOut, AirbrakeIn, Airbrake], "AIRBRAKE"),
         (&[Pause], "PAUSE"),
         (&[Autopilot], "AUTOPILOT"),
-        (&[YawTrimLeft, YawTrimRight], "YAW TRIM"),
+        (&[YawTrimLeft, YawTrimRight], "RUDDER TRIM"),
     ]
 };
 

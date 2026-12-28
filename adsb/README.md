@@ -12,7 +12,7 @@ The option `--fetch-recordings` turns the service on for a test. The menus have 
 
 1. Run `bazelisk run --config=rbe //server -- --fetch-recordings`.
 2. Open an aircraft and a day on an ADS-B Exchange map. Copy the address of the page.
-3. In the simulator, open the pause menu and select **Fly an ADS-B link**. Paste the address.
+3. In the simulator, open the pause menu and select **Open ADS-B link**. Paste the address.
 4. As an alternative, open `/adsb?url=` with the address after it.
 
 In the native program, use `--fetch-recordings --adsb LINK`.
@@ -36,7 +36,7 @@ The program then keeps a map of that archive in memory. Three subsequent searche
 
 - One search operates at a time. Four can wait.
 - A visitor can start 20 searches in one hour. The network address identifies the visitor.
-- If a host asks for a delay, the crate asks nothing until the delay ends. The player sees "The recording cannot be had now".
+- If a host asks for a delay, the crate asks nothing until the delay ends. The player sees "The recording is not available now".
 - The server keeps the traces in `~/.local/state/ezfs/traces`. The native program keeps them in `~/.local/share/ezfs/traces`.
 - The directory of the traces has a maximum size of 256 MB. The crate deletes the oldest files first.
 - The public site does not have this service.

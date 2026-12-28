@@ -534,7 +534,7 @@ fn loading(chrome: &mut Chrome, shots: &mut Shots, size: Size, url: &str) -> io:
 /// The loading screen at a size the page did not load at: the page's own
 /// element shown again over an empty canvas, with each of the lines.
 fn loading_again(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()> {
-    for (i, line) in ["Downloading", "Starting", "compiling shaders, 12 of 31", "loading the ground"].iter().enumerate() {
+    for (i, line) in ["Download", "Start", "compiling shaders, 12 of 31", "loading the ground"].iter().enumerate() {
         chrome.evaluate(&format!(
             "document.body.classList.add('loading'); document.getElementById('view').style.visibility = 'hidden'; \
              document.getElementById('loading-stage').textContent = {line:?}; \

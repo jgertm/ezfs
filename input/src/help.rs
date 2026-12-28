@@ -22,35 +22,35 @@ pub const ROWS: &[Row] = {
     &[
         row("pitch (S, stick back: nose up)", &[&[Pitch], &[NoseDown, NoseUp]]),
         row("roll", &[&[Roll], &[RollLeft, RollRight]]),
-        row("pan camera horizontally", &[&[LookX], &[LookLeft, LookRight]]),
-        row("pan camera vertically", &[&[LookY], &[LookUp, LookDown]]),
+        row("look left, right", &[&[LookX], &[LookLeft, LookRight]]),
+        row("look up, down", &[&[LookY], &[LookUp, LookDown]]),
         row("close Aircraft Actions", &[&[Back]]),
         row("rudder, nose wheel", &[&[Yaw], &[YawLeft, YawRight]]),
         row("throttle up, down", &[&[Throttle], &[ThrottleDown, ThrottleUp]]),
         row("trim nose down, up", &[&[TrimDown, TrimUp]]),
         row("aileron trim left, right", &[&[RollTrimLeft, RollTrimRight]]),
         row("rudder trim left, right", &[&[YawTrimLeft, YawTrimRight]]),
-        row("flaps up a notch", &[&[FlapsUp]]),
-        row("flaps down a notch", &[&[FlapsDown]]),
+        row("flaps up one step", &[&[FlapsUp]]),
+        row("flaps down one step", &[&[FlapsDown]]),
         row("brakes", &[&[Brake]]),
         row("camera: chase / cockpit / ground observer", &[&[Camera]]),
-        row("Aircraft Actions (right stick or D-pad select/change, R3 or A apply, B close)", &[&[Actions]]),
+        row("Aircraft Actions (right stick or D-pad: select, change; R3 or A: apply; B: close)", &[&[Actions]]),
         row("autopilot: wings level, altitude hold", &[&[Autopilot]]),
-        row("recenter current camera (right stick pans)", &[&[LookAhead]]),
+        row("centre the view", &[&[LookAhead]]),
         row("pause", &[&[Pause]]),
         row("trim for level flight", &[&[LevelTrim]]),
-        row("start afresh on runway", &[&[StartOnRunway]]),
-        row("start on final", &[&[StartInAir]]),
+        row("restart on runway", &[&[StartOnRunway]]),
+        row("restart on final", &[&[StartInAir]]),
         row("gear up, down", &[&[GearUp, GearDown], &[Gear]]),
         row("airbrake out, in", &[&[AirbrakeOut, AirbrakeIn], &[Airbrake]]),
         row("fuel off, on", &[&[Fuel]]),
-        row("position and anticollision lights off, on", &[&[ExteriorLights]]),
+        row("nav and strobe lights off, on", &[&[ExteriorLights]]),
         row("landing and taxi lights off, on", &[&[LandingLights]]),
         row("weight and balance", &[&[WeightAndBalance]]),
         row("weather and time of day", &[&[Weather]]),
-        row("choose the aircraft", &[&[Aircraft]]),
-        row("choose the airport", &[&[Airport]]),
-        row("show, hide these keys", &[&[Help]]),
+        row("select the aircraft", &[&[Aircraft]]),
+        row("select the airport", &[&[Airport]]),
+        row("show, hide this list", &[&[Help]]),
         row("sound off, on", &[&[Sound]]),
         row("set up a gamepad", &[&[SetUpGamepad]]),
         row("full screen on, off", &[&[FullScreen]]),
@@ -60,22 +60,22 @@ pub const ROWS: &[Row] = {
 /// What a row says for a helicopter, where that is something else; None
 /// where a helicopter has none of it.
 const HELICOPTER: &[(&str, Option<&str>)] = &[
-    ("pitch (S, stick back: nose up)", Some("cyclic fore and aft (S, stick back: nose up)")),
+    ("pitch (S, stick back: nose up)", Some("cyclic forward, aft (S, stick back: nose up)")),
     ("roll", Some("cyclic left and right")),
     ("rudder, nose wheel", Some("pedals")),
     ("throttle up, down", Some("collective up, down")),
-    ("trim nose down, up", Some("cyclic rests forward, aft")),
-    ("aileron trim left, right", Some("cyclic rests left, right")),
-    ("rudder trim left, right", Some("pedals rest left, right")),
-    ("flaps up a notch", Some("twist grip open")),
-    ("flaps down a notch", Some("twist grip closed")),
-    ("trim for level flight", Some("cyclic rests where it is")),
+    ("trim nose down, up", Some("cyclic trim forward, aft")),
+    ("aileron trim left, right", Some("cyclic trim left, right")),
+    ("rudder trim left, right", Some("pedal trim left, right")),
+    ("flaps up one step", Some("open the twist grip")),
+    ("flaps down one step", Some("close the twist grip")),
+    ("trim for level flight", Some("trim the cyclic to its position")),
     ("autopilot: wings level, altitude hold", None),
     ("brakes", None),
     ("gear up, down", None),
     ("airbrake out, in", None),
     ("pitch, roll", Some("cyclic")),
-    ("trim (toward you: nose up)", Some("cyclic rests aft (toward you), forward")),
+    ("trim (toward you: nose up)", Some("cyclic trim (toward you: aft)")),
     ("throttle", Some("collective")),
 ];
 
@@ -181,13 +181,13 @@ fn with_mouse(duty: Duty) -> Vec<(String, &'static str)> {
     let look = look.into_iter().flatten().collect::<Vec<_>>().join(" / ");
     [
         (button(Function::Fire).filter(|_| duty == Duty::Combat), "fire"),
-        (Some("click the picture".into()), "fly by mouse"),
+        (Some("click the picture".into()), "fly with the mouse"),
         (Some("mouse".into()), "pitch, roll"),
         (button(Function::CentreStick), "centre the stick"),
         (wheel(&[Function::TrimUp, Function::TrimDown]), "trim (toward you: nose up)"),
         (Some(format!("{look} + mouse")), "look"),
         (wheel(&[Function::ThrottleUp, Function::ThrottleDown]), "throttle"),
-        (Some("Esc".into()), "let go of the mouse"),
+        (Some("Esc".into()), "release the mouse"),
     ]
     .into_iter()
     .filter_map(|(control, what)| Some((control?, what)))
@@ -239,7 +239,7 @@ mod tests {
     fn combat_takes_the_brakes_the_lists_way_out_the_camera_and_the_runway() {
         let in_force: Vec<&str> = rows(Duty::Combat).map(|r| r.what).collect();
         let gone: Vec<&str> = ROWS.iter().map(|r| r.what).filter(|what| !in_force.contains(what)).collect();
-        assert_eq!(gone, ["close Aircraft Actions", "brakes", "camera: chase / cockpit / ground observer", "start afresh on runway"]);
+        assert_eq!(gone, ["close Aircraft Actions", "brakes", "camera: chase / cockpit / ground observer", "restart on runway"]);
         assert_eq!(rows(Duty::Flight).count(), ROWS.len());
         let rows = help(Duty::Combat, Some(&Own::default()), false);
         assert!(rows.contains(&cells(&["Space", "A", "fire (on the ground: brakes)"])));

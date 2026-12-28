@@ -86,7 +86,7 @@ pub(crate) fn rows(app: &App) -> Vec<(String, Knob, String, &'static str, bool)>
     if mouse {
         let (m, dm) = (app.mouse.tuning, input::mouse::Tuning::default());
         rows.push(("Travel".into(), Knob::Travel, format!("{}", m.travel.round() as i64), "px", m.travel != dm.travel));
-        rows.push(("Reverse wheel".into(), Knob::Wheel, if m.trim_px < 0.0 { "on" } else { "off" }.into(), "", m.trim_px < 0.0));
+        rows.push(("Invert wheel".into(), Knob::Wheel, if m.trim_px < 0.0 { "on" } else { "off" }.into(), "", m.trim_px < 0.0));
     }
     for (i, name) in Invert::AXES.iter().enumerate() {
         if (touch || mouse) && name.starts_with("look") {

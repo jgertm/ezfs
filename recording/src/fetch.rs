@@ -89,12 +89,12 @@ pub enum Failure {
 impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str(match self {
-            Failure::Future => "That day is still to come",
-            Failure::TooOld => "No recordings before 16 February 2023",
-            Failure::NoDay => "No recordings of that day",
-            Failure::NoAircraft => "No recording of that aircraft on that day",
-            Failure::Busy(_) => "The recording cannot be had now. Try again later",
-            Failure::Fault => "The recording cannot be had now",
+            Failure::Future => "That date is in the future.",
+            Failure::TooOld => "There are no recordings before 16 February 2023.",
+            Failure::NoDay => "There are no recordings for that date.",
+            Failure::NoAircraft => "There is no recording of that aircraft for that date.",
+            Failure::Busy(_) => "The recording is not available now. Try again later.",
+            Failure::Fault => "The recording is not available now.",
         })
     }
 }

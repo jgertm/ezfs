@@ -88,8 +88,8 @@ pub fn read(link: &str) -> Result<Link, String> {
     let query = link.split_once('?').map_or(link, |(_, query)| query);
     let query = query.split('#').next().unwrap_or("");
     let value = |key: &str| query.split('&').filter_map(|pair| pair.split_once('=')).find(|(k, v)| k.eq_ignore_ascii_case(key) && !v.is_empty()).map(|(_, v)| v);
-    let read = |key: &str, of: fn(&str) -> Option<f64>| value(key).map(|v| of(v).ok_or_else(|| format!("{key}={v} is not valid"))).transpose();
-    let icao = value("icao").and_then(icao).ok_or("the link names no aircraft")?;
+    let read = |key: &str, of: fn(&str) -> Option<f64>| value(key).map(|v| of(v).ok_or_else(|| format!("{key}={v} is not correct."))).transpose();
+    let icao = value("icao").and_then(icao).ok_or("The link does not give an aircraft.")?;
     let at = read("timestamp", |v| v.parse().ok().filter(|t: &f64| (0.0..1e11).contains(t)))?;
     let day = read("showTrace", day)?.or(at.map(|t| (t / DAY).floor() * DAY));
     let clock = |key| Ok::<_, String>(read(key, time)?.zip(day).map(|(t, day)| day + t));

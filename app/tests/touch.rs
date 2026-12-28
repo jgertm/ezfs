@@ -534,7 +534,7 @@ fn in_the_list(chrome: &mut Chrome, hands: &mut Hands, side: Side, row: &str, wa
 /// Each key of the right side once, and the flight it changes: the
 /// brakes, the trim, the flaps, the fuel from Aircraft Actions (MORE,
 /// its row tapped, CLOSE), the camera, the view turned by a
-/// drag on the sky and LOOK AHEAD; then the menu to a nearby airport and
+/// drag on the sky and CENTRE VIEW; then the menu to a nearby airport and
 /// back. What each control shows and does is held without a browser
 /// (`//input:input_test`, `input::touch` and `input::touch::view`): this
 /// is the page's own work, its events and its frame.
@@ -588,7 +588,7 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     let point = at(chrome, side, "recenter")?;
     hands.tap(chrome, 1, point)?;
     settle(chrome)?;
-    assert_eq!(flight(chrome)?["look"], json!([0.0, 0.0]), "{s}: LOOK AHEAD");
+    assert_eq!(flight(chrome)?["look"], json!([0.0, 0.0]), "{s}: CENTRE VIEW");
     // Round the views to the first, which has the strip that `clear`
     // holds the controls off.
     for _ in 0..3 {

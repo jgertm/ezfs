@@ -82,6 +82,6 @@ fn a_recording_is_opened_from_the_menu_and_by_default_none_is_fetched() -> io::R
 
     // The address of a flight that was fetched, on a device without it.
     chrome.open(&format!("http://localhost:{}/?{PLAIN}&trace=71be20-1720081992&date=2024-07-04&time=08:33:12", server.port))?;
-    chrome.wait_for("document.body?.innerText.includes('The recording is not on this device')", chrome.patience())?;
+    chrome.wait_for("document.body?.innerText.includes('This device does not have the recording')", chrome.patience())?;
     Ok(())
 }

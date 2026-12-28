@@ -153,8 +153,8 @@ Each function has one control. The position of a thumb sets its function. The or
 - TRIM UP is below TRIM DN. The upper key moves the nose down, as a forward stick does. Hold a key to trim more. TRIM LEVEL sets the [trim for level flight](../session/README.md#level-trim).
 - FLAPS UP is above FLAPS DN, next to the trim keys. Each tap moves the flap lever one notch.
 - On an upright phone, the keys are in two columns. YAW is two keys long. Column 1 has BRAKE, TRIM LEVEL, VIEW, MORE and PAUSE from the bottom.
-  Column 2 has TRIM UP, TRIM DN, FLAPS DN, FLAPS UP and LOOK AHEAD. The pause menu has the full screen command.
-- VIEW selects the next camera. A drag on the sky turns the view. LOOK AHEAD shows only while the view is turned. A tap on LOOK AHEAD centres the view.
+  Column 2 has TRIM UP, TRIM DN, FLAPS DN, FLAPS UP and CENTRE VIEW. The pause menu has the full screen command.
+- VIEW selects the next camera. A drag on the sky turns the view. CENTRE VIEW shows only while the view is turned. A tap on CENTRE VIEW centres the view.
 - MORE opens the Aircraft Actions list. In the list, the same key shows CLOSE. The other keys keep their functions while the list is open.
 - The list has the gear, the airbrake, the lights, the fuel, the autopilot and the other trims. The flaps and the pitch trim have keys, so the list does not show them.
 - Tap a row of the list to select it and operate it. Tap the ◄ or the ► at the end of a row to set its value down or up.

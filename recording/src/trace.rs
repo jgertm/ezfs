@@ -100,9 +100,9 @@ fn text(file: &[u8]) -> Result<Vec<u8>, String> {
         return Ok(file.to_vec());
     }
     let mut out = Vec::new();
-    flate2::read::GzDecoder::new(file).take(MOST + 1).read_to_end(&mut out).map_err(|e| format!("the recording cannot be unpacked: {e}"))?;
+    flate2::read::GzDecoder::new(file).take(MOST + 1).read_to_end(&mut out).map_err(|e| format!("The program cannot unpack the recording: {e}"))?;
     match out.len() as u64 > MOST {
-        true => Err("the recording is too large".into()),
+        true => Err("The recording is too large.".into()),
         false => Ok(out),
     }
 }
@@ -110,10 +110,10 @@ fn text(file: &[u8]) -> Result<Vec<u8>, String> {
 /// Reads a trace file, packed with gzip or not. An entry without a time
 /// or a place is left out.
 pub fn read(file: &[u8]) -> Result<Trace, String> {
-    let json: Value = serde_json::from_slice(&text(file)?).map_err(|_| "not a recording of a flight".to_string())?;
+    let json: Value = serde_json::from_slice(&text(file)?).map_err(|_| "The file is not a recorded flight.".to_string())?;
     let named = |key: &str| json[key].as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let (Some(start), Some(entries)) = (json["timestamp"].as_f64(), json["trace"].as_array()) else {
-        return Err("not a recording of a flight".into());
+        return Err("The file is not a recorded flight.".into());
     };
     Ok(Trace {
         icao: named("icao").unwrap_or_default().to_ascii_lowercase(),

@@ -387,16 +387,16 @@ pub fn chosen(start: &Start, home: &Airport, based: Option<&str>, index: Option<
     let (code, airport) = match asked {
         None => (HOME.to_string(), home.clone()),
         Some(code) => {
-            let index = index.ok_or("the index of airports is not loaded")?;
-            (code.to_string(), index.airport(code).ok_or(format!("airport={code}: not an airport the simulator has"))?)
+            let index = index.ok_or("There is no airport list")?;
+            (code.to_string(), index.airport(code).ok_or(format!("airport={code}: the simulator does not have this airport"))?)
         }
     };
     let runway = match (&start.settings.runway, asked) {
         (Some(runway), _) => runway.clone(),
         (None, None) => RUNWAY.to_string(),
-        (None, Some(_)) => airport.into_wind(start.settings.weather().wind).ok_or(format!("{code}: no runway"))?.id.clone(),
+        (None, Some(_)) => airport.into_wind(start.settings.weather().wind).ok_or(format!("{code}: this airport has no runway"))?.id.clone(),
     };
-    let site = airport.takeoff(&runway).ok_or(format!("runway={runway}: no such runway at {code}"))?;
+    let site = airport.takeoff(&runway).ok_or(format!("runway={runway}: {code} does not have this runway"))?;
     Ok(Chosen { code, airport, runway, site })
 }
 

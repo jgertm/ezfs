@@ -137,8 +137,8 @@ fn the_page_takes_keys_touch_a_pad_and_clicks_and_keeps_its_address() -> io::Res
     focus_row(c, "Noon")?;
     press(c, "Enter")?;
     press(c, "Escape")?;
-    assert_eq!(pause(c)?["rows"][0], "Apply 1 and resume");
-    focus_row(c, "Apply 1 and resume")?;
+    assert_eq!(pause(c)?["rows"][0], "Apply changes and resume");
+    focus_row(c, "Apply changes and resume")?;
     press(c, "Enter")?;
     c.wait_for("!document.body.dataset.menu", patience)?;
     let address = c.evaluate("location.search")?;

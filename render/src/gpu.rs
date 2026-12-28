@@ -7596,8 +7596,8 @@ fn lamp_vertex(lamp: &Lamp) -> LampVertex {
 /// this one's.
 pub const NO_WEBGPU: &str = "No WebGPU\n\
      Needs         WebGPU\n\
-     Has it        Chrome, Edge, Safari; Firefox on a computer\n\
-     This browser  off or missing";
+     Browsers      Chrome, Edge, Safari; Firefox on a computer\n\
+     This browser  no WebGPU";
 
 /// What the renderer's start needs only after it has asked for its
 /// pipelines: a page downloads these while the browser makes them.
@@ -7887,7 +7887,7 @@ impl Renderer {
                 if matches!(reason, wgpu::DeviceLostReason::Destroyed) && !LOSE_ON_DESTROY.load(std::sync::atomic::Ordering::Relaxed) {
                     return;
                 }
-                let lost = Failure { kind: FailureKind::Lost, message: format!("the GPU device was lost ({reason:?}): {message}") };
+                let lost = Failure { kind: FailureKind::Lost, message: format!("The GPU stopped ({reason:?}): {message}") };
                 if cfg!(not(target_arch = "wasm32")) {
                     panic!("{}", lost.message);
                 }
@@ -7903,7 +7903,7 @@ impl Renderer {
                     crate::scopes::Kind::OutOfMemory => FailureKind::OutOfMemory,
                     _ => FailureKind::Error,
                 };
-                let error = Failure { kind, message: format!("the GPU reported: {error}") };
+                let error = Failure { kind, message: format!("GPU error: {error}") };
                 if cfg!(not(target_arch = "wasm32")) {
                     panic!("{}", error.message);
                 }
@@ -8280,7 +8280,7 @@ impl Renderer {
         }
         if !refused.is_empty() {
             said("pipelines", false, &format!("{} of {} made, {} refused", took.len(), wanted.len(), refused.len()));
-            return Err(format!("{} of {} pipelines the browser cannot make:\n{}", refused.len(), wanted.len(), refused.join("\n")));
+            return Err(format!("The browser cannot make {} of {} pipelines:\n{}", refused.len(), wanted.len(), refused.join("\n")));
         }
         took.sort_by(|a, b| b.1.total_cmp(&a.1));
         let slowest: Vec<String> = took.iter().take(5).map(|(name, ms)| format!("{name} {ms:.0} ms")).collect();
@@ -10507,7 +10507,7 @@ impl Renderer {
             std::task::Poll::Ready(None) => false,
             std::task::Poll::Ready(Some(error)) => {
                 let kind = if error.kind == crate::scopes::Kind::OutOfMemory { FailureKind::OutOfMemory } else { FailureKind::Error };
-                failure.lock().expect("the failure is only set").get_or_insert(Failure { kind, message: format!("the GPU reported, drawing {what}: {error}") });
+                failure.lock().expect("the failure is only set").get_or_insert(Failure { kind, message: format!("GPU error in {what}: {error}") });
                 false
             }
         });

@@ -238,15 +238,15 @@ fn the_mouse_yoke_is_tuned_on_the_gamepad_screen() {
     gamepad_screen(sim);
     assert_eq!(readout(sim)["name"], "mouse");
     assert_eq!(row(sim, "Travel"), "Travel   600 px");
-    assert_eq!(row(sim, "Reverse wheel"), "Reverse wheel   off");
+    assert_eq!(row(sim, "Invert wheel"), "Invert wheel   off");
     assert_eq!(row(sim, "Trigger dead zone"), "", "a mouse has no triggers");
 
     focus_row(sim, "Travel");
     key(sim, "ArrowRight");
     assert_eq!(row(sim, "Travel"), "Travel   650 px");
-    focus_row(sim, "Reverse wheel");
+    focus_row(sim, "Invert wheel");
     key(sim, "Enter");
-    assert_eq!(row(sim, "Reverse wheel"), "Reverse wheel   on");
+    assert_eq!(row(sim, "Invert wheel"), "Invert wheel   on");
     assert!(sim.address().contains("mouse=650,8,-40"), "{}", sim.address());
     assert_eq!(sim.layout("mouse").as_deref(), Some("650,8,-40"));
     // Enter on Travel: back to its default.
@@ -265,7 +265,7 @@ fn the_setup_asks_on_the_gamepad_screen() {
     choose(sim, "Set up gamepad");
     frames(sim, 2);
     let rows = |sim: &Sim| pause(sim)["rows"].to_string();
-    assert!(rows(sim).contains("Setting up"), "{}", rows(sim));
+    assert!(rows(sim).contains("Set up "), "{}", rows(sim));
     key(sim, "Escape");
     until(sim, 60, "the tuning's rows", |sim| rows(sim).contains("Dead zone"));
 }

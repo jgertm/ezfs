@@ -3,6 +3,8 @@
 The pause menu and the Aircraft Actions list use the same rules on every device.
 The code is in [pause.rs](src/pause.rs), [editors.rs](src/editors.rs), and the [user interface frame](../render/src/ui.rs).
 
+For the words on the screen, see the [player words](player-words.md).
+
 ## Text and panels
 
 All menu text uses Departure Mono at one size: 11 CSS px, with an 8 px cap height.
@@ -30,14 +32,14 @@ A row that opens a screen tells tests which screen it opens (`data-pause`, `acti
 
 ## Paused
 
-Paused has a Mode row: Free flight or Air Combat. In Air Combat, it also has New round, below Resume, and Enemies shoot.
+Paused has a Mode row: Free flight or Air Combat. In Air Combat, it also has New round, below Resume, and Enemy fire.
 The Mode row asks for a different aircraft if the selected aircraft has no guns.
 Fighter lessons opens the list of the [lessons](../lessons/README.md). A lesson that is complete has the word DONE. The list has End lesson while a lesson runs.
 At the end of a lesson, the list opens at the next lesson.
 Paused has four groups: Resume; the five settings screens, each with its value; the two restarts of Free flight; and Controls, Sound, Damage, Full screen, About, and Credits.
 Exit is the last row. It ends the native program, or closes a page that has a window of its own, such as the Deck bundle.
 A page in a browser tab has no Exit row, because it cannot close the tab.
-Resume shows the number of staged screens. Discard changes shows when a change is staged.
+When a change is staged, Resume shows as Apply changes and resume. Discard changes shows the number of staged screens.
 A restart applies staged changes, restarts the flight, and resumes.
 About shows the short commit identifier of the build (`//web:commit`). A site without a commit, such as `//server:packed`, shows no identifier.
 Full screen shows only when the page can go full screen and is not full screen.

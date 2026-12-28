@@ -93,12 +93,12 @@ const ANSWERS: &[(&str, &[(usize, f64, f64)], &[usize])] = &[
     ("Press the bottom face button", &[], &[1]),
     ("Press the top face button", &[], &[4]),
     ("Press the left face button", &[], &[3]),
-    ("Press start", &[], &[11]),
-    ("Press select", &[], &[10]),
+    ("Press the Start button", &[], &[11]),
+    ("Press the Select button", &[], &[10]),
     ("Press the left shoulder button", &[], &[6]),
     ("Press the right shoulder button", &[], &[7]),
-    ("Press the left stick in", &[], &[13]),
-    ("Press the right stick in", &[], &[14]),
+    ("Press the left stick (L3)", &[], &[13]),
+    ("Press the right stick (R3)", &[], &[14]),
 ];
 
 #[test]
@@ -211,7 +211,7 @@ fn a_gamepad_flies_the_simulator() {
 
     // M and Backspace forget the layout, and the pad no longer flies.
     press(sim, "KeyM", "m");
-    until(sim, 60, "the setup's offer to forget", |sim| text(sim, "setup").contains("forgets the saved layout"));
+    until(sim, 60, "the setup's offer to forget", |sim| text(sim, "setup").contains("delete the saved layout"));
     press(sim, "Backspace", "Backspace");
     until(sim, 60, "the layout unknown", |sim| text(sim, "pad").contains("layout unknown"));
     assert_eq!(text(sim, "setup"), "");
@@ -244,7 +244,7 @@ fn an_unknown_pad_is_set_up(sim: &mut headless::Sim) {
     // The setup asks for each control the bindings use; the pad answers,
     // except for one that is skipped.
     press(sim, "KeyM", "m");
-    until(sim, 60, "the setup's first question", |sim| text(sim, "setup").starts_with("Setting up Odd Pad · 1 of 20"));
+    until(sim, 60, "the setup's first question", |sim| text(sim, "setup").starts_with("Set up Odd Pad · 1 / 20"));
     let mut asked = 0;
     loop {
         let question = text(sim, "setup");

@@ -100,7 +100,7 @@ fn a_lost_device_starts_again_with_half_the_memory_and_draws() -> io::Result<()>
     assert_eq!(sessions.len(), 2, "{} sessions", sessions.len());
     let first = said(&sessions[0]);
     println!("first: {first:?}");
-    assert!(first.iter().any(|(level, text)| level == "lost" && text.contains("the GPU device was lost") && text.contains("starting again within")), "{first:?}");
+    assert!(first.iter().any(|(level, text)| level == "lost" && text.contains("The GPU stopped") && text.contains("starting again within")), "{first:?}");
     let second = said(&sessions[1]);
     assert!(second.iter().all(|(level, _)| level != "lost" && level != "panic"), "{second:?}");
     Ok(())
@@ -113,7 +113,7 @@ fn a_device_lost_again_ends_in_the_message() -> io::Result<()> {
     let chrome = &mut chrome;
     until(chrome, "sessionStorage.getItem('loads') === '2' && document.querySelector('#status.fatal') !== null")?;
     let shown = chrome.evaluate("document.querySelector('#status.fatal').textContent")?;
-    assert!(shown.as_str().is_some_and(|s| s.starts_with("the GPU device was lost")), "{shown}");
+    assert!(shown.as_str().is_some_and(|s| s.starts_with("The GPU stopped")), "{shown}");
     page::fatal_in_view(chrome)?;
     // The page still takes keys without a panic: nothing is left borrowed.
     page::press(chrome, "KeyP")?;

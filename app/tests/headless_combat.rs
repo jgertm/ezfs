@@ -358,9 +358,9 @@ fn the_menu_changes_the_mode() {
 
     // The enemies shoot, or do not, from the next frame on.
     key(&mut sim, "Escape");
-    choose(&mut sim, "Enemies shoot");
+    choose(&mut sim, "Enemy fire");
     assert!(sim.address().contains("enemy-fire=off"), "{}", sim.address());
-    choose(&mut sim, "Enemies shoot");
+    choose(&mut sim, "Enemy fire");
     assert!(!sim.address().contains("enemy-fire"), "{}", sim.address());
 
     // Back to free flight, in the air as it is.

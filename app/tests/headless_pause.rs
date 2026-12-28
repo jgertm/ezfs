@@ -61,8 +61,8 @@ fn changes_are_staged_across_screens_and_committed_on_resume() {
     key(&mut sim, "Escape");
     // What is staged is counted on the first row: the weather, the
     // time and the loading.
-    assert_eq!(pause(&sim)["rows"][0], "Apply 3 and resume");
-    choose(&mut sim, "Apply 3 and resume");
+    assert_eq!(pause(&sim)["rows"][0], "Apply changes and resume");
+    choose(&mut sim, "Apply changes and resume");
     until(&mut sim, 600, "the menu closed", |sim| menu(sim).is_empty());
     let after = weather(&sim);
     // The address says what was applied (app/src/settings.rs), the
