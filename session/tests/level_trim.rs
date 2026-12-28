@@ -242,3 +242,31 @@ fn a_start_with_flaps_is_trimmed_with_them() {
     });
     assert!(down < 0.8 * up, "{down:.1} m/s with flaps, {up:.1} without");
 }
+
+/// The trim is that of level flight, whatever the aircraft does at the
+/// moment: a pull or a push, which a bobweight in the controls feels, or
+/// flaps, gear and airbrake on their way to where their levers are.
+#[test]
+fn the_moment_of_the_press_does_not_change_the_trim() {
+    let failures = laps::parallel::map(&["t38a", "pc21", "b738", "c172sp"], |_, id| {
+        let ac = aircraft(id);
+        let site = site();
+        let at = sim::Geodetic { height: 1500.0, ..site.start() };
+        let speed = 1.6 * flight::stall_speed(&ac);
+        let controls = Controls { throttle: 1.0, flaps: ac.flap_positions()[1].1, gear: 1.0, airbrake: 1.0, ..Controls::default() };
+        let still = State::at(at, 0.5, speed).airborne(&ac, &controls);
+        let out = ac.description.airbrake_flight;
+        let there = State { airbrake: if ac.airbrake_time.is_some() { out } else { 0.0 }, ..still };
+        let tab = |state: State| level_trim::tab(&ac, &Earth::SMOOTH, &state, controls).expect("level flight");
+        let want = tab(there);
+        let states = [
+            ("a pull", State { load_factor: 2.5, pitching: 0.5, ..there }),
+            ("a push", State { load_factor: -0.3, pitching: -0.5, ..there }),
+            ("on their way", State { flap: 0.0, gear: 0.0, airbrake: 0.0, ..there }),
+        ];
+        let off = |(what, state): (&str, State)| Some(tab(state) - want).filter(|d| d.abs() > 1e-3).map(|d| format!("{id}, {what}: {d:+.4} from {want:+.4}"));
+        states.into_iter().filter_map(off).collect::<Vec<_>>()
+    });
+    let failures: Vec<String> = failures.into_iter().flatten().collect();
+    assert!(failures.is_empty(), "{failures:#?}");
+}

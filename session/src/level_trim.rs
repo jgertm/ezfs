@@ -112,6 +112,7 @@ enum Stage {
 pub fn start(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) -> Solve {
     let earth = &earth.steady(state.pos);
     let t = sim::telemetry(ac, earth, state);
+    let state = &steadied(ac, state, &controls);
     let engine = Engine::start(ac, state);
     let here = Point {
         speed: t.tas,
@@ -129,6 +130,20 @@ pub fn start(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) ->
         heading: DQuat::from_rotation_z(t.heading),
         stage: if flying { Stage::Here { start: here, steps: 0 } } else { Stage::Done(None) },
         spent: 0,
+    }
+}
+
+/// `state` with what steady level flight has: the load factor that a
+/// bobweight feels is one, whatever the pilot pulls at the moment, and the
+/// flaps, the gear and the airbrake are where their levers send them.
+fn steadied(ac: &Aircraft, state: &State, c: &Controls) -> State {
+    State {
+        load_factor: 1.0,
+        pitching: 0.0,
+        flap: c.flaps.clamp(0.0, 1.0),
+        gear: ac.gear_time.map_or(state.gear, |_| c.gear.clamp(0.0, 1.0)),
+        airbrake: ac.airbrake_time.map_or(state.airbrake, |_| c.airbrake.clamp(0.0, ac.description.airbrake_flight)),
+        ..*state
     }
 }
 
