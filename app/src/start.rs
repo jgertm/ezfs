@@ -914,7 +914,7 @@ pub fn begin(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site) -> Beginn
         let flaps = start.flaps.as_ref().and_then(|name| ac.flap_position(name)).unwrap_or(0.0);
         let controls = Controls { throttle: 0.6, flaps, gear: if start.gear_up { 1.0 } else { 0.0 }, ..Controls::default() };
         let state = State::at(Geodetic { lat, lon, height }, heading, speed(start, ac)).airborne(ac, &controls);
-        session::flight::begin_in_trim(ac, earth, Flight { state, controls, parking_brake: false, ..on_runway() })
+        session::flight::begin_as_put(ac, earth, Flight { state, controls, parking_brake: false, ..on_runway() })
     } else if start.carried {
         // It rolls the way it faces, standing on its wheels as
         // `flight::carry` stands it.

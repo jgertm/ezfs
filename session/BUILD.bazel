@@ -228,7 +228,7 @@ rust_test(
     deps = [":session", "//input", "//sim", "@crates//:serde_json"],
 )
 
-# Trim for level flight, end to end: the solver's level flight, flown to; and
+# Trim for level flight, end to end: each start in the air, let go; and
 # the pilot's press in each aircraft and situation, by the height that it
 # keeps in the 10, 30 and 60 s after the hand lets go.
 rust_test(

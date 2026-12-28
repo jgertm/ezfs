@@ -270,6 +270,9 @@ fn a_start_from_the_menu_is_solved_over_several_frames() {
             assert!(solved || utc(sim) == began, "{row}: the flight waits");
             solved
         });
-        assert!((3..60).contains(&held), "{row}: solved over {held} frames");
+        // Another aircraft in the same flight keeps the throttle: the trims of one speed are a frame's work
+        // (//session:level_trim_test has the most that a frame does).
+        let least = if row == "pc21" { 1 } else { 3 };
+        assert!((least..60).contains(&held), "{row}: solved over {held} frames");
     }
 }

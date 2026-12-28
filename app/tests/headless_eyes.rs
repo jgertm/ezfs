@@ -25,12 +25,12 @@ fn flown(sim: &mut Sim, aft: f64, seconds: usize) -> Vec<[f64; 4]> {
     (0..seconds * 60).map(|_| { step(sim); sight(sim) }).collect()
 }
 
-/// The keys and a pad's stick pull as far as they go. At a dive's speed that
+/// The keys and a pad's stick pull as far as they go. In a steep dive that
 /// takes the colour and then the edge of the view; the turn takes the speed, and
 /// so gives the sight back to a pilot who never lets go.
 #[test]
 fn a_full_pull_takes_the_sight_for_some_seconds() {
-    let mut sim = cockpit("f4u", "&agl=3000&speed=170");
+    let mut sim = cockpit("f4u", "&agl=4000&speed=190&pitch=-45");
     assert_eq!(sight(&sim), [0.0; 4]);
     let pull = flown(&mut sim, 1.0, 14);
     let first = |part: usize| pull.iter().position(|s| s[part] > 0.5).map(|n| n as f64 / 60.0);

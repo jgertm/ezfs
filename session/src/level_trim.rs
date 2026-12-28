@@ -1,15 +1,15 @@
 //! Trim for level flight: the tab at which, at the present power and
 //! configuration (throttle, flaps, gear, airbrake, loading, height,
-//! weather), the aircraft settles hands off into steady level flight.
+//! weather), the aircraft flies level hands off, or as nearly as that power
+//! has it.
 //!
-//! A start in the air has that tab, however far its speed is (`start`).
-//! A press of the pilot's (`within`) is for the present speed: a trim for
-//! another one, at which the power would hold the height better, is a dive or
-//! a zoom to it, and then a swing up and down about it for a minute or two.
-//! With power to spare the aircraft then climbs, and with too little it sinks
-//! (`Outcome`). Where the trim does not reach the present speed it is at its
-//! stop; and where there is no steady flight at that speed, near the stall, it
-//! is that of one a little faster.
+//! It is for the present speed: a trim for another one, at which the power
+//! would hold the height better, is a dive or a zoom to it, and then a swing up
+//! and down about it for a minute or two. With power to spare the aircraft then
+//! climbs, and with too little it sinks (`Outcome`). Where the trim does not
+//! reach the present speed it is at its stop; and where there is no steady
+//! flight at that speed, near the stall, it is that of one a little faster. A
+//! start in the air that has no power given has that of its speed (`Power`).
 //!
 //! Level flight hands off at a throttle is the speed, angle of attack,
 //! sideslip, tab, roll force and engine state at which, with the flight
@@ -19,28 +19,19 @@
 //! propeller's thrust is the drag), not across it (the lift is the
 //! weight), not in pitch (the elevator floats where the tab puts it and
 //! the moments balance), roll or yaw (the aircraft takes the sideslip
-//! its propeller and rigging ask for, which costs drag, or, after a press,
-//! the one at which the ball is in the middle, where the rudder's trim
-//! reaches it), and the engine turns steadily (at a governor's speed, its
+//! its propeller and rigging ask for, which costs drag, or the one at which
+//! the ball is in the middle, where the rudder's trim reaches it), and the engine turns steadily (at a governor's speed, its
 //! blades where that takes them, or for a fixed propeller where its
 //! torque is the propeller's). The aileron's and the rudder's trims are
 //! right for that speed and power only: as the speed goes on changing, a
-//! propeller aircraft at high power rolls off slowly. The tab alone sets where the aircraft
-//! settles; the speed is the one the power holds level, not the present
-//! one, which it flies to, through its phugoid, once trimmed.
+//! propeller aircraft at high power rolls off slowly.
 //!
 //! At a speed, `level_at` solves them by Newton's method, the
 //! aerodynamic states (circulation, separation, inflow, the floating
 //! surfaces) run to their steady values for every trial; what is left is
 //! the acceleration along the path.
-//! Where that changes sign from forward to back, with the speed rising,
-//! is a level flight the aircraft returns to when disturbed: the front
-//! side of the power curve. The one nearest the present speed is taken.
-//! Where the trim's travel does not reach the present speed (too slow,
-//! the tab on its nose-up stop), the search starts at the nearest one it
-//! does reach.
-//! If there is none (the power cannot hold the aircraft level in this
-//! configuration at any speed it can trim to), nothing is trimmed.
+//! Where the trim's travel does not reach the present speed, it is at its stop,
+//! and an end of the reach is tried for what it then holds.
 //!
 //! Everything is solved on copies of the state; the flight is not
 //! stepped. The aerodynamic states are run to their steady values in
@@ -50,10 +41,8 @@
 //! theirs; only the circulation is held to a quarter of the way a round
 //! (`sim::dynamics::relaxed`).
 //!
-//! Solved at once it takes up to 2000 evaluations of the simulation's
-//! rates, 50 ms in the page, so the page solves it a speed a frame
-//! (`Solve`, `advance`): 4 to 8 frames, none of them more than 600
-//! evaluations.
+//! The page solves it a speed a frame (`Solve`, `advance`): 1 to 5 frames,
+//! none of them more than 600 evaluations of the simulation's rates.
 use glam::{DQuat, DVec3};
 use sim::{Aircraft, Controls, Earth, State};
 
@@ -76,6 +65,13 @@ pub struct Level {
     pub climb: f64,
     /// The trim is at its stop, and that holds no speed near the present one.
     pub short: bool,
+}
+
+impl Level {
+    /// `controls` with its trims.
+    pub fn set(&self, controls: Controls) -> Controls {
+        Controls { trim: self.tab, roll_trim: self.roll_trim, yaw_trim: self.yaw_trim, ..controls }
+    }
 }
 
 impl From<&Point> for Level {
@@ -121,8 +117,8 @@ pub fn tab(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) -> O
     level(ac, earth, state, controls).map(|l| l.tab)
 }
 
-/// The level flight the present power holds, nearest the present speed,
-/// solved at once.
+/// The level flight, or the nearest to it, that the present power gives at
+/// about the present speed, solved at once.
 pub fn level(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) -> Option<Level> {
     let mut solve = start(ac, earth, state, controls);
     loop {
@@ -145,8 +141,6 @@ pub struct Solve {
     at: glam::DVec3,
     ned: DQuat,
     heading: DQuat,
-    /// A press of the pilot's: for the present speed.
-    near: bool,
     /// How far the last step came with its speed, and how often.
     unfinished: Option<(Point, u32)>,
     stage: Stage,
@@ -157,16 +151,8 @@ pub struct Solve {
 
 #[derive(Clone, Copy, Debug)]
 enum Stage {
-    /// The present speed is next, from the flight as it is; or, `steps`
-    /// on, a speed nearer to what the trim's travel reaches.
-    Here { start: Point, steps: u32 },
-    /// Marching from `here`, a step at a time in `direction` (1 faster,
-    /// -1 slower), to a change of sign of the acceleration along the path
-    /// from forward (slower) to back (faster).
-    March { here: Point, previous: Point, direction: f64, slope: Option<f64>, growing: u32, steps: u32 },
-    /// Between two speeds, slower and faster, where it changes sign: the
-    /// speed where it vanishes, by regula falsi (Illinois).
-    Refine { low: Point, high: Point, fl: f64, fh: f64, side: i32, steps: u32 },
+    /// The present speed is next, from the flight as it is.
+    Here { start: Point },
     /// There is no steady flight at the present speed, or the trim does not
     /// reach it, at this stop: perhaps a little faster or slower.
     Again { start: Point, speed: f64, stop: Option<f64> },
@@ -180,7 +166,7 @@ enum Stage {
 /// one, by the height that it costs, m: 50 ft, a choice. At 91 kt that is 6 kt.
 const REACH: f64 = 15.24;
 
-/// How often a press goes on with one speed in the next frame, and the
+/// How often it goes on with one speed, or one power, in the next frame, and the
 /// evaluations after which it leaves the rest to that.
 const TRIES: u32 = 4;
 const MOST: usize = 440;
@@ -203,9 +189,7 @@ pub fn start(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) ->
         x: [t.alpha.clamp(-0.1, 0.24), t.beta.clamp(-0.1, 0.1), controls.trim, if trims_roll(ac) { controls.roll_trim } else { 0.0 }, engine.value(state), controls.yaw_trim],
         engine,
         roll_trim: controls.roll_trim,
-        // Of a press only (`Problem::anew`): a start's is found after its
-        // speed (`flight::Balance`).
-        ball: false,
+        ball: trims_yaw(ac, &controls),
         along: 0.0,
         sample: *state,
         jacobian: None,
@@ -216,17 +200,10 @@ pub fn start(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) ->
         at: state.pos,
         ned: sim::geodesy::ned_frame(t.lat, t.lon),
         heading: DQuat::from_rotation_z(t.heading),
-        near: false,
         unfinished: None,
-        stage: if flying { Stage::Here { start: here, steps: 0 } } else { Stage::Done(None) },
+        stage: if flying { Stage::Here { start: here } } else { Stage::Done(None) },
         spent: 0,
     }
-}
-
-/// The solve for a press of the pilot's, nothing solved yet: as `start`, for
-/// the present speed.
-pub fn within(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) -> Solve {
-    Solve { near: true, ..start(ac, earth, state, controls) }
 }
 
 /// `state` with what steady level flight has: the load factor that a
@@ -258,16 +235,16 @@ impl Solve {
     }
 }
 
-/// A press's solve one speed further on: the present speed's, and, where that
-/// has no trim, that of one near it.
-fn nearer(ac: &Aircraft, earth: &Earth, solve: &Solve) -> Solve {
+/// The solve one speed further on: the present speed's, and, where that has no
+/// trim, that of one near it.
+pub fn advance(ac: &Aircraft, earth: &Earth, solve: &Solve) -> Solve {
     let earth = &earth.steady(solve.at);
     let problem = Problem { ac, earth, controls: solve.controls, ned: solve.ned, heading: solve.heading, spent: Default::default(), most: MOST };
     let (speed, from, rounds) = match &solve.stage {
-        Stage::Here { start, .. } => (start.speed, start, FIRST),
+        Stage::Here { start } => (start.speed, start, FIRST),
         Stage::Again { start, speed, .. } => (*speed, start, FIRST),
         Stage::Edge { at, from, .. } => (at.speed + (from - at.speed) / 4.0, at, TRIAL),
-        Stage::March { .. } | Stage::Refine { .. } | Stage::Done(_) => return *solve,
+        Stage::Done(_) => return *solve,
     };
     let (from, tries) = solve.unfinished.map_or((problem.anew(from), 0), |unfinished| unfinished);
     let found = problem.level_at(speed, &from, rounds);
@@ -280,9 +257,9 @@ fn nearer(ac: &Aircraft, earth: &Earth, solve: &Solve) -> Solve {
     let stage = match (solve.stage, found) {
         (Stage::Here { .. }, Ok(here)) => Stage::Done(Some((&here).into())),
         // Nose up the trim reaches faster speeds, and nose down slower ones.
-        (Stage::Here { start, .. }, Err(Unsolved::Stop(at))) => Stage::Again { start, speed: fallen(speed, REACH * at.x[TAB].signum()), stop: Some(at.x[TAB].signum()) },
+        (Stage::Here { start }, Err(Unsolved::Stop(at))) => Stage::Again { start, speed: fallen(speed, REACH * at.x[TAB].signum()), stop: Some(at.x[TAB].signum()) },
         // No steady flight so slow, near the stall: perhaps a little faster.
-        (Stage::Here { start, .. }, Err(_)) => Stage::Again { start, speed: fallen(speed, REACH), stop: None },
+        (Stage::Here { start }, Err(_)) => Stage::Again { start, speed: fallen(speed, REACH), stop: None },
         (Stage::Again { start, stop: Some(stop), .. }, Ok(at)) => Stage::Edge { at, from: start.speed, stop },
         (Stage::Again { .. }, Ok(p)) => Stage::Done(Some((&p).into())),
         // As far as the trim goes; but near the stall not onto its stop.
@@ -301,85 +278,10 @@ fn nearer(ac: &Aircraft, earth: &Earth, solve: &Solve) -> Solve {
     Solve { stage, unfinished: None, spent, ..*solve }
 }
 
-/// The solve one speed further on.
-pub fn advance(ac: &Aircraft, earth: &Earth, solve: &Solve) -> Solve {
-    if solve.near {
-        return nearer(ac, earth, solve);
-    }
-    let earth = &earth.steady(solve.at);
-    let problem = Problem { ac, earth, controls: solve.controls, ned: solve.ned, heading: solve.heading, spent: Default::default(), most: usize::MAX };
-    let march = |here: Point, direction: f64| Stage::March { here, previous: here, direction, slope: None, growing: 0, steps: 0 };
-    let stage = match solve.stage {
-        Stage::Again { .. } | Stage::Edge { .. } => solve.stage,
-        Stage::Done(found) => Stage::Done(found),
-        // Slower if it decelerates here and that is the front side;
-        // otherwise faster.
-        Stage::Here { start, steps } => match problem.level_at(start.speed, &start, if steps == 0 { FIRST } else { TRIAL }) {
-            Err(Unsolved::Stop(at)) if steps < REACHES => {
-                let speed = at.speed * (1.0 + at.x[TAB] * MARCH.1);
-                Stage::Here { start: Point { speed, ..at }, steps: steps + 1 }
-            }
-            Err(_) => Stage::Done(None),
-            Ok(here) => march(here, if here.along < 0.0 { -1.0 } else { 1.0 }),
-        },
-        Stage::March { here, previous, direction, slope, growing, steps } => {
-            // As far as the slope says the crossing is, and a little
-            // further, within bounds.
-            let guess = slope.filter(|k| *k != 0.0).map_or(MARCH.0, |k| 1.2 * (previous.along / k).abs() / previous.speed);
-            let speed = previous.speed * (1.0 + direction * guess.clamp(MARCH.0, MARCH.1));
-            match problem.level_at(speed, &previous, TRIAL) {
-                Err(_) => Stage::Done(None),
-                Ok(p) => {
-                    let (slow, fast) = if direction > 0.0 { (previous, p) } else { (p, previous) };
-                    // Slowing on the back side, or speeding up past the
-                    // most a decelerating aircraft gets back to: no level
-                    // flight this way. From the back side, it is faster.
-                    let worse = p.along < previous.along && p.along < 0.0;
-                    let growing = if worse { growing + 1 } else { 0 };
-                    if slow.along > 0.0 && fast.along <= 0.0 {
-                        Stage::Refine { low: slow, high: fast, fl: slow.along, fh: fast.along, side: 0, steps: 0 }
-                    } else if growing >= 2 && direction < 0.0 {
-                        march(here, 1.0)
-                    } else if growing >= 2 || steps + 1 >= STEPS {
-                        Stage::Done(None)
-                    } else {
-                        let slope = Some((p.along - previous.along) / (p.speed - previous.speed));
-                        Stage::March { here, previous: p, direction, slope, growing, steps: steps + 1 }
-                    }
-                }
-            }
-        }
-        Stage::Refine { low, high, mut fl, mut fh, side, steps } => {
-            let speed = (low.speed * fh - high.speed * fl) / (fh - fl);
-            let guess = if speed - low.speed < high.speed - speed { &low } else { &high };
-            match problem.level_at(speed, guess, TRIAL) {
-                Err(_) => Stage::Done(None),
-                Ok(p) if high.speed - low.speed < SPEED_TOLERANCE || p.along.abs() < 1e-4 => {
-                    Stage::Done(Some((&p).into()))
-                }
-                Ok(_) if steps + 1 >= REFINES => Stage::Done(None),
-                Ok(p) if p.along > 0.0 => {
-                    if side == 1 {
-                        fh *= 0.5;
-                    }
-                    Stage::Refine { low: p, high, fl: p.along, fh, side: 1, steps: steps + 1 }
-                }
-                Ok(p) => {
-                    if side == -1 {
-                        fl *= 0.5;
-                    }
-                    Stage::Refine { low, high: p, fl, fh: p.along, side: -1, steps: steps + 1 }
-                }
-            }
-        }
-    };
-    Solve { stage, spent: problem.spent.get(), ..*solve }
-}
-
 /// The throttle that holds the present speed in level flight, with the tab
 /// there, being solved a throttle at a time (`Power::advance`): the start of
-/// a flight at a speed (`flight::begin_level`), where `Solve` finds the speed
-/// of a throttle.
+/// a flight at a speed (`flight::begin_level`). Or that speed's flight at one
+/// throttle (`flight::begin_aloft`).
 #[derive(Clone, Copy, Debug)]
 pub struct Power {
     solve: Solve,
@@ -390,6 +292,8 @@ pub struct Power {
     low: Option<(f64, f64)>,
     high: Option<(f64, f64)>,
     steps: u32,
+    /// How many throttles it tries at most.
+    most: u32,
     done: bool,
 }
 
@@ -406,21 +310,33 @@ const THROTTLES: u32 = 16;
 pub fn power(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) -> Power {
     let solve = start(ac, earth, state, controls);
     let done = matches!(solve.stage, Stage::Done(_));
-    Power { solve, last: None, low: None, high: None, steps: 0, done }
+    Power { solve, last: None, low: None, high: None, steps: 0, most: THROTTLES, done }
+}
+
+/// The solve for the trims of a state at its speed and the throttle of the
+/// controls.
+pub fn trims(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) -> Power {
+    Power { most: 1, ..power(ac, earth, state, controls) }
 }
 
 impl Power {
-    /// The throttle, the tab, and the state flown, with its propeller as it
-    /// then turns, once they are solved; none where there is no level flight
-    /// at the speed. With too little power it is all of it.
-    pub fn outcome(&self) -> Option<Option<(f64, f64, State)>> {
-        self.done.then(|| self.last.map(|(throttle, p)| (throttle, p.x[TAB], p.sample)))
+    /// The throttle, the trims, and the state flown, its attitude, its
+    /// propeller and the air about it as they then are, once they are solved;
+    /// none where there is no level flight at the speed. With too little power
+    /// it is all of it.
+    pub fn outcome(&self) -> Option<Option<(f64, Level, State)>> {
+        self.done.then(|| self.last.map(|(throttle, p)| (throttle, (&p).into(), p.sample)))
+    }
+
+    /// How many times the last step evaluated the simulation's rates.
+    pub fn spent(&self) -> usize {
+        self.solve.spent
     }
 
     /// The solve one throttle further on.
     pub fn advance(self, ac: &Aircraft, earth: &Earth) -> Power {
         let guess = match (self.last, self.solve.stage) {
-            (Some((_, p)), _) | (None, Stage::Here { start: p, .. }) => p,
+            (Some((_, p)), _) | (None, Stage::Here { start: p }) => p,
             _ => return Power { done: true, ..self },
         };
         let throttle = match (self.last, self.low, self.high) {
@@ -433,16 +349,23 @@ impl Power {
             (Some((at, p)), ..) => (at + THROTTLE_STEP * f64::from(1 << self.steps.min(4)) * -p.along.signum()).clamp(0.0, 1.0),
         };
         let earth = &earth.steady(self.solve.at);
-        let problem = Problem { ac, earth, controls: Controls { throttle, ..self.solve.controls }, ned: self.solve.ned, heading: self.solve.heading, spent: Default::default(), most: usize::MAX };
+        let problem = Problem { ac, earth, controls: Controls { throttle, ..self.solve.controls }, ned: self.solve.ned, heading: self.solve.heading, spent: Default::default(), most: MOST };
         let rounds = if self.last.is_none() { FIRST } else { TRIAL };
         // The Jacobian is another at another power, and so is the engine's
         // state: on its governor again where it had come off.
-        let guess = Point { jacobian: None, ..guess };
-        let Ok(p) = problem.level_at(guess.speed, &guess, rounds) else { return Power { done: true, ..self } };
+        let guess = Point { jacobian: None, ..problem.anew(&guess) };
+        let (guess, tries) = self.solve.unfinished.unwrap_or((guess, 0));
+        let found = problem.level_at(guess.speed, &guess, rounds);
+        let solve = Solve { spent: problem.spent.get(), unfinished: None, ..self.solve };
+        let p = match found {
+            Ok(p) => p,
+            Err(Unsolved::More(p)) if tries < TRIES => return Power { solve: Solve { unfinished: Some((p, tries + 1)), ..solve }, ..self },
+            Err(_) => return Power { solve, done: true, ..self },
+        };
         let (low, high) = if p.along < 0.0 { (Some((throttle, p.along)), self.high) } else { (self.low, Some((throttle, p.along))) };
         let ends = (throttle >= 1.0 && p.along < 0.0) || (throttle <= 0.0 && p.along > 0.0);
         let steps = self.steps + 1;
-        Power { last: Some((throttle, p)), low, high, steps, done: ends || p.along.abs() < POWER_TOLERANCE || steps >= THROTTLES, ..self }
+        Power { solve, last: Some((throttle, p)), low, high, steps, done: ends || p.along.abs() < POWER_TOLERANCE || steps >= self.most, ..self }
     }
 }
 
@@ -543,17 +466,6 @@ const FIRST: usize = 60;
 const TRIAL: usize = 15;
 const JACOBIAN: usize = 15;
 const SETTLED: usize = 30;
-
-/// The least and most step of a march, of the speed.
-const MARCH: (f64, f64) = (0.03, 0.15);
-/// The most steps a march takes, and a refinement.
-const STEPS: u32 = 24;
-const REFINES: u32 = 30;
-/// The most steps to a speed the trim's travel reaches.
-const REACHES: u32 = 5;
-/// Settled when the speed is known to this, m/s: a few hundredths of
-/// the speed one step of the tab moves (`input::trim`).
-const SPEED_TOLERANCE: f64 = 0.02;
 
 impl Problem<'_> {
     /// The aileron's trim and the force on the stick that `x` has.

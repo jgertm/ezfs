@@ -1,17 +1,12 @@
-//! Trim for level flight, end to end. The solver's (`level_trim::level`, a
-//! start's): each aircraft from a climb, a descent, slow with flaps, fast,
-//! gear down, is flown hands off with the trim found, the wings alone held
-//! level; its vertical speed, averaged over each period of its phugoid, comes
-//! to level and stays there; so does its height. The pilot's press
-//! (`Command::LevelTrim`): what height each aircraft keeps in each situation
-//! in which a player presses it, and what the screen says of it.
+//! Trim for level flight, end to end: what height each aircraft keeps, hands
+//! off, from each start in the air and after a press of the pilot's
+//! (`Command::LevelTrim`) in each situation in which a player presses it, and
+//! what the screen says of it.
 use input::Command;
 use session::flight::{self, Flight};
 use session::level_trim::{self, Outcome};
 use session::pilot::{self, FRAME, Hand, Seen, Wanted, World, see};
-use sim::{Aircraft, Controls, DT, Earth, State};
-
-const FPM: f64 = 0.3048 / 60.0;
+use sim::{Aircraft, Controls, Earth, State};
 
 fn aircraft(id: &str) -> Aircraft {
     Aircraft::from_json(&std::fs::read_to_string(format!("assets/aircraft/{id}/flight.json")).unwrap()).unwrap()
@@ -22,198 +17,94 @@ fn site() -> session::airport::Site {
     airport.site("31").unwrap()
 }
 
-/// Hands off but for the wings, held level by a pilot's hand on the
-/// wheel or stick.
-fn hands_off(ac: &Aircraft, state: &State, controls: Controls) -> Controls {
-    let t = sim::telemetry(ac, &Earth::SMOOTH, state);
-    let roll = (-1.0 * t.roll - 0.3 * state.omega.x).clamp(-0.3, 0.3);
-    Controls { pitch: 0.0, roll, yaw: 0.0, by_position: false, ..controls }
-}
-
-/// Flies `seconds`, recording vertical speed, m/s, and altitude, m,
-/// each tenth of a second. The tanks stay full: an aircraft that burns
-/// them climbs slowly from a trim that was right.
-fn fly(ac: &Aircraft, state: State, controls: Controls, seconds: f64) -> (State, Vec<(f64, f64)>) {
-    let steps = (seconds / DT).round() as usize;
-    let every = (0.1 / DT).round() as usize;
-    let mut trace = Vec::new();
-    let mut s = state;
-    for n in 0..steps {
-        s = State { used: state.used, ..sim::step(ac, &Earth::SMOOTH, &s, &hands_off(ac, &s, controls), DT) };
-        if n % every == 0 {
-            let t = sim::telemetry(ac, &Earth::SMOOTH, &s);
-            trace.push((t.vertical_speed, t.altitude));
+/// A start in the air, let go at once: the least and the most height, ft, and
+/// the most bank, degrees, within 10, 30 and 60 s, and its speeds, m/s.
+fn left_alone(ac: &Aircraft, start: Flight) -> ([[f64; 2]; 3], [f64; 3], [f64; 2]) {
+    let (site, earth) = (site(), Earth::SMOOTH);
+    let world = World { aircraft: ac, earth: &earth, site: &site };
+    let from = see(&world, &start).telemetry;
+    let (mut f, mut heights, mut banks) = (start, [[0.0f64; 2]; 3], [0.0f64; 3]);
+    for n in 1..=(60.0 / FRAME) as usize {
+        f = pilot::frame(&world, &f, &input::Keys::new());
+        let t = see(&world, &f).telemetry;
+        let height = (t.altitude - from.altitude) / 0.3048;
+        for ((range, bank), seconds) in heights.iter_mut().zip(&mut banks).zip([10.0, 30.0, 60.0]) {
+            if n as f64 * FRAME <= seconds {
+                *range = [range[0].min(height), range[1].max(height)];
+                *bank = bank.max(t.roll.to_degrees().abs());
+            }
         }
     }
-    (s, trace)
+    (heights, banks, [from.tas, see(&world, &f).telemetry.tas])
 }
 
-/// The start in the air (`Flight::in_air`), 1500 m higher.
-fn high(ac: &Aircraft, site: &session::airport::Site) -> Flight {
-    let low = Flight::in_air(ac, &Earth::SMOOTH, site);
-    let t = sim::telemetry(ac, &Earth::SMOOTH, &low.state);
-    let at = sim::Geodetic { lat: t.lat, lon: t.lon, height: t.altitude + 1500.0 };
-    Flight { state: State::at(at, t.heading, t.tas).airborne(ac, &low.controls), ..low }
-}
-
-struct Case {
-    name: &'static str,
-    aircraft: &'static str,
-    /// Set before the run-up, and flown hands off for `before` seconds
-    /// to put the aircraft where the case starts.
-    controls: Controls,
-    before: f64,
-    /// Flown after the trim, s.
-    after: f64,
-    /// From the start on final as it is, 300 m up; otherwise 1500 m
-    /// higher, out of the way of the phugoid.
-    low: bool,
-}
-
-fn base() -> Controls {
-    Controls { throttle: 0.5, ..Controls::default() }
-}
-
-fn cases() -> Vec<Case> {
-    let c172 = |name, controls, before| Case { name, aircraft: "c172sp", controls, before, after: 480.0, low: false };
-    let pc21 = |name, controls, before| Case { name, aircraft: "pc21", controls, before, after: 480.0, low: false };
-    vec![
-        Case { low: true, ..c172("172 in-air start", base(), 0.0) },
-        c172("172 climbing", Controls { throttle: 1.0, trim: 0.1, ..base() }, 20.0),
-        c172("172 descending", Controls { throttle: 0.65, trim: -0.1, ..base() }, 20.0),
-        c172("172 slow, flaps 10", Controls { throttle: 0.75, flaps: 1.0 / 3.0, trim: -0.05, ..base() }, 20.0),
-        pc21("PC-21 start in the air, higher", base(), 0.0),
-        pc21("PC-21 fast", Controls { throttle: 0.7, gear: 1.0, trim: -0.42, ..base() }, 30.0),
-        pc21("PC-21 gear down, climbing", Controls { throttle: 0.6, trim: 0.1, ..base() }, 20.0),
-    ]
-}
-
-/// The mean of each `period` seconds of a trace, from its start.
-fn means(trace: &[(f64, f64)], period: f64) -> Vec<f64> {
-    let n = (period / 0.1).round() as usize;
-    trace.chunks_exact(n).map(|c| c.iter().map(|x| x.0).sum::<f64>() / n as f64).collect()
-}
-
-struct Flown {
-    report: String,
-    failures: Vec<String>,
-}
-
-fn run(case: &Case) -> Flown {
-    let ac = aircraft(case.aircraft);
-    let site = site();
-    let start = if case.low { Flight::in_air(&ac, &Earth::SMOOTH, &site) } else { high(&ac, &site) };
-    let controls = Controls { by_position: false, ..case.controls };
-    let (state, _) = fly(&ac, start.state, controls, case.before);
-    let t = sim::telemetry(&ac, &Earth::SMOOTH, &state);
-    let clock = std::time::Instant::now();
-    let level = level_trim::level(&ac, &Earth::SMOOTH, &state, controls);
-    let solved = clock.elapsed().as_secs_f64();
-    // What each step of it costs, a frame's in the page.
-    let mut solve = level_trim::start(&ac, &Earth::SMOOTH, &state, controls);
-    let (mut evaluations, mut most) = (0, 0);
-    while solve.outcome().is_none() {
-        solve = level_trim::advance(&ac, &Earth::SMOOTH, &solve);
-        (evaluations, most) = (evaluations + solve.spent(), most.max(solve.spent()));
-    }
-    let mut report = format!(
-        "{}: at {:.0} KTAS, {:.0} m, {:+.0} fpm, tab {:+.4}",
-        case.name,
-        t.tas / 0.514_444,
-        t.altitude,
-        t.vertical_speed / FPM,
-        controls.trim
-    );
-    let mut failures = Vec::new();
-    // No frame of the page spends much more than a frame's time on it: 600
-    // evaluations, 15 ms in the page (//app:level_trim_timing_test).
-    if most > 610 {
-        failures.push(format!("{}: a step of the solve took {most} evaluations", case.name));
-    }
-    let Some(level) = level else {
-        failures.push(format!("{}: no level flight found", case.name));
-        return Flown { report, failures };
-    };
-    let trimmed = Controls { trim: level.tab, ..controls };
-    // The phugoid's period, Lanchester's: pi sqrt(2) V / g.
-    let period = std::f64::consts::PI * 2f64.sqrt() * level.speed / 9.81;
-    let (end, trace) = fly(&ac, state, trimmed, case.after);
-    let m = means(&trace, period);
-    let e = sim::telemetry(&ac, &Earth::SMOOTH, &end);
-    report += &format!(
-        " -> tab {:+.5} for {:.1} KTAS (solved in {:.0} ms, {} evaluations, at most {} a frame); period {:.0} s; means, fpm: {}; at the end {:.1} KTAS",
-        level.tab,
-        level.speed / 0.514_444,
-        solved * 1000.0,
-        evaluations,
-        most,
-        period,
-        m.iter().map(|v| format!("{:+.0}", v / FPM)).collect::<Vec<_>>().join(" "),
-        e.tas / 0.514_444
-    );
-    // After the transient (the first half), every period's mean within
-    // 50 fpm of level, and the height within 50 m.
-    let half = &m[m.len() / 2..];
-    if let Some(worst) = half.iter().map(|v| v.abs() / FPM).reduce(f64::max).filter(|&w| w > 50.0) {
-        failures.push(format!("{}: a period's mean {worst:.0} fpm off level", case.name));
-    }
-    let heights: Vec<f64> = trace[trace.len() / 2..].iter().map(|x| x.1).collect();
-    let (low, high) = heights.iter().fold((f64::MAX, f64::MIN), |(l, h), &x| (l.min(x), h.max(x)));
-    report += &format!("; height over the second half {:.0} to {:.0} m", low, high);
-    if high - low > 50.0 {
-        failures.push(format!("{}: the height wanders over {:.0} m in the second half", case.name, high - low));
-    }
-    Flown { report, failures }
-}
-
+/// Each start in the air flies on hands off: on final and at a place level, at
+/// the power of its speed; as a round of Air Combat starts, at its own power,
+/// level or climbing.
 #[test]
-fn level_trim_levels_each_aircraft_from_each_state() {
-    let cases = cases();
-    let outcomes = laps::parallel::map(&cases, |_, case| run(case));
-    let mut failures = Vec::new();
-    for o in outcomes {
-        println!("{}", o.report);
-        failures.extend(o.failures);
-    }
+fn a_start_in_the_air_flies_on_hands_off() {
+    let cases: Vec<(&str, &str)> = AIRCRAFT.iter().flat_map(|&id| ["on final", "at a place", "with flaps", "a round"].map(|what| (id, what))).collect();
+    let cases: Vec<_> = shards::mine(cases.len()).map(|n| cases[n]).collect();
+    let failures = laps::parallel::map(&cases, |_, &(id, what)| {
+        let (ac, site, earth) = (aircraft(id), site(), Earth::SMOOTH);
+        let at = sim::Geodetic { height: 900.0, ..site.start() };
+        let placed = |flaps: f64, speed: f64| {
+            let controls = Controls { throttle: 0.6, flaps, ..Controls::default() };
+            let state = State::at(at, 0.5, speed).airborne(&ac, &controls);
+            flight::begin_level(&ac, &earth, Flight { state, controls, parking_brake: false, ..Flight::standing(&ac, &earth, at.lat, at.lon, 0.5) }).solved(&ac, &earth)
+        };
+        let stall = flight::stall_speed(&ac);
+        let start = match what {
+            "on final" => Flight::in_air(&ac, &earth, &site),
+            "at a place" => placed(0.0, 2.0 * stall),
+            "with flaps" => placed(ac.flap_positions()[1].1, 1.4 * stall),
+            _ => flight::begin_aloft(&ac, &earth, at, 0.5, 2.2 * stall).solved(&ac, &earth),
+        };
+        let (heights, banks, speeds) = left_alone(&ac, start);
+        let line = format!("{id}, {what}, throttle {:.2}: {}, bank {banks:.1?}, {speeds:.0?} m/s", start.controls.throttle, heights.map(|[a, b]| format!("{a:+.0} {b:+.0} ft")).join(" | "));
+        println!("{line}");
+        let trims = ac.lateral_trim;
+        let trimmed = [trims.aileron, trims.rudder].into_iter().all(|k| k.is_some_and(|k| k.cockpit.is_some()));
+        // Lowest, highest, and bank: to the end, or, where nothing in the
+        // cockpit trims the wings level, for 10 s; there the Bf 109 rolls off.
+        let good = match (what, trimmed) {
+            ("a round", _) => -heights[0][0] <= 30.0,
+            (_, true) => -heights[2][0] <= 20.0 && heights[2][1] <= 150.0 && banks[2] <= 1.0,
+            _ => -heights[0][0] <= 90.0 && heights[0][1] <= 20.0,
+        };
+        (!good).then_some(line)
+    });
+    let failures: Vec<String> = failures.into_iter().flatten().collect();
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
 /// A start in the air at speed puts a governor's blades near where they
 /// hold its speed: from the low pitch stop the solve finds another pitch at
 /// which the propeller's torque is the engine's, past the stop, and no
-/// level flight, in five times the work.
+/// level flight, in five times the work. No frame of the page spends more than
+/// a frame's time on it: 600 evaluations, 15 ms in the page
+/// (//app:level_trim_timing_test).
 #[test]
-fn a_fast_start_in_the_air_is_trimmed() {
-    for (id, speed) in [("f4u", 127.0), ("bf109", 127.0), ("pc21", 130.0)] {
+fn a_start_in_the_air_is_trimmed_a_little_a_frame() {
+    laps::parallel::map(&AIRCRAFT, |_, &id| {
         let ac = aircraft(id);
-        let controls = Controls { throttle: 0.85, gear: 1.0, ..Controls::default() };
-        let at = sim::Geodetic { height: 900.0, ..site().start() };
-        let state = State::at(at, 0.5, speed).airborne(&ac, &controls);
-        let mut solve = level_trim::start(&ac, &Earth::SMOOTH, &state, controls);
-        let mut most = 0;
-        while solve.outcome().is_none() {
-            solve = level_trim::advance(&ac, &Earth::SMOOTH, &solve);
-            most = most.max(solve.spent());
+        for stalls in [1.3, 2.0, 2.6] {
+            let speed = stalls * flight::stall_speed(&ac);
+            let controls = Controls { throttle: 0.85, gear: 1.0, ..Controls::default() };
+            let at = sim::Geodetic { height: 900.0, ..site().start() };
+            let state = State::at(at, 0.5, speed).airborne(&ac, &controls);
+            for (what, mut solve) in [("its power", level_trim::power(&ac, &Earth::SMOOTH, &state, controls)), ("its trims", level_trim::trims(&ac, &Earth::SMOOTH, &state, controls))] {
+                let (mut most, mut frames) = (0, 0);
+                while solve.outcome().is_none() {
+                    solve = solve.advance(&ac, &Earth::SMOOTH);
+                    (most, frames) = (most.max(solve.spent()), frames + 1);
+                }
+                println!("{id} at {speed:.0} m/s, {what}: {frames} frames of at most {most} evaluations");
+                assert!(solve.outcome().flatten().is_some(), "{id} at {speed} m/s, {what}: no level flight found");
+                assert!(most <= 600, "{id} at {speed} m/s, {what}: a step of {most} evaluations");
+            }
         }
-        let level = solve.outcome().flatten().unwrap_or_else(|| panic!("{id}: no level flight found, a step of {most} evaluations"));
-        eprintln!("{id} from {speed} m/s: {level:?}, at most {most} evaluations a step");
-        assert!(most <= 600, "{id}: a step of {most} evaluations");
-    }
-}
-
-/// A start in the air on approach has its flaps down, not on their way
-/// there, and level flight is found with them: slower at the same power.
-#[test]
-fn a_start_with_flaps_is_trimmed_with_them() {
-    let ac = aircraft("c172sp");
-    let at = sim::Geodetic { height: 600.0, ..site().start() };
-    let [up, down] = [0.0, 1.0].map(|flaps| {
-        let controls = Controls { throttle: 0.8, flaps, ..Controls::default() };
-        let state = State::at(at, 0.5, 38.0).airborne(&ac, &controls);
-        assert_eq!(state.flap, flaps);
-        level_trim::level(&ac, &Earth::SMOOTH, &state, controls).expect("level flight").speed
     });
-    assert!(down < 0.8 * up, "{down:.1} m/s with flaps, {up:.1} without");
 }
 
 /// The trim is that of level flight, whatever the aircraft does at the
@@ -386,19 +277,22 @@ fn with_flaps(ac: &Aircraft) -> Vec<(usize, f64)> {
 /// A press in level flight changes nothing, at each detent of the flaps: the
 /// aircraft keeps its speed and its height. Below the speed of the least drag
 /// too, where a little more power than it needs holds another speed far off.
-/// The aircraft that a start in the air leaves steady: the propellers of the
-/// others roll them off near the stall before the press.
 #[test]
 fn a_press_in_level_flight_keeps_the_speed() {
-    let steady = AIRCRAFT.into_iter().filter(|id| !["pc21", "f4u", "bf109"].contains(id));
-    let cases: Vec<(&str, usize, f64)> = steady.flat_map(|id| with_flaps(&aircraft(id)).into_iter().map(move |(detent, speed)| (id, detent, speed))).collect();
+    let cases: Vec<(&str, usize, f64)> = AIRCRAFT.into_iter().flat_map(|id| with_flaps(&aircraft(id)).into_iter().map(move |(detent, speed)| (id, detent, speed))).collect();
     let cases: Vec<_> = shards::mine(cases.len()).map(|n| cases[n]).collect();
     let failures = laps::parallel::map(&cases, |_, &(id, detent, speed)| {
         let (ac, site, earth) = (aircraft(id), site(), Earth::SMOOTH);
         let world = World { aircraft: &ac, earth: &earth, site: &site };
         let start = level_at(&ac, detent, speed);
-        // Not all have the power for each speed.
-        if start.controls.throttle >= 1.0 {
+        // Not all have the power for each speed; and the PC-21's nose-down trim
+        // ends at 140 kt with the flaps at 34 degrees (its README).
+        if start.controls.throttle >= 1.0 || id == "pc21" && detent == 2 && speed > 72.0 {
+            return None;
+        }
+        // Nor has each steady level flight near the stall.
+        if level_trim::level(&ac, &earth, &start.state, start.controls).is_none_or(|l| l.climb.abs() > 0.3) {
+            println!("{id}, flaps {detent}, {:.0} kt: no level flight", speed / 0.514444);
             return None;
         }
         // Flown level for a while, until it is steady.
@@ -433,12 +327,11 @@ fn a_press_in_level_flight_keeps_the_speed() {
 /// they are there the pilot presses and lets go. The aircraft then sinks
 /// steadily, by the power that it lacks: the two light aircraft that slow down
 /// the most swing by little about that. And the list says of each aircraft what
-/// it does for the next minutes. The aircraft that a start in the air leaves
-/// steady, as above.
+/// it does for the next minutes.
 #[test]
 fn a_press_after_the_flaps_moved_does_not_swing() {
     let steps = |id: &'static str| (1..aircraft(id).flap_positions().len()).map(move |detent| (id, detent));
-    let cases: Vec<(&str, usize)> = AIRCRAFT.into_iter().filter(|id| !["pc21", "f4u", "bf109"].contains(id)).flat_map(steps).collect();
+    let cases: Vec<(&str, usize)> = AIRCRAFT.into_iter().flat_map(steps).collect();
     let cases: Vec<_> = shards::mine(cases.len()).map(|n| cases[n]).collect();
     let failures = laps::parallel::map(&cases, |_, &(id, detent)| {
         let (ac, site, earth) = (aircraft(id), site(), Earth::SMOOTH);
@@ -492,7 +385,7 @@ fn a_press_near_the_stall_trims_for_a_little_faster() {
         let controls = Controls { throttle: 0.1, flaps: ac.flap_positions()[detent].1, gear: 1.0, ..Controls::default() };
         let speed = 1.045 * stalls * stall_with(&ac, detent);
         let state = State::at(sim::Geodetic { height: 900.0, ..site().start() }, 0.5, speed).airborne(&ac, &controls);
-        let mut solve = level_trim::within(&ac, &Earth::SMOOTH, &state, controls);
+        let mut solve = level_trim::start(&ac, &Earth::SMOOTH, &state, controls);
         while solve.outcome().is_none() {
             solve = level_trim::advance(&ac, &Earth::SMOOTH, &solve);
             assert!(solve.spent() <= 600, "a step of {} evaluations", solve.spent());
@@ -550,7 +443,7 @@ fn the_trim_does_not_jump_with_the_speed_or_the_power() {
         let tab = |speed: f64, throttle: f64| {
             let controls = Controls { throttle, gear: 1.0, ..Controls::default() };
             let state = State::at(at, 0.5, speed * flight::stall_speed(&ac)).airborne(&ac, &controls);
-            let mut solve = level_trim::within(&ac, &Earth::SMOOTH, &state, controls);
+            let mut solve = level_trim::start(&ac, &Earth::SMOOTH, &state, controls);
             while solve.outcome().is_none() {
                 solve = level_trim::advance(&ac, &Earth::SMOOTH, &solve);
                 assert!(solve.spent() <= 600, "{id}: a step of {} evaluations", solve.spent());
