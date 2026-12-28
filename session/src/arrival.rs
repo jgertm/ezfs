@@ -152,6 +152,10 @@ const TRADES: f64 = 0.4;
 const POWERS: f64 = 1.3;
 const NUMBER: f64 = 4.0;
 
+/// Power that is missing on the last of the approach (`LAST`) matters this
+/// much: more than any turn, and its words come at once.
+const SAVES: f64 = 2.5;
+
 /// The heading in the words changes no more often than this, s.
 const COUNTS: f64 = 1.0;
 
@@ -614,6 +618,8 @@ impl Coach {
         // Too slow comes first: it ends in a stall.
         let of_height = matter[0] * f64::from(climbs != 0.0) * (if near { MORE } else { 1.0 });
         let most = of_height.max(matter[1] * if slow { 2.0 } else { 1.0 }).max(if powered { (short.abs() / POWER).min(POWERS) } else { 0.0 });
+        let saves = near && powered && short > 0.0;
+        let most = if saves { most.max(SAVES) } else { most };
         // The trim is for a speed in its range. A light force waits until nothing
         // else is off; a heavy one makes all the rest harder to fly.
         // One who is low near the ground is not to look at the trim.
@@ -627,7 +633,7 @@ impl Coach {
         };
         // The words on the trim go away at once when it is right, and give way at
         // once to what matters more.
-        let at_once = speaks.is_none() || is_said(3) && meant.is_none_or(|a| a.part() != 3);
+        let at_once = speaks.is_none() || is_said(3) && meant.is_none_or(|a| a.part() != 3) || saves && is_said(2) && meant.is_some_and(|a| a.part() < 2);
         let (said, new) = self.said.after(meant, at_once, dt);
         // A number stays until the throttle is there.
         let needs = if lands_short { needs.max(throttle + MORE_POWER).min(1.0) } else { needs };

@@ -36,6 +36,7 @@ For example, a stall gives `LOC-I`, although the aircraft then hits the ground.
 [arrival.rs](src/arrival.rs) makes the way to the runway and coaches on it. It compares the height, the airspeed, and the track with their ranges.
 The coach gives one correction at a time. For the power, it names the throttle setting. The correction stays until it has had time to work.
 On the last of the approach it finds where the present descent ends. If that is too near the threshold, it asks for more power in good time.
+There, missing power comes before a turn, and no card stops the flight.
 [trimming.rs](src/trimming.rs) finds a steady force on the elevator control. The coach then asks for trim, once after each change of speed, power, or flaps.
 
 - The way is a straight-in final. The learner needs no traffic pattern and has the longest time to settle.

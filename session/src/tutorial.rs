@@ -356,7 +356,7 @@ pub fn arrival(world: &World, to: &Site) -> Arrival {
 }
 
 /// The height above the runway at which the final gives way to the landing,
-/// ft: its card is read here, while the flight stands still.
+/// ft. No card stops the flight here: those on the landing are the final's.
 const SHORT: f64 = 100.0;
 
 /// The height above the ground, m, from which the throttle is closed and
@@ -414,6 +414,9 @@ const OFF_TRIM: f64 = 0.09;
 
 /// The push in the trim step that has been felt, and how long, s.
 const FELT: (f64, f64) = (0.05, 3.0);
+/// The aircraft is in trim before that push: let go, it stays this near to
+/// level, ft/min, for so long, s.
+const TRIMMED: (f64, f64) = (300.0, 5.0);
 
 /// How long a learner is waited for who does not trim: after the stall, and
 /// with the flaps down, s.
@@ -817,7 +820,10 @@ pub fn advance(world: &World, to: &Site, p: &Progress, flight: &Flight, asked: &
     let speaks = (p.since >= own).then_some(p.phase < last);
     let may = step.trims.is_some_and(|from| p.phase >= from) && speaks.is_some() && !flight.autopilot.engaged && above > LAST_TRIM * FOOT;
     let heard = matches!(p.coach.said.advice, Some(Advice::TrimUp | Advice::TrimDown));
-    p.coach.trim = p.coach.trim.after(&seen, may, heard, dt);
+    // A press of level trim is the answer to the words on trim: no more of
+    // them while its trim is found and runs.
+    let levels = flight.leveling.is_some() || flight.actions.running.is_some();
+    p.coach.trim = p.coach.trim.after(&seen, may && !levels, heard, dt);
     let phase = p.phase;
     p.coach = match step.coach {
         // The lesson on trim has words of its own.
@@ -887,9 +893,20 @@ pub fn advance(world: &World, to: &Site, p: &Progress, flight: &Flight, asked: &
             let free = flight.controls.pitch.abs() < 0.05;
             // Let go, it goes up or down by itself; or a force is held again.
             let goes = if free && !level { vs.signum() } else if !free && off.abs() > trimming::HEAVY { -off.signum() } else { 0.0 };
-            if p.phase == 0 {
-                let felt = keep(&mut p, level && off < -FELT.0) >= FELT.1;
-                p.phase = felt as usize;
+            if p.phase < 2 && levels {
+                // Level trim has done what the words ask for next.
+                (p.phase, p.held, p.peak) = (2, 0.0, t.ias);
+            } else if p.phase == 0 {
+                // One who has trimmed already has no force to feel: let go, the
+                // aircraft stays level.
+                let trimmed = free && vs.abs() < TRIMMED.0 && p.coach.trim.light();
+                let held = keep(&mut p, level && off < -FELT.0 || trimmed);
+                if held >= if trimmed { TRIMMED.1 } else { FELT.1 } {
+                    (p.phase, p.held, p.peak) = (if trimmed { 2 } else { 1 }, 0.0, t.ias);
+                } else if p.coach.trim.taken < -FELT.0 {
+                    // The learner trims it away without the push.
+                    p.phase = 1;
+                }
             } else if p.phase == 1 {
                 p.phase += (level && p.coach.trim.takes_the_push()) as usize;
                 (p.held, p.peak) = (0.0, t.ias);
@@ -1234,6 +1251,12 @@ pub fn frame(world: &World, to: &Site, run: &Run, flight: &Flight, inputs: &Inpu
         return (Run { place: false, progress, ..*run }, hold(&placed, step.hold));
     }
     if let Some(card) = run.card {
+        // The lesson on trim starts out of trim: a press of level trim while
+        // its cards are read would leave nothing to learn.
+        let flight = match step.done {
+            Done::Trimmed { .. } => &Flight { leveling: None, actions: crate::actions::State { level: None, running: None, asked: false, ..flight.actions }, ..*flight },
+            _ => flight,
+        };
         let next = (card + 1 < cards(step.id).count()).then_some(card + 1);
         return (Run { card: if asked.chosen { next } else { Some(card) }, ..*run }, *flight);
     }
