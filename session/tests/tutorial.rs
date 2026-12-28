@@ -253,6 +253,10 @@ fn trims(style: Style, run: &Run, flight: &Flight, mind: &mut Mind) -> Option<&'
         None if STEPS[p.step].name == "trim" && p.phase == 1 => -1.0,
         _ => 0.0,
     };
+    // Told to release it, one who holds it too long does.
+    if matches!(p.coach.said.advice, Some(Advice::ReleaseUp | Advice::ReleaseDown)) {
+        mind.trims.2 = mind.trims.2.min((0.25 / FRAME) as i32);
+    }
     // Read for half a second. Then the key is held until the words go away, and
     // for a reaction time after that; "a moment" is a second, and another one
     // to feel what is left.
@@ -339,6 +343,8 @@ fn arrive(style: Style, run: &Run, seen: &Seen, mind: &mut Mind) -> Wanted {
             }
             // A turn, banked by hand, until HDG shows what was said.
             let to = turned(t.heading, p.coach.heading);
+            // About as far either way: the way that the words say.
+            let to = if to.abs() < 2.6 { to } else if said == Some(Advice::Left) { -to.abs() } else { to.abs() };
             let turns = mind.heard.1 >= 30 && matches!(said, Some(Advice::Left | Advice::Right)) && to.abs() > 0.05;
             // Over the last of it a pilot sees the runway.
             let roll = bank(seen, if name == "land" { lean.clamp(-0.12, 0.12) } else if turns { (2.0 * to).clamp(-0.33, 0.33) } else { (0.1 * leans).to_radians() });
@@ -389,6 +395,12 @@ fn fly(world: &World, style: Style, family: Family, step: usize, within: f64, fa
 /// The same from the flight `start`. Where a step places the aircraft, it is
 /// `faster` than the step has it, kt.
 fn fly_on(world: &World, style: Style, family: Family, step: usize, start: Flight, within: f64, faster: f64) -> Result<(Run, Vec<usize>, Flight), String> {
+    fly_and_hear(world, style, family, step, start, within, faster, |_| ())
+}
+
+/// The same, each frame given to `hears`.
+#[allow(clippy::too_many_arguments)]
+fn fly_and_hear(world: &World, style: Style, family: Family, step: usize, start: Flight, within: f64, faster: f64, mut hears: impl FnMut(&Run)) -> Result<(Run, Vec<usize>, Flight), String> {
     let mut run = tutorial::start(world, step, family, &start);
     let (mut flight, mut mind, mut seen) = (start, Mind::new(step, &start, world.site.heading), vec![step]);
     let mut last = (usize::MAX, 0, None);
@@ -424,6 +436,7 @@ fn fly_on(world: &World, style: Style, family: Family, step: usize, start: Fligh
         let (was, from) = (run.progress, flight.state.pos);
         (run, flight) = tutorial::frame(world, &runway_30(), &run, &flight_paused, &inputs, &asked, FRAME);
         flight.paused = false;
+        hears(&run);
         // On the runway, and not before it or on the last metres before it.
         let down = |f: &Flight| see(world, f).telemetry.on_ground;
         if STEPS[was.step].name == "land" && down(&flight) && !down(&flight_paused) {
@@ -470,6 +483,51 @@ fn fly_on(world: &World, style: Style, family: Family, step: usize, start: Fligh
         }
     }
     Err(format!("not done after {within} s, {} go-arounds, in {}", run.arounds, STEPS[run.progress.step].name))
+}
+
+/// How the coach's words change on the way in: how long it is heard, min, how
+/// often other words come, how often they are ones that went away in the 10 s
+/// before, how often they lead the height the other way than ones of the 10 s
+/// before, and how often a number changes while its words stay.
+#[derive(Clone, Copy, Debug, Default)]
+struct Heard {
+    minutes: f64,
+    words: f64,
+    back: f64,
+    turns: f64,
+    numbers: f64,
+}
+
+/// Counts them a frame at a time; `gone`: the words that went away, and when, s.
+#[derive(Clone, Debug, Default)]
+struct Ear {
+    heard: Heard,
+    last: Option<(Advice, String)>,
+    gone: Vec<(Advice, f64)>,
+}
+
+impl Ear {
+    fn after(mut self, run: &Run) -> Ear {
+        if run.card.is_some() || !matches!(STEPS[run.progress.step].name, "join" | "approach" | "final" | "land") {
+            return self;
+        }
+        self.heard.minutes += FRAME / 60.0;
+        let time = self.heard.minutes * 60.0;
+        let said = run.progress.coach.said.advice.map(|a| (a, tutorial::sentence(run).unwrap_or_default()));
+        match (&self.last, &said) {
+            (Some((a, words)), Some((b, now))) if a == b => self.heard.numbers += f64::from(words != now),
+            (last, now) => {
+                if let Some((b, _)) = now {
+                    let lately = || self.gone.iter().filter(|(_, at)| time - at <= 10.0);
+                    self.heard.words += 1.0;
+                    self.heard.back += f64::from(lately().any(|(a, _)| a == b));
+                    self.heard.turns += f64::from(lately().any(|(a, _)| a.leads() * b.leads() < 0.0));
+                }
+                self.gone.extend(last.as_ref().map(|(a, _)| (*a, time)));
+            }
+        }
+        Ear { last: said, ..self }
+    }
 }
 
 /// The steps of a flight without a go-around.
@@ -522,23 +580,33 @@ fn sloppy_learners_fly_the_whole_tutorial_without_a_mistake() -> Result<(), Stri
 
 /// Of the clumsy pilots, each with a lean, a throttle hand and a trim of its
 /// own, hardly one goes around, whether it comes from the way to San Carlos
-/// or from a go-around.
+/// or from a go-around. The coach is calm: its words change less often than
+/// `most`, each minute: other words, the same again within 10 s, the reverse
+/// within 10 s, and another number in the same words. The pilots who come from
+/// a go-around have less time on the final.
 #[test]
 fn clumsy_learners_land_on_the_approach_they_are_on() {
     let (ac, site) = (aircraft(), runway_31());
     let unit = |n: u32, what: u32| noise::xxh32(noise::LEARNER.key().0, &[n, what, 77]) as f64 / 4_294_967_296.0;
-    for name in ["join", "around"] {
+    for (name, most) in [("join", [4.8, 0.7, 0.4, 0.6]), ("around", [6.6, 1.6, 0.6, 0.6])] {
         let step = tutorial::named(name).unwrap();
         let fly = |n: u32| {
             let world = &World { aircraft: &ac, earth: EARTH, site: &site };
             let style = Style::Sloppy { overshoot: 0.0, bank: 30.0 * unit(n, 0) - 15.0, level: 0.0, power: 0.1 * unit(n, 1) - 0.05, past: 0.3 * unit(n, 3), levels: false };
             let mut start = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
             start.controls.trim += 0.1 * unit(n, 2) - 0.05;
-            let (run, ..) = fly_on(world, style, Family::Keys, step, start, 1000.0, 0.0).map_err(|e| format!("{style:?}: {e}"))?;
+            let mut ear = Ear::default();
+            let (run, ..) = fly_and_hear(world, style, Family::Keys, step, start, 1000.0, 0.0, |run| ear = std::mem::take(&mut ear).after(run)).map_err(|e| format!("{style:?}: {e}"))?;
             assert_eq!(run.mistakes, 0, "{style:?}");
-            if run.arounds == 0 { Ok(()) } else { Err(format!("{style:?}: {} go-arounds", run.arounds)) }
+            if run.arounds == 0 { Ok(ear.heard) } else { Err(format!("{style:?}: {} go-arounds", run.arounds)) }
         };
-        let faults: Vec<String> = laps::parallel::map_singly(&(0..PILOTS).collect::<Vec<_>>(), |_, &n| fly(n)).into_iter().filter_map(Result::err).collect();
+        let (landed, faults): (Vec<_>, Vec<_>) = laps::parallel::map_singly(&(0..PILOTS).collect::<Vec<_>>(), |_, &n| fly(n)).into_iter().partition(Result::is_ok);
+        let faults: Vec<String> = faults.into_iter().filter_map(Result::err).collect();
+        let heard: Vec<Heard> = landed.into_iter().filter_map(Result::ok).collect();
+        let minutes: f64 = heard.iter().map(|h| h.minutes).sum();
+        let rates = [|h: &Heard| h.words, |h: &Heard| h.back, |h: &Heard| h.turns, |h: &Heard| h.numbers].map(|of| heard.iter().map(of).sum::<f64>() / minutes);
+        println!("{name}: other words, again, the reverse, numbers: {rates:.2?} a minute");
+        assert!(rates.iter().zip(most).all(|(rate, most)| *rate < most), "{name}: {rates:.2?} a minute, at most {most:?}");
         println!("{name}: {} of {PILOTS} land; {faults:#?}", PILOTS - faults.len() as u32);
         assert!(faults.len() <= 1, "{name}: {faults:#?}");
     }
@@ -600,6 +668,87 @@ fn the_lesson_on_trim_ends_for_one_who_never_pushes() -> Result<(), String> {
             assert!(run.mistakes == 0 && time < 120.0, "{what}: phase {} after {time:.0} s, {:.0} ft/min, trim {:+.3}", run.progress.phase, t.vertical_speed * 196.85, flight.controls.trim);
         }
         println!("{what}: {time:.0} s");
+    }
+    Ok(())
+}
+
+/// One who holds the trim on after it is right is told to release it, and it does
+/// not run away: it runs faster the longer it is held.
+#[test]
+fn one_who_holds_the_trim_too_long_is_told_to_release_it() -> Result<(), String> {
+    let (ac, site) = (aircraft(), runway_31());
+    let world = &World { aircraft: &ac, earth: EARTH, site: &site };
+    let style = Style::Sloppy { overshoot: 0.0, bank: 0.0, level: 0.0, power: 0.0, past: 4.0, levels: false };
+    let step = tutorial::named("slow").unwrap();
+    let start = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
+    let (mut told, mut asked, mut most) = (false, false, 0.0f64);
+    let _ = fly_and_hear(world, style, Family::Keys, step, start, 45.0, 0.0, |run| {
+        let coach = &run.progress.coach;
+        if STEPS[run.progress.step].name == "slow" {
+            asked |= coach.said.advice == Some(Advice::TrimUp);
+            told |= coach.said.advice == Some(Advice::ReleaseUp);
+            most = if told { most.max(-coach.trim.off) } else { most };
+        }
+    });
+    println!("the push against the trim at most {most:.3}");
+    assert!(asked && told && most < 0.35, "asked {asked}, told {told}, a push of {most:.3}");
+    Ok(())
+}
+
+/// In the lesson on trim, one who trims too far each time hears that the nose
+/// rises, and that it falls only a time after that, and the reverse.
+#[test]
+fn the_words_on_the_nose_do_not_turn_round_in_a_few_seconds() -> Result<(), String> {
+    let (ac, site) = (aircraft(), runway_31());
+    let world = &World { aircraft: &ac, earth: EARTH, site: &site };
+    let step = tutorial::named("trim").unwrap();
+    let start = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
+    let (mut run, mut flight) = (read(tutorial::start(world, step, Family::Keys, &start)), start);
+    let (mut last, mut heard): (Option<(Advice, f64)>, Vec<Advice>) = (None, Vec::new());
+    for frame in 0..(90.0 / FRAME) as usize {
+        let time = frame as f64 * FRAME;
+        let step_now = run.progress.step;
+        // The trim one way for a second and a half, and then the other way.
+        let key = if time % 8.0 < 1.7 { Some("KeyT") } else if (4.0..5.7).contains(&(time % 8.0)) { Some("KeyG") } else { None };
+        let keys: Keys = key.into_iter().map(str::to_string).collect();
+        let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
+        (run, flight) = tutorial::frame(world, &runway_30(), &run, &flight, &inputs, &Asked::default(), FRAME);
+        if run.progress.step != step_now || run.again > 0.0 {
+            break;
+        }
+        if let Some(said) = run.progress.coach.said.advice {
+            if let Some((was, at)) = last.filter(|(was, _)| *was != said) {
+                assert!(time - at >= 10.0, "{was:?}, and {said:?} {:.1} s later", time - at);
+            }
+            if heard.last() != Some(&said) {
+                heard.push(said);
+            }
+            last = Some((said, time));
+        }
+    }
+    println!("{heard:?}");
+    assert!(!heard.is_empty(), "no words on the nose");
+    Ok(())
+}
+
+/// The steps that begin with less power say that the throttle is closed to one
+/// who has closed it, and ask for less of the others.
+#[test]
+fn a_closed_throttle_is_not_to_be_closed() -> Result<(), String> {
+    let (ac, site) = (aircraft(), runway_31());
+    let world = &World { aircraft: &ac, earth: EARTH, site: &site };
+    for name in ["approach", "final"] {
+        let step = tutorial::named(name).unwrap();
+        let start = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
+        for (throttle, closed) in [(0.0, true), (0.4, false)] {
+            let start = Flight { state: sim::State { vel: start.state.vel * 1.2, ..start.state }, controls: sim::Controls { throttle, ..start.controls }, ..start };
+            let run = read(tutorial::start(world, step, Family::Pad, &start));
+            let none = Keys::new();
+            let inputs = input::Inputs { keys: &none, pad: None, pad_before: None, duty: Default::default() };
+            let (run, _) = tutorial::frame(world, &runway_30(), &run, &start, &inputs, &Asked::default(), FRAME);
+            let words = tutorial::sentence(&run).unwrap();
+            assert_eq!((words.contains("THE THROTTLE IS CLOSED."), words.contains("[L1]")), (closed, !closed), "{name}, throttle {throttle}: {words}");
+        }
     }
     Ok(())
 }
@@ -986,7 +1135,12 @@ fn an_older_version_s_tutorial_goes_on() {
     progress.insert("step".into(), 12.into());
     progress.remove("phase");
     progress.remove("met");
-    // One saved before the coach knew the trim.
-    progress["coach"].as_object_mut().unwrap().remove("trim").unwrap();
+    // One saved before the coach knew the trim, and before it was calm.
+    progress.remove("closed").unwrap();
+    let coach = progress["coach"].as_object_mut().unwrap();
+    for new in ["trim", "quiet", "led", "short"] {
+        coach.remove(new).unwrap();
+    }
+    coach.insert("counted".into(), 0.0.into());
     assert_eq!(serde_json::from_value::<Run>(old).unwrap(), run);
 }

@@ -402,6 +402,10 @@ stick: PULL [THROTTLE] BACK A LITTLE TO DECREASE THE ENGINE POWER. KEEP THE NOSE
 touch: SLIDE [THROTTLE] DOWN A LITTLE TO DECREASE THE ENGINE POWER. KEEP THE NOSE UP UNTIL THE IAS IS 95 KNOTS.
 done (not shown): the airspeed at 95 kt or less. The limit for 10 degrees is 107.
 
+## 20x closed
+text: THE THROTTLE IS CLOSED. KEEP THE NOSE UP UNTIL THE IAS IS 95 KNOTS.
+done (not shown): in place of `20` for one whose throttle is closed already.
+
 ## 20b flaps 10
 keys: PRESS [X] TO SET THE FLAPS TO 10°.
 mouse: PRESS [X] TO SET THE FLAPS TO 10°.
@@ -434,6 +438,10 @@ pad: PRESS [L1] ONCE TO DECREASE THE ENGINE POWER. WAIT UNTIL THE IAS IS LESS TH
 stick: PULL [THROTTLE] BACK A LITTLE TO DECREASE THE ENGINE POWER. WAIT UNTIL THE IAS IS LESS THAN 80 KNOTS.
 touch: SLIDE [THROTTLE] DOWN A LITTLE TO DECREASE THE ENGINE POWER. WAIT UNTIL THE IAS IS LESS THAN 80 KNOTS.
 done (not shown): the airspeed at 80 kt or less.
+
+## 21x closed
+text: THE THROTTLE IS CLOSED. WAIT UNTIL THE IAS IS LESS THAN 80 KNOTS.
+done (not shown): in place of `21`, as `20x`.
 
 ## 21b flaps 30
 keys: PRESS [X] TWICE TO SET THE FLAPS TO 30°.
@@ -526,7 +534,7 @@ mouse: YOU ARE TOO HIGH. HOLD [F] UNTIL THE THROTTLE (THR) IS AT {thr} %.
 pad: YOU ARE TOO HIGH. PRESS [L1] UNTIL THE THROTTLE (THR) IS AT {thr} %.
 stick: YOU ARE TOO HIGH. PULL [THROTTLE] BACK UNTIL THE THROTTLE (THR) IS AT {thr} %.
 touch: YOU ARE TOO HIGH. SLIDE [THROTTLE] DOWN UNTIL THE THROTTLE IS AT {thr} %.
-done (not shown): the coach's (`session/src/arrival.rs`): it takes the place of a step's words when the height, the airspeed or the track is off and does not come back by itself. `{hdg}` is the heading of the way. `{thr}` is the throttle setting that brings the aircraft back to the way and to its airspeed, to 5 %.
+done (not shown): the coach's (`session/src/arrival.rs`): it takes the place of a step's words when the height, the airspeed or the track is off and does not come back by itself. `{hdg}` is the heading of the next leg. `{thr}` is the throttle setting that brings the aircraft back to the way and to its airspeed, to 5 %. Both stay the same until the pilot is there, unless they are clearly wrong. The coach waits after each correction, and longer before the reverse of it.
 
 ## high-nose coach
 keys: YOU ARE TOO HIGH. TAP [W] TO LOWER THE NOSE.
@@ -640,13 +648,29 @@ stick: YOU MUST PUSH TO KEEP THE NOSE DOWN. USE [TRIM DOWN] TO TRIM THE NOSE DOW
 touch: YOU MUST PUSH TO KEEP THE NOSE DOWN. HOLD [TRIM DN] UNTIL YOU DO NOT NEED TO PUSH.
 done (not shown): as `trim-up`, for a steady push.
 
+## release-up coach
+keys: RELEASE [G]. YOU DO NOT NEED MORE TRIM.
+mouse: RELEASE [G]. YOU DO NOT NEED MORE TRIM.
+pad: RELEASE [↓] ON THE D-PAD. YOU DO NOT NEED MORE TRIM.
+stick: RELEASE [TRIM UP]. YOU DO NOT NEED MORE TRIM.
+touch: RELEASE [TRIM UP]. YOU DO NOT NEED MORE TRIM.
+done (not shown): after `trim-up`, for one who still holds the trim 0.6 s after those words: for as long as it runs, and for a second. The longer it is held, the faster it runs, so a late release goes far past.
+
+## release-down coach
+keys: RELEASE [T]. YOU DO NOT NEED MORE TRIM.
+mouse: RELEASE [T]. YOU DO NOT NEED MORE TRIM.
+pad: RELEASE [↑] ON THE D-PAD. YOU DO NOT NEED MORE TRIM.
+stick: RELEASE [TRIM DOWN]. YOU DO NOT NEED MORE TRIM.
+touch: RELEASE [TRIM DN]. YOU DO NOT NEED MORE TRIM.
+done (not shown): as `release-up`, after `trim-down`.
+
 ## rises coach
 keys: THE NOSE RISES. TAP [W] TO KEEP THE VS NEAR 0. THEN HOLD [T] FOR A SHORT TIME TO TRIM THE NOSE DOWN.
 mouse: THE NOSE RISES. MOVE THE MOUSE AWAY FROM YOU TO KEEP THE VS NEAR 0. THEN HOLD [T] FOR A SHORT TIME TO TRIM THE NOSE DOWN.
 pad: THE NOSE RISES. PUSH [L STICK] FORWARD TO KEEP THE VS NEAR 0. THEN HOLD [↑] FOR A SHORT TIME TO TRIM THE NOSE DOWN.
 stick: THE NOSE RISES. PUSH [STICK] FORWARD TO KEEP THE VS NEAR 0. THEN USE [TRIM DOWN] TO TRIM THE NOSE DOWN.
 touch: THE NOSE RISES. SLIDE [PITCH · ROLL] UP TO KEEP THE VS NEAR 0. THEN HOLD [TRIM DN] FOR A SHORT TIME.
-done (not shown): in step 11 only: the control let go, or a push that is still held, and the trim still too much nose up. It goes away when the vertical speed is near zero and no force is left.
+done (not shown): in step 11 only: the control let go, or a push that is still held, and the trim still too much nose up. It goes away when the vertical speed is near zero and no force is left. `falls` does not follow it for 10 s, nor while the trim runs, and the reverse.
 
 ## falls coach
 keys: THE NOSE FALLS. TAP [S] TO KEEP THE VS NEAR 0. THEN HOLD [G] FOR A SHORT TIME TO TRIM THE NOSE UP.

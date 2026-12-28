@@ -35,9 +35,13 @@ For example, a stall gives `LOC-I`, although the aircraft then hits the ground.
 [tutorial.rs](src/tutorial.rs) flies the learner from Palo Alto to a stop at San Carlos. [tutorial.md](src/tutorial.md) holds each word and its source.
 [arrival.rs](src/arrival.rs) makes the way to the runway and coaches on it. It compares the height, the airspeed, and the track with their ranges.
 The coach gives one correction at a time. For the power, it names the throttle setting. The correction stays until it has had time to work.
+A throttle setting stays until the throttle is there, or until it is clearly wrong. A heading is that of the next leg.
+Far from the runway, the coach is quiet for 6 seconds after a correction. It does not change between "climb" and "descend" within 10 seconds, or 6 near the ground.
+It does not wait if the aircraft comes down before the runway, is far from the way, or is much too slow.
 On the last of the approach it finds where the present descent ends. If that is too near the threshold, it asks for more power in good time.
 There, missing power comes before a turn, and no card stops the flight.
 [trimming.rs](src/trimming.rs) finds a steady force on the elevator control. The coach then asks for trim, once after each change of speed, power, or flaps.
+It tells a pilot who holds the trim too long to release it.
 
 - The way is a straight-in final. The learner needs no traffic pattern and has the longest time to settle.
 - A go-around leads into the traffic pattern, on the side that the FAA publishes.
@@ -45,7 +49,7 @@ There, missing power comes before a turn, and no card stops the flight.
 - The tutorial flies one route, in the 172, in calm air. It has no radio, no controller, and no other traffic. The way stays below the San Francisco Class B airspace.
 - The coach knows the trim force of the 172 only. It does not teach rudder trim or aileron trim.
 - Approximately one clumsy learner in 100 goes around.
-- The coach's effect of the throttle on the climb is that of the 172 only.
+- The coach's effect of the throttle on the climb is that of the 172 only. So is the radius of the turn to the next leg.
 
 `//session:tutorial_test` flies careful and clumsy learners along the whole way. The clumsy learners do only what the words say. The test measures the force that is left at the end of each phase.
 
