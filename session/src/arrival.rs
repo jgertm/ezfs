@@ -20,6 +20,7 @@ use sim::{Earth, State};
 use crate::airport::Site;
 use crate::coach::{MORE, Range, Said};
 use crate::pilot::{Seen, turned};
+use crate::trimming::Trimming;
 
 const KNOT: f64 = 1852.0 / 3600.0;
 
@@ -120,6 +121,10 @@ const FAR: f64 = 1.5;
 const TURNS: f64 = 1.4;
 /// Off by so many of its widths a turn is far off too, and matters this much.
 const TURNED_AWAY: (f64, f64) = (4.0, 1.6);
+
+/// The steady force that matters as much as a height at the edge of its range,
+/// of the control's most.
+const BURDEN: f64 = 0.1;
 
 /// A throttle nearer to its stops than this is on them.
 const STOP: f64 = 0.05;
@@ -330,10 +335,17 @@ pub enum Advice {
     SlowNose,
     Left,
     Right,
+    /// A force is held that the trim can take away.
+    TrimUp,
+    TrimDown,
+    /// In the lesson on trim, the control let go: the nose still rises, or it
+    /// falls.
+    Rises,
+    Falls,
 }
 
 impl Advice {
-    pub const ALL: [Advice; 13] = [Advice::HighPower, Advice::HighNose, Advice::LowPower, Advice::LowNose, Advice::Sinks, Advice::Floats, Advice::Climbs, Advice::FastPower, Advice::FastNose, Advice::SlowPower, Advice::SlowNose, Advice::Left, Advice::Right];
+    pub const ALL: [Advice; 17] = [Advice::HighPower, Advice::HighNose, Advice::LowPower, Advice::LowNose, Advice::Sinks, Advice::Floats, Advice::Climbs, Advice::FastPower, Advice::FastNose, Advice::SlowPower, Advice::SlowNose, Advice::Left, Advice::Right, Advice::TrimUp, Advice::TrimDown, Advice::Rises, Advice::Falls];
 
     /// The script's section with its words.
     pub fn section(self) -> &'static str {
@@ -351,15 +363,20 @@ impl Advice {
             Advice::SlowNose => "slow-nose",
             Advice::Left => "left",
             Advice::Right => "right",
+            Advice::TrimUp => "trim-up",
+            Advice::TrimDown => "trim-down",
+            Advice::Rises => "rises",
+            Advice::Falls => "falls",
         }
     }
 
-    /// Which of the three it is about.
+    /// Which of the three it is about; 3 for the trim.
     pub fn part(self) -> usize {
         match self {
             Advice::HighPower | Advice::HighNose | Advice::LowPower | Advice::LowNose | Advice::Sinks | Advice::Floats | Advice::Climbs => 0,
             Advice::FastPower | Advice::FastNose | Advice::SlowPower | Advice::SlowNose => 1,
             Advice::Left | Advice::Right => 2,
+            Advice::TrimUp | Advice::TrimDown | Advice::Rises | Advice::Falls => 3,
         }
     }
 }
@@ -374,6 +391,9 @@ pub struct Coach {
     /// How fast the first of the rates changes, m/s².
     bends: f64,
     pub said: Said<Advice>,
+    /// The force held against the trim.
+    #[serde(default)]
+    pub trim: Trimming,
     /// Where the final begins, m out, once the way is known.
     pub turn_in: f64,
     /// How far it is on the way, m.
@@ -435,6 +455,12 @@ impl Coach {
         // At full power the nose alone sets it.
         let at_full = Seen { controls: sim::Controls { throttle: 1.0, ..seen.controls }, ..*seen };
         Coach { seen: None, heading: along.unwrap_or(0.0), ..self.advised([free, speed, track], [1.0, 8.0 * KNOT, TRACK.0], &at_full, Some(false), dt) }
+    }
+
+    /// The same where nothing is watched but the trim.
+    pub fn trims(self, dt: f64) -> Coach {
+        let advice = self.trim.advice();
+        Coach { said: self.said.after(advice, advice.is_none(), dt).0, trim: self.trim, ..Coach::default() }
     }
 
     /// Whether the approach is to be given up.
@@ -529,13 +555,18 @@ impl Coach {
         // Too slow comes first: it ends in a stall.
         let of_height = matter[0] * f64::from(climbs != 0.0) * (if near { MORE } else { 1.0 });
         let most = of_height.max(matter[1] * if slow { 2.0 } else { 1.0 });
-        let wants = [vertical.map(|a| (a, most)), across.map(|a| (a, matter[2]))].map(|w| w.filter(|(_, m)| *m > least));
+        // The trim is for a speed in its range. A light force waits until nothing
+        // else is off; a heavy one makes all the rest harder to fly.
+        let trim = self.trim.advice().filter(|_| speed.abs() < 1.0).map(|a| (a, self.trim.off.abs() / BURDEN));
+        let wants = [vertical.map(|a| (a, most)), across.map(|a| (a, matter[2])), trim].map(|w| w.filter(|(_, m)| *m > least));
         let best = wants.into_iter().flatten().max_by(|a, b| a.1.total_cmp(&b.1));
         let still = self.said.advice.and_then(|a| wants.into_iter().flatten().find(|(b, _)| *b == a));
         let meant = match (still, best) {
             (Some((a, m)), Some((_, most))) if most < MORE * m => Some(a),
             (_, best) => best.map(|(a, _)| a),
         };
-        Coach { seen: Some(ranges), rates, bends, said: self.said.after(meant, speaks.is_none(), dt).0, ..self }
+        // The words on the trim give way at once to what matters more.
+        let at_once = speaks.is_none() || is_said(3) && best.is_some_and(|(a, _)| a.part() != 3);
+        Coach { seen: Some(ranges), rates, bends, said: self.said.after(meant, at_once, dt).0, ..self }
     }
 }

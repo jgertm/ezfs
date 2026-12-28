@@ -34,9 +34,10 @@ use sim::Controls;
 use sim::geodesy::Geodetic;
 
 use crate::airport::Site;
-use crate::arrival::{Arrival, Coach};
+use crate::arrival::{Advice, Arrival, Coach};
 use crate::flight::{self, Flight};
 use crate::pilot::{self, Seen, World, see, turned};
+use crate::trimming;
 
 const KNOT: f64 = 1852.0 / 3600.0;
 const FOOT: f64 = 0.3048;
@@ -132,7 +133,7 @@ pub fn cards(id: &str) -> impl Iterator<Item = &'static str> + use<> {
 /// The sections that a step's sentence is from: its own, then those with a
 /// letter after its id, one for each phase of the step from the second on.
 pub fn sections(id: &'static str) -> impl Iterator<Item = &'static Section> {
-    ["", "b", "c", "d"].into_iter().filter_map(move |letter| script().iter().find(|s| s.id.strip_prefix(id) == Some(letter)))
+    ["", "b", "c", "d", "e"].into_iter().filter_map(move |letter| script().iter().find(|s| s.id.strip_prefix(id) == Some(letter)))
 }
 
 /// What a run says now to its family: its card, or its step's sentence.
@@ -239,10 +240,12 @@ pub enum Done {
     /// This high above the runway or higher, ft, the vertical speed
     /// within `vs_fpm` of level for `for_s` seconds.
     Level { height: f64, vs_fpm: f64, for_s: f64 },
-    /// The pitch trim moved nose down by half of what `Place::Cruise` has it
-    /// off, then the stick let go and the vertical speed within `vs_fpm` of
-    /// level, for `for_s` seconds.
-    Trimmed { vs_fpm: f64, for_s: f64 },
+    /// The nose held level against the trim, then the trim moved until no
+    /// force is needed, then the control let go and the aircraft level within
+    /// `vs_fpm` and at its speed within `knots` for `for_s` seconds. From the
+    /// second minute in the step on, more is near enough, so that no learner
+    /// stays in it.
+    Trimmed { vs_fpm: f64, knots: f64, for_s: f64 },
     /// The airspeed down to `slow`, then up to `fast`, kt.
     Traded { slow: f64, fast: f64 },
     /// The throttle closed, then the airspeed down to this, kt.
@@ -251,10 +254,11 @@ pub enum Done {
     Stalled(f64),
     /// The wing not stalled, then the throttle open, then this airspeed or
     /// more, kt, and a vertical speed of `vs_fpm` or more, for `for_s`
-    /// seconds.
+    /// seconds; then in trim (`TRIMS`).
     Recovered { knots: f64, vs_fpm: f64, for_s: f64 },
     /// The airspeed at `below` or less, kt, then the flap lever a notch or
-    /// more down for `for_s` seconds, then up.
+    /// more down for `for_s` seconds and until in trim (`TRIMS`), then up and
+    /// in trim again.
     Flaps { below: f64, for_s: f64 },
     /// The autopilot engaged. The second phase is of a learner whose short
     /// press opened the Aircraft Actions list.
@@ -371,9 +375,9 @@ const SHORTLY: f64 = 120.0;
 /// half of San Carlos's 799 m left, twice what the 172S rolls (575 ft, POH
 /// section 5).
 const FLOATS: f64 = 400.0;
-/// The same for one who is about to touch down, lower than this, m: it
-/// stops in the rest sooner than it climbs away.
-const FLOATS_LOW: (f64, f64) = (600.0, 3.0);
+/// The same for one who is about to touch down, lower than this, m, or
+/// slower than this, m/s: it stops in the rest sooner than it climbs away.
+const FLOATS_LOW: (f64, f64, f64) = (600.0, 3.0, 55.0 * KNOT);
 
 /// Slower than this on the ground, m/s, a go-around has become a landing:
 /// the 172S lifts off at 51 kt with short-field flaps (POH, section 5).
@@ -391,7 +395,8 @@ pub const FLOOR: f64 = 1500.0;
 /// height lost (figure 5-3).
 const ROOM: f64 = 2800.0;
 
-/// How long a step's own words stand before the coach's, s.
+/// How long a step's own words stand before the coach's, s; `READ` in the
+/// landing, where one who sinks has ten seconds left.
 const SPEAKS: f64 = 4.0;
 
 /// The throttle for the way down, at most.
@@ -402,8 +407,19 @@ const EASED: f64 = 0.75;
 pub const READ: f64 = 1.5;
 
 /// How far nose up of level flight the trim step starts, of the trim's
-/// travel.
-const OFF_TRIM: f64 = 0.12;
+/// travel: as a climb at 75 kt and full power has it, flown here.
+const OFF_TRIM: f64 = 0.09;
+
+/// The push in the trim step that has been felt, and how long, s.
+const FELT: (f64, f64) = (0.05, 3.0);
+
+/// How long a learner is waited for who does not trim: after the stall, and
+/// with the flaps down, s.
+const TRIMS: [f64; 2] = [25.0, 20.0];
+
+/// Below this above the runway the coach asks for no trim, ft: the flare is
+/// near.
+const LAST_TRIM: f64 = 200.0;
 
 /// The airspeed the steps at `HIGH` start at, kt.
 const CRUISE: f64 = 95.0;
@@ -429,6 +445,8 @@ pub struct Step {
     pub least: f64,
     /// What the coach watches in it.
     pub coach: Watch,
+    /// From which of its phases on the coach asks for trim in it.
+    pub trims: Option<usize>,
     /// Not in the order of the steps: only a go-around leads to it.
     pub aside: bool,
 }
@@ -451,7 +469,7 @@ const STALLING: &[Mistake] = &[Mistake::Low(FLOOR), Mistake::Crash];
 const RECOVERING: &[Mistake] = &[Mistake::Low(FLOOR), Mistake::Stall(10.0), Mistake::Crash];
 
 const fn step(id: &'static str, name: &'static str, hold: Hold, from: Place, done: Done, mistakes: &'static [Mistake]) -> Step {
-    Step { id, name, only: None, hold, from, done, mistakes, least: 0.0, coach: Watch::Nothing, aside: false }
+    Step { id, name, only: None, hold, from, done, mistakes, least: 0.0, coach: Watch::Nothing, trims: None, aside: false }
 }
 
 const ARRIVING: &[Mistake] = &[Mistake::Missed, Mistake::Stall(3.0), Mistake::Crash];
@@ -471,20 +489,20 @@ pub const STEPS: &[Step] = &[
     Step { coach: Watch::Speed([60.0, 90.0]), ..step("08", "climb", Hold::Live, Place::Climbing { feet: 100.0 }, Done::Height(SENSIBLE), AIR) },
     step("09", "turn", Hold::Live, Place::Climbing { feet: SENSIBLE }, Done::Turned { bank: 20.0, by: 15.0, level: 17.0 }, AIR),
     step("10", "level", Hold::Live, Place::Climbing { feet: LEVEL - 150.0 }, Done::Level { height: SENSIBLE, vs_fpm: 300.0, for_s: 1.0 }, AIR),
-    Step { least: f64::INFINITY, ..step("11", "trim", Hold::Live, Place::Cruise { feet: HIGH, off: OFF_TRIM }, Done::Trimmed { vs_fpm: 300.0, for_s: 2.0 }, HIGH_AIR) },
+    Step { least: f64::INFINITY, ..step("11", "trim", Hold::Live, Place::Cruise { feet: HIGH, off: OFF_TRIM }, Done::Trimmed { vs_fpm: 700.0, knots: 6.0, for_s: 5.0 }, HIGH_AIR) },
     Step { least: ROOM, ..step("12", "trade", Hold::Live, Place::Cruise { feet: HIGH, off: 0.0 }, Done::Traded { slow: 80.0, fast: CRUISE }, HIGH_AIR) },
-    Step { least: ROOM, ..step("13", "slow", Hold::Live, Place::Cruise { feet: HIGH, off: 0.0 }, Done::Slowed(60.0), STALLING) },
+    Step { least: ROOM, trims: Some(1), ..step("13", "slow", Hold::Live, Place::Cruise { feet: HIGH, off: 0.0 }, Done::Slowed(60.0), STALLING) },
     Step { least: ROOM, ..step("14", "stall", Hold::Live, Place::Slow { knots: 60.0 }, Done::Stalled(0.3), STALLING) },
-    step("15", "recover", Hold::Live, Place::Stalled, Done::Recovered { knots: 60.0, vs_fpm: -300.0, for_s: 1.0 }, RECOVERING),
-    step("16", "flaps", Hold::Live, Place::Cruise { feet: HIGH, off: 0.0 }, Done::Flaps { below: 100.0, for_s: 4.0 }, HIGH_AIR),
+    Step { trims: Some(3), ..step("15", "recover", Hold::Live, Place::Stalled, Done::Recovered { knots: 60.0, vs_fpm: -300.0, for_s: 1.0 }, RECOVERING) },
+    Step { trims: Some(2), ..step("16", "flaps", Hold::Live, Place::Cruise { feet: HIGH, off: 0.0 }, Done::Flaps { below: 100.0, for_s: 4.0 }, HIGH_AIR) },
     step("17", "hold", Hold::Live, Place::Cruise { feet: HIGH, off: 0.0 }, Done::Autopilot, AIR),
     step("18", "menu", Hold::Live, Place::Holding, Done::PausedThenResumed, AIR),
-    Step { coach: Watch::Way([80.0, 100.0]), ..step("19", "join", Hold::Live, Place::Inbound, Done::Joined(6500.0), ARRIVING) },
-    Step { coach: Watch::Way([67.0, 88.0]), ..step("20", "approach", Hold::Live, Place::Final { out: 4900.0, knots: 90.0, flaps: 0.0 }, Done::Slower { below: 95.0, flaps: NOTCH[0], then: 82.0, by: 3200.0 }, ARRIVING) },
-    Step { coach: Watch::Way([60.0, 73.0]), ..step("21", "final", Hold::Live, Place::Final { out: 3500.0, knots: 75.0, flaps: NOTCH[0] }, Done::Down { below: 80.0, feet: SHORT }, ARRIVING) },
+    Step { coach: Watch::Way([80.0, 100.0]), trims: Some(2), ..step("19", "join", Hold::Live, Place::Inbound, Done::Joined(6500.0), ARRIVING) },
+    Step { coach: Watch::Way([67.0, 88.0]), trims: Some(2), ..step("20", "approach", Hold::Live, Place::Final { out: 4900.0, knots: 90.0, flaps: 0.0 }, Done::Slower { below: 95.0, flaps: NOTCH[0], then: 82.0, by: 3200.0 }, ARRIVING) },
+    Step { coach: Watch::Way([60.0, 73.0]), trims: Some(2), ..step("21", "final", Hold::Live, Place::Final { out: 3500.0, knots: 75.0, flaps: NOTCH[0] }, Done::Down { below: 80.0, feet: SHORT }, ARRIVING) },
     Step { coach: Watch::Way([58.0, 73.0]), ..step("22", "land", Hold::Live, Place::Final { out: 700.0, knots: 65.0, flaps: NOTCH[2] }, Done::Landed, ARRIVING) },
     step("23", "stop", Hold::Live, Place::Final { out: 700.0, knots: 65.0, flaps: NOTCH[2] }, Done::Stopped, ON_RUNWAY),
-    Step { coach: Watch::Speed([58.0, 85.0]), aside: true, ..step("24", "around", Hold::Live, Place::Final { out: 3500.0, knots: 75.0, flaps: NOTCH[0] }, Done::Around { feet: 500.0 }, AIR) },
+    Step { coach: Watch::Speed([58.0, 85.0]), trims: Some(2), aside: true, ..step("24", "around", Hold::Live, Place::Final { out: 3500.0, knots: 75.0, flaps: NOTCH[0] }, Done::Around { feet: 500.0 }, AIR) },
 ];
 
 /// The step that one starts again from: where a step begins on the ground or
@@ -510,7 +528,8 @@ pub enum Target {
     Yaw,
     Act,
     Menu,
-    LevelTrim,
+    TrimUp,
+    TrimDown,
     FlapsDown,
     FlapsUp,
     /// Where the autopilot's annunciation, AP, shows.
@@ -524,8 +543,9 @@ pub enum Target {
     Horizon,
 }
 
-/// A step's targets, the first the one the panel's line leads to.
-pub fn targets(name: &str) -> &'static [Target] {
+/// The targets of a step in its `phase`, the first the one the panel's line
+/// leads to.
+pub fn targets(name: &str, phase: usize) -> &'static [Target] {
     use Target::*;
     match name {
         "pitch" => &[Stick, Elevator],
@@ -539,7 +559,8 @@ pub fn targets(name: &str) -> &'static [Target] {
         "climb" => &[Readout("alt"), Readout("vs"), Horizon],
         "turn" => &[Readout("hdg"), Stick],
         "level" => &[Readout("alt"), Readout("vs"), Horizon],
-        "trim" => &[Readout("vs"), LevelTrim],
+        "trim" if phase == 1 => &[Readout("vs"), Readout("trim"), TrimDown],
+        "trim" => &[Readout("vs"), Stick],
         "trade" => &[Readout("ias"), Readout("alt"), Stick],
         "slow" => &[Readout("ias"), Readout("alt"), Power],
         "stall" => &[Readout("ias"), Stick],
@@ -552,6 +573,17 @@ pub fn targets(name: &str) -> &'static [Target] {
         "land" => &[Power],
         "stop" => &[Brake],
         "around" => &[Readout("ias"), Power, FlapsUp],
+        _ => &[],
+    }
+}
+
+/// What the coach's words bracket: the trim alone, as the gauges show the
+/// rest.
+pub fn trim_targets(advice: Advice) -> &'static [Target] {
+    use Target::*;
+    match advice {
+        Advice::TrimUp | Advice::Falls => &[Readout("trim"), TrimUp],
+        Advice::TrimDown | Advice::Rises => &[Readout("trim"), TrimDown],
         _ => &[],
     }
 }
@@ -600,7 +632,8 @@ pub struct Progress {
     /// change, for `Turned`; a press under way, for `Taps`.
     pub ways: [bool; 2],
     /// For `Taps`: the control a frame before, and the most it reached
-    /// in the press now. For `Trimmed`: the trim when the step began.
+    /// in the press now. For `Trimmed`: which way the aircraft let go
+    /// went, 1 up; the airspeed when it was let go.
     pub mean: f64,
     pub peak: f64,
     /// For `Taps`, how many have counted, and how many presses of any
@@ -666,8 +699,7 @@ impl Progress {
 
     /// The start of `step` with the flight as it is.
     pub fn at(step: usize, seen: &Seen) -> Progress {
-        let mean = if let Done::Trimmed { .. } = STEPS[step].done { seen.controls.trim } else { 0.0 };
-        Progress { from_heading: seen.telemetry.heading, mean, ..Progress::new(step) }
+        Progress { from_heading: seen.telemetry.heading, ..Progress::new(step) }
     }
 }
 
@@ -748,11 +780,18 @@ pub fn advance(world: &World, to: &Site, p: &Progress, flight: &Flight, asked: &
     // The words of a new step or phase are read first, and what a phase asks
     // for comes before the coach's words, unless something is far off.
     let last = sections(step.id).count() - 1;
-    let speaks = (p.since >= SPEAKS).then_some(p.phase < last);
+    let own = if step.done == Done::Landed { READ } else { SPEAKS };
+    let speaks = (p.since >= own).then_some(p.phase < last);
+    let may = step.trims.is_some_and(|from| p.phase >= from) && speaks.is_some() && !flight.autopilot.engaged && above > LAST_TRIM * FOOT;
+    let heard = matches!(p.coach.said.advice, Some(Advice::TrimUp | Advice::TrimDown));
+    p.coach.trim = p.coach.trim.after(&seen, may, heard, dt);
+    let phase = p.phase;
     p.coach = match step.coach {
-        Watch::Nothing => Coach::default(),
+        // The lesson on trim has words of its own.
+        Watch::Nothing if matches!(step.done, Done::Trimmed { .. }) => p.coach,
+        Watch::Nothing => p.coach.trims(dt),
         Watch::Speed(knots) if speaks.is_some() && (last == 0 || p.phase >= 2) => p.coach.climb(knots, step.aside.then_some(to.heading), &seen, dt),
-        Watch::Speed(_) => Coach::default(),
+        Watch::Speed(_) => p.coach.trims(dt),
         // It is silent while the autopilot flies, and in the flare, whose
         // words come fast enough.
         Watch::Way(knots) => p.coach.after(&way, knots, &seen, speaks.map(|busy| busy && !matches!(step.done, Done::Landed | Done::Joined(_))).filter(|_| !flight.autopilot.engaged && (step.done != Done::Landed || p.phase == 0)), dt),
@@ -808,11 +847,34 @@ pub fn advance(world: &World, to: &Site, p: &Progress, flight: &Flight, asked: &
             let on = t.altitude - field >= height * FOOT && t.vertical_speed.abs() <= vs_fpm * FOOT / 60.0;
             keep(&mut p, on) >= for_s
         }
-        Done::Trimmed { vs_fpm, for_s } => {
-            let trimmed = p.mean - flight.controls.trim >= OFF_TRIM / 2.0;
-            p.phase = trimmed as usize;
-            let on = trimmed && flight.controls.pitch.abs() < 0.05 && t.vertical_speed.abs() <= vs_fpm * FOOT / 60.0;
-            keep(&mut p, on) >= for_s
+        Done::Trimmed { vs_fpm, knots, for_s } => {
+            let (off, vs) = (p.coach.trim.off, t.vertical_speed * 60.0 / FOOT);
+            let near = vs_fpm * (p.since / 60.0).max(1.0);
+            let level = vs.abs() <= near;
+            let free = flight.controls.pitch.abs() < 0.05;
+            // Let go, it goes up or down by itself; or a force is held again.
+            let goes = if free && !level { vs.signum() } else if !free && off.abs() > trimming::HEAVY { -off.signum() } else { 0.0 };
+            if p.phase == 0 {
+                let felt = keep(&mut p, level && off < -FELT.0) >= FELT.1;
+                p.phase = felt as usize;
+            } else if p.phase == 1 {
+                p.phase += (level && off.abs() < trimming::LIGHT) as usize;
+                (p.held, p.peak) = (0.0, t.ias);
+            } else {
+                let on = free && level && (t.ias - p.peak).abs() <= knots * KNOT;
+                if keep(&mut p, on) == 0.0 {
+                    p.peak = t.ias;
+                }
+            }
+            // The words of the phase ask for the first push and the first trim.
+            if goes > 0.0 && p.phase == 2 || goes < 0.0 && p.phase > 0 {
+                p.mean = goes;
+            } else if level && off.abs() < trimming::LIGHT {
+                p.mean = 0.0;
+            }
+            let advice = if p.mean > 0.0 { Some(Advice::Rises) } else if p.mean < 0.0 { Some(Advice::Falls) } else { None };
+            p.coach.said = p.coach.said.after(advice, false, dt).0;
+            p.held >= for_s && p.phase == 2
         }
         Done::Traded { slow, fast } => {
             p.ways[0] |= t.ias <= slow * KNOT;
@@ -828,21 +890,41 @@ pub fn advance(world: &World, to: &Site, p: &Progress, flight: &Flight, asked: &
         Done::Recovered { knots, vs_fpm, for_s } => {
             // The wing flying for half a second: a stall flickers at its edge.
             p.mean = if t.stalled { 0.0 } else { p.mean + dt };
-            p.phase = if p.mean < 0.5 { 0 } else if flight.controls.throttle < 0.95 { 1 } else { 2 };
-            let on = p.phase == 2 && t.ias >= knots * KNOT && t.vertical_speed >= vs_fpm * FOOT / 60.0;
-            keep(&mut p, on) >= for_s
+            p.ways[0] &= p.mean >= 0.5;
+            p.phase = if p.mean < 0.5 { 0 } else if p.ways[0] { 3 } else if flight.controls.throttle < 0.95 { 1 } else { 2 };
+            if p.ways[0] {
+                p.peak += dt;
+                let light = p.coach.trim.light();
+                keep(&mut p, light) >= FELT.1 || p.peak >= TRIMS[0]
+            } else {
+                let on = p.phase == 2 && t.ias >= knots * KNOT && t.vertical_speed >= vs_fpm * FOOT / 60.0;
+                p.ways[0] = keep(&mut p, on) >= for_s;
+                if p.ways[0] {
+                    (p.held, p.peak) = (0.0, 0.0);
+                }
+                false
+            }
         }
         Done::Flaps { below, for_s } => {
             let down = flight.controls.flaps > 0.0;
             if !p.ways[0] {
-                p.ways[0] = keep(&mut p, down) >= for_s;
+                let light = p.coach.trim.light();
+                let held = keep(&mut p, down);
+                p.ways[0] = held >= for_s && (light || held >= TRIMS[1]);
             }
             p.phase = match (p.ways[0], down) {
-                (true, _) => 3,
+                (true, _) => 3 + !down as usize,
                 (_, true) => 2,
                 _ => (t.ias <= below * KNOT) as usize,
             };
-            p.ways[0] && !down
+            p.phase == 4 && {
+                if phase < 4 {
+                    (p.held, p.peak) = (0.0, 0.0);
+                }
+                p.peak += dt;
+                let light = p.coach.trim.light();
+                keep(&mut p, light) >= FELT.1 || p.peak >= TRIMS[1]
+            }
         }
         Done::Autopilot => {
             p.phase = p.tapped as usize;
@@ -875,7 +957,7 @@ pub fn advance(world: &World, to: &Site, p: &Progress, flight: &Flight, asked: &
         }
         Done::Landed => {
             let (out, right) = way.over(seen.state.pos);
-            let floats = if t.height < FLOATS_LOW.1 { FLOATS_LOW.0 } else { FLOATS };
+            let floats = if t.height < FLOATS_LOW.1 || t.ias < FLOATS_LOW.2 { FLOATS_LOW.0 } else { FLOATS };
             if !t.on_ground && (p.phase == 0 && out > SHORTLY && p.coach.falls_short() || out < -floats || out < SHORTLY && right.abs() > to.width / 2.0) {
                 return (p, to_step("around"));
             }
@@ -905,6 +987,10 @@ pub fn advance(world: &World, to: &Site, p: &Progress, flight: &Flight, asked: &
             false
         }
     };
+    // New words are read before the trim is spoken of.
+    if p.phase != phase {
+        p.coach.trim = p.coach.trim.later();
+    }
     // The intro and the menu wait for a choice, not for a reader.
     p.met |= done;
     let read = p.since >= READ || matches!(step.done, Done::Chosen | Done::PausedThenResumed);
@@ -1152,7 +1238,7 @@ pub fn keycaps(words: &str) -> Vec<&str> {
 
 /// The buttons a `pad:` line names by their place on a standard pad,
 /// with their index in the standard layout.
-pub const PAD_PLACES: [(&str, usize); 12] = [("L3", 10), ("←", 14), ("→", 15), ("A", 0), ("B", 1), ("X", 2), ("Y", 3), ("L1", 4), ("R1", 5), ("L2", 6), ("R2", 7), ("START", 9)];
+pub const PAD_PLACES: [(&str, usize); 14] = [("L3", 10), ("↑", 12), ("↓", 13), ("←", 14), ("→", 15), ("A", 0), ("B", 1), ("X", 2), ("Y", 3), ("L1", 4), ("R1", 5), ("L2", 6), ("R2", 7), ("START", 9)];
 
 /// A `pad:` line with each button in brackets named as the pad `pad`
 /// prints it: `[START]` is `[≡]` on a Steam Deck.
@@ -1174,8 +1260,9 @@ pub fn for_pad(words: &str, pad: input::family::Family) -> String {
 /// The names a `stick:` line has for the controls of a joystick that are
 /// called differently on each, and what they do: the first of these that
 /// the joystick has. The locked view is one press from each camera.
-pub const STICK_PLACES: [(&str, &[input::Function]); 7] = [
-    ("LEVEL TRIM", &[input::Function::LevelTrim]),
+pub const STICK_PLACES: [(&str, &[input::Function]); 8] = [
+    ("TRIM UP", &[input::Function::TrimUp]),
+    ("TRIM DOWN", &[input::Function::TrimDown]),
     ("FLAPS DOWN", &[input::Function::FlapsDown]),
     ("FLAPS UP", &[input::Function::FlapsUp]),
     ("VIEW", &[input::Function::LockedView, input::Function::Camera]),
@@ -1191,7 +1278,7 @@ pub fn for_stick(words: &str, own: &input::device::Own) -> String {
         let name = match functions.iter().find_map(|&f| own.name(f)) {
             Some(name) => format!("[{name}]"),
             // The Aircraft Actions list has what a joystick has no button for.
-            None if place == "LEVEL TRIM" => "[ACTIONS], THEN LEVEL FLIGHT".into(),
+            None if place.starts_with("TRIM") => "[ACTIONS], THEN PITCH TRIM,".into(),
             None if place.starts_with("FLAPS") => "[ACTIONS], THEN FLAPS".into(),
             None => format!("[{place}]"),
         };
@@ -1245,7 +1332,8 @@ mod tests {
     fn every_control_the_words_name_is_one_the_game_has() {
         for (n, step) in STEPS.iter().enumerate() {
             for family in [Family::Keys, Family::Mouse, Family::Pad, Family::Stick, Family::Touch] {
-                for section in sections(step.id).filter(|_| shown(n, family)) {
+                let advice = crate::arrival::Advice::ALL.iter().map(|a| section(a.section()));
+                for section in sections(step.id).filter(|_| shown(n, family)).chain(advice) {
                     for name in said(section, family).map(keycaps).unwrap_or_default() {
                         assert!(names_a_control(name, family), "{} for {family:?}: [{name}] names no control the game has", section.id);
                     }

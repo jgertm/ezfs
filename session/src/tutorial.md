@@ -23,7 +23,7 @@ Format, kept stable so the edited file can be read back by a program:
 - `{n}` and `{of}`: numbers the game fills in.
 
 Steps: 00 to 23 on every device (24 steps, the intro not counted: 23), and 01K on keys only (keys: 24 counted). Step 24 is a go-around: only a poor approach leads to it, and it is not counted.
-A section with a `b`, `c`, or `d` after the number of a step is not a step. Its words replace the words of the step as soon as the learner has done the part before.
+A section with a `b`, `c`, `d`, or `e` after the number of a step is not a step. Its words replace the words of the step as soon as the learner has done the part before.
 A section with a `w` after the number has the cards of the step, one on each line. They show before the step, one idea on each, while the flight stands still.
 A card stays until the learner goes on (`go on`). It shows again only if the learner starts the step from the menu.
 Steps 12, 13, and 14 start at 3,500 ft again if the learner comes to them below 2,800 ft above the ground.
@@ -173,24 +173,35 @@ touch: SLIDE [PITCH · ROLL] UP TO PUT THE NOSE ON THE HORIZON. THE CLIMB STOPS.
 done (not shown): at 500 ft above the runway or higher, the vertical speed within 300 ft/min of zero for 1 s. TRY AGAIN starts the step at 850 ft. The altitude and heading are free.
 
 ## 11w why
-text: WE SKIP THE LONG CLIMB: 3,500 FEET, ROOM TO TRY THINGS. LET GO: THE NOSE RISES. TRIM STOPS THAT.
-done (not shown): the step always starts at 3,500 ft over the salt ponds south of the Dumbarton Bridge: under the Class B airspace of San Francisco, which begins at 4,000 ft there. It starts level at 95 kt on the power for it, the trim a little nose up. Trim relieves the pilot of the force on the control: PHAK p. 6-10.
+text: WE SKIP THE LONG CLIMB. YOU ARE AT 3,500 FEET, WITH ROOM TO TRY THINGS.
+text: THE TRIM IS STILL SET FOR THE CLIMB. THE NOSE RISES WHEN YOU DO NOT PUSH.
+text: THE TRIM REMOVES THE PUSH OR THE PULL. THEN THE AIRCRAFT KEEPS ITS SPEED WITHOUT YOUR HAND.
+text: SET THE NOSE. SET THE POWER. WAIT FOR THE SPEED. THEN TRIM. DO NOT MOVE THE NOSE WITH THE TRIM.
+done (not shown): the step always starts at 3,500 ft over the salt ponds south of the Dumbarton Bridge: under the Class B airspace of San Francisco, which begins at 4,000 ft there. It starts level at 95 kt on the power for it, the trim nose up as for a climb at 75 kt. The attitude first, held with the control, then the trim, until no pressure is needed; to fly the aircraft with the trim is a common fault: AFH p. 3-10. Trim: PHAK p. 6-10.
 
-## 11 trim
-keys: PRESS [=] TO TRIM FOR LEVEL FLIGHT.
-mouse: PRESS [=] TO TRIM FOR LEVEL FLIGHT.
-pad: PRESS [L3], THE LEFT STICK ITSELF, TO TRIM FOR LEVEL FLIGHT.
-stick: PRESS [LEVEL TRIM] TO TRIM FOR LEVEL FLIGHT.
-touch: TAP [TRIM LEVEL] TO TRIM FOR LEVEL FLIGHT.
-done (not shown): the trim set, with its button or with the trim keys.
+## 11 hold
+keys: TAP [W] AGAIN AND AGAIN TO KEEP VS NEAR 0. THE NOSE RISES WHEN YOU STOP.
+mouse: PUSH THE MOUSE A LITTLE TO KEEP VS NEAR 0. YOU MUST KEEP THE PUSH.
+pad: PUSH [L STICK] A LITTLE TO KEEP VS NEAR 0. YOU MUST KEEP THE PUSH.
+stick: PUSH [STICK] A LITTLE TO KEEP VS NEAR 0. YOU MUST KEEP THE PUSH.
+touch: SLIDE [PITCH · ROLL] UP A LITTLE TO KEEP VS NEAR 0. KEEP IT THERE.
+done (not shown): a steady push, with the vertical speed within 700 ft/min of zero, for 3 s. The learner feels what the trim is for.
 
-## 11b let go
-keys: HANDS OFF [S] AND [W]. VS RETURNS TO 0 WITHOUT YOU.
-mouse: MOVE THE MOUSE BACK TO THE MIDDLE. VS RETURNS TO 0 WITHOUT YOU.
-pad: LET GO OF [L STICK]. VS RETURNS TO 0 WITHOUT YOU.
-stick: LET GO OF [STICK]. VS RETURNS TO 0 WITHOUT YOU.
-touch: LET GO OF [PITCH · ROLL]. VS RETURNS TO 0 WITHOUT YOU.
-done (not shown): the control let go, and the vertical speed within 300 ft/min of zero for 2 s.
+## 11b trim
+keys: HOLD [T] TO TRIM NOSE DOWN. STOP WHEN VS STAYS NEAR 0 WITHOUT [W].
+mouse: HOLD [T] TO TRIM NOSE DOWN. STOP WHEN VS STAYS NEAR 0 WITHOUT YOUR PUSH.
+pad: HOLD THE D-PAD, [↑], TO TRIM NOSE DOWN. STOP WHEN VS STAYS NEAR 0 WITHOUT YOUR PUSH.
+stick: USE [TRIM DOWN] TO TRIM NOSE DOWN. STOP WHEN VS STAYS NEAR 0 WITHOUT YOUR PUSH.
+touch: HOLD [TRIM DN]. STOP WHEN VS STAYS NEAR 0 WITHOUT YOUR PUSH.
+done (not shown): no steady force left, and the vertical speed near zero. The trim moves slowly first, then faster.
+
+## 11c let go
+keys: RELEASE [W] AND [S]. THE AIRCRAFT MUST KEEP ITS SPEED FOR 5 SECONDS.
+mouse: MOVE THE MOUSE TO THE MIDDLE. THE AIRCRAFT MUST KEEP ITS SPEED FOR 5 SECONDS.
+pad: RELEASE [L STICK]. THE AIRCRAFT MUST KEEP ITS SPEED FOR 5 SECONDS.
+stick: RELEASE [STICK]. THE AIRCRAFT MUST KEEP ITS SPEED FOR 5 SECONDS.
+touch: RELEASE [PITCH · ROLL]. THE AIRCRAFT MUST KEEP ITS SPEED FOR 5 SECONDS.
+done (not shown): the control let go for 5 s, with the airspeed within 6 kt and the vertical speed within 700 ft/min of zero. The bar shows the time. If the nose moves, `rises` or `falls` (below) takes the place of these words. After a minute in the step, more vertical speed is near enough: twice as much after two minutes.
 
 ## 12w why
 text: THE NOSE TRADES AIRSPEED FOR HEIGHT, AND BACK. ONLY POWER GIVES YOU MORE OF BOTH.
@@ -213,8 +224,9 @@ touch: NOW SLIDE [PITCH · ROLL] UP: NOSE DOWN UNTIL IAS SHOWS 95.
 done (not shown): the airspeed at 95 kt or more again.
 
 ## 13w why
+text: NEW SPEED, NEW POWER, OR NEW FLAPS: TRIM AGAIN. PILOTS DO THIS DURING ALL OF THE FLIGHT.
 text: SLOW AIR LIFTS LESS. TO STAY UP, THE WINGS NEED A LARGER ANGLE OF ATTACK: NOSE HIGHER.
-done (not shown): less airspeed needs a larger angle of attack for the same lift: PHAK p. 5-2 and 5-25.
+done (not shown): any force that the pilot feels should be from a change that the pilot makes: AFH p. 3-10. From here on the coach asks for trim (`trim-up`, `trim-down`, below). Less airspeed needs a larger angle of attack for the same lift: PHAK p. 5-2 and 5-25.
 
 ## 13 slow
 keys: HOLD [F] TO CLOSE THE THROTTLE.
@@ -272,6 +284,10 @@ stick: ABOVE 60 KNOTS, GENTLY PULL [STICK] TO LEVEL OFF: VS NEAR 0.
 touch: ABOVE 60 KNOTS, SLIDE [PITCH · ROLL] DOWN A LITTLE: VS NEAR 0.
 done (not shown): 60 kt or more, and no more than 300 ft/min of descent, for 1 s.
 
+## 15d trim
+text: YOU CLIMB AT FULL POWER. KEEP IAS NEAR 80. THEN TRIM AGAIN.
+done (not shown): no steady force for 3 s at a steady speed, or 25 s. The coach (`trim-up`, `trim-down`) names the direction and the control: it depends on the trim that the learner had in slow flight.
+
 ## 16w why
 text: THESE WINGS STALL NEAR 53 KNOTS. IN A TURN THEY MUST LIFT MORE: TILTED 60°, THEY STALL NEAR 75.
 text: FLAPS BEND THE WINGS: MORE LIFT, SO YOU CAN LAND SLOWER, AND MORE DRAG. THE LIMIT FOR 10° IS 107 KNOTS.
@@ -299,7 +315,7 @@ mouse: THE EXTRA LIFT RAISES THE NOSE. PUSH THE MOUSE A LITTLE TO HOLD IT DOWN.
 pad: THE EXTRA LIFT RAISES THE NOSE. PUSH [L STICK] A LITTLE TO HOLD IT DOWN.
 stick: THE EXTRA LIFT RAISES THE NOSE. PUSH [STICK] A LITTLE TO HOLD IT DOWN.
 touch: THE EXTRA LIFT RAISES THE NOSE. SLIDE [PITCH · ROLL] UP A LITTLE.
-done (not shown): 4 s with the flaps down.
+done (not shown): 4 s with the flaps down, and no steady force (or 20 s). The coach asks for trim (`trim-down`).
 
 ## 16d raise
 keys: PRESS [Z] TO RAISE THE FLAPS AGAIN.
@@ -308,6 +324,10 @@ pad: PRESS THE D-PAD, [←], TO RAISE THE FLAPS AGAIN.
 stick: PRESS [FLAPS UP] TO RAISE THE FLAPS AGAIN.
 touch: TAP [FLAPS UP] TO RAISE THE FLAPS AGAIN.
 done (not shown): the flap lever up.
+
+## 16e trim
+text: THE NOSE FALLS WITHOUT THE FLAPS. KEEP IT UP. THEN TRIM AGAIN.
+done (not shown): no steady force for 3 s, or 20 s. The coach asks for trim (`trim-up`). The autopilot of the next step moves the trim itself.
 
 ## 17 hold
 keys: PRESS [\] FOR AUTOPILOT (AP). IT HOLDS ALT AND LEVELS WINGS. PITCH OR ROLL TO STOP IT.
@@ -591,6 +611,38 @@ pad: MOVE [L STICK] RIGHT: TURN RIGHT TO HDG {hdg}, THEN LEVEL THE WINGS.
 stick: MOVE [STICK] RIGHT: TURN RIGHT TO HDG {hdg}, THEN LEVEL THE WINGS.
 touch: SLIDE [PITCH · ROLL] RIGHT: TURN RIGHT TO HDG {hdg}, THEN LEVEL THE WINGS.
 done (not shown): as `high-power`.
+
+## trim-up coach
+keys: YOU STILL PULL WITH [S]. HOLD [G] TO TRIM NOSE UP. STOP WHEN THE NOSE STAYS WITHOUT [S].
+mouse: YOU STILL PULL THE MOUSE. HOLD [G] TO TRIM NOSE UP. STOP WHEN THE NOSE STAYS WITHOUT YOUR PULL.
+pad: YOU STILL PULL [L STICK]. HOLD THE D-PAD, [↓], TO TRIM NOSE UP UNTIL THE PULL IS GONE.
+stick: YOU STILL PULL [STICK]. USE [TRIM UP] TO TRIM NOSE UP UNTIL THE PULL IS GONE.
+touch: YOU STILL PULL. HOLD [TRIM UP] TO TRIM NOSE UP UNTIL THE PULL IS GONE.
+done (not shown): the coach's (`session/src/trimming.rs`), when nothing else is more off: the learner has held a steady pull for 3 s at a steady speed, not in a turn. It shows in steps 13, 15, 16, 19, 20, 21 and 24, not below 200 ft on final. It goes away when the trim is right, or after 10 s without an answer. It comes again only after another change of speed, power or flaps, or if the trim goes past.
+
+## trim-down coach
+keys: YOU STILL PUSH WITH [W]. HOLD [T] TO TRIM NOSE DOWN. STOP WHEN THE NOSE STAYS WITHOUT [W].
+mouse: YOU STILL PUSH THE MOUSE. HOLD [T] TO TRIM NOSE DOWN. STOP WHEN THE NOSE STAYS WITHOUT YOUR PUSH.
+pad: YOU STILL PUSH [L STICK]. HOLD THE D-PAD, [↑], TO TRIM NOSE DOWN UNTIL THE PUSH IS GONE.
+stick: YOU STILL PUSH [STICK]. USE [TRIM DOWN] TO TRIM NOSE DOWN UNTIL THE PUSH IS GONE.
+touch: YOU STILL PUSH. HOLD [TRIM DN] TO TRIM NOSE DOWN UNTIL THE PUSH IS GONE.
+done (not shown): as `trim-up`, for a steady push.
+
+## rises coach
+keys: THE NOSE RISES. TAP [W] TO KEEP VS NEAR 0. THEN HOLD [T] A MOMENT TO TRIM NOSE DOWN.
+mouse: THE NOSE RISES. PUSH THE MOUSE TO KEEP VS NEAR 0. THEN HOLD [T] A MOMENT TO TRIM NOSE DOWN.
+pad: THE NOSE RISES. PUSH [L STICK] TO KEEP VS NEAR 0. THEN HOLD [↑] A MOMENT TO TRIM NOSE DOWN.
+stick: THE NOSE RISES. PUSH [STICK] TO KEEP VS NEAR 0. THEN USE [TRIM DOWN] TO TRIM NOSE DOWN.
+touch: THE NOSE RISES. PUSH TO KEEP VS NEAR 0. THEN HOLD [TRIM DN] A MOMENT.
+done (not shown): in step 11 only: the control let go, or a push that is still held, and the trim still too much nose up. It goes away when the vertical speed is near zero and no force is left.
+
+## falls coach
+keys: THE NOSE FALLS. TAP [S] TO KEEP VS NEAR 0. THEN HOLD [G] A MOMENT TO TRIM NOSE UP.
+mouse: THE NOSE FALLS. PULL THE MOUSE TO KEEP VS NEAR 0. THEN HOLD [G] A MOMENT TO TRIM NOSE UP.
+pad: THE NOSE FALLS. PULL [L STICK] TO KEEP VS NEAR 0. THEN HOLD [↓] A MOMENT TO TRIM NOSE UP.
+stick: THE NOSE FALLS. PULL [STICK] TO KEEP VS NEAR 0. THEN USE [TRIM UP] TO TRIM NOSE UP.
+touch: THE NOSE FALLS. PULL TO KEEP VS NEAR 0. THEN HOLD [TRIM UP] A MOMENT.
+done (not shown): as `rises`, for too much nose-down trim.
 
 ## panel
 text: FIRST FLIGHT

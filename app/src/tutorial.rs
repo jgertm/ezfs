@@ -252,8 +252,8 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     let card = run.card.is_some();
     // On the way to San Carlos: the coach's gauges, the way and the place.
     if tutorial::coached(spec) && !card {
-        let brackets: Vec<[f32; 4]> = tutorial::targets(spec.name).iter().filter_map(|&t| target(app, view, frame, t)).collect();
-        for r in brackets.iter().filter(|_| run.again <= 0.0 && run.progress.coach.said.advice.is_none()) {
+        let brackets: Vec<[f32; 4]> = targets(run).iter().filter_map(|&t| target(app, view, frame, t)).collect();
+        for r in brackets.iter().filter(|_| run.again <= 0.0) {
             bracket(frame, *r, frame.text_size / 8.0);
         }
         let gauges = gauges(app, run);
@@ -284,11 +284,16 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         tutorial::Done::Taps { axis, times, .. } if !card => Some((axis, times)),
         _ => None,
     };
-    let foot = if ways || bar.is_some() { gap + 8.0 * u } else if card { gap + line } else { 0.0 };
+    // How long the aircraft has kept its speed, the control let go.
+    let keeps = match spec.done {
+        tutorial::Done::Trimmed { for_s, .. } if !card => Some(if run.progress.phase == 2 { (run.progress.held / for_s).min(1.0) as f32 } else { 0.0 }),
+        _ => None,
+    };
+    let foot = if ways || bar.is_some() || keeps.is_some() { gap + 8.0 * u } else if card { gap + line } else { 0.0 };
     let choices = if intro { 2.0 * (gap + 28.0 * u) } else { 0.0 };
     let height = 8.0 * u + line + gap + lines as f32 * line + foot + choices + 10.0 * u;
     if !intro && run.again <= 0.0 {
-        let rects: Vec<[f32; 4]> = tutorial::targets(spec.name).iter().filter_map(|&t| target(app, view, frame, t)).collect();
+        let rects: Vec<[f32; 4]> = targets(run).iter().filter_map(|&t| target(app, view, frame, t)).collect();
         for r in &rects {
             bracket(frame, *r, u);
         }
@@ -348,6 +353,11 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         frame.rect(left, y, long, 8.0 * u, TRACK);
         frame.rect(left, y, long * value, 8.0 * u, BAR);
     }
+    if let Some(full) = keeps {
+        y += gap;
+        frame.rect(x0, y, inner, 8.0 * u, TRACK);
+        frame.rect(x0, y, inner * full, 8.0 * u, BAR);
+    }
     if intro {
         for (i, choice) in [tutorial::text("intro choices", 0), tutorial::text("intro choices", 1)].iter().enumerate() {
             y += gap;
@@ -363,6 +373,15 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     }
     if run.again > 0.0 {
         try_again(frame);
+    }
+}
+
+/// What is bracketed now: the step's targets, or what the coach's words are
+/// about.
+fn targets(run: &Run) -> &'static [tutorial::Target] {
+    match run.progress.coach.said.advice {
+        Some(advice) if run.card.is_none() => tutorial::trim_targets(advice),
+        _ => tutorial::targets(STEPS[run.progress.step].name, run.progress.phase),
     }
 }
 
@@ -689,7 +708,8 @@ fn target(app: &App, view: &render::View, frame: &Frame, t: tutorial::Target) ->
         Brake => touch(Some(input::touch::Control::Brake)),
         Power => touch(Some(input::touch::Control::Throttle)).or_else(|| crate::pause::readout(app, "thr")),
         Yaw => touch(Some(input::touch::Control::Yaw)),
-        LevelTrim => touch(Some(input::touch::Control::Level)),
+        TrimUp => touch(Some(input::touch::Control::Down)),
+        TrimDown => touch(Some(input::touch::Control::Up)),
         FlapsDown => touch(Some(input::touch::Control::Right)),
         FlapsUp => touch(Some(input::touch::Control::Left)),
         Act => touch(Some(input::touch::Control::Actions)),
