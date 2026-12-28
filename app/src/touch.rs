@@ -552,15 +552,12 @@ fn draw(app: &mut App) {
             if let Ok(Some(label)) = e.query_selector("span") {
                 let said = lang::say_as("touch", &c.label);
                 label.set_text_content(Some(&said));
-                // The words of another language can be wider than the control
-                // (`//app:touch_labels_test`).
-                if lang::code().is_some() {
-                    use touch::view::{Letters, letters};
-                    let letters = letters(&said, &c.rect).unwrap_or(Letters::Smaller);
-                    let _ = classes.toggle_with_force("closer", letters == Letters::Closer);
-                    let _ = classes.toggle_with_force("small", letters == Letters::Small);
-                    let _ = classes.toggle_with_force("smaller", letters == Letters::Smaller);
-                }
+                // Each label fits (`//app:touch_labels_test`).
+                use touch::view::{Letters, letters};
+                let letters = letters(&said, &c.rect).unwrap_or(Letters::Smaller);
+                let _ = classes.toggle_with_force("closer", letters == Letters::Closer);
+                let _ = classes.toggle_with_force("small", letters == Letters::Small);
+                let _ = classes.toggle_with_force("smaller", letters == Letters::Smaller);
             }
             match &c.slider {
                 Some(touch::view::Slider::Yaw { offset }) => {

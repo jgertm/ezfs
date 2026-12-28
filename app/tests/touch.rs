@@ -285,7 +285,7 @@ fn labelled(chrome: &mut Chrome, when: &str) -> io::Result<()> {
         "({ratio: devicePixelRatio, labels: [...document.querySelectorAll('#touch .tc:not([hidden]), #touch .tpad:not(.touched)')] \
            .filter(e => getComputedStyle(e).display !== 'none' && !e.hasAttribute('data-unplaced')) \
            .map(e => { const s = e.querySelector('span'), r = s.getBoundingClientRect(), cs = getComputedStyle(s); \
-             return {name: e.dataset.side + ' ' + (e.dataset.control ?? 'pad'), text: s.textContent.trim(), size: parseFloat(cs.fontSize), \
+             return {name: e.dataset.side + ' ' + (e.dataset.control ?? 'pad'), text: s.textContent.trim(), size: parseFloat(cs.fontSize), small: e.matches('.small, .smaller'), \
                opacity: Number(getComputedStyle(e).opacity), rect: [r.left, r.top, r.right, r.bottom]}; })})",
     )?;
     let ratio = v["ratio"].as_f64().unwrap();
@@ -318,6 +318,8 @@ fn labelled(chrome: &mut Chrome, when: &str) -> io::Result<()> {
         let name = l["name"].as_str().unwrap();
         assert!(!l["text"].as_str().unwrap().is_empty(), "{when}: {name} has no label");
         let size = l["size"].as_f64().unwrap();
+        // `input::touch::view::letters`.
+        let wanted = if l["small"] == true { wanted.min(10.0) } else { wanted };
         assert!((size - wanted).abs() < 0.05, "{when}: {name}'s label is {size} px, not {wanted}");
         assert_eq!(l["opacity"].as_f64(), Some(1.0), "{when}: {name} is drawn faded");
         let r: Vec<f64> = l["rect"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap() * scale).collect();

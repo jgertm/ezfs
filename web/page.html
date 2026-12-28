@@ -137,11 +137,8 @@
     color: rgba(232, 238, 244, 0.86); font-size: var(--label, 11px); line-height: 1.18; letter-spacing: 0; white-space: pre-line;
     text-shadow: var(--halo);
     transition: background-color 0.6s; }
-  /* ACTIONS, the longest word on a key: the letters one font pixel closer,
-     at 11 CSS px on every screen, so that it stays in the narrowest key. */
-  #touch .tc[data-control="actions"] { font-size: min(var(--label, 11px), 11px); letter-spacing: calc(-1em / 11); }
-  /* The same for a label of another language that is wider than its
-     control, and smaller if that is not sufficient (input::touch::view::letters).
+  /* A label that is wider than its control has its letters one font pixel
+     closer, and smaller if that is not sufficient (input::touch::view::letters).
      The space after the last letter is closer too: the label moves by half of that. */
   #touch .tc.closer { font-size: min(var(--label, 11px), 11px); letter-spacing: calc(-1em / 11); }
   #touch .tc:is(.small, .smaller) { font-size: min(var(--label, 11px), 10px); }
