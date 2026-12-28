@@ -18,7 +18,7 @@ A line that starts with `# ` is a comment.
 
 ```
 Reload the page after {} s.
-= Laden Sie die Seite nach {} s neu.
+= Lade die Seite nach {} s neu.
 ```
 
 - Keep each place with its name. You can change the sequence of places that have different names.
@@ -33,6 +33,14 @@ Reload the page after {} s.
 | `tutorial.txt` | The tutorial |
 | `lessons.txt` | The fighter lessons |
 | `credits.txt` | The credits |
+
+## Formal address
+
+The German texts use the informal "du". The file `de/formal.words` has the words of the formal address, such as "Sie" and "Ihnen".
+The build fails if a text has one of them with a capital letter at the start.
+In a text in capitals, `SIE` can also be a thing. A line `= <phrase>` in that file permits the word in that phrase.
+The page has its texts from the catalogue. Thus, the check includes the page.
+A language without this file has no such check.
 
 ## Add or change a text
 

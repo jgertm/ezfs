@@ -21,6 +21,9 @@ struct Args {
     /// The sources' texts that no player sees.
     #[arg(long)]
     not_for_players: PathBuf,
+    /// The words of the formal address, which no text can have (README.md).
+    #[arg(long)]
+    formal: Option<PathBuf>,
     /// The catalogue's files.
     #[arg(long, num_args = 1.., required = true)]
     catalogue: Vec<PathBuf>,
@@ -69,6 +72,32 @@ fn plain(path: &Path) -> String {
 /// Each line of `file` is a text of any source, or `path: *` for all of a source.
 fn exceptions(file: &str) -> BTreeSet<String> {
     file.lines().filter(|l| !l.is_empty() && !l.starts_with("# ")).map(|l| l.replace("\\n", "\n")).collect()
+}
+
+/// The words of the formal address that a language does not use, and the
+/// phrases (`= ...`) in which such a word has a different meaning.
+#[derive(Default)]
+struct Formal<'a> {
+    words: BTreeSet<String>,
+    allowed: Vec<&'a str>,
+}
+
+impl<'a> Formal<'a> {
+    fn parse(file: &'a str) -> Self {
+        let lines = || file.lines().filter(|l| !l.is_empty() && !l.starts_with("# "));
+        Self {
+            words: lines().filter(|l| !l.starts_with("= ")).map(str::to_uppercase).collect(),
+            allowed: lines().filter_map(|l| l.strip_prefix("= ")).collect(),
+        }
+    }
+
+    /// The first word of the formal address in `text`: it has a capital
+    /// letter at the start, and is not in an allowed phrase.
+    fn find(&self, text: &str) -> Option<String> {
+        let rest = self.allowed.iter().fold(text.to_string(), |rest, phrase| rest.replace(phrase, " "));
+        let mut words = rest.split(|c: char| !c.is_alphabetic()).filter(|w| w.starts_with(char::is_uppercase));
+        words.find(|w| self.words.contains(&w.to_uppercase())).map(str::to_string)
+    }
 }
 
 fn main() -> ExitCode {
@@ -130,6 +159,18 @@ fn main() -> ExitCode {
         }
     }
 
+    let formal_file = args.formal.as_deref().map(|path| (plain(path), read(path)));
+    if let Some((file, text)) = &formal_file {
+        let formal = Formal::parse(text);
+        for (at, _, _, said) in &entries {
+            if let Some(word) = formal.find(said) {
+                faults.push(format!("{at}: {word:?} is a formal address: {said:?}\n  Write to the player as to a member of the family. If the word is a thing here, add its phrase to {file}, as `= <the phrase>`."));
+            }
+        }
+        for phrase in formal.allowed.iter().filter(|phrase| !entries.iter().any(|(_, _, _, said)| said.contains(**phrase))) {
+            faults.push(format!("{file}: no text has {phrase:?}. Remove the line."));
+        }
+    }
     for (at, composed, english, said) in &entries {
         if english == lang::DECIMAL_MARK {
             continue;
@@ -159,4 +200,21 @@ fn main() -> ExitCode {
     let pages: Vec<String> = pages.iter().map(|(english, said)| format!("{}:{}", quoted(english), quoted(said))).collect();
     std::fs::write(&args.pages_out, format!("{{{}}}\n", pages.join(","))).expect("the pages' texts");
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Formal;
+
+    #[test]
+    fn a_formal_address_is_found_in_capitals_too() {
+        let formal = Formal::parse("# The words\nSie\nIhr\n# A thing\n= ÜBER SIE STRÖMT\n");
+        let found = |text| formal.find(text);
+        assert_eq!(found("Laden Sie die Seite neu.").as_deref(), Some("Sie"));
+        assert_eq!(found("WENN SIE ZIEHEN, HEBT SICH DIE NASE.").as_deref(), Some("SIE"));
+        assert_eq!(found("IHR FLUGZEUG").as_deref(), Some("IHR"));
+        assert_eq!(found("WENN LUFT ÜBER SIE STRÖMT, SINKEN SIE.").as_deref(), Some("SIE"));
+        assert_eq!(found("WENN LUFT ÜBER SIE STRÖMT."), None);
+        assert_eq!(found("Die Nase sinkt, wenn du sie nicht hältst. SIEH NACH VORN."), None);
+    }
 }
