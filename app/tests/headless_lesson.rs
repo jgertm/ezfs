@@ -89,6 +89,27 @@ fn between_the_touch_controls_the_radar_is_below_the_panel() {
     }
 }
 
+/// The longest warnings lie on neither the radar nor the score, in a round
+/// and in a lesson, on the smallest phones and on a wide screen.
+#[test]
+fn a_warning_is_clear_of_the_radar_and_the_score() {
+    let meet = |a: [f32; 4], b: [f32; 4]| a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+    for (size, css) in [((750, 1106), Some((375.0, 553.0))), ((1334, 750), Some((667.0, 375.0))), ((1280, 800), None)] {
+        for more in ["", "&lesson=break"] {
+            let mut sim = loaded(&format!("?aircraft=f4u&mode=combat{more}&date=2026-04-20&time=17:30&stepped={RATE}&camera=cockpit&{}", headless::PLAIN), size);
+            sim.show_touch(css);
+            until(&mut sim, 900, "the round on its ground", |sim| data(sim, "data-combat")["ready"] == true && sim.warning_places("STALL").is_some());
+            for words in ["RIGHT AILERON LOST", "RIGHT WING TIP LOST", "FLAPS OVERSPEED", "STALL"] {
+                let (lines, score, radar) = sim.warning_places(words).unwrap();
+                for line in &lines {
+                    let inside = line[0] >= 0.0 && line[0] + line[2] <= size.0 as f32 && line[1] + line[3] < 0.6 * size.1 as f32;
+                    assert!(inside && !meet(*line, score) && !meet(*line, radar), "{css:?} {more} {words}: {lines:?}, score {score:?}, radar {radar:?}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_mistake_starts_the_step_again_and_the_menu_starts_and_ends_lessons() {
     let mut sim = start("");

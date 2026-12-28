@@ -451,15 +451,7 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     let middle = [w / 2.0, h / 2.0];
     let on_screen = |v: Vec3| [middle[0] + v.x / v.z * f, middle[1] - v.y / v.z * f];
 
-    // Where the display's edges are: clear of the touch controls, and of a
-    // lesson's panel between them.
-    let area = match crate::touch::layout(app) {
-        Some(layout) => {
-            let (r, k) = (layout.panel(), w / layout.width as f32);
-            [r.left as f32 * k + 4.0 * u, (r.top as f32 * k + 8.0 * u).max(crate::lesson::below(app, b.frame)), r.right as f32 * k - 4.0 * u, r.bottom as f32 * k]
-        }
-        None => [24.0 * u, 20.0 * u, w - 24.0 * u, h - 100.0 * u],
-    };
+    let area = edges(app, b.frame);
 
     // The targets, the one chosen last, over the others.
     let order = (0..c.targets.len()).filter(|&i| c.chosen != Some(i)).chain(c.chosen);
@@ -490,21 +482,7 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         }
     }
 
-    // Score, targets and time, always there: beside the Aircraft Actions
-    // list while that has their place (`Frame::actions`).
-    let [left, top, right, _] = area;
-    let left = if app.flight.actions.open && crate::touch::layout(app).is_none() { left + 384.0 * (h / 800.0).clamp(0.65, 1.5) } else { left };
     let struck = c.events.iter().filter(|e| matches!(e.what, Happened::Struck)).map(|e| 1.0 - (now - e.time) / STRUCK).fold(0.0, f64::max) as f32;
-    let mut rows = vec![("SCORE", c.total().to_string(), INK), ("TARGETS", format!("{} / {}", c.left(), c.targets.len()), INK), ("TIME", minutes(ended(c)), INK)];
-    if lesson {
-        rows.clear();
-    }
-    if c.waves() > 1 {
-        rows.insert(1, ("WAVE", format!("{} / {}", c.wave + 1, c.waves()), INK));
-    }
-    if !c.peace && !c.enemies.is_empty() {
-        rows.push(("HEALTH", String::new(), INK));
-    }
     // A hit on the aircraft reddens the picture's edges.
     for n in 0..8 {
         let (deep, off) = (9.0 * u, 9.0 * u * n as f32);
@@ -516,9 +494,7 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
             b.frame.rect(w - off - deep, 0.0, deep, h, color);
         }
     }
-    let narrow = right - left < 300.0 * u;
-    let size = if narrow { ts } else { 2.0 * ts };
-    let mut y = top;
+    let (rows, size, [left, mut y, ..]) = score(app, b.frame, c);
     for (label, value, color) in &rows {
         b.text(left, y, ts, label, DIM);
         b.text(left, y + ts + 3.0 * u, size, value, *color);
@@ -527,10 +503,8 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         }
         y += ts + size + 11.0 * u;
     }
-    // Between the touch controls the words for the wait have its place, and
-    // nothing flies meanwhile.
-    if !(app.waited && crate::touch::layout(app).is_some()) {
-        round_about(app, &mut b, c, right, top, narrow);
+    if let Some(place) = radar_box(app, b.frame) {
+        round_about(app, &mut b, c, place);
     }
 
     // What was shot down, and for how much.
@@ -554,6 +528,107 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     if let Some(over) = c.over.filter(|_| !lesson) {
         result(app, &mut b, c, over);
     }
+}
+
+/// Where the display's edges are, [left, top, right, bottom]: clear of the
+/// touch controls, and of a lesson's panel between them.
+fn edges(app: &App, frame: &Frame) -> [f32; 4] {
+    let (w, h, u) = (frame.size.0 as f32, frame.size.1 as f32, frame.text_size / 8.0);
+    match crate::touch::layout(app) {
+        Some(layout) => {
+            let (r, k) = (layout.panel(), w / layout.width as f32);
+            [r.left as f32 * k + 4.0 * u, (r.top as f32 * k + 8.0 * u).max(crate::lesson::below(app, frame)), r.right as f32 * k - 4.0 * u, r.bottom as f32 * k]
+        }
+        None => [24.0 * u, 20.0 * u, w - 24.0 * u, h - 100.0 * u],
+    }
+}
+
+/// Whether the display has little room between its edges.
+fn narrow(app: &App, frame: &Frame) -> bool {
+    let [left, _, right, _] = edges(app, frame);
+    right - beside_actions(app, frame, left) < 300.0 * frame.text_size / 8.0
+}
+
+/// The left edge, beside the Aircraft Actions list while that has its place
+/// (`Frame::actions`).
+fn beside_actions(app: &App, frame: &Frame, left: f32) -> f32 {
+    let list = 384.0 * (frame.size.1 as f32 / 800.0).clamp(0.65, 1.5);
+    if app.flight.actions.open && crate::touch::layout(app).is_none() { left + list } else { left }
+}
+
+/// Score, targets and time, always there: each label, value and colour, the
+/// size of the values, and their place as [left, top, width, height].
+#[allow(clippy::type_complexity)]
+fn score(app: &App, frame: &Frame, c: &Combat) -> (Vec<(&'static str, String, [f32; 4])>, f32, [f32; 4]) {
+    let (ts, u) = (frame.text_size, frame.text_size / 8.0);
+    let mut rows = vec![("SCORE", c.total().to_string(), INK), ("TARGETS", format!("{} / {}", c.left(), c.targets.len()), INK), ("TIME", minutes(ended(c)), INK)];
+    if crate::lesson::runs(app) {
+        rows.clear();
+    }
+    if c.waves() > 1 {
+        rows.insert(rows.len().min(1), ("WAVE", format!("{} / {}", c.wave + 1, c.waves()), INK));
+    }
+    if !c.peace && !c.enemies.is_empty() {
+        rows.push(("HEALTH", String::new(), INK));
+    }
+    let size = if narrow(app, frame) { ts } else { 2.0 * ts };
+    let [left, top, ..] = edges(app, frame);
+    let font = Font::DepartureMono;
+    let wide = rows.iter().map(|(label, value, _)| font.width(label, ts).max(if value.is_empty() { 6.5 * size } else { font.width(value, size) })).fold(0.0, f32::max);
+    let tall = rows.len() as f32 * (ts + size + 11.0 * u);
+    (rows, size, [beside_actions(app, frame, left), top, wide, tall])
+}
+
+/// Where the radar is, [left, top, width, height]. Between the touch controls
+/// the words for the wait have its place, and nothing flies meanwhile.
+fn radar_box(app: &App, frame: &Frame) -> Option<[f32; 4]> {
+    if app.waited && crate::touch::layout(app).is_some() {
+        return None;
+    }
+    let [_, top, right, _] = edges(app, frame);
+    let wide = if narrow(app, frame) { 72.0 } else { 116.0 } * frame.text_size / 8.0;
+    Some([right - wide, top, wide, wide])
+}
+
+#[cfg(not(stage))]
+fn meet(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+}
+
+/// Where a warning of letters `size` tall goes: its lines, each with its left
+/// edge and top. It is in the middle, `top` down the picture. In Air Combat
+/// it goes below the score and HEALTH if it would lie on them, and it has
+/// two lines or more beside the radar if it would lie on that.
+#[cfg(not(stage))]
+pub(crate) fn warning(app: &App, frame: &Frame, words: &str, size: f32, top: f32) -> Vec<(String, f32, f32)> {
+    let (w, u, font) = (frame.size.0 as f32, frame.text_size / 8.0, Font::DepartureMono);
+    let wide = font.width(words, size);
+    let place = |top: f32| [(w - wide) / 2.0, top, wide, size + 6.0 * u];
+    let whole = |top: f32| vec![(words.to_string(), (w - wide) / 2.0, top)];
+    let Some(c) = app.combat.as_ref() else { return whole(top) };
+    let (_, _, rows) = score(app, frame, c);
+    let top = if meet(place(top), rows) { rows[1] + rows[3] } else { top };
+    let Some(radar) = radar_box(app, frame).filter(|r| meet(place(top), *r)) else { return whole(top) };
+    // In the room to the left of the radar, below the rows there.
+    let (left, right) = (rows[0], radar[0] - 6.0 * u);
+    let lines = words.split(' ').fold(Vec::<String>::new(), |mut lines, word| {
+        match lines.last_mut() {
+            Some(line) if font.width(&format!("{line} {word}"), size) <= right - left => *line = format!("{line} {word}"),
+            _ => lines.push(word.to_string()),
+        }
+        lines
+    });
+    let top = top.max(rows[1] + rows[3]);
+    lines.into_iter().enumerate().map(|(i, line)| { let x = (left + right - font.width(&line, size)) / 2.0; (line, x, top + i as f32 * (size + 6.0 * u)) }).collect()
+}
+
+/// The places of a warning's lines, the score and the radar, for the tests.
+#[cfg(all(not(target_arch = "wasm32"), not(stage)))]
+pub(crate) fn warning_places(app: &App, frame: &Frame, words: &str) -> Option<(Vec<[f32; 4]>, [f32; 4], [f32; 4])> {
+    let size = 2.0 * frame.text_size;
+    let lines = warning(app, frame, words, size, crate::pause::warning_top(app, frame));
+    let lines = lines.into_iter().map(|(line, x, y)| [x, y, Font::DepartureMono.width(&line, size), size]).collect();
+    Some((lines, score(app, frame, app.combat.as_ref()?).2, radar_box(app, frame)?))
 }
 
 /// How much more the aircraft can take, as a bar: red when that is little
@@ -671,10 +746,10 @@ fn names(app: &App, b: &mut Brush, view: &render::View, c: &Combat, (f, _, on_sc
 /// The targets round the aircraft, from above, the way it points up. An
 /// enemy is a dart with a line ahead of it, the way it goes; chevrons over
 /// or under it, and its colour, say that it is higher or lower.
-fn round_about(app: &App, b: &mut Brush, c: &Combat, right: f32, top: f32, narrow: bool) {
+fn round_about(app: &App, b: &mut Brush, c: &Combat, [left, top, wide, _]: [f32; 4]) {
     let u = b.u;
-    let r = if narrow { 36.0 } else { 58.0 } * u;
-    let at = [right - r, top + r];
+    let r = wide / 2.0;
+    let at = [left + r, top + r];
     b.disc(at, r, [0.02, 0.04, 0.07, 0.6]);
     b.circle(at, r, u, DIM);
     b.circle(at, r / 2.0, 0.5 * u, [DIM[0], DIM[1], DIM[2], 0.4]);

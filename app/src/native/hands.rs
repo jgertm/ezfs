@@ -181,6 +181,16 @@ impl Sim {
         Some((crate::lesson::panel(&app, &mut frame, &app.lesson.running()?), crate::air_combat::radar_place(&app)?))
     }
 
+    /// In Air Combat, where the lines of a warning that says `words` go, the
+    /// score with HEALTH, and the radar: [left, top, width, height], window
+    /// pixels.
+    pub fn warning_places(&self, words: &str) -> Option<(Vec<[f32; 4]>, [f32; 4], [f32; 4])> {
+        let app = self.app.borrow();
+        let mut frame = render::ui::Frame::new(app.renderer.size(), false);
+        frame.text_size = crate::pause::text_size(&app);
+        crate::air_combat::warning_places(&app, &frame, words)
+    }
+
     /// A finger down at (`x`, `y`), window pixels, where the touch
     /// controls' page would pass it on: to the pause menu (a tap where
     /// it lifts, or a drag), or a row of the Aircraft Actions list,
