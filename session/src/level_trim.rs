@@ -629,6 +629,17 @@ impl Problem<'_> {
                 x[ENGINE] = sample.engine_speed;
                 self.newton(speed, &Point { x, engine: Engine::Speed, sample, jacobian: None, ..p }, rounds)
             }
+            // On a stop, and the engine past the speed at which the governor
+            // turns the blades off it: the governor has them again.
+            (Engine::Speed, Some(g)) if {
+                let over = p.x[ENGINE] - g.set(self.controls.throttle);
+                (p.sample.blade_pitch <= 0.0 && over > 0.0) || (p.sample.blade_pitch >= g.travel && over < 0.0)
+            } =>
+            {
+                let mut x = p.x;
+                x[ENGINE] = p.sample.blade_pitch;
+                self.newton(speed, &Point { x, engine: Engine::Pitch, jacobian: None, ..p }, rounds)
+            }
             _ => Ok(p),
         }
     }

@@ -588,3 +588,34 @@ fn the_list_says_how_it_came_out() {
     let ground = Flight::on_runway(&ac, &Earth::SMOOTH, &site);
     assert_eq!(said(ground), ("unable".to_string(), ground.controls.trim));
 }
+
+/// The power of a speed in level flight has the propeller where its governor
+/// puts it, also when a power tried before had the blades on their low stop:
+/// a governor turns them up from the stop before the engine goes over its
+/// speed.
+#[test]
+fn the_power_of_a_speed_keeps_the_governors_speed() {
+    let at = sim::Geodetic { height: 900.0, ..site().start() };
+    let governed: Vec<(&str, Aircraft)> = AIRCRAFT.iter().map(|&id| (id, aircraft(id))).filter(|(_, ac)| ac.rotor.governor.is_some()).collect();
+    let cases: Vec<(&str, &Aircraft, f64, f64)> = governed
+        .iter()
+        .flat_map(|(id, ac)| ac.flap_positions().into_iter().flat_map(move |(_, flaps)| (0..8).map(move |i| (*id, ac, flaps, 1.2 + 0.1 * i as f64))))
+        .collect();
+    let cases: Vec<_> = shards::mine(cases.len()).map(|n| cases[n]).collect();
+    let failures = laps::parallel::map(&cases, |_, &(id, ac, flaps, stalls)| {
+        let earth = Earth::SMOOTH;
+        let controls = Controls { throttle: 0.6, flaps, ..Controls::default() };
+        let state = State::at(at, 0.5, stalls * flight::stall_speed(ac)).airborne(ac, &controls);
+        let mut power = level_trim::power(ac, &earth, &state, controls);
+        while power.outcome().is_none() {
+            power = power.advance(ac, &earth);
+        }
+        let (throttle, _, flown) = power.outcome().unwrap()?;
+        let over = flown.engine_speed / ac.rotor.governor.unwrap().set(throttle);
+        let line = format!("{id}, flaps {flaps:.2}, {:.0} kt: throttle {throttle:.3}, {over:.4} of the governor's speed, blades {:.2} degrees", stalls * flight::stall_speed(ac) / 0.514444, flown.blade_pitch.to_degrees());
+        println!("{line}");
+        (over > 1.001).then_some(line)
+    });
+    let failures: Vec<String> = failures.into_iter().flatten().collect();
+    assert!(failures.is_empty(), "{failures:#?}");
+}
