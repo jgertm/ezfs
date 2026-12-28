@@ -80,8 +80,6 @@ pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: Optio
         "FLAPS OVERSPEED"
     } else if t.strain.gear > 1.0 {
         "GEAR OVERSPEED"
-    } else if flight.flaps_up.on {
-        "FLAPS UP"
     } else if t.fuel_low {
         "LOW FUEL"
     } else {
@@ -127,7 +125,6 @@ pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: Optio
             Camera::Observer => "observer",
         }.into()),
         ("warning", warning.into()),
-        ("trimmed", if warning.is_empty() { session::actions::trimmed(flight).map_or("", |(said, _)| said) } else { "" }.into()),
     ]
 }
 

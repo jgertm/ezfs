@@ -243,7 +243,7 @@ fn the_stick_has_every_control() {
 }
 
 /// A press of the hat A3 trims for level flight, also one that touches a
-/// direction of it, and the screen says for a while how it came out.
+/// direction of it, and the screen says nothing of it.
 #[test]
 fn a_press_of_the_hat_trims_for_level_flight() {
     let mut side = None;
@@ -251,7 +251,6 @@ fn a_press_of_the_hat_trims_for_level_flight() {
         let mut rig = Rig::new("?aircraft=pc21&agl=1500&speed=90");
         rig.plug(STICK);
         rig.frames(30);
-        assert_eq!(text(&rig.sim, "trimmed"), "");
         let trims = |rig: &Rig| (rig.control("trim"), rig.control("roll_trim"));
         let start = trims(&rig);
         // The stick's first button is the kernel's 288.
@@ -268,9 +267,7 @@ fn a_press_of_the_hat_trims_for_level_flight() {
         let end = trims(&rig);
         assert!((end.0 - start.0).abs() > 0.005, "{touched:?}: the trim moved: {start:?} to {end:?}");
         assert!((end.1 - *side.get_or_insert(end.1)).abs() < 1e-3, "{touched:?}: a direction touched moves no roll trim: {end:?}");
-        assert!(!matches!(text(&rig.sim, "trimmed"), said if said.is_empty() || said.starts_with("NO TRIM")), "{touched:?}: {}", text(&rig.sim, "trimmed"));
-        rig.frames(300);
-        assert_eq!(text(&rig.sim, "trimmed"), "");
+        assert_eq!(text(&rig.sim, "warning"), "");
     }
 }
 

@@ -329,7 +329,7 @@ fn pressed(id: &str, press: &Press, held: f64, wings: bool) -> ([[f64; 2]; 3], [
             }
         }
     }
-    (heights, banks, f.actions.level.expect("it came out somehow").0)
+    (heights, banks, f.actions.level.expect("it came out somehow"))
 }
 
 /// After the press the aircraft keeps its height as well as a trim can: level
@@ -425,22 +425,20 @@ fn the_trim_does_not_jump_with_the_speed_or_the_power() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// What the screen says, and for how long; on the ground nothing is set.
+/// What the Aircraft Actions list says of a press; on the ground nothing is set.
 #[test]
-fn the_screen_says_how_it_came_out() {
+fn the_list_says_how_it_came_out() {
     let (ac, site) = (aircraft("c172sp"), site());
     let world = World { aircraft: &ac, earth: &Earth::SMOOTH, site: &site };
     let said = |start: Flight| {
         let f = flight::apply(&ac, &Earth::SMOOTH, &site, &start, Command::LevelTrim);
         let f = pilot::wait(&world, f, 1.5);
-        let said = session::actions::trimmed(&f).map(|(said, _)| said);
-        assert_eq!(session::actions::trimmed(&pilot::wait(&world, f, 4.0)), None);
-        (said, f.controls.trim)
+        let row = session::actions::rows(&ac, &f).into_iter().find(|row| row.action == session::actions::Action::LevelTrim).expect("the row");
+        (row.value, f.controls.trim)
     };
     let air = Flight::in_air(&ac, &Earth::SMOOTH, &site);
     let at = |throttle: f64| said(Flight { controls: Controls { throttle, ..air.controls }, ..air }).0;
-    assert_eq!(at(1.0), Some("CLIMBS: DECREASE THROTTLE"));
-    assert_eq!(at(0.0), Some("SINKS: INCREASE THROTTLE"));
+    assert_eq!([at(1.0), at(0.0)], ["climbs", "sinks"]);
     let ground = Flight::on_runway(&ac, &Earth::SMOOTH, &site);
-    assert_eq!(said(ground), (Some("NO TRIM: ON THE GROUND"), ground.controls.trim));
+    assert_eq!(said(ground), ("unable".to_string(), ground.controls.trim));
 }

@@ -291,15 +291,14 @@ Each trim moves to its new position in 1 s, so that a hand can release its force
 For 0.3 s after the press, a touched direction of the hat moves no trim. A trim input after that has priority.
 The solution uses the final positions of the flaps, the gear, and the airbrake.
 
-The screen shows the result for 4 s:
+The Level flight row in Aircraft Actions shows the result. No other text shows it.
 
-| Text | Condition |
+| Value | Condition |
 |---|---|
-| `TRIM: LEVEL` | The vertical speed is 100 ft/min or less. |
-| `CLIMBS: DECREASE THROTTLE` | The power is too high for that speed. |
-| `SINKS: INCREASE THROTTLE` | The power is too low for that speed. |
-| `TRIM: AT ITS LIMIT` | The trim travel is not sufficient. |
-| `NO TRIM:` and a cause | The trim did not move. |
+| `set` | The vertical speed is 100 ft/min or less, or the trim is at the end of its travel. |
+| `climbs` | The power is too high for that speed. |
+| `sinks` | The power is too low for that speed. |
+| `unable` | The trim did not move. |
 
 The aileron trim and the rudder trim are correct for one speed and one power only.
 At full power, the PC-21 and the F4U start to roll again after approximately 10 s, because the speed changes. Hold the wings level, or press again.
@@ -307,18 +306,6 @@ The C172 and the Bf 109 have neither trim, and the PA-28 has no aileron trim. Ho
 In a bank, the trim is still the trim for level wings. The aircraft then sinks slowly.
 
 `//session:level_trim_test` gives the height after 10, 30, and 60 s for each aircraft in seven situations.
-
-## Flaps cue
-
-The screen shows `FLAPS UP` in amber when the pilot forgets the flaps after a take-off or a go-around ([flaps_up.rs](src/flaps_up.rs)).
-The cue comes at 85 % of the limit speed of the flap position, or 7 s before that speed at the present acceleration.
-It goes when the pilot raises the flap lever. Above the limit, `FLAPS OVERSPEED` takes its place.
-
-The cue comes only while the thrust is greater than the drag and the aircraft does not descend. Thus an approach does not show it.
-While the autothrottle or the [FMS](#fms) controls the throttle, there is no cue. They keep the speed below the limit.
-
-`//session:flaps_up_test` flies a take-off, an approach, and a go-around in each aircraft, in still air and in turbulence.
-From the cue to the limit speed, the test requires 5 s. A go-around at 90 % of the limit or more has less time.
 
 ## Autothrottle
 
