@@ -1,6 +1,12 @@
 //! The first-flight tutorial: a guided take-off from Palo Alto's runway
-//! 31 in the 172, in short steps. Each step shows one sentence and ends
-//! when the learner does what it says; reading alone never ends a step.
+//! 31 in the 172, then the ideas of flight at `HIGH`: trim, speed and
+//! height, slow flight, a stall and its recovery, and flaps. Each step
+//! shows one sentence and ends when the learner does what it says; reading
+//! alone never ends a step. The sentence changes as soon as a part of what
+//! it says is done (`Progress::phase`).
+//!
+//! A step can begin with cards: one idea each, over a flight that stands
+//! still until the learner goes on. No card has a time limit.
 //!
 //! - `STEPS` is the steps as data: what each holds, where it starts,
 //!   what ends it and what sends the learner back to its start.
@@ -110,6 +116,29 @@ pub fn said(section: &Section, family: Family) -> Option<&str> {
     (line.1 != "(not shown)").then_some(line.1.as_str())
 }
 
+/// The cards a step begins with, in order: the `text` lines of the section
+/// with a `w` after the step's id.
+pub fn cards(id: &str) -> impl Iterator<Item = &'static str> + use<> {
+    let own = format!("{id}w");
+    script().iter().filter(move |s| s.id == own).flat_map(|s| &s.lines).map(|(_, words)| words.as_str())
+}
+
+/// The sections that a step's sentence is from: its own, then those with a
+/// letter after its id, one for each phase of the step from the second on.
+pub fn sections(id: &'static str) -> impl Iterator<Item = &'static Section> {
+    ["", "b", "c", "d"].into_iter().filter_map(move |letter| script().iter().find(|s| s.id.strip_prefix(id) == Some(letter)))
+}
+
+/// What a run says now to its family: its card, or its step's sentence.
+pub fn sentence(run: &Run) -> Option<&'static str> {
+    let id = STEPS[run.progress.step].id;
+    if let Some(card) = run.card {
+        return cards(id).nth(card);
+    }
+    let all: Vec<_> = sections(id).filter_map(|s| said(s, run.family)).collect();
+    all.get(run.progress.phase).or(all.first()).copied()
+}
+
 /// The `n`th `text` line of a section.
 pub fn text(id: &str, n: usize) -> &'static str {
     section(id).lines.iter().filter(|(k, _)| k == "text").nth(n).map(|(_, w)| w.as_str()).unwrap_or_else(|| panic!("tutorial.md: {id} has no text {n}"))
@@ -137,10 +166,16 @@ pub enum Place {
     Rolling { knots: f64 },
     /// Climbing at full power, this high above the runway, ft.
     Climbing { feet: f64 },
-    /// Level at full power, trimmed, this high above sea level, ft.
-    Level { feet: f64 },
-    /// As `Level`, the autopilot engaged.
-    Holding { feet: f64 },
+    /// Level over the Bay this high above sea level, ft, at `CRUISE` on the
+    /// power that holds it, with the trim this much nose up of where it holds
+    /// it.
+    Cruise { feet: f64, off: f64 },
+    /// As `Cruise` at `HIGH`, the autopilot engaged.
+    Holding,
+    /// From `Cruise`, the throttle closed, slowed to this in level flight, kt.
+    Slow { knots: f64 },
+    /// From `Slow`, pulled into a stall.
+    Stalled,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -176,12 +211,30 @@ pub enum Done {
     Height(f64),
     /// A bank past `bank` degrees, the heading `by` degrees or more
     /// from where the step began, either way, then the wings within
-    /// `level` degrees of level.
+    /// `level` degrees of level. A phase for each.
     Turned { bank: f64, by: f64, level: f64 },
     /// This high above the runway or higher, ft, the vertical speed
     /// within `vs_fpm` of level for `for_s` seconds.
     Level { height: f64, vs_fpm: f64, for_s: f64 },
-    /// The autopilot engaged.
+    /// The pitch trim moved nose down by half of what `Place::Cruise` has it
+    /// off, then the stick let go and the vertical speed within `vs_fpm` of
+    /// level, for `for_s` seconds.
+    Trimmed { vs_fpm: f64, for_s: f64 },
+    /// The airspeed down to `slow`, then up to `fast`, kt.
+    Traded { slow: f64, fast: f64 },
+    /// The throttle closed, then the airspeed down to this, kt.
+    Slowed(f64),
+    /// The wing stalled for this long, s.
+    Stalled(f64),
+    /// The wing not stalled, then the throttle open, then this airspeed or
+    /// more, kt, and a vertical speed of `vs_fpm` or more, for `for_s`
+    /// seconds.
+    Recovered { knots: f64, vs_fpm: f64, for_s: f64 },
+    /// The airspeed at `below` or less, kt, then the flap lever a notch or
+    /// more down for `for_s` seconds, then up.
+    Flaps { below: f64, for_s: f64 },
+    /// The autopilot engaged. The second phase is of a learner whose short
+    /// press opened the Aircraft Actions list.
     Autopilot,
     /// Paused, then resumed.
     PausedThenResumed,
@@ -197,6 +250,8 @@ pub enum Mistake {
     OffRunway,
     /// The wing stalled for this long, s: a stall not recovered.
     Stall(f64),
+    /// Less than this above the ground, ft.
+    Low(f64),
     /// Crashed: the hull on the ground (a tail strike too) or a wheel
     /// broken (`sim::ground`).
     Crash,
@@ -209,14 +264,35 @@ pub enum Mistake {
 /// 12 s in the step once a press has been seen, also end it.
 pub const TAPS: u32 = 3;
 
-/// The altitude step 10 suggests, and the flight the later steps start
-/// from, ft above sea level. Step 10 is done at any height from
-/// `SENSIBLE` up.
+/// The altitude step 10 is made for, ft above sea level. It is done at any
+/// height from `SENSIBLE` up.
 pub const LEVEL: f64 = 1000.0;
 
-/// The lowest height above the runway at which step 10 is done, ft, for
-/// the autopilot to clear the hills (`//assets/terrain:tutorial_test`).
-/// The climb of step 08 goes on to it, as no step after asks for height.
+/// The altitude of the steps on trim, speed and the stall, ft above sea
+/// level: 2,500 above `FLOOR`, for a learner who dives out of the stall.
+pub const HIGH: f64 = 4000.0;
+
+/// The least height above the ground to stall at and to be recovered by, ft:
+/// FAA-H-8083-3C, chapter 5, "Fundamentals of Stall Recovery" (p. 5-16).
+pub const FLOOR: f64 = 1500.0;
+
+/// The least height above the ground at which a step before the stall starts,
+/// ft: 1,500 to recover in. The handbook of the 172S gives up to 230 ft of
+/// height lost (figure 5-3).
+const ROOM: f64 = 3000.0;
+
+/// The least time a sentence shows before the step can end or call
+/// a mistake that is not a crash, s.
+pub const READ: f64 = 1.5;
+
+/// How far nose up of level flight the trim step starts, of the trim's
+/// travel.
+const OFF_TRIM: f64 = 0.12;
+
+/// The airspeed the steps at `HIGH` start at, kt.
+const CRUISE: f64 = 95.0;
+
+/// The lowest height above the runway at which step 10 is done, ft. The climb of step 08 goes on to it, as no step after asks for height.
 pub const SENSIBLE: f64 = 500.0;
 
 /// One step: one idea, one sentence, ended by doing it.
@@ -232,13 +308,21 @@ pub struct Step {
     pub from: Place,
     pub done: Done,
     pub mistakes: &'static [Mistake],
+    /// The step is also put at its place, as from the menu or after a mistake,
+    /// where the flight comes to it lower than this above the ground, ft.
+    pub least: f64,
 }
 
 const GROUND: &[Mistake] = &[Mistake::OffRunway, Mistake::Crash];
 const AIR: &[Mistake] = &[Mistake::Stall(3.0), Mistake::Crash];
 
+const HIGH_AIR: &[Mistake] = &[Mistake::Low(FLOOR), Mistake::Stall(5.0), Mistake::Crash];
+/// For the steps with a stall that is asked for.
+const STALLING: &[Mistake] = &[Mistake::Low(FLOOR), Mistake::Crash];
+const RECOVERING: &[Mistake] = &[Mistake::Low(FLOOR), Mistake::Stall(10.0), Mistake::Crash];
+
 const fn step(id: &'static str, name: &'static str, hold: Hold, from: Place, done: Done, mistakes: &'static [Mistake]) -> Step {
-    Step { id, name, only: None, hold, from, done, mistakes }
+    Step { id, name, only: None, hold, from, done, mistakes, least: 0.0 }
 }
 
 /// The steps in order.
@@ -253,10 +337,16 @@ pub const STEPS: &[Step] = &[
     step("06", "roll-out", Hold::Live, Place::Rolling { knots: 5.0 }, Done::Ias(50.0), GROUND),
     step("07", "rotate", Hold::Live, Place::Rolling { knots: 45.0 }, Done::Airborne(2.0), GROUND),
     step("08", "climb", Hold::Live, Place::Climbing { feet: 100.0 }, Done::Height(SENSIBLE), AIR),
-    step("09", "turn", Hold::Live, Place::Climbing { feet: SENSIBLE }, Done::Turned { bank: 10.0, by: 5.0, level: 20.0 }, AIR),
+    step("09", "turn", Hold::Live, Place::Climbing { feet: SENSIBLE }, Done::Turned { bank: 20.0, by: 15.0, level: 17.0 }, AIR),
     step("10", "level", Hold::Live, Place::Climbing { feet: LEVEL - 150.0 }, Done::Level { height: SENSIBLE, vs_fpm: 300.0, for_s: 1.0 }, AIR),
-    step("11", "hold", Hold::Live, Place::Level { feet: LEVEL }, Done::Autopilot, AIR),
-    step("12", "menu", Hold::Live, Place::Holding { feet: LEVEL }, Done::PausedThenResumed, AIR),
+    Step { least: f64::INFINITY, ..step("11", "trim", Hold::Live, Place::Cruise { feet: HIGH, off: OFF_TRIM }, Done::Trimmed { vs_fpm: 300.0, for_s: 2.0 }, HIGH_AIR) },
+    Step { least: ROOM, ..step("12", "trade", Hold::Live, Place::Cruise { feet: HIGH, off: 0.0 }, Done::Traded { slow: 80.0, fast: CRUISE }, HIGH_AIR) },
+    Step { least: ROOM, ..step("13", "slow", Hold::Live, Place::Cruise { feet: HIGH, off: 0.0 }, Done::Slowed(60.0), STALLING) },
+    Step { least: ROOM, ..step("14", "stall", Hold::Live, Place::Slow { knots: 60.0 }, Done::Stalled(0.3), STALLING) },
+    step("15", "recover", Hold::Live, Place::Stalled, Done::Recovered { knots: 60.0, vs_fpm: -300.0, for_s: 1.0 }, RECOVERING),
+    step("16", "flaps", Hold::Live, Place::Cruise { feet: HIGH, off: 0.0 }, Done::Flaps { below: 100.0, for_s: 4.0 }, HIGH_AIR),
+    step("17", "hold", Hold::Live, Place::Cruise { feet: HIGH, off: 0.0 }, Done::Autopilot, AIR),
+    step("18", "menu", Hold::Live, Place::Holding, Done::PausedThenResumed, AIR),
 ];
 
 /// What a step brackets on the screen, by identity: the page finds
@@ -272,6 +362,9 @@ pub enum Target {
     Yaw,
     Act,
     Menu,
+    LevelTrim,
+    FlapsDown,
+    FlapsUp,
     /// Where the autopilot's annunciation, AP, shows.
     Autopilot,
     Readout(&'static str),
@@ -298,6 +391,12 @@ pub fn targets(name: &str) -> &'static [Target] {
         "climb" => &[Readout("alt"), Readout("vs"), Horizon],
         "turn" => &[Readout("hdg"), Stick],
         "level" => &[Readout("alt"), Readout("vs"), Horizon],
+        "trim" => &[Readout("vs"), LevelTrim],
+        "trade" => &[Readout("ias"), Readout("alt"), Stick],
+        "slow" => &[Readout("ias"), Readout("alt"), Power],
+        "stall" => &[Readout("ias"), Stick],
+        "recover" => &[Readout("ias"), Stick, Power],
+        "flaps" => &[Readout("ias"), Readout("flaps"), FlapsDown, FlapsUp],
         "hold" => &[Autopilot, Act],
         "menu" => &[Menu],
         _ => &[],
@@ -334,6 +433,7 @@ pub fn count(step: usize, family: Family) -> (usize, usize) {
 /// Where the learner is in a step. Plain data.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Progress {
+    #[serde(with = "by_name")]
     pub step: usize,
     /// How long the step has run, s.
     pub since: f64,
@@ -341,7 +441,7 @@ pub struct Progress {
     /// change, for `Turned`; a press under way, for `Taps`.
     pub ways: [bool; 2],
     /// For `Taps`: the control a frame before, and the most it reached
-    /// in the press now.
+    /// in the press now. For `Trimmed`: the trim when the step began.
     pub mean: f64,
     pub peak: f64,
     /// For `Taps`, how many have counted, and how many presses of any
@@ -357,19 +457,56 @@ pub struct Progress {
     /// How long the wing has been stalled, s.
     pub stalled: f64,
     /// Whether a short press of the Actions button opened the list in
-    /// the autopilot step: the step then says to hold it (`11 tap`).
+    /// the autopilot step: the step then says to hold it (its phase 1).
     pub tapped: bool,
+    /// How many parts of what the step says are done: it chooses the
+    /// sentence (`sections`). It can go back, as in a second stall.
+    #[serde(default)]
+    pub phase: usize,
+    /// Whether all of it was done, though not yet for `READ`.
+    #[serde(default)]
+    pub met: bool,
+}
+
+/// A step written by its name, so that a flight handed over to another
+/// version goes on in it. The number of a version before that is of `OLD`.
+mod by_name {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    const OLD: [&str; 14] = ["intro", "pitch", "tap", "roll", "yaw", "brake", "power", "roll-out", "rotate", "climb", "turn", "level", "hold", "menu"];
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Written {
+        Name(String),
+        Number(usize),
+    }
+
+    // `#[serde(with)]` names it in a string.
+    #[allow(dead_code)]
+    pub fn serialize<S: Serializer>(step: &usize, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_str(super::STEPS[*step].name)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<usize, D::Error> {
+        let name = match Written::deserialize(from)? {
+            Written::Name(name) => name,
+            Written::Number(n) => OLD.get(n).copied().unwrap_or_default().to_string(),
+        };
+        super::named(&name).ok_or_else(|| serde::de::Error::custom(format!("no step {name}")))
+    }
 }
 
 impl Progress {
     /// The start of `step`, nothing done.
     pub fn new(step: usize) -> Progress {
-        Progress { step, since: 0.0, ways: [false; 2], mean: 0.0, peak: 0.0, taps: 0, presses: 0, held: 0.0, from_heading: 0.0, paused: false, stalled: 0.0, tapped: false }
+        Progress { step, since: 0.0, ways: [false; 2], mean: 0.0, peak: 0.0, taps: 0, presses: 0, held: 0.0, from_heading: 0.0, paused: false, stalled: 0.0, tapped: false, phase: 0, met: false }
     }
 
     /// The start of `step` with the flight as it is.
     pub fn at(step: usize, seen: &Seen) -> Progress {
-        Progress { from_heading: seen.telemetry.heading, ..Progress::new(step) }
+        let mean = if let Done::Trimmed { .. } = STEPS[step].done { seen.controls.trim } else { 0.0 };
+        Progress { from_heading: seen.telemetry.heading, mean, ..Progress::new(step) }
     }
 }
 
@@ -386,7 +523,7 @@ pub enum Event {
 /// What the learner did this frame beside flying.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Asked {
-    /// START chosen on the intro.
+    /// START chosen on the intro, or a card read.
     pub chosen: bool,
     /// The flight is paused.
     pub paused: bool,
@@ -426,6 +563,7 @@ fn mistake(world: &World, step: &Step, p: &Progress, seen: &Seen) -> Option<Mist
             t.on_ground && (across.abs() > world.site.width / 2.0 || along > world.site.length / 2.0)
         }
         Mistake::Stall(seconds) => p.stalled >= seconds,
+        Mistake::Low(feet) => p.since >= READ && t.height < feet * FOOT,
         Mistake::Crash => seen.state.crashed,
     })
 }
@@ -473,23 +611,70 @@ pub fn advance(world: &World, field: f64, p: &Progress, flight: &Flight, asked: 
             let on = !flight.parking_brake && flight.controls.brake > 0.5;
             keep(&mut p, on) >= for_s
         }
-        Done::Power(at) => !flight.parking_brake && flight.controls.brake <= 0.0 && flight.controls.throttle >= at,
+        Done::Power(at) => {
+            let off = !flight.parking_brake && flight.controls.brake <= 0.0;
+            p.phase = off as usize;
+            off && flight.controls.throttle >= at
+        }
         Done::Ias(knots) => t.ias >= knots * KNOT,
         Done::Airborne(for_s) => keep(&mut p, !t.on_ground) >= for_s,
         Done::Height(feet) => t.altitude - field >= feet * FOOT,
         Done::Turned { bank, by, level } => {
             p.ways[0] |= t.roll.abs() >= bank.to_radians();
             p.ways[1] |= turned(p.from_heading, t.heading).abs() >= by.to_radians();
-            p.ways == [true; 2] && t.roll.abs() <= level.to_radians()
+            p.phase = if !p.ways[0] { 0 } else if !p.ways[1] { 1 } else { 2 };
+            p.phase == 2 && t.roll.abs() <= level.to_radians()
         }
         Done::Level { height, vs_fpm, for_s } => {
             let on = t.altitude - field >= height * FOOT && t.vertical_speed.abs() <= vs_fpm * FOOT / 60.0;
             keep(&mut p, on) >= for_s
         }
-        Done::Autopilot => flight.autopilot.engaged,
+        Done::Trimmed { vs_fpm, for_s } => {
+            let trimmed = p.mean - flight.controls.trim >= OFF_TRIM / 2.0;
+            p.phase = trimmed as usize;
+            let on = trimmed && flight.controls.pitch.abs() < 0.05 && t.vertical_speed.abs() <= vs_fpm * FOOT / 60.0;
+            keep(&mut p, on) >= for_s
+        }
+        Done::Traded { slow, fast } => {
+            p.ways[0] |= t.ias <= slow * KNOT;
+            p.phase = p.ways[0] as usize;
+            p.ways[0] && t.ias >= fast * KNOT
+        }
+        Done::Slowed(knots) => {
+            let closed = flight.controls.throttle <= 0.05;
+            p.phase = closed as usize;
+            closed && t.ias <= knots * KNOT
+        }
+        Done::Stalled(for_s) => p.stalled >= for_s,
+        Done::Recovered { knots, vs_fpm, for_s } => {
+            // The wing flying for half a second: a stall flickers at its edge.
+            p.mean = if t.stalled { 0.0 } else { p.mean + dt };
+            p.phase = if p.mean < 0.5 { 0 } else if flight.controls.throttle < 0.95 { 1 } else { 2 };
+            let on = p.phase == 2 && t.ias >= knots * KNOT && t.vertical_speed >= vs_fpm * FOOT / 60.0;
+            keep(&mut p, on) >= for_s
+        }
+        Done::Flaps { below, for_s } => {
+            let down = flight.controls.flaps > 0.0;
+            if !p.ways[0] {
+                p.ways[0] = keep(&mut p, down) >= for_s;
+            }
+            p.phase = match (p.ways[0], down) {
+                (true, _) => 3,
+                (_, true) => 2,
+                _ => (t.ias <= below * KNOT) as usize,
+            };
+            p.ways[0] && !down
+        }
+        Done::Autopilot => {
+            p.phase = p.tapped as usize;
+            flight.autopilot.engaged
+        }
         Done::PausedThenResumed => p.paused && !asked.paused,
     };
-    (p, if done { Event::Next } else { Event::None })
+    // The intro and the menu wait for a choice, not for a reader.
+    p.met |= done;
+    let read = p.since >= READ || matches!(step.done, Done::Chosen | Done::PausedThenResumed);
+    (p, if p.met && read { Event::Next } else { Event::None })
 }
 
 /// The flight with a step's hold put on it.
@@ -551,32 +736,45 @@ fn placed(world: &World, at: Place) -> Result<Flight, String> {
         Place::Runway => Ok(runway),
         Place::Rolling { knots } => rolling(knots),
         Place::Climbing { feet } => climbing(feet),
-        Place::Level { feet } => {
-            let flight = climbing(feet - field(world) / FOOT)?;
-            Ok(level(world, &flight).unwrap_or(flight))
-        }
-        Place::Holding { feet } => {
-            let flight = placed(world, Place::Level { feet })?;
+        Place::Holding => {
+            let flight = placed(world, Place::Cruise { feet: HIGH, off: 0.0 })?;
             let autopilot = crate::autopilot::engage(world.aircraft, world.earth, &flight.state, &flight.controls).map_err(|off| format!("the autopilot does not engage: {off:?}"))?;
             Ok(Flight { autopilot, ..flight })
+        }
+        Place::Cruise { feet, off } => {
+            // Past the runway's far end, straight out over the Bay.
+            let over = site.on_centreline(site.length / 2.0 + 2000.0);
+            let at = sim::geodesy::Geodetic { height: (earth.sea_level)(over.lat, over.lon) + feet * FOOT, ..over };
+            let controls = Controls { throttle: 0.6, brake: 0.0, ..runway.controls };
+            let state = sim::State::at(at, heading, flight::true_airspeed(earth, at, CRUISE * KNOT)).airborne(ac, &controls);
+            let flight = flight::begin_level(ac, earth, Flight { state, controls, parking_brake: false, ..runway }).solved(ac, earth);
+            // A card can show it standing still: a second, for the air round the
+            // wings to settle to a load of 1.
+            let flight = pilot::wait(world, flight, 1.0);
+            Ok(Flight { controls: Controls { trim: flight.controls.trim + off, ..flight.controls }, ..flight })
+        }
+        Place::Slow { knots } => {
+            let flight = placed(world, Place::Cruise { feet: HIGH, off: 0.0 })?;
+            pulled(world, flight, HIGH * FOOT, |seen| seen.telemetry.ias <= knots * KNOT)
+        }
+        Place::Stalled => {
+            let flight = placed(world, Place::Slow { knots: 60.0 })?;
+            pulled(world, flight, f64::INFINITY, |seen| seen.telemetry.stalled)
         }
     }
 }
 
-/// The flight put level where it is, at full power, trimmed to stay so
-/// hands off (`level_trim`); None where there is no such flight.
-fn level(world: &World, flight: &Flight) -> Option<Flight> {
-    let (ac, earth) = (world.aircraft, world.earth);
-    let controls = Controls { pitch: 0.0, roll: 0.0, yaw: 0.0, throttle: 1.0, brake: 0.0, ..flight.controls };
-    let t = see(world, flight).telemetry;
-    let position = sim::geodesy::local(flight.state.pos).geodetic;
-    let guess = sim::State::at(position, t.heading, t.tas).airborne(ac, &controls);
-    let found = crate::level_trim::level(ac, earth, &guess, controls)?;
-    let ned = sim::geodesy::ned_frame(position.lat, position.lon);
-    let path = ned * glam::DQuat::from_euler(glam::EulerRot::ZYX, t.heading, 0.0, 0.0);
-    let att = ned * glam::DQuat::from_euler(glam::EulerRot::ZYX, t.heading, found.alpha, 0.0);
-    let state = sim::State { att, vel: path * glam::DVec3::new(found.speed, 0.0, 0.0), ..guess };
-    Some(Flight { state, controls: Controls { trim: found.tab, ..controls }, ..*flight })
+/// The throttle closed and the nose raised to stay at `altitude`, m, the
+/// wings level, until `done`.
+fn pulled(world: &World, flight: Flight, altitude: f64, done: impl Fn(&Seen) -> bool) -> Result<Flight, String> {
+    let think = |hand: pilot::Hand, seen: &Seen| {
+        let t = &seen.telemetry;
+        let climb = ((altitude - t.altitude) / 5.0).clamp(-3.0, 3.0);
+        let (hand, pitch) = hand.hold(seen, (t.alpha + climb / t.tas).clamp(-0.1, 0.4));
+        let roll = (-2.0 * t.roll - 0.5 * seen.state.omega.x).clamp(-0.5, 0.5);
+        (hand, pilot::Wanted { pitch, roll, yaw: 0.0, throttle: 0.0, brake: false })
+    };
+    pilot::fly(world, flight, pilot::Hand::on(&flight.controls), 60.0, "slowing down", think, done)
 }
 
 /// A tutorial running: the step and how far into it, and the time left
@@ -594,24 +792,40 @@ pub struct Run {
     /// Whether the flight is still to be put where the step starts,
     /// before the next frame is flown.
     pub place: bool,
+    /// The card over the flight, which stands still (`cards`).
+    #[serde(default)]
+    pub card: Option<usize>,
+}
+
+impl Run {
+    /// Whether the flight stands still for a card.
+    pub fn stands(&self) -> bool {
+        self.card.is_some() && !self.ended
+    }
+}
+
+/// The first card of a step, if it has one.
+fn first_card(step: usize) -> Option<usize> {
+    cards(STEPS[step].id).next().map(|_| 0)
 }
 
 /// How long the picture holds on a mistake, s.
 pub const AGAIN: f64 = 1.0;
 
 /// A tutorial starting at `step` in the flight `flight`, already put
-/// where the step starts.
+/// where the step starts, at its first card.
 pub fn start(world: &World, step: usize, family: Family, flight: &Flight) -> Run {
-    Run { progress: Progress::at(step, &see(world, flight)), family, again: 0.0, mistakes: 0, ended: false, place: false }
+    Run { progress: Progress::at(step, &see(world, flight)), family, again: 0.0, mistakes: 0, ended: false, place: false, card: first_card(step) }
 }
 
 /// A tutorial to start at `step`: its first frame puts the flight where
 /// the step starts.
 pub fn begin(step: usize, family: Family) -> Run {
-    Run { progress: Progress::new(step), family, again: 0.0, mistakes: 0, ended: false, place: true }
+    Run { progress: Progress::new(step), family, again: 0.0, mistakes: 0, ended: false, place: true, card: first_card(step) }
 }
 
-/// The tutorial and the flight one frame on: the hold, the page's frame
+/// The tutorial and the flight one frame on: a card, over the flight as it
+/// is, until it is read; else the hold, the page's frame
 /// step, then the step's progress. A mistake holds the picture for
 /// `AGAIN`, then starts the step again at its place. A step done gives
 /// way to the next the family sees, the flight as it is; after the
@@ -628,7 +842,7 @@ pub fn frame(world: &World, field: f64, run: &Run, flight: &Flight, inputs: &Inp
     // address or a change of input leaves it: the next, from its place.
     if !shown(run.progress.step, run.family) {
         if let Some(n) = next(run.progress.step, run.family) {
-            return (Run { progress: Progress::new(n), place: true, again: 0.0, ..*run }, *flight);
+            return (Run { progress: Progress::new(n), place: true, again: 0.0, card: first_card(n), ..*run }, *flight);
         }
     }
     let step = &STEPS[run.progress.step];
@@ -640,6 +854,10 @@ pub fn frame(world: &World, field: f64, run: &Run, flight: &Flight, inputs: &Inp
         let placed = place(world, flight, step.from).unwrap_or(*flight);
         let progress = Progress::at(run.progress.step, &see(world, &placed));
         return (Run { place: false, progress, ..*run }, hold(&placed, step.hold));
+    }
+    if let Some(card) = run.card {
+        let next = (card + 1 < cards(step.id).count()).then_some(card + 1);
+        return (Run { card: if asked.chosen { next } else { Some(card) }, ..*run }, *flight);
     }
     let mut next = match step.hold {
         Hold::Held => *flight,
@@ -657,7 +875,7 @@ pub fn frame(world: &World, field: f64, run: &Run, flight: &Flight, inputs: &Inp
         Event::None => (Run { progress, ..*run }, hold(&next, step.hold)),
         Event::Again => (Run { progress, again: AGAIN, mistakes: run.mistakes + 1, ..*run }, next),
         Event::Next => match self::next(run.progress.step, run.family) {
-            Some(n) => (Run { progress: Progress::at(n, &see(world, &next)), ..*run }, hold(&next, STEPS[n].hold)),
+            Some(n) => (Run { progress: Progress::at(n, &see(world, &next)), card: first_card(n), place: see(world, &next).telemetry.height < STEPS[n].least * FOOT, ..*run }, hold(&next, STEPS[n].hold)),
             None => (Run { progress, ended: true, ..*run }, next),
         },
     }
@@ -670,7 +888,7 @@ pub fn keycaps(words: &str) -> Vec<&str> {
 
 /// The buttons a `pad:` line names by their place on a standard pad,
 /// with their index in the standard layout.
-pub const PAD_PLACES: [(&str, usize); 9] = [("A", 0), ("B", 1), ("X", 2), ("Y", 3), ("L1", 4), ("R1", 5), ("L2", 6), ("R2", 7), ("START", 9)];
+pub const PAD_PLACES: [(&str, usize); 12] = [("L3", 10), ("←", 14), ("→", 15), ("A", 0), ("B", 1), ("X", 2), ("Y", 3), ("L1", 4), ("R1", 5), ("L2", 6), ("R2", 7), ("START", 9)];
 
 /// A `pad:` line with each button in brackets named as the pad `pad`
 /// prints it: `[START]` is `[≡]` on a Steam Deck.
@@ -692,7 +910,10 @@ pub fn for_pad(words: &str, pad: input::family::Family) -> String {
 /// The names a `stick:` line has for the controls of a joystick that are
 /// called differently on each, and what they do: the first of these that
 /// the joystick has. The locked view is one press from each camera.
-pub const STICK_PLACES: [(&str, &[input::Function]); 4] = [
+pub const STICK_PLACES: [(&str, &[input::Function]); 7] = [
+    ("LEVEL TRIM", &[input::Function::LevelTrim]),
+    ("FLAPS DOWN", &[input::Function::FlapsDown]),
+    ("FLAPS UP", &[input::Function::FlapsUp]),
     ("VIEW", &[input::Function::LockedView, input::Function::Camera]),
     ("TRIGGER", &[input::Function::Brake]),
     ("ACTIONS", &[input::Function::Actions]),
@@ -703,8 +924,14 @@ pub const STICK_PLACES: [(&str, &[input::Function]); 4] = [
 /// prints it: `[PAUSE]` is `[F3]` on a VKB Gladiator EVO.
 pub fn for_stick(words: &str, own: &input::device::Own) -> String {
     STICK_PLACES.iter().fold(words.to_string(), |words, &(place, functions)| {
-        let name = functions.iter().find_map(|&f| own.name(f)).unwrap_or(place);
-        words.replace(&format!("[{place}]"), &format!("[{name}]"))
+        let name = match functions.iter().find_map(|&f| own.name(f)) {
+            Some(name) => format!("[{name}]"),
+            // The Aircraft Actions list has what a joystick has no button for.
+            None if place == "LEVEL TRIM" => "[ACTIONS], THEN LEVEL FLIGHT".into(),
+            None if place.starts_with("FLAPS") => "[ACTIONS], THEN FLAPS".into(),
+            None => format!("[{place}]"),
+        };
+        words.replace(&format!("[{place}]"), &name)
     })
 }
 
@@ -713,6 +940,7 @@ pub fn key_name(code: &str) -> String {
     match code {
         "Space" => "SPACE".into(),
         "Backslash" => "\\".into(),
+        "Equal" => "=".into(),
         _ => code.trim_start_matches("Key").trim_start_matches("Digit").to_uppercase(),
     }
 }
@@ -753,9 +981,10 @@ mod tests {
     fn every_control_the_words_name_is_one_the_game_has() {
         for (n, step) in STEPS.iter().enumerate() {
             for family in [Family::Keys, Family::Mouse, Family::Pad, Family::Stick, Family::Touch] {
-                let Some(words) = words(step.id, family).filter(|_| shown(n, family)) else { continue };
-                for name in keycaps(words) {
-                    assert!(names_a_control(name, family), "{} for {family:?}: [{name}] names no control the game has", step.id);
+                for section in sections(step.id).filter(|_| shown(n, family)) {
+                    for name in said(section, family).map(keycaps).unwrap_or_default() {
+                        assert!(names_a_control(name, family), "{} for {family:?}: [{name}] names no control the game has", section.id);
+                    }
                 }
             }
         }
@@ -763,7 +992,7 @@ mod tests {
 
     #[test]
     fn the_page_finds_each_text_it_draws() {
-        for (id, n) in [("panel", 1), ("intro choices", 1), ("again", 0), ("end", 0), ("12b", 0), ("pause menu rows", 2)] {
+        for (id, n) in [("panel", 1), ("intro choices", 1), ("again", 0), ("end", 0), ("resume", 0), ("pause menu rows", 2)] {
             assert!(!text(id, n).is_empty(), "{id}");
         }
     }
@@ -780,11 +1009,11 @@ mod tests {
             assert!(keycaps(prompt).iter().all(|name| names_a_control(name, family)), "{prompt}");
         }
         for family in [Family::Pad, Family::Stick, Family::Touch] {
-            assert!(words("11b", family).is_some());
+            assert!(words("17b", family).is_some());
         }
         assert_eq!(for_pad("PRESS [START] OR [L STICK]", input::family::Family::Deck), "PRESS [≡] OR [L STICK]");
         assert_eq!(for_pad("HOLD [X]", input::family::Family::PlayStation), "HOLD [□]");
-        for id in ["12b", "again", "end"] {
+        for id in ["resume", "again", "end"] {
             assert!(!text(id, 0).is_empty());
         }
     }

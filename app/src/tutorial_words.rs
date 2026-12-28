@@ -24,6 +24,14 @@ pub fn band(foot: bool) -> f32 {
     TOP + 72.0 + if foot { 14.0 } else { 0.0 }
 }
 
+/// The most lines a card takes on any screen, and the band it takes at the
+/// top with the touch controls: a line more than a step, and a foot of 22 for
+/// what goes on.
+pub const CARD_LINES: usize = 3;
+pub fn card_band() -> f32 {
+    band(false) + 16.0 * (CARD_LINES - LINES) as f32 + 22.0
+}
+
 /// The row of a panel's title, font pixels.
 pub const TITLE: f32 = 22.0;
 
@@ -126,7 +134,7 @@ mod tests {
     use super::*;
     use input::touch::{Layout, Mode, reach};
     use input::family::Family as Pad;
-    use session::tutorial::{Family, STEPS, for_pad, words};
+    use session::tutorial::{Family, STEPS, for_pad, said, sections, words};
 
     /// The screens without touch: a desktop's window, a small one, and
     /// the Deck's; a pad in a small window too.
@@ -195,20 +203,19 @@ mod tests {
     /// column `intro` wide, the others in one `steps` wide, CSS pixels,
     /// one font pixel a CSS pixel.
     /// On a pad, each sentence as each family of pad names its buttons
-    /// (`tutorial::for_pad`); 11b with step 11's name.
-    fn lines(intro: f32, steps: impl Fn(bool) -> f32, family: Family) -> Vec<(&'static str, usize, String)> {
+    /// (`tutorial::for_pad`). Those of a step's later phases and its cards
+    /// have the step's name; a card's lines are over its own number.
+    fn lines(intro: f32, steps: impl Fn(bool) -> f32, cards: f32, family: Family) -> Vec<(&'static str, usize, String)> {
         let pads = [Pad::Deck, Pad::Xbox, Pad::PlayStation, Pad::Nintendo, Pad::Generic];
         let mut out = Vec::new();
         for s in STEPS.iter().filter(|s| s.only.is_none_or(|only| only == family)) {
             let column = if s.name == "intro" { intro } else { steps(foot(&s.done)) };
-            let mut sentences: Vec<String> = if s.name == "intro" { vec![session::tutorial::text(s.id, 0).to_string()] } else { words(s.id, family).into_iter().map(str::to_string).collect() };
-            if s.name == "hold" {
-                sentences.extend(words("11b", family).map(str::to_string));
-            }
-            for sentence in sentences {
+            let sentences = sections(s.id).filter_map(|x| said(x, family)).map(|w| (w.to_string(), column, 0));
+            let cards = session::tutorial::cards(s.id).map(|w| (w.to_string(), cards, CARD_LINES - LINES));
+            for (sentence, column, over) in sentences.chain(cards) {
                 let named: Vec<String> = if family == Family::Pad { pads.iter().map(|&p| for_pad(&sentence, p)).collect() } else { vec![sentence.clone()] };
                 let n = named.iter().map(|w| lay_out(&split(w), inner(width(column, 1.0), 1.0), 8.0, 1.0).1).max().unwrap_or(0);
-                out.push((s.name, n, sentence));
+                out.push((s.name, n.saturating_sub(over), sentence));
             }
         }
         out
@@ -225,7 +232,8 @@ mod tests {
             let across = |r: input::touch::Rect| (r.right - r.left) as f32;
             let intro = layout.as_ref().map_or(*w, |l| across(l.panel()));
             let steps = |foot: bool| layout.as_ref().map_or(*w, |l| across(l.band(band(foot) as f64)));
-            for (step, n, sentence) in lines(intro, steps, *family) {
+            let cards = layout.as_ref().map_or(*w, |l| across(l.band(card_band() as f64)));
+            for (step, n, sentence) in lines(intro, steps, cards, *family) {
                 let known = LONG.contains(&(name.as_str(), step));
                 if (n > LINES) != known {
                     faults.push(format!("{name}, {family:?}, {step}: {n} lines{}: {sentence}", if known { ", listed as too long" } else { "" }));

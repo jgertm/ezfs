@@ -192,7 +192,7 @@ impl Sim {
         if let Some(pause) = &app.pause {
             return crate::pause::at_root(pause);
         }
-        if flight.paused || crate::lesson::stands(&app.lesson) {
+        if flight.paused || crate::lesson::stands(&app.lesson) || crate::tutorial::stands(&app) {
             return true;
         }
         if flight.state.crashed || flight.trigger || flight.state.omega.length() > TURNING {

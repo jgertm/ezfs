@@ -291,6 +291,8 @@ struct App {
     tutorial: Option<session::tutorial::Run>,
     /// START chosen on the tutorial's intro, for the next frame.
     tutorial_chosen: bool,
+    /// The pad's button that goes on pressed since a card came.
+    tutorial_pressed: bool,
     /// What `data-tutorial` last said.
     tutorial_shown: String,
     /// The intro's row in focus: START, or SKIP.
@@ -3810,6 +3812,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         pause: None,
         tutorial: tutorial::starting(&start),
         tutorial_chosen: false,
+        tutorial_pressed: false,
         tutorial_shown: String::new(),
         tutorial_focus: 0,
         tutorial_hits: Default::default(),

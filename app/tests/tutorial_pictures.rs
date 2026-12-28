@@ -16,7 +16,7 @@ use std::path::Path;
 use browser::Chrome;
 use serde_json::{Value, json};
 
-const STEPS: [&str; 14] = ["intro", "pitch", "tap", "roll", "yaw", "brake", "power", "roll-out", "rotate", "climb", "turn", "level", "hold", "menu"];
+const STEPS: [&str; 20] = ["intro", "pitch", "tap", "roll", "yaw", "brake", "power", "roll-out", "rotate", "climb", "turn", "level", "trim", "trade", "slow", "stall", "recover", "flaps", "hold", "menu"];
 
 /// A pad at rest, reported by `getGamepads` (as `app/tests/menu_fit.rs`).
 const FAKE_PAD: &str = "

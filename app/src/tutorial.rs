@@ -7,13 +7,14 @@
 //!
 //! ```json
 //! {"step": 8, "name": "climb", "n": 8, "of": 12, "family": "touch",
-//!  "words": "KEEP THE NOSE ...", "again": false, "ways": [false, false],
-//!  "mistakes": 0}
+//!  "words": "KEEP THE NOSE ...", "card": null, "phase": 0, "again": false,
+//!  "ways": [false, false], "mistakes": 0}
 //! ```
 //!
 //! `step` is the index in `session::tutorial::STEPS`; `n` and `of` are
 //! the counter's; `focus` is the intro's row in focus, 0 START or 1
-//! SKIP. Ended, the attribute is `{"ended": true}` while the end's line
+//! SKIP; `card` is the card that the flight stands still for, from 0, whose
+//! words `words` then are. Ended, the attribute is `{"ended": true}` while the end's line
 //! shows (`END`). With no tutorial and the TUTORIAL prompt shown, it is
 //! `{"offer": true}`.
 //!
@@ -51,14 +52,10 @@ pub fn family(app: &App) -> Family {
     }
 }
 
-/// The words a step shows now: its own, or 11b's after a short press
-/// opened the Actions list in the autopilot step; on a pad, each
-/// button named as that pad prints it.
+/// The words that show now (`session::tutorial::sentence`), each button
+/// named as the pad or the joystick that flies prints it.
 pub fn sentence(app: &App, run: &Run) -> Option<String> {
-    let spec = &STEPS[run.progress.step];
-    let id = if run.progress.tapped && spec.done == tutorial::Done::Autopilot { "11b" } else { spec.id };
-    let words = tutorial::words(id, run.family).or_else(|| tutorial::words(spec.id, run.family))?;
-    Some(named_as(app, words, run.family))
+    Some(named_as(app, tutorial::sentence(run)?, run.family))
 }
 
 /// `words` for a family, each control in brackets named as the pad or the
@@ -152,6 +149,8 @@ fn shown(run: Option<(&Run, Option<String>)>, ran: bool, focus: usize) -> String
         "of": of,
         "family": format!("{:?}", run.family).to_lowercase(),
         "words": words,
+        "card": run.card,
+        "phase": run.progress.phase,
         "tapped": run.progress.tapped,
         "again": run.again > 0.0,
         "ways": run.progress.ways,
@@ -217,7 +216,7 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     let spec = &STEPS[step];
     let intro = step == 0;
     let size = frame.text_size;
-    let (left, mut top, width, u) = place(app, frame, (!intro).then(|| typeset::band(typeset::foot(&spec.done))));
+    let (left, mut top, width, u) = place(app, frame, (!intro).then(|| if run.card.is_some() { typeset::card_band() } else { typeset::band(typeset::foot(&spec.done)) }));
     let (w, h) = (frame.size.0 as f32, frame.size.1 as f32);
     if intro {
         frame.rect(0.0, 0.0, w, h, SCRIM);
@@ -229,12 +228,13 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     let (places, lines) = typeset::lay_out(&words, inner, size, u);
     let line = 16.0 * u;
     let gap = 6.0 * u;
-    let ways = matches!(spec.done, tutorial::Done::BothWays(..));
+    let card = run.card.is_some();
+    let ways = !card && matches!(spec.done, tutorial::Done::BothWays(..));
     let bar = match spec.done {
-        tutorial::Done::Taps { axis, times, .. } => Some((axis, times)),
+        tutorial::Done::Taps { axis, times, .. } if !card => Some((axis, times)),
         _ => None,
     };
-    let foot = if ways || bar.is_some() { gap + 8.0 * u } else { 0.0 };
+    let foot = if ways || bar.is_some() { gap + 8.0 * u } else if card { gap + line } else { 0.0 };
     let choices = if intro { 2.0 * (gap + 28.0 * u) } else { 0.0 };
     let height = 8.0 * u + line + gap + lines as f32 * line + foot + choices + 10.0 * u;
     if !intro && run.again <= 0.0 {
@@ -262,6 +262,17 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     let x0 = left + 12.0 * u;
     let mut y = said(frame, [left, top, width, height], tutorial::text("panel", 0), &count, &words, &places);
     y += lines as f32 * line;
+    if card {
+        // What goes on, at the right of the foot; all of the card takes a tap.
+        let label = named_as(app, tutorial::words("go on", run.family).unwrap_or_default(), run.family);
+        let words = typeset::split(&label);
+        let (places, _) = typeset::lay_out(&words, inner, size, u);
+        let x = x0 + inner - row_width(&words, &places, size, u);
+        for (word, (at, _)) in words.iter().zip(&places) {
+            self::word(frame, word, x + at, y + gap + 4.0 * u, GOLD);
+        }
+        app.tutorial_hits.borrow_mut().push(([left, top, width, height], Hit::Next));
+    }
     if ways {
         y += gap;
         for (i, done) in run.progress.ways.iter().enumerate() {
@@ -411,7 +422,7 @@ fn draw_resume(app: &App, frame: &mut Frame) {
     let size = frame.text_size;
     let u = size / 8.0;
     let ([left, _, width, bottom], touch) = crate::pause::menu_place(app);
-    let words = typeset::split(tutorial::text("12b", 0));
+    let words = typeset::split(tutorial::text("resume", 0));
     let (panel_w, x, y) = if touch {
         (width - 24.0 * u, left + 12.0 * u, 0.0)
     } else {
@@ -495,9 +506,7 @@ fn draw_offer(app: &App, frame: &mut Frame) {
     let label = named_as(app, tutorial::words("first visit", family).unwrap_or_default(), family);
     let words = typeset::split(&label);
     let (places, _) = typeset::lay_out(&words, typeset::inner(width, u), size, u);
-    let font = render::ui::Font::DepartureMono;
-    let wide = words.last().zip(places.last()).map_or(0.0, |(word, (x, _))| x + font.width(word.text, size) + if word.cap { 8.0 * u } else { 0.0 });
-    let (w, h) = (wide + 20.0 * u, size + 14.0 * u);
+    let (w, h) = (row_width(&words, &places, size, u) + 20.0 * u, size + 14.0 * u);
     let x = left + (width - w) / 2.0;
     frame.rect(x, top, w, h, PANEL);
     frame.rect(x, top, 2.0 * u, h, GOLD);
@@ -505,6 +514,22 @@ fn draw_offer(app: &App, frame: &mut Frame) {
         self::word(frame, word, x + 10.0 * u + at, top + 7.0 * u, INK);
     }
     app.tutorial_hits.borrow_mut().push(([x, top, w, h], Hit::Offer));
+}
+
+/// How wide words laid out in one line are.
+fn row_width(words: &[typeset::Word], places: &[(f32, usize)], size: f32, u: f32) -> f32 {
+    let font = render::ui::Font::DepartureMono;
+    words.last().zip(places.last()).map_or(0.0, |(word, (x, _))| x + font.width(word.text, size) + if word.cap { 8.0 * u } else { 0.0 })
+}
+
+/// How far down the picture the panel of a running tutorial can go,
+/// renderer pixels: other words go below it.
+pub(crate) fn below(app: &App, frame: &Frame) -> f32 {
+    if app.tutorial.is_none() {
+        return 0.0;
+    }
+    let (_, top, _, u) = place(app, frame, Some(typeset::card_band()));
+    top + (typeset::card_band() - typeset::TOP + 6.0) * u
 }
 
 /// A word of a sentence, or a control's name in its keycap.
@@ -550,6 +575,9 @@ fn target(app: &App, view: &render::View, frame: &Frame, t: tutorial::Target) ->
         Brake => touch(Some(input::touch::Control::Brake)),
         Power => touch(Some(input::touch::Control::Throttle)).or_else(|| crate::pause::readout(app, "thr")),
         Yaw => touch(Some(input::touch::Control::Yaw)),
+        LevelTrim => touch(Some(input::touch::Control::Level)),
+        FlapsDown => touch(Some(input::touch::Control::Right)),
+        FlapsUp => touch(Some(input::touch::Control::Left)),
         Act => touch(Some(input::touch::Control::Actions)),
         Autopilot => crate::pause::readout(app, "ap"),
         Menu => touch(Some(input::touch::Control::Pause)),
@@ -628,12 +656,13 @@ fn bracket(frame: &mut Frame, [x, y, w, h]: [f32; 4], u: f32) {
     }
 }
 
-/// What a pointer can hit of the tutorial's: the intro's rows, and the
-/// prompt.
+/// What a pointer can hit of the tutorial's: the intro's rows, a
+/// card, and the prompt.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Hit {
     Start,
     Skip,
+    Next,
     Offer,
 }
 
@@ -777,6 +806,15 @@ fn on_intro(app: &App) -> bool {
     app.pause.is_none() && app.tutorial.is_some_and(|r| r.progress.step == 0 && !r.ended)
 }
 
+/// Whether a card is on the screen, over a flight that stands still.
+pub(crate) fn stands(app: &App) -> bool {
+    app.tutorial.is_some_and(|r| r.stands())
+}
+
+fn on_card(app: &App) -> bool {
+    app.pause.is_none() && stands(app)
+}
+
 /// The intro's row chosen: START goes on to the first step; SKIP ends.
 fn choose(app: &mut App) {
     if app.tutorial_focus == 0 {
@@ -787,8 +825,13 @@ fn choose(app: &mut App) {
 }
 
 /// A key on the intro: up and down move between START and SKIP, Enter or
-/// Space chooses. True where the key was the intro's.
+/// Space chooses. Enter on a card goes on. True where the key was the
+/// tutorial's.
 pub fn key(app: &mut App, code: &str) -> bool {
+    if on_card(app) && matches!(code, "Enter" | "NumpadEnter") {
+        app.tutorial_chosen = true;
+        return true;
+    }
     if !on_intro(app) {
         return false;
     }
@@ -801,19 +844,28 @@ pub fn key(app: &mut App, code: &str) -> bool {
 }
 
 /// A gamepad on the intro: the d-pad moves, A chooses. True while the
-/// intro shows, so that no button flies meanwhile.
+/// intro shows, so that no button flies meanwhile. On a card the button
+/// that chooses goes on when it is let go: it is also the brakes, and the
+/// flight then goes on without them. All others do what they do in flight.
 pub fn pads(app: &mut App) -> bool {
-    if !on_intro(app) {
+    let card = on_card(app);
+    app.tutorial_pressed &= card;
+    if !card && !on_intro(app) {
         return false;
     }
-    let Some(pad) = &app.pads.pad else { return true };
+    let Some(pad) = &app.pads.pad else { return !card };
     if pad.id == input::touch::ID || pad.id == input::mouse::ID {
-        return true;
+        return !card;
     }
     let pressed = |f: input::Function| {
         input::gamepad::menu_held(pad, f) && !app.pads.before.as_ref().is_some_and(|p| input::gamepad::menu_held(p, f))
     };
     let (up, down, a) = (pressed(input::Function::Up), pressed(input::Function::Down), pressed(input::Function::Select));
+    if card {
+        app.tutorial_chosen |= app.tutorial_pressed && !input::gamepad::menu_held(pad, input::Function::Select);
+        app.tutorial_pressed = a || (app.tutorial_pressed && !app.tutorial_chosen);
+        return false;
+    }
     if up || down {
         app.tutorial_focus = 1 - app.tutorial_focus.min(1);
     }
@@ -823,8 +875,8 @@ pub fn pads(app: &mut App) -> bool {
     true
 }
 
-/// A pointer at (x, y), renderer pixels, on a row of the intro or on the
-/// prompt. True where it was.
+/// A pointer at (x, y), renderer pixels, on a row of the intro, a card, or
+/// the prompt. True where it was.
 pub fn point(app: &mut App, x: f32, y: f32) -> bool {
     if app.pause.is_some() {
         return false;
@@ -839,6 +891,7 @@ pub fn point(app: &mut App, x: f32, y: f32) -> bool {
             app.tutorial_focus = 1;
             choose(app);
         }
+        Some(Hit::Next) if on_card(app) => app.tutorial_chosen = true,
         Some(Hit::Offer) if offers(app) => start(app, 0),
         _ => return false,
     }
@@ -855,8 +908,8 @@ pub fn offer(window: &crate::platform::Window, start: &Start) -> bool {
     (plain || start.offer) && !crate::gamepad::saved_tutorial(window)
 }
 
-/// Where the prompt was last drawn, renderer pixels, for the tests.
+/// Where the prompt or a card was last drawn, renderer pixels, for the tests.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn prompt(app: &App) -> Option<[f32; 4]> {
-    app.tutorial_hits.borrow().iter().find(|(_, hit)| *hit == Hit::Offer).map(|(at, _)| *at)
+pub fn tapped(app: &App) -> Option<[f32; 4]> {
+    app.tutorial_hits.borrow().iter().find(|(_, hit)| matches!(hit, Hit::Offer | Hit::Next)).map(|(at, _)| *at)
 }

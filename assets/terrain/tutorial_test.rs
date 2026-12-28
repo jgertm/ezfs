@@ -1,16 +1,15 @@
 //! The flight at the end of the tutorial, over the built terrain. The
-//! tutorial leaves the heading and the altitude to the learner: the
-//! level step ends at any height from `SENSIBLE` above the runway. After
+//! tutorial leaves the heading and the altitude to the learner: a stall is
+//! recovered at any height from `FLOOR` above the ground. After
 //! the tutorial the autopilot flies (`session::autopilot`: wings level,
 //! altitude hold). It does not steer, and the end's line
 //! says so and how to take control.
 //!
 //! The hills west of the Bay rise to 2,800 ft within 16 km of the
 //! runway. So a flight left on the autopilot towards them meets them.
-//! This test finds how long that takes from every heading, at the
-//! lowest altitude a learner is likely to leave it at and at `LEVEL`,
-//! and holds it to `LEAST` minutes. It also measures what a climb that
-//! clears every hill would cost (`a_climb_over_every_hill_costs`).
+//! This test finds how long that takes from every heading, at `FLOOR` and
+//! at `HIGH`, from where the steps over the Bay start and from how far they
+//! go on, and holds it to `LEAST` minutes.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -19,20 +18,20 @@ use std::fs;
 use session::airport::{Airport, Site};
 use session::flight::Flight;
 use session::pilot::{FRAME, Wanted, World, hands, see, turned};
-use session::tutorial::{self, LEVEL, Place};
+use session::tutorial::{self, FLOOR, HIGH, Place};
 use sim::{Aircraft, Earth};
 use terrain::{Geoid, TileId, Tiles};
 
-const FOOT: f64 = 0.3048;
 /// How long a flight is followed, s.
-const FOLLOWED: f64 = 5.0 * 60.0;
+const FOLLOWED: f64 = 3.5 * 60.0;
 /// The least time, minutes, from the end of the tutorial to the ground
-/// on the autopilot, from any heading at `ALTITUDES`: 1.7 at 600 ft
-/// towards 202 degrees true, less a margin.
-const LEAST: f64 = 1.5;
-/// The altitudes the tutorial is left at, ft above sea level: the
-/// lowest a sloppy learner levels at, and `LEVEL`.
-const ALTITUDES: [f64; 2] = [600.0, LEVEL];
+/// on the autopilot, from any heading at `ALTITUDES`: 3.9 at `FLOOR` towards
+/// 187 degrees true, less a margin.
+const LEAST: f64 = 3.0;
+/// The altitudes the tutorial is left at, ft above sea level.
+const ALTITUDES: [f64; 2] = [FLOOR, HIGH];
+/// How long the steps over the Bay have flown straight on before that, s.
+const AFTER: [f64; 2] = [0.0, 240.0];
 /// The headings, degrees right of the runway's: every 15.
 fn headings() -> impl Iterator<Item = f64> {
     (0..24).map(|n| n as f64 * 15.0 - 180.0)
@@ -71,12 +70,15 @@ fn runway_31() -> Site {
 }
 
 /// The time, s, from the autopilot's engagement to the ground, or None
-/// in `FOLLOWED`: level at `feet`, turned at a bank of 20 degrees to
-/// `right` degrees right of the runway, and then hands off.
-fn to_the_ground(feet: f64, right: f64) -> Option<f64> {
+/// in `FOLLOWED`: level at `feet` for `after` seconds, turned at a bank of 20
+/// degrees to `right` degrees right of the runway, and then hands off.
+fn to_the_ground(feet: f64, after: f64, right: f64) -> Option<f64> {
     with_world(|world| {
         let (ac, earth, site) = (world.aircraft, world.earth, world.site);
-        let mut flight = tutorial::place(world, &Flight::on_runway(ac, earth, site), Place::Level { feet }).unwrap();
+        let mut flight = tutorial::place(world, &Flight::on_runway(ac, earth, site), Place::Cruise { feet, off: 0.0 }).unwrap();
+        flight = session::pilot::wait(world, session::flight::apply(ac, earth, site, &flight, input::Command::ToggleAutopilot), after);
+        flight = session::flight::apply(ac, earth, site, &flight, input::Command::ToggleAutopilot);
+        assert!(!flight.state.crashed, "{feet:.0} ft: a hill in {after:.0} s");
         let to = site.heading + right.to_radians();
         let (mut turning, mut time) = (true, 0.0);
         while time < FOLLOWED {
@@ -105,39 +107,23 @@ fn to_the_ground(feet: f64, right: f64) -> Option<f64> {
 }
 
 #[test]
-fn the_autopilot_after_the_tutorial_meets_no_hill_for_a_minute_and_a_half() {
-    let runs: Vec<(f64, f64)> = ALTITUDES.iter().flat_map(|&a| headings().map(move |h| (a, h))).collect();
+fn the_autopilot_after_the_tutorial_meets_no_hill_for_three_minutes() {
+    let runs: Vec<(f64, f64, f64)> = ALTITUDES.iter().flat_map(|&a| AFTER.iter().flat_map(move |&s| headings().map(move |h| (a, s, h)))).collect();
     let times: Vec<Option<f64>> = std::thread::scope(|s| {
-        let handles: Vec<_> = runs.iter().map(|&(feet, right)| s.spawn(move || to_the_ground(feet, right))).collect();
+        let handles: Vec<_> = runs.iter().map(|&(feet, after, right)| s.spawn(move || to_the_ground(feet, after, right))).collect();
         handles.into_iter().map(|h| h.join().unwrap()).collect()
     });
     let site = runway_31();
-    for (&(feet, right), time) in runs.iter().zip(&times) {
+    for (&(feet, after, right), time) in runs.iter().zip(&times) {
         let heading = (site.heading.to_degrees() + right).rem_euclid(360.0);
         match time {
-            Some(t) => println!("{feet:.0} ft, heading {heading:.0}: the ground after {:.1} min", t / 60.0),
-            None => println!("{feet:.0} ft, heading {heading:.0}: clear for {:.0} min", FOLLOWED / 60.0),
+            Some(t) => println!("{feet:.0} ft after {after:.0} s, heading {heading:.0}: the ground after {:.1} min", t / 60.0),
+            None => println!("{feet:.0} ft after {after:.0} s, heading {heading:.0}: clear for {:.0} min", FOLLOWED / 60.0),
         }
     }
-    for (&(feet, right), time) in runs.iter().zip(&times) {
+    for (&(feet, after, right), time) in runs.iter().zip(&times) {
         if let Some(t) = time {
-            assert!(*t >= LEAST * 60.0, "{feet:.0} ft, {right:.0} degrees right of the runway: the ground after {:.1} min", t / 60.0);
+            assert!(*t >= LEAST * 60.0, "{feet:.0} ft after {after:.0} s, {right:.0} degrees right of the runway: the ground after {:.1} min", t / 60.0);
         }
     }
-}
-
-/// What a climb to clear every hill in five minutes would cost: the
-/// time from `LEVEL` to 3,300 ft at the tutorial's climb, printed. It
-/// was 3.5 minutes, more than the rest of the tutorial.
-#[test]
-fn a_climb_over_every_hill_costs() {
-    with_world(|world| {
-        let start = Flight::on_runway(world.aircraft, world.earth, world.site);
-        let low = tutorial::place(world, &start, Place::Climbing { feet: LEVEL - tutorial::field(world) / FOOT }).unwrap();
-        // The tutorial's climb: 70 kt (`tutorial::CLIMB`).
-        let high = session::pilot::climb(world, low, world.site.heading, 70.0 * 1852.0 / 3600.0, 3300.0 * FOOT, 900.0).unwrap();
-        let minutes = (high.state.time - low.state.time) / 60.0;
-        println!("from {LEVEL:.0} ft to 3300 ft: {minutes:.1} min");
-        assert!(minutes > 0.0);
-    });
 }

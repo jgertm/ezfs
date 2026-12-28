@@ -45,14 +45,22 @@ struct Mind {
     hand: Hand,
     straight: Straight,
     frames: usize,
-    /// The heading at the step's start, rad.
+    /// The heading at the step's start, rad, and the altitude, m.
     keep: f64,
+    height: f64,
+    /// The step's phase, and the frames in it.
+    phase: (usize, usize),
 }
 
 impl Mind {
     fn new(step: usize, flight: &Flight, heading: f64) -> Mind {
-        Mind { step, hand: Hand::on(&flight.controls), straight: Straight::from(flight, heading), frames: 0, keep: 0.0 }
+        Mind { step, hand: Hand::on(&flight.controls), straight: Straight::from(flight, heading), frames: 0, keep: 0.0, height: 0.0, phase: (0, 0) }
     }
+}
+
+/// The run with its cards read.
+fn read(run: Run) -> Run {
+    Run { card: None, ..run }
 }
 
 /// The stick force that rolls to `bank`, rad, and holds it.
@@ -65,8 +73,16 @@ fn learn(world: &World, style: Style, run: &Run, flight: &Flight, mind: Mind) ->
     let seen = see(world, flight);
     let t = &seen.telemetry;
     let p = &run.progress;
-    let mut mind = if mind.step == p.step { mind } else { Mind { keep: t.heading, ..Mind::new(p.step, flight, world.site.heading) } };
+    let mut mind = if mind.step == p.step { mind } else { Mind { keep: t.heading, height: t.altitude, ..Mind::new(p.step, flight, world.site.heading) } };
     mind.frames += 1;
+    mind.phase = if mind.phase.0 == p.phase { (p.phase, mind.phase.1 + 1) } else { (p.phase, 1) };
+    // A card: read, and on.
+    if run.card.is_some() {
+        return (Mind { frames: 0, phase: (p.phase, 0), ..mind }, Keys::new(), Asked { chosen: true, ..Asked::default() });
+    }
+    let sloppy = matches!(style, Style::Sloppy { .. });
+    // The bank a hand leaves in the steps at height, rad.
+    let lean = if sloppy { 0.15 } else { 0.0 };
     let idle = Wanted { pitch: 0.0, roll: 0.0, yaw: 0.0, throttle: flight.controls.throttle, brake: false };
     let both = |ways: [bool; 2]| if ways[0] { -0.8 } else { 0.8 };
     let mut asked = Asked::default();
@@ -98,11 +114,11 @@ fn learn(world: &World, style: Style, run: &Run, flight: &Flight, mind: Mind) ->
             let (hand, pitch) = mind.hand.hold(&seen, 0.12);
             mind.hand = hand;
             let wanted = match style {
-                Style::Careful => if p.ways[1] { 0.0 } else { -0.25 },
+                Style::Careful => if p.ways[1] { 0.0 } else { -0.42 },
                 // Banked on well past the change the step asks for,
                 // then rolled out short of level.
                 Style::Sloppy { overshoot, bank, .. } => {
-                    if -turned(mind.keep, t.heading) < overshoot.to_radians() { -0.35 } else { -bank.to_radians() }
+                    if -turned(mind.keep, t.heading) < overshoot.to_radians() { -0.45 } else { -bank.to_radians() }
                 }
             };
             Wanted { pitch, roll: bank(&seen, wanted), throttle: 1.0, ..idle }
@@ -120,6 +136,41 @@ fn learn(world: &World, style: Style, run: &Run, flight: &Flight, mind: Mind) ->
             let (hand, pitch) = mind.hand.hold(&seen, aim);
             mind.hand = hand;
             Wanted { pitch, roll: bank(&seen, off), throttle: 1.0, ..idle }
+        }
+        // The button, then hands off.
+        "trim" => return (mind, Keys::new(), asked),
+        "trade" => {
+            let (hand, pitch) = mind.hand.hold(&seen, [0.25, -0.08][p.phase]);
+            mind.hand = hand;
+            Wanted { pitch, roll: bank(&seen, lean), ..idle }
+        }
+        // A sloppy hand lets the altitude go down.
+        "slow" => {
+            let climb = if sloppy { -3.0 } else { ((mind.height - t.altitude) / 5.0).clamp(-3.0, 3.0) };
+            let (hand, pitch) = mind.hand.hold(&seen, t.alpha + climb / t.tas);
+            mind.hand = hand;
+            Wanted { pitch, roll: bank(&seen, lean), throttle: 0.0, ..idle }
+        }
+        "stall" => Wanted { pitch: 0.8, roll: bank(&seen, lean), throttle: 0.0, ..idle },
+        // A sloppy learner reads for two seconds with the stick back.
+        "recover" => match p.phase {
+            0 if sloppy && mind.frames < 120 => Wanted { pitch: 0.6, throttle: 0.0, ..idle },
+            0 => Wanted { pitch: -0.5, roll: bank(&seen, 0.0), throttle: 0.0, ..idle },
+            1 => {
+                let (hand, pitch) = mind.hand.hold(&seen, -0.05);
+                mind.hand = hand;
+                Wanted { pitch, roll: bank(&seen, 0.0), throttle: 1.0, ..idle }
+            }
+            _ => {
+                let (hand, pitch) = mind.hand.hold(&seen, if t.ias < 65.0 * KNOT { 0.0 } else { 0.08 });
+                mind.hand = hand;
+                Wanted { pitch, roll: bank(&seen, 0.0), throttle: 1.0, ..idle }
+            }
+        },
+        "flaps" => {
+            let (hand, pitch) = mind.hand.hold(&seen, if p.phase == 0 { 0.2 } else { 0.08 });
+            mind.hand = hand;
+            Wanted { pitch, roll: bank(&seen, lean), throttle: 1.0, ..idle }
         }
         // Hands off: the autopilot flies, and a hand on the stick would
         // disconnect it.
@@ -147,9 +198,16 @@ fn fly(world: &World, style: Style, family: Family, step: usize, within: f64) ->
         let (next, keys, asked) = learn(world, style, &run, &flight, mind);
         mind = next;
         let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
-        // The autopilot's key, pressed once on the hold step.
-        if STEPS[run.progress.step].name == "hold" && mind.frames == 30 {
-            flight = session::flight::apply(world.aircraft, world.earth, world.site, &flight, input::Command::ToggleAutopilot);
+        // The keys of the steps that ask for one, pressed half a second in.
+        let press = match (STEPS[run.progress.step].name, mind.phase) {
+            ("hold", (_, 30)) => Some(input::Command::ToggleAutopilot),
+            ("trim", (0, 30)) => Some(input::Command::LevelTrim),
+            ("flaps", (1, 30)) => Some(input::Command::FlapsDown),
+            ("flaps", (3, 30)) => Some(input::Command::FlapsUp),
+            _ => None,
+        };
+        if let Some(command) = press {
+            flight = session::flight::apply(world.aircraft, world.earth, world.site, &flight, command);
         }
         let flight_paused = Flight { paused: asked.paused, ..flight };
         (run, flight) = tutorial::frame(world, field, &run, &flight_paused, &inputs, &asked, FRAME);
@@ -159,6 +217,8 @@ fn fly(world: &World, style: Style, family: Family, step: usize, within: f64) ->
             return Err(format!("a mistake in {}: {:.1} m/s, {:.0} m up, bank {:.0}, pitch {:.0}", STEPS[run.progress.step].name, t.ias, t.height, t.roll.to_degrees(), t.pitch.to_degrees()));
         }
         if seen.last() != Some(&run.progress.step) {
+            let t = see(world, &flight).telemetry;
+            println!("{:>5.0} s, {}: {:.0} kt, {:.0} ft, {:.0} fpm, pitch {:.0}, bank {:.0}", flight.state.time - start.state.time, STEPS[run.progress.step].name, t.ias / KNOT, t.altitude / 0.3048, t.vertical_speed / 0.3048 * 60.0, t.pitch.to_degrees(), t.roll.to_degrees());
             seen.push(run.progress.step);
         }
     }
@@ -224,18 +284,23 @@ fn every_step_starts_in_its_place_and_holds_there_hands_off() -> Result<(), Stri
         let flight = tutorial::place(world, &Flight::on_runway(&ac, EARTH, &site), step.from)?;
         let t = see(world, &flight).telemetry;
         let (_, across) = tutorial::on_runway(world, flight.state.pos);
-        assert!(across.abs() < 3.0, "{}: starts {across:.1} m off the centre line", step.name);
-        assert!(turned(site.heading, t.heading).abs() < 0.1, "{}: starts pointing off the runway", step.name);
+        assert!(across.abs() < if matches!(step.from, Place::Slow { .. } | Place::Stalled) { 100.0 } else { 3.0 }, "{}: starts {across:.1} m off the centre line", step.name);
+        assert!(turned(site.heading, t.heading).abs() < if matches!(step.from, Place::Slow { .. } | Place::Stalled) { 0.35 } else { 0.1 }, "{}: starts pointing off the runway", step.name);
         match step.from {
             Place::Runway => assert!(t.on_ground && t.ias < 1.0, "{}", step.name),
             Place::Rolling { knots } => assert!(t.on_ground && (t.ias / KNOT - knots).abs() < 2.0, "{}: {} kt", step.name, t.ias / KNOT),
             Place::Climbing { feet } => assert!(!t.on_ground && ((t.altitude - field) / 0.3048 - feet).abs() < 20.0, "{}", step.name),
-            Place::Level { feet } | Place::Holding { feet } => assert!(!t.on_ground && (t.altitude / 0.3048 - feet).abs() < 20.0 && t.vertical_speed.abs() < 1.0, "{}: vs {}", step.name, t.vertical_speed),
+            Place::Cruise { .. } | Place::Slow { .. } | Place::Holding => {
+                let knots = if let Place::Slow { knots } = step.from { knots } else { 95.0 };
+                println!("{}: {:.1} kt, {:.0} ft, {:.0} fpm, trim {:.2}, throttle {:.2}", step.name, t.ias / KNOT, t.altitude / 0.3048, t.vertical_speed / 0.3048 * 60.0, flight.controls.trim, flight.controls.throttle);
+                assert!((t.ias / KNOT - knots).abs() < 2.0 && (t.altitude / 0.3048 - tutorial::HIGH).abs() < 50.0 && t.vertical_speed.abs() < 1.5, "{}", step.name);
+            }
+            Place::Stalled => assert!(t.stalled && (t.altitude / 0.3048 - tutorial::HIGH).abs() < 300.0, "{}", step.name),
         }
         // Hands off, no mistake: five seconds, and on the roll, where
         // the propeller swings the nose and the learner steers, three.
         let hands_off = if matches!(step.from, Place::Rolling { .. }) { 3.0 } else { 5.0 };
-        let mut run = tutorial::start(world, n, Family::Keys, &flight);
+        let mut run = read(tutorial::start(world, n, Family::Keys, &flight));
         let mut now = flight;
         let keys = Keys::new();
         let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
@@ -254,7 +319,7 @@ fn leaving_the_runway_on_the_roll_starts_the_step_again_at_its_place() -> Result
     let field = tutorial::field(world);
     let step = tutorial::named("roll-out").unwrap();
     let flight = tutorial::place(world, &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
-    let (mut run, mut now) = (tutorial::start(world, step, Family::Keys, &flight), flight);
+    let (mut run, mut now) = (read(tutorial::start(world, step, Family::Keys, &flight)), flight);
     // Full right rudder at full power: off the side.
     let wanted = Wanted { pitch: 0.0, roll: 0.0, yaw: 1.0, throttle: 1.0, brake: false };
     let mut frames = 0;
@@ -286,7 +351,7 @@ fn a_crash_starts_the_step_again_at_its_place() -> Result<(), String> {
     let field = tutorial::field(world);
     let step = tutorial::named("climb").unwrap();
     let flight = tutorial::place(world, &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
-    let (mut run, mut now) = (tutorial::start(world, step, Family::Keys, &flight), flight);
+    let (mut run, mut now) = (read(tutorial::start(world, step, Family::Keys, &flight)), flight);
     // The stick full forward at full power: into the ground.
     let wanted = Wanted { pitch: -1.0, roll: 0.0, yaw: 0.0, throttle: 1.0, brake: false };
     let mut frames = 0;
@@ -417,4 +482,58 @@ fn a_slow_presser_is_not_kept_in_the_tap_step() -> Result<(), String> {
     println!("40 slow pressers: half done by {half:.1} s, the slowest {slowest:.1} s");
     assert!(slowest <= 12.0 + 1.5 + 0.1, "the slowest slow presser took {slowest:.1} s");
     Ok(())
+}
+
+/// The airspeeds that the cards name are this aircraft's: the stall with the
+/// wings level, and at the load of a level turn at 60 degrees of bank, 2 (POH
+/// figure 5-3: 53 and 75 KCAS); and flaps lower the stall, raise the nose and
+/// cost airspeed.
+#[test]
+fn the_numbers_on_the_cards_are_the_aircraft_s() -> Result<(), String> {
+    let (ac, site) = (aircraft(), runway_31());
+    let world = &World { aircraft: &ac, earth: EARTH, site: &site };
+    let cruise = tutorial::place(world, &Flight::on_runway(&ac, EARTH, &site), Place::Cruise { feet: tutorial::HIGH, off: 0.0 })?;
+    // At idle, the nose raised at this load until the stall: its airspeed
+    // at a load of 1, as the lift goes with the square of the airspeed. The
+    // load falls as the wing lets go.
+    let stall = |from: Flight, load: f64| -> Result<f64, String> {
+        let think = |held: f64, seen: &Seen| {
+            let t = &seen.telemetry;
+            // A little more where it sinks: at idle it would sink on without a stall.
+            let off = load + (-0.05 * t.vertical_speed).clamp(0.0, 0.3) - seen.state.load_factor;
+            let held = (held + 1.5 * off * FRAME).clamp(-1.0, 1.0);
+            (held, Wanted { pitch: (held + 0.3 * off).clamp(-1.0, 1.0), roll: bank(seen, 0.0), yaw: 0.0, throttle: if t.ias > 90.0 * KNOT && load > 1.0 { 1.0 } else { 0.0 }, brake: false })
+        };
+        let end = session::pilot::fly(world, from, from.controls.pitch, 60.0, "to the stall", think, |seen| seen.telemetry.stalled)?;
+        let seen = see(world, &end);
+        let (knots, load) = (seen.telemetry.ias / KNOT, end.state.load_factor);
+        println!("the stall at {knots:.1} kt, load {load:.2}: {:.1} kt at 1", knots / load.sqrt());
+        Ok(knots / load.sqrt())
+    };
+    let (level, loaded) = (stall(cruise, 1.0)?, stall(cruise, 2.0)?);
+    let down = session::pilot::wait(world, session::flight::apply(&ac, EARTH, &site, &cruise, input::Command::FlapsDown), 4.0);
+    let (before, after) = (see(world, &cruise).telemetry, see(world, &down).telemetry);
+    println!("flaps 10, 4 s hands off: the nose {:.1} degrees up, {:.1} kt slower", (after.pitch - before.pitch).to_degrees(), (before.ias - after.ias) / KNOT);
+    let flaps = stall(down, 1.0)?;
+    assert!((level - 53.0).abs() < 3.0, "{level:.1} kt");
+    for one in [level, loaded] {
+        assert!((one * 2f64.sqrt() - 75.0).abs() < 4.0, "{:.1} kt at a load of 2", one * 2f64.sqrt());
+    }
+    assert!(flaps < level - 0.5 && after.ias < before.ias && after.pitch > before.pitch, "{flaps:.1} kt");
+    Ok(())
+}
+
+/// A flight handed over by a version that wrote the step as its number and
+/// had no cards goes on in the same step.
+#[test]
+fn an_older_version_s_tutorial_goes_on() {
+    let run = tutorial::begin(tutorial::named("hold").unwrap(), Family::Pad);
+    let mut old = serde_json::to_value(run).unwrap();
+    assert_eq!(old["progress"]["step"], "hold");
+    old.as_object_mut().unwrap().remove("card");
+    let progress = old["progress"].as_object_mut().unwrap();
+    progress.insert("step".into(), 12.into());
+    progress.remove("phase");
+    progress.remove("met");
+    assert_eq!(serde_json::from_value::<Run>(old).unwrap(), run);
 }

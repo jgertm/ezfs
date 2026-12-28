@@ -89,8 +89,11 @@ struct Mind {
     pitch: f64,
     bank: f64,
     heading: f64,
-    /// The heading at the step's start, degrees.
+    /// The heading at the step's start, degrees, and the altitude, ft.
     keep: f64,
+    feet: f64,
+    /// The step's phase, and the frames in it.
+    phase: (i64, usize),
 }
 
 /// The way from `from` to `to`, degrees, -180 to 180.
@@ -114,6 +117,9 @@ enum Press {
     /// the list; at the keyboard, the autopilot's key.
     Tap,
     Pause,
+    LevelTrim,
+    FlapsDown,
+    FlapsUp,
 }
 
 /// The runway: where the aircraft starts on it, degrees, and its heading.
@@ -143,9 +149,16 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
     let (t, f) = (&seen.tutorial, &seen.flight);
     let step = t["step"].as_i64().unwrap_or(-1);
     let (pitch, bank, heading) = (number(f, "pitch"), number(f, "bank"), number(f, "heading"));
-    let fresh = Mind { step, held: seen.controls.pitch, yaw: seen.controls.yaw, pitch, bank, heading, keep: heading, ..Mind::default() };
+    let fresh = Mind { step, held: seen.controls.pitch, yaw: seen.controls.yaw, pitch, bank, heading, keep: heading, feet: number(f, "alt"), ..Mind::default() };
     let mut mind = if mind.step == step { mind } else { fresh };
     mind.frames += 1;
+    let phase = t["phase"].as_i64().unwrap_or(0);
+    mind.phase = if mind.phase.0 == phase { (phase, mind.phase.1 + 1) } else { (phase, 1) };
+    // A card: read for half a second, and on, a fresh press each time.
+    if !t["card"].is_null() {
+        let press = (mind.frames % 15 == 0).then_some(Press::Choose);
+        return (Mind { phase: (phase, 0), ..mind }, Want { controls: None, press });
+    }
     let (q, p, r) = ((pitch - mind.pitch) / DT, (bank - mind.bank) / DT, turned(mind.heading, heading) / DT);
     (mind.pitch, mind.bank, mind.heading) = (pitch, bank, heading);
     let idle = Wanted { pitch: 0.0, roll: 0.0, yaw: 0.0, throttle: seen.controls.throttle, brake: false };
@@ -176,6 +189,8 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
     let on_ground = f["on_ground"].as_bool().unwrap_or(true);
     let want = |controls| Want { controls: Some(controls), press: None };
     let name = t["name"].as_str().unwrap_or("");
+    let careful = style == Style::Careful;
+    let lean = if careful { 0.0 } else { 8.0 };
     let wanted = match name {
         "intro" => Want { controls: None, press: (mind.frames == 15).then_some(Press::Choose) },
         "pitch" => want(Wanted { pitch: both, ..idle }),
@@ -193,9 +208,9 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
         }
         "turn" => {
             let roll = match style {
-                Style::Careful => if ways(1) { wings(0.0) } else { wings(-14.0) },
+                Style::Careful => if ways(1) { wings(0.0) } else { wings(-24.0) },
                 Style::Sloppy { overshoot, bank, .. } => {
-                    if -turned(mind.keep, heading) < overshoot { wings(-20.0) } else { wings(-bank) }
+                    if -turned(mind.keep, heading) < overshoot { wings(-26.0) } else { wings(-bank) }
                 }
             };
             want(Wanted { pitch: nose(&mut mind, 7.0), roll, throttle: 1.0, ..idle })
@@ -211,6 +226,31 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
             let aim = (2.3 + gain * (vs - number(f, "vs"))).clamp(-5.0, 9.0);
             let roll = if matches!(style, Style::Careful) { keep(mind.keep, 10.0) } else { wings(off) };
             want(Wanted { pitch: nose(&mut mind, aim), roll, throttle: 1.0, ..idle })
+        }
+        // The button half a second in, the hands off the stick.
+        "trim" => Want { controls: None, press: (mind.phase == (0, 15)).then_some(Press::LevelTrim) },
+        "trade" => want(Wanted { pitch: nose(&mut mind, if phase == 0 { 14.0 } else { -5.0 }), roll: wings(lean), ..idle }),
+        // A sloppy hand lets the altitude go.
+        "slow" => {
+            let vs = if careful { (8.0 * (mind.feet - number(f, "alt"))).clamp(-500.0, 500.0) } else { -500.0 };
+            let aim = pitch + (0.02 * (vs - number(f, "vs"))).clamp(-4.0, 4.0);
+            want(Wanted { pitch: nose(&mut mind, aim), roll: wings(lean), throttle: 0.0, ..idle })
+        }
+        "stall" => want(Wanted { pitch: 0.9, roll: wings(lean), throttle: 0.0, ..idle }),
+        // A sloppy learner reads for two seconds with the stick back.
+        "recover" if phase == 0 && !careful && mind.frames < 60 => want(Wanted { pitch: 0.6, throttle: 0.0, ..idle }),
+        "recover" => {
+            let aim = [-10.0, -3.0, if number(f, "ias") < 65.0 { 0.0 } else { 5.0 }][phase as usize];
+            want(Wanted { pitch: nose(&mut mind, aim), roll: wings(0.0), throttle: if phase == 0 { 0.0 } else { 1.0 }, ..idle })
+        }
+        "flaps" => {
+            let press = match mind.phase {
+                (1, 15) => Some(Press::FlapsDown),
+                (3, 15) => Some(Press::FlapsUp),
+                _ => None,
+            };
+            let aim = if phase == 0 { 12.0 } else { 5.0 };
+            Want { press, ..want(Wanted { pitch: nose(&mut mind, aim), roll: wings(lean), throttle: 1.0, ..idle }) }
         }
         // Hands off: a hand on the stick would disconnect the autopilot.
         // A sloppy learner taps first, reads the words that say to hold,
@@ -273,6 +313,9 @@ impl Body {
                     Some(Press::Choose) => Some("Enter"),
                     Some(Press::Autopilot | Press::Tap) => Some("Backslash"),
                     Some(Press::Pause) => Some("KeyP"),
+                    Some(Press::LevelTrim) => Some("Equal"),
+                    Some(Press::FlapsDown) => Some("KeyX"),
+                    Some(Press::FlapsUp) => Some("KeyZ"),
                     None => None,
                 };
                 for gone in self.keys.difference(&keys) {
@@ -297,11 +340,25 @@ impl Body {
                     buttons[0] = if w.brake { 1.0 } else { 0.0 };
                     if w.throttle - controls.throttle > 0.01 {
                         buttons[5] = 1.0;
+                    } else if controls.throttle - w.throttle > 0.01 {
+                        buttons[4] = 1.0;
                     }
                 }
-                // A: choose; X held a second: the autopilot, a tenth: the
+                // A: choose; L3: trim; the d-pad: flaps; X held a second: the autopilot, a tenth: the
                 // list; Start: the menu.
                 self.button = match want.press {
+                    // A finger on the card.
+                    Some(Press::Choose) if self.hands == Hands::Touch => {
+                        // It is where it was drawn: one frame in twenty is.
+                        // The flight stands still in them.
+                        (0..20).for_each(|_| frame(sim));
+                        let [x, y, w, h] = sim.tutorial_tapped().expect("a card to tap");
+                        assert!(sim.pointer(x + w / 2.0, y + h / 2.0));
+                        None
+                    }
+                    Some(Press::LevelTrim) => Some((10, 3)),
+                    Some(Press::FlapsDown) => Some((15, 3)),
+                    Some(Press::FlapsUp) => Some((14, 3)),
                     Some(Press::Choose) => Some((0, 3)),
                     Some(Press::Autopilot) => Some((2, (1.0 / DT) as usize)),
                     Some(Press::Tap) => Some((2, 3)),
@@ -359,7 +416,7 @@ pub fn fly(hands: Hands, style: Style) {
         }
         let name = seen.tutorial["name"].as_str().unwrap_or("").to_string();
         if names.last() != Some(&name) {
-            eprintln!("{hands:?} {style:?}: {name} at {:.1} s, {:.0} ft, heading {:.0} ({:.1} s here)", frames as f64 * DT, number(&seen.flight, "alt"), number(&seen.flight, "heading"), began.elapsed().as_secs_f64());
+            eprintln!("{hands:?} {style:?}: {name} at {:.1} s, {:.0} kt, {:.0} ft, heading {:.0} ({:.1} s here)", frames as f64 * DT, number(&seen.flight, "ias"), number(&seen.flight, "alt"), number(&seen.flight, "heading"), began.elapsed().as_secs_f64());
             names.push(name.clone());
         }
         if seen.tutorial["again"] == true {
