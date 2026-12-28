@@ -292,9 +292,9 @@ The screen shows the result for 4 s:
 | Text | Condition |
 |---|---|
 | `TRIM: LEVEL` | The vertical speed is 100 ft/min or less. |
-| `TRIM: CLIMBS, REDUCE POWER` | The power is too high for that speed. |
-| `TRIM: SINKS, ADD POWER` | The power is too low for that speed. |
-| `TRIM: AT ITS STOP` | The trim travel is not sufficient. |
+| `CLIMBS: DECREASE THROTTLE` | The power is too high for that speed. |
+| `SINKS: INCREASE THROTTLE` | The power is too low for that speed. |
+| `TRIM: AT ITS LIMIT` | The trim travel is not sufficient. |
 | `NO TRIM:` and a cause | The trim did not move. |
 
 The press does not set the aileron trim or the rudder trim. A propeller aircraft at high power rolls when the pilot releases the stick, and a fast one then goes into a dive.

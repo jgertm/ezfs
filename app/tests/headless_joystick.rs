@@ -267,7 +267,7 @@ fn a_press_of_the_hat_trims_for_level_flight() {
         let end = trims(&rig);
         assert!((end.0 - start.0).abs() > 0.005, "{touched:?}: the trim moved: {start:?} to {end:?}");
         assert_eq!(end.1, start.1, "{touched:?}");
-        assert!(text(&rig.sim, "trimmed").starts_with("TRIM: "), "{touched:?}: {}", text(&rig.sim, "trimmed"));
+        assert!(!matches!(text(&rig.sim, "trimmed"), said if said.is_empty() || said.starts_with("NO TRIM")), "{touched:?}: {}", text(&rig.sim, "trimmed"));
         rig.frames(300);
         assert_eq!(text(&rig.sim, "trimmed"), "");
     }

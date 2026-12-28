@@ -40,6 +40,7 @@ The crash causes keep the end `-ed`. Resume, New round, Exit, and Auto rudder ar
 
 | Do not use | Use |
 |---|---|
+| add power | increase the throttle |
 | afresh | restart |
 | choose | select |
 | controller | gamepad |
@@ -49,6 +50,7 @@ The crash causes keep the end `-ed`. Resume, New round, Exit, and Auto rudder ar
 | loading airports | wait for |
 | notch | step |
 | recenter | centre |
+| reduce power | decrease the throttle |
 | speedbrake | airbrake |
 | staged | changed |
 | throttle back | decrease the throttle |

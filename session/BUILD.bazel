@@ -11,6 +11,17 @@ AIRFIELD = [
     "src/index.rs",
 ]
 
+# The sources with the rows and messages that a player reads
+# (//app:player_words_test).
+filegroup(
+    name = "words",
+    srcs = [
+        "src/actions.rs",
+        "src/level_trim.rs",
+    ],
+    visibility = ["//app:__pkg__"],
+)
+
 rust_library(
     name = "airfield",
     srcs = AIRFIELD,

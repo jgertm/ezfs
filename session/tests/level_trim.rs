@@ -407,8 +407,8 @@ fn the_screen_says_how_it_came_out() {
     };
     let air = Flight::in_air(&ac, &Earth::SMOOTH, &site);
     let at = |throttle: f64| said(Flight { controls: Controls { throttle, ..air.controls }, ..air }).0;
-    assert_eq!(at(1.0), Some("TRIM: CLIMBS, REDUCE POWER"));
-    assert_eq!(at(0.0), Some("TRIM: SINKS, ADD POWER"));
+    assert_eq!(at(1.0), Some("CLIMBS: DECREASE THROTTLE"));
+    assert_eq!(at(0.0), Some("SINKS: INCREASE THROTTLE"));
     let ground = Flight::on_runway(&ac, &Earth::SMOOTH, &site);
     assert_eq!(said(ground), (Some("NO TRIM: ON THE GROUND"), ground.controls.trim));
 }
