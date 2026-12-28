@@ -100,6 +100,7 @@ const FASTEST: f64 = 2.5;
 /// 400 ft. There is little time left to mend it there, and low is worse than
 /// high: with less power anyone comes down.
 const INSIDE_LAST: ([f64; 2], f64) = ([0.45, 0.25], 8.0);
+const FASTEST_LAST: f64 = 1.3;
 const LAST: f64 = 400.0 * 0.3048;
 
 /// How far the climb or descent may be off what leads back, m/s: 250 ft/min.
@@ -126,8 +127,23 @@ const TURNED_AWAY: (f64, f64) = (4.0, 1.6);
 /// of the control's most.
 const BURDEN: f64 = 0.1;
 
-/// A throttle nearer to its stops than this is on them.
-const STOP: f64 = 0.05;
+/// What all of the throttle adds to the climb of the 172S at 65 to 90 kt, m/s,
+/// flown in the simulator: at 65 kt with flaps 30, 0.6 of it is worth 830 ft/min.
+const LIFTS: f64 = 7.0;
+/// In how long the airspeed is to be back in the middle of its range, s, and
+/// how fast it is to change at most, m/s².
+const SPEEDS: (f64, f64) = (15.0, 0.35);
+/// The throttle is set right so near to what is needed, and is where the words
+/// have it so near to that.
+const POWER: f64 = 0.12;
+const REACHED: f64 = 0.06;
+/// So far from the middle of its range the airspeed has some to trade for
+/// height, of the range.
+const TRADES: f64 = 0.4;
+/// What a throttle that is far from right matters at most, so that a turn is
+/// heard too; and how long the number in the words stays the same, s.
+const POWERS: f64 = 1.3;
+const NUMBER: f64 = 4.0;
 
 /// The heading in the words changes no more often than this, s.
 const COUNTS: f64 = 1.0;
@@ -135,6 +151,11 @@ const COUNTS: f64 = 1.0;
 /// So far below its range the airspeed comes back by the nose alone, wherever
 /// the height is, m/s: the power is slow, and the stall is near.
 const FAR_SLOW: f64 = 5.0 * KNOT;
+/// The least height that the way has over the runway, m.
+const LEAST: f64 = 1.0;
+/// The way is another one, a corner nearer, if its height is so far from what
+/// it was a frame before, m.
+const ANOTHER: f64 = 1.0;
 /// Up faster than this, m/s, and slower each second, on the way down.
 const ZOOMS: f64 = 1.5;
 /// Final is lost with its way this far off the course, rad.
@@ -370,6 +391,11 @@ impl Advice {
         }
     }
 
+    /// Whether its words name a throttle setting.
+    pub fn is_power(self) -> bool {
+        matches!(self, Advice::HighPower | Advice::LowPower | Advice::Sinks | Advice::Floats | Advice::FastPower | Advice::SlowPower)
+    }
+
     /// Which of the three it is about; 3 for the trim.
     pub fn part(self) -> usize {
         match self {
@@ -396,10 +422,15 @@ pub struct Coach {
     pub trim: Trimming,
     /// Where the final begins, m out, once the way is known.
     pub turn_in: f64,
-    /// How far it is on the way, m.
+    /// How far it is on the way, m, and whether that goes round the pattern.
     pub left: f64,
+    #[serde(default)]
+    pub round: bool,
     /// The heading of the way, rad, as last said, and how long ago, s.
     pub heading: f64,
+    /// Where the throttle is to be, 0 to 1, as last said.
+    #[serde(default)]
+    pub power: f64,
     counted: f64,
     /// How long the approach has not been stable near the ground, s.
     unstable: f64,
@@ -422,7 +453,8 @@ impl Coach {
         let turn_in = if self.turn_in == 0.0 || far_off { self.turn_in.max(arrival.turn_in(at, above)) } else { self.turn_in };
         let way = arrival.way(at, turn_in);
         let margin = HEIGHT.0 + HEIGHT.1 * way.left;
-        let on_it = arrival.height(way.left);
+        // Over the runway it goes on down to it.
+        let on_it = (arrival.height(way.left) + at.0.min(0.0) * arrival.slope.tan()).max(LEAST);
         // Short of the runway, low is lower than two thirds of the way's height.
         let height = Range::about(above, on_it, margin.min(LOW * on_it), margin);
         // Level at the pattern's height until the way comes down to it.
@@ -443,8 +475,8 @@ impl Coach {
             short || above > on_it + 1.8 * margin || above < TOO_LOW * on_it || at.1.abs() > 20.0 + 0.05 * at.0.max(0.0) || speed.now > speed.high + 8.0 * KNOT || speed.now < speed.low - 5.0 * KNOT
         };
         let shaky = shaky || way.on_final && off.abs() > LOST;
-        let next = Coach { turn_in, left: way.left, heading, counted: if anew { 0.0 } else { counted }, unstable: if shaky { self.unstable + dt } else { 0.0 }, ..self };
-        next.advised([height, speed, track], [margin, 8.0 * KNOT, near], seen, speaks, dt)
+        let next = Coach { turn_in, left: way.left, round: way.round, heading, counted: if anew { 0.0 } else { counted }, unstable: if shaky { self.unstable + dt } else { 0.0 }, ..self };
+        next.advised([height, speed, track], [margin, 8.0 * KNOT, near], seen, speaks, true, dt)
     }
 
     /// The same for a climb away along the runway's heading `along`, rad, or on any heading.
@@ -452,9 +484,8 @@ impl Coach {
         let free = Range { now: 0.0, low: -1.0, high: 1.0 };
         let track = along.map_or(free, |h| Range::about(turned(h, seen.telemetry.heading), 0.0, TRACK.0, TRACK.0));
         let speed = Range { now: seen.telemetry.ias, low: knots[0] * KNOT, high: knots[1] * KNOT };
-        // At full power the nose alone sets it.
-        let at_full = Seen { controls: sim::Controls { throttle: 1.0, ..seen.controls }, ..*seen };
-        Coach { seen: None, heading: along.unwrap_or(0.0), ..self.advised([free, speed, track], [1.0, 8.0 * KNOT, TRACK.0], &at_full, Some(false), dt) }
+        // The power is full, and the nose alone sets it.
+        Coach { seen: None, heading: along.unwrap_or(0.0), ..self.advised([free, speed, track], [1.0, 8.0 * KNOT, TRACK.0], seen, Some(false), false, dt) }
     }
 
     /// The same where nothing is watched but the trim.
@@ -479,10 +510,11 @@ impl Coach {
         self.unstable == 0.0 && vertical_speed > -SINKS && self.seen.is_some_and(|[height, speed, _]| near(&height) && near(&speed))
     }
 
-    fn advised(self, ranges: [Range; 3], widths: [f64; 3], seen: &Seen, speaks: Option<bool>, dt: f64) -> Coach {
+    fn advised(self, ranges: [Range; 3], widths: [f64; 3], seen: &Seen, speaks: Option<bool>, powers: bool, dt: f64) -> Coach {
         let share = (dt / SMOOTHS).min(1.0);
         let middle = |r: &Range| r.now - r.high;
         let rates: [f64; 3] = std::array::from_fn(|i| match self.seen {
+            Some(was) if i == 0 && (was[0].high - ranges[0].high).abs() > ANOTHER => self.rates[0],
             Some(was) if dt > 0.0 => self.rates[i] + ((middle(&ranges[i]) - middle(&was[i])) / dt - self.rates[i]) * share,
             _ => self.rates[i],
         });
@@ -505,7 +537,7 @@ impl Coach {
         let whole = (height.high - height.low).min(2.0 * widths[0]);
         let ([under, over], back) = if near { INSIDE_LAST } else { INSIDE };
         let out = Range { now: height.now, low: height.low + under * whole, high: height.high - over * whole }.off();
-        let wants = (-out / back).clamp(-FASTEST, FASTEST);
+        let wants = (-out / back).clamp(if near { -FASTEST_LAST } else { -FASTEST }, FASTEST);
         let leaves = rates[0] - wants;
         let least = LEAVES * (if is_said(0) || height.off() != 0.0 { 0.5 } else { 1.0 }) * (if near { 0.5 } else { 1.0 });
         // A remedy that works already has its time.
@@ -523,38 +555,50 @@ impl Coach {
         let turns = if turns > TURNED_AWAY.0 { TURNED_AWAY.1 } else { turns.min(TURNS) };
         let matter = [height.place().abs().max(climbs.abs() / (2.0 * LEAVES)), off[1].abs() / widths[1], turns];
         let throttle = seen.controls.throttle;
-        let (open, more) = (throttle > STOP, throttle < 1.0 - STOP);
-        let (up, down, fast, slow) = (climbs > 0.0, climbs < 0.0, off[1] > 0.0, off[1] < 0.0);
+        // The power sets how fast the aircraft gains or loses energy, whether
+        // as height or as airspeed; the nose only trades the two.
+        let gains = {
+            let (v, middle) = (ranges[1].now, (ranges[1].low + ranges[1].high) / 2.0);
+            let quickens = ((middle - v) / SPEEDS.0).clamp(-SPEEDS.1, SPEEDS.1);
+            -leaves + v / sim::atmosphere::G0 * (quickens - rates[1])
+        };
+        let needs = (throttle + gains / LIFTS).clamp(0.0, 1.0);
+        let short = if powers { needs - throttle } else { 0.0 };
+        let powered = short.abs() > if self.said.advice.is_some_and(Advice::is_power) { REACHED } else { POWER };
+        let (fast, slow) = (off[1] > 0.0, off[1] < 0.0);
         let (high, low) = (height.place() > 0.8, height.place() < -0.8);
         let speed = ranges[1].place();
-        // The nose sets the airspeed and the power the height, but each has
-        // some of the other: with both off, what mends both.
         let far_slow = ranges[1].now < ranges[1].low - FAR_SLOW;
-        let zooms = up && !fast && seen.telemetry.vertical_speed > ZOOMS && rates[1] < 0.0;
+        let zooms = climbs > 0.0 && !fast && seen.telemetry.vertical_speed > ZOOMS && rates[1] < 0.0;
         let vertical = if far_slow && slow {
             Some(Advice::SlowNose)
         } else if zooms {
             Some(Advice::Climbs)
-        } else if down && fast {
-            Some(if low { Advice::LowNose } else { Advice::FastNose })
-        } else if up && slow {
-            Some(Advice::SlowNose)
-        } else if down {
-            // With all the power on, the nose climbs as far as the airspeed lets it.
-            if more { Some(if low { Advice::LowPower } else { Advice::Sinks }) } else if low && speed > 0.0 { Some(Advice::LowNose) } else { None }
-        } else if up {
-            if open { Some(if high { Advice::HighPower } else { Advice::Floats }) } else if high && speed < 0.5 { Some(Advice::HighNose) } else { None }
+        } else if low && climbs < 0.0 && speed > TRADES {
+            // The nose trades the one for the other at once.
+            Some(Advice::LowNose)
+        } else if high && climbs > 0.0 && speed < -TRADES {
+            Some(Advice::HighNose)
+        } else if powered && short > 0.0 {
+            Some(if low { Advice::LowPower } else if slow { Advice::SlowPower } else { Advice::Sinks })
+        } else if powered {
+            Some(if high { Advice::HighPower } else if fast { Advice::FastPower } else { Advice::Floats })
         } else if fast {
-            Some(if height.place() > 0.0 && open { Advice::FastPower } else { Advice::FastNose })
+            Some(if low { Advice::LowNose } else { Advice::FastNose })
         } else if slow {
-            Some(if height.place() < 0.0 && more { Advice::SlowPower } else { Advice::SlowNose })
+            Some(if high { Advice::HighNose } else { Advice::SlowNose })
+        } else if low && climbs < 0.0 && speed > 0.0 {
+            // The power is right or full: the nose climbs as far as the airspeed lets it.
+            Some(Advice::LowNose)
+        } else if high && climbs > 0.0 && speed < 0.5 {
+            Some(Advice::HighNose)
         } else {
             None
         };
         let across = if off[2] > 0.0 { Some(Advice::Left) } else if off[2] < 0.0 { Some(Advice::Right) } else { None };
         // Too slow comes first: it ends in a stall.
         let of_height = matter[0] * f64::from(climbs != 0.0) * (if near { MORE } else { 1.0 });
-        let most = of_height.max(matter[1] * if slow { 2.0 } else { 1.0 });
+        let most = of_height.max(matter[1] * if slow { 2.0 } else { 1.0 }).max(if powered { (short.abs() / POWER).min(POWERS) } else { 0.0 });
         // The trim is for a speed in its range. A light force waits until nothing
         // else is off; a heavy one makes all the rest harder to fly.
         let trim = self.trim.advice().filter(|_| speed.abs() < 1.0).map(|a| (a, self.trim.off.abs() / BURDEN));
@@ -565,8 +609,12 @@ impl Coach {
             (Some((a, m)), Some((_, most))) if most < MORE * m => Some(a),
             (_, best) => best.map(|(a, _)| a),
         };
-        // The words on the trim give way at once to what matters more.
-        let at_once = speaks.is_none() || is_said(3) && best.is_some_and(|(a, _)| a.part() != 3);
-        Coach { seen: Some(ranges), rates, bends, said: self.said.after(meant, at_once, dt).0, ..self }
+        // The words on the trim go away at once when it is right, and give way at
+        // once to what matters more.
+        let at_once = speaks.is_none() || is_said(3) && meant.is_none_or(|a| a.part() != 3);
+        let (said, new) = self.said.after(meant, at_once, dt);
+        // A number stays until the throttle is there.
+        let power = if said.advice.is_some_and(Advice::is_power) && (new || said.stood % NUMBER < dt) { (needs * 20.0).round() / 20.0 } else { self.power };
+        Coach { seen: Some(ranges), rates, bends, said, power, ..self }
     }
 }

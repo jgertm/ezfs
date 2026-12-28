@@ -218,7 +218,7 @@ mod tests {
             let sentences = sections(s.id).filter_map(|x| said(x, family)).map(|w| (w.to_string(), column, 0));
             // On the way all of the coach's; elsewhere those on the trim.
             let trims = s.trims.is_some() || s.name == "trim";
-            let advice = Advice::ALL.into_iter().filter(|a| coached || trims && a.part() == 3).filter_map(|a| words(a.section(), family)).map(|w| (w.replace("{hdg}", "360"), column, 0));
+            let advice = Advice::ALL.into_iter().filter(|a| coached || trims && a.part() == 3).filter_map(|a| words(a.section(), family)).map(|w| (w.replace("{hdg}", "360").replace("{thr}", "100"), column, 0));
             let cards = session::tutorial::cards(s.id).map(|w| (w.to_string(), cards, CARD_LINES - LINES));
             for (sentence, column, over) in sentences.chain(advice).chain(cards) {
                 let named: Vec<String> = if family == Family::Pad { pads.iter().map(|&p| for_pad(&sentence, p)).collect() } else { vec![sentence.clone()] };

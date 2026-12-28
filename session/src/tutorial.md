@@ -509,12 +509,12 @@ text: SELECT RESUME TO CONTINUE WITH THE AUTOPILOT ON.
 done (not shown): choose Resume in the pause menu. The flight continues with the autopilot still on: pausing and resuming do not disconnect it (t3/wing-level-autopilot: the autopilot command is ignored while paused, and only stick or trim input disconnects it). It holds the wings level and the altitude at which it engaged. The throttle stays the learner's.
 
 ## high-power coach
-keys: TOO HIGH. HOLD [F] A MOMENT: LESS POWER.
-mouse: TOO HIGH. HOLD [F] A MOMENT: LESS POWER.
-pad: TOO HIGH. PRESS [L1] ONCE: LESS POWER.
-stick: TOO HIGH. PULL [THROTTLE] BACK A LITTLE: LESS POWER.
-touch: TOO HIGH. SLIDE [POWER] DOWN A LITTLE: LESS POWER.
-done (not shown): the coach's (`session/src/arrival.rs`): it takes the place of a step's words when the height, the airspeed or the track is off and does not come back by itself. `{hdg}` is the heading of the way.
+keys: YOU ARE TOO HIGH. HOLD [F] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+mouse: YOU ARE TOO HIGH. HOLD [F] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+pad: YOU ARE TOO HIGH. PRESS [L1] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+stick: YOU ARE TOO HIGH. PULL [THROTTLE] BACK UNTIL THE THROTTLE (THR) IS AT {thr} %.
+touch: YOU ARE TOO HIGH. SLIDE [POWER] DOWN UNTIL THE THROTTLE IS AT {thr} %.
+done (not shown): the coach's (`session/src/arrival.rs`): it takes the place of a step's words when the height, the airspeed or the track is off and does not come back by itself. `{hdg}` is the heading of the way. `{thr}` is the throttle setting that brings the aircraft back to the way and to its airspeed, to 5 %.
 
 ## high-nose coach
 keys: TOO HIGH. TAP [W]: LOWER THE NOSE.
@@ -525,11 +525,11 @@ touch: TOO HIGH. SLIDE [PITCH · ROLL] UP A LITTLE: LOWER THE NOSE.
 done (not shown): as `high-power`.
 
 ## low-power coach
-keys: TOO LOW. HOLD [R] A MOMENT: MORE POWER.
-mouse: TOO LOW. HOLD [R] A MOMENT: MORE POWER.
-pad: TOO LOW. PRESS [R1] ONCE: MORE POWER.
-stick: TOO LOW. PUSH [THROTTLE] A LITTLE: MORE POWER.
-touch: TOO LOW. SLIDE [POWER] UP A LITTLE: MORE POWER.
+keys: YOU ARE TOO LOW. HOLD [R] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+mouse: YOU ARE TOO LOW. HOLD [R] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+pad: YOU ARE TOO LOW. PRESS [R1] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+stick: YOU ARE TOO LOW. PUSH [THROTTLE] FORWARD UNTIL THE THROTTLE (THR) IS AT {thr} %.
+touch: YOU ARE TOO LOW. SLIDE [POWER] UP UNTIL THE THROTTLE IS AT {thr} %.
 done (not shown): as `high-power`.
 
 ## low-nose coach
@@ -541,19 +541,19 @@ touch: TOO LOW. SLIDE [PITCH · ROLL] DOWN A LITTLE: RAISE THE NOSE.
 done (not shown): as `high-power`.
 
 ## sinks coach
-keys: YOU SINK TOO FAST. HOLD [R] A MOMENT: MORE POWER.
-mouse: YOU SINK TOO FAST. HOLD [R] A MOMENT: MORE POWER.
-pad: YOU SINK TOO FAST. PRESS [R1] ONCE: MORE POWER.
-stick: YOU SINK TOO FAST. PUSH [THROTTLE] A LITTLE: MORE POWER.
-touch: YOU SINK TOO FAST. SLIDE [POWER] UP A LITTLE: MORE POWER.
+keys: YOU DESCEND TOO FAST. HOLD [R] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+mouse: YOU DESCEND TOO FAST. HOLD [R] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+pad: YOU DESCEND TOO FAST. PRESS [R1] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+stick: YOU DESCEND TOO FAST. PUSH [THROTTLE] FORWARD UNTIL THE THROTTLE (THR) IS AT {thr} %.
+touch: YOU DESCEND TOO FAST. SLIDE [POWER] UP UNTIL THE THROTTLE IS AT {thr} %.
 done (not shown): as `high-power`.
 
 ## floats coach
-keys: YOU COME DOWN TOO SLOWLY. HOLD [F] A MOMENT: LESS POWER.
-mouse: YOU COME DOWN TOO SLOWLY. HOLD [F] A MOMENT: LESS POWER.
-pad: YOU COME DOWN TOO SLOWLY. PRESS [L1] ONCE: LESS POWER.
-stick: YOU COME DOWN TOO SLOWLY. PULL [THROTTLE] BACK A LITTLE: LESS POWER.
-touch: YOU COME DOWN TOO SLOWLY. SLIDE [POWER] DOWN A LITTLE: LESS POWER.
+keys: YOU DESCEND TOO SLOWLY. HOLD [F] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+mouse: YOU DESCEND TOO SLOWLY. HOLD [F] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+pad: YOU DESCEND TOO SLOWLY. PRESS [L1] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+stick: YOU DESCEND TOO SLOWLY. PULL [THROTTLE] BACK UNTIL THE THROTTLE (THR) IS AT {thr} %.
+touch: YOU DESCEND TOO SLOWLY. SLIDE [POWER] DOWN UNTIL THE THROTTLE IS AT {thr} %.
 done (not shown): as `high-power`.
 
 ## climbs coach
@@ -565,11 +565,11 @@ touch: YOU CLIMB, AND IAS FALLS. SLIDE [PITCH · ROLL] UP A LITTLE.
 done (not shown): the nose sets the airspeed: AFH chapter 9, p. 9-3.
 
 ## fast-power coach
-keys: TOO FAST. HOLD [F] A MOMENT: LESS POWER.
-mouse: TOO FAST. HOLD [F] A MOMENT: LESS POWER.
-pad: TOO FAST. PRESS [L1] ONCE: LESS POWER.
-stick: TOO FAST. PULL [THROTTLE] BACK A LITTLE: LESS POWER.
-touch: TOO FAST. SLIDE [POWER] DOWN A LITTLE: LESS POWER.
+keys: YOU ARE TOO FAST. HOLD [F] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+mouse: YOU ARE TOO FAST. HOLD [F] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+pad: YOU ARE TOO FAST. PRESS [L1] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+stick: YOU ARE TOO FAST. PULL [THROTTLE] BACK UNTIL THE THROTTLE (THR) IS AT {thr} %.
+touch: YOU ARE TOO FAST. SLIDE [POWER] DOWN UNTIL THE THROTTLE IS AT {thr} %.
 done (not shown): as `high-power`.
 
 ## fast-nose coach
@@ -581,11 +581,11 @@ touch: TOO FAST. SLIDE [PITCH · ROLL] DOWN A LITTLE: RAISE THE NOSE.
 done (not shown): as `high-power`.
 
 ## slow-power coach
-keys: TOO SLOW. HOLD [R] A MOMENT: MORE POWER.
-mouse: TOO SLOW. HOLD [R] A MOMENT: MORE POWER.
-pad: TOO SLOW. PRESS [R1] ONCE: MORE POWER.
-stick: TOO SLOW. PUSH [THROTTLE] A LITTLE: MORE POWER.
-touch: TOO SLOW. SLIDE [POWER] UP A LITTLE: MORE POWER.
+keys: YOU ARE TOO SLOW. HOLD [R] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+mouse: YOU ARE TOO SLOW. HOLD [R] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+pad: YOU ARE TOO SLOW. PRESS [R1] UNTIL THE THROTTLE (THR) IS AT {thr} %.
+stick: YOU ARE TOO SLOW. PUSH [THROTTLE] FORWARD UNTIL THE THROTTLE (THR) IS AT {thr} %.
+touch: YOU ARE TOO SLOW. SLIDE [POWER] UP UNTIL THE THROTTLE IS AT {thr} %.
 done (not shown): as `high-power`.
 
 ## slow-nose coach
