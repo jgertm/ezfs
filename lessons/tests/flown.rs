@@ -433,7 +433,7 @@ fn the_break_turn_says_what_went_wrong() {
     let cases: &[(Pilot, &[Fault], &str)] = &[
         (Pilot::Follows, &[], "GOOD. YOU BROKE AT"),
         (Pilot::Hasty, &[Fault::Early], "WAIT UNTIL 1,500"),
-        (Pilot::Runs, &[Fault::Late], "WAIT UNTIL IT IS AT 1,500 FT"),
+        (Pilot::Runs, &[Fault::Late], "WAIT UNTIL THE ENEMY IS AT 1,500 FT"),
         (Pilot::Tardy, &[Fault::Hit, Fault::Late], "1,500"),
         (Pilot::Astray, &[Fault::Wrong], "TURN TOWARD IT"),
         (Pilot::Gentle, &[Fault::Hit, Fault::Followed], "PULL HARDER"),
