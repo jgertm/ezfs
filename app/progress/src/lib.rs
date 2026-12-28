@@ -99,10 +99,10 @@ impl Doing {
     }
     pub fn word(self) -> &'static str {
         match self {
-            Doing::Starting => "Starting",
-            Doing::Downloading => "Downloading",
-            Doing::Compiling => "Compiling",
-            Doing::Drawing => "Drawing",
+            Doing::Starting => "Start",
+            Doing::Downloading => "Download",
+            Doing::Compiling => "Compile",
+            Doing::Drawing => "Draw",
             Doing::Ready => "Ready",
         }
     }

@@ -24,7 +24,7 @@ pub struct Status {
     pub fullscreen: bool,
     /// The autopilot holds: MORE, whose long press engages it, is on.
     pub autopilot: bool,
-    /// The view is turned away from straight ahead: LOOK AHEAD is shown.
+    /// The view is turned away from straight ahead: CENTRE VIEW is shown.
     pub looking: bool,
     /// The gear retracts: GEAR is shown, and says where the lever is
     /// (up: `Some(true)`).
@@ -38,7 +38,7 @@ pub struct Status {
 
 impl Status {
     /// Whether a control of the layout is shown, and so takes a thumb:
-    /// FULL SCREEN where the page can go full screen, LOOK AHEAD while
+    /// FULL SCREEN where the page can go full screen, CENTRE VIEW while
     /// the view is turned, GEAR where the gear retracts.
     pub fn shows(&self, control: Control) -> bool {
         match control {
@@ -135,9 +135,9 @@ pub fn view(layout: &Layout, touch: &Touch, status: &Status) -> View {
     });
     let word = |control: Control| match control {
         Control::Throttle if status.helicopter => "COLL",
-        Control::Level if status.helicopter => "REST\nHERE",
+        Control::Level if status.helicopter => "TRIM\nHERE",
         Control::Left if status.helicopter && mode != Mode::Menu => "GRIP\nOPEN",
-        Control::Right if status.helicopter && mode != Mode::Menu => "GRIP\nSHUT",
+        Control::Right if status.helicopter && mode != Mode::Menu => "GRIP\nCLOSE",
         _ => control.label(mode),
     };
     let setting = (status.throttle * 100.0).round();
@@ -254,7 +254,7 @@ mod tests {
             [Control::Actions, Control::Pause, Control::View, Control::Recenter, Control::Fullscreen]
                 .map(|c| v.get(Side::Right, c).map(|s| s.label.clone()).unwrap_or_default())
         };
-        assert_eq!(words(Mode::Flight), ["MORE", "PAUSE", "VIEW", "LOOK\nAHEAD", "FULL\nSCREEN"]);
+        assert_eq!(words(Mode::Flight), ["MORE", "PAUSE", "VIEW", "CENTRE\nVIEW", "FULL\nSCREEN"]);
         // The trims' and the flaps' pairs, the upper key of each as the
         // stick and the lever move.
         let v = view(&layout(Mode::Flight), &Touch::default(), &Status::default());
@@ -272,7 +272,7 @@ mod tests {
     fn a_helicopter_has_a_collective_and_a_grip() {
         let v = view(&layout(Mode::Flight), &Touch::default(), &Status { helicopter: true, ..Status::default() });
         let label = |c| v.get(Side::Right, c).unwrap().label.clone();
-        assert_eq!([Control::Level, Control::Left, Control::Right].map(label), ["REST\nHERE", "GRIP\nOPEN", "GRIP\nSHUT"]);
+        assert_eq!([Control::Level, Control::Left, Control::Right].map(label), ["TRIM\nHERE", "GRIP\nOPEN", "GRIP\nCLOSE"]);
         assert!(v.controls.iter().all(|c| c.control != Control::Brake));
         assert!(v.controls.iter().any(|c| matches!(c.slider, Some(Slider::Power { word: "COLL", .. }))));
     }
@@ -301,7 +301,7 @@ mod tests {
     /// A phone upright: every key in two columns over YAW, two cells
     /// long, POWER at the edge; column 1 BRAKE, TRIM LEVEL, VIEW, MORE,
     /// PAUSE from the bottom, column 2 TRIM UP, TRIM DN, FLAPS DN, FLAPS
-    /// UP, LOOK AHEAD; no GEAR and no FULL SCREEN, which are in Aircraft
+    /// UP, CENTRE VIEW; no GEAR and no FULL SCREEN, which are in Aircraft
     /// Actions and the pause menu.
     #[test]
     fn upright_the_keys_are_in_two_columns() {
@@ -313,7 +313,7 @@ mod tests {
         let one = columns(&[Control::Brake, Control::Level, Control::View, Control::Actions, Control::Pause]);
         let two = columns(&[Control::Down, Control::Up, Control::Right, Control::Left, Control::Recenter]);
         assert_eq!(one.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["BRAKE", "TRIM\nLEVEL", "VIEW", "MORE", "PAUSE"]);
-        assert_eq!(two.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["TRIM\nUP", "TRIM\nDN", "FLAPS\nDN", "FLAPS\nUP", "LOOK\nAHEAD"]);
+        assert_eq!(two.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["TRIM\nUP", "TRIM\nDN", "FLAPS\nDN", "FLAPS\nUP", "CENTRE\nVIEW"]);
         for column in [&one, &two] {
             assert!(column.windows(2).all(|w| w[1].1 < w[0].1), "bottom to top: {column:?}");
         }

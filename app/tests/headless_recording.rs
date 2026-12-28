@@ -198,7 +198,7 @@ fn a_link_opens_the_recording_and_its_weather() {
     step(sim);
     assert_eq!(flight(sim)["aircraft"], "Boeing 737-800");
     let told = text(sim, "setup");
-    assert!(told.contains("B38M") && told.contains("737-800") && told.contains("No weather report"), "{told}");
+    assert!(told.contains("B38M") && told.contains("737-800") && told.contains("no weather report"), "{told}");
     fly(sim, 13);
     assert_eq!(text(sim, "setup"), "");
 
@@ -207,7 +207,7 @@ fn a_link_opens_the_recording_and_its_weather() {
     let why = start(&format!("?{}&adsb={link}", headless::PLAIN)).err().expect("no flight");
     assert!(why.contains("No recordings of that day"), "{why}");
     let why = start(&format!("?{}&adsb=https%3A%2F%2Fexample.org", headless::PLAIN)).err().expect("no flight");
-    assert!(why.contains("names no aircraft"), "{why}");
+    assert!(why.contains("does not give an aircraft"), "{why}");
 }
 
 /// Where nobody fetches recordings, a file flies without the weather of
@@ -218,19 +218,19 @@ fn nothing_is_fetched_by_default() {
     let start = |query: String| headless::try_start(&query, headless::SMALL);
     let sim = &mut start(format!("?stepped&{}&trace={name}", headless::PLAIN)).unwrap();
     step(sim);
-    assert_eq!((flight(sim)["autopilot"].as_bool(), text(sim, "setup").as_str()), (Some(true), "Not in the weather of that hour"));
+    assert_eq!((flight(sim)["autopilot"].as_bool(), text(sim, "setup").as_str()), (Some(true), "The weather is not from that hour."));
     for key in ["trace=71be20-1720081992", "adsb=https%3A%2F%2Fglobe.example.org%2F%3Ficao%3D71be20"] {
         let why = start(format!("?{}&{key}&date=2024-07-04&time=08:33:12&wind=280,14", headless::PLAIN)).err().expect("no flight");
-        assert!(why.contains("The recording is not on this device"), "{why}");
+        assert!(why.contains("This device does not have the recording"), "{why}");
     }
 }
 
 #[test]
 fn what_cannot_be_flown_is_said() {
     let why = |file: Vec<u8>, more: &str| open(file, more).err().expect("no flight");
-    assert!(why(trace("A319"), "").contains("No aircraft of type A319"));
-    assert!(why(b"{}".to_vec(), "").contains("recording"));
+    assert!(why(trace("A319"), "").contains("does not have the aircraft type A319"));
+    assert!(why(b"{}".to_vec(), "").contains("not a recorded flight"));
     let _ = app::native::hold_recording(trace("C172")).unwrap();
     let other = headless::try_start(&format!("?{}&trace=123456-0", headless::PLAIN), headless::SMALL).err().expect("no flight");
-    assert!(other.contains("not on this device"), "{other}");
+    assert!(other.contains("This device does not have the recording"), "{other}");
 }

@@ -2979,8 +2979,8 @@ fn set_up_pad(app: &mut App) {
     match pad {
         Some(pad) => app.setup = Some(input::setup::begin(&pad)),
         None => {
-            app.setup_note = "No gamepad to set up. Press a button on it, so that \
-                              the browser shows it to the page, then M again. Esc closes this."
+            app.setup_note = "No gamepad. Press a button on the gamepad. Then press M again. \
+                              Press Esc to close this message."
         }
     }
 }
@@ -3330,7 +3330,7 @@ async fn load_aircraft(start: &start::Start) -> Result<(Vec<assets::Entry>, usiz
         Some(id) => entries
             .iter()
             .position(|e| &e.id == id)
-            .ok_or_else(|| format!("aircraft={id}: not one of {}", entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>().join(", ")))?,
+            .ok_or_else(|| format!("aircraft={id}: use one of {}", entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>().join(", ")))?,
         None => 0,
     };
     let e = &entries[entry];

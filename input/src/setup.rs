@@ -30,9 +30,9 @@ pub enum Control {
 /// How the page asks for each axis and button of the standard layout.
 const AXES: [&str; 4] = [
     "Push the left stick to the right",
-    "Pull the left stick back, toward you",
+    "Pull the left stick back",
     "Push the right stick to the right",
-    "Pull the right stick back, toward you",
+    "Pull the right stick back",
 ];
 const BUTTONS: [&str; 17] = [
     "Press the bottom face button",
@@ -41,17 +41,17 @@ const BUTTONS: [&str; 17] = [
     "Press the top face button",
     "Press the left shoulder button (L1)",
     "Press the right shoulder button (R1)",
-    "Press the left trigger (L2) all the way",
-    "Press the right trigger (R2) all the way",
-    "Press select (back, minus)",
-    "Press start (menu, plus)",
-    "Press the left stick in",
-    "Press the right stick in",
+    "Press the left trigger (L2) fully",
+    "Press the right trigger (R2) fully",
+    "Press the Select button (Back or Minus)",
+    "Press the Start button (Menu or Plus)",
+    "Press the left stick (L3)",
+    "Press the right stick (R3)",
     "Press the d-pad up",
     "Press the d-pad down",
     "Press the d-pad left",
     "Press the d-pad right",
-    "Press home",
+    "Press the Home button",
 ];
 
 /// One thing the setup asks for.
@@ -71,8 +71,8 @@ pub fn steps() -> Vec<Step> {
         .flat_map(|(f, what)| gamepad().controls.iter().filter(move |c| c.does.contains(&f)).map(move |c| (&c.at, what)))
         .filter_map(|(at, what)| {
             let (control, ask) = match *at {
-                At::Axis { axis, .. } => (Control::Axis(axis), AXES.get(axis).copied().unwrap_or("Move that axis")),
-                At::Button(button) => (Control::Button(button), BUTTONS.get(button).copied().unwrap_or("Press that button")),
+                At::Axis { axis, .. } => (Control::Axis(axis), AXES.get(axis).copied().unwrap_or("Move the axis")),
+                At::Button(button) => (Control::Button(button), BUTTONS.get(button).copied().unwrap_or("Press the button")),
                 _ => return None,
             };
             Some(Step { control, ask, what })
@@ -419,11 +419,11 @@ pub fn panel(setup: &Setup, saved: bool) -> String {
     let clash = setup
         .clash
         .and_then(|clash| setup.steps.get(clash))
-        .map(|other| format!("That one is already taken: \"{}\". Another?\n", other.ask))
+        .map(|other| format!("This control has a function: \"{}\". Use a different control.\n", other.ask))
         .unwrap_or_default();
-    let forget = if saved { " · Backspace forgets the saved layout" } else { "" };
+    let forget = if saved { " · View+X, Backspace: delete the saved layout" } else { "" };
     format!(
-        "Setting up {} · {} of {}\n{}, and let go.\nfor: {}\n{clash}View+A skips · View+B cancels · View+X forgets · Enter skips this one · Esc cancels{forget}",
+        "Set up {} · {} / {}\n{}. Then release it.\nFunction: {}\n{clash}View+A, Enter: skip · View+B, Esc: cancel{forget}",
         name(&setup.id),
         setup.found.len() + 1,
         setup.steps.len(),
@@ -522,7 +522,7 @@ mod tests {
             assert!(steps[i + 1..].iter().all(|other| other.control != step.control));
         }
         assert_eq!(steps[0].control, Control::Axis(1));
-        assert_eq!(steps[0].ask, "Pull the left stick back, toward you");
+        assert_eq!(steps[0].ask, "Pull the left stick back");
     }
 
     #[test]
@@ -679,7 +679,7 @@ mod tests {
         setup = act(setup, &with(&[], &[5]));
         setup = act(setup, &with(&[], &[5]));
         assert_eq!((setup.found.len(), setup.clash), (1, Some(0)));
-        assert!(panel(&setup, false).contains("already taken: \"Press the d-pad up\""));
+        assert!(panel(&setup, false).contains("has a function: \"Press the d-pad up\""));
         setup = act(setup, &with(&[], &[6]));
         assert_eq!((setup.found.len(), setup.clash), (2, None));
     }
@@ -698,9 +698,9 @@ mod tests {
     fn the_panel_says_what_to_do() {
         let setup = begin(&resting());
         let text = panel(&setup, true);
-        assert!(text.starts_with("Setting up Odd Pad · 1 of 20\nPull the left stick back, toward you, and let go.\nfor: pitch"), "{text}");
-        assert!(text.ends_with("Enter skips this one · Esc cancels · Backspace forgets the saved layout"));
-        assert!(panel(&setup, false).ends_with("Esc cancels"));
+        assert!(text.starts_with("Set up Odd Pad · 1 / 20\nPull the left stick back. Then release it.\nFunction: pitch"), "{text}");
+        assert!(text.ends_with("Esc: cancel · View+X, Backspace: delete the saved layout"));
+        assert!(panel(&setup, false).ends_with("Esc: cancel"));
         assert_eq!(panel(&walk_through(), false), "");
     }
 }

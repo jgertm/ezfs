@@ -128,7 +128,7 @@ impl Control {
             // The rest of the aircraft: lights, fuel, the other trims.
             Control::Actions => "MORE",
             Control::View => "VIEW",
-            Control::Recenter => "LOOK\nAHEAD",
+            Control::Recenter => "CENTRE\nVIEW",
             Control::Pause => "PAUSE",
             // The pitch trim's pair, the upper key nose down as the stick
             // pushed up is: the words carry it, the order agrees.
@@ -227,7 +227,7 @@ pub enum Mode {
 ///
 /// Flying, the right side is POWER at its outer edge, YAW along its
 /// foot, BRAKE above YAW, the trims and the flaps beside BRAKE, VIEW,
-/// LOOK AHEAD and GEAR above them, and MORE, PAUSE and FULL SCREEN at
+/// CENTRE VIEW and GEAR above them, and MORE, PAUSE and FULL SCREEN at
 /// the top: nothing over the middle third of the screen. The list open
 /// keeps them; a menu has BACK and RESUME alone, its rows tapped.
 const fn cell(column: f64, row: f64, columns: f64) -> [f64; 4] {
@@ -320,7 +320,7 @@ pub const STICK_ZONE: [f64; 4] = [0.0, 0.0, 20.0 + STICK_TRAVEL, 40.0];
 /// A phone upright: two columns of keys, so that the stick has room
 /// beside them. YAW two cells long; the flaps in the second column over
 /// the trims, FLAPS DN under FLAPS UP (named the other way round, as
-/// `SHORTCUTS`), and LOOK AHEAD at the top in CTR's place. GEAR and FULL
+/// `SHORTCUTS`), and CENTRE VIEW at the top in CTR's place. GEAR and FULL
 /// SCREEN are in Aircraft Actions and the pause menu.
 const YAW_UPRIGHT: [f64; 4] = [PITCH, 0.0, 2.0 * PITCH + BUTTON, BUTTON];
 const UPRIGHT: &[(Control, [f64; 4])] = &[
@@ -346,7 +346,7 @@ pub fn design(mode: Mode, tablet: bool, short: bool, upright: bool) -> Vec<(Cont
         Mode::Flight if upright && !tablet => UPRIGHT.to_vec(),
         Mode::Flight => FLIGHT.iter().chain(SHORTCUTS).copied().collect(),
         // The list's rows are tapped (`pause::actions_tap`): the keys are
-        // the flight's, but LOOK AHEAD, which the list would cover.
+        // the flight's, but CENTRE VIEW, which the list would cover.
         Mode::Actions => design(Mode::Flight, tablet, short, upright).into_iter().filter(|&(c, _)| c != Control::Recenter).collect(),
     }
 }
@@ -1071,12 +1071,12 @@ mod tests {
             for c in [Control::Throttle, Control::Yaw, Control::Brake, Control::Up, Control::Down, Control::Level, Control::Left, Control::Right, Control::View, Control::Recenter, Control::Actions, Control::Pause, Control::Fullscreen] {
                 assert!(has(Mode::Flight, c), "{w}: {c:?}");
             }
-            // The list open keeps the flight's keys but LOOK AHEAD; its
+            // The list open keeps the flight's keys but CENTRE VIEW; its
             // rows are tapped.
             for c in [Control::Up, Control::Down, Control::Left, Control::Right, Control::Level, Control::Brake, Control::Actions, Control::Throttle, Control::Yaw, Control::Pause] {
                 assert!(has(Mode::Actions, c), "{w}: {c:?} with the list open");
             }
-            assert!(!has(Mode::Actions, Control::Recenter), "{w}: LOOK AHEAD with the list open");
+            assert!(!has(Mode::Actions, Control::Recenter), "{w}: CENTRE VIEW with the list open");
             // A menu's rows are tapped: BACK and RESUME alone.
             let menu: Vec<Control> = Layout::new(w, h, Insets::default(), Mode::Menu).controls.iter().map(|&(_, c, _)| c).collect();
             assert_eq!(menu, [Control::Back, Control::Pause], "{w}: a menu's keys");
@@ -1087,7 +1087,7 @@ mod tests {
             let l = Layout::new(w, h, Insets::default(), Mode::Flight);
             assert!(l.pad(Side::Left).is_some() && l.pad(Side::Right).is_none(), "the stick's ring alone");
         }
-        // A phone flies with fourteen controls, GEAR and LOOK AHEAD among
+        // A phone flies with fourteen controls, GEAR and CENTRE VIEW among
         // them where they show (`view::Status::shows`); a tablet the same.
         assert_eq!(Layout::new(667.0, 375.0, Insets::default(), Mode::Flight).controls.len(), 14);
         assert_eq!(Layout::new(1210.0, 834.0, Insets::default(), Mode::Flight).controls.len(), 14);

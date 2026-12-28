@@ -76,7 +76,7 @@ fn the_start_is_sent_stage_by_stage_and_settles() -> io::Result<()> {
     let chrome = &mut chrome;
     chrome.wait_for("performance.getEntriesByName('ezfs:settled').length > 0", chrome.patience())?;
     // The loading screen's word said what the start was at, not
-    // "Starting" for ever: by now, that it is done, the bar full.
+    // "Start" for ever: by now, that it is done, the bar full.
     assert_eq!(chrome.evaluate("document.getElementById('loading-stage').textContent")?, "Ready");
     assert_eq!(chrome.evaluate("document.getElementById('loading').dataset.progress")?, "1.0000");
     wait(chrome, 1.5)?;
@@ -285,7 +285,7 @@ fn the_loading_bar_runs_once_to_the_complete_picture() -> io::Result<()> {
     // And it said what it did. The pipelines are made while the files
     // come, so on this link there may be no wait for them to name.
     let words: std::collections::BTreeSet<&str> = samples.iter().filter_map(|s| s["word"].as_str()).collect();
-    for word in ["Downloading", "Ready"] {
+    for word in ["Download", "Ready"] {
         assert!(words.contains(word), "never said {word}: {words:?}");
     }
     println!("{} samples, {moves} moves while downloading, words {words:?}, the whole bar at most {beyond:+.3} of the bytes' share past the bytes' bound", samples.len());

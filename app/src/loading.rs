@@ -78,7 +78,7 @@ fn show(loading: &mut Loading) {
         let _ = bar.set_attribute("style", &format!("width: {:.2}%", 100.0 * shown));
     }
     if let Some(stage) = document.get_element_by_id("loading-stage") {
-        let word = if crate::platform::connection::lost() { "No connection" } else if loading.recording { "Finding the recording" } else { loading.start.doing().word() };
+        let word = if crate::platform::connection::lost() { "No connection" } else if loading.recording { "Recording" } else { loading.start.doing().word() };
         stage.set_text_content(Some(word));
     }
     // How far the step is: megabytes come, pipelines made, files of the

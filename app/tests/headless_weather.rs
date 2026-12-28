@@ -22,7 +22,7 @@ fn the_help_shows_on_a_question_mark() {
     assert_eq!(menu(sim), "Keys");
     // Every binding, in one table.
     let rows = pause(sim)["rows"].to_string();
-    for label in ["weight and balance", "weather and time of day", "choose the aircraft"] {
+    for label in ["weight and balance", "weather and time of day", "select the aircraft"] {
         assert!(rows.contains(label), "{rows}");
     }
     key(sim, "Escape");

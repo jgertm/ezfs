@@ -26,7 +26,7 @@ const FEET_PER_MINUTE: f64 = 196.850_4;
 /// What a flight that waits for a file says: that there is no connection,
 /// where its request has dropped (`platform::connection`).
 pub fn waits_for(waiting: bool) -> Option<&'static str> {
-    waiting.then(|| if crate::platform::connection::lost() { "NO CONNECTION" } else { "LOADING TERRAIN" })
+    waiting.then(|| if crate::platform::connection::lost() { "NO CONNECTION" } else { "WAIT FOR TERRAIN" })
 }
 
 /// The worst of what is broken: a fire, or a part that is no longer there.
@@ -53,7 +53,7 @@ fn broken(damage: &sim::Damage) -> Option<&'static str> {
 /// `again`: what starts a new flight after a crash; None where another
 /// display says that the aircraft is lost.
 pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: Option<&str>, again: Option<&str>) -> Vec<(&'static str, String)> {
-    let crashed = again.map_or(String::new(), |again| format!("{again} TO FLY AGAIN"));
+    let crashed = again.map_or(String::new(), |again| if again == "TAP" { "TAP TO FLY AGAIN".into() } else { format!("PRESS {again} TO FLY AGAIN") });
     let warning = if flight.state.crashed {
         crashed.as_str()
     } else if flight.paused {
@@ -112,7 +112,7 @@ pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: Optio
             None => String::new(),
             Some(g) if g <= 0.0 => "DOWN".into(),
             Some(g) if g >= 1.0 => "UP".into(),
-            Some(_) => "MOVING".into(),
+            Some(_) => "TRANSIT".into(),
         }),
         ("airbrake", match t.airbrake {
             None => String::new(),

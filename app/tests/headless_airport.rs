@@ -215,7 +215,7 @@ fn a_flight_starts_at_the_airport_asked_for() {
     // Codes that are no airport's, and one that is not a code, change
     // nothing, and the menu says so.
     let before = flight(sim);
-    for (code, note) in [("KZZZ", "Unknown"), ("KSQ", "four letters"), ("K5QL", "four letters")] {
+    for (code, note) in [("KZZZ", "does not have this airport"), ("KSQ", "four letters"), ("K5QL", "four letters")] {
         type_code(sim, code);
         until(sim, 600, note, |sim| pause(sim)["note"].as_str().is_some_and(|n| n.contains(note)));
         assert_eq!(menu(sim), "Airport", "{code}: the menu closed");

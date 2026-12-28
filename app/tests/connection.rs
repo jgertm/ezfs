@@ -107,7 +107,7 @@ fn the_loading_screen_waits_for_a_connection_and_goes_on() -> io::Result<()> {
     c.devtools("Network.emulateNetworkConditions", network(true))?;
     fault.store(WHOLE, Ordering::SeqCst);
     c.devtools("Network.emulateNetworkConditions", network(false))?;
-    c.wait_for(&format!("!['No connection', 'Downloading'].includes({stage})"), limit)?;
+    c.wait_for(&format!("!['No connection', 'Download'].includes({stage})"), limit)?;
     let waited = c.evaluate(&format!(
         "Math.max(...performance.getEntriesByType('resource').filter(e => e.name.includes('{FILE}')).map(e => e.startTime)) - {drops}.at(-1)[0]"
     ))?;

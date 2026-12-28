@@ -62,11 +62,11 @@ fn name_of(trace: &Trace) -> String {
 /// The aircraft that flies a recording, and whether it is only a near
 /// relative of the one recorded.
 fn aircraft(entries: &[Entry], trace: &Trace) -> Result<(usize, bool), String> {
-    let icao_type = trace.icao_type.as_deref().ok_or("The recording does not say the aircraft type")?;
+    let icao_type = trace.icao_type.as_deref().ok_or("The recording does not give the aircraft type.")?;
     let of = |wanted: &str| entries.iter().position(|e| e.icao_type.eq_ignore_ascii_case(wanted));
     let like = || entries.iter().position(|e| e.icao_types_like.iter().any(|t| t.eq_ignore_ascii_case(icao_type)));
     let near = || RELATIVES.iter().find(|(types, _)| types.contains(&icao_type)).and_then(|(_, ours)| of(ours));
-    of(icao_type).or_else(like).map(|n| (n, false)).or_else(|| near().map(|n| (n, true))).ok_or_else(|| format!("No aircraft of type {icao_type}"))
+    of(icao_type).or_else(like).map(|n| (n, false)).or_else(|| near().map(|n| (n, true))).ok_or_else(|| format!("The simulator does not have the aircraft type {icao_type}."))
 }
 
 /// Holds a recording to fly, and gives its name for the address.
@@ -78,7 +78,7 @@ pub fn hold(file: Vec<u8>) -> Result<String, String> {
 }
 
 /// Why there is no recording where none is fetched.
-const ABSENT: &str = "The recording is not on this device";
+const ABSENT: &str = "This device does not have the recording.";
 
 /// Whether recordings and their weather are fetched here.
 pub fn fetched() -> bool {
@@ -136,7 +136,7 @@ async fn ask(asked: Asked) -> Result<Vec<u8>, String> {
         }
         Asked::Reports { stations, hour } => format!("/adsb/weather/{}/{hour:.0}", stations.join("-")),
     };
-    let lost = |_| "The recording cannot be had now".to_string();
+    let lost = |_| "The recording is not available now.".to_string();
     let window = web_sys::window().ok_or("no window")?;
     let response: web_sys::Response = JsFuture::from(window.fetch_with_str(&path)).await.map_err(lost)?.dyn_into().map_err(lost)?;
     let bytes = JsFuture::from(response.array_buffer().map_err(lost)?).await.map(|b| js_sys::Uint8Array::new(&b).to_vec()).map_err(lost)?;
@@ -145,7 +145,7 @@ async fn ask(asked: Asked) -> Result<Vec<u8>, String> {
     }
     // Another's page is no reason.
     let ours = response.headers().get("content-type").ok().flatten().is_some_and(|t| t.starts_with("text/plain"));
-    Err(String::from_utf8(bytes).ok().filter(|why| ours && !why.is_empty()).unwrap_or_else(|| "The recording cannot be had now".into()))
+    Err(String::from_utf8(bytes).ok().filter(|why| ours && !why.is_empty()).unwrap_or_else(|| "The recording is not available now.".into()))
 }
 
 /// The recording that a start names, and which part of it: the file held,
@@ -162,14 +162,14 @@ async fn read(start: &Start) -> Result<(Trace, Wanted), String> {
             if let Some(trace) = held().and_then(|file| recording::trace::read(&file).ok()).filter(|trace| name_of(trace) == *named) {
                 return Ok((trace, Wanted { at, ..Wanted::default() }));
             }
-            let (icao, utc) = named.rsplit_once('-').and_then(|(icao, utc)| Some((link::icao(icao)?, utc.parse::<f64>().ok().filter(|t| t.is_finite())?))).ok_or("The address names no recording")?;
+            let (icao, utc) = named.rsplit_once('-').and_then(|(icao, utc)| Some((link::icao(icao)?, utc.parse::<f64>().ok().filter(|t| t.is_finite())?))).ok_or("The address does not give a recording.")?;
             (icao, Some((utc / DAY).floor() * DAY), Wanted { at: at.or(Some(utc)), ..Wanted::default() })
         }
-        (None, None) => return Err("The address names no recording".into()),
+        (None, None) => return Err("The address does not give a recording.".into()),
     };
     let mut trace = recording::trace::read(&ask(Asked::Trace { icao: icao.clone(), day }).await?)?;
     if trace.icao != icao {
-        return Err("The recording is of another aircraft".into());
+        return Err("The recording is for a different aircraft.".into());
     }
     // The last hours can have some of the day before.
     if let Some(day) = day {
@@ -248,7 +248,7 @@ pub async fn opened(window: &Window, start: Start, terrain: Option<SharedTiles>)
     };
     let detailed = |lat: f64, lon: f64| detailed(&terrain.borrow().tiles.index, lat, lon);
     let sound = legs::sound(&trace);
-    let chosen = legs::choose(&legs::legs(&sound), &wanted, detailed).ok_or_else(|| error("The recording has no flight"))?;
+    let chosen = legs::choose(&legs::legs(&sound), &wanted, detailed).ok_or_else(|| error("The recording has no flight."))?;
     let begins = chosen.reports.iter().min_by(|a, b| (a.utc - chosen.start).abs().total_cmp(&(b.utc - chosen.start).abs())).expect("a leg has reports");
     let weather = weathered(&start.settings, &airports, begins.lat, begins.lon, chosen.start).await;
     let unsaid = weather.is_none();
@@ -275,8 +275,8 @@ pub async fn opened(window: &Window, start: Start, terrain: Option<SharedTiles>)
         None => airports.within_radius_nm(on.place, NEAR).first().map(|(airport, _)| airport.icao.clone()),
     };
     // What is not as it was is said.
-    let relative = flown.filter(|(_, near)| *near).map(|(n, _)| format!("Recorded: {}. Flown by a near relative, {}", trace.icao_type.as_deref().unwrap_or(""), entries[n].name));
-    let note: Vec<String> = relative.into_iter().chain(unsaid.then(|| if fetched() { "No weather report of that hour" } else { "Not in the weather of that hour" }.to_string())).collect();
+    let relative = flown.filter(|(_, near)| *near).map(|(n, _)| format!("Recorded aircraft: {}. Aircraft in this flight: {}.", trace.icao_type.as_deref().unwrap_or(""), entries[n].name));
+    let note: Vec<String> = relative.into_iter().chain(unsaid.then(|| if fetched() { "There is no weather report for that hour." } else { "The weather is not from that hour." }.to_string())).collect();
     let settings = Settings {
         aircraft: flown.map(|(n, _)| entries[n].id.clone()).or(settings.aircraft.clone()),
         airport,
@@ -377,7 +377,7 @@ mod page {
         super::aircraft(entries, &trace)?;
         let binary: String = file.iter().map(|&b| char::from(b)).collect();
         let kept = web_sys::window().and_then(|w| w.btoa(&binary).ok()).and_then(|text| storage()?.set_item(KEY, &text).ok());
-        kept.ok_or("The file is too large")?;
+        kept.ok_or("The file is too large.")?;
         Ok(super::name_of(&trace))
     }
 
@@ -395,7 +395,7 @@ mod page {
                     let bytes = JsFuture::from(file.array_buffer()).await.map(|b| js_sys::Uint8Array::new(&b).to_vec());
                     let Some(shared) = weak.upgrade() else { return };
                     let app = &mut *shared.borrow_mut();
-                    match bytes.map_err(|_| "The file cannot be read".to_string()).and_then(|b| hold(&b, &app.entries)) {
+                    match bytes.map_err(|_| "The program cannot read the file.".to_string()).and_then(|b| hold(&b, &app.entries)) {
                         Ok(name) => open(app, "trace", &name),
                         Err(why) => crate::pause::note(app, why),
                     }

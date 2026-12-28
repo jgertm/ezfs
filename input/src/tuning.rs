@@ -195,9 +195,9 @@ impl Tuning {
         }
         let parts: Vec<&str> = value.split(',').collect();
         if parts.len() != 3 {
-            return Err(format!("stick={value}: dead zone %, curve %, snap °, or a preset"));
+            return Err(format!("stick={value}: use the dead zone in %, the curve in % and the snap in °, or a preset"));
         }
-        let n = |s: &str| s.trim().parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| format!("stick={value}: {s} is not a number"));
+        let n = |s: &str| s.trim().parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| format!("stick={value}: use a number for {s}"));
         let (d, c, s) = (n(parts[0])? / 100.0, n(parts[1])? / 100.0, n(parts[2])?);
         let within = |v: f64, (lo, hi, _): (f64, f64, f64)| v >= lo - 1e-9 && v <= hi + 1e-9;
         if !(within(d, DEADZONE) && within(c, CURVE) && within(s, SNAP)) {
@@ -218,7 +218,7 @@ impl Tuning {
                 self.trigger = v;
                 Ok(())
             }
-            _ => Err(format!("trigger={value}: a dead zone, 0 to 30 %")),
+            _ => Err(format!("trigger={value}: use a dead zone from 0 to 30 %")),
         }
     }
 
@@ -234,7 +234,7 @@ impl Tuning {
                 self.look = v;
                 Ok(())
             }
-            _ => Err(format!("look={value}: a speed, 25 to 300 %")),
+            _ => Err(format!("look={value}: use a speed from 25 to 300 %")),
         }
     }
 
@@ -249,7 +249,7 @@ impl Tuning {
                 self.stick = v;
                 Ok(())
             }
-            _ => Err(format!("touch={value}: the stick's travel, 8 to 18 mm")),
+            _ => Err(format!("touch={value}: use a stick size from 8 to 18 mm")),
         }
     }
 
@@ -263,7 +263,7 @@ impl Tuning {
         let mut invert = Invert::default();
         for name in value.split(',').map(str::trim).filter(|n| !n.is_empty()) {
             if !invert.set(name, true) {
-                return Err(format!("invert={value}: {name} is none of {}", Invert::AXES.join(", ")));
+                return Err(format!("invert={value}: for {name}, use one of {}", Invert::AXES.join(", ")));
             }
         }
         self.invert = invert;

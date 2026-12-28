@@ -119,7 +119,7 @@ fn a_crash_burns_slides_on_and_one_key_starts_afresh() {
     sim.key_up("ArrowUp");
     let hit = flight(&sim);
     assert!(hit["crashed"] == true && hit["smoke"].as_u64() > Some(0), "{hit}");
-    assert_eq!(headless::text(&sim, "warning"), "ENTER TO FLY AGAIN");
+    assert_eq!(headless::text(&sim, "warning"), "PRESS ENTER TO FLY AGAIN");
     let mut speeds = Vec::new();
     // Time runs at a fifth of its pace.
     for _ in 0..2000 {

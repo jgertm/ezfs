@@ -89,13 +89,13 @@ fn one_press_of_view_after_a_crash_and_the_aircraft_takes_off() {
     let sim = &mut settled(&format!("?lat=37.7793&lon=-122.4193&agl=20&pitch=-60&speed=50&heading=0&scale=off&stepped&{DAY}"), headless::SMALL);
     steps_until(sim, 100, "the crash", |sim| flight(sim)["crashed"] == true);
     // The pad's button is named as it prints it.
-    assert_eq!(text(sim, "warning"), "ENTER TO FLY AGAIN");
+    assert_eq!(text(sim, "warning"), "PRESS ENTER TO FLY AGAIN");
 
     // View, once.
     let pad = &mut headless::pad("Fake Pad (STANDARD GAMEPAD Vendor: 2dc8 Product: 6003)", "standard");
     headless::button(sim, pad, 8, false);
     assert_eq!(text(sim, "pad"), "Fake Pad");
-    assert_eq!(text(sim, "warning"), "VIEW TO FLY AGAIN");
+    assert_eq!(text(sim, "warning"), "PRESS VIEW TO FLY AGAIN");
     headless::button(sim, pad, 8, true);
     steps_until(sim, 100, "the runway", |sim| flight(sim)["airport"] == "KPAO" && flight(sim)["crashed"] == false);
     headless::button(sim, pad, 8, false);

@@ -191,7 +191,7 @@ fn the_address_is_the_session() {
 
     // A setting the simulator cannot have stops it, saying which.
     let said = headless::try_start(&format!("?{OTHERS}&{PLAIN}&date=2026-04-20&time=17:30&load=170,170"), headless::SMALL).err().unwrap_or_default();
-    assert!(said.contains("load=170,170: 6 loads"), "{said}");
+    assert!(said.contains("load=170,170: use 6 loads"), "{said}");
 }
 
 /// An address as a site shares it, its commas encoded and the site's own

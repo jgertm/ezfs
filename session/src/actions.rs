@@ -253,7 +253,7 @@ fn row(ac: &Aircraft, flight: &Flight, action: Action) -> Row {
     let (label, group, value) = match action {
         Action::Throttle => ("Throttle", 2, if c.grip == Some(crate::rotorcraft::CLOSED) { "idle" } else { "open" }.to_string()),
         Action::Governor => ("Governor", 2, on(!c.governor_off)),
-        Action::PitchTrim if helicopter => ("Cyclic fore/aft", 2, trim(c.trim)),
+        Action::PitchTrim if helicopter => ("Cyclic forward/aft", 2, trim(c.trim)),
         Action::RollTrim if helicopter => ("Cyclic left/right", 2, trim(c.roll_trim)),
         Action::YawTrim if helicopter => ("Pedals", 2, trim(c.yaw_trim)),
         Action::Gear => ("Gear", 0, if c.gear > 0.5 { "up" } else { "down" }.to_string()),
@@ -340,7 +340,7 @@ fn stands(flight: &Flight, action: Action) -> (&'static str, bool) {
         Action::Heading => ("", lateral != Lateral::Hdg),
         Action::Vertical => (
             match vertical {
-                _ if ap.capture.is_some() => "levelling off",
+                _ if ap.capture.is_some() => "level off",
                 Vertical::Alt => "hold altitude",
                 Vertical::Vs => "at vertical speed",
                 Vertical::Flc => "at speed",

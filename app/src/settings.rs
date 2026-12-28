@@ -11,7 +11,7 @@
 //! | `airport` | Airport / runway | four letters, as `KSQL` | the aircraft's own, or Palo Alto from its own file |
 //! | `runway` | Airport / runway | an end, as `31` or `28R` | 31 at Palo Alto, else the end most into the wind |
 //! | `mode` | Mode | `free`, or `combat`: a round of Air Combat, for an aircraft with guns | `free` |
-//! | `enemy-fire` | Enemies shoot, in Air Combat | `off`: the enemies do not shoot | on |
+//! | `enemy-fire` | Enemy fire, in Air Combat | `off`: the enemies do not shoot | on |
 //! | `date` | Time of day | UTC, as `2026-06-21` | today |
 //! | `time` | Time of day | UTC, as `05:42` or `05:42:30` | now |
 //! | `wind` | Weather | from, degrees true, and speed, kt: `270,15` | `300,5` |
@@ -211,7 +211,7 @@ impl Default for Settings {
 }
 
 fn number(key: &str, value: &str) -> Result<f64, String> {
-    value.parse::<f64>().ok().filter(|n| n.is_finite()).ok_or_else(|| format!("{key}={value}: not a number"))
+    value.parse::<f64>().ok().filter(|n| n.is_finite()).ok_or_else(|| format!("{key}={value}: use a number"))
 }
 
 /// Two numbers as `a,b`.
@@ -298,37 +298,37 @@ impl Settings {
         let s = self;
         let result = || {
             match key {
-                "aircraft" | "armament" | "runway" if value.is_empty() => return Err(format!("{key}=: needs a value")),
+                "aircraft" | "armament" | "runway" if value.is_empty() => return Err(format!("{key}=: give a value")),
                 "aircraft" => s.aircraft = Some(value.into()),
                 "armament" => s.armament = Some(value.into()),
-                "airport" => s.airport = Some(session::index::code(value).ok_or_else(|| format!("airport={value}: four letters, as KSQL"))?),
+                "airport" => s.airport = Some(session::index::code(value).ok_or_else(|| format!("airport={value}: use four letters, for example KSQL"))?),
                 "runway" => s.runway = Some(value.to_ascii_uppercase()),
-                "mode" => s.mode = Mode::from_id(value).ok_or_else(|| format!("mode={value}: free or combat"))?,
+                "mode" => s.mode = Mode::from_id(value).ok_or_else(|| format!("mode={value}: use free or combat"))?,
                 "enemy-fire" => {
                     s.enemy_fire = match value {
                         "off" => false,
                         "on" | "" => true,
-                        _ => return Err(format!("enemy-fire={value}: off or on")),
+                        _ => return Err(format!("enemy-fire={value}: use off or on")),
                     }
                 }
-                "date" => s.date = Some(date(value).ok_or_else(|| format!("date={value}: a date, as 2026-06-21"))?),
-                "time" => s.time = Some(time_of_day(value).ok_or_else(|| format!("time={value}: a time, as 05:42 or 05:42:30"))?),
+                "date" => s.date = Some(date(value).ok_or_else(|| format!("date={value}: use a date, for example 2026-06-21"))?),
+                "time" => s.time = Some(time_of_day(value).ok_or_else(|| format!("time={value}: use a time, for example 05:42 or 05:42:30"))?),
                 "wind" => {
                     s.wind = pair(value)
                         .filter(|&(_, speed)| speed >= 0.0)
-                        .ok_or_else(|| format!("wind={value}: where from, degrees, and the speed, kt, as 270,15"))?
+                        .ok_or_else(|| format!("wind={value}: use the direction in degrees and the speed in kt, for example 270,15"))?
                 }
                 "temperature" => s.temperature = number(key, value)?.clamp(TEMPERATURE.0, TEMPERATURE.1),
                 "pressure" => s.pressure = number(key, value)?.clamp(PRESSURE.0, PRESSURE.1),
                 "visibility" => s.visibility = number(key, value)?.clamp(MIN_VISIBILITY, MAX_VISIBILITY),
-                "aerosol" => s.aerosol = AerosolKind::from_id(value).ok_or_else(|| format!("aerosol={value}: an OPAC type, as continental-average"))?,
+                "aerosol" => s.aerosol = AerosolKind::from_id(value).ok_or_else(|| format!("aerosol={value}: use an OPAC type, for example continental-average"))?,
                 "haze-height" => s.haze_height = number(key, value)?.clamp(MIN_HAZE_HEIGHT, MAX_HAZE_HEIGHT),
                 "clouds" => s.clouds = clouds(value).map_err(|e| format!("clouds={value}: {e}"))?,
                 "marine" if value == "none" => s.marine = None,
-                "marine" => s.marine = Some(marine(value).ok_or_else(|| format!("marine={value}: summer, or the inversion and thickness, m, as 427,300"))?),
-                "turbulence" => s.turbulence = Turbulence::from_id(value).ok_or_else(|| format!("turbulence={value}: auto, off, light, moderate or severe"))?,
+                "marine" => s.marine = Some(marine(value).ok_or_else(|| format!("marine={value}: use summer, or the top and the depth in m, for example 427,300"))?),
+                "turbulence" => s.turbulence = Turbulence::from_id(value).ok_or_else(|| format!("turbulence={value}: use auto, off, light, moderate or severe"))?,
                 "load" => {
-                    let bad = || format!("load={value}: each station's load, as 170,170,0,0,0,53");
+                    let bad = || format!("load={value}: use one load for each station, for example 170,170,0,0,0,53");
                     let loads = value
                         .split(',')
                         .map(|v| v.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0))
@@ -338,14 +338,14 @@ impl Settings {
                 }
                 "sound" if value == "off" => s.sound = false,
                 "sound" if value == "on" || value.is_empty() => s.sound = true,
-                "sound" => return Err(format!("sound={value}: off or on")),
+                "sound" => return Err(format!("sound={value}: use off or on")),
                 "damage" if value == "off" => s.damage = false,
                 "damage" if value == "on" || value.is_empty() => s.damage = true,
-                "damage" => return Err(format!("damage={value}: off or on")),
+                "damage" => return Err(format!("damage={value}: use off or on")),
                 "lesson" => {
                     lessons::plan::named(value).ok_or_else(|| {
                         let names: Vec<&str> = lessons::LESSONS.iter().map(|l| l.id).collect();
-                        format!("lesson={value}: one of {}", names.join(", "))
+                        format!("lesson={value}: use one of {}", names.join(", "))
                     })?;
                     s.lesson = Some(value.to_string());
                 }
@@ -353,20 +353,20 @@ impl Settings {
                     let name = if value.is_empty() { session::tutorial::STEPS[0].name } else { value };
                     session::tutorial::named(name).ok_or_else(|| {
                         let names: Vec<&str> = session::tutorial::STEPS.iter().map(|s| s.name).collect();
-                        format!("tutorial={value}: a step, one of {}", names.join(", "))
+                        format!("tutorial={value}: use one of {}", names.join(", "))
                     })?;
                     s.tutorial = Some(name.to_string());
                 }
                 "auto-rudder" if value == "off" => s.auto_rudder = false,
                 "auto-rudder" if value == "on" || value.is_empty() => s.auto_rudder = true,
-                "auto-rudder" => return Err(format!("auto-rudder={value}: off or on")),
+                "auto-rudder" => return Err(format!("auto-rudder={value}: use off or on")),
                 "stick" => s.tuning.get_or_insert_default().parse_stick(value)?,
                 "trigger" => s.tuning.get_or_insert_default().parse_trigger(value)?,
                 "look" => s.tuning.get_or_insert_default().parse_look(value)?,
                 "touch" => s.tuning.get_or_insert_default().parse_touch(value)?,
                 "mouse" => {
                     s.mouse = input::mouse::Tuning::parse(value)
-                        .ok_or_else(|| format!("mouse={value}: travel and dead zone, CSS pixels, and wheel pixels a trim step, as 400,8,40"))?
+                        .ok_or_else(|| format!("mouse={value}: use the travel, the dead zone and the wheel step in pixels, for example 400,8,40"))?
                 }
                 "invert" => s.tuning.get_or_insert_default().parse_invert(value)?,
                 _ => unreachable!("a key of KEYS"),
@@ -472,10 +472,10 @@ impl Settings {
     pub fn loads(&self, loading: Option<&sim::loading::Loading>) -> Result<Option<sim::loading::Loads>, String> {
         let Some(load) = &self.load else { return Ok(None) };
         let text = load.iter().map(f64::to_string).collect::<Vec<_>>().join(",");
-        let l = loading.ok_or_else(|| format!("load={text}: this aircraft has no loading"))?;
+        let l = loading.ok_or_else(|| format!("load={text}: this aircraft has no loading data"))?;
         let Some(load) = sim::loading::split(l, load) else {
             let names = l.stations.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ");
-            return Err(format!("load={text}: {} loads, one for each of {names}", l.stations.len()));
+            return Err(format!("load={text}: use {} loads, one for each of {names}", l.stations.len()));
         };
         Ok(Some(sim::loading::loads(&load.iter().enumerate().map(|(i, v)| v * per(l, i)).collect::<Vec<_>>())))
     }

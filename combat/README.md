@@ -110,7 +110,7 @@ It opens fire from farther away when the two aircraft come together fast.
 
 A wreck falls by the same flight model, slides, and lies on the ground. The wreck of an enemy is visible to 3 km.
 
-The menu row Enemies shoot stops the fire of the enemies. They then fly as before.
+The menu row Enemy fire stops the fire of the enemies. They then fly as before.
 
 The player hears the engine of the nearest enemy from 1200 m. The level and the Doppler shift are those of the [sound model](../sound/README.md).
 

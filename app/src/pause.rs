@@ -607,7 +607,7 @@ pub(crate) fn ask_index(app: &mut App) {
                 }
                 Err(e) => {
                     if let Some(p) = &mut app.pause {
-                        p.note = format!("Airport index: {e:?}");
+                        p.note = format!("No airport list: {e:?}");
                     }
                 }
             }
@@ -644,7 +644,7 @@ fn decode_thumbnail(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), platform::Error
             0;
             decoder
                 .output_buffer_size()
-                .ok_or_else(|| platform::error("Thumbnail too large"))?
+                .ok_or_else(|| platform::error("The picture is too large."))?
         ];
         decoder.read_image(&mut pixels).map_err(platform::error)?;
         let rgba = if decoder.has_alpha() {
@@ -664,7 +664,7 @@ fn decode_thumbnail(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), platform::Error
         0;
         reader
             .output_buffer_size()
-            .ok_or_else(|| platform::error("Thumbnail too large"))?
+            .ok_or_else(|| platform::error("The picture is too large."))?
     ];
     let info = reader.next_frame(&mut buffer).map_err(platform::error)?;
     let mut rgba = Vec::with_capacity(info.width as usize * info.height as usize * 4);
@@ -674,7 +674,7 @@ fn decode_thumbnail(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), platform::Error
             png::ColorType::Rgba => rgba.extend(p),
             png::ColorType::Grayscale => rgba.extend([p[0], p[0], p[0], 255]),
             png::ColorType::GrayscaleAlpha => rgba.extend([p[0], p[0], p[0], p[1]]),
-            _ => return Err(platform::error("Unsupported thumbnail format")),
+            _ => return Err(platform::error("The program cannot read this picture format.")),
         }
     }
     Ok((info.width, info.height, rgba))
@@ -706,7 +706,7 @@ fn thumbnails(app: &mut App) {
                         app.renderer.set_ui_image(i as u64, (w, h), &rgba);
                         app.pause.as_mut().unwrap().previews.insert(i, Some((w, h)));
                     }
-                    Err(e) => app.pause.as_mut().unwrap().note = format!("Preview: {e:?}"),
+                    Err(e) => app.pause.as_mut().unwrap().note = format!("No picture: {e:?}"),
                 }
                 app.rested = None;
                 publish(app);
@@ -847,7 +847,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
             // with the touch controls the rows are spacing enough.
             let apart = !panel(app).touch;
             let gap = |rows: &mut Vec<Row>| if apart { rows.push(row("", Action::None)) };
-            let mut rows = vec![row(if staged == 0 { "Resume".to_string() } else { format!("Apply {staged} and resume") }, Action::Resume)];
+            let mut rows = vec![row(if staged == 0 { "Resume".to_string() } else { "Apply changes and resume".to_string() }, Action::Resume)];
             if d.mode == Mode::Combat {
                 rows.push(row("New round", Action::Restart(true)));
             }
@@ -862,7 +862,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
             });
             rows.push(row("Mode", Action::Mode).with(d.mode.name(), "").staged(marked(Screen::Root)));
             if d.mode == Mode::Combat {
-                rows.push(row("Enemies shoot", Action::EnemyFire).switch(app.start.settings.enemy_fire));
+                rows.push(row("Enemy fire", Action::EnemyFire).switch(app.start.settings.enemy_fire));
             }
             rows.extend([
                 row("Aircraft", Action::Screen(Screen::Aircraft)).with(app.entries[d.entry].icao_type.clone(), "").staged(marked(Screen::Aircraft)),
@@ -887,7 +887,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
             rows.push(row("Fighter lessons", Action::Screen(Screen::Lessons)).with(value, ""));
             if crate::recorded::picks() {
                 if crate::recorded::fetched() {
-                    rows.push(row("Fly an ADS-B link", Action::RecordingLink));
+                    rows.push(row("Open ADS-B link", Action::RecordingLink));
                 }
                 rows.push(row("Open recorded flight", Action::Recording));
             }
@@ -971,9 +971,9 @@ fn screen_rows(app: &App) -> Vec<Row> {
         }
         Screen::NearbyAirports => p.nearby_airports.clone().unwrap_or_else(|| {
             let status = if app.index_asked {
-                "Loading airports..."
+                "Wait for the airport list."
             } else {
-                "Airport list unavailable"
+                "No airport list"
             };
             vec![row(status, Action::None)]
         }),
@@ -1002,7 +1002,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
             sky.extend(fields(&[("clouds", "Clouds", ""), ("marine", "Marine layer", "")]));
             group(sky);
             // One picker: the preset the fields are, if any.
-            group(vec![row("Preset", Action::Field(PRESET.into())).with(weather_preset(d).map_or("as set", |p| p.name), "")]);
+            group(vec![row("Preset", Action::Field(PRESET.into())).with(weather_preset(d).map_or("Custom", |p| p.name), "")]);
             r
         }
         Screen::Lessons => {
@@ -1063,17 +1063,17 @@ fn screen_rows(app: &App) -> Vec<Row> {
                 // before utility).
                 let why = |e: &sim::loading::Envelope| {
                     if b.mass > e.max_mass() {
-                        format!("over by {:.0} {}", (b.mass - e.max_mass()) / l.units.mass_kg, l.units.mass)
+                        format!("{:.0} {} too heavy", (b.mass - e.max_mass()) / l.units.mass_kg, l.units.mass)
                     } else {
                         let (forward, aft) = e.limits(b.mass);
                         let (off, side) = if b.arm < forward { (forward - b.arm, "forward") } else { (b.arm - aft, "aft") };
-                        format!("{side} by {:.1} {}", off / l.units.arm_m, l.units.arm)
+                        format!("CG {:.1} {} too far {side}", off / l.units.arm_m, l.units.arm)
                     }
                 };
                 let over = sim::loading::overloads(l, &loads);
                 let within = l.envelopes.iter().find(|e| e.holds(&b));
                 let (verdict, warn) = match (over.first(), within, l.envelopes.first()) {
-                    (Some(name), ..) => (format!("{name} over"), true),
+                    (Some(name), ..) => (format!("too heavy: {name}"), true),
                     (None, Some(e), _) => (format!("within {}", e.name), false),
                     (None, None, Some(e)) => (why(e), true),
                     (None, None, None) => (String::new(), false),
@@ -1084,7 +1084,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
                 r
             } else {
                 vec![row(
-                    "This aircraft has no published loading data",
+                    "No loading data for this aircraft",
                     Action::None,
                 )]
             }
@@ -1214,7 +1214,7 @@ fn activate(app: &mut App, action: Action) {
         Action::Tune(knob) => crate::tune::choose(app, knob),
         Action::Url(url) => {
             if let Err(e) = platform::open_url(&app.window, &url) {
-                app.pause.as_mut().unwrap().note = format!("Could not open link: {e:?}");
+                app.pause.as_mut().unwrap().note = format!("The link did not open: {e:?}");
             }
         }
         Action::Exit => platform::exit(&app.window),
@@ -1232,7 +1232,7 @@ fn activate(app: &mut App, action: Action) {
             let d = draft(app);
             let p = app.pause.as_mut().unwrap();
             p.draft = d;
-            p.note = "Staged changes discarded".into();
+            p.note.clear();
         }
         // A picker steps on; a date or a time is edited part by part,
         // from its first; anything else is typed, on the grid from A.
@@ -1271,7 +1271,7 @@ fn activate(app: &mut App, action: Action) {
                 return;
             }
             p.busy = true;
-            p.note = "Loading aircraft details...".into();
+            p.note = "Wait for the aircraft data.".into();
             let work = p.work.clone();
             let weak = app.this.clone();
             let path = app.entries[entry].flight.clone();
@@ -1308,7 +1308,7 @@ fn activate(app: &mut App, action: Action) {
                                     });
                                 p.draft.shown = load_fields(&base, None, &mut p.draft.fields);
                                 p.draft.base = base;
-                                p.note = "Aircraft staged".into();
+                                p.note.clear();
                                 stage_home(&mut app);
                             }
                             Err(e) => p.note = format!("{e:?}"),
@@ -1332,14 +1332,14 @@ fn activate(app: &mut App, action: Action) {
                             .into_wind(wind)
                             .map(|e| e.id.clone())
                             .unwrap_or_default();
-                        p.note = format!("{} staged", a.name);
+                        p.note.clear();
                         p.draft.airport = Some((code, a, end));
                     }
-                    None => p.note = "Unknown airport code".into(),
+                    None => p.note = "The simulator does not have this airport.".into(),
                 },
-                (None, _) => p.note = "Airport code must contain four letters".into(),
-                _ if app.index_asked => p.note = "Airport index is still loading".into(),
-                _ => p.note = "Airport index did not load".into(),
+                (None, _) => p.note = "Enter a code of four letters.".into(),
+                _ if app.index_asked => p.note = "Wait for the airport list.".into(),
+                _ => p.note = "No airport list".into(),
             }
             if matches!(action, Action::NearbyAirport(_)) {
                 open(app, Screen::Airport);
@@ -1354,7 +1354,7 @@ fn activate(app: &mut App, action: Action) {
             } else {
                 p.draft.airport = Some((app.code.clone(), app.airport.clone(), end));
             }
-            p.note = "Runway staged".into();
+            p.note.clear();
         }
         Action::Preset(name) => {
             let p = app.pause.as_mut().unwrap();
@@ -1365,7 +1365,7 @@ fn activate(app: &mut App, action: Action) {
                 p.draft.fields.insert("date".into(), d);
                 p.draft.fields.insert("time".into(), t);
             } else {
-                p.note = "This solar event does not occur on this day".into();
+                p.note = format!("There is no {name} on this day.");
             }
         }
         Action::Recording => crate::recorded::pick(app),
@@ -1480,7 +1480,7 @@ pub(crate) fn unarmed(app: &mut App) {
     open(app, Screen::Aircraft);
     if let Some(p) = &mut app.pause {
         p.draft.mode = Mode::Combat;
-        p.note = "Air Combat: choose an aircraft with guns".into();
+        p.note = "Select an aircraft with guns.".into();
         // The first that has them in focus.
         if let Some(i) = app.entries.iter().position(|e| e.has_guns()) {
             set_focus(p, i);
@@ -1569,7 +1569,7 @@ fn resume(app: &mut App) {
         return unarmed(app);
     }
     p.busy = true;
-    p.note = "Preparing staged changes...".into();
+    p.note = "Wait for the changes.".into();
     let d = p.draft.clone();
     let work = p.work.clone();
     let weak = app.this.clone();
@@ -1587,7 +1587,7 @@ fn resume(app: &mut App) {
                 .as_ref()
                 .map_or(original_code.as_str(), |(code, _, _)| code.as_str());
             if session::index::code(&field(&d, "airport-code")).as_deref() != Some(expected) {
-                return Err(platform::error("Find a valid airport before resuming"));
+                return Err(platform::error("Select an airport."));
             }
             let replacement = if changed {
                 let (text, model) = futures_util::future::try_join(
@@ -1607,7 +1607,7 @@ fn resume(app: &mut App) {
             if let Some((_, a, end)) = &d.airport {
                 let site = a
                     .takeoff(end)
-                    .ok_or_else(|| platform::error("Runway is unavailable"))?;
+                    .ok_or_else(|| platform::error("This airport does not have this runway."))?;
                 let start = site.start();
                 crate::tiles::load_at(&terrain, start.lat.to_degrees(), start.lon.to_degrees())
                     .await?;
@@ -1622,7 +1622,7 @@ fn resume(app: &mut App) {
         }
         let result = (|| -> Result<(), platform::Error> {
             let replacement = prepared?;
-            let utc = time(&d).ok_or_else(|| platform::error("Enter a valid UTC date and time"))?;
+            let utc = time(&d).ok_or_else(|| platform::error("Enter a correct date and time in UTC."))?;
             // A time set is set to the second, as the address says it.
             let utc = if utc != app.flight.utc { utc.round() } else { utc };
             let before = app.start.settings.clone();
@@ -1733,7 +1733,7 @@ fn resume(app: &mut App) {
             if let Some(p) = &mut app.pause {
                 p.busy = false;
                 p.draft.there = None;
-                p.note = format!("Could not resume: {e:?}");
+                p.note = format!("The flight did not resume: {e:?}");
             }
         }
     });
@@ -3344,7 +3344,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             // How many screens' changes Resume will apply.
             let staged = staged_screens(app, &p.draft).len();
             if staged > 0 {
-                let said = format!("{staged} STAGED");
+                let said = format!("{staged} CHANGED");
                 frame.text(clock_x - 24.0 * u - font.width(&said, ts), y, ts, &said, GOLD);
             }
             // The panel ends after its last row, and the note under it.
