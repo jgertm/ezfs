@@ -136,9 +136,9 @@ class Ui:
                 self.bar.stdin.write(f"{int(fraction * 100)}\n# {text}\n")
                 self.bar.stdin.flush()
             except (BrokenPipeError, OSError):
-                raise Failed("cancelled")
+                raise Failed("You stopped the download.")
             if self.bar.poll() is not None and fraction < 1:
-                raise Failed("cancelled")
+                raise Failed("You stopped the download.")
         else:
             print(f"\r{text} {fraction * 100:5.1f}%", end="", flush=True)
 
@@ -204,7 +204,7 @@ def sha256_file(path, disk=Pace()):
 def manifest(site, timeout=TIMEOUT):
     m = json.loads(fetch(f"{site}/{MANIFEST}", timeout))
     if m.get("format") != FORMAT:
-        raise Failed(f"the site's manifest is format {m.get('format')}; this installer reads {FORMAT}: run the installer from {site}/deck again")
+        raise Failed(f"This installer is too old for the download. Get the installer from {site}/deck again.")
     return m
 
 
@@ -247,11 +247,11 @@ def vdf_read(data):
                 out[key] = ("uint64", struct.unpack_from("<Q", data, i)[0])
                 i += 8
             else:
-                raise Failed(f"shortcuts.vdf: an entry of kind {kind} at byte {i - 1}, which this installer does not know")
+                raise Failed(f"The installer cannot read shortcuts.vdf: unknown entry {kind} at byte {i - 1}")
 
     top, i = read_map(0)
     if data[i:]:
-        raise Failed("shortcuts.vdf: bytes after its end")
+        raise Failed("The installer cannot read shortcuts.vdf: there is data after its end")
     return top
 
 
@@ -310,20 +310,20 @@ def steam_closed(ui, policy):
     again after."""
     if not steam_running():
         return True, False
-    restart = policy == "yes" or (policy == "ask" and ui.ask(f"Steam has to restart to show {NAME} in the library. Restart Steam now?"))
+    restart = policy == "yes" or (policy == "ask" and ui.ask(f"Steam must restart to show {NAME} in the library. Restart Steam now?"))
     if not restart:
         return False, False
-    log("shutting Steam down")
+    log("Steam stops")
     subprocess.Popen(["steam", "-shutdown"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     for _ in range(120):
         if not steam_running():
             return True, True
         time.sleep(0.5)
-    raise Failed("Steam did not shut down within a minute")
+    raise Failed("Steam did not stop in one minute. Close Steam. Then try again.")
 
 
 def start_steam():
-    log("starting Steam again")
+    log("Steam starts again")
     subprocess.Popen(["steam"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
 
 
@@ -405,7 +405,7 @@ def add_to_steam(root, ui, policy):
     id_ = appid(exe, NAME)
     roots = steam_roots()
     if not roots:
-        log("no Steam here (no ~/.local/share/Steam/userdata): no shortcut written")
+        log("Steam is not on this computer. The installer did not add a shortcut.")
         return "none"
     closed, restart = steam_closed(ui, policy)
     for steam in roots:
@@ -538,8 +538,8 @@ def unpack(root, site, data, m, ui, rate=None):
     unpacked = sum(p["unpacked"] for p in missing) if all("unpacked" in p for p in missing) else m["unpacked"]
     wanted = needed + unpacked + (1 << 30)
     if free_bytes(root) < wanted:
-        raise Failed(f"{wanted / 1e9:.1f} GB of free space are needed in {root}; there are {free_bytes(root) / 1e9:.1f}")
-    log(f"{NAME} {version}: {len(missing)} of {len(m['parts'])} parts to download, {needed / 1e6:.0f} MB")
+        raise Failed(f"{NAME} needs {wanted / 1e9:.1f} GB of free space in {root}. Only {free_bytes(root) / 1e9:.1f} GB are free.")
+    log(f"{NAME} {version}: download {len(missing)} of {len(m['parts'])} parts, {needed / 1e6:.0f} MB")
 
     versions = root / "versions"
     new = versions / f"{version}.partial"
@@ -552,7 +552,7 @@ def unpack(root, site, data, m, ui, rate=None):
     # The installer, checked against the manifest, beside the install.
     installer = fetch(f"{site}/deck/{m['installer']['path']}")
     if hashlib.sha256(installer).hexdigest() != m["installer"]["sha256"]:
-        raise Failed("the installer the site serves is not the one its manifest names")
+        raise Failed("The installer from the site is not correct. Try again later.")
 
     for part in m["parts"]:
         if part["sha256"] in have:
@@ -576,17 +576,17 @@ def unpack(root, site, data, m, ui, rate=None):
                 with open(path, "rb") as f:
                     shutil.copyfileobj(Paced(f, disk), whole, 1 << 20)
         if sha256_file(packed, disk) != part["sha256"]:
-            raise Failed(f"part {part['name']}: its chunks do not make the part")
+            raise Failed(f"The download of part {part['name']} is not correct. Try again.")
         with open(packed, "rb") as f, tarfile.open(fileobj=Paced(f, disk), mode="r:gz" if part["gzip"] else "r:") as tar:
             names = tar.getnames()
             if sorted(names) != sorted(part["files"]):
-                raise Failed(f"part {part['name']}: other files than the manifest names")
+                raise Failed(f"The download of part {part['name']} has incorrect files. Try again.")
             if hasattr(tarfile, "data_filter"):
                 tar.extractall(new, filter="data")
             else:
                 for member in tar.getmembers():
                     if not member.isfile() or member.name.startswith("/") or ".." in member.name.split("/"):
-                        raise Failed(f"part {part['name']}: {member.name} is not a plain file under the install")
+                        raise Failed(f"The download of part {part['name']} has an incorrect file: {member.name}")
                 tar.extractall(new)
         packed.unlink()
         for chunk in part["chunks"]:
@@ -595,7 +595,7 @@ def unpack(root, site, data, m, ui, rate=None):
 
     program = new / m["program"]
     if not os.access(program, os.X_OK):
-        raise Failed(f"{m['program']} is not in the download, or not executable")
+        raise Failed(f"The download does not have the program {m['program']}. Try again.")
     (new / ".manifest.json").write_text(json.dumps(m))
     final = versions / version
     if final.exists():
@@ -612,7 +612,7 @@ def take(root, site, data, m, ui, rate=None):
         # Unpacked to fly from it, and never made the current one.
         final, installer = versions / version, fetch(f"{site}/deck/{m['installer']['path']}")
         if hashlib.sha256(installer).hexdigest() != m["installer"]["sha256"]:
-            raise Failed("the installer the site serves is not the one its manifest names")
+            raise Failed("The installer from the site is not correct. Try again later.")
     else:
         final, installer = unpack(root, site, data, m, ui, rate)
 
@@ -646,10 +646,10 @@ def download(url, path, chunk, done, total, ui, net):
             got += len(block)
             if time.monotonic() - last > 0.25:
                 last = time.monotonic()
-                ui.progress((done + got) / max(total, 1), f"Downloading {NAME}: {(done + got) / 1e6:.0f} of {total / 1e6:.0f} MB")
+                ui.progress((done + got) / max(total, 1), f"Download of {NAME}: {(done + got) / 1e6:.0f} / {total / 1e6:.0f} MB")
     if got != chunk["size"] or h.hexdigest() != chunk["sha256"]:
         path.unlink(missing_ok=True)
-        raise Failed(f"{url}: not the bytes the manifest names")
+        raise Failed(f"The download of {url} is not correct. Try again.")
 
 
 def settings(root, args):
@@ -670,24 +670,24 @@ def data_origin(site, m, given):
 def install(args, ui):
     root = Path(args.dir).expanduser().absolute()
     if not usable(root):
-        raise Failed(f"{root} has other files in it: give {NAME} a directory of its own, as --dir {root / NAME}")
+        raise Failed(f"{root} contains other files. Use an empty directory, for example --dir {root / NAME}")
     site, _, given = settings(root, args)
     m = manifest(site)
     data = data_origin(site, m, given)
-    log(f"installing {NAME} from {site} into {root}: {m['download'] / 1e9:.2f} GB to download, {m['unpacked'] / 1e9:.2f} GB on disk")
+    log(f"Install {NAME} from {site} in {root}: download {m['download'] / 1e9:.2f} GB, disk {m['unpacked'] / 1e9:.2f} GB")
     if installed(root) and installed(root)["version"] == m["version"]:
-        log(f"{NAME} {m['version']} is installed already")
+        log(f"{NAME} {m['version']} is already installed")
     else:
         take(root, site, data, m, ui)
     APPLICATIONS.mkdir(parents=True, exist_ok=True)
     (APPLICATIONS / f"{NAME}.desktop").write_text(desktop_entry(root))
     state = add_to_steam(root, ui, args.steam_restart)
     if state == "added":
-        ui.info(f"{NAME} is installed and in your Steam library, under Non-Steam.")
+        ui.info(f"{NAME} is installed. In your Steam library, open Non-Steam to find it.")
     elif state == "written while Steam runs":
-        ui.info(f"{NAME} is installed. Steam shows it in the library after Steam restarts (Return to Gaming Mode does that).")
+        ui.info(f"{NAME} is installed. Return to Gaming Mode. Steam then shows it in the library.")
     elif state == "not written":
-        ui.info(f"{NAME} is installed, not yet in Steam: run this installer again with Steam closed, or add {root / NAME} as a non-Steam game.")
+        ui.info(f"{NAME} is installed, but Steam does not show it. Close Steam. Then run this installer again.")
     else:
         ui.info(f"{NAME} is installed: {root / NAME}")
 
@@ -702,12 +702,12 @@ def update(args, ui):
         m = manifest(site, AT_START_TIMEOUT if args.at_start else TIMEOUT)
     except (OSError, ValueError) as e:
         if args.at_start:
-            log(f"no word of a newer build ({e}): starting the one installed")
+            log(f"The installer cannot find a newer version ({e}). The installed version starts.")
             return
         raise
     if m["version"] == current["version"]:
         if not args.at_start:
-            ui.info(f"{NAME} {m['version']} is the newest")
+            ui.info(f"{NAME} {m['version']} is the newest version.")
         return
     take(root, site, given or saved_data or data_origin(site, m, None), m, ui)
     # Artwork follows the build; the shortcut itself does not change.
@@ -771,7 +771,7 @@ def uninstall(args, ui):
     if not args.yes and not ui.ask(f"Remove {NAME} from {root} and from Steam?"):
         return
     if not remove_from_steam(root, ui, args.steam_restart):
-        raise Failed("Steam is running: its shortcut can be removed only with Steam closed")
+        raise Failed("Steam is open. Close Steam. Then try again.")
     (APPLICATIONS / f"{NAME}.desktop").unlink(missing_ok=True)
     for name in [*MADE, "current", "install.json"]:
         path = root / name
@@ -782,7 +782,7 @@ def uninstall(args, ui):
     # Whatever else is in it is not this script's.
     if not any(root.iterdir()):
         root.rmdir()
-    ui.info(f"{NAME} is removed. What it keeps (benchmarks, logs) is in {HOME / '.local' / 'share' / NAME}.")
+    ui.info(f"{NAME} is removed. Its logs and benchmarks stay in {HOME / '.local' / 'share' / NAME}.")
 
 
 def main():
@@ -811,7 +811,7 @@ def main():
         ui.done()
         if getattr(args, "at_start", False):
             # The game starts all the same, as installed.
-            log(f"{NAME}: no update: {e}")
+            log(f"{NAME} did not update: {e}")
         else:
             ui.error(f"{NAME}: {e}")
         code = 1

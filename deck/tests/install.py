@@ -325,7 +325,7 @@ def main():
             break
     Served.root = bad
     refused = run(sys.executable, root / "ezfs-deck.py", "install", "--dir", str(work / "elsewhere"), "--site", origin, "--data", origin, "--steam-restart", "no", ok=False)
-    check(refused.returncode != 0 and "not the bytes" in refused.stdout + refused.stderr, "a wrong chunk is refused")
+    check(refused.returncode != 0 and "is not correct" in refused.stdout + refused.stderr, "a wrong chunk is refused")
     check(not (work / "elsewhere" / "current").exists(), "and nothing is installed from it")
 
     # 6. A directory with others' files is not installed into, and what
