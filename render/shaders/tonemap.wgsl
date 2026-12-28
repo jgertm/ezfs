@@ -139,23 +139,48 @@ fn night_vision(exposed: vec3f) -> vec3f {
 // the canvas, `point` in the picture's pixels: the clouds laid over each
 // of the four pixels around it, mixed bilinearly in linear light, and
 // the glare, which is smooth, where the point is.
+//
+// This runs for each pixel of the canvas. So whether there are clouds, and
+// whether a rotor's disc may be at any of the four, is asked once and not
+// at each: `four` is compiled for each answer.
 fn composited_between(point: vec2f) -> vec3f {
     let u = point - 0.5;
     let i = vec2i(floor(u));
     let f = u - floor(u);
     let last = vec2i(textureDimensions(scene)) - 1;
-    var light = vec3f(0.0);
-    var through = 0.0;
+    let least = clamp(i, vec2i(0), last);
+    let most = clamp(i + 1, vec2i(0), last);
+    let disc_near = tone.exposure.w > 0.5 && all(vec2f(most) >= tone.disc.xy) && all(vec2f(least) <= tone.disc.zw);
+    var mixed: vec4f;
+    if disc_near {
+        mixed = four(least, most, f, clouds_drawn(), true);
+    } else if clouds_drawn() {
+        mixed = four(least, most, f, true, false);
+    } else {
+        mixed = four(least, most, f, false, false);
+    }
+    return mixed.rgb + glare_at_point(point).rgb * mixed.a;
+}
+
+// The four pixels from `least` to `most` mixed by `f`: their light, and
+// in alpha how much of what is behind the clouds and the discs is seen.
+fn four(least: vec2i, most: vec2i, f: vec2f, clouded: bool, disced: bool) -> vec4f {
+    var mixed = vec4f(0.0);
     for (var k = 0; k < 4; k++) {
         let d = vec2i(k & 1, k >> 1u);
-        let pixel = clamp(i + d, vec2i(0), last);
+        let pixel = select(least, most, d == vec2i(1));
         let w = mix(1.0 - f.x, f.x, f32(d.x)) * mix(1.0 - f.y, f.y, f32(d.y));
-        let c = clouds_at(pixel);
-        let over = disc_at(pixel);
-        light += w * (over.rgb + laid_over(textureLoad(scene, pixel, 0).rgb, c) * (1.0 - over.a));
-        through += w * c.a * (1.0 - over.a);
+        var c = vec4f(0.0, 0.0, 0.0, 1.0);
+        if clouded {
+            c = clouds_at(pixel);
+        }
+        var over = vec4f(0.0);
+        if disced {
+            over = disc_at(pixel);
+        }
+        mixed += vec4f(w * (over.rgb + laid_over(textureLoad(scene, pixel, 0).rgb, c) * (1.0 - over.a)), w * c.a * (1.0 - over.a));
     }
-    return light + glare_at_point(point).rgb * through;
+    return mixed;
 }
 
 // A picture with its colour nearly gone and its contrast raised, by
