@@ -45,9 +45,9 @@
 //! | 12             | where the routes' segments begin; 0 for none         |
 //! | 13             | the side traffic keeps to: 0 right, 1 left (`traffic::drive_side`) |
 //! | 14             | where the far field's vehicles begin; 0 for none     |
-//! | 15             | zero                                                 |
+//! | 15             | the metres in a unit east over those in a unit north, f32; not in the file (`near_first`) |
 //! | 4 each         | cells: depths 0 to `DENSE` in full, each by rows from the south; then the divided cells' quarters, four together, south-west, south-east, north-west, north-east |
-//! | ...            | references: for each cell its segments' indices      |
+//! | ...            | references: for each cell its segments' indices, in bits 0-15; bits 16-31 a segment's band, not in the file (`Band`) |
 //! | 8 each         | segments                                             |
 //! | 4 each         | the routes' segments, after the segments             |
 //! | 3 each         | the far field: `FAR` by `FAR` cells, then half as many a side, down to one |
@@ -59,7 +59,7 @@
 //! | word | content                                                      |
 //! |------|--------------------------------------------------------------|
 //! | 0    | where its references begin, counted from the first          |
-//! | 1    | bits 0-9 how many segments; and, not in the file, bits 10-19 how many of them, the first, come within `NEAR` units of the cell, and 20-29 how many do or are lit, which come next (`near_first`) |
+//! | 1    | bits 0-9 how many segments; and, not in the file, bits 10-19 how many of them, the first, come within `NEAR` units of the cell, and 20-29 how many do or are lit, which come next (`near_first`); bits 30-31 the cell's depth less `DENSE - 1` where its references have bands (`Band`), or 0 |
 //! | 2    | where its quarters begin, or 0 if it is not divided          |
 //! | 3    | which of its segments are on a route (`routed`): bit n for its segment n below 31; bit 31 if one from 31 on is |
 //!
@@ -166,6 +166,9 @@ pub const CELL_WORDS: usize = 4;
 
 const HEADER: usize = 16;
 
+/// Where the table has the ratio of a unit's metres east to north.
+const RATIO_WORD: usize = 15;
+
 /// The deepest depth whose cells are all there.
 pub const DENSE: usize = 5;
 
@@ -191,6 +194,93 @@ pub const NEAR_SPARE: f32 = 1.25;
 
 /// The fewest segments a cell lists that are worth the time to order: chosen.
 const WORTH_ORDER: u32 = 4;
+
+/// Steps of a band's angle over half a turn, and of its place.
+const BAND_TURNS: u32 = 128;
+const BAND_PLACES: u32 = 32;
+const BAND_WIDTHS: u32 = 16;
+
+/// How much the metres in a unit differ over a tile from those in its
+/// middle, and more: how much wider a band is than its segment.
+const BAND_SPARE: f32 = 1.02;
+
+/// A segment in a cell, in the 16 bits of its reference that its index
+/// leaves: a strip that holds all of its pavement in the cell. The shader
+/// reads the reference first, and the segment only where a pixel meets the
+/// band. Bits 16-19 are how wide it is, 20-24 its place and 25-31 the angle
+/// from east of the line square to it. Lengths are units north, from the
+/// cell's middle.
+///
+/// The band is made of the segment's whole line, `normal` and `along`,
+/// with the angle rounded: a point of the line in the cell is off by at most
+/// the cell's half diagonal times half a step.
+struct Band {
+    normal: [f32; 2],
+    along: f32,
+    /// Its angle and its width in the cells of each depth from `DENSE`, as
+    /// a reference has them. Width 0 leaves nothing out.
+    bits: [u32; ROADS_DEEPEST - DENSE + 1],
+}
+
+/// Half a cell's diagonal, units north, and a hair: a pixel at a tile's
+/// edge may be that far outside.
+fn band_reach(depth: usize, ratio: f32) -> f32 {
+    0.5 * cell(depth) * (1.0 + ratio * ratio).sqrt() + 0.01
+}
+
+impl Band {
+    /// `reaches`: `band_reach` of each depth from `DENSE`. It is quick
+    /// rather than exact: no arc tangent or search for each segment.
+    fn new(a: [f32; 2], b: [f32; 2], half_width: f32, ratio: f32, reaches: &[f32; ROADS_DEEPEST - DENSE + 1]) -> Band {
+        let e = [(b[0] - a[0]) * ratio, b[1] - a[1]];
+        let length = (e[0] * e[0] + e[1] * e[1]).sqrt();
+        // A segment with no length has no line: all of the cell.
+        if !(length > 1e-3) {
+            return Band { normal: [0.0; 2], along: 0.0, bits: [0; ROADS_DEEPEST - DENSE + 1] };
+        }
+        // The line square to it points north, or due east.
+        let side = if e[0] < 0.0 { -1.0 / length } else { 1.0 / length };
+        let mut normal = [-e[1] * side, e[0] * side];
+        let mut turn = (steps_of(normal) + 0.5) as u32;
+        if turn >= BAND_TURNS {
+            turn = 0;
+            normal = normal.map(|v| -v);
+        }
+        let step = std::f32::consts::PI / BAND_TURNS as f32;
+        let bits = reaches.map(|reach| {
+            let half = BAND_SPARE * half_width + reach * (0.55 * step + 1.01 / (BAND_PLACES - 1) as f32);
+            // Half its width is twice the reach times (1 - width / 16)², as
+            // roads.wgsl has it; here turned round, down to a whole step.
+            let width = ((1.0 - (0.5 * half / reach).sqrt()) * BAND_WIDTHS as f32 - 1e-3).max(0.0) as u32;
+            width << 16 | turn << 25
+        });
+        Band { normal, along: a[0] * ratio * normal[0] + a[1] * normal[1], bits }
+    }
+
+    /// The band's bits in a cell `deeper` depths below `DENSE` about
+    /// `middle` (units north).
+    #[inline]
+    fn bits(&self, deeper: usize, middle: [f32; 2], places: [f32; 2]) -> u32 {
+        let place = (self.along - self.normal[0] * middle[0] - self.normal[1] * middle[1]) * places[0] + places[1];
+        self.bits[deeper] | (place as u32).min(BAND_PLACES - 1) << 20
+    }
+}
+
+/// The angle from east of a unit vector that does not point south, in
+/// steps of `BAND_TURNS` to half a turn, to a fortieth of a step: the arc
+/// tangent's best odd polynomial of the fifth degree up to 45 degrees.
+fn steps_of([x, y]: [f32; 2]) -> f32 {
+    let steep = y > x.abs();
+    let z = if steep { -x / y } else { y / x };
+    let arc = z * (0.995354 + z * z * (-0.288679 + z * z * 0.079331)) * (BAND_TURNS as f32 / std::f32::consts::PI);
+    if steep {
+        arc + 0.5 * BAND_TURNS as f32
+    } else if x < 0.0 {
+        arc + BAND_TURNS as f32
+    } else {
+        arc
+    }
+}
 
 /// The side of a cell at a depth, units.
 pub fn cell(depth: usize) -> f32 {
@@ -669,12 +759,15 @@ fn far_field(segments: &[Segment], metres: [f32; 2]) -> Vec<u32> {
 /// their numbers in the cell's word 1. A segment is near if its box is. The
 /// browser reads a tile on the thread that draws, so this is quick: it
 /// leaves out the cells and the lists that gain nothing. The file would be a
-/// ninth larger in this order.
+/// ninth larger in this order. Each near reference of an ordered cell gets
+/// its segment's band (`Band`).
 pub fn near_first(words: &mut [u32], id: terrain::TileId) {
     if words.len() < HEADER || words[0] == 0 {
         return;
     }
     let metres = metres_of(id);
+    let ratio = metres[0] / metres[1];
+    words[RATIO_WORD] = ratio.to_bits();
     let (cells_at, references_at, segments_at, words_of_segments) = (words[1] as usize, words[2] as usize, words[3] as usize, words[5] as usize * SEGMENT_WORDS);
     let (cells, rest) = words.split_at_mut(references_at);
     let (references, segments) = rest.split_at_mut(segments_at - references_at);
@@ -690,6 +783,21 @@ pub fn near_first(words: &mut [u32], id: terrain::TileId) {
             ([w - g[0], south - g[1], -(e + g[0]), -(n + g[1])], s[7])
         })
         .collect();
+    // An index has 16 bits: `MOST_BYTES` holds no more segments.
+    const { assert!(MOST_BYTES / 4 / SEGMENT_WORDS <= 1 << 16) };
+    let reaches = std::array::from_fn(|n| band_reach(DENSE + n, ratio));
+    let bands: Vec<Band> = segments[..words_of_segments]
+        .chunks_exact(SEGMENT_WORDS)
+        .map(|s| {
+            let float = |n: usize| f32::from_bits(s[n]);
+            Band::new([float(0), float(1)], [float(2), float(3)], float(4) / metres[1], ratio, &reaches)
+        })
+        .collect();
+    // What takes a distance from a cell's middle to a band's place, rounded.
+    let places: [[f32; 2]; ROADS_DEEPEST - DENSE + 1] = std::array::from_fn(|n| {
+        let half = 0.5 * (BAND_PLACES - 1) as f32;
+        [half / reaches[n], half + 0.5]
+    });
     let dense = 1usize << DENSE;
     let mut left: Vec<(usize, usize, [f32; 2])> =
         (0..dense * dense).map(|n| (first_cell(DENSE) + n, DENSE, [n % dense, n / dense].map(|k| k as f32 * cell(DENSE)))).collect();
@@ -712,6 +820,7 @@ pub fn near_first(words: &mut [u32], id: terrain::TileId) {
         // Each of the three kinds is written at its end, and only the kind
         // that a segment is of grows: no branch to guess.
         let (mut near, mut lit, mut unlit, mut routes) = (0, 0, 0, 0u32);
+        let middle = [(lo[0] + 0.5 * side) * ratio, lo[1] + 0.5 * side];
         for k in 0..listed.len() {
             let n = listed[k];
             let (at, last) = boxes[n as usize];
@@ -727,9 +836,14 @@ pub fn near_first(words: &mut [u32], id: terrain::TileId) {
         }
         listed[near..near + lit].copy_from_slice(&others[0][..lit]);
         listed[near + lit..].copy_from_slice(&others[1][..unlit]);
-        words[1] = count | (near as u32) << 10 | ((near + lit) as u32) << 20;
+        // Only a small pixel by day looks at the bands, and it walks only
+        // the near ones: the others' are 0, which leaves nothing out.
+        for reference in &mut listed[..near] {
+            *reference |= bands[*reference as usize].bits(depth - DENSE, middle, places[depth - DENSE]);
+        }
+        words[1] = count | (near as u32) << 10 | ((near + lit) as u32) << 20 | ((depth + 1 - DENSE) as u32) << 30;
         if routes != 0 {
-            words[3] = routed(listed.iter().map(|&n| boxes[n as usize].1 >> 16 & 0x7fff));
+            words[3] = routed(listed.iter().map(|&n| boxes[(n & 0xffff) as usize].1 >> 16 & 0x7fff));
         }
     }
 }
@@ -1131,7 +1245,7 @@ pub fn cell_at(words: &[u32], at: [f32; 2], reach: f32) -> (usize, usize, [f32; 
     (index, depth, lo)
 }
 
-/// The segments a cell lists.
+/// The segments a cell lists: their indices in the low 16 bits.
 pub fn listed(words: &[u32], index: usize) -> &[u32] {
     let at = words[1] as usize + index * CELL_WORDS;
     let first = words[2] as usize + words[at] as usize;
@@ -1200,7 +1314,7 @@ pub fn sample(words: &[u32], at: [f32; 2], reach: f32, metres: [f32; 2]) -> Opti
     let (index, ..) = cell_at(words, held(at), reach.min(REACH));
     let mut best: Option<Hit> = None;
     for reference in listed(words, index) {
-        let segment = &words[words[3] as usize + *reference as usize * SEGMENT_WORDS..][..SEGMENT_WORDS];
+        let segment = &words[words[3] as usize + (*reference & 0xffff) as usize * SEGMENT_WORDS..][..SEGMENT_WORDS];
         let float = |n: usize| f32::from_bits(segment[n]);
         let d = [(at[0] - float(0)) * metres[0], (at[1] - float(1)) * metres[1]];
         let e = [(float(2) - float(0)) * metres[0], (float(3) - float(1)) * metres[1]];
@@ -1354,6 +1468,39 @@ mod tests {
         assert!(on > 300, "{on}");
     }
 
+    #[test]
+    fn a_bands_angle_is_the_segments() {
+        for n in 0..1000 {
+            let angle = n as f32 / 1000.0 * std::f32::consts::PI;
+            let steps = steps_of([angle.cos(), angle.sin()]);
+            assert!((steps - n as f32 * 0.128).abs() < 0.04, "{angle}: {steps}");
+        }
+    }
+
+    /// Half the width of a band, units north: twice the cell's half diagonal
+    /// `reach` for 0, which leaves nothing out, and finer steps for narrow ones.
+    fn band_half(width: u32, reach: f32) -> f32 {
+        let share = 1.0 - width as f32 / BAND_WIDTHS as f32;
+        2.0 * reach * share * share
+    }
+
+    /// Whether the shader reads the segment of `reference` by day, for a
+    /// pixel of `sides`, units, at `at`: as `roads` in roads.wgsl has it.
+    fn meets(words: &[u32], counts: u32, reference: u32, at: [f32; 2], sides: [[f32; 2]; 2], metres: [f32; 2]) -> bool {
+        let depth = (counts >> 30) as usize;
+        if depth == 0 {
+            return true;
+        }
+        let ratio = f32::from_bits(words[RATIO_WORD]);
+        let side = cell(depth + DENSE - 1);
+        let from = held(at).map(|v| v - ((v / side).floor() + 0.5) * side);
+        let reach = 0.5 * side * (1.0 + ratio * ratio).sqrt() + 0.01;
+        let pixel = 0.51 * sides.iter().map(|v| (v[0] * metres[0]).hypot(v[1] * metres[1])).sum::<f32>() / metres[1] + 1e-3;
+        let turn = (reference >> 25) as f32 * std::f32::consts::PI / 128.0;
+        let place = ((reference >> 20 & 31) as f32 * (2.0 / 31.0) - 1.0) * reach;
+        (from[0] * ratio * turn.cos() + from[1] * turn.sin() - place).abs() <= band_half(reference >> 16 & 15, reach) + pixel
+    }
+
     /// A pixel that walks fewer of a cell's segments misses none that
     /// covers any of it, whatever its shape: every segment left out is
     /// farther than the pixel's footprint square to it.
@@ -1371,7 +1518,7 @@ mod tests {
         let built = table.words.clone();
         near_first(&mut table.words, tile.id);
         let words = &table.words;
-        let (mut left_out, mut lit) = (0, 0);
+        let (mut left_out, mut lit, mut read, mut missed) = (0, 0, 0, 0);
         for n in 0..4000u32 {
             let random = |k: u32| (n.wrapping_mul(8).wrapping_add(k).wrapping_mul(0x9e37_79b1) >> 8) as f32 / 16_777_216.0;
             let at = [random(0) * 90.0, 40.0 + random(1) * 75.0];
@@ -1379,7 +1526,7 @@ mod tests {
             let reach = 0.5 * (sides[0][0].abs() + sides[1][0].abs()).max(sides[0][1].abs() + sides[1][1].abs());
             let (index, ..) = cell_at(words, at, reach);
             let sorted = |words: &[u32]| {
-                let mut all = listed(words, index).to_vec();
+                let mut all: Vec<u32> = listed(words, index).iter().map(|n| n & 0xffff).collect();
                 all.sort_unstable();
                 all
             };
@@ -1387,8 +1534,14 @@ mod tests {
             let count = words[words[1] as usize + index * CELL_WORDS + 1];
             let (day, night, all) = (walked(count, reach, false), walked(count, reach, true), listed(words, index));
             assert!(day <= night && night <= all.len());
-            for (k, &reference) in all.iter().enumerate().skip(day) {
-                let s = &words[words[3] as usize + reference as usize * SEGMENT_WORDS..][..SEGMENT_WORDS];
+            for (k, &reference) in all.iter().enumerate() {
+                let band = !meets(words, count, reference, at, sides, metres);
+                read += usize::from(k < day && !band);
+                missed += usize::from(k < day && band);
+                if k < day && !band {
+                    continue;
+                }
+                let s = &words[words[3] as usize + (reference & 0xffff) as usize * SEGMENT_WORDS..][..SEGMENT_WORDS];
                 assert!(k < night || s[7] >> 31 == 0, "a lit segment is left out by night");
                 let f = |n: usize| f32::from_bits(s[n]);
                 let (d, e) = ([(at[0] - f(0)) * metres[0], (at[1] - f(1)) * metres[1]], [(f(2) - f(0)) * metres[0], (f(3) - f(1)) * metres[1]]);
@@ -1402,6 +1555,8 @@ mod tests {
             }
         }
         assert!(left_out > 1000 && lit > 100, "{left_out} {lit}");
+        println!("by day {read} segments are read and {missed} are not");
+        assert!(missed > read, "the bands leave out {missed} segments, and {read} are read");
     }
 
     #[test]
