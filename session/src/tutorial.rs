@@ -545,9 +545,9 @@ pub enum Target {
     Horizon,
 }
 
-/// The targets of a step in its `phase`, the first the one the panel's line
-/// leads to.
-pub fn targets(name: &str, phase: usize) -> &'static [Target] {
+/// The targets of a step in its `phase`, after the instruments that its words
+/// name (`marks`).
+fn targets(name: &str, phase: usize) -> &'static [Target] {
     use Target::*;
     match name {
         "pitch" => &[Stick, Elevator],
@@ -579,9 +579,39 @@ pub fn targets(name: &str, phase: usize) -> &'static [Target] {
     }
 }
 
+/// The words that name an instrument, and where it is.
+const NAMED: [(&str, Target); 12] = [
+    ("AIRSPEED", Target::Readout("ias")),
+    ("IAS", Target::Readout("ias")),
+    ("ALTITUDE", Target::Readout("alt")),
+    ("ALT", Target::Readout("alt")),
+    ("VERTICAL", Target::Readout("vs")),
+    ("VS", Target::Readout("vs")),
+    ("HEADING", Target::Readout("hdg")),
+    ("HDG", Target::Readout("hdg")),
+    ("TRIM", Target::Readout("trim")),
+    ("FLAPS", Target::Readout("flaps")),
+    ("BRAKES", Target::Readout("brake")),
+    ("THROTTLE", Target::Power),
+];
+
+/// What `run` marks now. The instruments that its words name are first, in
+/// the order of the words, and then the step's other targets. A card marks no
+/// instrument that it does not name. Advice has its own targets, as the
+/// gauges show the rest.
+pub fn marks(run: &Run) -> Vec<Target> {
+    if let Some(advice) = run.progress.coach.said.advice.filter(|_| run.card.is_none()) {
+        return advice_targets(advice).to_vec();
+    }
+    let words = sentence(run).unwrap_or_default();
+    let named = words.split(|c: char| !c.is_ascii_alphabetic()).filter_map(|word| NAMED.iter().find(|(name, _)| *name == word).map(|(_, target)| *target));
+    let others = targets(STEPS[run.progress.step].name, run.progress.phase).iter().copied().filter(|t| run.card.is_none() || !matches!(t, Target::Readout(_)));
+    named.chain(others).fold(Vec::new(), |marks, t| if marks.contains(&t) { marks } else { [marks, vec![t]].concat() })
+}
+
 /// What the coach's words bracket: the throttle and the trim, as the gauges
 /// show the rest.
-pub fn advice_targets(advice: Advice) -> &'static [Target] {
+fn advice_targets(advice: Advice) -> &'static [Target] {
     use Target::*;
     match advice {
         Advice::TrimUp | Advice::Falls => &[Readout("trim"), TrimUp],
@@ -1345,6 +1375,35 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Each card and each step, on each device, marks the instruments that
+    /// its words name, the first named first.
+    #[test]
+    fn each_step_marks_the_instruments_that_its_words_name() {
+        let run = |name: &str, phase: usize, card: Option<usize>, family: Family| {
+            let step = named(name).unwrap();
+            Run { progress: Progress { phase, ..Progress::new(step) }, family, again: 0.0, mistakes: 0, ended: false, place: false, card, arounds: 0 }
+        };
+        for (n, step) in STEPS.iter().enumerate() {
+            for family in [Family::Keys, Family::Mouse, Family::Pad, Family::Stick, Family::Touch].into_iter().filter(|&f| shown(n, f)) {
+                let phases = sections(step.id).filter(|s| said(s, family).is_some()).count();
+                let runs = (0..phases).map(|p| run(step.name, p, None, family)).chain((0..cards(step.id).count()).map(|c| run(step.name, 0, Some(c), family)));
+                for run in runs {
+                    let (words, marks) = (sentence(&run).unwrap_or_default(), marks(&run));
+                    let mut at: Vec<(usize, &str)> = [("IAS", "ias"), ("VS", "vs"), ("HDG", "hdg"), ("ALT", "alt")]
+                        .into_iter()
+                        .filter_map(|(word, id)| Some((words.split([' ', '.', ',', '(', ')']).position(|w| w == word)?, id)))
+                        .collect();
+                    at.sort();
+                    let places: Vec<_> = at.iter().map(|(_, id)| marks.iter().position(|t| *t == Target::Readout(id))).collect();
+                    assert!(places.iter().all(Option::is_some) && places.is_sorted(), "{} {words}: {marks:?}", step.name);
+                }
+            }
+        }
+        assert_eq!(marks(&run("climb", 0, None, Family::Keys))[0], Target::Readout("ias"));
+        assert_eq!(marks(&run("trim", 0, Some(3), Family::Keys))[..2], [Target::Power, Target::Readout("ias")]);
+        assert_eq!(marks(&run("trim", 0, Some(0), Family::Keys)), [Target::Stick], "a card that names no instrument");
     }
 
     #[test]

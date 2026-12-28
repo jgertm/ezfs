@@ -252,7 +252,7 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     let card = run.card.is_some();
     // On the way to San Carlos: the coach's gauges, the way and the place.
     if tutorial::coached(spec) && !card {
-        let brackets: Vec<[f32; 4]> = targets(run).iter().filter_map(|&t| target(app, view, frame, t)).collect();
+        let brackets: Vec<[f32; 4]> = tutorial::marks(run).into_iter().filter_map(|t| target(app, view, frame, t)).collect();
         for r in brackets.iter().filter(|_| run.again <= 0.0) {
             bracket(frame, *r, frame.text_size / 8.0);
         }
@@ -293,7 +293,7 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     let choices = if intro { 2.0 * (gap + 28.0 * u) } else { 0.0 };
     let height = 8.0 * u + line + gap + lines as f32 * line + foot + choices + 10.0 * u;
     if !intro && run.again <= 0.0 {
-        let rects: Vec<[f32; 4]> = targets(run).iter().filter_map(|&t| target(app, view, frame, t)).collect();
+        let rects: Vec<[f32; 4]> = tutorial::marks(run).into_iter().filter_map(|t| target(app, view, frame, t)).collect();
         for r in &rects {
             bracket(frame, *r, u);
         }
@@ -373,15 +373,6 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     }
     if run.again > 0.0 {
         try_again(frame);
-    }
-}
-
-/// What is bracketed now: the step's targets, or what the coach's words are
-/// about.
-fn targets(run: &Run) -> &'static [tutorial::Target] {
-    match run.progress.coach.said.advice {
-        Some(advice) if run.card.is_none() => tutorial::advice_targets(advice),
-        _ => tutorial::targets(STEPS[run.progress.step].name, run.progress.phase),
     }
 }
 
