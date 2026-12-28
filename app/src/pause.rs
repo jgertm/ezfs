@@ -3631,7 +3631,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         if !warning.is_empty() && !ends {
             frame.text(
                 (w - render::ui::Font::DepartureMono.width(warning, 2.0 * ts)) / 2.0,
-                (h * 0.18).max(crate::tutorial::below(app, frame)),
+                (h * 0.18).max(crate::tutorial::below(app, frame)).max(crate::lesson::below(app, frame)),
                 2.0 * ts,
                 warning,
                 GOLD,

@@ -172,6 +172,15 @@ impl Sim {
         crate::tutorial::tapped(&self.app.borrow())
     }
 
+    /// The lower edge of the panel of the lesson that runs, and where the
+    /// radar is drawn as [left, top, width, height], window pixels.
+    pub fn lesson_and_radar(&self) -> Option<(f32, [f32; 4])> {
+        let app = self.app.borrow();
+        let mut frame = render::ui::Frame::new(app.renderer.size(), false);
+        frame.text_size = crate::pause::text_size(&app);
+        Some((crate::lesson::panel(&app, &mut frame, &app.lesson.running()?), crate::air_combat::radar_place(&app)?))
+    }
+
     /// A finger down at (`x`, `y`), window pixels, where the touch
     /// controls' page would pass it on: to the pause menu (a tap where
     /// it lifts, or a drag), or a row of the Aircraft Actions list,
