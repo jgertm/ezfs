@@ -4,8 +4,9 @@
 //! menus, the list of actions, a lesson, Air Combat, warnings and crashes.
 //!
 //! The words are checked without a browser (`//app:headless_*_de_test`,
-//! `//app:tutorial_words_test`). The labels of the touch controls are the
-//! page's own elements, so that they stay in their controls is checked here.
+//! `//app:tutorial_words_test`, `//app:touch_labels_test`). The labels of the
+//! touch controls are the page's own elements: here the browser's own measure
+//! of each shows that it is inside the frame of its control.
 //! The test is `manual`: a picture takes seconds on SwiftShader. The pictures
 //! are in the outputs.
 
@@ -57,7 +58,7 @@ const FAULTS: &str = "[...document.querySelectorAll('#touch .tc, #touch .tpad')]
         const r = range.getBoundingClientRect(), b = e.getBoundingClientRect();
         const outside = e.matches('.tpad') || l.matches('em') || e.matches('[data-control=throttle].down');
         return r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight
-            || !outside && (r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5);
+            || !outside && (r.left < b.left + 1 || r.right > b.right - 1 || r.top < b.top + 1 || r.bottom > b.bottom - 1);
     })
     .map(([e, l]) => `${e.dataset.control ?? 'stick'}: ${l.textContent.replaceAll('\\n', ' ')}`)";
 

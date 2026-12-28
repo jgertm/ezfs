@@ -1467,6 +1467,18 @@ rust_test(
     deps = ["//input", "//lang", "//lessons", "//render:render_lean", "//session"],
 )
 
+# Every label of the touch controls in each language, in its control.
+rust_test(
+    name = "touch_labels_test",
+    srcs = ["tests/touch_labels.rs"],
+    crate_root = "tests/touch_labels.rs",
+    edition = "2024",
+    size = "small",
+    data = ["//lang:catalogue_files"],
+    env = {"LANGUAGES": "$(rootpaths //lang:catalogue_files)"},
+    deps = ["//input", "//lang"],
+)
+
 # A tile's mesh and bounds on real tiles, against the same worked out
 # sample by sample: equal to the bit.
 rust_test(

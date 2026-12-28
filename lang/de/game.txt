@@ -308,7 +308,10 @@ RESUME
 = WEITER
 
 ACTIONS
-= MEHR
+= AKTIONEN
+
+touch|ACTIONS
+= AKTIO-\nNEN
 
 VIEW
 = KAMERA
@@ -356,7 +359,7 @@ GRIP\nCLOSE
 = GRIFF\nZU
 
 GEAR\n{}
-= FAHRWERK\n{}
+= FAHR-\nWERK\n{}
 
 {}\nPARK
 = {}\nFEST
@@ -1266,7 +1269,7 @@ look up, down
 = Blick nach oben, unten
 
 close Aircraft Actions
-= „Mehr Funktionen“ schließen
+= „Aktionen“ schließen
 
 rudder, nose wheel
 = Seitenruder, Bugrad
@@ -1296,10 +1299,10 @@ camera: chase / cockpit / locked on the target / ground observer
 = Kamera: hinter dem Flugzeug / Cockpit / auf das Ziel / am Boden
 
 Aircraft Actions (right stick or D-pad: select, change; R3 or A: apply; B: close)
-= Mehr Funktionen (rechter Stick oder Steuerkreuz: wählen, ändern; R3 oder A: ausführen; B: schließen)
+= Aktionen (rechter Stick oder Steuerkreuz: wählen, ändern; R3 oder A: ausführen; B: schließen)
 
 Aircraft Actions
-= Mehr Funktionen
+= Aktionen
 
 autopilot: wings level, altitude hold
 = Autopilot: geradeaus, Höhe halten
