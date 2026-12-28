@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>About ezfs</title>
+<title data-say>About ezfs</title>
 <link rel="icon" href="/brand/logo.svg" type="image/svg+xml">
 <link rel="icon" href="/brand/favicon.ico" sizes="16x16 32x32 48x48">
 <style>
@@ -23,21 +23,28 @@
   summary { cursor: pointer; text-align: center; font-size: 18px; color: #8cc0ff; }
   details li { margin: 6px 0; overflow-wrap: anywhere; }
 </style>
+<!-- The page in another language, `?lang=` (lang/README.md). -->
+<script>
+  const language = (/[?&]lang=([a-z]+)/.exec(location.search) || [])[1];
+  let words = {};
+  const say = (text) => words[text] || text;
+  const unknown = () => say("unknown");
+</script>
 <script src="/about/about.js" defer></script>
 </head>
 <body>
 <main>
 <img src="/brand/logo.svg" alt="">
 <h1>ezfs</h1>
-<p>by Tim Jäger</p>
+<p data-say>by Tim Jäger</p>
 <p class="dim">MIT OR Apache-2.0</p>
 <ul class="links">
   <li><a id="deck" href="/deck/">Steam Deck</a></li>
-  <li><a id="issues" href="{{REPOSITORY}}/issues">Report an issue</a></li>
+  <li><a id="issues" href="{{REPOSITORY}}/issues" data-say>Report an issue</a></li>
 </ul>
-<p class="dim">Build <span id="build">…</span></p>
+<p class="dim"><span data-say>Build</span> <span id="build">…</span></p>
 <details id="credits">
-  <summary>Credits</summary>
+  <summary data-say>Credits</summary>
   <ul id="sources"></ul>
   <ul id="crates"></ul>
 </details>

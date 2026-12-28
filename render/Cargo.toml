@@ -9,6 +9,7 @@ bytemuck = { workspace = true }
 glam = { workspace = true }
 model = { path = "../model" }
 clouds = { path = "../clouds" }
+lang = { path = "../lang" }
 land = { path = "../land" }
 noise = { path = "../noise" }
 road = { path = "../road" }

@@ -87,7 +87,17 @@ impl Font {
         self.draw(frame, x - self.width(text, height) * 0.5, y, height, text, color);
     }
 
+    /// How wide `text` is drawn: the menu's font says it in the player's
+    /// language (`lang::say`), and the panels of a cockpit keep theirs.
     pub fn width(self, text: &str, height: f32) -> f32 {
+        match self {
+            Self::DepartureMono => self.width_said(&lang::say(text), height),
+            _ => self.width_said(text, height),
+        }
+    }
+
+    /// The width of a text that is in the player's language, as a word or a line of one is.
+    pub fn width_said(self, text: &str, height: f32) -> f32 {
         let count = display_chars(text).count();
         if count == 0 { return 0.; }
         match self.stroke_metrics() {
@@ -107,7 +117,7 @@ impl Font {
     /// Draw from the left edge and cap line, in frame coordinates.
     pub fn draw(self, frame: &mut Frame, mut left: f32, y: f32, height: f32, text: &str, color: [f32; 4]) {
         let Some((width, advance, weight)) = self.stroke_metrics() else {
-            return frame.bitmap_text(left, y, height, text, color);
+            return frame.said(left, y, height, &lang::say(text), color);
         };
         for c in display_chars(text) {
             for path in self.strokes(c).split_ascii_whitespace() {

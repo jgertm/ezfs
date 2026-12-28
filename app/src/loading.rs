@@ -79,7 +79,7 @@ fn show(loading: &mut Loading) {
     }
     if let Some(stage) = document.get_element_by_id("loading-stage") {
         let word = if crate::platform::connection::lost() { "No connection" } else if loading.recording { "Recording" } else { loading.start.doing().word() };
-        stage.set_text_content(Some(word));
+        stage.set_text_content(Some(&lang::say(word)));
     }
     // How far the step is: megabytes come, pipelines made, files of the
     // first picture come.
@@ -94,7 +94,7 @@ fn show(loading: &mut Loading) {
         count.set_text_content(Some(&text));
     }
     if let Some(step) = document.get_element_by_id("loading-step") {
-        step.set_text_content(Some(&format!("Step {} / {}", s.doing().step(), progress::STEPS)));
+        step.set_text_content(Some(&lang::say(&format!("Step {} / {}", s.doing().step(), progress::STEPS))));
     }
     if let Some(element) = document.get_element_by_id("loading") {
         let _ = element.set_attribute("data-progress", &format!("{shown:.4}"));

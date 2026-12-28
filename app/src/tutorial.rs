@@ -86,12 +86,13 @@ pub fn sentence(app: &App, run: &Run) -> Option<String> {
     Some(named_as(app, &tutorial::sentence(run)?, run.family))
 }
 
-/// `words` for a family, each control in brackets named as the pad or the
-/// joystick that flies prints it.
+/// `words` for a family in the player's language, each control in brackets
+/// named as the pad or the joystick that flies prints it.
 pub(crate) fn named_as(app: &App, words: &str, family: Family) -> String {
+    let words = &lang::say(words);
     match (family, app.pads.pad.as_ref()) {
         (Family::Pad, Some(pad)) => tutorial::for_pad(words, input::family::Family::of(&pad.id)),
-        (Family::Stick, Some(pad)) => tutorial::for_stick(words, &pad.own),
+        (Family::Stick, Some(pad)) => tutorial::for_stick(words, &pad.own, |missing| lang::say(missing).into_owned()),
         _ => words.to_string(),
     }
 }
@@ -273,7 +274,7 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         frame.rect(0.0, 0.0, w, h, SCRIM);
         top = (h * 0.4 - 65.0 * u).max(top);
     }
-    let sentence = if intro { tutorial::text(spec.id, 0).to_string() } else { sentence(app, run).unwrap_or_default() };
+    let sentence = if intro { lang::say(tutorial::text(spec.id, 0)).into_owned() } else { sentence(app, run).unwrap_or_default() };
     let words = typeset::split(&sentence);
     let inner = typeset::inner(width, u);
     let (places, lines) = typeset::lay_out(&words, inner, size, u);
@@ -427,19 +428,20 @@ fn the_way(app: &App, run: &Run, view: &render::View, frame: &mut Frame, foot: f
     let seen = view.camera_rot.conjugate() * (threshold - view.camera_pos).as_vec3();
     let ([x, y], out) = guide::held(seen, f, [w, h], [12.0 * u, foot + 34.0 * u, w - 12.0 * u, h * 0.7]);
     let name = tutorial::text("place", 0).replace("{nm}", &format!("{miles:.1}"));
+    let name = lang::say(&name).into_owned();
     let name = match out {
         Some([dx, _]) if dx < 0.0 => format!("◄ {name}"),
         Some(_) => format!("{name} ►"),
         None => name,
     };
-    let wide = render::ui::Font::DepartureMono.width(&name, size);
+    let wide = render::ui::Font::DepartureMono.width_said(&name, size);
     let left = (x - wide / 2.0).clamp(12.0 * u, (w - 12.0 * u - wide).max(12.0 * u));
     if out.is_none() {
         frame.line([x, y - 20.0 * u], [x, y], 3.0 * u, SHADE);
         frame.line([x, y - 20.0 * u], [x, y], u, GOLD);
     }
     frame.rect(left - 4.0 * u, y - 33.0 * u, wide + 8.0 * u, size + 6.0 * u, SHADE);
-    frame.text(left, y - 30.0 * u, size, &name, GOLD);
+    frame.said(left, y - 30.0 * u, size, &name, GOLD);
 }
 
 /// A panel's title, its count at the right, and its sentence with the
@@ -477,7 +479,8 @@ const RANGE: f32 = 0.34;
 const GREEN: [f32; 4] = [0.42, 0.78, 0.47, 1.0];
 
 /// A fighter lesson's panel (`crate::lesson`), where the tutorial's is, with
-/// a bar at its foot that is this full. `gauges`: the coach's, and which of
+/// a bar at its foot that is this full. The sentence is in the player's
+/// language (`named_as`). `gauges`: the coach's, and which of
 /// them the sentence is about; they take the title's row where the touch
 /// controls leave little room. Gives its lower edge.
 pub(crate) fn panel(app: &App, frame: &mut Frame, title: &str, count: &str, sentence: &str, bar: Option<f32>, gauges: Option<(&[Gauge], Option<usize>)>) -> f32 {
@@ -546,7 +549,8 @@ fn draw_resume(app: &App, frame: &mut Frame) {
     let size = frame.text_size;
     let u = size / 8.0;
     let ([left, _, width, bottom], touch) = crate::pause::menu_place(app);
-    let words = typeset::split(tutorial::text("resume", 0));
+    let text = lang::say(tutorial::text("resume", 0));
+    let words = typeset::split(&text);
     let (panel_w, x, y) = if touch {
         (width - 24.0 * u, left + 12.0 * u, 0.0)
     } else {
@@ -572,7 +576,7 @@ fn draw_resume(app: &App, frame: &mut Frame) {
     frame.text(x0, y + 12.0 * u, size, tutorial::text("panel", 0), GOLD);
     let y = y + 8.0 * u + line + 6.0 * u;
     for (word, &(wx, l)) in words.iter().zip(&places) {
-        frame.text(x0 + wx, y + l as f32 * line + 4.0 * u, size, word.text, WHITE);
+        self::word(frame, word, x0 + wx, y + l as f32 * line + 4.0 * u, WHITE);
     }
 }
 
@@ -582,15 +586,15 @@ fn draw_resume(app: &App, frame: &mut Frame) {
 fn draw_end(app: &App, frame: &mut Frame) {
     let size = frame.text_size;
     let u = size / 8.0;
-    let text = tutorial::words("end", family(app)).unwrap_or_else(|| tutorial::text("end", 0));
+    let text = &lang::say(tutorial::words("end", family(app)).unwrap_or_else(|| tutorial::text("end", 0)));
     let font = render::ui::Font::DepartureMono;
     let lines = typeset::end_lines(text, frame.size.0 as f32, size, u);
-    let w = lines.iter().map(|l| font.width(l, size)).fold(0.0, f32::max);
+    let w = lines.iter().map(|l| font.width_said(l, size)).fold(0.0, f32::max);
     let line = 16.0 * u;
     let (x, y) = ((frame.size.0 as f32 - w) / 2.0, frame.size.1 as f32 * 0.3);
     frame.rect(x - 8.0 * u, y - 5.0 * u, w + 16.0 * u, size + 10.0 * u + (lines.len() - 1) as f32 * line, SHADE);
     for (i, l) in lines.iter().enumerate() {
-        frame.text((frame.size.0 as f32 - font.width(l, size)) / 2.0, y + i as f32 * line, size, l, GOLD);
+        frame.said((frame.size.0 as f32 - font.width_said(l, size)) / 2.0, y + i as f32 * line, size, l, GOLD);
     }
 }
 
@@ -642,8 +646,7 @@ fn draw_offer(app: &App, frame: &mut Frame) {
 
 /// How wide words laid out in one line are.
 fn row_width(words: &[typeset::Word], places: &[(f32, usize)], size: f32, u: f32) -> f32 {
-    let font = render::ui::Font::DepartureMono;
-    words.last().zip(places.last()).map_or(0.0, |(word, (x, _))| x + font.width(word.text, size) + if word.cap { 8.0 * u } else { 0.0 })
+    words.last().zip(places.last()).map_or(0.0, |(word, (x, _))| x + word.width(size, u))
 }
 
 /// How far down the picture the panel of a running tutorial can go,
@@ -668,9 +671,9 @@ fn word(frame: &mut Frame, word: &typeset::Word, x: f32, y: f32, color: [f32; 4]
     let size = frame.text_size;
     let u = size / 8.0;
     if !word.cap {
-        return frame.text(x, y, size, word.text, color);
+        return frame.said(x, y, size, word.text, color);
     }
-    let cw = render::ui::Font::DepartureMono.width(word.text, size) + 8.0 * u;
+    let cw = word.width(size, u);
     let (top, bottom) = (y - 3.0 * u, y + size + 3.0 * u);
     for [a, b] in [[[x, top], [x + cw, top]], [[x, bottom], [x + cw, bottom]], [[x + u / 2.0, top], [x + u / 2.0, bottom]], [[x + cw - u / 2.0, top], [x + cw - u / 2.0, bottom]]] {
         frame.line(a, b, u, CAP);

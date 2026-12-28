@@ -65,7 +65,7 @@ fn the_paused_screen_starts_moves_and_ends_the_tutorial() {
     focus_action(sim, "row", "TUTORIAL 1/24");
     key(sim, "ArrowRight");
     until(sim, 600, "the next step", |sim| tutorial(sim)["name"] == "tap");
-    assert!(pause(sim)["rows"].as_array().unwrap().iter().any(|r| r.as_str().unwrap_or("").starts_with("TUTORIAL 2/24")), "{}", pause(sim));
+    assert!(pause(sim)["rows"].as_array().unwrap().iter().any(|r| r.as_str().unwrap_or("").starts_with(&*lang::say("TUTORIAL 2/24"))), "{}", pause(sim));
 
     // END TUTORIAL: the flight the player had, on 13.
     act(sim, "row", "END TUTORIAL");

@@ -33,7 +33,16 @@ fn a_browser_without_webgpu_is_told_so() -> io::Result<()> {
         "the message is shown as the page's one thing, the loading screen gone, and nothing drawn"
     );
     in_view(chrome)?;
-    // And on a phone, upright and on its side.
+    on_a_phone(chrome)?;
+    // The text is longer in German.
+    chrome.open(&format!("http://localhost:{}/?lang=de&still&{}", server.port, page::DAY))?;
+    let said = chrome.wait_for("document.getElementById('status')?.textContent", Duration::from_secs(300))?;
+    assert!(said.as_str().is_some_and(|said| said.contains("iPadOS 26")), "the page says {said:?}");
+    on_a_phone(chrome)
+}
+
+/// The message in view on a phone, upright and on its side.
+fn on_a_phone(chrome: &mut Chrome) -> io::Result<()> {
     for (width, height) in [(390, 844), (844, 390)] {
         chrome.devtools(
             "Emulation.setDeviceMetricsOverride",

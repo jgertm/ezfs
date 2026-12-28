@@ -28,16 +28,16 @@ For options, run `bazelisk run //server -- --help`.
 | Task | Command |
 |---|---|
 | Build the server and its site | `bazelisk build //server` |
-| Restart the local server after a source change | `tools/ibazel run //server` |
-| Run the automated tests | `bazelisk test //...` |
+| Restart the local server after a change | `tools/ibazel run //server` |
+| Run the tests | `bazelisk test //...` |
 | Measure the flight model | `bazelisk run -c opt //flightlab:bench` |
 
 The [browser tests](browser/README.md) and the [gallery](gallery/README.md) draw in software. Neither needs a GPU.
 
 ## Flight controls
 
-Press `?` to show the controls. Open the pause menu to select an aircraft, [Air Combat](combat/README.md), or a [fighter lesson](lessons/README.md), change the weather, or set up a gamepad.
-[Flight settings](app/flight-settings.md) share a flight by address.
+Press `?` for the controls. Open the pause menu to select an aircraft, [Air Combat](combat/README.md), or a [fighter lesson](lessons/README.md), change the weather, or set up a gamepad.
+[Flight settings](app/flight-settings.md) share a flight by address. `?lang=de` shows [German](lang/README.md).
 
 | Control | Key |
 |---|---|

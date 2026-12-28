@@ -86,6 +86,11 @@ pub enum Cause {
 }
 
 impl Cause {
+    pub const ALL: [Cause; 16] = [
+        Cause::Cfit, Cause::LocI, Cause::LocG, Cause::Arc, Cause::Re, Cause::Usos, Cause::Ctol, Cause::Gcol,
+        Cause::ScfNp, Cause::ScfPp, Cause::Fuel, Cause::FNi, Cause::Turb, Cause::Mac, Cause::Splashed, Cause::Unk,
+    ];
+
     /// The category's code, and the word for one that was shot down.
     pub fn code(self) -> &'static str {
         match self {

@@ -23,6 +23,14 @@ Use a [browser test](../../browser/README.md) for a picture, for a browser inter
 
 Run the test with `bazelisk test //app:headless_<name>_test`.
 
+## Run a layout test in another language
+
+1. Add the test to `_TRANSLATED` in `app/BUILD.bazel`. This makes `headless_<name>_de_test`.
+2. Give English labels to `choose`, `act`, and `pick`. The helpers translate them.
+3. Use `lang::say` for each text that the test compares.
+
+The [languages](../../lang/README.md) are data. A test of a behaviour runs only in English.
+
 ## Fly a test at a fixed time step
 
 1. Add `stepped=<rate>` to the query. Each frame then moves the simulation by one step of `1/<rate>` seconds.

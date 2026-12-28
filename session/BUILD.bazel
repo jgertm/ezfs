@@ -607,7 +607,7 @@ rust_test(
 filegroup(
     name = "drawn_strings",
     srcs = glob(["src/**/*.rs"]) + ["src/tutorial.md"],
-    visibility = ["//render:__pkg__"],
+    visibility = ["//lang:__pkg__", "//render:__pkg__"],
 )
 
 # The first-flight tutorial flown end to end from the keyboard, each

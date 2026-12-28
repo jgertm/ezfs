@@ -171,7 +171,7 @@ fn build(window: &Window) {
     for (_, side) in SIDES {
         // The stick's ring, the left's one control, says what it is.
         if side == "left" {
-            html += &format!("<div class=\"tpad\" data-side=\"left\"><span>{}</span></div>", input::touch::STICK_LABEL);
+            html += &format!("<div class=\"tpad\" data-side=\"left\"><span>{}</span></div>", lang::say(input::touch::STICK_LABEL));
         }
         for control in CONTROLS {
             let name = control.name();
@@ -550,7 +550,16 @@ fn draw(app: &mut App) {
             let _ = classes.toggle_with_force("down", c.down);
             let _ = classes.toggle_with_force("on", c.on);
             if let Ok(Some(label)) = e.query_selector("span") {
-                label.set_text_content(Some(&c.label));
+                let said = lang::say(&c.label);
+                label.set_text_content(Some(&said));
+                // The words of another language can be wider than the control:
+                // a letter is 7 CSS px wide at 11 px, and 6 with `long`.
+                if lang::code().is_some() {
+                    let letters = said.lines().map(|line| line.chars().count()).max().unwrap_or(0) as f64;
+                    let room = c.rect.width() - 2.0;
+                    let _ = classes.toggle_with_force("long", letters * 7.0 > room && letters * 6.0 <= room);
+                    let _ = classes.toggle_with_force("longest", letters * 6.0 > room);
+                }
             }
             match &c.slider {
                 Some(touch::view::Slider::Yaw { offset }) => {
@@ -566,7 +575,7 @@ fn draw(app: &mut App) {
                         let _ = handle.set_attribute("style", &format!("bottom:{setting:.0}%"));
                     }
                     if let Ok(Some(w)) = e.query_selector("em") {
-                        w.set_text_content(Some(word));
+                        w.set_text_content(Some(&lang::say(word)));
                     }
                     if let Ok(Some(label)) = e.query_selector("span") {
                         let _ = label.set_attribute("style", &format!("top:{}", px(*value_top)));

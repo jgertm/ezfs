@@ -255,6 +255,8 @@ filegroup(
         ":icons",
         # The About page (//about), which the pause menu opens.
         "//about",
+        # Its texts in other languages.
+        "//lang:site",
         "//assets/aircraft:menu",
         ":shipped_assets_airports_airports",
         ":shipped_assets_airports_kpao_runways",
@@ -311,6 +313,7 @@ genrule(
     name = "index",
     srcs = [
         "page.html",
+        "//lang:pages",
         ":build_files",
         ":start_sized",
     ],
@@ -319,7 +322,7 @@ genrule(
         "build.txt",
     ],
     cmd = "$(execpath :stamp) --page $(execpath page.html) --out $(execpath index.html) --build-out $(execpath build.txt) " +
-          "--code app/app/app --sized $(execpaths :start_sized) --start app/app/app.js app/app/app_bg.wasm " + " ".join(START) + " -- $(execpaths :build_files)",
+          "--code app/app/app --sized $(execpaths :start_sized) --start app/app/app.js app/app/app_bg.wasm " + " ".join(START) + " --words $(execpaths //lang:pages) -- $(execpaths :build_files)",
     tools = [":stamp"],
     visibility = ["//gallery:__pkg__"],
 )
@@ -331,6 +334,7 @@ genrule(
     name = "index_opt",
     srcs = [
         "page.html",
+        "//lang:pages",
         ":build_files_opt",
         ":start_sized",
     ],
@@ -339,7 +343,7 @@ genrule(
         "opt/build.txt",
     ],
     cmd = "$(execpath :stamp) --page $(execpath page.html) --out $(execpath opt/index.html) --build-out $(execpath opt/build.txt) " +
-          "--code app/app/app --sized $(execpaths :start_sized) --start app/opt/app.js app/opt/app_bg.wasm " + " ".join(START) + " -- $(execpaths :build_files_opt)",
+          "--code app/app/app --sized $(execpaths :start_sized) --start app/opt/app.js app/opt/app_bg.wasm " + " ".join(START) + " --words $(execpaths //lang:pages) -- $(execpaths :build_files_opt)",
     tags = ["manual"],
     tools = [":stamp"],
     visibility = ["//deploy:__pkg__"],
@@ -364,6 +368,8 @@ filegroup(
         ":icons",
         # The About page (//about), which the pause menu opens.
         "//about",
+        # Its texts in other languages.
+        "//lang:site",
         "//assets/aircraft:menu",
         ":shipped_assets_airports_airports",
         ":shipped_assets_airports_kpao_runways",
@@ -399,6 +405,8 @@ filegroup(
         ":icons",
         # The About page (//about), which the pause menu opens.
         "//about",
+        # Its texts in other languages.
+        "//lang:site",
         # The aircraft, and the list of them the page reads.
         "//assets/aircraft",
         ":shipped_assets_geoid_egm2008",
@@ -517,6 +525,7 @@ genrule(
     name = "lifecycle_index",
     srcs = [
         "page.html",
+        "//lang:pages",
         ":start_sized",
     ] + _LIFECYCLE_FILES,
     outs = [
@@ -525,6 +534,7 @@ genrule(
     ],
     cmd = "$(execpath :stamp) --page $(execpath page.html) --out $(execpath lifecycle/index.html) --build-out $(execpath lifecycle/build.txt) " +
           "--code app/stage/stage --sized $(execpaths :start_sized) --start app/stage/stage.js app/stage/stage_bg.wasm " + " ".join([f for f in START if f != _TUTORIAL_START]) +
+          " --words $(execpaths //lang:pages)" +
           " -- " + " ".join(["$(execpaths %s)" % f for f in _LIFECYCLE_FILES]),
     tools = [":stamp"],
 )
@@ -570,5 +580,10 @@ filegroup(
 # script fills to the app's (app/progress).
 exports_files(
     ["page.html"],
-    visibility = ["//app/progress:__pkg__"],
+    visibility = ["//app/progress:__pkg__", "//lang:__pkg__"],
+)
+
+exports_files(
+    ["manifest.webmanifest"],
+    visibility = ["//lang:__pkg__"],
 )

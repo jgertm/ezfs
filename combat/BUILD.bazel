@@ -179,3 +179,10 @@ rust_test(
         "@crates//:glam",
     ],
 )
+
+# The names of the targets, for the languages (//lang).
+filegroup(
+    name = "drawn_strings",
+    srcs = ["src/round.rs"],
+    visibility = ["//lang:__pkg__"],
+)

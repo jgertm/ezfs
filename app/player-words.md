@@ -84,3 +84,55 @@ The crash causes keep the end `-ed`. Resume, New round, Exit, and Auto rudder ar
 | trades | changes |
 | world-wide | for the full world |
 | your turn | now fly |
+
+## German
+
+Each new or changed text needs its German text. Without it, the build of `//lang` fails and gives the file to change.
+See the [languages](../lang/README.md).
+
+1. Write for an elderly person who has never flown and who reads no English.
+2. Use complete, natural sentences and the polite "Sie". Do not translate word for word.
+3. Give the reason or the effect if a technical name is not clear from the sentence.
+4. Write ä, ö, ü, and ß. The menu font changes ß to SS in capitals.
+5. Use a decimal comma. Keep knots and feet, because the instruments show them.
+6. Use one German name for each English name.
+
+| English | German |
+|---|---|
+| Aileron | Querruder |
+| Airbrake | Bremsklappe |
+| Airspeed (IAS) | Tempo |
+| Aircraft Actions | Mehr Funktionen |
+| Altitude | Höhe |
+| Angle of attack | Anstellwinkel |
+| Autopilot | Autopilot (AP) |
+| Autothrottle | Automatisches Gas, Autogas |
+| Bank | Schräglage |
+| Brake | Bremse |
+| Camera | Kamera |
+| Centre view | Blick voraus |
+| Crosswind, headwind | Seitenwind, Gegenwind |
+| D-pad | Steuerkreuz |
+| Diamond | Raute |
+| Elevator | Höhenruder |
+| Enemy | Gegner |
+| Engine power | Motorleistung |
+| Fighter lessons | Luftkampfübungen |
+| Final approach | Endanflug |
+| Flaps | Klappen |
+| Gear | Fahrwerk |
+| Go-around | Durchstarten |
+| Gold mark | Goldene Marke |
+| Haze | Dunst |
+| Heading | Kurs |
+| Level trim | Automatisch trimmen, Auto-Trimmung |
+| Marine layer | Seenebel |
+| Rudder | Seitenruder |
+| Runway | Landebahn |
+| Stall | Strömungsabriss |
+| Stick | Steuerknüppel |
+| Throttle | Gas |
+| Trim | Trimmung |
+| Tutorial | Flugstunde |
+| Vertical speed | Steigen |
+| Weight & balance | Beladung |

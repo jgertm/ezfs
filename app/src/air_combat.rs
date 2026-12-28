@@ -598,28 +598,39 @@ fn meet(a: [f32; 4], b: [f32; 4]) -> bool {
 /// Where a warning of letters `size` tall goes: its lines, each with its left
 /// edge and top. It is in the middle, `top` down the picture. In Air Combat
 /// it goes below the score and HEALTH if it would lie on them, and it has
-/// two lines or more beside the radar if it would lie on that.
+/// two lines or more beside the radar if it would lie on that. So has one
+/// that is wider than the picture.
 #[cfg(not(stage))]
 pub(crate) fn warning(app: &App, frame: &Frame, words: &str, size: f32, top: f32) -> Vec<(String, f32, f32)> {
     let (w, u, font) = (frame.size.0 as f32, frame.text_size / 8.0, Font::DepartureMono);
-    let wide = font.width(words, size);
-    let place = |top: f32| [(w - wide) / 2.0, top, wide, size + 6.0 * u];
-    let whole = |top: f32| vec![(words.to_string(), (w - wide) / 2.0, top)];
+    let words = &*lang::say(words);
+    let within = |left: f32, right: f32, top: f32| -> Vec<(String, f32, f32)> {
+        let lines = broken(words, size, right - left).into_iter().enumerate();
+        lines.map(|(i, line)| { let x = (left + right - font.width_said(&line, size)) / 2.0; (line, x, top + i as f32 * (size + 6.0 * u)) }).collect()
+    };
+    let whole = |top: f32| within(0.0, w, top);
+    let wide = font.width_said(words, size).min(w);
+    let tall = broken(words, size, w).len() as f32 * (size + 6.0 * u);
+    let place = |top: f32| [(w - wide) / 2.0, top, wide, tall];
     let Some(c) = app.combat.as_ref() else { return whole(top) };
     let (_, _, rows) = score(app, frame, c);
     let top = if meet(place(top), rows) { rows[1] + rows[3] } else { top };
     let Some(radar) = radar_box(app, frame).filter(|r| meet(place(top), *r)) else { return whole(top) };
     // In the room to the left of the radar, below the rows there.
     let (left, right) = (rows[0], radar[0] - 6.0 * u);
-    let lines = words.split(' ').fold(Vec::<String>::new(), |mut lines, word| {
+    within(left, right, top.max(rows[1] + rows[3]))
+}
+
+/// `words`, in the player's language, in lines of letters `size` tall, `room`
+/// wide at most.
+pub(crate) fn broken(words: &str, size: f32, room: f32) -> Vec<String> {
+    words.split(' ').fold(Vec::new(), |mut lines: Vec<String>, word| {
         match lines.last_mut() {
-            Some(line) if font.width(&format!("{line} {word}"), size) <= right - left => *line = format!("{line} {word}"),
+            Some(line) if Font::DepartureMono.width_said(&format!("{line} {word}"), size) <= room => *line = format!("{line} {word}"),
             _ => lines.push(word.to_string()),
         }
         lines
-    });
-    let top = top.max(rows[1] + rows[3]);
-    lines.into_iter().enumerate().map(|(i, line)| { let x = (left + right - font.width(&line, size)) / 2.0; (line, x, top + i as f32 * (size + 6.0 * u)) }).collect()
+    })
 }
 
 /// The places of a warning's lines, the score and the radar, for the tests.
@@ -627,7 +638,7 @@ pub(crate) fn warning(app: &App, frame: &Frame, words: &str, size: f32, top: f32
 pub(crate) fn warning_places(app: &App, frame: &Frame, words: &str) -> Option<(Vec<[f32; 4]>, [f32; 4], [f32; 4])> {
     let size = 2.0 * frame.text_size;
     let lines = warning(app, frame, words, size, crate::pause::warning_top(app, frame));
-    let lines = lines.into_iter().map(|(line, x, y)| [x, y, Font::DepartureMono.width(&line, size), size]).collect();
+    let lines = lines.into_iter().map(|(line, x, y)| [x, y, Font::DepartureMono.width_said(&line, size), size]).collect();
     Some((lines, score(app, frame, app.combat.as_ref()?).2, radar_box(app, frame)?))
 }
 

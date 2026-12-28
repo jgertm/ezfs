@@ -53,6 +53,16 @@ pub struct Crate {
     pub licence: String,
 }
 
+/// The menu's font, which is credited first and is not one of the
+/// build's sources.
+pub const FONT: (&str, &str, &str, &str) = ("Departure Mono", "Helena Zhang", "SIL OFL 1.1", "https://departuremono.com/");
+
+/// What is a name in the credits, for `lang::names`.
+pub fn names(credits: &Credits) -> impl Iterator<Item = &str> {
+    let sources = credits.sources.iter().flat_map(|s| [&s.name, &s.provider, &s.licence, &s.licence_short].into_iter().chain(&s.attribution));
+    sources.chain(credits.crates.iter().flat_map(|c| [&c.name, &c.version, &c.licence])).map(String::as_str).chain([FONT.0, FONT.1, FONT.2])
+}
+
 fn link(address: &str, text: &str) -> String {
     format!(r#"<a href="{}" target="_blank" rel="noopener">{}</a>"#, escape(address), escape(text))
 }

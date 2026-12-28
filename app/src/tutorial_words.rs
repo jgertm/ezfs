@@ -69,6 +69,15 @@ pub struct Word<'a> {
     pub joined: bool,
 }
 
+impl Word<'_> {
+    /// How wide the word is. The sentence is in the player's language
+    /// before it is split; the name in a keycap is not.
+    pub fn width(&self, size: f32, u: f32) -> f32 {
+        let font = render::ui::Font::DepartureMono;
+        if self.cap { font.width(self.text, size) + 8.0 * u } else { font.width_said(self.text, size) }
+    }
+}
+
 /// The words of `sentence`, a `[name]` a keycap.
 pub fn split(sentence: &str) -> Vec<Word<'_>> {
     let mut out = Vec::new();
@@ -106,11 +115,10 @@ fn step(words: &[Word], i: usize) -> bool {
 /// on a line of its own: each word's place from the first line's left, and
 /// the number of lines.
 pub fn lay_out(words: &[Word], width: f32, size: f32, u: f32) -> (Vec<(f32, usize)>, usize) {
-    let font = render::ui::Font::DepartureMono;
     let space = 7.0 * u;
     let (mut x, mut line, mut out) = (0.0, 0, Vec::new());
     for (i, word) in words.iter().enumerate() {
-        let w = font.width(word.text, size) + if word.cap { 8.0 * u } else { 0.0 };
+        let w = word.width(size, u);
         let gap = if i == 0 || word.joined { 0.0 } else { space };
         if step(words, i) || x > 0.0 && x + gap + w > width && !word.joined {
             (x, line) = (0.0, line + 1);
@@ -164,6 +172,17 @@ mod tests {
     /// these fits, so that the list only shrinks.
     const LONG: &[(&str, &str)] = &[];
 
+    /// Runs `test` in English and in each other language: the build gives
+    /// their catalogues (`LANGUAGES`).
+    fn in_each_language(test: impl Fn(&str)) {
+        test("en");
+        for path in std::env::var("LANGUAGES").expect("LANGUAGES is set by the build").split(' ') {
+            lang::set(Some((path, &std::fs::read_to_string(path).unwrap()))).unwrap();
+            test(path);
+        }
+        lang::set(None).unwrap();
+    }
+
     #[test]
     fn each_step_of_a_procedure_starts_a_line() {
         let lines = |text: &str| end_lines(text, 1000.0, 8.0, 1.0);
@@ -174,6 +193,10 @@ mod tests {
     /// The names and the values of the coach's gauges, on two lines if need be.
     #[test]
     fn the_coach_s_gauges_fit_on_every_screen() {
+        in_each_language(gauges_fit);
+    }
+
+    fn gauges_fit(language: &str) {
         let touch = reach::devices().into_iter().map(|d| {
             let r = Layout::on(d.screen, d.width, d.height, d.insets, Mode::Flight).band(band(true) as f64);
             (d.name, (r.right - r.left) as f32)
@@ -185,7 +208,7 @@ mod tests {
             for all in [&COACH[..], &BREAK[..], &ARRIVAL[..]] {
                 let wide = gauge(inner(width(column, 1.0), 1.0), 1.0, all.len());
                 for what in all.iter().flat_map(|(name, most)| [name, most]) {
-                    assert!(font.width(what, 8.0) <= wide, "{name}: {what} does not fit in {wide}");
+                    assert!(font.width(what, 8.0) <= wide, "{language}, {name}: {what} does not fit in {wide}");
                 }
                 assert!(!name.starts_with("Deck") || beside(all, wide, 8.0, 1.0), "{name}: one line");
             }
@@ -196,6 +219,10 @@ mod tests {
     /// control named as every pad prints it, in `LINES` lines.
     #[test]
     fn every_lesson_s_sentence_fits_on_every_screen() {
+        in_each_language(lessons_fit);
+    }
+
+    fn lessons_fit(language: &str) {
         let pads = [Pad::Deck, Pad::Xbox, Pad::PlayStation, Pad::Nintendo, Pad::Generic];
         let touch = reach::devices().into_iter().map(|d| {
             let r = Layout::on(d.screen, d.width, d.height, d.insets, Mode::Flight).band(band(true) as f64);
@@ -206,10 +233,11 @@ mod tests {
         for (name, column, family) in &screens {
             for (id, words) in lessons::words::all(*family) {
                 let words = &words.replace("{much}", "9950 FT").replace("{time}", "99").replace("{side}", "RIGHT").replace("{g}", "9.9").replace("{of}", "9.9");
+                let words = &lang::say(words);
                 let named = if *family == Family::Pad { pads.iter().map(|&p| for_pad(words, p)).collect() } else { vec![words.to_string()] };
                 let lines = named.iter().map(|w| lay_out(&split(w), inner(width(*column, 1.0), 1.0), 8.0, 1.0).1).max().unwrap_or(0);
                 if lines > LINES {
-                    faults.push(format!("{name}, {family:?}, {id}: {lines} lines: {words}"));
+                    faults.push(format!("{language}, {name}, {family:?}, {id}: {lines} lines: {words}"));
                 }
             }
         }
@@ -234,6 +262,7 @@ mod tests {
             let advice = Advice::ALL.into_iter().filter(|a| coached || trims && a.part() == 3).filter_map(|a| words(a.section(), family)).map(|w| (w.replace("{hdg}", "360").replace("{thr}", "100"), column));
             let cards = session::tutorial::cards(s.id).map(|w| (w.to_string(), cards));
             for (sentence, column) in sentences.chain(advice).chain(cards) {
+                let sentence = lang::say(&sentence).into_owned();
                 let named: Vec<String> = if family == Family::Pad { pads.iter().map(|&p| for_pad(&sentence, p)).collect() } else { vec![sentence.clone()] };
                 let n = named.iter().map(|w| lay_out(&split(w), inner(width(column, 1.0), 1.0), 8.0, 1.0).1).max().unwrap_or(0);
                 out.push((s.name, n, sentence));
@@ -244,6 +273,10 @@ mod tests {
 
     #[test]
     fn every_sentence_fits_on_every_screen() {
+        in_each_language(sentences_fit);
+    }
+
+    fn sentences_fit(language: &str) {
         let mut screens: Vec<(String, Option<Layout>, f32, Family)> = SCREENS.iter().map(|&(n, w, f)| (n.to_string(), None, w, f)).collect();
         for d in reach::devices() {
             screens.push((d.name.to_string(), Some(Layout::on(d.screen, d.width, d.height, d.insets, Mode::Flight)), d.width as f32, Family::Touch));
@@ -257,17 +290,17 @@ mod tests {
             for (step, n, sentence) in lines(intro, steps, cards, *family) {
                 let known = LONG.contains(&(name.as_str(), step));
                 if (n > LINES) != known {
-                    faults.push(format!("{name}, {family:?}, {step}: {n} lines{}: {sentence}", if known { ", listed as too long" } else { "" }));
+                    faults.push(format!("{language}, {name}, {family:?}, {step}: {n} lines{}: {sentence}", if known { ", listed as too long" } else { "" }));
                 }
             }
         }
         // The end's line, centred over the picture: `LINES` at most.
         for (name, layout, w, family) in &screens {
             let screen = layout.as_ref().map_or(*w, |l| l.width as f32);
-            let text = words("end", *family).unwrap_or_else(|| session::tutorial::text("end", 0));
-            let n = end_lines(text, screen, 8.0, 1.0).len();
+            let text = lang::say(words("end", *family).unwrap_or_else(|| session::tutorial::text("end", 0)));
+            let n = end_lines(&text, screen, 8.0, 1.0).len();
             if n > LINES {
-                faults.push(format!("{name}, {family:?}, end: {n} lines: {text}"));
+                faults.push(format!("{language}, {name}, {family:?}, end: {n} lines: {text}"));
             }
         }
         assert!(faults.is_empty(), "{}", faults.join("\n"));

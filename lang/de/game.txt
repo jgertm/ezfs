@@ -1,0 +1,1532 @@
+# The game: menus, buttons, the flight screen, messages, and the page.
+decimal mark
+= ,
+
+# The load screen and the page.
+Step 1 / 3
+= Schritt 1 / 3
+
+Step {} / {}
+= Schritt {} / {}
+
+Reload
+= Neu laden
+
+Default start
+= Von vorn beginnen
+
+memory
+= Speicher
+
+The simulator stopped. Reload the page.
+= Das Spiel wurde unerwartet beendet. Bitte laden Sie die Seite neu.
+
+No WebGPU\nNeeds         WebGPU\nBrowsers      Chrome, Edge, Safari; Firefox on a computer\nThis browser  no WebGPU
+= Das Spiel läuft hier leider nicht: Dieser Browser ist zu alt.\n\nAuf dem iPad: Öffnen Sie „Einstellungen“, dann „Allgemein“, dann „Softwareupdate“. Das Spiel braucht iPadOS 26 oder neuer.\n\nAuf dem Computer: Benutzen Sie Chrome, Edge oder Safari in der neuesten Version.
+
+unknown
+= unbekannt
+
+The picture stopped {} s ago. Reload the page.
+= Das Bild steht seit {} s still. Bitte laden Sie die Seite neu.
+
+No connection
+= Keine Verbindung
+
+Recording
+= Aufzeichnung
+
+Start
+= Start
+
+Download
+= Laden
+
+Compile
+= Vorbereiten
+
+Draw
+= Zeichnen
+
+Ready
+= Fertig
+
+# The flight screen.
+NO CONNECTION
+= KEINE VERBINDUNG
+
+WAIT FOR THE TERRAIN
+= LANDSCHAFT WIRD GELADEN
+
+IAS KT
+= TEMPO KT
+
+ALT FT
+= HÖHE FT
+
+HDG
+= KURS
+
+VS FPM
+= STEIGEN
+
+THR %
+= GAS %
+
+COLLECTIVE %
+= PITCH %
+
+ROTOR %
+= ROTOR %
+
+TRIM
+= TRIMMUNG
+
+FLAPS
+= KLAPPEN
+
+GEAR
+= FAHRWERK
+
+AIRBRAKE
+= BREMSKLAPPE
+
+DOWN
+= UNTEN
+
+TRANSIT
+= FÄHRT
+
+BRAKES
+= BREMSEN
+
+CLICK FOR SOUND
+= FÜR TON HIER KLICKEN
+
+{} FPS
+= {} BILDER/S
+
+TAP TO FLY AGAIN
+= TIPPEN SIE, UM NEU ZU STARTEN
+
+PRESS {again} TO FLY AGAIN
+= DRÜCKEN SIE {again}, UM NEU ZU STARTEN
+
+ENTER
+= EINGABE
+
+PAUSED
+= PAUSE
+
+ROTOR STALL
+= STRÖMUNGSABRISS AM ROTOR
+
+LOW ROTOR RPM
+= ROTORDREHZAHL ZU NIEDRIG
+
+ROTOR OVERSPEED
+= ROTORDREHZAHL ZU HOCH
+
+STALL
+= STRÖMUNGSABRISS
+
+OUT OF FUEL
+= DER TANK IST LEER
+
+OVER G
+= ZU HOHE BELASTUNG
+
+OVERSPEED
+= ZU SCHNELL
+
+FLAPS OVERSPEED
+= ZU SCHNELL FÜR DIE KLAPPEN
+
+GEAR OVERSPEED
+= ZU SCHNELL FÜR DAS FAHRWERK
+
+LOW FUEL
+= WENIG TREIBSTOFF
+
+FIRE
+= FEUER
+
+MAIN ROTOR LOST
+= HAUPTROTOR ABGERISSEN
+
+TAIL ROTOR LOST
+= HECKROTOR ABGERISSEN
+
+LEFT WING LOST
+= LINKER FLÜGEL ABGERISSEN
+
+RIGHT WING LOST
+= RECHTER FLÜGEL ABGERISSEN
+
+LEFT TAIL LOST
+= LINKES HÖHENLEITWERK ABGERISSEN
+
+RIGHT TAIL LOST
+= RECHTES HÖHENLEITWERK ABGERISSEN
+
+FIN LOST
+= SEITENLEITWERK ABGERISSEN
+
+ELEVATOR LOST
+= HÖHENRUDER ABGERISSEN
+
+PROPELLER LOST
+= PROPELLER ABGERISSEN
+
+ENGINE FAILED
+= MOTOR AUSGEFALLEN
+
+ENGINE 2 FAILED
+= MOTOR 2 AUSGEFALLEN
+
+ENGINE 3 FAILED
+= MOTOR 3 AUSGEFALLEN
+
+ENGINE 4 FAILED
+= MOTOR 4 AUSGEFALLEN
+
+RUDDER LOST
+= SEITENRUDER ABGERISSEN
+
+LEFT AILERON LOST
+= LINKES QUERRUDER ABGERISSEN
+
+RIGHT AILERON LOST
+= RECHTES QUERRUDER ABGERISSEN
+
+LEFT WING TIP LOST
+= LINKE FLÜGELSPITZE ABGERISSEN
+
+RIGHT WING TIP LOST
+= RECHTE FLÜGELSPITZE ABGERISSEN
+
+LEFT FLAP LOST
+= LINKE LANDEKLAPPE ABGERISSEN
+
+RIGHT FLAP LOST
+= RECHTE LANDEKLAPPE ABGERISSEN
+
+GEAR LEG LOST
+= FAHRWERKSBEIN ABGERISSEN
+
+LEFT GEAR LOST
+= LINKES FAHRWERK ABGERISSEN
+
+RIGHT GEAR LOST
+= RECHTES FAHRWERK ABGERISSEN
+
+# The line of the autopilot.
+HDG {}
+= KURS {}
+
+LVL
+= GERADEAUS
+
+ALT {to}
+= HÖHE {to}
+
+ALT CAP {to}
+= ABFANGEN {to}
+
+SEL {to}
+= GEWÄHLT {to}
+
+VS {}
+= STEIGEN {}
+
+FLC {}
+= TEMPO {}
+
+ALT
+= HÖHE
+
+LOW POWER
+= ZU WENIG LEISTUNG
+
+TOO FAST
+= ZU SCHNELL
+
+HIGH POWER
+= ZU VIEL LEISTUNG
+
+STALL MARGIN
+= FAST ZU LANGSAM
+
+SPEED LIMIT
+= TEMPOGRENZE
+
+AT
+= AUTOGAS
+
+AT {}
+= AUTOGAS {}
+
+AT CLIMB
+= AUTOGAS VOLL
+
+AT IDLE
+= AUTOGAS LEERLAUF
+
+# The tutorial's and the lessons' panels.
+ALTITUDE
+= HÖHE
+
+AIRSPEED
+= TEMPO
+
+AIM
+= ZIEL
+
+DISTANCE
+= ABSTAND
+
+HEADING
+= KURS
+
+LEFT
+= LINKS
+
+RIGHT
+= RECHTS
+
+# The touch controls.
+BRAKE
+= BREMSE
+
+BACK
+= ZURÜCK
+
+CLOSE
+= ZU
+
+RESUME
+= WEITER
+
+ACTIONS
+= MEHR
+
+VIEW
+= KAMERA
+
+CENTRE\nVIEW
+= BLICK\nVORAUS
+
+PAUSE
+= PAUSE
+
+TRIM\nDN
+= TRIMM\nRUNTER
+
+TRIM\nUP
+= TRIMM\nHOCH
+
+LEVEL\nTRIM
+= TRIMM\nAUTO
+
+FLAPS\nUP
+= KLAPPEN\nHOCH
+
+FLAPS\nDN
+= KLAPPEN\nRUNTER
+
+THROTTLE
+= GAS
+
+< RUDDER >
+= < SEITENRUDER >
+
+FULL\nSCREEN
+= VOLL-\nBILD
+
+COLL
+= PITCH
+
+TRIM\nHERE
+= TRIMM\nHIER
+
+GRIP\nOPEN
+= GRIFF\nAUF
+
+GRIP\nCLOSE
+= GRIFF\nZU
+
+GEAR\n{}
+= FAHRWERK\n{}
+
+{}\nPARK
+= {}\nFEST
+
+PITCH · ROLL
+= STEUERKNÜPPEL
+
+# The drawing of a gamepad.
+RUDDER ◄
+= SEITENRUDER ◄
+
+RUDDER ►
+= SEITENRUDER ►
+
+THROTTLE −
+= GAS −
+
+THROTTLE +
+= GAS +
+
+RESTART
+= NEUSTART
+
+LEVEL TRIM
+= AUTO-TRIMMUNG
+
+CAMERA
+= KAMERA
+
+LOOK
+= BLICK
+
+CENTRE VIEW
+= BLICK VORAUS
+
+RUDDER
+= SEITENRUDER
+
+AILERON TRIM
+= QUERTRIMMUNG
+
+RUDDER TRIM
+= SEITENTRIMMUNG
+
+AUTOPILOT
+= AUTOPILOT
+
+LIVE
+= JETZT
+
+NO GAMEPAD
+= KEIN GAMEPAD
+
+L STICK
+= L STICK
+
+R STICK
+= R STICK
+
+AIRCRAFT
+= FLUGZEUG
+
+ELEV
+= HÖHE
+
+AIL
+= QUER
+
+RUD
+= SEITE
+
+THR
+= GAS
+
+BRK
+= BREMSE
+
+RAW
+= ROH
+
+OUT
+= OFFEN
+
+IN
+= ZU
+
+# The keys at the foot of a menu.
+D-PAD
+= STEUERKREUZ
+
+HAT
+= KREUZ
+
+MOVE
+= BEWEGEN
+
+ZOOM
+= ZOOM
+
+SELECT
+= WÄHLEN
+
+CHANGE
+= ÄNDERN
+
+ESC
+= ESC
+
+ERASE
+= LÖSCHEN
+
+DONE
+= FERTIG
+
+CANCEL
+= ABBRECHEN
+
+TYPE
+= SCHREIBEN
+
+KEY
+= TASTE
+
+PART
+= TEIL
+
+STEP
+= SCHRITT
+
+PART, STEP
+= TEIL, SCHRITT
+
+MAP
+= KARTE
+
+# The pause menu.
+Paused
+= Pause
+
+PAUSED   {}
+= PAUSE   {}
+
+Menu
+= Menü
+
+Aircraft
+= Flugzeug
+
+Airport
+= Flughafen
+
+Nearby
+= In der Nähe
+
+Weather
+= Wetter
+
+Haze
+= Dunst
+
+Time
+= Zeit
+
+Weight & balance
+= Beladung
+
+Fighter lessons
+= Luftkampfübungen
+
+Controls
+= Steuerung
+
+Keys
+= Tasten
+
+Gamepad
+= Gamepad
+
+Credits
+= Quellen
+
+Source
+= Quelle
+
+Rust crates
+= Rust-Pakete
+
+Resume
+= Weiter
+
+Apply changes and resume
+= Änderungen übernehmen und weiter
+
+New round
+= Neue Runde
+
+Mode
+= Modus
+
+Free flight
+= Freier Flug
+
+Air Combat
+= Luftkampf
+
+Enemy fire
+= Gegner schießen
+
+Restart on runway
+= Neustart auf der Landebahn
+
+Restart on final
+= Neustart im Endanflug
+
+Open ADS-B link
+= ADS-B-Link öffnen
+
+Open recorded flight
+= Aufgezeichneten Flug öffnen
+
+Sound
+= Ton
+
+Damage
+= Schäden
+
+Full screen
+= Vollbild
+
+About
+= Über ezfs
+
+Discard changes
+= Änderungen verwerfen
+
+Exit
+= Beenden
+
+no guns
+= keine Waffen
+
+Armament
+= Bewaffnung
+
+Code
+= Kürzel
+
+Runway {}
+= Landebahn {}
+
+HEAD {:.0}
+= GEGENWIND {:.0}
+
+TAIL {:.0}
+= RÜCKENWIND {:.0}
+
+{along} · CROSS {:.0}{side}
+= {along} · SEITENWIND {:.0}{side}
+
+No airports within {NEARBY_AIRPORT_RADIUS_NM} NM
+= Kein Flughafen im Umkreis von {NEARBY_AIRPORT_RADIUS_NM} NM
+
+Wait for the airport list.
+= Bitte warten Sie auf die Flughafenliste.
+
+The airport list is not available.
+= Die Flughafenliste ist nicht verfügbar.
+
+Wind from
+= Wind aus
+
+Wind speed
+= Windstärke
+
+Turbulence
+= Turbulenz
+
+Temperature
+= Temperatur
+
+Pressure
+= Luftdruck
+
+Visibility
+= Sichtweite
+
+Clouds
+= Wolken
+
+Marine layer
+= Seenebel
+
+Preset
+= Vorlage
+
+Custom
+= Eigene Werte
+
+Clear and calm
+= Klar und windstill
+
+Coastal marine layer
+= Küstennebel
+
+Scattered cumulus
+= Einzelne Haufenwolken
+
+Rain showers
+= Regenschauer
+
+High scattered cirrus
+= Hohe Schleierwolken
+
+End lesson
+= Übung beenden
+
+Type
+= Art
+
+Height
+= Höhe
+
+Optical depth
+= Optische Dicke
+
+Continental clean
+= Festland, klar
+
+Continental average
+= Festland, normal
+
+Continental polluted
+= Festland, trüb
+
+Urban
+= Stadt
+
+Desert
+= Wüste
+
+Maritime clean
+= Meer, klar
+
+Maritime polluted
+= Meer, trüb
+
+Maritime tropical
+= Meer, tropisch
+
+Arctic
+= Arktis
+
+Antarctic
+= Antarktis
+
+Date
+= Datum
+
+Z SUN {elevation:+.0}°
+= Z SONNE {elevation:+.0}°
+
+Dawn
+= Morgendämmerung
+
+Noon
+= Mittag
+
+Dusk
+= Abenddämmerung
+
+Night
+= Nacht
+
+Weight
+= Gewicht
+
+CG
+= Schwerpunkt
+
+{} AFT OF DATUM
+= {} HINTER BEZUGSPUNKT
+
+Left fuel
+= Tank links
+
+Right fuel
+= Tank rechts
+
+Left wing tank
+= Flügeltank links
+
+Right wing tank
+= Flügeltank rechts
+
+Left main tank
+= Haupttank links
+
+Right main tank
+= Haupttank rechts
+
+{:.0} {} too heavy
+= {:.0} {} zu schwer
+
+CG {:.1} {} too far {side}
+= Schwerpunkt {:.1} {} zu weit {side}
+
+too heavy: {name}
+= zu schwer: {name}
+
+Limits
+= Grenzen
+
+This aircraft has no loading data.
+= Für dieses Flugzeug gibt es keine Beladungsdaten.
+
+Set up gamepad
+= Gamepad einrichten
+
+By
+= Von
+
+Licence
+= Lizenz
+
+Used for
+= Benutzt für
+
+Changes
+= Änderungen
+
+Credit
+= Nennung
+
+Terms
+= Bedingungen
+
+{staged} CHANGED
+= {staged} GEÄNDERT
+
+{ft:.0} FT
+= {ft:.0} FT
+
+FLY HERE
+= HIER FLIEGEN
+
+{code} RWY {end}
+= {code} LANDEBAHN {end}
+
+# Messages of the menu.
+The simulator cannot load the airport list: {e:?}
+= Die Flughafenliste lässt sich nicht laden: {e:?}
+
+The picture is too large.
+= Das Bild ist zu groß.
+
+The program cannot read this picture format.
+= Dieses Bildformat lässt sich nicht lesen.
+
+The simulator cannot show the picture: {e:?}
+= Das Bild lässt sich nicht anzeigen: {e:?}
+
+The link did not open: {e:?}
+= Der Link ließ sich nicht öffnen: {e:?}
+
+Wait for the aircraft data.
+= Bitte warten Sie auf die Daten des Flugzeugs.
+
+The simulator does not have this airport.
+= Diesen Flughafen gibt es hier nicht.
+
+Enter a code of four letters.
+= Geben Sie ein Kürzel aus vier Buchstaben ein.
+
+There is no {name} on this day.
+= An diesem Tag gibt es diese Tageszeit nicht: {name}
+
+Select an aircraft with guns.
+= Wählen Sie ein Flugzeug mit Waffen.
+
+Wait until the simulator applies the changes.
+= Bitte warten Sie, bis die Änderungen übernommen sind.
+
+Select an airport.
+= Wählen Sie einen Flughafen.
+
+This airport does not have this runway.
+= Diese Landebahn gibt es an diesem Flughafen nicht.
+
+Enter a correct date and time in UTC.
+= Geben Sie ein richtiges Datum und eine richtige Uhrzeit in UTC ein.
+
+The flight did not resume: {e:?}
+= Der Flug ließ sich nicht fortsetzen: {e:?}
+
+# How the controls feel.
+Feel
+= Gefühl
+
+Relaxed
+= Sanft
+
+Standard
+= Normal
+
+Direct
+= Direkt
+
+Dead zone
+= Totbereich
+
+Curve
+= Kennlinie
+
+Snap
+= Einrasten
+
+Trigger dead zone
+= Totbereich Trigger
+
+Twist dead zone
+= Totbereich Drehachse
+
+Look speed
+= Blicktempo
+
+Stick size
+= Größe Steuerknüppel
+
+Travel
+= Mausweg
+
+Invert pitch
+= Hoch/runter umkehren
+
+Invert roll
+= Links/rechts umkehren
+
+Invert rudder
+= Seitenruder umkehren
+
+Invert throttle
+= Gas umkehren
+
+Invert look ↔
+= Blick ↔ umkehren
+
+Invert look ↕
+= Blick ↕ umkehren
+
+Invert wheel
+= Mausrad umkehren
+
+Reset all
+= Alles zurücksetzen
+
+# Aircraft Actions.
+{aircraft} / AUTOPILOT
+= {aircraft} / AUTOPILOT
+
+Throttle
+= Gasdrehgriff
+
+Governor
+= Drehzahlregler
+
+Cyclic forward/aft
+= Steuerknüppel vor/zurück
+
+Cyclic left/right
+= Steuerknüppel links/rechts
+
+Pedals
+= Pedale
+
+Gear
+= Fahrwerk
+
+Airbrake
+= Bremsklappe
+
+Reverse
+= Schubumkehr
+
+Autobrake
+= Automatische Bremse
+
+Nav & strobe
+= Positionslichter
+
+Landing & taxi
+= Landelichter
+
+Map range
+= Kartenbereich
+
+Flaps
+= Klappen
+
+Pitch trim
+= Höhentrimmung
+
+Level trim
+= Automatisch trimmen
+
+Autopilot
+= Autopilot
+
+on ›
+= an ›
+
+off ›
+= aus ›
+
+‹ Back
+= ‹ Zurück
+
+Lateral mode
+= Richtung
+
+Heading
+= Kurs
+
+Vertical mode
+= Steigen und Sinken
+
+Altitude
+= Flughöhe
+
+Vert speed
+= Steigrate
+
+Speed
+= Tempo
+
+Autothrottle
+= Automatisches Gas
+
+Aileron trim
+= Quertrimmung
+
+Rudder trim
+= Seitentrimmung
+
+Yaw damper
+= Gierdämpfer
+
+Auto rudder
+= Automatisches Seitenruder
+
+FLC
+= TEMPO
+
+VS
+= STEIGEN
+
+wings level
+= geradeaus
+
+to the heading
+= auf den Kurs
+
+along the path
+= auf dem Pfad
+
+level off
+= abfangen
+
+hold altitude
+= Höhe halten
+
+at vertical speed
+= mit Steigrate
+
+at speed
+= mit Tempo
+
+AWAY
+= WEG DAVON
+
+CAP
+= ABFANGEN
+
+ARMED
+= BEREIT
+
+HOLD
+= HALTEN
+
+by pitch
+= mit der Nase
+
+by power
+= mit dem Gas
+
+not held
+= nicht gehalten
+
+# Air Combat.
+BALLOON
+= BALLON
+
+ZEPPELIN
+= ZEPPELIN
+
+ENEMY
+= GEGNER
+
+{name} DOWN
+= {name} ABGESCHOSSEN
+
+{name} DOWN  X{times}
+= {name} ABGESCHOSSEN  X{times}
+
+SCORE
+= PUNKTE
+
+TARGETS
+= ZIELE
+
+TIME
+= ZEIT
+
+WAVE
+= WELLE
+
+WAVE {number}
+= WELLE {number}
+
+HEALTH
+= ZUSTAND
+
+SKY CLEAR
+= HIMMEL FREI
+
+AIRCRAFT LOST
+= FLUGZEUG VERLOREN
+
+TIME BONUS
+= ZEITBONUS
+
+NEW ROUND
+= NEUE RUNDE
+
+{nm:.1} NM
+= {nm:.1} NM
+
+# The names of the loads.
+Forward cabin
+= Kabine vorn
+
+Aft cabin
+= Kabine hinten
+
+Forward hold
+= Frachtraum vorn
+
+Aft hold
+= Frachtraum hinten
+
+Main tanks
+= Haupttanks
+
+Centre tank
+= Mitteltank
+
+Zero fuel weight
+= Gewicht ohne Treibstoff
+
+Pilot
+= Pilot
+
+Fuel
+= Treibstoff
+
+Pilot and front passenger
+= Pilot und Fluggast vorn
+
+Rear passengers
+= Fluggäste hinten
+
+Baggage
+= Gepäck
+
+Baggage area 1
+= Gepäckraum 1
+
+Baggage area 2
+= Gepäckraum 2
+
+Baggage areas 1 and 2 together
+= Gepäckräume 1 und 2 zusammen
+
+Wing tanks
+= Flügeltanks
+
+Main fuel
+= Haupttank
+
+Front pilot
+= Pilot vorn
+
+Rear pilot
+= Pilot hinten
+
+Passenger
+= Fluggast
+
+Baggage, right
+= Gepäck rechts
+
+Baggage, left
+= Gepäck links
+
+Auxiliary fuel
+= Zusatztank
+
+Left fuel system
+= Linkes Tanksystem
+
+Right fuel system
+= Rechtes Tanksystem
+
+CLEAN
+= OHNE WAFFEN
+
+MINIGUN POD
+= MINIGUN-BEHÄLTER
+
+# Recorded flights.
+The recording does not give the aircraft type.
+= Die Aufzeichnung nennt den Flugzeugtyp nicht.
+
+The simulator does not have the aircraft type {icao_type}.
+= Den Flugzeugtyp {icao_type} gibt es hier nicht.
+
+This device does not have the recording.
+= Die Aufzeichnung ist nicht auf diesem Gerät.
+
+The recording is not available now.
+= Die Aufzeichnung ist zurzeit nicht verfügbar.
+
+The recording is not available now. Try again later.
+= Die Aufzeichnung ist zurzeit nicht verfügbar. Bitte versuchen Sie es später noch einmal.
+
+The address does not give a recording.
+= Die Adresse nennt keine Aufzeichnung.
+
+The recording is for a different aircraft.
+= Die Aufzeichnung ist von einem anderen Flugzeug.
+
+The recording has no flight.
+= Die Aufzeichnung enthält keinen Flug.
+
+Recorded aircraft: {}. Aircraft in this flight: {}.
+= Aufgezeichnetes Flugzeug: {}. Flugzeug in diesem Flug: {}.
+
+There is no weather report for that hour.
+= Für diese Stunde gibt es keinen Wetterbericht.
+
+The weather is not from that hour.
+= Das Wetter ist nicht aus dieser Stunde.
+
+The file is too large.
+= Die Datei ist zu groß.
+
+The program cannot read the file.
+= Die Datei lässt sich nicht lesen.
+
+ADS-B Exchange link
+= Link von ADS-B Exchange
+
+That date is in the future.
+= Dieses Datum liegt in der Zukunft.
+
+There are no recordings before 16 February 2023.
+= Vor dem 16. Februar 2023 gibt es keine Aufzeichnungen.
+
+There are no recordings for that date.
+= Für dieses Datum gibt es keine Aufzeichnungen.
+
+There is no recording of that aircraft for that date.
+= Für dieses Datum gibt es keine Aufzeichnung dieses Flugzeugs.
+
+The link does not give an aircraft.
+= Der Link nennt kein Flugzeug.
+
+The program cannot unpack the recording: {e}
+= Die Aufzeichnung lässt sich nicht entpacken: {e}
+
+The recording is too large.
+= Die Aufzeichnung ist zu groß.
+
+The file is not a recorded flight.
+= Die Datei ist kein aufgezeichneter Flug.
+
+# The list of the controls.
+pause menu
+= Pausenmenü
+
+pitch (S, stick back: nose up)
+= hoch, runter (S oder Hebel zurück: Nase hoch)
+
+look left, right
+= Blick nach links, rechts
+
+look up, down
+= Blick nach oben, unten
+
+close Aircraft Actions
+= „Mehr Funktionen“ schließen
+
+rudder, nose wheel
+= Seitenruder, Bugrad
+
+throttle up, down
+= mehr Gas, weniger Gas
+
+trim nose down, up
+= Nase nach unten, oben trimmen
+
+aileron trim left, right
+= Quertrimmung links, rechts
+
+rudder trim left, right
+= Seitentrimmung links, rechts
+
+flaps up one step
+= Klappen eine Stufe einfahren
+
+flaps down one step
+= Klappen eine Stufe ausfahren
+
+camera: chase / cockpit / ground observer
+= Kamera: hinter dem Flugzeug / Cockpit / am Boden
+
+camera: chase / cockpit / locked on the target / ground observer
+= Kamera: hinter dem Flugzeug / Cockpit / auf das Ziel / am Boden
+
+Aircraft Actions (right stick or D-pad: select, change; R3 or A: apply; B: close)
+= Mehr Funktionen (rechter Stick oder Steuerkreuz: wählen, ändern; R3 oder A: ausführen; B: schließen)
+
+Aircraft Actions
+= Mehr Funktionen
+
+autopilot: wings level, altitude hold
+= Autopilot: geradeaus, Höhe halten
+
+centre the view
+= Blick nach vorn
+
+trim for level flight
+= automatisch für den Geradeausflug trimmen
+
+restart on runway
+= Neustart auf der Landebahn
+
+restart on final
+= Neustart im Endanflug
+
+gear up, down
+= Fahrwerk einfahren, ausfahren
+
+airbrake out, in
+= Bremsklappe ausfahren, einfahren
+
+fuel off, on
+= Treibstoff aus, an
+
+nav and strobe lights off, on
+= Positionslichter aus, an
+
+landing and taxi lights off, on
+= Landelichter aus, an
+
+weight and balance
+= Beladung
+
+weather and time of day
+= Wetter und Tageszeit
+
+select the aircraft
+= Flugzeug wählen
+
+select the airport
+= Flughafen wählen
+
+show, hide this list
+= diese Liste zeigen, ausblenden
+
+sound off, on
+= Ton aus, an
+
+set up a gamepad
+= ein Gamepad einrichten
+
+full screen on, off
+= Vollbild an, aus
+
+cyclic forward, aft (S, stick back: nose up)
+= Steuerknüppel vor, zurück (S oder Hebel zurück: Nase hoch)
+
+cyclic left and right
+= Steuerknüppel links und rechts
+
+collective up, down
+= Blattverstellhebel hoch, runter
+
+cyclic trim forward, aft
+= Trimmung vor, zurück
+
+cyclic trim left, right
+= Trimmung links, rechts
+
+pedal trim left, right
+= Pedaltrimmung links, rechts
+
+open the twist grip
+= Gasdrehgriff öffnen
+
+close the twist grip
+= Gasdrehgriff schließen
+
+set the cyclic trim to the present position
+= in der jetzigen Stellung trimmen
+
+pitch, roll
+= hoch, runter, links, rechts
+
+trim (toward you: nose up)
+= Trimmung (zu Ihnen hin: Nase hoch)
+
+cyclic trim (toward you: aft)
+= Trimmung (zu Ihnen hin: zurück)
+
+fire (on the ground: brakes)
+= schießen (am Boden: Bremsen)
+
+next target
+= nächstes Ziel
+
+locked view on, off
+= Blick auf das Ziel an, aus
+
+new round
+= neue Runde
+
+click the picture
+= auf das Bild klicken
+
+fly with the mouse
+= mit der Maus fliegen
+
+centre the stick
+= Steuerknüppel in die Mitte
+
+{look} + mouse
+= {look} + Maus
+
+Esc
+= Esc
+
+release the mouse
+= Maus freigeben
+
+# The gamepad.
+{} · your layout
+= {} · Ihre Belegung
+
+{} · built-in layout
+= {} · eingebaute Belegung
+
+{}: layout unknown · M sets it up
+= {}: Belegung unbekannt · M richtet es ein
+
+The simulator does not find a gamepad. Press a button on the gamepad.
+= Es ist kein Gamepad zu finden. Drücken Sie eine Taste auf dem Gamepad.
+
+The simulator does not find a gamepad. Press a button on the gamepad. Then press M again. Press Esc to close this message.
+= Es ist kein Gamepad zu finden. Drücken Sie eine Taste auf dem Gamepad. Drücken Sie dann noch einmal M. Esc schließt diese Meldung.
+
+Push the left stick to the right
+= Drücken Sie den linken Stick nach rechts
+
+Pull the left stick back
+= Ziehen Sie den linken Stick zurück
+
+Push the right stick to the right
+= Drücken Sie den rechten Stick nach rechts
+
+Pull the right stick back
+= Ziehen Sie den rechten Stick zurück
+
+Press the bottom face button
+= Drücken Sie die untere der vier Tasten
+
+Press the right face button
+= Drücken Sie die rechte der vier Tasten
+
+Press the left face button
+= Drücken Sie die linke der vier Tasten
+
+Press the top face button
+= Drücken Sie die obere der vier Tasten
+
+Press the left shoulder button (L1)
+= Drücken Sie die linke Schultertaste (L1)
+
+Press the right shoulder button (R1)
+= Drücken Sie die rechte Schultertaste (R1)
+
+Press the left trigger (L2) fully
+= Drücken Sie die linke hintere Schultertaste (L2) ganz durch
+
+Press the right trigger (R2) fully
+= Drücken Sie die rechte hintere Schultertaste (R2) ganz durch
+
+Press the Select button (Back or Minus)
+= Drücken Sie die Taste Select (Back oder Minus)
+
+Press the Start button (Menu or Plus)
+= Drücken Sie die Taste Start (Menü oder Plus)
+
+Press the left stick (L3)
+= Drücken Sie auf den linken Stick (L3)
+
+Press the right stick (R3)
+= Drücken Sie auf den rechten Stick (R3)
+
+Press the d-pad up
+= Drücken Sie das Steuerkreuz nach oben
+
+Press the d-pad down
+= Drücken Sie das Steuerkreuz nach unten
+
+Press the d-pad left
+= Drücken Sie das Steuerkreuz nach links
+
+Press the d-pad right
+= Drücken Sie das Steuerkreuz nach rechts
+
+Press the Home button
+= Drücken Sie die Home-Taste
+
+Move the axis
+= Bewegen Sie die Achse
+
+Press the button
+= Drücken Sie die Taste
+
+UP
+= OBEN
+
+ON
+= AN
+
+OFF
+= AUS
+
+restart
+= Neustart
+
+# The About page.
+About ezfs
+= Über ezfs
+
+by Tim Jäger
+= von Tim Jäger
+
+Report an issue
+= Einen Fehler melden
+
+Build
+= Version

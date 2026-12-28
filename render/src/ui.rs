@@ -119,6 +119,14 @@ pub struct Frame {
     /// then the Actions list's own scale's.
     pub text_size: f32,
 }
+/// The two sides of an on-off switch (`Frame::switch`).
+const SWITCH: [&str; 2] = ["ON", "OFF"];
+
+/// How wide a switch of letters `size` tall is.
+pub fn switch_width(size: f32) -> f32 {
+    SWITCH.map(|side| Font::DepartureMono.width(side, size) + size).iter().sum()
+}
+
 impl Frame {
     pub fn new(size: (u32, u32), paused: bool) -> Self {
         Self {
@@ -526,10 +534,11 @@ impl Frame {
         const GOLD: [f32; 4] = [1.0, 0.73, 0.34, 1.0];
         self.rect(x, y, width, actions_lines(rows) * line, [0.035, 0.055, 0.078, 0.92]);
         self.text(x + 16.0 * scale, y + 14.0 * scale, ts, "ACTIONS", INK);
-        let crumb = format!("/ {crumbs}");
-        self.text(x + 16.0 * scale + 8.0 * advance, y + 14.0 * scale, ts, &crumb, DIM);
+        let crumb = format!("/ {}", lang::say(crumbs));
+        self.said(x + 16.0 * scale + Font::DepartureMono.width("ACTIONS", ts) + advance, y + 14.0 * scale, ts, &crumb, DIM);
         for (i, at) in actions_tops(rows, y, scale).into_iter().enumerate() {
             let ActionRow { label, value, note, dim, .. } = rows[i];
+            let (label, shown, note) = (lang::say(label), lang::say(value), lang::say(note));
             // Inside the ends' ◄ and ►, where they are drawn.
             let arrows = ends && !matches!(value, "on" | "off" | "");
             let inset = if arrows { 2.0 * advance } else { 0.0 };
@@ -546,21 +555,21 @@ impl Frame {
             // a list narrower than its labels and values need.
             // On and off as a switch; anything else as it reads.
             let switch = matches!(value, "on" | "off");
-            let value_width = if switch { 5.0 * advance + 2.0 * ts } else { font::display_chars(value).count() as f32 * advance };
+            let value_width = if switch { switch_width(ts) } else { font::display_chars(&shown).count() as f32 * advance };
             let room = width - 41.0 * scale - value_width;
             let fits = (room / advance).max(0.0) as usize;
-            let label: String = font::display_chars(label).take(fits).collect();
-            self.text(x + 16.0 * scale, at, ts, &label, INK);
+            let label: String = font::display_chars(&label).take(fits).collect();
+            self.said(x + 16.0 * scale, at, ts, &label, INK);
             if switch {
                 self.switch(x + width - 16.0 * scale, at, ts, value == "on");
             } else {
-                self.text(x + width - 16.0 * scale - value_width, at, ts, value, if i == selected { GOLD } else if dim { DIM } else { INK });
+                self.said(x + width - 16.0 * scale - value_width, at, ts, &shown, if i == selected { GOLD } else if dim { DIM } else { INK });
             }
             // The word stands between them, where there is room for it.
-            let wide = font::display_chars(note).count() as f32 * advance;
+            let wide = font::display_chars(&note).count() as f32 * advance;
             let room = width - 32.0 * scale - value_width - (label.chars().count() + 1) as f32 * advance;
             if !note.is_empty() && wide + advance <= room {
-                self.text(x + width - 16.0 * scale - value_width - advance - wide, at, ts, note, DIM);
+                self.said(x + width - 16.0 * scale - value_width - advance - wide, at, ts, &note, DIM);
             }
         }
     }
@@ -569,9 +578,8 @@ impl Frame {
     /// letters on ink, the other dim, in a thin outline. Its width.
     pub fn switch(&mut self, right: f32, y: f32, size: f32, on: bool) -> f32 {
         let u = size / 8.0;
-        let advance = 7.0 * size / 8.0;
         let pad = 4.0 * u;
-        let (w_on, w_off) = (2.0 * advance + 2.0 * pad, 3.0 * advance + 2.0 * pad);
+        let [w_on, w_off] = SWITCH.map(|side| Font::DepartureMono.width(side, size) + 2.0 * pad);
         let (x, top, h) = (right - w_on - w_off, y - 2.0 * u, size + 4.0 * u);
         let edge = [0.227, 0.29, 0.353, 1.0];
         let (lit_x, lit_w) = if on { (x, w_on) } else { (x + w_on, w_off) };
@@ -580,15 +588,16 @@ impl Frame {
             self.line(a, b, u, edge);
         }
         let (dark, dim) = ([0.043, 0.067, 0.094, 1.0], [0.42, 0.49, 0.56, 1.0]);
-        self.text(x + pad, y, size, "ON", if on { dark } else { dim });
-        self.text(x + w_on + pad, y, size, "OFF", if on { dim } else { dark });
+        self.text(x + pad, y, size, SWITCH[0], if on { dark } else { dim });
+        self.text(x + w_on + pad, y, size, SWITCH[1], if on { dim } else { dark });
         w_on + w_off
     }
     pub fn text(&mut self, x: f32, y: f32, size: f32, text: &str, color: [f32; 4]) {
         Font::DepartureMono.draw(self, x, y, size, text, color);
     }
 
-    fn bitmap_text(&mut self, x: f32, y: f32, size: f32, text: &str, color: [f32; 4]) {
+    /// Draws a text that is in the player's language, as a word or a line of one is (`lang::say`).
+    pub fn said(&mut self, x: f32, y: f32, size: f32, text: &str, color: [f32; 4]) {
         // At 11 ppem Departure Mono has an eight-pixel cap and seven-pixel advance.
         let pixel = size / 8.0;
         let mut at = x;
@@ -1193,10 +1202,9 @@ pub fn actions_hit(rows: &[ActionRow], (x, y, width, scale): (f32, f32, f32, f32
     let row = actions_tops(rows, y, scale).iter().position(|&at| py >= at - 7.0 * scale && py < at - 7.0 * scale + line)?;
     if matches!(rows[row].value, "on" | "off") {
         // The switch's two halves, as `Frame::switch` draws them.
-        let (advance, pad) = (7.0 * ts / 8.0, ts / 2.0);
         let right = x + width - 16.0 * scale;
-        let off = right - 3.0 * advance - 2.0 * pad;
-        let on = off - 2.0 * advance - 2.0 * pad;
+        let off = right - Font::DepartureMono.width(SWITCH[1], ts) - ts;
+        let on = right - switch_width(ts);
         let way = if (on..off).contains(&px) {
             1
         } else if (off..right).contains(&px) {

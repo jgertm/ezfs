@@ -27,6 +27,9 @@ found among the files given and those given with `--sized` (files a
 start fetches that are not part of the build's id). A path that is not
 among them fails the stamp.
 
+In place of `{{WORDS}}`, where the page has it, goes a JSON object of each
+language's code and the page's texts in it (`--words`, lang/defs.bzl).
+
 In place of `{{LABELS}}`, where the page has it, goes a JSON object of
 each of those paths and the file's label: the first 16 hex digits of
 its SHA-256, which the data's objects are named by
@@ -49,6 +52,7 @@ def parse_args(argv):
     parser.add_argument("--code", required=True, help="served path of the code the page loads, without .js and _bg.wasm")
     parser.add_argument("--sized", nargs="*", default=[], help="more files whose sizes may be asked for")
     parser.add_argument("--start", nargs="*", default=[], help="served paths of the files a start asks for by name")
+    parser.add_argument("--words", nargs="*", default=[], help="the page's texts in each language, as lang/de.json")
     parser.add_argument("files", nargs="+", help="the files the build is made of, by their served paths")
     return parser.parse_args(argv)
 
@@ -125,8 +129,9 @@ def main(argv):
         return 1
     start = json.dumps({path: [sizes[path], wire(path, files[path])] for path in sorted(args.start)}, separators=(",", ":"))
     labels = json.dumps({path: label(files[path]) for path in sorted(args.start)}, separators=(",", ":"))
+    words = "{%s}" % ",".join('"{}":{}'.format(os.path.splitext(os.path.basename(path))[0], open(path).read().strip()) for path in sorted(args.words))
     with open(args.out, "w") as f:
-        f.write(page.replace("{{BUILD}}", build).replace("{{CODE}}", args.code).replace("{{START}}", start).replace("{{LABELS}}", labels))
+        f.write(page.replace("{{WORDS}}", words).replace("{{BUILD}}", build).replace("{{CODE}}", args.code).replace("{{START}}", start).replace("{{LABELS}}", labels))
     with open(args.build_out, "w") as f:
         f.write(build + "\n")
     return 0

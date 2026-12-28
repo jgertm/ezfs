@@ -3,6 +3,12 @@
 // simulator's menu shows (credits/credits.json, README "Credits").
 "use strict";
 
+const spoken = language ? fetch(`/lang/${language}.json`).then((r) => r.json()).then((texts) => {
+  words = texts;
+  document.documentElement.lang = language;
+  for (const e of document.querySelectorAll("[data-say]")) e.textContent = say(e.textContent);
+}).catch(() => {}) : Promise.resolve();
+
 function item(list, text, href) {
   const li = document.createElement("li");
   if (href) {
@@ -16,9 +22,9 @@ function item(list, text, href) {
   list.append(li);
 }
 
-fetch("/web/build.txt").then((r) => r.ok ? r.text() : Promise.reject(r.status)).then((build) => {
+spoken.then(() => fetch("/web/build.txt")).then((r) => r.ok ? r.text() : Promise.reject(r.status)).then((build) => {
   document.getElementById("build").textContent = build.trim();
-}).catch(() => { document.getElementById("build").textContent = "unknown"; });
+}).catch(() => { document.getElementById("build").textContent = unknown(); });
 
 fetch("/credits/credits.json").then((r) => r.json()).then((credits) => {
   const sources = document.getElementById("sources");
