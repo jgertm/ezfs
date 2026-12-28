@@ -97,6 +97,7 @@ On the take-off roll at full power, the rudder needs approximately 100 N at the 
 - The model uses an estimated roll booster and tab gearing. The stick force is 5.1 to 7.3 lbf per g. A test pilot estimated 10 lbf per g.
 - The yaw compensation uses torque and airspeed. That of the aircraft also uses angle of attack and load factor.
 - With the flaps up, the elevator trim does not hold speeds below approximately 120 knots. The tailplane angle and the tab travel are published values.
+- With the flaps at 34 degrees, the elevator trim does not hold speeds above approximately 140 knots in level flight. The flap limit is 180 knots.
 - A spring of the flight model moves straight up. The main wheels of the aircraft also move aft.
 - The [rigging program](rigging.rs) sets the reference trim. The [flight data](flight.toml) identifies additional estimated parameters.
 

@@ -285,6 +285,18 @@ fn flown(hand: Hand, seen: &Seen, slope: f64, bank: f64) -> (Hand, Wanted) {
     (hand, Wanted { pitch, roll, yaw: 0.0, throttle: seen.controls.throttle, brake: false })
 }
 
+/// Level flight at 1,800 m with the flap lever at a detent and at an equivalent
+/// airspeed, m/s: in trim, at the power that holds it.
+fn level_at(ac: &Aircraft, flaps: usize, speed: f64) -> Flight {
+    let (site, earth) = (site(), Earth::SMOOTH);
+    let at = sim::Geodetic { height: 1800.0, ..site.start() };
+    let speed = speed * (sim::atmosphere::SEA_LEVEL_DENSITY / earth.weather.air(at.height).density).sqrt();
+    let controls = Controls { throttle: 0.5, flaps: ac.flap_positions()[flaps].1, gear: 1.0, ..Controls::default() };
+    let state = State::at(at, 0.5, speed).airborne(ac, &controls);
+    let made = Flight { state, controls, parking_brake: false, ..Flight::in_air(ac, &earth, &site) };
+    flight::begin_level(ac, &earth, made).solved(ac, &earth)
+}
+
 /// `press` made in an aircraft, the stick held level for `held` s after it and
 /// then let go, but for the `wings` if they are held: the least and the most
 /// height, ft, and the most bank, rad, 10, 30 and 60 s after it was let go, and
@@ -292,13 +304,7 @@ fn flown(hand: Hand, seen: &Seen, slope: f64, bank: f64) -> (Hand, Wanted) {
 fn pressed(id: &str, press: &Press, held: f64, wings: bool) -> ([[f64; 2]; 3], [f64; 3], Outcome) {
     let (ac, site, earth) = (aircraft(id), site(), Earth::SMOOTH);
     let world = World { aircraft: &ac, earth: &earth, site: &site };
-    let at = sim::Geodetic { height: 1800.0, ..site.start() };
-    let density = earth.weather.air(at.height).density;
-    let speed = press.speed * flight::stall_speed(&ac) * (sim::atmosphere::SEA_LEVEL_DENSITY / density).sqrt();
-    let controls = Controls { throttle: 0.5, flaps: ac.flap_positions()[press.flaps].1, gear: 1.0, ..Controls::default() };
-    let state = State::at(at, 0.5, speed).airborne(&ac, &controls);
-    let made = Flight { state, controls, parking_brake: false, ..Flight::in_air(&ac, &earth, &site) };
-    let mut f = flight::begin_level(&ac, &earth, made).solved(&ac, &earth);
+    let mut f = level_at(&ac, press.flaps, press.speed * flight::stall_speed(&ac));
     f.controls.throttle = (f.controls.throttle + press.more).clamp(0.0, 1.0);
     let mut hand = Hand::on(&f.controls);
     let mut fly = |mut f: Flight, seconds: f64, slope: f64, bank: f64| {
@@ -359,6 +365,91 @@ fn a_press_of_level_trim_keeps_the_height() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+/// The equivalent airspeed at which it stalls with the flap lever at a detent, m/s.
+fn stall_with(ac: &Aircraft, detent: usize) -> f64 {
+    let lift = session::stall::greatest_lift(ac, ac.flap_positions()[detent].1);
+    (ac.mass * sim::atmosphere::G0 / (0.5 * sim::atmosphere::SEA_LEVEL_DENSITY * ac.wing_area * lift)).sqrt()
+}
+
+/// Each detent of an aircraft's flaps, and speeds that one flies with it: from
+/// near the stall to near the limit of the flaps, m/s.
+fn with_flaps(ac: &Aircraft) -> Vec<(usize, f64)> {
+    let of = |detent: usize| {
+        let flap = ac.flap_positions()[detent].1;
+        let stall = stall_with(ac, detent);
+        let limit = ac.structure.as_ref().and_then(|s| s.flap_limit(flap)).map_or(2.0 * stall, |limit| 0.97 * limit);
+        [1.12 * stall, 1.3 * stall, 1.6 * stall, limit].into_iter().filter(move |v| *v <= limit).map(move |v| (detent, v))
+    };
+    (0..ac.flap_positions().len()).flat_map(of).collect()
+}
+
+/// A press in level flight changes nothing, at each detent of the flaps: the
+/// aircraft keeps its speed and its height. Below the speed of the least drag
+/// too, where a little more power than it needs holds another speed far off.
+/// The aircraft that a start in the air leaves steady: the propellers of the
+/// others roll them off near the stall before the press.
+#[test]
+fn a_press_in_level_flight_keeps_the_speed() {
+    let steady = AIRCRAFT.into_iter().filter(|id| !["pc21", "f4u", "bf109"].contains(id));
+    let cases: Vec<(&str, usize, f64)> = steady.flat_map(|id| with_flaps(&aircraft(id)).into_iter().map(move |(detent, speed)| (id, detent, speed))).collect();
+    let cases: Vec<_> = shards::mine(cases.len()).map(|n| cases[n]).collect();
+    let failures = laps::parallel::map(&cases, |_, &(id, detent, speed)| {
+        let (ac, site, earth) = (aircraft(id), site(), Earth::SMOOTH);
+        let world = World { aircraft: &ac, earth: &earth, site: &site };
+        let start = level_at(&ac, detent, speed);
+        // Not all have the power for each speed.
+        if start.controls.throttle >= 1.0 {
+            return None;
+        }
+        // Flown level for a while, until it is steady.
+        let (mut f, mut hand) = (start, Hand::on(&start.controls));
+        for _ in 0..(8.0 / FRAME) as usize {
+            let (next, wanted) = flown(hand, &see(&world, &f), 0.0, 0.0);
+            hand = next;
+            f = pilot::frame(&world, &f, &pilot::hands(&wanted, &f.controls));
+        }
+        let from = see(&world, &f).telemetry;
+        f = flight::apply(&ac, &earth, &site, &f, Command::LevelTrim);
+        let (mut swing, mut height, mut slower_faster) = (0.0f64, 0.0f64, [0.0f64; 2]);
+        for _ in 0..(40.0 / FRAME) as usize {
+            let (next, wanted) = flown(hand, &see(&world, &f), 0.0, 0.0);
+            hand = next;
+            f = pilot::frame(&world, &f, &pilot::hands(&Wanted { pitch: 0.0, ..wanted }, &f.controls));
+            let t = see(&world, &f).telemetry;
+            swing = swing.max(t.vertical_speed.abs() / 0.3048 * 60.0);
+            height = height.max((t.altitude - from.altitude).abs() / 0.3048);
+            let off = (t.tas - from.tas) / 0.514444;
+            slower_faster = [slower_faster[0].min(off), slower_faster[1].max(off)];
+        }
+        let line = format!("{id}, flaps {}, {:.0} kt: {:?}, {swing:.0} ft/min, {height:.0} ft, {slower_faster:.1?} kt", ac.flap_positions()[detent].0, speed / 0.514444, f.actions.level);
+        println!("{line}");
+        (f.actions.level != Some(Outcome::Level) || swing > 200.0 || height > 100.0).then_some(line)
+    });
+    let failures: Vec<String> = failures.into_iter().flatten().collect();
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Near the stall and with little power there is no steady flight at the
+/// present speed, but there is one a little faster: the press trims for it,
+/// and does not run the trim to its stop, nose up into the stall.
+#[test]
+fn a_press_near_the_stall_trims_for_a_little_faster() {
+    let ac = aircraft("f4u");
+    for (detent, stalls) in [(1, 1.05), (2, 1.08), (3, 1.12)] {
+        let controls = Controls { throttle: 0.1, flaps: ac.flap_positions()[detent].1, gear: 1.0, ..Controls::default() };
+        let speed = 1.045 * stalls * stall_with(&ac, detent);
+        let state = State::at(sim::Geodetic { height: 900.0, ..site().start() }, 0.5, speed).airborne(&ac, &controls);
+        let mut solve = level_trim::within(&ac, &Earth::SMOOTH, &state, controls);
+        while solve.outcome().is_none() {
+            solve = level_trim::advance(&ac, &Earth::SMOOTH, &solve);
+            assert!(solve.spent() <= 600, "a step of {} evaluations", solve.spent());
+        }
+        let found = solve.outcome().flatten().unwrap_or_else(|| panic!("flaps {detent}, {speed:.1} m/s: no trim"));
+        println!("flaps {detent}, {speed:.1} m/s: {found:.3?}");
+        assert!((speed..1.12 * speed).contains(&found.speed) && found.tab < 0.6 && !found.short, "flaps {detent}, {speed:.1} m/s: {found:?}");
+    }
+}
+
 /// With an aileron trim in the cockpit, the press sets it and the rudder's
 /// trim too: the stick let go altogether, the wings stay level and the
 /// aircraft goes into no dive. At climb power the speed goes on changing, and
@@ -415,7 +506,9 @@ fn the_trim_does_not_jump_with_the_speed_or_the_power() {
         };
         // How much one step differs from the next: near the stall the tab goes
         // far with the speed, but evenly.
-        let jumps = |tabs: Vec<f64>| tabs.windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0.0, f64::max);
+        // Where it comes to its stop, or off it, it goes on no further.
+        let on = |a: f64, b: f64| (2.0 * b - a).clamp(-1.0, 1.0);
+        let jumps = |tabs: Vec<f64>| tabs.windows(3).map(|w| (on(w[0], w[1]) - w[2]).abs().min((on(w[2], w[1]) - w[0]).abs())).fold(0.0, f64::max);
         let by_speed = [0.0, 0.3, 0.6].map(|throttle| jumps((0..60).map(|n| tab(1.3 + 0.02 * n as f64, throttle)).collect()));
         let by_power = [1.4, 1.8, 2.2].map(|speed| jumps((0..=50).map(|n| tab(speed, 0.02 * n as f64)).collect()));
         println!("{id}: by speed {by_speed:.4?}, by power {by_power:.4?}");
