@@ -65,3 +65,10 @@ rust_test(
         ":recording",
     ],
 )
+
+# The sources with the reasons that a player reads (//app:player_words_test).
+filegroup(
+    name = "words",
+    srcs = ["src/fetch.rs", "src/link.rs", "src/trace.rs"],
+    visibility = ["//app:__pkg__"],
+)
