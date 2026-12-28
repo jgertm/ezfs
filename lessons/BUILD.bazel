@@ -25,7 +25,7 @@ rust_library(
 filegroup(
     name = "drawn_strings",
     srcs = glob(["src/**/*.rs"]) + ["src/lessons.md"],
-    visibility = ["//render:__pkg__"],
+    visibility = ["//app:__pkg__", "//render:__pkg__"],
 )
 
 # Every string has words for every device.

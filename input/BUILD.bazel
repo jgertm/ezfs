@@ -46,5 +46,5 @@ rust_test(
 filegroup(
     name = "drawn_strings",
     srcs = glob(["src/**/*.rs"]) + [":device_files"],
-    visibility = ["//render:__pkg__"],
+    visibility = ["//app:__pkg__", "//render:__pkg__"],
 )

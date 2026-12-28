@@ -17,3 +17,5 @@ rust_test(
     edition = "2024",
     env = {"PAGE": "$(rootpath //web:page.html)"},
 )
+
+exports_files(["src/lib.rs"], visibility = ["//app:__pkg__"])

@@ -1,4 +1,4 @@
-load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_shared_library", "rust_test")
 load("@rules_rust_wasm_bindgen//:defs.bzl", "rust_wasm_bindgen")
 load("//gallery:browser.bzl", "NEEDS_GPU", "browser_test")
@@ -1513,6 +1513,26 @@ filegroup(
     name = "drawn_strings",
     srcs = glob(["src/**/*.rs"]),
     visibility = ["//render:__pkg__"],
+)
+
+# The words that a player sees: player-words.md.
+WORDS = [
+    ":drawn_strings",
+    "//app/progress:src/lib.rs",
+    "//credits",
+    "//input:drawn_strings",
+    "//lessons:drawn_strings",
+    "//recording:words",
+]
+
+py_test(
+    name = "player_words_test",
+    size = "small",
+    srcs = ["player_words_check.py"],
+    args = ["--rules $(rootpath player-words.md)"] + ["$(rootpaths {})".format(source) for source in WORDS],
+    data = ["player-words.md"] + WORDS,
+    legacy_create_init = 0,
+    main = "player_words_check.py",
 )
 
 # The cockpit panels drawn and rasterised in software: the attitude
