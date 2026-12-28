@@ -282,13 +282,14 @@ impl Flight {
 
     /// On final for the runway: 5 km out on its centreline, 300 m above
     /// the runway or higher where the ground on the way is, at
-    /// `approach_speed`, tracking the runway with its nose into the wind.
+    /// `approach_speed`, tracking the runway with its nose into the wind, in
+    /// level flight at the power of that speed.
     pub fn in_air(ac: &Aircraft, earth: &Earth, site: &Site) -> Flight {
         begin(ac, earth, site, Runway::Final).solved(ac, earth)
     }
 
-    /// As `in_air`, the trim not yet set for level flight: to solve it
-    /// at once takes the time of several frames (`level_trim`).
+    /// As `in_air`, the power and the trims not yet those of level flight: to
+    /// solve them at once takes the time of several frames (`level_trim`).
     fn in_air_untrimmed(ac: &Aircraft, earth: &Earth, site: &Site) -> Flight {
         let ground = |at: Geodetic| (earth.ground)(at.lat, at.lon);
         let threshold = site.on_centreline(-site.length / 2.0);
@@ -360,6 +361,16 @@ pub struct Beginning {
     left: Left,
 }
 
+/// What a start at the power or the trims of its speed keeps as it was put.
+/// With the wings level a propeller aircraft flies in a slip of some degrees.
+#[derive(Clone, Copy, Debug)]
+enum Keeps {
+    /// Its nose, on its heading.
+    Nose,
+    /// Its way through the air.
+    Way,
+}
+
 /// What of a start is still solved.
 #[derive(Clone, Copy, Debug)]
 enum Left {
@@ -369,8 +380,8 @@ enum Left {
     /// The trim, then the balance of the flight trimmed.
     TrimThenBalance(crate::level_trim::Solve),
     Balance(Balance),
-    /// The power and the trim of the speed, then the balance.
-    Power(crate::level_trim::Power),
+    /// The power and the trims of the speed; without any, the balance.
+    Power(crate::level_trim::Power, Keeps),
     /// A helicopter's level flight.
     Steady(sim::steady::Search),
 }
@@ -383,7 +394,11 @@ pub fn begin(ac: &Aircraft, earth: &Earth, site: &Site, runway: Runway) -> Begin
             begin_at_rest(ac, earth, start.lat, start.lon, site.heading)
         }
         Runway::Final => {
-            begin_in_trim(ac, earth, Flight::in_air_untrimmed(ac, earth, site))
+            // Its way is the runway's, and its nose off that by the slip.
+            match begin_level(ac, earth, Flight::in_air_untrimmed(ac, earth, site)) {
+                Beginning { flight, left: Left::Power(solve, _) } => Beginning { flight, left: Left::Power(solve, Keeps::Way) },
+                helicopter => helicopter,
+            }
         }
     }
 }
@@ -397,10 +412,10 @@ pub fn begin_at_rest(ac: &Aircraft, earth: &Earth, lat: f64, lon: f64, heading: 
     }
 }
 
-/// A start as `flight`, in the air, with the pitch trim that takes it to
-/// level flight hands off, where the power can hold it (`level_trim`): the
-/// trim not solved yet.
-pub fn begin_in_trim(ac: &Aircraft, earth: &Earth, flight: Flight) -> Beginning {
+/// A start as `flight`, in the air, its attitude, its way and its power as they
+/// are put, as an address has them, with the trims for level flight at about
+/// its speed: the trims not solved yet.
+pub fn begin_as_put(ac: &Aircraft, earth: &Earth, flight: Flight) -> Beginning {
     if ac.helicopter.is_some() {
         return begin_steady(flight);
     }
@@ -409,8 +424,7 @@ pub fn begin_in_trim(ac: &Aircraft, earth: &Earth, flight: Flight) -> Beginning 
 
 /// A start in the air at a place, nothing solved yet: level, at a true
 /// airspeed, m/s, its gear up and its throttle well open, as a round of Air
-/// Combat starts. It flies on so, hands off: its trims are where they hold
-/// it.
+/// Combat starts. Its trims hold that speed: with power to spare it climbs.
 pub fn begin_aloft(ac: &Aircraft, earth: &Earth, at: Geodetic, heading: f64, speed: f64) -> Beginning {
     let gear = if ac.gear_time.is_some() { 1.0 } else { 0.0 };
     let controls = Controls { throttle: 0.85, gear, ..Controls::default() };
@@ -419,10 +433,7 @@ pub fn begin_aloft(ac: &Aircraft, earth: &Earth, at: Geodetic, heading: f64, spe
     if ac.helicopter.is_some() {
         return begin_steady(flight);
     }
-    Beginning {
-        flight,
-        left: Left::TrimThenBalance(crate::level_trim::start(ac, earth, &state, controls)),
-    }
+    Beginning { flight, left: Left::Power(crate::level_trim::trims(ac, earth, &state, controls), Keeps::Nose) }
 }
 
 /// A start as `flight`, in the air in the wind there, with the power that
@@ -432,7 +443,7 @@ pub fn begin_level(ac: &Aircraft, earth: &Earth, flight: Flight) -> Beginning {
     if ac.helicopter.is_some() {
         return begin_steady(flight);
     }
-    Beginning { flight, left: Left::Power(crate::level_trim::power(ac, earth, &flight.state, flight.controls)) }
+    Beginning { flight, left: Left::Power(crate::level_trim::power(ac, earth, &flight.state, flight.controls), Keeps::Nose) }
 }
 
 /// A start as `flight`, a helicopter's level flight at its speed over the
@@ -496,20 +507,23 @@ impl Beginning {
             }
             Left::Balance(balance) => Left::Balance(balance.advance(ac, earth)),
             Left::Steady(search) => Left::Steady(search.advance(ac, earth)),
-            Left::Power(solve) => {
+            Left::Power(solve, keeps) => {
                 let solve = solve.advance(ac, earth);
-                let Some(found) = solve.outcome() else { return Beginning { left: Left::Power(solve), ..self } };
-                let (throttle, trim, flown) = found.unwrap_or((self.flight.controls.throttle, self.flight.controls.trim, self.flight.state));
-                let flight = Flight { controls: Controls { throttle, trim, ..self.flight.controls }, ..self.flight };
-                let wind = earth.wind(flight.state.pos);
-                let still = State { vel: flight.state.vel - wind, ..flight.state };
-                let state = still.airborne(ac, &flight.controls);
-                // A propeller without a governor turns as fast as the power
-                // and the air have it.
-                let engine_speed = if ac.rotor.governor.is_none() { flown.engine_speed } else { state.engine_speed };
-                let state = State { engine_speed, ..state };
-                let flight = Flight { state: in_the_wind(earth, state), ..flight };
-                return Beginning { flight, left: Left::Balance(Balance::start(flight)) };
+                let Some(found) = solve.outcome() else { return Beginning { left: Left::Power(solve, keeps), ..self } };
+                let Some((throttle, level, flown)) = found else {
+                    return Beginning { left: Left::Balance(Balance::start(self.flight)), ..self };
+                };
+                let controls = Controls { throttle, ..level.set(self.flight.controls) };
+                let down = sim::geodesy::local(flown.pos).frame * DVec3::Z;
+                let turn = match keeps {
+                    Keeps::Nose => DQuat::from_axis_angle(down, level.beta),
+                    Keeps::Way => DQuat::IDENTITY,
+                };
+                let wind = earth.wind(flown.pos);
+                let state = State { vel: turn * (self.flight.state.vel - wind) + wind, att: turn * flown.att, ..flown };
+                // The trims found are the autopilot's to hold.
+                let autopilot = self.flight.autopilot.over(&controls);
+                return Beginning::made(Flight { state, controls, autopilot, ..self.flight });
             }
         };
         Beginning { left, ..self }
@@ -522,7 +536,7 @@ impl Beginning {
             Left::Nothing => Some(flight),
             Left::Rest(rest) => rest.outcome().map(|state| Flight { state, ..flight }),
             Left::Trim(solve) => solve.outcome().map(|level| trimmed(flight, level)),
-            Left::TrimThenBalance(_) | Left::Power(_) => None,
+            Left::TrimThenBalance(_) | Left::Power(..) => None,
             Left::Steady(search) => search.outcome().map(|found| crate::rotorcraft::settled(flight, found)),
             // The trims found are the autopilot's to hold.
             Left::Balance(balance) => balance.solved.map(|f| Flight { autopilot: f.autopilot.over(&f.controls), ..f }),
@@ -530,10 +544,10 @@ impl Beginning {
     }
 }
 
-/// `flight` with the tab of the level flight found for it, if there is one.
+/// `flight` with the trims of the level flight found for it, if there is one.
 fn trimmed(flight: Flight, level: Option<crate::level_trim::Level>) -> Flight {
-    let trim = level.map_or(flight.controls.trim, |level| level.tab);
-    Flight { controls: Controls { trim, ..flight.controls }, ..flight }
+    let controls = level.map_or(flight.controls, |level| level.set(flight.controls));
+    Flight { controls, ..flight }
 }
 
 /// The start `made` with what a start keeps of the flight before.
@@ -708,7 +722,7 @@ fn leveled(ac: &Aircraft, earth: &Earth, flight: &Flight) -> Flight {
         next.controls.roll_trim -= f64::from(roll.direction) * input::trim::STEP;
     }
     next.actions.slip = SLIP;
-    next.leveling = Some(crate::level_trim::within(ac, earth, &next.state, next.controls));
+    next.leveling = Some(crate::level_trim::start(ac, earth, &next.state, next.controls));
     next
 }
 

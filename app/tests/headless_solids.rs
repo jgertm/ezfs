@@ -24,7 +24,7 @@ fn fly(sim: &mut Sim, seconds: f64) -> u64 {
 }
 
 /// 150 m west of the Golden Gate Bridge, toward it, so many metres over the
-/// water. Its deck is 80 m over it, and the flight comes 4 m higher.
+/// water. Its deck is 80 m over it, and the flight comes some metres lower.
 fn at_it(agl: f64) -> String {
     let plain = headless::PLAIN.replace("&landmarks=off", "").replace("&buildings=none", "");
     format!("?{DAY}&lat=37.8199&lon=-122.4803&heading=90&speed=60&agl={agl}&{plain}")
@@ -38,10 +38,10 @@ fn toward_it(agl: f64, more: &str) -> (u64, serde_json::Value) {
 
 #[test]
 fn a_flight_into_a_bridge_ends_there_and_one_under_it_goes_on() {
-    let (held, end) = toward_it(76.0, "");
+    let (held, end) = toward_it(83.0, "");
     assert!(held > 0 && end["crashed"] == true, "{end}");
     assert_eq!(end["damage"]["fuselage"][0], 1.0, "{end}");
-    for (agl, more) in [(50.0, ""), (76.0, "&damage=off")] {
+    for (agl, more) in [(50.0, ""), (83.0, "&damage=off")] {
         let (held, end) = toward_it(agl, more);
         assert!(held > 0);
         assert!(end["crashed"] == false && end["damage"].as_object().is_some_and(|d| d.is_empty()), "{end}");
@@ -53,7 +53,7 @@ fn a_flight_into_a_bridge_ends_there_and_one_under_it_goes_on() {
 #[test]
 fn a_film_holds_every_solid_on_its_way() {
     let plain = headless::PLAIN.replace("&landmarks=off", "").replace("&buildings=none", "");
-    let query = format!("?date=2026-04-20&time=17:30&stepped=60&scale=1&sound=off&lat=37.8199&lon=-122.4803&heading=90&speed=60&agl=76&{plain}");
+    let query = format!("?date=2026-04-20&time=17:30&stepped=60&scale=1&sound=off&lat=37.8199&lon=-122.4803&heading=90&speed=60&agl=83&{plain}");
     let mut sim = headless::start(&query, headless::SMALL);
     let minute = std::time::Duration::from_secs(60);
     sim.film(&query, false).unwrap();
@@ -87,7 +87,7 @@ fn too_fast_a_dive_breaks_the_aircraft_and_the_switch_turns_that_off() {
 #[test]
 fn a_bridge_that_cannot_be_read_is_said() {
     app::native::record_asked();
-    assert_eq!(toward_it(76.0, "").1["crashed"], true);
+    assert_eq!(toward_it(83.0, "").1["crashed"], true);
     let over = std::path::PathBuf::from(std::env::var("TEST_TMPDIR").expect("TEST_TMPDIR")).join("broken");
     let asked = app::native::asked();
     let tiles: Vec<&str> = asked.iter().map(|path| path.split('?').next().unwrap()).filter(|path| path.starts_with("assets/bridges/") && !path.ends_with(".json")).collect();
@@ -96,7 +96,7 @@ fn a_bridge_that_cannot_be_read_is_said() {
         std::fs::create_dir_all(over.join(tile).parent().unwrap()).unwrap();
         std::fs::write(over.join(tile), b"not a bridge").unwrap();
     }
-    let mut sim = headless::start_over(&at_it(76.0), headless::SMALL, over);
+    let mut sim = headless::start_over(&at_it(83.0), headless::SMALL, over);
     headless::until(&mut sim, 900, "the scene loaded", Sim::completed);
     app::native::failures();
     fly(&mut sim, 5.0);

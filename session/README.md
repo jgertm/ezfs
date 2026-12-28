@@ -309,6 +309,9 @@ At full power, the PC-21 and the F4U start to roll again after approximately 10 
 The C172 and the Bf 109 have neither trim, and the PA-28 has no aileron trim. Hold the wings level in these aircraft.
 In a bank, the trim is still the trim for level wings. The aircraft then sinks slowly.
 
+A start in the air has the trims of its speed on each axis that the cockpit can trim.
+On final and at a place on the map, it also has the power for level flight. A round of Air Combat starts with the throttle at 85%.
+
 `//session:level_trim_test` gives the height after 10, 30, and 60 s for each aircraft in seven situations.
 It also presses in level flight at each position of the flaps, and after the flaps move with the throttle unchanged.
 
