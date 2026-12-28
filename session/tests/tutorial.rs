@@ -340,6 +340,9 @@ fn arrive(style: Style, run: &Run, seen: &Seen, mind: &mut Mind) -> Wanted {
 /// on final, and 0.14 in the slow flight, whose airspeed falls to its end.
 const TRIMMED: [(&str, f64); 6] = [("trim", 0.04), ("slow", 0.1), ("recover", 0.04), ("flaps", 0.04), ("join", 0.08), ("final", 0.08)];
 
+/// The nearest to the threshold that anyone touches down, m past it.
+const SHORTEST: f64 = 50.0;
+
 /// How much faster the aircraft is where a step places it, kt.
 const SPREAD: [f64; 3] = [-2.0, 0.0, 2.0];
 
@@ -381,6 +384,15 @@ fn fly_on(world: &World, style: Style, family: Family, step: usize, start: Fligh
         let (was, from) = (run.progress, flight.state.pos);
         (run, flight) = tutorial::frame(world, &runway_30(), &run, &flight_paused, &inputs, &asked, FRAME);
         flight.paused = false;
+        // On the runway, and not before it or on the last metres before it.
+        let down = |f: &Flight| see(world, f).telemetry.on_ground;
+        if STEPS[was.step].name == "land" && down(&flight) && !down(&flight_paused) {
+            let past = -tutorial::arrival(world, &runway_30()).over(flight.state.pos).0;
+            println!("touches down {past:.0} m past the threshold");
+            if past < SHORTEST {
+                return Err(format!("touches down {past:.0} m past the threshold"));
+            }
+        }
         // Placed elsewhere for a step: a little faster or slower than there.
         if faster != 0.0 && (flight.state.pos - from).length() > 100.0 {
             flight.state.vel += flight.state.vel.normalize() * faster * KNOT;

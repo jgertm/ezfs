@@ -103,6 +103,13 @@ const INSIDE_LAST: ([f64; 2], f64) = ([0.45, 0.25], 8.0);
 const FASTEST_LAST: f64 = 1.3;
 const LAST: f64 = 400.0 * 0.3048;
 
+/// On the last of the approach (`LAST`), one who goes on down as now is to
+/// cross the threshold at this share of its height or more. Lower, the coach
+/// asks for power, and for at least so much more of it: a hand that stops a
+/// little before the setting in the words does not stay low.
+const CROSSES: f64 = 0.5;
+const MORE_POWER: f64 = 0.1;
+
 /// How far the climb or descent may be off what leads back, m/s: 250 ft/min.
 /// A remedy that mends it within this, s, works.
 const LEAVES: f64 = 1.27;
@@ -432,6 +439,9 @@ pub struct Coach {
     #[serde(default)]
     pub power: f64,
     counted: f64,
+    /// How much of the descent is too much to come to the runway, m/s, less than 0.
+    #[serde(default)]
+    short: f64,
     /// How long the approach has not been stable near the ground, s.
     unstable: f64,
 }
@@ -475,7 +485,11 @@ impl Coach {
             short || above > on_it + 1.8 * margin || above < TOO_LOW * on_it || at.1.abs() > 20.0 + 0.05 * at.0.max(0.0) || speed.now > speed.high + 8.0 * KNOT || speed.now < speed.low - 5.0 * KNOT
         };
         let shaky = shaky || way.on_final && off.abs() > LOST;
-        let next = Coach { turn_in, left: way.left, round: way.round, heading, counted: if anew { 0.0 } else { counted }, unstable: if shaky { self.unstable + dt } else { 0.0 }, ..self };
+        // Where the descent of now ends, wherever on the way it is.
+        let time = at.0 / state.vel.length().max(1.0);
+        let lands_short = way.on_final && above < LAST && at.0 > 0.0 && above + t.vertical_speed * time < CROSSES * arrival.crossing;
+        let short = if lands_short { ((above - arrival.crossing) / time + t.vertical_speed).min(0.0) } else { 0.0 };
+        let next = Coach { short, turn_in, left: way.left, round: way.round, heading, counted: if anew { 0.0 } else { counted }, unstable: if shaky { self.unstable + dt } else { 0.0 }, ..self };
         next.advised([height, speed, track], [margin, 8.0 * KNOT, near], seen, speaks, true, dt)
     }
 
@@ -538,7 +552,7 @@ impl Coach {
         let ([under, over], back) = if near { INSIDE_LAST } else { INSIDE };
         let out = Range { now: height.now, low: height.low + under * whole, high: height.high - over * whole }.off();
         let wants = (-out / back).clamp(if near { -FASTEST_LAST } else { -FASTEST }, FASTEST);
-        let leaves = rates[0] - wants;
+        let leaves = if self.short < 0.0 { (rates[0] - wants).min(self.short) } else { rates[0] - wants };
         let least = LEAVES * (if is_said(0) || height.off() != 0.0 { 0.5 } else { 1.0 }) * (if near { 0.5 } else { 1.0 });
         // A remedy that works already has its time.
         let works = leaves * (leaves + bends * WORKS) <= 0.0 || (leaves + bends * WORKS).abs() < 0.5 * least;
@@ -564,7 +578,8 @@ impl Coach {
         };
         let needs = (throttle + gains / LIFTS).clamp(0.0, 1.0);
         let short = if powers { needs - throttle } else { 0.0 };
-        let powered = short.abs() > if self.said.advice.is_some_and(Advice::is_power) { REACHED } else { POWER };
+        let lands_short = self.short < 0.0 && short > 0.0;
+        let powered = short.abs() > if lands_short || self.said.advice.is_some_and(Advice::is_power) { REACHED } else { POWER };
         let (fast, slow) = (off[1] > 0.0, off[1] < 0.0);
         let (high, low) = (height.place() > 0.8, height.place() < -0.8);
         let speed = ranges[1].place();
@@ -601,7 +616,8 @@ impl Coach {
         let most = of_height.max(matter[1] * if slow { 2.0 } else { 1.0 }).max(if powered { (short.abs() / POWER).min(POWERS) } else { 0.0 });
         // The trim is for a speed in its range. A light force waits until nothing
         // else is off; a heavy one makes all the rest harder to fly.
-        let trim = self.trim.advice().filter(|_| speed.abs() < 1.0).map(|a| (a, self.trim.off.abs() / BURDEN));
+        // One who is low near the ground is not to look at the trim.
+        let trim = self.trim.advice().filter(|_| speed.abs() < 1.0 && !(near && (low || lands_short))).map(|a| (a, self.trim.off.abs() / BURDEN));
         let wants = [vertical.map(|a| (a, most)), across.map(|a| (a, matter[2])), trim].map(|w| w.filter(|(_, m)| *m > least));
         let best = wants.into_iter().flatten().max_by(|a, b| a.1.total_cmp(&b.1));
         let still = self.said.advice.and_then(|a| wants.into_iter().flatten().find(|(b, _)| *b == a));
@@ -614,6 +630,7 @@ impl Coach {
         let at_once = speaks.is_none() || is_said(3) && meant.is_none_or(|a| a.part() != 3);
         let (said, new) = self.said.after(meant, at_once, dt);
         // A number stays until the throttle is there.
+        let needs = if lands_short { needs.max(throttle + MORE_POWER).min(1.0) } else { needs };
         let power = if said.advice.is_some_and(Advice::is_power) && (new || said.stood % NUMBER < dt) { (needs * 20.0).round() / 20.0 } else { self.power };
         Coach { seen: Some(ranges), rates, bends, said, power, ..self }
     }
