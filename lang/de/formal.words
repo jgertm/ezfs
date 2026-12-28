@@ -1,0 +1,17 @@
+# The words of the polite German address. The check finds them with a capital letter at the start.
+Sie
+Ihnen
+Ihr
+Ihre
+Ihrem
+Ihren
+Ihrer
+Ihres
+# Where such a word is a thing in a text in capitals.
+= [W] SENKT SIE.
+= DESTO STÄRKER WIRKT SIE.
+= DAMIT SIE NUR LEICHT WIRKT
+= WENN LUFT ÜBER SIE STRÖMT
+= DIE IHNEN ENTGEGENSTRÖMT
+= DER RAUTE AUF IHR.
+= SICH. HALT SIE MIT DEM

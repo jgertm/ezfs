@@ -19,16 +19,16 @@ memory
 = Speicher
 
 The simulator stopped. Reload the page.
-= Das Spiel wurde unerwartet beendet. Bitte laden Sie die Seite neu.
+= Das Spiel wurde unerwartet beendet. Bitte lade die Seite neu.
 
 No WebGPU\nNeeds         WebGPU\nBrowsers      Chrome, Edge, Safari; Firefox on a computer\nThis browser  no WebGPU
-= Das Spiel läuft hier leider nicht: Dieser Browser ist zu alt.\n\nAuf dem iPad: Öffnen Sie „Einstellungen“, dann „Allgemein“, dann „Softwareupdate“. Das Spiel braucht iPadOS 26 oder neuer.\n\nAuf dem Computer: Benutzen Sie Chrome, Edge oder Safari in der neuesten Version.
+= Das Spiel läuft hier leider nicht: Dieser Browser ist zu alt.\n\nAuf dem iPad: Öffne „Einstellungen“, dann „Allgemein“, dann „Softwareupdate“. Das Spiel braucht iPadOS 26 oder neuer.\n\nAuf dem Computer: Nimm Chrome, Edge oder Safari in der neuesten Version.
 
 unknown
 = unbekannt
 
 The picture stopped {} s ago. Reload the page.
-= Das Bild steht seit {} s still. Bitte laden Sie die Seite neu.
+= Das Bild steht seit {} s still. Bitte lade die Seite neu.
 
 No connection
 = Keine Verbindung
@@ -107,10 +107,10 @@ CLICK FOR SOUND
 = {} BILDER/S
 
 TAP TO FLY AGAIN
-= TIPPEN SIE, UM NEU ZU STARTEN
+= TIPP, UM NEU ZU STARTEN
 
 PRESS {again} TO FLY AGAIN
-= DRÜCKEN SIE {again}, UM NEU ZU STARTEN
+= DRÜCK {again}, UM NEU ZU STARTEN
 
 ENTER
 = EINGABE
@@ -620,7 +620,7 @@ No airports within {NEARBY_AIRPORT_RADIUS_NM} NM
 = Kein Flughafen im Umkreis von {NEARBY_AIRPORT_RADIUS_NM} NM
 
 Wait for the airport list.
-= Bitte warten Sie auf die Flughafenliste.
+= Bitte warte auf die Flughafenliste.
 
 The airport list is not available.
 = Die Flughafenliste ist nicht verfügbar.
@@ -822,31 +822,31 @@ The link did not open: {e:?}
 = Der Link ließ sich nicht öffnen: {e:?}
 
 Wait for the aircraft data.
-= Bitte warten Sie auf die Daten des Flugzeugs.
+= Bitte warte auf die Daten des Flugzeugs.
 
 The simulator does not have this airport.
 = Diesen Flughafen gibt es hier nicht.
 
 Enter a code of four letters.
-= Geben Sie ein Kürzel aus vier Buchstaben ein.
+= Gib ein Kürzel aus vier Buchstaben ein.
 
 There is no {name} on this day.
 = An diesem Tag gibt es diese Tageszeit nicht: {name}
 
 Select an aircraft with guns.
-= Wählen Sie ein Flugzeug mit Waffen.
+= Wähl ein Flugzeug mit Waffen.
 
 Wait until the simulator applies the changes.
-= Bitte warten Sie, bis die Änderungen übernommen sind.
+= Bitte warte, bis die Änderungen übernommen sind.
 
 Select an airport.
-= Wählen Sie einen Flughafen.
+= Wähl einen Flughafen.
 
 This airport does not have this runway.
 = Diese Landebahn gibt es an diesem Flughafen nicht.
 
 Enter a correct date and time in UTC.
-= Geben Sie ein richtiges Datum und eine richtige Uhrzeit in UTC ein.
+= Gib ein richtiges Datum und eine richtige Uhrzeit in UTC ein.
 
 The flight did not resume: {e:?}
 = Der Flug ließ sich nicht fortsetzen: {e:?}
@@ -1199,7 +1199,7 @@ The recording is not available now.
 = Die Aufzeichnung ist zurzeit nicht verfügbar.
 
 The recording is not available now. Try again later.
-= Die Aufzeichnung ist zurzeit nicht verfügbar. Bitte versuchen Sie es später noch einmal.
+= Die Aufzeichnung ist zurzeit nicht verfügbar. Bitte versuch es später noch einmal.
 
 The address does not give a recording.
 = Die Adresse nennt keine Aufzeichnung.
@@ -1386,10 +1386,10 @@ pitch, roll
 = hoch, runter, links, rechts
 
 trim (toward you: nose up)
-= Trimmung (zu Ihnen hin: Nase hoch)
+= Trimmung (zu dir hin: Nase hoch)
 
 cyclic trim (toward you: aft)
-= Trimmung (zu Ihnen hin: zurück)
+= Trimmung (zu dir hin: zurück)
 
 fire (on the ground: brakes)
 = schießen (am Boden: Bremsen)
@@ -1423,7 +1423,7 @@ release the mouse
 
 # The gamepad.
 {} · your layout
-= {} · Ihre Belegung
+= {} · Deine Belegung
 
 {} · built-in layout
 = {} · eingebaute Belegung
@@ -1432,79 +1432,79 @@ release the mouse
 = {}: Belegung unbekannt · M richtet es ein
 
 The simulator does not find a gamepad. Press a button on the gamepad.
-= Es ist kein Gamepad zu finden. Drücken Sie eine Taste auf dem Gamepad.
+= Es ist kein Gamepad zu finden. Drück eine Taste auf dem Gamepad.
 
 The simulator does not find a gamepad. Press a button on the gamepad. Then press M again. Press Esc to close this message.
-= Es ist kein Gamepad zu finden. Drücken Sie eine Taste auf dem Gamepad. Drücken Sie dann noch einmal M. Esc schließt diese Meldung.
+= Es ist kein Gamepad zu finden. Drück eine Taste auf dem Gamepad. Drück dann noch einmal M. Esc schließt diese Meldung.
 
 Push the left stick to the right
-= Drücken Sie den linken Stick nach rechts
+= Drück den linken Stick nach rechts
 
 Pull the left stick back
-= Ziehen Sie den linken Stick zurück
+= Zieh den linken Stick zurück
 
 Push the right stick to the right
-= Drücken Sie den rechten Stick nach rechts
+= Drück den rechten Stick nach rechts
 
 Pull the right stick back
-= Ziehen Sie den rechten Stick zurück
+= Zieh den rechten Stick zurück
 
 Press the bottom face button
-= Drücken Sie die untere der vier Tasten
+= Drück die untere der vier Tasten
 
 Press the right face button
-= Drücken Sie die rechte der vier Tasten
+= Drück die rechte der vier Tasten
 
 Press the left face button
-= Drücken Sie die linke der vier Tasten
+= Drück die linke der vier Tasten
 
 Press the top face button
-= Drücken Sie die obere der vier Tasten
+= Drück die obere der vier Tasten
 
 Press the left shoulder button (L1)
-= Drücken Sie die linke Schultertaste (L1)
+= Drück die linke Schultertaste (L1)
 
 Press the right shoulder button (R1)
-= Drücken Sie die rechte Schultertaste (R1)
+= Drück die rechte Schultertaste (R1)
 
 Press the left trigger (L2) fully
-= Drücken Sie die linke hintere Schultertaste (L2) ganz durch
+= Drück die linke hintere Schultertaste (L2) ganz durch
 
 Press the right trigger (R2) fully
-= Drücken Sie die rechte hintere Schultertaste (R2) ganz durch
+= Drück die rechte hintere Schultertaste (R2) ganz durch
 
 Press the Select button (Back or Minus)
-= Drücken Sie die Taste Select (Back oder Minus)
+= Drück die Taste Select (Back oder Minus)
 
 Press the Start button (Menu or Plus)
-= Drücken Sie die Taste Start (Menü oder Plus)
+= Drück die Taste Start (Menü oder Plus)
 
 Press the left stick (L3)
-= Drücken Sie auf den linken Stick (L3)
+= Drück auf den linken Stick (L3)
 
 Press the right stick (R3)
-= Drücken Sie auf den rechten Stick (R3)
+= Drück auf den rechten Stick (R3)
 
 Press the d-pad up
-= Drücken Sie das Steuerkreuz nach oben
+= Drück das Steuerkreuz nach oben
 
 Press the d-pad down
-= Drücken Sie das Steuerkreuz nach unten
+= Drück das Steuerkreuz nach unten
 
 Press the d-pad left
-= Drücken Sie das Steuerkreuz nach links
+= Drück das Steuerkreuz nach links
 
 Press the d-pad right
-= Drücken Sie das Steuerkreuz nach rechts
+= Drück das Steuerkreuz nach rechts
 
 Press the Home button
-= Drücken Sie die Home-Taste
+= Drück die Home-Taste
 
 Move the axis
-= Bewegen Sie die Achse
+= Beweg die Achse
 
 Press the button
-= Drücken Sie die Taste
+= Drück die Taste
 
 UP
 = OBEN

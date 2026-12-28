@@ -7,9 +7,10 @@ LANGUAGES = {
 
 def language(code, name, sources):
     """The catalogue `<code>.txt` for the site and the pages' texts `<code>.json`, if no text is missing."""
+    formal = native.glob([code + "/formal.words"], allow_empty = True)
     native.genrule(
         name = code,
-        srcs = native.glob([code + "/*.txt"]) + ["not-for-players.txt"] + sources,
+        srcs = native.glob([code + "/*.txt"]) + formal + ["not-for-players.txt"] + sources,
         outs = [code + ".txt", code + ".json"],
         cmd = " ".join([
             "$(execpath :complete)",
@@ -18,6 +19,7 @@ def language(code, name, sources):
             "--out $(execpath {}.txt)".format(code),
             "--pages-out $(execpath {}.json)".format(code),
             "--not-for-players $(execpath not-for-players.txt)",
+        ] + ["--formal $(execpath {})".format(f) for f in formal] + [
             "--catalogue",
         ] + ["$(execpath {})".format(f) for f in native.glob([code + "/*.txt"])] + ["--"] + ["$(execpaths {})".format(s) for s in sources]),
         tools = [":complete"],

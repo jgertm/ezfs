@@ -295,13 +295,13 @@ Set up {} · {} / {}
 = {} einrichten · {} / {}
 
 {}. Then release it.
-= {}. Lassen Sie dann wieder los.
+= {}. Lass dann wieder los.
 
 Function: {}
 = Funktion: {}
 
 This control has a function: "{}". Use a different control.
-= Dieses Bedienelement hat schon eine Funktion: „{}“. Benutzen Sie ein anderes.
+= Dieses Bedienelement hat schon eine Funktion: „{}“. Nimm ein anderes.
 
 View+A, Enter: skip · View+B, Esc: cancel
 = View+A, Eingabe: überspringen · View+B, Esc: abbrechen

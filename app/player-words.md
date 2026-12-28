@@ -91,11 +91,13 @@ Each new or changed text needs its German text. Without it, the build of `//lang
 See the [languages](../lang/README.md).
 
 1. Write for an elderly person who has never flown and who reads no English.
-2. Use complete, natural sentences and the polite "Sie". Do not translate word for word.
-3. Give the reason or the effect if a technical name is not clear from the sentence.
-4. Write ä, ö, ü, and ß. The menu font changes ß to SS in capitals.
-5. Use a decimal comma. Keep knots and feet, because the instruments show them.
-6. Use one German name for each English name.
+2. Use complete, natural sentences. Do not translate word for word.
+3. Use the informal "du", as to a member of the family. Use the short imperative, such as "Zieh" and "Drück".
+   The build [fails on a formal address](../lang/README.md#formal-address).
+4. Give the reason or the effect if a technical name is not clear from the sentence.
+5. Write ä, ö, ü, and ß. The menu font changes ß to SS in capitals.
+6. Use a decimal comma. Keep knots and feet, because the instruments show them.
+7. Use one German name for each English name.
 
 | English | German |
 |---|---|
