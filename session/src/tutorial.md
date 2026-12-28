@@ -179,7 +179,7 @@ done (not shown): at 500 ft above the runway or higher, the vertical speed withi
 text: THE TUTORIAL MOVES THE AIRCRAFT TO 3,500 FEET. THIS HEIGHT IS SAFE FOR THE NEXT STEPS.
 text: THE TRIM IS ADJUSTED FOR A CLIMB. YOU MUST HOLD THE NOSE DOWN TO KEEP THE AIRCRAFT LEVEL.
 text: WHEN THE TRIM IS CORRECT, YOU DO NOT NEED TO PUSH OR PULL. THE AIRCRAFT KEEPS ITS AIRSPEED.
-text: 1. PUT THE NOSE ON THE HORIZON. 2. ADJUST THE THROTTLE. 3. WAIT UNTIL THE AIRSPEED IS CONSTANT.
+text: 1. PUT THE NOSE ON THE HORIZON. 2. ADJUST THE THROTTLE. 3. WAIT FOR A CONSTANT AIRSPEED.
 text: 4. ADJUST THE TRIM UNTIL YOU DO NOT NEED TO PUSH OR PULL.
 text: DO NOT USE THE TRIM TO RAISE OR LOWER THE NOSE. USE THE TRIM ONLY TO REMOVE THE FORCE.
 done (not shown): the step always starts at 3,500 ft over the salt ponds south of the Dumbarton Bridge: under the Class B airspace of San Francisco, which begins at 4,000 ft there. It starts level at 95 kt on the power for it, the trim nose up as for a climb at 75 kt. The attitude first, held with the control, then the trim, until no pressure is needed; to fly the aircraft with the trim is a common fault: AFH p. 3-10. Trim: PHAK p. 6-10.
