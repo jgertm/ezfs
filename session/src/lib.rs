@@ -24,6 +24,7 @@ pub mod panel;
 pub mod pilot;
 pub mod snapshot;
 pub mod sound;
+pub mod trimming;
 pub mod tutorial;
 
 pub mod actions;

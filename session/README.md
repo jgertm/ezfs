@@ -35,13 +35,16 @@ For example, a stall gives `LOC-I`, although the aircraft then hits the ground.
 [tutorial.rs](src/tutorial.rs) flies the learner from Palo Alto to a stop at San Carlos. [tutorial.md](src/tutorial.md) holds each word and its source.
 [arrival.rs](src/arrival.rs) makes the way to the runway and coaches on it. It compares the height, the airspeed, and the track with their ranges.
 The coach gives one correction at a time. The correction stays until it has had time to work.
+[trimming.rs](src/trimming.rs) finds a steady force on the elevator control. The coach then asks for trim, once after each change of speed, power, or flaps.
 
 - The way is a straight-in final. The learner needs no traffic pattern and has the longest time to settle.
 - A go-around leads into the traffic pattern, on the side that the FAA publishes.
 - The FAA airport data gives the runway, the glide slope, and the pattern. The real calm-wind runway at San Carlos is 12. The tutorial uses 30.
 - The tutorial flies one route, in the 172, in calm air. It has no radio, no controller, and no other traffic. The way stays below the San Francisco Class B airspace.
+- The coach knows the trim force of the 172 only. It does not teach rudder trim or aileron trim.
+- Approximately one clumsy learner in 16 goes around on the first approach, and one in five on the approach after that.
 
-`//session:tutorial_test` flies careful and clumsy learners along the whole way. The clumsy learners do only what the words say.
+`//session:tutorial_test` flies careful and clumsy learners along the whole way. The clumsy learners do only what the words say. The test measures the force that is left at the end of each phase.
 
 ## The pilot's eyes
 

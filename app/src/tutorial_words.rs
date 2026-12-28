@@ -11,15 +11,16 @@ pub const LINES: usize = 2;
 pub const TOP: f32 = 6.0;
 
 /// Whether a step's panel has a foot under its words: the two squares
-/// of a control moved both ways, or the squares and bar of the taps.
+/// of a control moved both ways, the squares and bar of the taps, or the bar
+/// of the trim.
 pub fn foot(done: &session::tutorial::Done) -> bool {
     use session::tutorial::Done;
-    matches!(done, Done::BothWays(..) | Done::Taps { .. })
+    matches!(done, Done::BothWays(..) | Done::Taps { .. } | Done::Trimmed { .. })
 }
 
 /// The band a step's panel takes at the top with the touch controls,
 /// font pixels: `TOP`, then `LINES` lines (`tutorial::draw`: 8 + 16 + 6
-/// + 2 × 16 + 10), and a foot of 14 for the two squares or the bar.
+/// + 2 × 16 + 10), and a foot of 14 for the squares or the bar.
 pub fn band(foot: bool) -> f32 {
     TOP + 72.0 + if foot { 14.0 } else { 0.0 }
 }
@@ -215,7 +216,9 @@ mod tests {
             let coached = session::tutorial::coached(s);
             let column = if s.name == "intro" { intro } else { steps(foot(&s.done) || coached) };
             let sentences = sections(s.id).filter_map(|x| said(x, family)).map(|w| (w.to_string(), column, 0));
-            let advice = Advice::ALL.into_iter().filter(|_| coached).filter_map(|a| words(a.section(), family)).map(|w| (w.replace("{hdg}", "360"), column, 0));
+            // On the way all of the coach's; elsewhere those on the trim.
+            let trims = s.trims.is_some() || s.name == "trim";
+            let advice = Advice::ALL.into_iter().filter(|a| coached || trims && a.part() == 3).filter_map(|a| words(a.section(), family)).map(|w| (w.replace("{hdg}", "360"), column, 0));
             let cards = session::tutorial::cards(s.id).map(|w| (w.to_string(), cards, CARD_LINES - LINES));
             for (sentence, column, over) in sentences.chain(advice).chain(cards) {
                 let named: Vec<String> = if family == Family::Pad { pads.iter().map(|&p| for_pad(&sentence, p)).collect() } else { vec![sentence.clone()] };

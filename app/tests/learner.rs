@@ -102,6 +102,11 @@ struct Mind {
     power: f64,
     heard: usize,
     words: u64,
+    /// The force that the hand feels, and the trim's key: which way, 1 nose up,
+    /// for how many frames more, 0 or less while the hand feels what is left,
+    /// and whether this is not the first press.
+    felt: f64,
+    trims: (f64, i32, bool),
 }
 
 /// The way from `from` to `to`, degrees, -180 to 180.
@@ -115,6 +120,8 @@ fn turned(from: f64, to: f64) -> f64 {
 struct Want {
     controls: Option<Wanted>,
     press: Option<Press>,
+    /// The pitch trim held, 1 nose up.
+    trim: f64,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -125,7 +132,6 @@ enum Press {
     /// the list; at the keyboard, the autopilot's key.
     Tap,
     Pause,
-    LevelTrim,
     FlapsDown,
     FlapsUp,
     /// The mouse on the picture: it flies again after a menu.
@@ -183,7 +189,7 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
     // A card: read for half a second, and on, a fresh press each time.
     if !t["card"].is_null() {
         let press = (mind.frames % 15 == 0).then_some(Press::Choose);
-        return (Mind { phase: (phase, 0), ..mind }, Want { controls: None, press });
+        return (Mind { phase: (phase, 0), ..mind }, Want { press, ..Want::default() });
     }
     let (q, p, r) = ((pitch - mind.pitch) / DT, (bank - mind.bank) / DT, turned(mind.heading, heading) / DT);
     (mind.pitch, mind.bank, mind.heading) = (pitch, bank, heading);
@@ -213,15 +219,15 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
     // Wings that turn to `aim` and keep it, banked at most `most`.
     let keep = |aim: f64, most: f64| wings((0.7 * turned(heading, aim)).clamp(-most, most));
     let on_ground = f["on_ground"].as_bool().unwrap_or(true);
-    let want = |controls| Want { controls: Some(controls), press: None };
+    let want = |controls| Want { controls: Some(controls), ..Want::default() };
     let name = t["name"].as_str().unwrap_or("");
     let careful = style == Style::Careful;
     let lean = if careful { 0.0 } else { 8.0 };
     let wanted = match name {
-        "intro" => Want { controls: None, press: (mind.frames == 15).then_some(Press::Choose) },
+        "intro" => Want { press: (mind.frames == 15).then_some(Press::Choose), ..Want::default() },
         "pitch" => want(Wanted { pitch: both, ..idle }),
         // A tap of 0.1 s every half second.
-        "tap" => Want { controls: (mind.frames % 15 < 3).then_some(Wanted { pitch: 1.0, ..idle }), press: None },
+        "tap" => Want { controls: (mind.frames % 15 < 3).then_some(Wanted { pitch: 1.0, ..idle }), ..Want::default() },
         "roll" => want(Wanted { roll: both, ..idle }),
         "yaw" => want(Wanted { yaw: both, ..idle }),
         "brake" => want(Wanted { brake: true, ..idle }),
@@ -253,8 +259,15 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
             let roll = if matches!(style, Style::Careful) { keep(mind.keep, 10.0) } else { wings(off) };
             want(Wanted { pitch: nose(&mut mind, aim), roll, throttle: 1.0, ..idle })
         }
-        // The button half a second in, the hands off the stick.
-        "trim" => Want { controls: None, press: (mind.phase == (0, 15)).then_some(Press::LevelTrim) },
+        // The nose held level, and the stick let go where the words say so.
+        "trim" if phase == 2 && t["coach"].is_null() => {
+            mind.held = 0.0;
+            Want::default()
+        }
+        "trim" => {
+            let aim = pitch + (-0.02 * number(f, "vs")).clamp(-4.0, 4.0);
+            want(Wanted { pitch: nose(&mut mind, aim), roll: wings(0.0), ..idle })
+        }
         "trade" => want(Wanted { pitch: nose(&mut mind, if phase == 0 { 14.0 } else { -5.0 }), roll: wings(lean), ..idle }),
         // A sloppy hand lets the altitude go.
         "slow" => {
@@ -266,7 +279,12 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
         // A sloppy learner reads for two seconds with the stick back.
         "recover" if phase == 0 && !careful && mind.frames < 60 => want(Wanted { pitch: 0.6, throttle: 0.0, ..idle }),
         "recover" => {
-            let aim = [-10.0, -3.0, if number(f, "ias") < 65.0 { 0.0 } else { 5.0 }][phase as usize];
+            // The pull is let go first.
+            if phase == 0 {
+                mind.held = 0.0;
+            }
+            let ias = number(f, "ias");
+            let aim = [-10.0, -3.0, if ias < 65.0 { 0.0 } else { 5.0 }, (7.0 + 0.6 * (ias - 80.0)).clamp(0.0, 11.0)][phase as usize];
             want(Wanted { pitch: nose(&mut mind, aim), roll: wings(0.0), throttle: if phase == 0 { 0.0 } else { 1.0 }, ..idle })
         }
         "flaps" => {
@@ -287,9 +305,9 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
                 Style::Sloppy { .. } if t["tapped"] == true => (mind.frames == 75).then_some(Press::Autopilot),
                 Style::Sloppy { .. } => (mind.frames == 15).then_some(Press::Tap),
             };
-            Want { controls: None, press }
+            Want { press, ..Want::default() }
         }
-        "menu" => Want { controls: None, press: matches!(mind.frames, 15 | 45).then_some(Press::Pause) },
+        "menu" => Want { press: matches!(mind.frames, 15 | 45).then_some(Press::Pause), ..Want::default() },
         "join" | "approach" | "final" | "land" if name != "land" || phase == 0 => {
             // The coach's advice, or the step's own words.
             let said = t["coach"].as_str().unwrap_or("");
@@ -344,7 +362,34 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
         }
         other => panic!("no learner for the step {other:?}: {t}"),
     };
-    (mind, wanted)
+    let trim = trims(&mut mind, seen, name, phase, careful);
+    (mind, Want { trim, ..wanted })
+}
+
+/// Which way the learner holds the trim's key: the way the words name, for as
+/// long as the force felt wants, then a second to feel what is left. A sloppy
+/// one holds it too long the first time.
+fn trims(mind: &mut Mind, seen: &Seen, name: &str, phase: i64, careful: bool) -> f64 {
+    mind.felt += (seen.controls.pitch - mind.felt) * DT;
+    let said = seen.tutorial["coach"].as_str().unwrap_or("");
+    let way = match said {
+        "TrimUp" | "Falls" => 1.0,
+        "TrimDown" | "Rises" => -1.0,
+        "" if name == "trim" && phase == 1 => -1.0,
+        _ => 0.0,
+    };
+    mind.trims.1 -= 1;
+    if way == 0.0 {
+        mind.trims.2 = false;
+    } else if mind.trims.1 <= -30 {
+        let force = (mind.felt * way).max(0.0);
+        let hold: f64 = if force > 0.1 { 2.2 } else if force > 0.06 { 1.8 } else if force > 0.03 { 1.3 } else if force > 0.01 { 0.8 } else { 0.0 };
+        // "A moment".
+        let hold = if matches!(said, "Rises" | "Falls") { hold.min(1.0) } else { hold };
+        let past = if !careful && !mind.trims.2 && hold > 0.0 { 0.3 } else { 0.0 };
+        mind.trims = (way, ((hold + past) / DT) as i32, true);
+    }
+    if mind.trims.1 > 0 { mind.trims.0 } else { 0.0 }
 }
 
 /// The learner's hands on the keyboard, the mouse or the pad, as the
@@ -387,11 +432,13 @@ impl Body {
                     }
                 }
                 let mut keys: HashSet<String> = wanted.map(|w| hands(&w, &held)).unwrap_or_default().into_iter().collect();
+                if want.trim != 0.0 {
+                    keys.insert(if want.trim > 0.0 { "KeyG" } else { "KeyT" }.into());
+                }
                 let tap = match want.press {
                     Some(Press::Choose) => Some("Enter"),
                     Some(Press::Autopilot | Press::Tap) => Some("Backslash"),
                     Some(Press::Pause) => Some("KeyP"),
-                    Some(Press::LevelTrim) => Some("Equal"),
                     Some(Press::FlapsDown) => Some("KeyX"),
                     Some(Press::FlapsUp) => Some("KeyZ"),
                     Some(Press::Click) => {
@@ -427,7 +474,10 @@ impl Body {
                         buttons[4] = 1.0;
                     }
                 }
-                // A: choose; L3: trim; the d-pad: flaps; X held a second: the autopilot, a tenth: the
+                // The d-pad up is nose down, as the stick is.
+                buttons[13] = want.trim.max(0.0);
+                buttons[12] = (-want.trim).max(0.0);
+                // A: choose; the d-pad: flaps; X held a second: the autopilot, a tenth: the
                 // list; Start: the menu.
                 self.button = match want.press {
                     // A finger on the card.
@@ -440,7 +490,6 @@ impl Body {
                         assert!(sim.pointer(x + w / 2.0, y + h / 2.0));
                         None
                     }
-                    Some(Press::LevelTrim) => Some((10, 3)),
                     Some(Press::FlapsDown) => Some((15, 3)),
                     Some(Press::FlapsUp) => Some((14, 3)),
                     Some(Press::Choose) => Some((0, 3)),
@@ -494,12 +543,13 @@ pub fn fly(hands: Hands, style: Style) {
     };
     let from = session::tutorial::named(first).unwrap();
     let steps: Vec<&str> = session::tutorial::STEPS[from..].iter().filter(|s| !s.aside && s.only.is_none_or(|only| only == family)).map(|s| s.name).collect();
-    // Each step in its order; a go-around has some of them again.
+    // Each step in its order; a go-around has some of them again. One of
+    // twenty who do only what the words say needs one.
     let mut once = names.clone();
     let mut seen = HashSet::new();
     once.retain(|n| n != "around" && seen.insert(n.clone()));
     assert_eq!(once, steps);
-    assert!(names.iter().filter(|n| *n == "around").count() <= 1, "{hands:?} {style:?}: {names:?}");
+    assert!(names.iter().filter(|n| *n == "around").count() <= 2, "{hands:?} {style:?}: {names:?}");
     // A tap on a pad or touch opened the list, which the step closed.
     assert_eq!(tapped, !careful && matches!(hands, Hands::Pad | Hands::Touch), "{hands:?} {style:?}");
 }
@@ -536,11 +586,15 @@ pub fn finish(sim: &mut Sim, hands: Hands, style: Style, first: &str) -> (Vec<St
         // input used last.
         assert!(name == "intro" || name == first || seen.tutorial["family"] == hands.family(), "{}", seen.tutorial);
         let (next, want) = learn(mind, &seen, runway, style);
+        // The coach's words on the trim, as they come.
+        if want.trim != 0.0 && mind.trims.1 <= 0 {
+            eprintln!("{hands:?} {style:?}: {name} trims {:+.0} at {:.1} s, {:.0} kt, trim {:+.3}, force {:+.3}: {}", want.trim, frames as f64 * DT, number(&seen.flight, "ias"), seen.controls.trim, next.felt, seen.tutorial["words"].as_str().unwrap_or(""));
+        }
         mind = next;
         body.act(sim, &want, &seen.controls);
         frame(sim);
         frames += 1;
-        assert!(frames < (1500.0 / DT) as usize, "{hands:?} {style:?}: not done after 1500 s, in {name}");
+        assert!(frames < (1800.0 / DT) as usize, "{hands:?} {style:?}: not done after 1800 s, in {name}");
     }
     let end = headless::json(sim, "data-flight");
     assert!(end["airport"] == "KSQL" && end["on_ground"] == true && end["crashed"] == false && number(&end, "ias") < 1.0, "{end}");
