@@ -216,6 +216,11 @@ fn water_sky(light: SkyTiles, rows: SkyTiles, within: vec2f) -> vec3f {
     return sky / WATER_SKY_SCALE;
 }
 
+// The cosines of the view from the normal between which the nodes across
+// the line of sight part: water::ACROSS_NONE and ACROSS_ALL.
+const WATER_ACROSS_NONE = 0.2079;
+const WATER_ACROSS_ALL = 0.3420;
+
 // The horizontal part of `d` as a unit vector, or nothing where it has
 // none.
 fn level_of(d: vec3f, up: vec3f) -> vec3f {
@@ -301,18 +306,19 @@ fn water_rough(light: Lighting, v: vec3f, nrm: vec3f, up: vec3f, wu: vec3f, wc: 
     let moonlit = dot(sun, up) < 0.0;
     var mirrored = vec3f(0.0);
     var total = 0.0;
-    // Fewer of the nodes, to time them (`Tuning::mirror_samples`).
+    // How far apart the nodes across the line of sight are, a share of
+    // `ACROSS`. Seen low the two are one, and each is taken once:
+    // water::spread_across.
+    let spread = smoothstep(WATER_ACROSS_NONE, WATER_ACROSS_ALL, v_z);
 #if MIRROR_ONE
     for (var k = 0u; k < 1u; k++) {
 #else
-    let skip = (1u << tuned_field(TUNED_MIRROR_SAMPLES, 2u)) - 1u;
-    for (var k = 0u; k < 8u; k++) {
-        if (k & skip) != 0u {
-            continue;
-        }
+    // Fewer of the nodes, to time them (`Tuning::mirror_samples`).
+    let step = max(1u << tuned_field(TUNED_MIRROR_SAMPLES, 2u), select(1u, 2u, spread == 0.0));
+    for (var k = 0u; k < 8u; k += step) {
 #endif
         let t = nodes[k / 2u] * sigma_t;
-        let across = select(water.surface.z, water.surface.w, (k & 1u) == 1u);
+        let across = spread * select(water.surface.z, water.surface.w, (k & 1u) == 1u);
         let p = cov / var_t * t + across * sigma_q;
         let m = normalize(nrm - t * d - p * q);
         let v_m = dot(v, m);
