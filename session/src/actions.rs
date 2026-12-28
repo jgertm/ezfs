@@ -2,6 +2,7 @@
 //! `Flight.actions.selected`. Input capture and mutations live here, so both
 //! platforms have exactly the same behaviour without pausing the simulation.
 use crate::flight::Flight;
+use crate::level_trim::Outcome;
 use crate::panel::{self, Lateral, Vertical};
 use input::Function;
 use input::function::MENU;
@@ -28,10 +29,13 @@ pub struct State {
     /// the flight, which has the earth to solve it on (`flight::fly`).
     #[serde(skip)]
     pub asked: bool,
-    /// How the last trim for level flight came out: set, or unable (the
-    /// power holds no level flight at this weight and configuration).
+    /// How the last trim for level flight came out, and when, `State::time`.
     #[serde(skip)]
-    pub level: Option<bool>,
+    pub level: Option<(Outcome, f64)>,
+    /// Where the pitch trim is on its way to, and how long it still takes, s
+    /// (`flight::RUN`).
+    #[serde(skip)]
+    pub running: Option<(f64, f64)>,
     /// How long the hand still does not move the trims after a press of
     /// level trim, s (`flight::SLIP`).
     #[serde(skip)]
@@ -185,6 +189,16 @@ pub(crate) fn has(ac: &Aircraft, action: Action) -> bool {
     }
 }
 
+/// How long the screen says how a trim for level flight came out, s.
+const SAID: f64 = 4.0;
+
+/// What the screen says of the last trim for level flight, for a while, and
+/// whether the aircraft now flies level.
+pub fn trimmed(flight: &Flight) -> Option<(&'static str, bool)> {
+    let (outcome, at) = flight.actions.level?;
+    (flight.leveling.is_none() && flight.state.time < at + SAID).then(|| (outcome.says(flight.controls.throttle), outcome == Outcome::Level))
+}
+
 /// What the list holds for the aircraft, in its order: what the flight
 /// goes by. `rows` is the same list as it is drawn.
 pub fn listed(ac: &Aircraft) -> Vec<Action> {
@@ -260,15 +274,17 @@ fn row(ac: &Aircraft, flight: &Flight, action: Action) -> Row {
         Action::MapRange => ("Map range", 1, format!("{:.0} nm", map_range(flight))),
         Action::Flaps => ("Flaps", 2, ac.flap_positions().swap_remove(flap_detent(ac, c.flaps)).0),
         Action::PitchTrim => ("Pitch trim", 2, trim(c.trim)),
-        // Solving, found, or none to be had: "unable", the word a
-        // pilot answers with what cannot be done.
+        // Solving, how it came out, or "unable", the word a pilot
+        // answers with what cannot be done.
         Action::LevelTrim => (
             "Level flight",
             2,
             match (flight.leveling.is_some(), flight.actions.level) {
                 (true, _) => "...",
-                (false, Some(true)) => "set",
-                (false, Some(false)) => "unable",
+                (false, Some((Outcome::Level | Outcome::Stop, _))) => "set",
+                (false, Some((Outcome::Climbs, _))) => "climbs",
+                (false, Some((Outcome::Sinks, _))) => "sinks",
+                (false, Some(_)) => "unable",
                 (false, None) => "",
             }
             .to_string(),

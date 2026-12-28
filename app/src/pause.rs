@@ -3627,14 +3627,20 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 GOLD,
             );
         }
-        let warning = app.hud.text("warning");
+        // In its place, for a while, how a trim for level flight came out.
+        let trimmed = app.hud.text("trimmed");
+        let level = session::actions::trimmed(&app.flight).is_some_and(|(_, level)| level);
+        let (warning, color) = match app.hud.text("warning") {
+            "" => (trimmed, if level { GREEN } else { GOLD }),
+            warning => (warning, GOLD),
+        };
         if !warning.is_empty() && !ends {
             frame.text(
                 (w - render::ui::Font::DepartureMono.width(warning, 2.0 * ts)) / 2.0,
                 (h * 0.18).max(crate::tutorial::below(app, frame)),
                 2.0 * ts,
                 warning,
-                GOLD,
+                color,
             );
         }
         // Build-supplied mandatory attribution remains visible on both platforms.
