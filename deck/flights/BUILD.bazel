@@ -12,6 +12,7 @@ py_binary(
     srcs = ["run.py"],
     data = [
         "check.sh",
+        "display.py",
         "fly.sh",
         "input_watch.py",
         "routes.json",
@@ -33,6 +34,24 @@ py_test(
     size = "small",
     srcs = ["frames_test.py"],
     deps = [":frames"],
+)
+
+# Which display the Deck shows its picture on, in the hand and on a dock, and what a result says of it.
+py_test(
+    name = "display_test",
+    size = "small",
+    srcs = [
+        "display.py",
+        "display_test.py",
+        "replay.py",
+        "run.py",
+    ],
+    legacy_create_init = 0,
+    deps = [
+        ":frames",
+        ":registers",
+        "//native:deploy_lib",
+    ],
 )
 
 # The registers of the program's pixel shaders on the Deck, and their check (README.md).
@@ -60,6 +79,7 @@ py_binary(
     ],
     data = [
         "check.sh",
+        "display.py",
         "input_watch.py",
         "replay.sh",
         "//native:deck_layout",

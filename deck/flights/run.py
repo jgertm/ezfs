@@ -27,7 +27,7 @@ import registers  # noqa: E402
 from native import deploy  # noqa: E402
 
 # The Deck's files that go beside the program.
-SCRIPTS = ("check.sh", "fly.sh", "input_watch.py", "sample.sh")
+SCRIPTS = ("check.sh", "display.py", "fly.sh", "input_watch.py", "sample.sh")
 # How long check.sh watches the controls before a run and before each route, s.
 WATCH = 10.0
 # The Steam client's own application id: Gaming Mode's menus, not a game.
@@ -163,6 +163,7 @@ def fly(host, directory, route, size, seconds, local, record=False, upload=False
         kept = frames.measured(rows, route["warm"])
         record["summary"] = frames.summary(kept)
         record["segments"] = frames.segments(kept)
+        record["levels"] = [{key: f[key] for key in ("scale", "interval_ms")} for f in kept]
     if (local / "samples.csv").exists():
         record["samples"] = samples((local / "samples.csv").read_text(), route["warm"])
     return record
@@ -225,9 +226,8 @@ def main():
     perf = Path(checkout) / "perf/deck-flights"
     perf.mkdir(parents=True, exist_ok=True)
     # A held level is not the controller's, and a comparison of conditions is not the default's measure: their
-    # reports are kept apart, and the trend and the fit do not read them.
+    # reports are kept apart, and the trend and the fit do not read them. Nor do they read those of a Deck on a dock.
     side = args.find_window == "alternate"
-    reports = perf / "held" if args.hold else perf / "side" if side else perf
     build = build_id(checkout, program_path())
     began = time.monotonic()
 
@@ -254,6 +254,8 @@ def main():
     if reason:
         refuse(reason, state)
     print(f"deck flights: the Deck is fit: {state}", file=sys.stderr)
+    docked = not state.get("connector", "").startswith("eDP")
+    reports = perf / "held" if args.hold else perf / "side" if side else perf / "docked" if docked else perf
     if args.dry_run:
         return
     print(f"deck flights: copying the program and site to {args.host}:{args.directory}", file=sys.stderr)
@@ -275,9 +277,11 @@ def main():
             record = fly(args.host, args.directory, route, plan["size"], plan["seconds"], raw / f"{route['name']}-{repeat + 1}", args.record, args.upload, case, args.panel_shot, args.samples, args.shader_stats)
             record["repeat"] = repeat
             record["before"] = state
+            record["shown"] = frames.shown(state, record.get("device") or {}, record.pop("levels", []))
             results[route["name"]].append(record)
             summary = record.get("summary", {})
             print(f"  {case} {record['status']}: p50 {summary.get('p50_ms')} ms, p95 {summary.get('p95_ms')} ms, held {summary.get('held')}", file=sys.stderr)
+            print(f"  {frames.shown_line(record['shown'])}", file=sys.stderr)
 
     if args.registers:
         # Each flight compiles every draw of the program; a flight that did not compile them fails the check.
@@ -300,6 +304,7 @@ def main():
         "recorded": args.record,
         "uploaded": args.upload,
         "find_window": args.find_window,
+        "docked": docked,
         "seconds": {"copy": round(copied - began), "all": round(time.monotonic() - began)},
         "routes": [],
     }
@@ -314,7 +319,7 @@ def main():
     path = reports / f"{stamp}-{build['commit'][:12]}.json"
     path.write_text(json.dumps(report, separators=(",", ":")) + "\n")
     with open(perf / "trend.jsonl", "a") as trend:
-        for route in report["routes"] if not (side or args.hold) else []:
+        for route in report["routes"] if not (side or args.hold or docked) else []:
             trend.write(json.dumps({"time": stamp, "build": build, "status": "measured", "recorded": args.record, "find_window": args.find_window, "route": route["name"], "median": route["median"], "spread": route["spread"], "runs": [r.get("status") for r in route["runs"]]}) + "\n")
     print(f"deck flights: report {path}; {report['seconds']['all']} s in all", file=sys.stderr)
 

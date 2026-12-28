@@ -44,6 +44,8 @@ struct Row {
     distance: f64,
     angle: f64,
     waited: u32,
+    /// The share of the window's size that the frame was drawn at.
+    scale: f32,
 }
 
 /// What a step of a replay did.
@@ -236,7 +238,7 @@ impl Replayer {
         self.last = Some(began);
         if frame.utc >= self.from {
             let (_, gpu_ms) = sim.frame_ms();
-            self.rows.push(Row { recorded: frame, interval_ms, cpu_ms, gpu_ms, distance, angle, waited: std::mem::take(&mut self.waits) });
+            self.rows.push(Row { recorded: frame, interval_ms, cpu_ms, gpu_ms, distance, angle, waited: std::mem::take(&mut self.waits), scale: sim.renderer().scale() });
             self.capture(sim, &frame);
             self.flown += 1;
         }
@@ -306,14 +308,14 @@ impl Replayer {
         }
         let path = self.out.join("frames.csv");
         let mut csv = std::io::BufWriter::new(std::fs::File::create(&path).map_err(|e| format!("{}: {e}", path.display()))?);
-        let _ = writeln!(csv, "utc,recorded_flags,recorded_interval_ms,recorded_cpu_ms,recorded_gpu_ms,replay_interval_ms,replay_cpu_ms,replay_gpu_ms,distance_m,angle_rad,waits");
+        let _ = writeln!(csv, "utc,recorded_flags,recorded_interval_ms,recorded_cpu_ms,recorded_gpu_ms,replay_interval_ms,replay_cpu_ms,replay_gpu_ms,distance_m,angle_rad,waits,scale");
         let mut last_now = None;
         for r in &self.rows {
             let recorded_interval = last_now.map_or(0.0, |n| r.recorded.now - n);
             last_now = Some(r.recorded.now);
             let _ = writeln!(
                 csv,
-                "{},{},{:.3},{:.3},{},{:.3},{:.3},{},{:e},{:e},{}",
+                "{},{},{:.3},{:.3},{},{:.3},{:.3},{},{:e},{:e},{},{}",
                 record::iso(r.recorded.utc),
                 r.recorded.flags,
                 recorded_interval,
@@ -324,7 +326,8 @@ impl Replayer {
                 r.gpu_ms.map_or(String::new(), |g| format!("{g:.3}")),
                 r.distance,
                 r.angle,
-                r.waited
+                r.waited,
+                r.scale
             );
         }
         csv.flush().map_err(|e| e.to_string())?;

@@ -7,10 +7,9 @@ here=$(dirname "$0")
 echo "ac=$(cat /sys/class/power_supply/ACAD/online 2>/dev/null)"
 echo "battery=$(cat /sys/class/power_supply/BAT1/status 2>/dev/null)"
 echo "capacity=$(cat /sys/class/power_supply/BAT1/capacity 2>/dev/null)"
-echo "display=$(cat /sys/class/drm/card*-eDP-1/dpms 2>/dev/null | head -1)"
+python3 "$here/display.py"
 echo "focused=$(xprop -root GAMESCOPE_FOCUSED_APP 2>/dev/null | sed -n 's/.*= //p')"
 echo "fps_limit=$(xprop -root GAMESCOPE_FPS_LIMIT 2>/dev/null | sed -n 's/.*= //p')"
-echo "refresh=$(xrandr --current 2>/dev/null | awk '/\*/ {for (i = 2; i <= NF; i++) if ($i ~ /\*/) {sub(/[*+]+/, "", $i); print $i; exit}}')"
 echo "games=$(pgrep -fc 'reaper SteamLaunch')"
 # Programs of ours: an executable whose path names ezfs or flightsim.
 ours=""

@@ -20,6 +20,7 @@ HERE = Path(__file__).absolute().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent.parent))
 
+import frames  # noqa: E402
 import run  # noqa: E402
 from native import deploy  # noqa: E402
 
@@ -29,7 +30,7 @@ RECORDS = [STATE / "records", STATE / "deck-records"]
 # Where the Deck keeps its records and the builds that its sessions used (native/src/record.rs).
 DECK_RECORDS = ".local/share/ezfs/records/"
 DECK_BUILDS = ".local/share/ezfs/builds"
-SCRIPTS = ("check.sh", "input_watch.py", "replay.sh")
+SCRIPTS = ("check.sh", "display.py", "input_watch.py", "replay.sh")
 
 
 def parse_time(text, now=None):
@@ -66,6 +67,8 @@ def replay_args(args):
         out += ["--replay-level", args.level]
     if args.live:
         out += ["--live"]
+    if args.size:
+        out += ["--size", args.size]
     if args.query:
         out += ["--replay-query", args.query]
     return out
@@ -118,7 +121,21 @@ def on_deck(args, out, window):
     done = run.ssh(host, " ".join(shlex.quote(c) for c in command), timeout=1600)
     subprocess.run(["scp", "-q", "-r", "-o", "BatchMode=yes", f"{host}:{remote}/out", str(out / "deck")], check=False)
     print(f"replay: exit {done.returncode}; the Deck's frames.csv, replay.json and pictures are in {out / 'deck'}", file=sys.stderr)
+    print(f"replay: {result(state, out / 'deck')}", file=sys.stderr)
     return done.returncode
+
+
+def result(state, deck):
+    """What the Deck showed the replay on and the size it was drawn at, in words; also written to
+    `shown.json` beside the results in `deck`."""
+    log = deck / "native.log"
+    times = next((path for path in (deck / "timing/flight.csv", deck / "timing/frames.csv") if path.exists()), None)
+    # A replay at recorded levels names its own interval beside the recorded one.
+    rows = [{**row, "interval_ms": row.get("interval_ms", row.get("replay_interval_ms"))} for row in frames.rows(times.read_text())] if times else []
+    shown = frames.shown(state, frames.device(log.read_text(errors="replace") if log.exists() else ""), rows)
+    if deck.exists():
+        (deck / "shown.json").write_text(json.dumps(shown) + "\n")
+    return frames.shown_line(shown)
 
 
 def on_bazel(args, out, checkout):
@@ -147,6 +164,7 @@ def main():
     parser.add_argument("--video", action="store_true", help="with --on deck: write a video of the window, window.mp4")
     parser.add_argument("--level", help="hold this level, not the recorded ones: SCALE,RUNG,RATE,REACH")
     parser.add_argument("--live", action="store_true", help="with --on deck: fly the recorded inputs at the Deck's own pace, at the levels its controller chooses (native/src/live.rs)")
+    parser.add_argument("--size", help="with --on deck: draw at WIDTHxHEIGHT, and not at the display's own size: 1280x800 on a dock compares with the Deck in the hand")
     parser.add_argument("--query", help="add these words to the recorded address, for a debug view")
     parser.add_argument("--build", choices=["session", "checkout"], default="session", help="on the Deck: the session's own build, or this checkout's")
     parser.add_argument("--program", help="on the Deck: this program, relative to its home, as Games/ezfs-flights/ezfs-native for a timed flight's record")
