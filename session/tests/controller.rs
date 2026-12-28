@@ -500,21 +500,28 @@ fn a_press_that_touches_a_direction_is_the_press() {
     assert!((held.1 - clean.1).abs() > 2e-4, "held on, it trims: {} and {}", held.1, clean.1);
 }
 
-/// The same of the hat's sideways directions, the roll trim's.
+/// The same of the hat's sideways directions, the roll trim's, which the press
+/// sets too where there is one: touched, it comes to the same; trimmed
+/// afterwards, it goes on from there, and the pitch trim goes on to its place.
 #[test]
 fn a_press_that_touches_a_side_moves_no_roll_trim() {
     for id in ["pc21", "c172sp"] {
         let ac = aircraft(id);
-        let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
-        let from = f.controls.roll_trim;
-        for n in 0..60 {
-            if n == 10 {
-                f = flight::apply(&ac, &Earth::SMOOTH, &site(), &f, input::Command::LevelTrim);
+        let after = |side: std::ops::Range<usize>| {
+            let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
+            for n in 0..120 {
+                if n == 10 {
+                    f = flight::apply(&ac, &Earth::SMOOTH, &site(), &f, input::Command::LevelTrim);
+                }
+                let keys: Keys = if side.contains(&n) { ["BracketRight".to_string()].into() } else { Keys::new() };
+                f = flight::tick(&ac, &Earth::SMOOTH, &f, &Inputs::new(&keys, &Tracking::default()), 1.0 / 60.0);
             }
-            let keys: Keys = if (7..20).contains(&n) { ["BracketRight".to_string()].into() } else { Keys::new() };
-            f = flight::tick(&ac, &Earth::SMOOTH, &f, &Inputs::new(&keys, &Tracking::default()), 1.0 / 60.0);
-        }
-        assert!((f.controls.roll_trim - from).abs() < 1e-12, "{id}: {} from {from}", f.controls.roll_trim);
+            f.controls
+        };
+        let (clean, touched, wished) = (after(0..0), after(7..20), after(50..54));
+        assert!((touched.roll_trim - clean.roll_trim).abs() < 1e-3, "{id}: {} and {}", touched.roll_trim, clean.roll_trim);
+        assert_eq!(wished.roll_trim != clean.roll_trim, id == "pc21", "{id}: {} and {}", wished.roll_trim, clean.roll_trim);
+        assert!((wished.trim - clean.trim).abs() < 1e-3, "{id}: {} and {}", wished.trim, clean.trim);
     }
 }
 

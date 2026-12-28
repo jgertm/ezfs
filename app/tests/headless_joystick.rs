@@ -246,6 +246,7 @@ fn the_stick_has_every_control() {
 /// direction of it, and the screen says for a while how it came out.
 #[test]
 fn a_press_of_the_hat_trims_for_level_flight() {
+    let mut side = None;
     for touched in [None, Some(5), Some(6)] {
         let mut rig = Rig::new("?aircraft=pc21&agl=1500&speed=90");
         rig.plug(STICK);
@@ -266,7 +267,7 @@ fn a_press_of_the_hat_trims_for_level_flight() {
         rig.frames(90);
         let end = trims(&rig);
         assert!((end.0 - start.0).abs() > 0.005, "{touched:?}: the trim moved: {start:?} to {end:?}");
-        assert_eq!(end.1, start.1, "{touched:?}");
+        assert!((end.1 - *side.get_or_insert(end.1)).abs() < 1e-3, "{touched:?}: a direction touched moves no roll trim: {end:?}");
         assert!(!matches!(text(&rig.sim, "trimmed"), said if said.is_empty() || said.starts_with("NO TRIM")), "{touched:?}: {}", text(&rig.sim, "trimmed"));
         rig.frames(300);
         assert_eq!(text(&rig.sim, "trimmed"), "");

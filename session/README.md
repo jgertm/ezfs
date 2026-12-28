@@ -281,12 +281,13 @@ The address switch `autopilot` engages it at the start (`app/src/start.rs`).
 ## Level trim
 
 One press sets the pitch trim for level flight ([level_trim.rs](src/level_trim.rs)). It is a trim only. It does not steer after the press.
+The press also sets the aileron trim and the rudder trim, if the cockpit has them. The wings are then level, and the ball is in the centre.
 
 The trim holds a speed. It holds the altitude only if the power is correct for that speed.
 The press uses the level speed of the power if 50 ft of height or less gives that speed. If not, it goes 50 ft of height toward it.
 More power than level flight needs then makes the aircraft climb. Less power makes it sink.
 
-The trim moves to its new position in 1 s, so that a hand can release its force.
+Each trim moves to its new position in 1 s, so that a hand can release its force.
 For 0.3 s after the press, a touched direction of the hat moves no trim. A trim input after that has priority.
 The solution uses the final positions of the flaps, the gear, and the airbrake.
 
@@ -300,8 +301,9 @@ The screen shows the result for 4 s:
 | `TRIM: AT ITS LIMIT` | The trim travel is not sufficient. |
 | `NO TRIM:` and a cause | The trim did not move. |
 
-The press does not set the aileron trim or the rudder trim. A propeller aircraft at high power rolls when the pilot releases the stick, and a fast one then goes into a dive.
-Hold the wings level, or use the other trims.
+The aileron trim and the rudder trim are correct for one speed and one power only.
+At full power, the PC-21 and the F4U start to roll again after approximately 10 s, because the speed changes. Hold the wings level, or press again.
+The C172 and the Bf 109 have neither trim, and the PA-28 has no aileron trim. Hold the wings level in these aircraft.
 In a bank, the trim is still the trim for level wings. The aircraft then sinks slowly.
 
 `//session:level_trim_test` gives the height after 10, 30, and 60 s for each aircraft in seven situations.
