@@ -2936,6 +2936,11 @@ pub(crate) fn actions_key(app: &mut App, code: &str, repeat: bool) -> bool {
     true
 }
 
+/// How far down the picture a warning is, below the panels.
+pub(crate) fn warning_top(app: &App, frame: &Frame) -> f32 {
+    (frame.size.1 as f32 * 0.18).max(crate::tutorial::below(app, frame)).max(crate::lesson::below(app, frame))
+}
+
 /// The Aircraft Actions list over the flight, while it is open.
 pub(crate) fn draw_actions(app: &App, frame: &mut Frame) {
     if !app.flight.actions.open || app.pause.is_some() {
@@ -3629,13 +3634,9 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         }
         let warning = app.hud.text("warning");
         if !warning.is_empty() && !ends {
-            frame.text(
-                (w - render::ui::Font::DepartureMono.width(warning, 2.0 * ts)) / 2.0,
-                (h * 0.18).max(crate::tutorial::below(app, frame)).max(crate::lesson::below(app, frame)),
-                2.0 * ts,
-                warning,
-                GOLD,
-            );
+            for (line, x, y) in crate::air_combat::warning(app, frame, warning, 2.0 * ts, warning_top(app, frame)) {
+                frame.text(x, y, 2.0 * ts, &line, GOLD);
+            }
         }
         // Build-supplied mandatory attribution remains visible on both platforms.
         for (i, id) in ["status", "setup", "pad-raw"].iter().enumerate() {
