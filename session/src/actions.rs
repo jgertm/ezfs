@@ -32,10 +32,10 @@ pub struct State {
     /// How the last trim for level flight came out, and when, `State::time`.
     #[serde(skip)]
     pub level: Option<(Outcome, f64)>,
-    /// Where the pitch trim is on its way to, and how long it still takes, s
-    /// (`flight::RUN`).
+    /// Where the pitch, the roll and the yaw trim are on their way to, and how
+    /// long it still takes, s (`flight::RUN`).
     #[serde(skip)]
-    pub running: Option<(f64, f64)>,
+    pub running: Option<([f64; 3], f64)>,
     /// How long the hand still does not move the trims after a press of
     /// level trim, s (`flight::SLIP`).
     #[serde(skip)]

@@ -863,7 +863,7 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
                     _ => Outcome::Unable,
                 };
                 next.actions.level = Some((found.as_ref().map_or_else(refused, Outcome::of), flight.state.time));
-                next.actions.running = found.map(|level| (level.tab, RUN));
+                next.actions.running = found.map(|level| ([level.tab, level.roll_trim, level.yaw_trim], RUN));
             }
         }
     }
@@ -905,12 +905,18 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
         (controls.trim, controls.roll_trim) = (next.controls.trim, next.controls.roll_trim);
         next.actions.slip -= dt;
     }
-    // On to where level trim sends it, until the pilot trims by hand or the
-    // autopilot does.
-    let by_hand = controls.trim != next.controls.trim;
-    next.actions.running = next.actions.running.filter(|_| !by_hand && !next.autopilot.engaged).and_then(|(tab, left)| {
-        controls.trim += (tab - controls.trim) * (dt / left).min(1.0);
-        (left > dt).then_some((tab, left - dt))
+    // On to where level trim sends them, but for one that the pilot trims by
+    // hand, or until the autopilot trims.
+    next.actions.running = next.actions.running.filter(|_| !next.autopilot.engaged).and_then(|(mut to, left)| {
+        let before = [next.controls.trim, next.controls.roll_trim, next.controls.yaw_trim];
+        let trims = [&mut controls.trim, &mut controls.roll_trim, &mut controls.yaw_trim];
+        for ((trim, before), to) in trims.into_iter().zip(before).zip(&mut to) {
+            if *trim != before {
+                *to = *trim;
+            }
+            *trim += (*to - *trim) * (dt / left).min(1.0);
+        }
+        (left > dt).then_some((to, left - dt))
     });
     if ac.helicopter.is_some() {
         (next.collective, controls.throttle) = next.collective.advance(next.controls.throttle, input::held(input::function::THROTTLE, inputs), dt);

@@ -16,20 +16,23 @@
 //!
 //! Level flight hands off at a throttle is the speed, angle of attack,
 //! sideslip, tab, roll force and engine state at which, with the flight
-//! path level, the wings held level by the pilot's hand (as a pilot
-//! does; nothing else holds them), the stick otherwise let go and the
-//! feet off the pedals, nothing accelerates: not along the path (the
+//! path level, the wings held level by the aileron's trim, or by the
+//! pilot's hand where the cockpit has none, the stick otherwise let go and
+//! the feet off the pedals, nothing accelerates: not along the path (the
 //! propeller's thrust is the drag), not across it (the lift is the
 //! weight), not in pitch (the elevator floats where the tab puts it and
 //! the moments balance), roll or yaw (the aircraft takes the sideslip
-//! its propeller and rigging ask for, which costs drag: 2 degrees in the
-//! PC-21), and the engine turns steadily (at a governor's speed, its
+//! its propeller and rigging ask for, which costs drag, or, after a press,
+//! the one at which the ball is in the middle, where the rudder's trim
+//! reaches it), and the engine turns steadily (at a governor's speed, its
 //! blades where that takes them, or for a fixed propeller where its
-//! torque is the propeller's). The tab alone sets where the aircraft
+//! torque is the propeller's). The aileron's and the rudder's trims are
+//! right for that speed and power only: as the speed goes on changing, a
+//! propeller aircraft at high power rolls off slowly. The tab alone sets where the aircraft
 //! settles; the speed is the one the power holds level, not the present
 //! one, which it flies to, through its phugoid, once trimmed.
 //!
-//! At a speed, `level_at` solves the five by Newton's method, the
+//! At a speed, `level_at` solves them by Newton's method, the
 //! aerodynamic states (circulation, separation, inflow, the floating
 //! surfaces) run to their steady values for every trial; what is left is
 //! the acceleration along the path.
@@ -62,6 +65,12 @@ use sim::{Aircraft, Controls, Earth, State};
 pub struct Level {
     /// The tab, -1 to 1 (`Controls::trim`).
     pub tab: f64,
+    /// The aileron's and the rudder's trims (`Controls::roll_trim`,
+    /// `yaw_trim`): with the wings level, no force on the stick and the ball
+    /// in the middle, as far as they go. One that the cockpit does not have
+    /// stays where it is.
+    pub roll_trim: f64,
+    pub yaw_trim: f64,
     /// True airspeed, m/s; angle of attack and sideslip, rad.
     pub speed: f64,
     pub alpha: f64,
@@ -72,7 +81,7 @@ pub struct Level {
 
 impl From<&Point> for Level {
     fn from(p: &Point) -> Level {
-        Level { tab: p.x[TAB], speed: p.speed, alpha: p.x[ALPHA], beta: p.x[BETA], climb: p.along * p.speed / sim::atmosphere::G0 }
+        Level { tab: p.x[TAB], roll_trim: p.roll_trim, yaw_trim: p.x[YAW].clamp(-1.0, 1.0), speed: p.speed, alpha: p.x[ALPHA], beta: p.x[BETA], climb: p.along * p.speed / sim::atmosphere::G0 }
     }
 }
 
@@ -231,8 +240,12 @@ pub fn start(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) ->
     let engine = Engine::start(ac, state);
     let here = Point {
         speed: t.tas,
-        x: [t.alpha.clamp(-0.1, 0.24), t.beta.clamp(-0.1, 0.1), controls.trim, 0.0, engine.value(state)],
+        x: [t.alpha.clamp(-0.1, 0.24), t.beta.clamp(-0.1, 0.1), controls.trim, if trims_roll(ac) { controls.roll_trim } else { 0.0 }, engine.value(state), controls.yaw_trim],
         engine,
+        roll_trim: controls.roll_trim,
+        // Of a press only (`Problem::anew`): a start's is found after its
+        // speed (`flight::Balance`).
+        ball: false,
         along: 0.0,
         sample: *state,
         jacobian: None,
@@ -298,8 +311,8 @@ fn nearer(ac: &Aircraft, earth: &Earth, solve: &Solve) -> Solve {
         Stage::Between { here, speed } => (*speed, here, TRIAL),
         Stage::March { .. } | Stage::Refine { .. } | Stage::Done(_) => return *solve,
     };
-    let (from, tries) = solve.unfinished.as_ref().map_or((from, 0), |(p, tries)| (p, *tries));
-    let found = problem.level_at(speed, from, rounds);
+    let (from, tries) = solve.unfinished.map_or((problem.anew(from), 0), |unfinished| unfinished);
+    let found = problem.level_at(speed, &from, rounds);
     let spent = problem.spent.get();
     if let Err(Unsolved::More(p)) = &found
         && tries < TRIES
@@ -499,16 +512,30 @@ impl Engine {
     }
 }
 
+/// Whether the cockpit has an aileron trim.
+fn trims_roll(ac: &Aircraft) -> bool {
+    ac.lateral_trim.aileron.is_some_and(|k| k.cockpit.is_some())
+}
+
+/// Whether it has a rudder trim, and one that works: with the damper's
+/// switch off, one that goes through the damper is dead.
+fn trims_yaw(ac: &Aircraft, c: &Controls) -> bool {
+    ac.lateral_trim.rudder.is_some_and(|k| k.cockpit.is_some() && !(c.damper_off && k.damper.is_some()))
+}
+
 /// The unknowns at a speed, by index into `Point::x`: angle of attack
-/// and sideslip, rad; the tab; the pilot's force on the stick in roll,
+/// and sideslip, rad; the tab; what holds the wings level, the aileron's trim
+/// and, past its stop or without one, the pilot's force on the stick in roll,
 /// of all a pilot has (`sim::controls`); the engine's speed, rad/s, or
-/// its blades' pitch, rad (`Engine`).
+/// its blades' pitch, rad (`Engine`); and the rudder's trim, past its stop
+/// the pedals too, if it is to centre the ball (`Point::ball`).
 const ALPHA: usize = 0;
 const BETA: usize = 1;
 const TAB: usize = 2;
 const ROLL: usize = 3;
 const ENGINE: usize = 4;
-const N: usize = 5;
+const YAW: usize = 5;
+const N: usize = 6;
 
 /// A level flight at a speed, solved but for the acceleration along the
 /// path, m/s^2, positive forward.
@@ -517,6 +544,10 @@ struct Point {
     speed: f64,
     x: [f64; N],
     engine: Engine,
+    roll_trim: f64,
+    /// The rudder's trim centres the ball; else it stays, there being none, or
+    /// at its stop, and the aircraft takes the sideslip it asks for.
+    ball: bool,
     along: f64,
     /// The state with its aerodynamic states settled.
     sample: State,
@@ -567,11 +598,20 @@ const REACHES: u32 = 5;
 const SPEED_TOLERANCE: f64 = 0.02;
 
 impl Problem<'_> {
+    /// The aileron's trim and the force on the stick that `x` has.
+    fn roll(&self, x: &[f64; N]) -> (f64, f64) {
+        let trim = if trims_roll(self.ac) { x[ROLL].clamp(-1.0, 1.0) } else { 0.0 };
+        (if trims_roll(self.ac) { trim } else { self.controls.roll_trim }, x[ROLL] - trim)
+    }
+
     /// The accelerations that must vanish at a speed (across the path,
-    /// m/s^2; roll, pitch and yaw, rad/s^2; the shaft's, scaled), the one
+    /// m/s^2; roll, pitch and yaw, rad/s^2; the shaft's, scaled; sideways,
+    /// m/s^2, or nothing if the ball is let go), the one
     /// along the path, and the settled state.
-    fn residual(&self, speed: f64, x: &[f64; N], engine: Engine, from: &State, rounds: usize) -> ([f64; N], f64, State) {
-        let c = Controls { trim: x[TAB], roll: x[ROLL], ..self.controls };
+    fn residual(&self, speed: f64, x: &[f64; N], (engine, ball): (Engine, bool), from: &State, rounds: usize) -> ([f64; N], f64, State) {
+        let (roll_trim, roll) = self.roll(x);
+        let yaw_trim = x[YAW].clamp(-1.0, 1.0);
+        let c = Controls { trim: x[TAB], roll_trim, roll, yaw_trim, yaw: x[YAW] - yaw_trim, ..self.controls };
         let air = self.heading * DVec3::X;
         let (engine_speed, blade_pitch) = match (engine, self.ac.rotor.governor) {
             (Engine::Pitch, Some(g)) => (g.set(c.throttle), x[ENGINE]),
@@ -597,12 +637,30 @@ impl Problem<'_> {
         let r = sim::rates(self.ac, self.earth, &s, &c);
         let a = self.ned.conjugate() * r.acceleration;
         let w = r.angular_acceleration;
-        ([a.z, w.x, w.y, w.z, 0.01 * r.shaft_acceleration], a.dot(air), s)
+        let sideways = if ball { a.dot(self.heading * DVec3::Y) } else { 0.0 };
+        ([a.z, w.x, w.y, w.z, 0.01 * r.shaft_acceleration, sideways], a.dot(air), s)
+    }
+
+    /// A guess for another speed: there the rudder's trim may centre the ball.
+    fn anew(&self, from: &Point) -> Point {
+        let ball = trims_yaw(self.ac, &self.controls);
+        Point { ball, jacobian: from.jacobian.filter(|_| from.ball == ball), ..*from }
     }
 
     /// Level flight at `speed` but for the acceleration along the path,
     /// from a guess.
     fn level_at(&self, speed: f64, guess: &Point, rounds: usize) -> Result<Point, Unsolved> {
+        let p = self.governed(speed, guess, rounds)?;
+        // The rudder's trim past its stop: there, and the ball let go.
+        if p.ball && p.x[YAW].abs() > 1.0 {
+            let mut x = p.x;
+            x[YAW] = x[YAW].clamp(-1.0, 1.0);
+            return self.governed(speed, &Point { x, ball: false, jacobian: None, ..p }, rounds);
+        }
+        Ok(p)
+    }
+
+    fn governed(&self, speed: f64, guess: &Point, rounds: usize) -> Result<Point, Unsolved> {
         let p = self.newton(speed, guess, rounds)?;
         // A governor's blades past their travel: on the stop, and the
         // engine speed is what is solved for.
@@ -618,26 +676,29 @@ impl Problem<'_> {
     }
 
     fn newton(&self, speed: f64, guess: &Point, rounds: usize) -> Result<Point, Unsolved> {
-        let engine = guess.engine;
+        let how = (guess.engine, guess.ball);
         let mut x = guess.x;
-        let (mut r, _, mut sample) = self.residual(speed, &x, engine, &guess.sample, rounds);
+        let (mut r, _, mut sample) = self.residual(speed, &x, how, &guess.sample, rounds);
+        let at = |x: [f64; N], along, sample, jacobian| Point { speed, x, roll_trim: self.roll(&x).0, along, sample, jacobian, ..*guess };
         // The Jacobian is kept while it serves (the chord method): it
         // changes little from one speed to the next, and each one costs
         // as much as five trials.
-        let mut jacobian = guess.jacobian.filter(|_| guess.engine == engine);
+        let mut jacobian = guess.jacobian;
+        // A trim does less than the hand: it may go further at a time.
+        let (hand, most) = if trims_roll(self.ac) { (0.2, 2.0) } else { (0.1, 1.0) };
         for _ in 0..30 {
             if self.spent.get() > self.most {
-                return Err(Unsolved::More(Point { speed, x, engine, along: 0.0, sample, jacobian }));
+                return Err(Unsolved::More(at(x, 0.0, sample, jacobian)));
             }
             let j = match jacobian {
                 Some(j) => j,
-                None => self.jacobian(speed, &x, engine, &sample),
+                None => self.jacobian(speed, &x, how, &sample),
             };
             let dx = solve(j, r.map(|v| -v)).ok_or(Unsolved::No)?;
             // Steps no longer than the linearisation holds for.
-            let scale = [(ALPHA, 0.05), (BETA, 0.02), (TAB, 0.3), (ROLL, 0.1)]
+            let scale = [(ALPHA, 0.05), (BETA, 0.02), (TAB, 0.3), (ROLL, hand), (YAW, 0.5)]
                 .iter()
-                .fold(1.0f64, |k, &(i, most)| k.min(most / dx[i].abs()));
+                .fold(1.0f64, |k, &(i, step)| k.min(step / dx[i].abs()));
             let mut next = x;
             for i in 0..N {
                 next[i] += scale * dx[i];
@@ -645,16 +706,17 @@ impl Problem<'_> {
             next[ALPHA] = next[ALPHA].clamp(-0.2, 0.3);
             next[BETA] = next[BETA].clamp(-0.2, 0.2);
             next[TAB] = next[TAB].clamp(-1.0, 1.0);
-            next[ROLL] = next[ROLL].clamp(-1.0, 1.0);
-            if engine == Engine::Speed {
+            next[ROLL] = next[ROLL].clamp(-most, most);
+            next[YAW] = next[YAW].clamp(-2.0, 2.0);
+            if guess.engine == Engine::Speed {
                 next[ENGINE] = next[ENGINE].max(if self.ac.rotor.present() { 1.0 } else { 0.0 });
             }
             let fresh = jacobian.is_none();
             // On the stop already, and a fresh Jacobian asks for more.
             if fresh && x[TAB].abs() == 1.0 && next[TAB] == x[TAB] {
-                return Err(Unsolved::Stop(Point { speed, x: next, engine, along: 0.0, sample, jacobian: Some(j) }));
+                return Err(Unsolved::Stop(at(next, 0.0, sample, Some(j))));
             }
-            let (rn, _, sn) = self.residual(speed, &next, engine, &sample, TRIAL);
+            let (rn, _, sn) = self.residual(speed, &next, how, &sample, TRIAL);
             // A Jacobian that no longer halves what is left (or half of
             // what a shortened step should take out) is made afresh; a
             // fresh one's step is taken whatever comes.
@@ -669,23 +731,25 @@ impl Problem<'_> {
             }
         }
         // Settled: the last of the lag let out, and what is left small.
-        let (r, along, sample) = self.residual(speed, &x, engine, &sample, SETTLED);
-        if size(&r) < 1.0 { Ok(Point { speed, x, engine, along, sample, jacobian }) } else { Err(Unsolved::No) }
+        let (r, along, sample) = self.residual(speed, &x, how, &sample, SETTLED);
+        if size(&r) < 1.0 { Ok(at(x, along, sample, jacobian)) } else { Err(Unsolved::No) }
     }
 
     /// The Jacobian of the residual at `x`, by forward differences taken
     /// away from the tab's and the hand's stops, where they do nothing
     /// more. Each difference is from the same settled state and the same
     /// rounds as its base, so what settling is left cancels.
-    fn jacobian(&self, speed: f64, x: &[f64; N], engine: Engine, sample: &State) -> [[f64; N]; N] {
+    fn jacobian(&self, speed: f64, x: &[f64; N], how: (Engine, bool), sample: &State) -> [[f64; N]; N] {
         let away = |v: f64, h: f64| if v > 0.9 { -h } else { h };
-        let steps = [1e-4, 1e-4, away(x[TAB], 1e-4), away(x[ROLL], 1e-3), if engine == Engine::Speed { 0.2 } else { 1e-3 }];
-        let (r, _, _) = self.residual(speed, x, engine, sample, JACOBIAN);
+        let steps = [1e-4, 1e-4, away(x[TAB], 1e-4), away(x[ROLL], 1e-3), if how.0 == Engine::Speed { 0.2 } else { 1e-3 }, away(x[YAW], 1e-3)];
+        let (r, _, _) = self.residual(speed, x, how, sample, JACOBIAN);
         let mut jacobian = [[0.0; N]; N];
-        for (col, h) in steps.into_iter().enumerate() {
+        // A rudder's trim that stays costs no difference.
+        jacobian[YAW][YAW] = 1.0;
+        for (col, h) in steps.into_iter().enumerate().take(if how.1 { N } else { YAW }) {
             let mut moved = *x;
             moved[col] += h;
-            let (rm, _, _) = self.residual(speed, &moved, engine, sample, JACOBIAN);
+            let (rm, _, _) = self.residual(speed, &moved, how, sample, JACOBIAN);
             for row in 0..N {
                 jacobian[row][col] = (rm[row] - r[row]) / h;
             }
@@ -695,10 +759,10 @@ impl Problem<'_> {
 }
 
 /// How far a residual is from steady: 1 at the most that counts as
-/// steady, 0.02 m/s^2 across the path, 0.002 rad/s^2 about each axis,
+/// steady, 0.02 m/s^2 across the path and sideways, 0.002 rad/s^2 about each axis,
 /// 5 rad/s^2 of the shaft's.
 fn size(r: &[f64; N]) -> f64 {
-    let most = [0.02, 0.002, 0.002, 0.002, 0.05];
+    let most = [0.02, 0.002, 0.002, 0.002, 0.05, 0.02];
     r.iter().zip(most).fold(0.0, |m, (v, k)| m.max(v.abs() / k))
 }
 
