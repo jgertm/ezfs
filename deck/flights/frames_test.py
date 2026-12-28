@@ -25,10 +25,10 @@ class Device(unittest.TestCase):
 
     def test_standard_error(self):
         got = frames.device("ezfs: gpu: X on vulkan\nezfs: display: 90.00 Hz\n")
-        self.assertEqual(got, {"gpu": "X on vulkan", "display": "90.00 Hz"})
+        self.assertEqual(got, {"gpu": "X on vulkan", "display": "90.00 Hz", "window": None})
 
     def test_no_lines(self):
-        self.assertEqual(frames.device(""), {"gpu": None, "display": None})
+        self.assertEqual(frames.device(""), {"gpu": None, "display": None, "window": None})
 
 
 if __name__ == "__main__":

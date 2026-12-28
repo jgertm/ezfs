@@ -41,6 +41,24 @@ Use `--samples` to write `samples.csv` once each second with `sample.sh`. A samp
 It also has the GPU time of the Steam interface and of the program, from the kernel's DRM counters. Gamescope's counters are closed to the `deck` user.
 The run record gives the means after the warm-up in `samples`.
 
+## Fly on a dock
+
+A Deck on a dock shows its picture on another display, and its own panel is off. `display.py` finds the display that is in use.
+Each result gives the display, its resolution, its refresh rate, the size of the window, and the size of the drawn picture:
+
+```text
+docked: display DP-1, 3840x2160 at 60.00 Hz; window 1920x1080; drawn at 1488x837 on average (scale 0.775, from 0.750 to 1.000)
+handheld: display eDP-1, 800x1280 at 60.00 Hz; window 1280x800; drawn at 1171x732 on average (scale 0.915, from 0.812 to 1.000)
+```
+
+The resolution is the first mode that the display offers. The panel of the Deck stands on its side, thus 800x1280.
+The refresh rate is the rate during the flight. Gamescope sets the 90 Hz panel to 60 Hz for a game.
+In the report, `shown` of each flight has the same values.
+
+Do not compare a full-screen flight on a dock with a flight in the hand. Gamescope gives the game a larger window on a dock.
+The timed routes always have a window of 1280 by 800. A replay has the size of the display, unless you give `--size 1280x800`.
+A docked run writes its report to `perf/deck-flights/docked/`. It adds no line to the trend file.
+
 ## Fly at a held level
 
 The fidelity controller changes the level during a flight. To compare levels, hold one level for the whole flight.
@@ -113,7 +131,7 @@ The command checks the Deck before the run and before each flight. It does not m
 
 - the Deck does not answer,
 - the Deck is on battery power,
-- the display is off,
+- no display that is connected and enabled is on,
 - a game is in use,
 - another program of ours runs,
 - or the controls moved during a 10-second watch.

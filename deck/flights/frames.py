@@ -7,6 +7,7 @@ of each pass of the latest frame timed. native/src/window.rs writes it.
 
 import csv
 import io
+import re
 import statistics
 
 # A frame is missed where it comes later than this many frames of the held rate.
@@ -135,7 +136,7 @@ def segments(frames, length=SEGMENT):
 
 
 def device(log):
-    """The GPU line and the last display line of a native log (native/src/log.rs).
+    """The GPU line, the last display line and the last size of the window of a native log (native/src/log.rs).
 
     A line of the log file is `<UTC time> <seconds since the start> <event>`. Standard error has `ezfs: <event>`.
     The program writes a new display line when the monitor's rate changes. The last line is the rate at the end.
@@ -150,4 +151,33 @@ def device(log):
                 events.append(parts[2])
     gpu = [e[len("gpu: "):] for e in events if e.startswith("gpu: ")]
     display = [e[len("display: "):] for e in events if e.startswith("display: ")]
-    return {"gpu": gpu[0] if gpu else None, "display": display[-1] if display else None}
+    window = [e[len("window: "):] for e in events if re.fullmatch(r"window: \d+x\d+", e)]
+    return {"gpu": gpu[0] if gpu else None, "display": display[-1] if display else None, "window": window[-1] if window else None}
+
+
+def shown(state, device, frames):
+    """What a flight was shown on and the size it was drawn at, so that a docked Deck's numbers are not taken for
+    those of one in the hand. `state` is check.sh's, `device` is `device`'s, `frames` are `rows`'s. The rate is the
+    one in the flight where the log has it: gamescope may change the panel's rate for a game. `scale` is the least,
+    the mean over the time, and the most; the drawn size is the window's times the mean."""
+    rate = re.match(r"[\d.]+", device.get("display") or "")
+    connector, window = state.get("connector"), device.get("window")
+    timed = [(f["scale"], f["interval_ms"]) for f in frames if f.get("scale") and f.get("interval_ms")]
+    mean = sum(s * t for s, t in timed) / sum(t for _, t in timed) if timed else None
+    return {
+        "docked": not connector.startswith("eDP") if connector else None,
+        "connector": connector or None,
+        "resolution": state.get("resolution") or None,
+        "refresh": rate.group(0) if rate else state.get("refresh") or None,
+        "window": window,
+        "scale": [round(v, 3) for v in (min(s for s, _ in timed), mean, max(s for s, _ in timed))] if timed else None,
+        "drawn": "x".join(str(round(int(side) * mean)) for side in window.split("x")) if window and timed else None,
+    }
+
+
+def shown_line(shown):
+    """`shown` in words."""
+    known = {key: value or "unknown" for key, value in shown.items()}
+    where = {True: "docked: ", False: "handheld: ", None: ""}[shown["docked"]]
+    scale = " on average (scale {1:.3f}, from {0:.3f} to {2:.3f})".format(*shown["scale"]) if shown["scale"] else ""
+    return f"{where}display {known['connector']}, {known['resolution']} at {known['refresh']} Hz; window {known['window']}; drawn at {known['drawn']}{scale}"

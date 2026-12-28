@@ -171,6 +171,7 @@ bazelisk run //deck/flights:replay -- 14:05:30 --on software --level 0.75,2,60,3
 | `--video` | Writes a video of the window, `window.mp4`. Only with `--on deck` |
 | `--level` | Holds this level, not the recorded levels: scale, rung, rate, reach |
 | `--live` | Flies the recorded inputs at the pace of this Deck. Its fidelity controller chooses the levels |
+| `--size` | On the Deck, draws at this size, as `1280x800`, and not at the size of the display |
 | `--query` | Adds these words to the recorded address, for a debug view: `shadows=off`, `buildings=none` |
 | `--build checkout` | On the Deck, uses this checkout's build, not the session's |
 
@@ -181,12 +182,13 @@ The command cuts the chunks of the window to `<out>/record/`. The default `<out>
 
 On the Deck, the replay first shows the window in a window at the recorded pace. It records its own frame times.
 When stills, a clip, or a video are requested, a second pass without a window writes them. The command copies the results to `<out>/deck/`.
+The command prints the display, its rate, and the size of the drawn picture (`deck/flights/README.md`, "Fly on a dock"). `shown.json` has the same values.
 The replay does not run when the Deck is unfit for a measurement (`deck/flights/README.md`).
 With `--on software`, the command copies the record to `native/replays/window/` and prints the `bazelisk test //native:replay_window` command.
 The results are then in `bazel-testlogs/native/replay_window/test.outputs/`.
 
 The native program replays with `--replay <dir> --from <time> --to <time>`. With `--headless`, it writes the stills, the clip, and the [video](../video/README.md).
-Each replay writes `frames.csv` and `replay.json`. `frames.csv` gives each frame's recorded and replayed interval, CPU time, and GPU time.
+Each replay writes `frames.csv` and `replay.json`. `frames.csv` gives each frame's recorded and replayed interval, CPU time, and GPU time, and the scale that it was drawn at.
 The replay measures its CPU time with the machine clock, because the page clock is held at the recorded time.
 It also gives the distance and the angle between the replayed and the recorded aircraft.
 `replay.json` gives the largest distance and angle, both GPUs, the final flight, and notes.
