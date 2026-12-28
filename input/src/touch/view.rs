@@ -110,6 +110,38 @@ impl View {
     }
 }
 
+/// How a label is written in its control: `web/page.html` has a class for each
+/// but the first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Letters {
+    /// At 11 CSS pixels.
+    Plain,
+    /// The letters one font pixel closer.
+    Closer,
+    /// At 10 CSS pixels.
+    Small,
+    /// At 10 CSS pixels, and closer.
+    Smaller,
+}
+
+/// The largest letters with which `label` stays inside the frame of a control
+/// at `rect`; none if it does not fit. A letter of Departure Mono is 7/11 of
+/// the size wide, 2/11 of it the space to the next one. A browser can round
+/// that width down, but not each does.
+pub fn letters(label: &str, rect: &Rect) -> Option<Letters> {
+    /// The frame, one CSS pixel at each side.
+    const FRAME: f64 = 2.0;
+    const LINE_HEIGHT: f64 = 1.18;
+    let wide = label.lines().map(|line| line.chars().count()).max().unwrap_or(0) as f64;
+    let high = label.lines().count() as f64;
+    let fits = |size: f64, closer: f64| {
+        let width = wide * size * 7.0 / 11.0 - (wide - 1.0) * closer - size * 2.0 / 11.0;
+        width <= rect.width() - FRAME && high * size * LINE_HEIGHT <= rect.height() - FRAME
+    };
+    let all = [(Letters::Plain, 11.0, 0.0), (Letters::Closer, 11.0, 1.0), (Letters::Small, 10.0, 0.0), (Letters::Smaller, 10.0, 1.0)];
+    all.into_iter().find(|&(_, size, closer)| fits(size, closer)).map(|(l, ..)| l)
+}
+
 /// The height of a line of the labels, CSS pixels: the POWER value's
 /// place keeps clear of its handle by it.
 const LINE: f64 = 13.0;

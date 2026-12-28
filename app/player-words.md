@@ -104,7 +104,7 @@ See the [languages](../lang/README.md).
 | Aileron | Querruder |
 | Airbrake | Bremsklappe |
 | Airspeed (IAS) | Tempo |
-| Aircraft Actions | Mehr Funktionen |
+| Aircraft Actions | Aktionen |
 | Altitude | Höhe |
 | Angle of attack | Anstellwinkel |
 | Autopilot | Autopilot (AP) |

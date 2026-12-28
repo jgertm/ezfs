@@ -214,7 +214,7 @@ R1 L1 (tap/hold; double tap full/idle)
 = R1 L1 (tippen/halten; zweimal: Vollgas/Leerlauf)
 
 X / Aircraft Actions
-= X / Mehr Funktionen
+= X / Aktionen
 
 Start / Weight & balance
 = Start / Beladung

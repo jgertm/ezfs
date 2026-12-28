@@ -550,15 +550,16 @@ fn draw(app: &mut App) {
             let _ = classes.toggle_with_force("down", c.down);
             let _ = classes.toggle_with_force("on", c.on);
             if let Ok(Some(label)) = e.query_selector("span") {
-                let said = lang::say(&c.label);
+                let said = lang::say_as("touch", &c.label);
                 label.set_text_content(Some(&said));
-                // The words of another language can be wider than the control:
-                // a letter is 7 CSS px wide at 11 px, and 6 with `long`.
+                // The words of another language can be wider than the control
+                // (`//app:touch_labels_test`).
                 if lang::code().is_some() {
-                    let letters = said.lines().map(|line| line.chars().count()).max().unwrap_or(0) as f64;
-                    let room = c.rect.width() - 2.0;
-                    let _ = classes.toggle_with_force("long", letters * 7.0 > room && letters * 6.0 <= room);
-                    let _ = classes.toggle_with_force("longest", letters * 6.0 > room);
+                    use touch::view::{Letters, letters};
+                    let letters = letters(&said, &c.rect).unwrap_or(Letters::Smaller);
+                    let _ = classes.toggle_with_force("closer", letters == Letters::Closer);
+                    let _ = classes.toggle_with_force("small", letters == Letters::Small);
+                    let _ = classes.toggle_with_force("smaller", letters == Letters::Smaller);
                 }
             }
             match &c.slider {
