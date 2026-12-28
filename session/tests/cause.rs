@@ -285,6 +285,10 @@ fn a_crash_is_shown_in_slow_time() {
     assert_eq!(late, [0.0, 0.0]);
     let again = flight::started_again(&flight, start);
     assert_eq!((again.camera, again.wreck, again.past.first), (Camera::Cockpit, None, None));
+    // Seen from the ground observer, it starts again in the view behind the aircraft.
+    let watched = flight::started_again(&Flight { wreck: flight.wreck.map(|w| session::ending::Wreck { camera: Camera::Observer, ..w }), ..flight }, start);
+    let left = flight::started_again(&Flight { camera: Camera::Observer, ..start }, start);
+    assert_eq!((watched.camera, left.camera), (Camera::Chase, Camera::Chase));
 }
 
 /// A flight saved before there was any of this opens. A crash in it is past,
