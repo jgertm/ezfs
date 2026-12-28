@@ -160,11 +160,6 @@ impl Solve {
     pub fn spent(&self) -> usize {
         self.spent
     }
-
-    /// The pitch trim when it was asked for.
-    pub fn trim(&self) -> f64 {
-        self.controls.trim
-    }
 }
 
 /// The solve one speed further on.

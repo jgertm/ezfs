@@ -32,6 +32,10 @@ pub struct State {
     /// power holds no level flight at this weight and configuration).
     #[serde(skip)]
     pub level: Option<bool>,
+    /// How long the hand still does not move the trims after a press of
+    /// level trim, s (`flight::SLIP`).
+    #[serde(skip)]
+    pub slip: f64,
     /// The right stick worked as the list's d-pad (`input::steps`).
     #[serde(skip)]
     pub stick: input::steps::Held,

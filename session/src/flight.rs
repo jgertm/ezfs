@@ -633,12 +633,7 @@ pub fn apply(
         Command::ToggleAutopilot => {
             Flight { autopilot: crate::autopilot::toggle(ac, earth, &flight.autopilot, &flight.state, &flight.controls), ..*flight }
         }
-        // Solved over the frames that follow, in `fly`.
-        Command::LevelTrim => Flight {
-            leveling: Some(crate::level_trim::start(ac, earth, &flight.state, flight.controls)),
-            actions: crate::actions::State { level: None, ..flight.actions },
-            ..*flight
-        },
+        Command::LevelTrim => leveled(ac, earth, flight),
         Command::StartOnRunway => started_again(flight, Flight::on_runway(ac, earth, site)),
         Command::StartInAir => started_again(flight, Flight::in_air(ac, earth, site)),
         Command::ToggleCamera => Flight {
@@ -689,6 +684,29 @@ pub fn apply(
         Command::ToggleExteriorLights => Flight { lights: Switches { exterior: !flight.lights.exterior, ..flight.lights }, ..*flight },
         Command::ToggleLandingLights => Flight { lights: Switches { landing: !flight.lights.landing, ..flight.lights }, ..*flight },
     }
+}
+
+/// How long after a press of level trim the hand does not move the pitch and
+/// the roll trim, s: the press of a hat easily touches one of its directions
+/// too. One held for longer goes on from there. As long as a tap lasts.
+const SLIP: f64 = input::trim::DELAY;
+
+/// The flight with a trim for level flight asked for, which is solved over
+/// the frames that follow, in `fly`. The autopilot, if it is on, has the trim.
+fn leveled(ac: &Aircraft, earth: &Earth, flight: &Flight) -> Flight {
+    let mut next = *flight;
+    next.actions.level = None;
+    if flight.autopilot.engaged {
+        return next;
+    }
+    // The step of a direction that the press touched on its way.
+    let roll = flight.trim_holds.roll;
+    if roll.seconds < SLIP && crate::actions::has(ac, crate::actions::Action::RollTrim) {
+        next.controls.roll_trim -= f64::from(roll.direction) * input::trim::STEP;
+    }
+    next.actions.slip = SLIP;
+    next.leveling = Some(crate::level_trim::start(ac, earth, &next.state, next.controls));
+    next
 }
 
 /// The gear lever put up or down, on an aircraft that has one.
@@ -826,12 +844,12 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
     let local = sim::geodesy::local(flight.state.pos);
     next.trim_rate = ac.controls.pitch.trim_rate(sim::aero::air_at(ac, earth, &flight.state, &local).qbar);
     // A trim for level flight, a speed further on. Found, it is set,
-    // unless the pilot has moved the trim since asking.
+    // unless the autopilot has taken the trim since.
     if let Some(solve) = flight.leveling.map(|s| crate::level_trim::advance(ac, earth, &s)) {
         next.leveling = Some(solve);
         if let Some(found) = solve.outcome() {
             next.leveling = None;
-            let asked = next.controls.trim == solve.trim();
+            let asked = !next.autopilot.engaged;
             next.actions.level = asked.then_some(found.is_some());
             if let Some(level) = found.filter(|_| asked) {
                 next.controls.trim = level.tab;
@@ -842,8 +860,7 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
     let filtered = crate::actions::input(ac, &mut next, inputs, dt);
     // Asked for from the Aircraft Actions list: as the command does.
     if std::mem::take(&mut next.actions.asked) {
-        next.actions.level = None;
-        next.leveling = Some(crate::level_trim::start(ac, earth, &next.state, next.controls));
+        next = leveled(ac, earth, &next);
     }
     // Asked for from the long press or the list: as the command does.
     if std::mem::take(&mut next.actions.autopilot) && crate::autopilot::fitted(ac) {
@@ -873,6 +890,10 @@ fn fly(ac: &Aircraft, earth: &Earth, path: Option<&Path>, flight: &Flight, input
         controls.yaw_trim = next.controls.yaw_trim;
     }
     controls.trim = next.controls.trim + (controls.trim - next.controls.trim) * next.trim_rate;
+    if next.leveling.is_some() || next.actions.slip > 0.0 {
+        (controls.trim, controls.roll_trim) = (next.controls.trim, next.controls.roll_trim);
+        next.actions.slip -= dt;
+    }
     if ac.helicopter.is_some() {
         (next.collective, controls.throttle) = next.collective.advance(next.controls.throttle, input::held(input::function::THROTTLE, inputs), dt);
         (next.rests, controls) = crate::rotorcraft::hands(next.rests, ac, &flight.state, controls);
