@@ -1517,9 +1517,9 @@ fn frame(app: &mut App, now: f64) -> bool {
     };
     laps.lap("land");
     // What can cast a shadow into each cascade of the shadow maps.
-    let cascade_size = app.renderer.tuning().cascade_size;
-    let casting = casters::views(&eye, view.sun.direction, cascade_size);
-    let texels = render::shadow::cascades_of(eye.position, view.sun.direction, cascade_size).map(|cascade| cascade.texel);
+    let cascades = app.renderer.cascades(eye.position, view.sun.direction);
+    let casting = casters::views(&eye, view.sun.direction, &cascades);
+    let texels = cascades.map(|cascade| cascade.texel);
     // The landmarks in sight, each at the level its distance asks for,
     // and the pavement of the airports drawn, chunk by chunk, each at
     // the level its own distance asks for and lit from the tile of roads
@@ -1529,7 +1529,6 @@ fn frame(app: &mut App, now: f64) -> bool {
     let ground = std::sync::Arc::new(terrain_view::ground(&selection.draws, &app.meshes, eye.position));
     let (standing, paving) = {
         let mut landmarks = app.landmarks.borrow_mut();
-        let cascades = render::shadow::cascades_of(eye.position, view.sun.direction, cascade_size);
         app.renderer.set_landmarks_detail(app.detail as f32);
         let standing = landmarks.select(&eye, &ground, &casting, &cascades);
         let paving = landmarks.pavement(&standing.draws, &eye.view(), app.start.paving, !app.start.no_far);

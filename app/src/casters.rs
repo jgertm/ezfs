@@ -42,10 +42,9 @@ const TURN: f64 = 0.5 * std::f64::consts::PI / 180.0;
 /// draws, which is without end.
 const LOW_SUN: f64 = 2.0 * std::f64::consts::PI / 180.0;
 
-/// The views of the cascades for a camera at `eye` with the sun towards
-/// `sun`, as the renderer has them this frame.
-pub fn views(eye: &Eye, sun: Vec3, size: u32) -> [View; CASCADES] {
-    let cascades = shadow::cascades_of(eye.position, sun, size);
+/// The views of the renderer's `cascades` this frame, for a camera at `eye`
+/// with the sun towards `sun`.
+pub fn views(eye: &Eye, sun: Vec3, cascades: &[shadow::Cascade; CASCADES]) -> [View; CASCADES] {
     let (x, y, z) = shadow::axes(sun.as_dvec3());
     let g = geodesy::from_ecef(eye.position);
     let up = DVec3::new(g.lat.cos() * g.lon.cos(), g.lat.cos() * g.lon.sin(), g.lat.sin());

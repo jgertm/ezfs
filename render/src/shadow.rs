@@ -25,12 +25,17 @@
 //! A shadow map's texels are where its edges are drawn. If they moved
 //! with the camera by a fraction of a texel, every edge would crawl. So
 //! the cube's size is fixed, its axes are fixed to the earth and the sun
-//! (`axes`), and its centre is moved only in whole texels, in the earth's
-//! axes (`cascades`): a point of the world falls on the same place in a
-//! texel whatever the camera does, and a map drawn from a camera a few
-//! texels on is the same picture shifted by whole texels. The sun moves
-//! across the sky by 0.004 degrees a second, which moves the shadow of a
-//! 50 m building's top by 3 mm a second: it creeps as a real one does.
+//! (`axes`), and its centre is moved only in whole texels (`cascades`): a
+//! point of the world falls on the same place in a texel whatever the
+//! camera does, and a map drawn from a camera a few texels on is the same
+//! picture shifted by whole texels. The sun moves across the sky by 0.004
+//! degrees a second, which moves the shadow of a 50 m building's top by
+//! 3 mm a second: it creeps as a real one does.
+//!
+//! The grid of texels turns with the sun. It turns about its corner at the
+//! middle of the map (`cascades_after`): in a frame, the grid then moves by
+//! about a thousandth of a texel at the map's edge, and less nearer the
+//! camera. About the middle of the earth, it would move by many texels.
 
 use glam::{DVec3, Mat4, Vec3, Vec4};
 
@@ -490,13 +495,39 @@ pub fn cascades(camera: DVec3, sun: Vec3) -> [Cascade; CASCADES] {
 /// has maps of 1024 or 512 (`render::memory::Plan`), the same reach in
 /// coarser texels.
 pub fn cascades_of(camera: DVec3, sun: Vec3, size: u32) -> [Cascade; CASCADES] {
+    cascades_about(&[DVec3::ZERO; CASCADES], camera, sun, size)
+}
+
+/// The cascades of a frame, and what they were made for.
+#[derive(Clone, Copy, Debug)]
+pub struct Made {
+    pub camera: DVec3,
+    pub sun: Vec3,
+    pub size: u32,
+    pub cascades: [Cascade; CASCADES],
+}
+
+/// The cascades of the frame after `before`, each with its grid turned about
+/// the corner that was its middle; none before, as `cascades_of`. A still
+/// keeps the ones it began with, bit for bit.
+pub fn cascades_after(before: Option<&Made>, camera: DVec3, sun: Vec3, size: u32) -> [Cascade; CASCADES] {
+    match before {
+        None => cascades_of(camera, sun, size),
+        Some(made) if (made.camera, made.sun, made.size) == (camera, sun, size) => made.cascades,
+        Some(made) => cascades_about(&made.cascades.map(|cascade| cascade.centre), camera, sun, size),
+    }
+}
+
+/// The cascades with a corner of each one's grid at `corners`, ECEF, m.
+fn cascades_about(corners: &[DVec3; CASCADES], camera: DVec3, sun: Vec3, size: u32) -> [Cascade; CASCADES] {
     let (x, y, z) = axes(sun.as_dvec3());
     std::array::from_fn(|k| {
         let reach = CASCADE_REACH[k];
         let texel = 2.0 * reach / size as f64;
-        // The camera's place along each axis, moved to a whole number of
-        // texels: worked out in the earth's axes, in f64, so that the
-        // grid does not depend on where the camera is.
+        // The camera's place along each axis from the grid's corner, moved
+        // to a whole number of texels, in f64.
+        let corner = corners[k];
+        let camera = camera - corner;
         let snap = |axis: DVec3| (camera.dot(axis) / texel).round() * texel;
         let (cx, cy, cz) = (snap(x), snap(y), snap(z));
         // For a point p relative to the camera: (axis . p + axis . camera
@@ -518,7 +549,7 @@ pub fn cascades_of(camera: DVec3, sun: Vec3, size: u32) -> [Cascade; CASCADES] {
         Cascade {
             light,
             texel,
-            centre: x * cx + y * cy + z * cz,
+            centre: corner + (x * cx + y * cy + z * cz),
             reach,
         }
     })
@@ -989,6 +1020,42 @@ mod tests {
                 let shift = b - a;
                 // A whole number of texels.
                 assert!((shift - shift.round()).length() < 1e-3, "cascade {k}: {shift}");
+            }
+        }
+    }
+
+    /// Nor does it move in the texels as the sun does, wherever on the earth
+    /// and however fast the camera flies: by less than a five hundredth of a
+    /// texel from frame to frame at the edge of any map. And the camera stays
+    /// in the middle.
+    #[test]
+    fn the_texels_stay_where_they_are_as_the_sun_moves() {
+        // The earth's turn in a frame of 60 a second.
+        let turn = std::f64::consts::TAU / 86_164.0 / 60.0;
+        for (lat, lon) in [(0.0f64, 0.0f64), (37.8, -122.4), (-54.8, -68.3), (89.9, 10.0)] {
+            let (lat, lon) = (lat.to_radians(), lon.to_radians());
+            let up = DVec3::new(lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin());
+            let east = DVec3::Z.cross(up).normalize();
+            for speed in [0.0, 60.0, 600.0] {
+                let mut before: Option<Made> = None;
+                for frame in 0..600 {
+                    let camera = up * 6.371e6 + east * speed * f64::from(frame) / 60.0;
+                    let sun = (glam::DQuat::from_rotation_z(-turn * f64::from(frame)) * (up + east).normalize()).as_vec3();
+                    let cascades = cascades_after(before.as_ref(), camera, sun, CASCADE_SIZE);
+                    if let Some(was) = before {
+                        for k in 0..CASCADES {
+                            let (x, y, _) = axes(sun.as_dvec3());
+                            for side in [x, -x, y, -y] {
+                                let point = camera + side * CASCADE_REACH[k];
+                                let shift = texel_of(&cascades[k], camera, point) - texel_of(&was.cascades[k], was.camera, point);
+                                assert!((shift - shift.round()).length() < 2e-3, "map {k} at {speed} m/s, frame {frame}: {shift}");
+                            }
+                            let at = cascades[k].light.transform_point3(Vec3::ZERO);
+                            assert!(at.truncate().abs().max_element() <= 1.0 / CASCADE_SIZE as f32 + 1e-6, "{at}");
+                        }
+                    }
+                    before = Some(Made { camera, sun, size: CASCADE_SIZE, cascades });
+                }
             }
         }
     }
