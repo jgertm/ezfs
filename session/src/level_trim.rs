@@ -112,11 +112,11 @@ impl Outcome {
     pub fn says(self, throttle: f64) -> &'static str {
         match self {
             Outcome::Level => "TRIM: LEVEL",
-            Outcome::Climbs if throttle > 0.0 => "TRIM: CLIMBS, REDUCE POWER",
+            Outcome::Climbs if throttle > 0.0 => "CLIMBS: DECREASE THROTTLE",
             Outcome::Climbs => "TRIM: CLIMBS",
-            Outcome::Sinks if throttle < 1.0 => "TRIM: SINKS, ADD POWER",
+            Outcome::Sinks if throttle < 1.0 => "SINKS: INCREASE THROTTLE",
             Outcome::Sinks => "TRIM: SINKS",
-            Outcome::Stop => "TRIM: AT ITS STOP",
+            Outcome::Stop => "TRIM: AT ITS LIMIT",
             Outcome::OnGround => "NO TRIM: ON THE GROUND",
             Outcome::Stalled => "NO TRIM: STALLED",
             Outcome::Autopilot => "NO TRIM: AUTOPILOT ON",

@@ -1523,6 +1523,7 @@ WORDS = [
     "//input:drawn_strings",
     "//lessons:drawn_strings",
     "//recording:words",
+    "//session:words",
 ]
 
 py_test(
