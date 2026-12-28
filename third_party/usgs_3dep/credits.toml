@@ -11,4 +11,4 @@ licence_source = "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/T
 licence_checked = "2026-11-27"
 url = "https://www.usgs.gov/3d-elevation-program"
 use = "The height of the ground in the Bay Area."
-changes = "The build moves the positions from NAD 83(2011) to WGS 84 and the heights from NAVD 88 to the WGS 84 ellipsoid (with GEOID18), and cuts them into its own terrain tiles. Nothing changed is approved or endorsed by the USGS."
+changes = "The build changes the positions from NAD 83(2011) to WGS 84. It changes the heights from NAVD 88 to the WGS 84 ellipsoid with GEOID18. It makes terrain tiles from the result. The USGS does not approve or endorse the changed data."

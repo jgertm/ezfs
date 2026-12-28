@@ -11,4 +11,4 @@ licence_statement = "The data set's metadata: \"These data were produced by NOAA
 licence_source = "https://data.noaa.gov/waf/NOAA/NESDIS/NGDC/MGG/DEM/iso/xml/etopo_2022.xml"
 licence_checked = "2026-11-27"
 url = "https://doi.org/10.25921/fd45-gt74"
-use = "The height of the ground and the depth of the sea, world-wide."
+use = "The height of the ground and the depth of the sea, for the full world."
