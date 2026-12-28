@@ -386,6 +386,7 @@ fn mesh_of(tile: &Tile, tile_parts: &[building::tile::Part]) -> render::bridges:
     let mut indices = Vec::new();
     let mut parts = Vec::with_capacity(tile_parts.len());
     let mut tallest = 0.0f32;
+    let mut tall = Vec::new();
     // The parts cell by cell (`render::bridges::CELLS`), by where their
     // anchors are across the tile, each building in one; each cell's
     // indices counted as they are made.
@@ -423,9 +424,17 @@ fn mesh_of(tile: &Tile, tile_parts: &[building::tile::Part]) -> render::bridges:
         indices.extend(made.indices.iter().map(|i| i + first));
         cells[cell_of(part)] += made.indices.len() as u32;
         tallest = tallest.max(part.height + part.rise);
+        tall.extend(tall_one(part, slot, tile.origin));
         parts.push(render::bridges::Part { lines: Vec::new(), fade: part.fade, building: look(part, tile.window_scale) });
     }
-    render::bridges::Mesh { origin: tile.origin, vertices, indices, parts, tallest, buildings: true, cells }
+    render::bridges::Mesh { origin: tile.origin, vertices, indices, parts, tallest, buildings: true, cells, tall }
+}
+
+/// A tall building as it hides others from the shadow maps
+/// (`render::covers`).
+fn tall_one(part: &building::tile::Part, slot: u32, origin: glam::DVec3) -> Option<render::covers::Tall> {
+    let building::mesh::Shape { centre, half, outline, rise } = (part.height >= render::covers::TALL).then(|| building::mesh::shape(part, origin))??;
+    Some(render::covers::Tall { part: slot, centre, half, outline, rise })
 }
 
 /// How far a building's colours are varied from its material's, either

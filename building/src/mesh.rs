@@ -287,9 +287,12 @@ fn hipped(part: &Part) -> Option<crate::hip::Hip> {
         return None;
     }
     let rings: Vec<Vec<[f64; 2]>> = part.rings.iter().map(|r| r.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
-    // The file's decimetre of rise must not leave a ridge a level strip.
-    crate::hip::hip(&rings, (part.rise as f64 + 0.06) / crate::rules::PITCH)
+    crate::hip::hip(&rings, (part.rise as f64 + SPARE_RISE) / crate::rules::PITCH)
 }
+
+/// How far a hipped roof may pass its rise, m: the file's decimetre of rise
+/// must not leave a ridge a level strip.
+const SPARE_RISE: f64 = 0.06;
 
 /// A building's faces: walls, and the roof as `Part::roof` and the
 /// outline allow. Corners are shared between the faces that meet there:
@@ -599,6 +602,43 @@ pub fn mesh(part: &Part, origin: DVec3) -> Mesh {
     out
 }
 
+/// How far a building's walls may stay below its height, m: the shoulder of
+/// the highest inferred penthouse is 4.5 m down (`commercial::Profile::roof`).
+const SHOULDER: f32 = 5.0;
+
+/// What a building with walls takes up, from the tile's origin, m.
+#[derive(Clone, Debug)]
+pub struct Shape {
+    /// The box about its mesh: its middle and its half sides.
+    pub centre: Vec3,
+    pub half: [Vec3; 3],
+    /// A convex outline, and how far up from it nothing passes: whatever goes
+    /// up into the space over the one meets a face of the mesh. An empty
+    /// outline where it has no such space.
+    pub outline: Vec<Vec3>,
+    pub rise: Vec3,
+}
+
+/// The shape of a building's `mesh`; None where it is a roof alone.
+pub fn shape(part: &Part, origin: DVec3) -> Option<Shape> {
+    if !part.walls || part.height <= SHOULDER {
+        return None;
+    }
+    let axes = axes(origin + part.anchor.as_dvec3()).map(|axis| axis.as_vec3());
+    let at = |p: [f32; 2], z: f32| part.anchor + axes[0] * p[0] + axes[1] * p[1] + axes[2] * z;
+    let (low, high) = part.rings.iter().flatten().fold(([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]), |(low, high), p| {
+        (std::array::from_fn(|k| low[k].min(p[k])), std::array::from_fn(|k| high[k].max(p[k])))
+    });
+    let half = [high[0] - low[0], high[1] - low[1], part.height + part.rise + SPARE_RISE as f32 + SINK].map(|side| side / 2.0);
+    let closed = part.rings.len() == 1 && crate::tile::convex(&part.rings[0]);
+    Some(Shape {
+        centre: at([low[0] + half[0], low[1] + half[1]], half[2] - SINK),
+        half: std::array::from_fn(|k| axes[k] * half[k]),
+        outline: if closed { part.rings[0].iter().map(|&p| at(p, 0.0)).collect() } else { Vec::new() },
+        rise: axes[2] * (part.height - SHOULDER),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -826,5 +866,64 @@ mod tests {
                 / 3,
             8 + 4 + 2
         );
+    }
+
+    /// Every kind of building is within the box of its shape, and a ray from its
+    /// closed space to the sun meets a face towards the sun.
+    #[test]
+    fn a_building_is_closed_where_its_shape_says() {
+        let origin = DVec3::new(-2_704_565.9, -4_260_598.0, 3_887_370.1);
+        let up = axes(origin)[2].as_vec3();
+        let rings = [vec![[0.0f32, 0.0], [36.0, 0.0], [36.0, 20.0], [0.0, 20.0]], vec![[0.0, 0.0], [30.0, 4.0], [34.0, 26.0], [12.0, 32.0], [-6.0, 18.0]], vec![[0.0, 0.0], [30.0, 0.0], [30.0, 30.0], [20.0, 30.0], [20.0, 10.0], [0.0, 10.0]]];
+        let mut shaped = 0;
+        for (n, (ring, roof, height, commercial)) in rings.iter().flat_map(|ring| Roof::ALL.into_iter().flat_map(move |roof| [16.0f32, 40.0, 90.0].into_iter().flat_map(move |height| [false, true].map(|commercial| (ring, roof, height, commercial))))).enumerate() {
+            let plan: Vec<[f64; 2]> = ring.iter().map(|p| p.map(f64::from)).collect();
+            let part = Part {
+                kind: if commercial { Kind::Commercial } else { Kind::Other },
+                roof,
+                commercial,
+                roof_details: true,
+                fade: [100.0, 200.0],
+                look: 0.5,
+                anchor: Vec3::new(30.0, -20.0, 10.0),
+                height,
+                rise: if roof == Roof::Flat { 0.0 } else { 4.0 },
+                rings: vec![ring.clone()],
+                roof_triangles: crate::shape::triangulate(&[plan]).unwrap(),
+                walls: true,
+                wall: (n % 20) as u8,
+                roofing: 5,
+            };
+            let model = mesh(&part, origin);
+            let tall = shape(&part, origin).unwrap();
+            for v in &model.vertices {
+                let from = v.position - tall.centre;
+                assert!(tall.half.iter().all(|half| from.dot(*half).abs() <= half.length_squared() + 0.01 * half.length()), "{roof:?} {height}");
+            }
+            assert_eq!(tall.outline.is_empty(), ring.len() == 6);
+            if tall.outline.is_empty() {
+                continue;
+            }
+            shaped += 1;
+            let middle = tall.outline.iter().sum::<Vec3>() / tall.outline.len() as f32;
+            for i in 0..600u32 {
+                let any = |stream: u32| noise::xxh32(stream, &[n as u32, i]) as f32 / 2.0_f32.powi(32);
+                let corner = (any(0) * tall.outline.len() as f32) as usize;
+                let edge = tall.outline[corner].lerp(tall.outline[(corner + 1) % tall.outline.len()], any(1));
+                let from = middle.lerp(edge, any(2).sqrt() * 0.999) + tall.rise * (0.001 + 0.998 * any(3));
+                let across = (axes(origin)[0].as_vec3() * (any(4) * 6.3).cos() + axes(origin)[1].as_vec3() * (any(4) * 6.3).sin()).normalize();
+                let elevation = 0.01 + 1.4 * any(5);
+                let sun = across * elevation.cos() + up * elevation.sin();
+                let met = model.indices.chunks_exact(3).any(|t| {
+                    let [a, b, c] = std::array::from_fn(|k| model.vertices[t[k] as usize].position - from);
+                    // Its face is towards the sun, and the ray is inside all three sides.
+                    let normal = (b - a).cross(c - a);
+                    let sides = [a.cross(b).dot(sun), b.cross(c).dot(sun), c.cross(a).dot(sun)];
+                    normal.dot(sun) > 0.0 && normal.dot(a) >= 0.0 && sides.iter().all(|&side| side >= -1e-2)
+                });
+                assert!(met, "{roof:?}, {height} m, commercial {commercial}, {} corners: {from} towards {sun}", ring.len());
+            }
+        }
+        assert_eq!(shaped, 48);
     }
 }
