@@ -64,6 +64,14 @@
 //! once. So the scale also falls after `HOT` frames in a row that are
 //! each over the budget on the GPU, as far as `FAVOURED` (`hot`).
 //!
+//! **While it starts** (`Input::Starting`) the picture is not complete, and
+//! single frames say little: tiles and tables are made in them. But a scale
+//! that is far too much shows from the first second, and the player sees
+//! those frames. So where the median of the last `STARTING` frames' GPU
+//! times is over `STARTING_OVER` of the budget, the scale falls as for
+//! `HOT` frames. A display and a clock that are still changing do not count:
+//! the frames are of one level, and against the budget of its rate.
+//!
 //! **Up.** Where the level has held for `State::hold`, one step back up,
 //! if the model says the frame would still be under `AIM` of its budget
 //! (or, for the scale, no longer than it is: a frame the page's own time
@@ -180,6 +188,16 @@ pub const LONGEST_QUICK_HOLD: f64 = 480_000.0;
 /// that lower the scale before the window's end: a choice. One long frame
 /// does not.
 pub const HOT: u32 = 3;
+/// The frames of a start whose median says that the scale is too much
+/// (`Input::Starting`), half a second at 60, and over which share of the
+/// budget. A GPU that shares its power with a processor at work on tiles
+/// runs slower: on a Steam Deck over San Francisco a frame took it 21.4 ms
+/// while the picture came and 14.5 after. Of 216 recorded starts there at
+/// 1280 by 800, which it holds, the most was 1.29 of the budget. All 21 at
+/// 1920 by 1080, which it does not, came to 1.48 or more, in the first 3 s
+/// (2026-12-28).
+pub const STARTING: usize = 30;
+pub const STARTING_OVER: f64 = 1.4;
 /// How long after a change such frames count, ms: those begun before it
 /// have come back. A choice.
 pub const HOT_FROM: f64 = 150.0;
@@ -395,6 +413,10 @@ pub enum Input {
     /// Nothing measured until now on is comparable with what came
     /// before: the tab hidden or shown, the ground loading, a scene set.
     Interrupt(f64),
+    /// As `Interrupt`, at each tick until the picture is first complete,
+    /// where the GPU's own time is measured: only a scale that is far too
+    /// much falls (`STARTING`).
+    Starting(f64),
     /// The tiles that a new level asked for are still on their way, ms:
     /// the window starts again, for their cost is the change's, not the
     /// level's. A scale that is too much for the GPU still falls (`hot`).
@@ -500,6 +522,9 @@ pub struct State {
     hot: u32,
     heat: f64,
     last_gpu: f64,
+    /// While the picture is not complete: since when the level is this one,
+    /// ms, and the GPU's times at it (`starting`).
+    started: Option<(f64, Vec<f64>)>,
     /// When the scale last rose, ms.
     grew: f64,
     /// The last tick, and the gaps between the last ticks.
@@ -568,6 +593,7 @@ impl State {
             hot: 0,
             heat: 0.0,
             last_gpu: 0.0,
+            started: None,
             grew: f64::NEG_INFINITY,
             tick: None,
             ticks: Vec::new(),
@@ -720,6 +746,7 @@ pub fn step(mut s: State, input: Input) -> State {
                         s.level.rate = s.kept_rate();
                         // Frames of two displays are not one window.
                         s.frames.clear();
+                        s.started = None;
                         s.from = s.from.max(now + SETTLE);
                     }
                 }
@@ -728,6 +755,12 @@ pub fn step(mut s: State, input: Input) -> State {
             s
         }
         Input::Interrupt(now) => interrupt(s, now),
+        Input::Starting(now) => {
+            let started = s.started.take().unwrap_or((now, Vec::new()));
+            s = interrupt(s, now);
+            s.started = Some(started);
+            s
+        }
         Input::Loading(now) => {
             s.frames.clear();
             s.from = s.from.max(s.drawn.max(now) + SETTLE);
@@ -776,6 +809,7 @@ pub fn step(mut s: State, input: Input) -> State {
 
 fn interrupt(mut s: State, now: f64) -> State {
     s.frames.clear();
+    s.started = None;
     s.ticks.clear();
     s.tick = Some(now);
     s.from = s.drawn.max(now) + SETTLE;
@@ -785,9 +819,7 @@ fn interrupt(mut s: State, now: f64) -> State {
 
 /// The scale lowered at once, where the last `HOT` frames were each over
 /// the budget on the GPU: more came into view than the scale was set for,
-/// and each frame until the window's end would be late. Never below the
-/// scale of `FAVOURED`, and by a step at least; `down` does the rest. Not at
-/// a rate that is not worth it (`quick`).
+/// and each frame until the window's end would be late.
 fn hot(mut s: State, sample: Sample) -> State {
     if s.quick(s.level.rate) {
         return s;
@@ -805,20 +837,55 @@ fn hot(mut s: State, sample: Sample) -> State {
         return s;
     }
     (s.hot, s.heat) = (s.hot + 1, s.heat + gpu);
-    let b = s.bounds;
-    let least = up_to_step(b.favoured * b.most as f64).clamp(b.least, b.most);
-    if s.hot < HOT || s.level.scale <= least {
+    if s.hot < HOT {
         return s;
     }
-    let load = Load { gpu: s.heat / s.hot as f64, cpu: 0.0, interval: 0.0, late: 0.0 };
+    let gpu = s.heat / s.hot as f64;
+    cut(s, sample.now, gpu)
+}
+
+/// The same while the picture is not complete (`Input::Starting`): where the
+/// median of `STARTING` frames is over `STARTING_OVER` of the budget.
+fn starting(mut s: State, sample: Sample) -> State {
+    // The picture has been complete for as long as `hot` waits.
+    if sample.now >= s.unheated {
+        s.started = None;
+    }
+    let (rate, quick) = (s.level.rate, s.quick(s.level.rate));
+    let (Some((since, times)), Some(gpu)) = (s.started.as_mut(), sample.gpu) else { return s };
+    // As in `hot`: a time is told again until the next is known.
+    if quick || sample.now < *since + HOT_FROM || times.last() == Some(&gpu) {
+        return s;
+    }
+    times.push(gpu);
+    if times.len() > STARTING {
+        times.remove(0);
+    }
+    let middle = median(times.iter().copied()).filter(|_| times.len() == STARTING);
+    match middle.filter(|&middle| middle > STARTING_OVER * 1000.0 / rate) {
+        Some(middle) => cut(s, sample.now, middle),
+        None => s,
+    }
+}
+
+/// The scale at which frames that take the GPU `gpu` ms would be `AIM` of
+/// the budget. Never below the scale of `FAVOURED`, and by a step at least;
+/// `down` does the rest. Not at a rate that is not worth it (`quick`).
+fn cut(mut s: State, now: f64, gpu: f64) -> State {
+    let b = s.bounds;
+    let least = up_to_step(b.favoured * b.most as f64).clamp(b.least, b.most);
+    if s.level.scale <= least {
+        return s;
+    }
+    let load = Load { gpu, cpu: 0.0, interval: 0.0, late: 0.0 };
     let wanted = scale_for(&load, s.level.scale, s.share, AIM * 1000.0 / s.level.rate).unwrap_or(0.0);
     let scale = down_to_step(wanted).clamp(least, s.level.scale - STEP);
-    if sample.now - s.grew < HOT_AGAIN {
+    if now - s.grew < HOT_AGAIN {
         s.hold = (s.hold * 2.0).min(LONGEST_HOLD);
     }
     let level = Level { scale, ..s.level };
     let load = Load { cpu: s.load.map_or(0.0, |l| l.cpu), ..load };
-    s = change(s, sample.now, level, load, Why::Hot);
+    s = change(s, now, level, load, Why::Hot);
     // The view changed with the scale: what the frames after take does
     // not say what the scale bought.
     s.before = None;
@@ -826,7 +893,7 @@ fn hot(mut s: State, sample: Sample) -> State {
 }
 
 fn frame(mut s: State, sample: Sample) -> State {
-    s = hot(s, sample);
+    s = hot(starting(s, sample), sample);
     if sample.now < s.from {
         return s;
     }
@@ -880,6 +947,7 @@ fn change(mut s: State, now: f64, level: Level, load: Load, why: Why) -> State {
     }
     s.over = 0;
     (s.hot, s.heat) = (0, 0.0);
+    s.started = None;
     if level.scale > s.level.scale {
         s.grew = now;
     }

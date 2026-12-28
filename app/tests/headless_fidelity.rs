@@ -128,3 +128,45 @@ fn panels_of_120_and_144_hz() {
     assert_eq!(fixed.panel, 144.0, "{}", fixed.fidelity);
     assert_eq!((fixed.rate(), fixed.scale()), (48.0, 1.0), "{}", fixed.fidelity);
 }
+
+/// Feeds a start: frames `ms` on the GPU at full scale, whose picture is complete after `complete` s, on a panel of
+/// `hz` with frames at `rate`. When the scale first fell, s, and what it is after `seconds`.
+fn begin(sim: &mut headless::Sim, hz: f64, complete: f64, seconds: f64, ms: impl Fn(f64) -> f64) -> (Option<f64>, Value) {
+    sim.set_scene(&format!("{QUERY}&{}", headless::PLAIN)).expect("the scene");
+    let (mut fell, mut f, mut n) = (None, Value::Null, 0);
+    while f64::from(n) < seconds * hz {
+        let now = f64::from(n) * 1000.0 / hz;
+        let scale = f["scale"].as_f64().unwrap_or(1.0);
+        // Each time a little different, as measured times are.
+        let gpu = ms(now / 1000.0) * (0.15 + 0.85 * scale * scale) + f64::from(n % 7) * 0.01;
+        let mut inputs = vec![json!({"tick": now})];
+        if now < complete * 1000.0 {
+            inputs.push(json!({"starting": now}));
+        }
+        inputs.push(json!({"frame": [now, gpu.max(1000.0 / hz), 5.0, gpu]}));
+        f = serde_json::from_str(&sim.feed_fidelity(&Value::Array(inputs).to_string()).expect("fed")).expect("JSON");
+        if fell.is_none() && f["scale"].as_f64().unwrap() < 1.0 {
+            fell = Some(now / 1000.0);
+        }
+        n += 1;
+    }
+    eprintln!("headless: a start: fell at {fell:?} s, then scale {} ({})", f["scale"], f["why"]);
+    (fell, f)
+}
+
+/// The picture of a start that takes 5.7 s to be complete, as on a Steam Deck in a dock at 1920 by 1080 on 2026-12-28:
+/// the GPU takes 25 ms at full scale while the tiles come and 19 ms after. The scale does not wait for the picture. One
+/// that the GPU holds does not fall for a clock that is slow while the tiles come: 21.4 ms, and 14.5 ms after, as at
+/// 1280 by 800 over San Francisco.
+#[test]
+fn a_start_too_large_for_the_gpu() {
+    let mut sim = sim();
+    let (fell, f) = begin(&mut sim, 60.0, 5.7, 8.0, |t| if t < 5.0 { 25.0 } else { 19.0 });
+    assert!(fell.is_some_and(|at| at < 1.0), "{fell:?}");
+    assert_eq!(f["scale"], 0.75, "{f}");
+    let (fell, f) = begin(&mut sim, 60.0, 5.0, 8.0, |t| if t < 4.0 { 21.4 } else { 14.5 });
+    assert_eq!((fell, &f["scale"]), (None, &json!(1.0)), "{f}");
+    // One long time in three, of tiles that are made in those frames.
+    let (fell, _) = begin(&mut sim, 60.0, 5.0, 8.0, |t| if t < 5.0 && (t * 60.0) as u32 % 3 == 0 { 40.0 } else { 14.5 });
+    assert_eq!(fell, None);
+}
