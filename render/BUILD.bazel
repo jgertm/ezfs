@@ -27,6 +27,7 @@ rust_library(
     deps = [
         "//clouds",
         "//land",
+        "//lang",
         "//laps:ids",
         "//model",
         "//noise",
@@ -61,6 +62,7 @@ rust_library(
     deps = [
         "//clouds",
         "//land",
+        "//lang",
         "//laps:ids",
         "//model",
         "//noise",
@@ -311,6 +313,8 @@ browser_test(
     ],
 )
 
+exports_files(["src/ui.rs"], visibility = ["//lang:__pkg__"])
+
 exports_files(["font/DepartureMono-Regular.woff", "font/LICENSE"], visibility = ["//web:__pkg__"])
 
 # The Steam artwork writes the name in the HUD's font (//brand), and the
@@ -336,20 +340,16 @@ rust_binary(
     edition = "2024",
     deps = [
         ":render",
+        "//lang",
+        "//lang:sources",
         "@crates//:clap",
     ],
-)
-
-rust_test(
-    name = "check_glyphs_test",
-    size = "small",
-    crate = ":check_glyphs",
-    edition = "2024",
 )
 
 genrule(
     name = "glyphs_checked",
     srcs = [
+        "//lang:catalogues",
         "//app:drawn_strings",
         "//input:drawn_strings",
         "//lessons:drawn_strings",

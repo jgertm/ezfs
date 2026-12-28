@@ -1,7 +1,7 @@
 //! Shared pause transaction, navigation and GPU layout for browser and native.
 //! Screen navigation never mutates the flight. Resume prepares every asset
 //! before committing the draft; failures leave the draft available to correct.
-use crate::{App, Visual, assets, editors, menus, platform};
+use crate::{App, Visual, assets, credits, editors, menus, platform};
 use crate::settings::Mode;
 use input::Function;
 use render::ui::Frame;
@@ -109,13 +109,10 @@ impl Screen {
         }
     }
 }
-/// The menu's font, which is credited first and is not one of the
-/// build's sources.
-const FONT: (&str, &str, &str, &str) = ("Departure Mono", "Helena Zhang", "SIL OFL 1.1", "https://departuremono.com/");
 /// A screen's name as its title and its crumb draw it: a source's own.
 fn heading(app: &App, screen: Screen) -> String {
     match screen {
-        Screen::Source(None) => FONT.0.into(),
+        Screen::Source(None) => credits::FONT.0.into(),
         Screen::Source(Some(i)) => app.credits.sources.get(i).map_or("Source".into(), |s| s.name.clone()),
         s => s.title().into(),
     }
@@ -123,14 +120,14 @@ fn heading(app: &App, screen: Screen) -> String {
 /// Where a screen is, from the menu: MENU / CREDITS / OPENSTREETMAP.
 fn crumb(app: &App, screen: Screen) -> String {
     // Not "Airport / runway", which read as two levels.
-    let name = |s: Screen| if s == Screen::Airport { "Airport".into() } else { heading(app, s) };
+    let name = |s: Screen| lang::say(&if s == Screen::Airport { "Airport".into() } else { heading(app, s) }).into_owned();
     let mut path = vec![name(screen)];
     let mut at = screen;
     while let Some(up) = at.parent().filter(|&s| s != Screen::Root) {
         path.push(name(up));
         at = up;
     }
-    path.push("Menu".into());
+    path.push(lang::say("Menu").into_owned());
     path.reverse();
     path.join(" / ")
 }
@@ -284,15 +281,20 @@ struct Row {
     staged: bool,
     /// Outside a limit: an amber value, no mark.
     warn: bool,
-    /// A switch: its value ("on", "off") drawn as ON | OFF, the one it
+    /// A switch, on or off: its value drawn as ON | OFF, the one it
     /// is lit (`render::ui::Frame::switch`).
-    switch: bool,
+    switch: Option<bool>,
     /// How full a station is of its limit, a meter under the row.
     meter: Option<f32>,
     /// A table's row: its cells, in the screen's columns (`tables`); the
     /// label is the first's text. Empty for every other row.
     cells: Vec<Cell>,
 }
+/// The About page's address, in the language that is set.
+fn about() -> String {
+    lang::code().map_or(platform::ABOUT.into(), |code| format!("{}?lang={code}", platform::ABOUT))
+}
+
 fn row(label: impl Into<String>, action: Action) -> Row {
     Row {
         label: label.into(),
@@ -301,7 +303,7 @@ fn row(label: impl Into<String>, action: Action) -> Row {
         unit: String::new(),
         staged: false,
         warn: false,
-        switch: false,
+        switch: None,
         meter: None,
         cells: Vec::new(),
     }
@@ -347,7 +349,7 @@ impl Row {
         self
     }
     fn switch(self, on: bool) -> Row {
-        Row { switch: true, ..self.with(if on { "on" } else { "off" }, "") }
+        Row { switch: Some(on), ..self.with(if on { "on" } else { "off" }, "") }
     }
     fn staged(mut self, staged: bool) -> Row {
         self.staged = staged;
@@ -356,6 +358,15 @@ impl Row {
     /// A table's row is known by its first cell's text.
     fn labelled(mut self) -> Row {
         self.label = self.cells.first().map(|c| c.text.clone()).unwrap_or_default();
+        self
+    }
+    /// The row in the player's language, before it is laid out.
+    fn said(mut self) -> Row {
+        for text in [&mut self.label, &mut self.value, &mut self.unit].into_iter().chain(self.cells.iter_mut().map(|c| &mut c.text)) {
+            if let std::borrow::Cow::Owned(said) = lang::say(text) {
+                *text = said;
+            }
+        }
         self
     }
     /// The row as the page tells tests: its label, and its value and
@@ -807,6 +818,7 @@ fn edit_rows(app: &App, id: &str, text: &str) -> Vec<Row> {
             editors::Key::Erase => Action::Erase,
             editors::Key::Done => Action::Done,
         })
+        .said()
     }));
     rows
 }
@@ -902,7 +914,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
                 rows.push(row("Full screen", Action::Fullscreen).switch(false));
             }
             // With the commit the build is of.
-            rows.push(row("About", Action::Url(platform::ABOUT.into())).with(platform::commit(), ""));
+            rows.push(row("About", Action::Url(about())).with(platform::commit(), ""));
             rows.push(row("Credits", Action::Screen(Screen::Credits)));
             if staged > 0 {
                 gap(&mut rows);
@@ -1126,7 +1138,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
         // A row a source, its licence beside it; each opens the source.
         // The crates, one row that opens their list.
         Screen::Credits => {
-            let mut r = vec![table_row(Action::Screen(Screen::Source(None)), vec![cell(FONT.0).flex(), cell(FONT.2).dim()])];
+            let mut r = vec![table_row(Action::Screen(Screen::Source(None)), vec![cell(credits::FONT.0).flex(), cell(credits::FONT.2).dim()])];
             for (i, s) in app.credits.sources.iter().enumerate() {
                 r.push(table_row(Action::Screen(Screen::Source(Some(i))), vec![cell(s.name.clone()).flex(), cell(s.licence_short.clone()).dim()]));
             }
@@ -1137,9 +1149,9 @@ fn screen_rows(app: &App) -> Vec<Row> {
             let fact = |what: &str, text: &str, action: Action| table_row(action, vec![cell(what).dim(), cell(text).flex()]);
             match which.map(|i| app.credits.sources.get(i)) {
                 None => vec![
-                    fact("By", FONT.1, Action::None),
-                    fact("Licence", FONT.2, Action::None),
-                    fact("Source", FONT.3, Action::Url(FONT.3.into())),
+                    fact("By", credits::FONT.1, Action::None),
+                    fact("Licence", credits::FONT.2, Action::None),
+                    fact("Source", credits::FONT.3, Action::Url(credits::FONT.3.into())),
                 ],
                 Some(None) => Vec::new(),
                 Some(Some(s)) => {
@@ -1170,7 +1182,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
     // (The edit grid returned above.)
     let width = line_chars(app, row_width(app, p));
     let most = row_lines(app);
-    tables(out, width, most).into_iter().flat_map(|r| split(r, width, most)).collect()
+    tables(out.into_iter().map(Row::said).collect(), width, most).into_iter().flat_map(|r| split(r, width, most)).collect()
 }
 fn loads(d: &Draft) -> sim::loading::Loads {
     let Some(l) = &d.base.description.loading else {
@@ -1245,8 +1257,13 @@ fn activate(app: &mut App, action: Action) {
         Action::Done => {
             let p = app.pause.as_mut().unwrap();
             let mut airport = false;
-            if let Some((id, text, _)) = p.edit.take() {
+            if let Some((id, mut text, _)) = p.edit.take() {
                 airport = id == "airport-code";
+                // Another language can write a decimal with a comma. The two
+                // numbers of a marine layer have one between them.
+                if lang::code().is_some() && id != "marine" {
+                    text = text.replace(',', ".");
+                }
                 p.draft.fields.insert(id, text);
             }
             if airport {
@@ -2094,10 +2111,10 @@ fn touch_count(app: &App, pn: &Panel, p: &State, count: &str, ts: f32) -> (f32, 
     let right = pn.left + pn.width - pn.margin;
     let x = right - font.width(count, ts);
     let left = pn.left + pn.margin;
-    let title = heading(app, p.screen).to_uppercase();
-    if left + font.width(&title, ts) + 12.0 * s <= x {
+    let title = lang::say(&heading(app, p.screen)).into_owned();
+    if left + font.width_said(&title, ts) + 12.0 * s <= x {
         (x, pn.y + 30.0 * s)
-    } else if left + font.width(&format!("PAUSED   {}", crumb(app, p.screen)), ts) + 12.0 * s <= x {
+    } else if left + font.width_said(&lang::say(&format!("PAUSED   {}", crumb(app, p.screen))), ts) + 12.0 * s <= x {
         (x, pn.y + 14.0 * s)
     } else {
         // At the foot; the note keeps clear of it.
@@ -2415,13 +2432,15 @@ fn side_rows(rows: &[(String, String)], width: f32, ts: f32, u: f32) -> (Vec<(f3
     let mut out = Vec::new();
     let mut y = 0.0;
     for (i, (label, value)) in rows.iter().enumerate() {
+        let (label, value) = (lang::say(label).into_owned(), &lang::say(value));
         let title = i == 0 && value.is_empty();
-        out.push((0.0, y, label.clone(), if title { INK } else { DIM }));
+        let long = drawn_len(&label);
+        out.push((0.0, y, label, if title { INK } else { DIM }));
         if value.is_empty() {
             y += pitch;
             continue;
         }
-        if drawn_len(label) + 2 + drawn_len(value) > chars {
+        if long + 2 + drawn_len(value) > chars {
             y += pitch - 6.0 * u;
         }
         for line in lines(value, chars) {
@@ -2781,9 +2800,9 @@ fn offset(text: &str, part: &str) -> usize {
 /// The characters a row's value and unit take at its right, with the
 /// gap before them; none for a row without one.
 fn value_chars(row: &Row) -> usize {
-    if row.switch {
-        // ON | OFF and their padding.
-        3 + 8
+    if row.switch.is_some() {
+        // The gap, the switch's two sides and their padding.
+        3 + (render::ui::switch_width(8.0) / 7.0).ceil() as usize
     } else if row.value.is_empty() {
         0
     } else {
@@ -3056,7 +3075,7 @@ fn touch_strip(app: &App, n: usize) -> Strip {
     // As few rows as fit, as even as they can be: a cell holds five
     // characters of a readout (+0.0%) or the longest label shown, the
     // font 7/8 of its cap wide.
-    let longest = shown(app).iter().map(|(_, l)| l.len()).max().unwrap_or(6) as f32;
+    let longest = shown(app).iter().map(|(_, l)| drawn_len(&lang::say(l))).max().unwrap_or(6) as f32;
     let fits = (5.0 * value).max(longest * label) * 7.0 / 8.0 + 8.0 * k;
     let most = ((room / fits).floor() as usize).clamp(1, n.max(1));
     let rows = n.div_ceil(most);
@@ -3096,7 +3115,7 @@ fn desk_strip(app: &App) -> Strip {
                 "g" | "rpm" => 4,
                 _ => 3,
             };
-            (longest as f32 * value).max(name.len() as f32 * label) * 7.0 / 8.0 + 0.5 * value
+            (longest as f32 * value).max(drawn_len(&lang::say(name)) as f32 * label) * 7.0 / 8.0 + 0.5 * value
         })
         .collect();
     let room = w - 40.0;
@@ -3241,7 +3260,8 @@ pub(crate) fn row_place(app: &App, label: &str) -> Option<[f32; 4]> {
     }
     let r = rows(app);
     let (s, top, height, capacity, start) = geometry(app);
-    let j = r.iter().position(|row| row.label.starts_with(label))?;
+    let label = lang::say(label);
+    let j = r.iter().position(|row| row.label.starts_with(&*label))?;
     if j < start || j >= start + capacity {
         return None;
     }
@@ -3276,7 +3296,7 @@ pub(crate) fn readout(app: &App, id: &str) -> Option<[f32; 4]> {
         }
         let y = above_strip(app);
         let font = render::ui::Font::DepartureMono;
-        let x = if pn.touch { pn.left + pn.margin } else { 24.0 * s } + if id == "ap" { font.width("BRAKES  ", ts) } else { 0.0 };
+        let x = if pn.touch { pn.left + pn.margin } else { 24.0 * s } + if id == "ap" { font.width("BRAKES", ts) + font.width("  ", ts) } else { 0.0 };
         return Some([x, y, font.width(text, ts), ts]);
     }
     let i = visible.iter().position(|(v, _)| *v == id)?;
@@ -3298,7 +3318,7 @@ pub(crate) fn readout(app: &App, id: &str) -> Option<[f32; 4]> {
 /// its place as `readout` gives it, and how wide its value and its label
 /// are drawn.
 pub(crate) fn readouts(app: &App) -> Vec<(&'static str, [f32; 4], f32)> {
-    let wide = |text: &str, size: f32| text.chars().count() as f32 * size * 7.0 / 8.0;
+    let wide = |text: &str, size: f32| render::ui::Font::DepartureMono.width(text, size);
     shown(app)
         .iter()
         .filter_map(|(id, label)| Some((*id, readout(app, id)?, wide(app.hud.text(id), readout_size(app)).max(wide(label, text_size(app))))))
@@ -3336,12 +3356,12 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         if pn.touch {
             frame.rect(pn.left, pn.y, pn.width, pn.bottom - pn.y, PANEL);
             let x = chip(frame, lx(0.0), pn.y + 14.0 * s);
-            frame.text(x, pn.y + 14.0 * s, ts, &crumb, DIM);
+            frame.said(x, pn.y + 14.0 * s, ts, &crumb, DIM);
         } else {
             frame.rect(0.0, 0.0, w, pn.bar, PANEL);
             let y = (pn.bar - ts) / 2.0;
             let x = chip(frame, pn.left, y);
-            frame.text(x, y, ts, &crumb, DIM);
+            frame.said(x, y, ts, &crumb, DIM);
             let (date, time) = menus::fields_for(app.flight.utc);
             let clock = format!("{date} {time}Z");
             let clock_x = w - pn.left - font.width(&clock, ts);
@@ -3362,15 +3382,15 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             frame.rect(pn.left, pn.y, pn.width, end - pn.y, PANEL);
             if !said.is_empty() {
                 let chars = ((pn.width - 32.0 * s) / (7.0 * ts / 8.0)).floor().max(1.0) as usize;
-                let line = wrap(said, chars, 1).remove(0);
-                frame.text(pn.left + 16.0 * s, end - 16.0 * u - ts, ts, &line, GOLD);
+                let line = wrap(&lang::say(said), chars, 1).remove(0);
+                frame.said(pn.left + 16.0 * s, end - 16.0 * u - ts, ts, &line, GOLD);
             }
         }
         frame.text(
             if pn.touch { lx(0.0) } else { pn.left + 16.0 * s },
             pn.title_y,
             ts,
-            &heading(app, p.screen).to_uppercase(),
+            &heading(app, p.screen),
             INK,
         );
         let (chart_shown, preview_shown) = beside(app, p);
@@ -3403,12 +3423,12 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             let ink = if matches!(row.action, Action::Resume) { GOLD } else { INK };
             if t.cells.is_empty() {
                 for (i, line) in t.lines.iter().enumerate() {
-                    frame.text(t.x, t.y + i as f32 * t.pitch, t.size, line, ink);
+                    frame.said(t.x, t.y + i as f32 * t.pitch, t.size, line, ink);
                 }
             }
             for (xs, lines, dim) in &t.cells {
                 for (i, (x, line)) in xs.iter().zip(lines).enumerate() {
-                    frame.text(*x, t.y + i as f32 * t.pitch, t.size, line, if *dim { DIM } else { ink });
+                    frame.said(*x, t.y + i as f32 * t.pitch, t.size, line, if *dim { DIM } else { ink });
                 }
             }
             // The value at the right, the unit after it dim; amber, and a
@@ -3423,8 +3443,8 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             };
             if !row.value.is_empty() || typed {
                 let right = left + cell_width - inset - 16.0 * s;
-                let unit = if row.unit.is_empty() { 0.0 } else { font.width(&row.unit, ts) + 7.0 * ts / 8.0 };
-                let x = right - unit - font.width(&row.value, ts);
+                let unit = if row.unit.is_empty() { 0.0 } else { font.width_said(&row.unit, ts) + 7.0 * ts / 8.0 };
+                let x = right - unit - font.width_said(&row.value, ts);
                 let color = if typed || parted.is_some() || row.staged || row.warn {
                     GOLD
                 } else if matches!(row.action, Action::Screen(_) | Action::Url(_) | Action::None) {
@@ -3433,21 +3453,21 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                     INK
                 };
                 let y = t.y + t.value_line as f32 * t.pitch;
-                if row.switch {
-                    frame.switch(right, y, ts, row.value == "on");
+                if let Some(on) = row.switch {
+                    frame.switch(right, y, ts, on);
                 } else {
-                    frame.text(x, y, ts, &row.value, color);
+                    frame.said(x, y, ts, &row.value, color);
                 }
                 if let Some((a, b)) = parted.filter(|&(_, b)| b <= row.value.len()) {
-                    let hx = x + font.width(&row.value[..a], ts);
-                    frame.rect(hx - u, y - 2.0 * u, font.width(&row.value[a..b], ts) + 2.0 * u, ts + 4.0 * u, GOLD);
-                    frame.text(hx, y, ts, &row.value[a..b], INK_ON_GOLD);
+                    let hx = x + font.width_said(&row.value[..a], ts);
+                    frame.rect(hx - u, y - 2.0 * u, font.width_said(&row.value[a..b], ts) + 2.0 * u, ts + 4.0 * u, GOLD);
+                    frame.said(hx, y, ts, &row.value[a..b], INK_ON_GOLD);
                 }
                 if typed {
                     frame.rect(right - unit + u, y - 2.0 * u, 2.0 * u, ts + 4.0 * u, GOLD);
                 }
                 if !row.unit.is_empty() {
-                    frame.text(right - font.width(&row.unit, ts), y, ts, &row.unit, DIM);
+                    frame.said(right - font.width_said(&row.unit, ts), y, ts, &row.unit, DIM);
                 }
             }
             if row.staged {
@@ -3491,7 +3511,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             }
             let (drawn, _) = side_rows(&lines, width, ts, u);
             for (dx, dy, text, color) in drawn {
-                frame.text(x + dx, y + height + 24.0 * u + dy, ts, &text, color);
+                frame.said(x + dx, y + height + 24.0 * u + dy, ts, &text, color);
             }
         }
         if p.screen == Screen::Pad && !typing(p) {
@@ -3562,9 +3582,9 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             // count: a long note ran on under the right side's controls.
             let size = ts;
             let chars = ((pn.width - pn.margin - beside_note) / (7.0 * size / 8.0)).floor().max(1.0) as usize;
-            let note = wrap(noted(app, p), chars, 2);
+            let note = wrap(&lang::say(noted(app, p)), chars, 2);
             for (i, line) in note.iter().enumerate() {
-                frame.text(lx(0.0), pn.bottom - 26.0 * s - (note.len() - 1 - i) as f32 * 13.0 * s, size, line, GOLD);
+                frame.said(lx(0.0), pn.bottom - 26.0 * s - (note.len() - 1 - i) as f32 * 13.0 * s, size, line, GOLD);
             }
         } else {
             // What the keys or the pad last used do, as keycaps: no
@@ -3594,6 +3614,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         // picture to itself (`ending`).
         let ends = crate::ending::shown(app).is_some();
         if app.flight.camera != crate::flight::Camera::Cockpit && !ends {
+            let font = render::ui::Font::DepartureMono;
             // Keep the established strip order, labels, units and optional entries.
             let visible = shown(app);
             // With the touch controls the Aircraft Actions list has the
@@ -3610,8 +3631,8 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                     frame.rect(left, top, width, height, [0.02, 0.04, 0.07, alpha]);
                     for ((id, label), (x, y, _)) in visible.iter().zip(&t.cells) {
                         let text = app.hud.text(id);
-                        frame.text(x - text.chars().count() as f32 * t.value * 7.0 / 16.0, *y, t.value, text, INK);
-                        frame.text(x - label.len() as f32 * t.label * 7.0 / 16.0, y + t.value + 3.0 * t.label / 7.5, t.label, label, DIM);
+                        frame.text(x - font.width(text, t.value) / 2.0, *y, t.value, text, INK);
+                        frame.text(x - font.width(label, t.label) / 2.0, y + t.value + 3.0 * t.label / 7.5, t.label, label, DIM);
                     }
                 }
             } else {
@@ -3620,8 +3641,8 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 frame.rect(left, top, width, height, [0.02, 0.04, 0.07, 0.62]);
                 for ((id, label), (x, y, _)) in visible.iter().zip(&t.cells) {
                     let text = app.hud.text(id);
-                    frame.text(x - text.chars().count() as f32 * t.value * 7.0 / 16.0, *y, t.value, text, INK);
-                    frame.text(x - label.len() as f32 * t.label * 7.0 / 16.0, y + 29.0 * s, t.label, label, DIM);
+                    frame.text(x - font.width(text, t.value) / 2.0, *y, t.value, text, INK);
+                    frame.text(x - font.width(label, t.label) / 2.0, y + 29.0 * s, t.label, label, DIM);
                 }
             }
             frame.text(
@@ -3635,7 +3656,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         let warning = app.hud.text("warning");
         if !warning.is_empty() && !ends {
             for (line, x, y) in crate::air_combat::warning(app, frame, warning, 2.0 * ts, warning_top(app, frame)) {
-                frame.text(x, y, 2.0 * ts, &line, GOLD);
+                frame.said(x, y, 2.0 * ts, &line, GOLD);
             }
         }
         // Build-supplied mandatory attribution remains visible on both platforms.
@@ -3664,7 +3685,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
     if app.pause.is_none() && crate::ending::shown(app).is_none() {
         let font = render::ui::Font::DepartureMono;
         let y = above_strip(app);
-        let mut x = lx(24.0 * s) + font.width("BRAKES  ", ts);
+        let mut x = lx(24.0 * s) + font.width("BRAKES", ts) + font.width("  ", ts);
         if autopilot.engaged || amber || pointed {
             use session::autopilot::Stands;
             for (i, (text, stands)) in session::autopilot::annunciation(autopilot).iter().enumerate() {

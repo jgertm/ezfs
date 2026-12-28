@@ -1,0 +1,404 @@
+# Texts that the game puts together, and single words in small letters that the check of the build does not see.
+
+# Values in the lists.
+on
+= an
+
+off
+= aus
+
+auto
+= automatisch
+
+light
+= leicht
+
+moderate
+= mäßig
+
+severe
+= stark
+
+none
+= nicht vorhanden
+
+idle
+= Leerlauf
+
+open
+= offen
+
+up
+= oben
+
+down
+= unten
+
+out
+= offen
+
+armed
+= bereit
+
+in
+= zu
+
+set
+= fertig
+
+climbs
+= steigt
+
+sinks
+= sinkt
+
+unable
+= geht nicht
+
+max
+= voll
+
+flying
+= gewählt
+
+done
+= geschafft
+
+forward
+= vorn
+
+aft
+= hinten
+
+unmapped
+= unbekannt
+
+within {name}
+= in Ordnung ({name})
+
+normal
+= normal
+
+utility
+= Nutzflugzeug
+
+continental clean
+= Festland, klar
+
+continental average
+= Festland, normal
+
+continental polluted
+= Festland, trüb
+
+urban
+= Stadt
+
+desert
+= Wüste
+
+maritime clean
+= Meer, klar
+
+maritime polluted
+= Meer, trüb
+
+maritime tropical
+= Meer, tropisch
+
+arctic
+= Arktis
+
+antarctic
+= Antarktis
+
+# Keycaps without the line break that a button has.
+TRIM DN
+= TRIMM RUNTER
+
+TRIM UP
+= TRIMM HOCH
+
+TRIM DOWN
+= TRIMM RUNTER
+
+FLAPS UP
+= KLAPPEN HOCH
+
+FLAPS DN
+= KLAPPEN RUNTER
+
+FLAPS DOWN
+= KLAPPEN RUNTER
+
+SPACE
+= LEERTASTE
+
+LEFT BUTTON
+= LINKE TASTE
+
+STICK
+= STICK
+
+TWIST
+= DREHACHSE
+
+TRIGGER
+= ABZUG
+
+[ACTIONS], THEN PITCH TRIM,
+= [ACTIONS], DANN HÖHENTRIMMUNG,
+
+[ACTIONS], THEN FLAPS,
+= [ACTIONS], DANN KLAPPEN,
+
+# The lists of the controls.
+roll
+= links, rechts neigen
+
+brakes
+= Bremsen
+
+pause
+= Pause
+
+pedals
+= Pedale
+
+cyclic
+= Steuerknüppel
+
+throttle
+= Gas
+
+collective
+= Blattverstellhebel
+
+fire
+= schießen
+
+look
+= umsehen
+
+mouse
+= Maus
+
+click
+= Klick
+
+Space
+= Leertaste
+
+Shift
+= Umschalttaste
+
+PgUp
+= Bild ↑
+
+PgDn
+= Bild ↓
+
+Enter
+= Eingabe
+
+hold X
+= X halten
+
+hold {n}
+= {n} halten
+
+R2 L2 (analog)
+= R2 L2 (stufenlos)
+
+R1 L1 (tap/hold; double tap full/idle)
+= R1 L1 (tippen/halten; zweimal: Vollgas/Leerlauf)
+
+X / Aircraft Actions
+= X / Mehr Funktionen
+
+Start / Weight & balance
+= Start / Beladung
+
+Start / Weather or Time
+= Start / Wetter oder Zeit
+
+Start / Aircraft
+= Start / Flugzeug
+
+Start / Airport
+= Start / Flughafen
+
+Start / Sound
+= Start / Ton
+
+Start / Controls / Gamepad
+= Start / Steuerung / Gamepad
+
+Start / Full screen
+= Start / Vollbild
+
+# The cause of a crash across the picture.
+CFIT'ED
+= BODEN GERAMMT
+
+LOC-I'ED
+= KONTROLLE VERLOREN
+
+LOC-G'ED
+= WEGGERUTSCHT
+
+ARC'ED
+= HARTE LANDUNG
+
+RE'ED
+= BAHN VERLASSEN
+
+USOS'ED
+= BAHN VERFEHLT
+
+CTOL'ED
+= HINDERNIS GERAMMT
+
+GCOL'ED
+= AM BODEN GERAMMT
+
+SCF-NP'ED
+= BAUTEIL GEBROCHEN
+
+SCF-PP'ED
+= MOTOR AUSGEFALLEN
+
+FUEL'ED
+= TANK LEER
+
+F-NI'ED
+= FEUER AN BORD
+
+TURB'ED
+= BÖEN ZU STARK
+
+MAC'ED
+= ZUSAMMENGESTOSSEN
+
+SPLASHED
+= ABGESCHOSSEN
+
+UNK'ED
+= ABGESTÜRZT
+
+# A recording that the address does not give well.
+{key}={v} is not correct.
+= {key}={v} ist nicht richtig.
+
+# The lines of the gamepad's setup.
+Set up {} · {} / {}
+= {} einrichten · {} / {}
+
+{}. Then release it.
+= {}. Lassen Sie dann wieder los.
+
+Function: {}
+= Funktion: {}
+
+This control has a function: "{}". Use a different control.
+= Dieses Bedienelement hat schon eine Funktion: „{}“. Benutzen Sie ein anderes.
+
+View+A, Enter: skip · View+B, Esc: cancel
+= View+A, Eingabe: überspringen · View+B, Esc: abbrechen
+
+View+A, Enter: skip · View+B, Esc: cancel · View+X, Backspace: delete the saved layout
+= View+A, Eingabe: überspringen · View+B, Esc: abbrechen · View+X, Rücktaste: gespeicherte Belegung löschen
+
+# What the coach says before it says what was good or bad.
+GOOD. {verdict}
+= GUT. {verdict}
+
+# The speeds of an aircraft, by their names in its file.
+rotation
+= Abheben
+
+best climb
+= Bestes Steigen
+
+cruise
+= Reiseflug
+
+never exceed
+= Höchstens
+
+approach
+= Anflug
+
+# On the controls' readout: what the simulator takes from the stick, and the
+# elevator, which is ALT elsewhere.
+stick|OUT
+= WERT
+
+# The button that begins the next round.
+TAP
+= TIPPEN
+
+# Where the centre of gravity is.
+in AFT OF DATUM
+= ZOLL HINTER BEZUGSPUNKT
+
+# Where the help finds a control in the menus.
+F3 / {menu}
+= F3 / {menu}
+
+Controls / Gamepad
+= Steuerung / Gamepad
+
+Weather or Time
+= Wetter oder Zeit
+
+wheel
+= Mausrad
+
+Shift + wheel
+= Umschalt + Mausrad
+
+wheel click
+= Mausrad drücken
+
+right stick ↕
+= rechter Stick ↕
+
+right stick ↔
+= rechter Stick ↔
+
+left stick ↕
+= linker Stick ↕
+
+left stick ↔
+= linker Stick ↔
+
+d-pad ↑ ↓
+= Steuerkreuz ↑ ↓
+
+d-pad ←
+= Steuerkreuz ←
+
+d-pad →
+= Steuerkreuz →
+
+# What the autopilot keeps in LVL, FLC and VS.
+speed
+= Tempo
+
+climb
+= Steigen
+
+LEVER ↑ ↓
+= HEBEL ↑ ↓
+
+# Licences that are a word of ours.
+Public domain
+= Gemeinfrei
+
+None stated
+= Keine Angabe
+
+# The wind on a runway, in knots, and from the left or the right.
+{along} · CROSS {across}
+= {along} · SEITENWIND {across}

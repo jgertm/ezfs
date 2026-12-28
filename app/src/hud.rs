@@ -13,7 +13,7 @@ pub fn help_table(rows: &[Vec<String>]) -> String {
     let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;");
     rows.iter()
         .map(|row| {
-            let cells: String = row.iter().map(|cell| format!("<td>{}</td>", escape(cell))).collect();
+            let cells: String = row.iter().map(|cell| format!("<td>{}</td>", escape(&lang::say(cell)))).collect();
             format!("<tr>{cells}</tr>")
         })
         .collect()
@@ -252,7 +252,7 @@ impl Hud {
             .entry(id.into())
             .or_insert_with(|| document.get_element_by_id(id));
         if let Some(element) = element {
-            element.set_text_content(Some(text));
+            element.set_text_content(Some(&lang::say(text)));
         }
         self.shown.insert(id.into(), text.into());
     }

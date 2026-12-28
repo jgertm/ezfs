@@ -93,6 +93,7 @@
 //! | `lights` | the aircraft's own lights' switches that are on, `exterior` and `landing` (Controls, N and H), comma separated; `off` for none | both; none in a round of Air Combat |
 //! | `autopilot` | present: the autopilot engages at the start, as its long press engages it (`session::autopilot`); it does not engage on the ground. As `autopilot=100`, in its HDG mode: it turns to that true heading, degrees, and holds it | off |
 //! | `autothrottle` | present: the autothrottle engages at the start, at the speed there (`session::autothrottle`); it does not engage on the ground | off |
+//! | `lang` | the language of the player's texts, as `de` (lang/README.md) | English |
 //!
 //! Once the picture is complete the page says so, and what drawing it
 //! takes, in attributes of its `<body>` that tools read: `measure.rs`.
@@ -248,6 +249,8 @@ pub struct Start {
     pub freeze: Option<f64>,
     /// Pixels whose luminance to read.
     pub probe: Vec<(u32, u32)>,
+    /// The code of the language of the player's texts; None for English.
+    pub lang: Option<String>,
     /// Where the list of aircraft is.
     pub manifest: String,
     /// The aircraft's own lights' switches.
@@ -329,6 +332,7 @@ impl Default for Start {
             adsb: None,
             note: None,
             probe: Vec::new(),
+            lang: None,
             manifest: crate::assets::MANIFEST.into(),
             lights: crate::flight::Switches::default(),
             autopilot: false,
@@ -497,6 +501,10 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 start.held_g = Some((number(key, g)?, number(key, seconds)?.clamp(0.0, 60.0)));
             }
             "opt" => {}
+            "lang" => {
+                let code = Some(value).filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_lowercase()));
+                start.lang = Some(code.ok_or_else(|| format!("lang={value}: a language, as de"))?.to_string());
+            }
             "still" => start.still = true,
             "trace-buildings" => start.trace_buildings = true,
             "stepped" if value.is_empty() => start.stepped = Some(crate::MAX_FRAME),

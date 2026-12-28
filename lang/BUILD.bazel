@@ -1,0 +1,107 @@
+load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_sources", "rust_test")
+load(":defs.bzl", "LANGUAGES", "language")
+
+rust_sources()
+
+# The player's texts in the language that is set (README.md).
+rust_library(
+    name = "lang",
+    srcs = ["src/lib.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+)
+
+rust_test(
+    name = "lang_test",
+    size = "small",
+    crate = ":lang",
+    edition = "2024",
+)
+
+# The texts in the project's sources, for the checks of the build.
+rust_library(
+    name = "sources",
+    srcs = ["src/sources.rs"],
+    edition = "2024",
+    visibility = ["//render:__pkg__"],
+)
+
+rust_test(
+    name = "sources_test",
+    size = "small",
+    crate = ":sources",
+    edition = "2024",
+)
+
+rust_binary(
+    name = "complete",
+    srcs = ["complete.rs"],
+    edition = "2024",
+    deps = [
+        ":lang",
+        ":sources",
+        "@crates//:clap",
+    ],
+)
+
+# Every source with a text that a player can see.
+SOURCES = [
+    "//about:page.html",
+    "//app:drawn_strings",
+    "//app/progress:src/lib.rs",
+    "//assets/aircraft:airframes",
+    "//combat:drawn_strings",
+    "//credits:records",
+    "//input:drawn_strings",
+    "//lessons:drawn_strings",
+    "//recording:words",
+    "//render:src/ui.rs",
+    "//session:drawn_strings",
+    "//sim:src/atmosphere.rs",
+    "//web:page.html",
+]
+
+[
+    language(
+        name = name,
+        code = code,
+        sources = SOURCES,
+    )
+    for code, name in LANGUAGES.items()
+]
+
+# For the check that the menus' font has their letters (//render:glyphs_checked).
+filegroup(
+    name = "catalogues",
+    srcs = glob(["*/*.txt"]),
+    visibility = ["//render:__pkg__"],
+)
+
+# The pages' own texts in each language, which web/stamp.py puts into the page.
+filegroup(
+    name = "pages",
+    srcs = [code + ".json" for code in LANGUAGES],
+    visibility = ["//web:__pkg__"],
+)
+
+# What the site serves at lang/.
+filegroup(
+    name = "site",
+    srcs = [
+        code + kind
+        for code in LANGUAGES
+        for kind in [
+            ".json",
+            ".txt",
+            ".webmanifest",
+        ]
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# For the tests of the layouts, in each language.
+filegroup(
+    name = "catalogue_files",
+    srcs = [code + ".txt" for code in LANGUAGES],
+    visibility = ["//visibility:public"],
+)

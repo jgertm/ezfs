@@ -131,3 +131,6 @@ rust_test(
         "//terrain",
     ],
 )
+
+# The names of the kinds of haze, for the languages (//lang).
+exports_files(["src/atmosphere.rs"], visibility = ["//lang:__pkg__"])

@@ -72,7 +72,9 @@ pub fn prepare_aside() {
 }
 
 fn start_site(query: &str, (width, height): (u32, u32), site: site::Site) -> Result<Sim, String> {
-    Sim::start(options(site, (width, height)), query)
+    // A test's second target runs it in another language (`TRANSLATED`, app/BUILD.bazel).
+    let language = std::env::var("HEADLESS_LANGUAGE").map_or(String::new(), |code| format!("&lang={code}"));
+    Sim::start(options(site, (width, height)), &format!("{query}{language}"))
 }
 
 fn options(site: site::Site, size: (u32, u32)) -> app::native::Options {
@@ -163,9 +165,11 @@ fn focus(sim: &mut Sim, what: &str, is: impl Fn(&str, &Value) -> bool) {
     panic!("the focus did not come to {what}");
 }
 
-/// Focuses the first row whose label starts with `label`.
+/// Focuses the first row whose label starts with `label`, which is in
+/// English, and the menu is in the language that is set.
 pub fn focus_row(sim: &mut Sim, label: &str) {
-    focus(sim, label, |row, _| row.starts_with(label));
+    let label = lang::say(label);
+    focus(sim, &label, |row, _| row.starts_with(&*label));
 }
 
 /// Chooses the first row whose label starts with `label`: Enter on it.
@@ -176,7 +180,9 @@ pub fn choose(sim: &mut Sim, label: &str) {
 
 /// Focuses the row of an action, by its kind and value.
 pub fn focus_action(sim: &mut Sim, kind: &str, value: &str) {
-    focus(sim, &format!("{kind} {value}"), |_, a| a["kind"] == kind && a["value"] == value);
+    // A row that is no more than its label has that for its value.
+    let value = if kind == "row" { lang::say(value) } else { value.into() };
+    focus(sim, &format!("{kind} {value}"), |_, a| a["kind"] == kind && a["value"] == *value);
 }
 
 /// Chooses the row of an action, by its kind and value.
@@ -192,7 +198,7 @@ pub fn pick(sim: &mut Sim, id: &str, value: &str) {
     for _ in 0..16 {
         let state = pause(sim);
         let row = state["actions"].as_array().and_then(|a| a.iter().find(|a| a["kind"] == "field" && a["value"] == id)).expect("the field's row");
-        if row["label"].as_str().unwrap_or("").to_lowercase().ends_with(&value.to_lowercase()) {
+        if row["label"].as_str().unwrap_or("").to_lowercase().ends_with(&lang::say(value).to_lowercase()) {
             return;
         }
         key(sim, "ArrowRight");

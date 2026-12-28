@@ -1,0 +1,114 @@
+# What each source is used for (third_party/*/credits.toml). The words of a licence stay as they are.
+Obstruction lights: the positions, heights and lights of towers and other high structures.
+= Hindernisfeuer: die Orte, Höhen und Lichter von Türmen und anderen hohen Bauwerken.
+
+Airports: the ends, lengths, widths, surfaces, markings and lights of their runways.
+= Flughäfen: die Enden, Längen, Breiten, Beläge, Markierungen und Lichter ihrer Landebahnen.
+
+The pause menu's map: the class B, C and D airspace and the VFR waypoints.
+= Die Karte im Pausenmenü: die Lufträume B, C und D und die Wegpunkte für den Sichtflug.
+
+Bridges: their spans, clearances, materials and lanes.
+= Brücken: ihre Spannweiten, Durchfahrtshöhen, Baustoffe und Fahrspuren.
+
+Sea level: the height of the geoid above the WGS 84 ellipsoid, for the full world.
+= Meeresspiegel: die Höhe des Geoids über dem Ellipsoid WGS 84 für die ganze Welt.
+
+The build uses it to change US heights from NAVD 88 to heights above the ellipsoid.
+= Damit werden Höhen in den USA von NAVD 88 in Höhen über dem Ellipsoid umgerechnet.
+
+The build uses it to change Golden Gate lidar and USWTDB positions to NAD83(2011).
+= Damit werden die Lidar-Messungen am Golden Gate und die Orte aus der USWTDB in NAD83(2011) umgerechnet.
+
+A reference for the sound of guns at a distance. The simulator does not contain it.
+= Ein Vergleich für den Klang von Schüssen in der Ferne. Der Simulator enthält ihn nicht.
+
+The trees in the woods of the Bay Area: their types, density and height.
+= Die Bäume in den Wäldern der Bay Area: ihre Arten, Dichte und Höhe.
+
+The build puts trees in the woods from this data. The position of each tree is random.
+= Aus diesen Daten entstehen die Bäume in den Wäldern. Der Ort jedes Baumes ist zufällig.
+
+Footprints of buildings that OpenStreetMap does not have, and the heights of most houses.
+= Grundrisse von Gebäuden, die in OpenStreetMap fehlen, und die Höhen der meisten Häuser.
+
+The colour of the land: its surface reflectance by month.
+= Die Farbe des Landes: wie stark der Boden in jedem Monat das Licht zurückwirft.
+
+The simulator does not contain the published data. The build changes the images to reflectances and then to the colours of the renderer. It uses the mean for each part of a terrain tile.
+= Der Simulator enthält die veröffentlichten Daten nicht. Die Bilder werden in Reflexionsgrade und dann in die Farben des Simulators umgerechnet. Für jeden Teil einer Geländekachel gilt der Mittelwert.
+
+The lakes and inland seas of the world.
+= Die Seen und Binnenmeere der Welt.
+
+The outlines of the railway bridge fenders at Dumbarton Point.
+= Die Umrisse der Schutzbauten an der Eisenbahnbrücke am Dumbarton Point.
+
+The simulator uses two fender outlines. The heights, colours and meshes are not from this source.
+= Der Simulator benutzt zwei Umrisse. Die Höhen, Farben und Formen stammen nicht aus dieser Quelle.
+
+The height of the ground and the depth of the sea, for the full world.
+= Die Höhe des Bodens und die Tiefe des Meeres für die ganze Welt.
+
+Measurements of landmarks: the Dumbarton Bridge, the transit sheds and cranes at Pier 80, and Naval Air Station Alameda with USS Hornet.
+= Messungen von Wahrzeichen: die Dumbarton Bridge, die Lagerhallen und Kräne am Pier 80 und die Naval Air Station Alameda mit der USS Hornet.
+
+An independent survey. The tests compare the 2025 survey with it.
+= Eine unabhängige Vermessung. Die Tests vergleichen die Vermessung von 2025 damit.
+
+The building and park dimensions at Apple Park in Cupertino, and the pavement, buildings and ground of San José Mineta International Airport.
+= Die Maße der Gebäude und des Parks im Apple Park in Cupertino sowie die Flächen, die Gebäude und der Boden des Flughafens San José Mineta International Airport.
+
+Measurements of the Cow Palace arena and its roof, the Golden Gate Bridge deck, and the western Bay Bridge.
+= Messungen der Halle Cow Palace und ihres Daches, der Fahrbahn der Golden Gate Bridge und des Westteils der Bay Bridge.
+
+Measurements of California Memorial Stadium in Berkeley after its renovation.
+= Messungen des California Memorial Stadium in Berkeley nach dem Umbau.
+
+Roads and railways: their positions, classes, lanes and surfaces. Landmarks: their positions and types, and the lanes of the Dumbarton Bridge. Water in the regional terrain: the coastline, lakes, reservoirs, salt ponds and rivers. The ground in a town: the land use, car parks, parks and lawns.
+= Straßen und Bahnstrecken: ihre Lage, Klassen, Fahrspuren und Beläge. Wahrzeichen: ihre Lage und Art sowie die Fahrspuren der Dumbarton Bridge. Gewässer der Region: Küste, Seen, Stauseen, Salzteiche und Flüsse. Der Boden in Städten: Nutzung, Parkplätze, Parks und Rasen.
+
+The stars: their places, motions, brightness and colours.
+= Die Sterne: ihre Orte, Bewegungen, Helligkeiten und Farben.
+
+The build keeps the position, proper motion and V magnitude of each star. It calculates the colour from the B-V index.
+= Übernommen werden der Ort, die Eigenbewegung und die V-Helligkeit jedes Sterns. Die Farbe wird aus dem B-V-Index berechnet.
+
+The build uses it to calculate the colours of the sky, the sun and the stars from spectra.
+= Damit werden die Farben des Himmels, der Sonne und der Sterne aus Spektren berechnet.
+
+The simulator does not contain the published data. The build calculates colour weights and star colours from it.
+= Der Simulator enthält die veröffentlichten Daten nicht. Aus ihnen werden Farbgewichte und Sternfarben berechnet.
+
+The sun's light, by wavelength, before the atmosphere.
+= Das Licht der Sonne nach Wellenlängen, bevor es die Atmosphäre erreicht.
+
+The simulator does not contain the published data. The build changes the 1 nm spectrum to the sixteen wavelengths of the renderer and the colour of the sun.
+= Der Simulator enthält die veröffentlichten Daten nicht. Aus dem Spektrum in Schritten von 1 nm werden die sechzehn Wellenlängen des Simulators und die Farbe der Sonne berechnet.
+
+The light that the ozone layer absorbs. This makes the twilight blue.
+= Das Licht, das die Ozonschicht verschluckt. Darum ist die Dämmerung blau.
+
+The simulator does not contain the published data. The build uses the 293 K cross-sections at the sixteen wavelengths of the renderer and for its colour weights.
+= Der Simulator enthält die veröffentlichten Daten nicht. Die Wirkungsquerschnitte bei 293 K werden für die sechzehn Wellenlängen des Simulators und für seine Farbgewichte benutzt.
+
+The white light that the build uses to change land reflectances to the colours of the renderer.
+= Das weiße Licht, mit dem die Reflexionsgrade des Landes in die Farben des Simulators umgerechnet werden.
+
+The simulator does not contain the published data. The build calculates a matrix from it.
+= Der Simulator enthält die veröffentlichten Daten nicht. Aus ihnen wird eine Matrix berechnet.
+
+The height of the ground in the Bay Area.
+= Die Höhe des Bodens in der Bay Area.
+
+The build changes the positions from NAD 83(2011) to WGS 84. It changes the heights from NAVD 88 to the WGS 84 ellipsoid with GEOID18. It makes terrain tiles from the result. The USGS does not approve or endorse the changed data.
+= Die Orte werden von NAD 83(2011) in WGS 84 umgerechnet, die Höhen mit GEOID18 von NAVD 88 auf das Ellipsoid WGS 84. Daraus entstehen Geländekacheln. Der USGS hat die geänderten Daten weder geprüft noch empfohlen.
+
+The Alameda survey supplies regional building heights. The campus models use the Alameda, Santa Clara, San Francisco, Solano and Northern California wildfire surveys.
+= Die Vermessung von Alameda liefert die Höhen der Gebäude in der Region. Die Modelle der Firmengelände beruhen auf den Vermessungen von Alameda, Santa Clara, San Francisco, Solano und der Waldbrandgebiete in Nordkalifornien.
+
+The survey supplies roof elevations for the South Sacramento campus.
+= Die Vermessung liefert die Dachhöhen für das Gelände in South Sacramento.
+
+Wind turbine locations, project membership, hub heights and rotor diameters in the Bay Area terrain box.
+= Windräder in der Bay Area: ihre Orte, Windparks, Nabenhöhen und Rotordurchmesser.

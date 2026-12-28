@@ -4,6 +4,8 @@
 
 load(":defs.bzl", "page")
 
+exports_files(["page.html"], visibility = ["//lang:__pkg__"])
+
 # about/index.html, the repository's address from defs.bzl.
 page(
     name = "page",

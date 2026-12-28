@@ -29,6 +29,13 @@
      is two thumbs flying. -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>EZFS</title>
+<!-- The page in another language, `?lang=` (lang/README.md): its own texts,
+     stamped by web/stamp.py. An old browser runs this script too. -->
+<script>
+  var language = (/[?&]lang=([a-z]+)/.exec(location.search) || [])[1], words = ({{WORDS}})[language];
+  function say(text) { return words && words[text] || text; }
+  if (words) document.documentElement.lang = language;
+</script>
 <!-- The logo (brand/logo.svg): as drawn, and as a PNG icon for a
      browser without SVG icons; iOS rounds its own square one. -->
 <link rel="icon" href="/brand/logo.svg" type="image/svg+xml">
@@ -37,6 +44,7 @@
 <!-- Added to a home screen, the page opens full screen in landscape:
      the manifest, and Safari's own words for it (app/src/fullscreen.rs). -->
 <link rel="manifest" href="/web/manifest.webmanifest?build={{BUILD}}">
+<script>if (words) document.querySelector("link[rel=manifest]").href = "/lang/" + language + ".webmanifest?build={{BUILD}}";</script>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -98,7 +106,7 @@
   #fatal-ways a { padding: 8px 12px; text-decoration: none; color: #e8eef4; border: 1px solid #9db0c2; }
   #fatal-ways a:first-child { background: #ffba57; border-color: #ffba57; color: #0b1118; }
   /* A start again after the GPU was lost, with less (app/src/recover.rs). */
-  body.recovering #loading-line::before { content: "restart"; margin-right: auto; padding-right: 12px; color: #e8eef4; }
+  body.recovering #loading-line::before { content: var(--restart, "restart"); margin-right: auto; padding-right: 12px; color: #e8eef4; }
   body.loading #status { display: block; }
   canvas { touch-action: none; }
 
@@ -132,6 +140,10 @@
   /* ACTIONS, the longest word on a key: the letters one font pixel closer,
      at 11 CSS px on every screen, so that it stays in the narrowest key. */
   #touch .tc[data-control="actions"] { font-size: min(var(--label, 11px), 11px); letter-spacing: calc(-1em / 11); }
+  /* The same for a label of another language that is wider than its
+     control, and smaller if that is not sufficient. */
+  #touch .tc.long { font-size: min(var(--label, 11px), 11px); letter-spacing: calc(-1em / 11); }
+  #touch .tc.longest { font-size: min(var(--label, 11px), 10px); letter-spacing: calc(-1em / 10); }
   #touch .tc.lit { background: rgba(9, 14, 20, 0.45); transition: background-color 0.1s; }
   #touch .tc.down { background: rgba(232, 238, 244, 0.45); color: #0b1622; text-shadow: none; }
   #touch .tc.on { border-color: #ffba57; color: #ffba57; }
@@ -191,10 +203,10 @@
      (app/progress/src/lib.rs, which checks the two agree). -->
 <div id="loading" data-bytes="0.6">
   <div id="loading-name">EZFS</div>
-  <div id="loading-line"><span id="loading-stage">Download</span><span id="loading-count"></span></div>
+  <div id="loading-line"><span id="loading-stage" data-say>Download</span><span id="loading-count"></span></div>
   <div id="loading-track"><div id="loading-bar"></div></div>
   <!-- The step of the start (progress::STEPS), and the site. -->
-  <div id="loading-foot"><span id="loading-step">Step 1 / 3</span><span id="loading-site"></span></div>
+  <div id="loading-foot"><span id="loading-step" data-say>Step 1 / 3</span><span id="loading-site"></span></div>
 </div>
 
 <!-- Nonvisual instrument probes remain for host diagnostics and automation. -->
@@ -247,11 +259,25 @@
     <pre id="status" class="panel"></pre>
     <!-- Again as it was asked for, or the default start without the
          address's settings. -->
-    <nav id="fatal-ways"><a href="">Reload</a><a href="/">Default start</a></nav>
+    <nav id="fatal-ways"><a href="" data-say>Reload</a><a href="/" data-say>Default start</a></nav>
   </div>
 </div>
 <div id="credits-notices"></div>
 
+<script>
+  if (words) {
+    [].forEach.call(document.querySelectorAll("[data-say]"), function (e) { e.textContent = say(e.textContent); });
+    document.querySelector("#fatal-ways a:last-child").href = "/?lang=" + language;
+    document.documentElement.style.setProperty("--restart", JSON.stringify(say("restart")));
+  }
+  // A browser without WebGPU is told so before anything is downloaded, and
+  // by a script that an old one can read. The text is `render::NO_WEBGPU`.
+  if (!navigator.gpu) {
+    document.body.classList.remove("loading");
+    document.getElementById("status").textContent = say("No WebGPU\nNeeds         WebGPU\nBrowsers      Chrome, Edge, Safari; Firefox on a computer\nThis browser  no WebGPU");
+    document.getElementById("status").classList.add("fatal");
+  }
+</script>
 <script type="module">
   // The build this page is, and the build the server serves now. A page
   // of one build never runs another's code: its code is asked for by the
@@ -329,7 +355,7 @@
     const stopped = document.visibilityState === "visible" && still > STOPPED_MS;
     if (stopped && !status.dataset.watchdog) {
       status.dataset.watchdog = "1";
-      status.textContent = `The picture stopped ${Math.round(still / 1000)} s ago. Reload the page.`;
+      status.textContent = say("The picture stopped {} s ago. Reload the page.").replace("{}", Math.round(still / 1000));
       status.classList.add("fatal");
     } else if (!stopped && status.dataset.watchdog) {
       delete status.dataset.watchdog;
@@ -349,6 +375,8 @@
   // next code says only that something is still borrowed. So the first
   // is shown, with where it was and, after the first step, the app's memory.
   let memory;
+  // A message in English has a sentence in the page's language before it.
+  const sorry = () => words ? [say("The simulator stopped. Reload the page."), ""] : [];
   function stopped(error) {
     const trap = error instanceof WebAssembly.RuntimeError || error instanceof RangeError || error?.name === "InternalError";
     const status = document.getElementById("status");
@@ -356,8 +384,8 @@
     delete status.dataset.watchdog;
     document.body.classList.remove("loading");
     const at = String(error.stack ?? "").split("\n").filter((line) => !line.includes(error.message)).slice(0, 3);
-    const used = memory ? [`memory ${Math.round(memory.buffer.byteLength / 2 ** 20)} MB`] : [];
-    status.textContent = [String(error), ...used, ...at.map((line) => line.trim().replace(/https?:\/\/[^/]+/g, ""))].join("\n");
+    const used = memory ? [`${say("memory")} ${Math.round(memory.buffer.byteLength / 2 ** 20)} MB`] : [];
+    status.textContent = [...sorry(), String(error), ...used, ...at.map((line) => line.trim().replace(/https?:\/\/[^/]+/g, ""))].join("\n");
     status.classList.add("fatal");
   }
   window.addEventListener("error", (event) => stopped(event.error));
@@ -382,7 +410,7 @@
     }
     document.body.classList.remove("loading");
     const status = document.getElementById("status");
-    status.textContent = String(error);
+    status.textContent = [...sorry(), String(error)].join("\n");
     status.classList.add("fatal");
   });
 </script>

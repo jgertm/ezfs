@@ -175,9 +175,10 @@ fn graph(frame: &mut Frame, s: &input::readout::Stick, t: &input::tuning::Tuning
     let raw = unsigned(d);
     let out = unsigned(response(d, t.deadzone, t.curve));
     frame.text(x + side + 12.0 * u, y + side - ts, ts, "RAW", DIM);
-    frame.text(x + side + 12.0 * u + font.width("RAW ", ts), y + side - ts, ts, &raw, INK);
-    frame.text(x + side + 12.0 * u, y, ts, "OUT", LIVE);
-    frame.text(x + side + 12.0 * u + font.width("OUT ", ts), y, ts, &out, LIVE);
+    frame.text(x + side + 12.0 * u + font.width("RAW", ts) + font.width(" ", ts), y + side - ts, ts, &raw, INK);
+    let given = &lang::say_as("stick", "OUT");
+    frame.said(x + side + 12.0 * u, y, ts, given, LIVE);
+    frame.text(x + side + 12.0 * u + font.width_said(given, ts) + font.width(" ", ts), y, ts, &out, LIVE);
     frame.text(x + side + 12.0 * u, y + line, ts, "- - STANDARD", DIM);
 }
 
@@ -343,7 +344,7 @@ pub(crate) fn draw(frame: &mut Frame, shown: &Shown, ts: f32, u: f32, rect: [f32
     frame.text(x0, y, ts, "LIVE", LIVE);
     if !shown.name.is_empty() {
         let chars = ((w - font.width("LIVE", ts) - 16.0 * u) / font.width("M", ts)).floor().max(0.0) as usize;
-        let name: String = shown.name.to_uppercase().chars().take(chars).collect();
+        let name: String = lang::say(&shown.name).to_uppercase().chars().take(chars).collect();
         frame.text(x0 + w - font.width(&name, ts), y, ts, &name, DIM);
     }
     y += line + 8.0 * u;
@@ -392,7 +393,7 @@ pub(crate) fn draw(frame: &mut Frame, shown: &Shown, ts: f32, u: f32, rect: [f32
         let tx = c[0] + radius + 16.0 * u;
         for (k, (name, v, color)) in [("RAW", r.left.raw, INK), ("OUT", r.left.out, LIVE)].into_iter().enumerate() {
             let yy = c[1] - line + k as f32 * 2.0 * line;
-            frame.text(tx, yy - line * 0.5, ts, name, if k == 0 { DIM } else { LIVE });
+            frame.said(tx, yy - line * 0.5, ts, &lang::say_as("stick", name), if k == 0 { DIM } else { LIVE });
             let value = format!("{} {}", signed(v[0]), signed(v[1]));
             frame.text(x0 + w - font.width(&value, ts), yy + line * 0.5, ts, &value, color);
         }
@@ -405,7 +406,7 @@ pub(crate) fn draw(frame: &mut Frame, shown: &Shown, ts: f32, u: f32, rect: [f32
         let ty = y + line + 2.0 * radius + 12.0 * u;
         for (k, (name, v, color)) in [("RAW", s.raw, INK), ("OUT", s.out, LIVE)].into_iter().enumerate() {
             let yy = ty + k as f32 * line;
-            frame.text(tx, yy, ts, name, if k == 0 { DIM } else { LIVE });
+            frame.said(tx, yy, ts, &lang::say_as("stick", name), if k == 0 { DIM } else { LIVE });
             let value = format!("{} {}", signed(v[0]), signed(v[1]));
             frame.text(tx + w / 2.0 - 12.0 * u - font.width(&value, ts), yy, ts, &value, color);
         }
@@ -439,7 +440,7 @@ pub(crate) fn draw(frame: &mut Frame, shown: &Shown, ts: f32, u: f32, rect: [f32
         frame.text(x0, y, ts, "AIRCRAFT", DIM);
         y += line + 4.0 * u;
         let c = &shown.controls;
-        let label_w = font.width("ELEV ", ts);
+        let label_w = ["ELEV", "AIL", "RUD", "THR", "BRK"].iter().map(|name| font.width(name, ts)).fold(0.0, f32::max) + font.width(" ", ts);
         let value_w = font.width("+1.00", ts);
         for (name, v, centred) in [("ELEV", c.pitch, true), ("AIL", c.roll, true), ("RUD", c.yaw, true), ("THR", c.throttle, false), ("BRK", c.brake, false)] {
             frame.text(x0, y, ts, name, DIM);
@@ -450,7 +451,7 @@ pub(crate) fn draw(frame: &mut Frame, shown: &Shown, ts: f32, u: f32, rect: [f32
         }
         let trim = format!("{:+.1}%", c.trim * 100.0);
         frame.text(x0, y, ts, "TRIM", DIM);
-        frame.text(x0 + label_w, y, ts, &trim, INK);
+        frame.text(x0 + label_w.max(font.width("TRIM", ts) + font.width(" ", ts)), y, ts, &trim, INK);
         y += line;
     }
     y + pad - y0

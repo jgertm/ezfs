@@ -1,0 +1,250 @@
+# Texts in the sources that no player reads, or that stay as they are in each language (README.md).
+# Instruments of a real cockpit keep the legends of the aircraft manual.
+app/src/instruments.rs: *
+app/src/instruments/helicopter.rs: *
+app/src/instruments/jet.rs: *
+app/src/instruments/light_glass.rs: *
+app/src/instruments/metric_fighter.rs: *
+app/src/instruments/pc21.rs: *
+app/src/instruments/transport.rs: *
+# For a developer: the terminal, the telemetry, the names of the laps, and errors that only a wrong build or address can cause.
+app/src/assets.rs: *
+app/src/buildings.rs: *
+app/src/fidelity.rs: *
+app/src/landmarks.rs: *
+app/src/lights.rs: *
+app/src/loading_lines.rs: *
+app/src/native/audio.rs: *
+app/src/native/film.rs: *
+app/src/native/handover.rs: *
+app/src/native/mod.rs: *
+app/src/native/tape.rs: *
+app/src/platform/connection.rs: *
+app/src/platform/native.rs: *
+app/src/platform/web.rs: *
+app/src/platform/worker.rs: *
+app/src/recover.rs: *
+app/src/roads.rs: *
+app/src/sea.rs: *
+app/src/solids.rs: *
+app/src/terrain_view.rs: *
+input/src/tuning.rs: *
+session/src/index.rs: *
+session/src/pilot.rs: *
+# Names, codes and units that are the same in each language, and texts for a developer in a file that has texts for a player too.
+all off
+all off, scale=0.5
+plain again
+telemetry · survey done
+telemetry · survey {} of {}: {name}
+CLB
+IDLE
+SPD
+ALT CAP
+Escape
+Backspace
+landmark files
+bridge files
+building files
+road files
+land files
+light files
+{:.1} m at {:.1},{:.1},{:.1}, {:.2} times the faintest, by {}
+the passes
+its quad
+, waited for
+first frame
+page {} drawn {} from {} metering {} read {} surface {} in flight {} rested {:?} settled {}
+the still's exposure did not settle in {} steps: EV {:.4}, the last reading asking for {:.4} of a frame at {:.4}
+{:.4} read {:.4} at {:.4} frame {}{} picture {:.4} adapting {:.4}
+9999 NSC
+{} times, last at frame {}
+NumpadEnter
+Arrow
+Page
+Tab
+Meta
+Delete
+Macintosh
+no window
+no document
+no #view canvas
+{}{}, budget {} MiB; picture {}x{} (at most {:.4}), samples {}, shadow maps {}; accounted {} MiB: {}
+, recovering
+the renderer was started before
+another aircraft
+another way of drawing
+width: {:.2}%
+{:.0} / {:.0} MB
+{} of {} files of the picture, {:.0} s still, {:.0} s since the shaders
+shown incomplete
+ABCDEFGHIJK
+LMNOPQRSTUV
+WXYZ0123456
+KPAO
+{code}: this airport has no runway
+{key}: not a known setting
+lat and lon go together
+{path}: no runway {}
+go on
+intro choices
+{:.0} KT
+pause menu rows
+first visit
+ArrowUp
+ArrowDown
+KeyW
+KeyS
+-9999 FT
+999 KT
+9950 FT
+9990 FT
+Equal
+NumpadAdd
+Minus
+NumpadSubtract
+Home
+- - STANDARD
+SKC
+CLR
+NSC
+NCD
+(display-mode: fullscreen)
+not the tile its node names
+Departure Mono
+Helena Zhang
+SIL OFL 1.1
+SCT035CU/065
+BKN025CU/130
+SCT250CI/300
+Vendor:
+Product:
+RIFF
+KT
+°C ISA{:+.0}
+HPA
+KM
+ArrowLeft
+ArrowRight
+KeyP
+RPM
+AP
+no frame yet
+frame {frame} {:.1} s ago
+Worker
+the page stopped for {seconds:.0} s, at {doing}
+telemetry: record {} of {} bytes was not sent
+unhandled rejection: {text}
+{text}; during: {}
+adapter info
+navigator.gpu.requestAdapter, high-performance
+the browser gives no adapter, or says nothing of it
+B3XM
+CRJ1
+CRJ2
+CRJ9
+CRJX
+CRJ7
+CU
+holds another tile
+holds another page
+(pointer: coarse)
+left:calc(50% + {})
+2 X MG 17, 2 X MG FF
+6 X .50 CAL
+4 X 20 MM
+set up here
+built in
+\nsaved layout: {json}
+pad {}: {}\nmapping: "{}" · layout: {layout}\naxes ({}): {}\nbuttons down, of {}: {}{saved}
+This control has a function: "{}". Use a different control.\n
+· View+X, Backspace: delete the saved layout
+Set up {} · {} / {}\n{}. Then release it.\nFunction: {}\n{clash}View+A, Enter: skip · View+B, Esc: cancel{forget}
+OK
+iPhone SE
+iPhone SE in Safari
+iPhone 15 Pro Max
+iPhone 15 Pro Max in Safari
+Pixel 8
+iPad mini
+iPad Pro 11-inch in Safari
+iPad Pro 11-inch
+iPad Pro 13-inch
+Galaxy Tab S9
+iPhone 14 in Safari
+iPhone 14 from the home screen
+iPhone 14 upright in Safari
+iPhone 14 upright from the home screen
+iPhone SE upright from the home screen
+iPhone SE upright in Safari
+{}: {side:?} {control:?} is {near:.1} to {far:.1} mm from the thumb
+{}: {side:?} {control:?} is off the safe area
+{}: {side:?} {control:?} is {size:.1} mm
+{}: {side:?} {control:?} overlaps {other_side:?} {other:?}
+{}: {side:?} pad is {near:.1} to {far:.1} mm from the thumb
+{}: the two sides overlap
+{}: {side:?} {control:?} is over the middle third
+{}: the {side:?} pad is over the middle third
+{}: {:?} leaves {:.0} by {:.0} px for a menu
+{}: {side:?} {control:?} is over the menu's place
+{}: the {side:?} thumb reaches no sky
+MENU
+HOME
+STEAM
+LB
+RB
+LT
+RT
+XBOX
+CREATE
+OPTIONS
+PS
+ZL
+ZR
+FT
+CFIT
+LOC-I
+LOC-G
+ARC
+RE
+USOS
+CTOL
+GCOL
+SCF-NP
+SCF-PP
+FUEL
+F-NI
+TURB
+MAC
+UNK
+NAV
+VNAV
+line {}: a second section {id}
+line {}: words before the first section
+(not shown)
+KSQL
+IAS
+VERTICAL
+no step {name}
+the autopilot does not engage: {off:?}
+slowing down
+Backslash
+Key
+Digit
+LEFT STICK
+{n}/{of}
+shared UI
+UI scene
+UI background
+UI
+UI image
+UI sheet
+UI thumbnail
+UI scene capture
+UI backdrop
+UI part
+UI places
+UI sheets
+UI text
+UI image rectangle
+\nstruct Text { @builtin(position) position: vec4f, @location(0) color: vec4f, @location(1) stroke: vec4f }\n@vertex fn text_vertex(@location(0) at: vec3f, @location(1) color: vec4f, @location(2) stroke: vec4f, @location(3) place: vec4f) -> Text { return Text(vec4f(at.xy*place.xy+place.zw*at.z,0,at.z),color,stroke); }\n@fragment fn image_pixel(in: Text) -> @location(0) vec4f { return read(vec2i(in.color.xy*vec2f(textureDimensions(scene)))); }\n@fragment fn ink(in: Text) -> @location(0) vec4f {\n    let d = length(vec2f(max(abs(in.stroke.x) - in.stroke.z, 0.), in.stroke.y)) - in.stroke.w;\n    let coverage = clamp(0.5 - d / max(fwidth(d), 0.0001), 0., 1.);\n    return vec4f(in.color.rgb, in.color.a * select(1., coverage, in.stroke.w >= 0.));\n}\nstruct Laid { @builtin(position) position: vec4f, @location(0) color: vec4f, @location(1) stroke: vec4f, @location(2) at: vec2f, @location(3) @interpolate(flat) within: vec4f }\n@vertex fn sheet_vertex(@location(0) at: vec3f, @location(1) color: vec4f, @location(2) stroke: vec4f,\n    @location(3) turn: vec4f, @location(4) off: vec4f, @location(5) x: vec4f, @location(6) y: vec4f, @location(7) o: vec4f, @location(8) within: vec4f) -> Laid {\n    let p = x.xyz * at.x + y.xyz * at.y + o.xyz;\n    let lit = color.rgb * off.z;\n    let ink = mix(lit, vec3f(dot(lit, vec3f(0.2126, 0.7152, 0.0722))), off.w);\n    return Laid(vec4f(p.xy, 0., p.z), vec4f(ink, color.a), stroke, turn.xy * at.x + turn.zw * at.y + off.xy, within);\n}\n@fragment fn sheet_ink(in: Laid) -> @location(0) vec4f {\n    let d = length(vec2f(max(abs(in.stroke.x) - in.stroke.z, 0.), in.stroke.y)) - in.stroke.w;\n    let coverage = clamp(0.5 - d / max(fwidth(d), 0.0001), 0., 1.);\n    let inside = all(in.at >= in.within.xy) && all(in.at <= in.within.zw);\n    return vec4f(in.color.rgb, select(0., in.color.a * select(1., coverage, in.stroke.w >= 0.), inside));\n}\n@group(0) @binding(0) var scene: texture_2d<f32>;\n@vertex fn screen(@builtin(vertex_index) i: u32)->@builtin(position) vec4f { let p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3)); return vec4f(p[i],0,1); }\nfn read(at: vec2i)->vec4f { return textureLoad(scene,clamp(at,vec2i(0),vec2i(textureDimensions(scene))-1),0); }\n@fragment fn copy_scene(@builtin(position) at: vec4f)->@location(0) vec4f { return read(vec2i(at.xy)); }\n@fragment fn blur_scene(@builtin(position) at: vec4f)->@location(0) vec4f {\n var color=vec4f(0); var weight=0.0;\n for(var y=-4;y<=4;y++) { for(var x=-4;x<=4;x++) { let w=exp(-f32(x*x+y*y)/8.0); color+=w*read(vec2i(at.xy)+vec2i(x,y)*2); weight+=w; } }\n return color/weight;\n}\n

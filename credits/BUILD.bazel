@@ -81,3 +81,10 @@ py_test(
     imports = ["."],
     main = "check_test.py",
 )
+
+# The records themselves, for the languages (//lang).
+filegroup(
+    name = "records",
+    srcs = SOURCES,
+    visibility = ["//lang:__pkg__"],
+)

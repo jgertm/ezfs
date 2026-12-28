@@ -41,6 +41,7 @@ fn tap(sim: &mut Sim, (x, y): (f32, f32)) {
 
 /// Where the menu's row `label` is drawn, if it is shown.
 fn row(sim: &Sim, label: &str) -> Option<Value> {
+    let label = lang::say(label);
     let drawn = sim.touch_drawn();
     let first = drawn["first"].as_u64().unwrap_or_else(|| panic!("{label}: no menu shown, {} in {drawn}", menu(sim))) as usize;
     let rows = pause(sim)["rows"].clone();
@@ -92,9 +93,9 @@ fn the_menu_by_taps_and_drags() {
     tap_row(&mut sim, "Wind speed", 0.05);
     assert_eq!(wind(&sim), before, "◄ steps down");
     let drawn = &pause(&sim)["drawn"]["text"];
-    let ends = |label: &str| drawn.as_array().unwrap().iter().find(|t| t["lines"][0].as_str().unwrap_or("").to_lowercase().starts_with(label)).map(|t| t["ends"].clone());
-    assert_eq!(ends("wind speed"), Some(Value::Bool(true)), "a value that steps has ◄ ►");
-    assert_eq!(ends("haze"), Some(Value::Bool(false)), "a screen's row has none");
+    let ends = |label: &str| drawn.as_array().unwrap().iter().find(|t| t["lines"][0].as_str().unwrap_or("").to_lowercase().starts_with(&lang::say(label).to_lowercase())).map(|t| t["ends"].clone());
+    assert_eq!(ends("Wind speed"), Some(Value::Bool(true)), "a value that steps has ◄ ►");
+    assert_eq!(ends("Haze"), Some(Value::Bool(false)), "a screen's row has none");
     tap_row(&mut sim, "Wind speed", 0.5);
     assert_eq!(pause(&sim)["editing"]["id"], "wind-speed", "the middle types");
 
@@ -235,7 +236,7 @@ fn a_finger_held_resets_the_pad() {
     headless::choose(&mut sim, "Gamepad");
     headless::focus_row(&mut sim, "Dead zone");
     headless::key(&mut sim, "ArrowRight");
-    let changed = |sim: &Sim| pause(sim)["rows"].to_string().contains("Dead zone   13 %");
+    let changed = |sim: &Sim| pause(sim)["rows"].to_string().contains(&format!("{}   13 %", lang::say("Dead zone")));
     assert!(changed(&sim), "{}", pause(&sim)["rows"]);
     reveal(&mut sim, "Reset all");
     tap_row(&mut sim, "Reset all", 0.5);
@@ -244,7 +245,7 @@ fn a_finger_held_resets_the_pad() {
     let r = row(&sim, "Reset all").unwrap();
     let (x, y) = point(&r, (0.5, 0.5));
     assert!(sim.touch_down(1, x, y));
-    until(&mut sim, 3000, "the hold", |sim| pause(sim)["rows"].to_string().contains("Dead zone   12 %"));
+    until(&mut sim, 3000, "the hold", |sim| pause(sim)["rows"].to_string().contains(&format!("{}   12 %", lang::say("Dead zone"))));
     sim.touch_up(1);
 }
 

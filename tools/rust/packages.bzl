@@ -86,6 +86,7 @@ RUST_PACKAGES = [
     "landmark/vegetation",
     "landmark/vegetation/surveyed",
     "landmark/windmill",
+    "lang",
     "laps",
     "lessons",
     "lights",

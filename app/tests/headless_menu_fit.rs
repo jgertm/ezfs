@@ -142,7 +142,7 @@ fn rows_fit_and_every_character_is_drawn() {
     for size in &PADDED {
         sim.resize(size.width, size.height);
         frames(&mut sim, 2);
-        assert!(sim.text("help-rows").is_some_and(|help| help.contains("TWIST")), "the stick's names");
+        assert!(sim.text("help-rows").is_some_and(|help| help.contains(&*lang::say("TWIST"))), "the stick's names");
         out.extend(screens(&mut sim, size));
     }
     assert!(out.is_empty(), "{}", out.join("\n"));

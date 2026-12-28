@@ -18,4 +18,4 @@ rust_test(
     env = {"PAGE": "$(rootpath //web:page.html)"},
 )
 
-exports_files(["src/lib.rs"], visibility = ["//app:__pkg__"])
+exports_files(["src/lib.rs"], visibility = ["//app:__pkg__", "//lang:__pkg__"])

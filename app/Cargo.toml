@@ -26,6 +26,7 @@ model = { path = "../model" }
 noise = { path = "../noise" }
 perf = { path = "../perf" }
 render = { path = "../render" }
+lang = { path = "../lang" }
 land = { path = "../land" }
 road = { path = "../road" }
 scene = { path = "../scene" }

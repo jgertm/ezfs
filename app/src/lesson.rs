@@ -328,7 +328,7 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         return;
     }
     if let Some((lesson, _, words)) = &app.lesson.ended {
-        crate::tutorial::panel(app, frame, name(*lesson), "", words, None, None);
+        crate::tutorial::panel(app, frame, name(*lesson), "", &lang::say(words), None, None);
     }
     let Some(run) = app.lesson.run else { return };
     let foot = panel(app, frame, &run);

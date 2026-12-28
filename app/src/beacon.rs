@@ -163,7 +163,7 @@ fn start_watchdog(window: &Window) -> Option<JsValue> {
             String::new()
         };
         if let Some(status) = web_sys::window().and_then(|w| crate::element(&w, "status")) {
-            status.set_text_content(Some(&text));
+            status.set_text_content(Some(&lang::say(&text)));
         }
     });
     let _ = js_sys::Reflect::set(&worker, &"onmessage".into(), heard.as_ref());

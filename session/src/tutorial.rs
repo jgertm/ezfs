@@ -1345,14 +1345,15 @@ pub const STICK_PLACES: [(&str, &[input::Function]); 8] = [
 ];
 
 /// A `stick:` line with each control in brackets named as the joystick
-/// prints it: `[PAUSE]` is `[F3]` on a VKB Gladiator EVO.
-pub fn for_stick(words: &str, own: &input::device::Own) -> String {
+/// prints it: `[PAUSE]` is `[F3]` on a VKB Gladiator EVO. `say` gives in the
+/// language of `words` what stands for a control that it does not have.
+pub fn for_stick(words: &str, own: &input::device::Own, say: impl Fn(&str) -> String) -> String {
     STICK_PLACES.iter().fold(words.to_string(), |words, &(place, functions)| {
         let name = match functions.iter().find_map(|&f| own.name(f)) {
             Some(name) => format!("[{name}]"),
             // The Aircraft Actions list has what a joystick has no button for.
-            None if place.starts_with("TRIM") => "[ACTIONS], THEN PITCH TRIM,".into(),
-            None if place.starts_with("FLAPS") => "[ACTIONS], THEN FLAPS,".into(),
+            None if place.starts_with("TRIM") => say("[ACTIONS], THEN PITCH TRIM,"),
+            None if place.starts_with("FLAPS") => say("[ACTIONS], THEN FLAPS,"),
             None => format!("[{place}]"),
         };
         words.replace(&format!("[{place}]"), &name)

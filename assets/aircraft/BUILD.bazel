@@ -21,6 +21,13 @@ aircraft_fleet(
     visibility = ["//visibility:public"],
 )
 
+# The names of stations and armaments, for the languages (//lang).
+filegroup(
+    name = "airframes",
+    srcs = ["//assets/aircraft/{}:airframe.toml".format(aircraft) for aircraft in FLEET],
+    visibility = ["//lang:__pkg__"],
+)
+
 # The fleet's files by use: see the output groups in aircraft.bzl.
 [
     filegroup(

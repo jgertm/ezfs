@@ -72,12 +72,17 @@ fn word(cause: Cause) -> String {
     }
 }
 
+/// How wide the longest of them is, one high.
+fn widest() -> f32 {
+    Cause::ALL.into_iter().map(|cause| Font::DepartureMono.width(&word(cause), 1.0)).fold(0.0, f32::max)
+}
+
 /// The cause's size, of the text's, and the band behind it: its top and its
 /// height.
 fn band(size: (u32, u32), ts: f32) -> (f32, f32, f32) {
     let (w, h) = (size.0 as f32, size.1 as f32);
     // The longest there is. Whole pixels of the font.
-    let most = (0.17 * h).min(0.9 * w / Font::DepartureMono.width("SCF-NP'ED", 1.0));
+    let most = (0.17 * h).min(0.9 * w / widest());
     let letters = (most / ts).floor().max(2.0) * ts;
     let height = 1.7 * letters;
     (letters, ((h - height) / 2.0).round(), height.round())
@@ -112,9 +117,11 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
     }
     let line = app.hud.text("warning");
     if app.combat.is_none() {
-        let (x, y, off) = ((w - font.width(line, 2.0 * ts)) / 2.0, under(frame.size, ts), ts / 4.0);
-        frame.text(x + off, y + off, 2.0 * ts, line, [0.01, 0.02, 0.03, 0.6]);
-        frame.text(x, y, 2.0 * ts, line, GOLD);
+        for (i, line) in crate::air_combat::broken(&lang::say(line), 2.0 * ts, w).iter().enumerate() {
+            let (x, y, off) = ((w - font.width_said(line, 2.0 * ts)) / 2.0, under(frame.size, ts) + i as f32 * 2.75 * ts, ts / 4.0);
+            frame.said(x + off, y + off, 2.0 * ts, line, [0.01, 0.02, 0.03, 0.6]);
+            frame.said(x, y, 2.0 * ts, line, GOLD);
+        }
     }
 }
 

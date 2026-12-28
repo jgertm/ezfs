@@ -6,6 +6,7 @@ load(":asked.bzl", "asked")
 load(":optimised.bzl", "optimised")
 load("//about:defs.bzl", "REPOSITORY")
 load("//server:defs.bzl", "server")
+load("//lang:defs.bzl", "LANGUAGES")
 load("//tools:rust.bzl", "DEVELOPMENT")
 
 config_setting(
@@ -53,6 +54,7 @@ _SHARED_DEPS = [
     "//flightpath",
     "//input",
     "//land",
+    "//lang",
     "//landmark/format",
     "//laps:ids",
     "//lessons",
@@ -265,6 +267,7 @@ rust_library(
     deps = [
         ":app_native",
         "//input",
+        "//lang",
         "//render:render_lean",
         "//site",
         "@crates//:serde_json",
@@ -313,11 +316,14 @@ asked(
     visibility = ["//deploy:__pkg__"],
 )
 
+# The tests of the layout, which run in each other language too.
+_TRANSLATED = ["lesson", "menu_fit", "menu_touch", "touch_strip", "tutorial_menu"]
+
 # A test of what the simulator does, on `:headless`: tests/headless_<name>.rs,
 # with what it uses besides.
 [
     rust_test(
-        name = "headless_%s_test" % name,
+        name = "headless_%s_%stest" % (name, code + "_" if code else ""),
         size = "small",
         # The limit ends a test that hangs. It does not hold a test to
         # its time on a loaded machine: tools/agents/budget.json does.
@@ -341,7 +347,7 @@ asked(
             ":test_aircraft_manifest",
         ] if name == "aircraft" else []),
         edition = "2024",
-        env = {"LD_LIBRARY_PATH": "../chrome++debian_libs+chrome_libs/usr/lib/x86_64-linux-gnu"},
+        env = {"LD_LIBRARY_PATH": "../chrome++debian_libs+chrome_libs/usr/lib/x86_64-linux-gnu"} | ({"HEADLESS_LANGUAGE": code} if code else {}),
         rustc_flags = [
             "-Clink-arg=$(execpath //native:libasound)",
             "-Clink-arg=-Wl,--allow-shlib-undefined",
@@ -423,10 +429,12 @@ asked(
             "@crates//:serde_json",
         ],
         "menu_fit": [
+            "//lang",
             "//input",
             "@crates//:serde_json",
         ],
         "menu_touch": [
+            "//lang",
             "@crates//:serde_json",
         ],
         "mouse": [
@@ -524,6 +532,7 @@ asked(
             "//record",
         ],
         "tutorial_menu": [
+            "//lang",
             "@crates//:serde_json",
         ],
         "tutorial_sloppy": [
@@ -532,11 +541,13 @@ asked(
             "//sim",
             "@crates//:serde_json",
         ],
+        "language": ["//lang"],
         "weather": [],
         "weight_balance": [
             "@crates//:serde_json",
         ],
     }.items()
+    for code in [None] + ([c for c in LANGUAGES] if name in _TRANSLATED else [])
 ]
 
 rust_wasm_bindgen(
@@ -1420,7 +1431,9 @@ rust_test(
     crate_root = "src/tutorial_words.rs",
     edition = "2024",
     size = "small",
-    deps = ["//input", "//lessons", "//render:render_lean", "//session"],
+    data = ["//lang:catalogue_files"],
+    env = {"LANGUAGES": "$(rootpaths //lang:catalogue_files)"},
+    deps = ["//input", "//lang", "//lessons", "//render:render_lean", "//session"],
 )
 
 # A tile's mesh and bounds on real tiles, against the same worked out
@@ -1512,7 +1525,7 @@ browser_test(
 filegroup(
     name = "drawn_strings",
     srcs = glob(["src/**/*.rs"]),
-    visibility = ["//render:__pkg__"],
+    visibility = ["//lang:__pkg__", "//render:__pkg__"],
 )
 
 # The words that a player sees: player-words.md.

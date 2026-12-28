@@ -408,7 +408,7 @@ mod page {
 
     /// Asks for a link to a map and starts the page again with it.
     pub fn paste(app: &mut App) {
-        let Some(link) = app.window.prompt_with_message("ADS-B Exchange link").ok().flatten().filter(|link| !link.trim().is_empty()) else { return };
+        let Some(link) = app.window.prompt_with_message(&lang::say("ADS-B Exchange link")).ok().flatten().filter(|link| !link.trim().is_empty()) else { return };
         match recording::link::read(link.trim()) {
             Ok(_) => open(app, "adsb", &recording::link::encoded(link.trim())),
             Err(why) => crate::pause::note(app, why),

@@ -70,5 +70,5 @@ rust_test(
 filegroup(
     name = "words",
     srcs = ["src/fetch.rs", "src/link.rs", "src/trace.rs"],
-    visibility = ["//app:__pkg__"],
+    visibility = ["//app:__pkg__", "//lang:__pkg__"],
 )

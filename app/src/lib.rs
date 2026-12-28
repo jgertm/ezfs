@@ -3446,6 +3446,13 @@ async fn beside<A: Future, F: Future>(mut aside: std::pin::Pin<&mut futures_util
     .await
 }
 
+/// Sets the language that the address asks for (`lang::set`).
+async fn speak(start: &start::Start) -> Result<(), platform::Error> {
+    let Some(code) = &start.lang else { return lang::set(None).map_err(error) };
+    let file = assets::load_text(&format!("lang/{code}.txt")).await.map_err(|_| error(format!("lang={code}: the simulator does not have this language")))?;
+    lang::set(Some((code, &file))).map_err(error)
+}
+
 /// Starts the simulator, in a page or a native program: loads what the
 /// first frame needs, starts the renderer and the flight. Nothing is
 /// drawn until the frames are asked for (`animate`, `native::Sim`).
@@ -3456,6 +3463,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     // The build is told to telemetry, which only the page has.
     #[cfg(not(target_arch = "wasm32"))]
     let _ = build;
+    speak(&start).await?;
     // A tutorial flies its own flight; the address keeps its settings.
     // A recorded flight says where and when it is.
     let (start, opened) = recorded::opened(&window, start, None).await?;
@@ -3687,6 +3695,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     let (((entries, entry, text, model, terrain, home, lands, index, base, loaded, loads, chosen, restored), ((cloud_noise, wave_tiles), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, land)), mut ground), ()) =
         beside(making.as_mut(), futures_util::future::try_join(downloads, offered)).await?;
     mark(&window, "assets");
+    lang::names(credits::names(&credits));
     audio.set_aircraft(&base, &text);
     let start::Chosen { code, airport, runway, site } = chosen;
     // The renderer takes these up where it waits for them (`render::Late`).
@@ -4082,6 +4091,7 @@ fn hooks(app: &Shared) {
 /// whoever asks loads the page instead.
 async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     let start = start::parse(query).map_err(error)?;
+    speak(&start).await?;
     let terrain = shared.borrow().terrain.clone();
     let window = shared.borrow().window.clone();
     let (start, _) = recorded::opened(&window, start, Some(terrain)).await?;
@@ -4270,7 +4280,12 @@ pub(crate) fn fatal(message: &str) {
                 return;
             }
             let _ = status.remove_attribute("data-watchdog");
-            status.set_text_content(Some(message));
+            // What only a developer reads has a sentence before it.
+            let said = lang::say(message);
+            status.set_text_content(Some(&match lang::code() {
+                Some(_) if said == message => format!("{}\n\n{message}", lang::say("The simulator stopped. Reload the page.")),
+                _ => said.into_owned(),
+            }));
             // Nothing else is on the page to read.
             let _ = status.class_list().add_1("fatal");
         }
