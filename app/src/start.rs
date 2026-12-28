@@ -387,7 +387,7 @@ pub fn chosen(start: &Start, home: &Airport, based: Option<&str>, index: Option<
     let (code, airport) = match asked {
         None => (HOME.to_string(), home.clone()),
         Some(code) => {
-            let index = index.ok_or("There is no airport list")?;
+            let index = index.ok_or("The airport list is not available.")?;
             (code.to_string(), index.airport(code).ok_or(format!("airport={code}: the simulator does not have this airport"))?)
         }
     };

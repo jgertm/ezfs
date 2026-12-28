@@ -352,7 +352,7 @@ fn the_mark_works_and_a_hard_pull_does_not() {
         // above the ground.
         let floor = if LESSONS[*n].id == "fight" { 150.0 } else { 500.0 };
         assert!(w.low > floor || !matches!(p, Pilot::Follows | Pilot::Clumsy), "{which}");
-        assert!(LESSONS[*n].id != "fight" || !w.ended || w.said.starts_with("TIME ") && !w.said.contains('{'), "{which}");
+        assert!(LESSONS[*n].id != "fight" || !w.ended || w.said.starts_with("THE FIGHT TIME ") && !w.said.contains('{'), "{which}");
     }
 }
 
@@ -431,11 +431,11 @@ fn the_coach_names_what_is_wrong() {
 #[test]
 fn the_break_turn_says_what_went_wrong() {
     let cases: &[(Pilot, &[Fault], &str)] = &[
-        (Pilot::Follows, &[], "GOOD. YOU BROKE AT"),
-        (Pilot::Hasty, &[Fault::Early], "WAIT UNTIL 1,500"),
-        (Pilot::Runs, &[Fault::Late], "WAIT UNTIL THE ENEMY IS AT 1,500 FT"),
-        (Pilot::Tardy, &[Fault::Hit, Fault::Late], "1,500"),
-        (Pilot::Astray, &[Fault::Wrong], "TURN TOWARD IT"),
+        (Pilot::Follows, &[], "GOOD. YOU TURNED WHEN"),
+        (Pilot::Hasty, &[Fault::Early], "WAIT UNTIL THE ENEMY IS 1,500 FT AWAY"),
+        (Pilot::Runs, &[Fault::Late], "WAIT UNTIL THE ENEMY IS 1,500 FT AWAY"),
+        (Pilot::Tardy, &[Fault::Hit, Fault::Late], "ENEMY"),
+        (Pilot::Astray, &[Fault::Wrong], "TURN TOWARD THE ENEMY"),
         (Pilot::Gentle, &[Fault::Hit, Fault::Followed], "PULL HARDER"),
     ];
     let cases: Vec<_> = ARMED.iter().flat_map(|&id| mine().filter(|&n| LESSONS[n].id == "break").flat_map(move |n| cases.iter().map(move |c| (id, n, c)))).collect();

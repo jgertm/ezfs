@@ -129,10 +129,13 @@
     color: rgba(232, 238, 244, 0.86); font-size: var(--label, 11px); line-height: 1.18; letter-spacing: 0; white-space: pre-line;
     text-shadow: var(--halo);
     transition: background-color 0.6s; }
+  /* ACTIONS, the longest word on a key: the letters one font pixel closer,
+     at 11 CSS px on every screen, so that it stays in the narrowest key. */
+  #touch .tc[data-control="actions"] { font-size: min(var(--label, 11px), 11px); letter-spacing: calc(-1em / 11); }
   #touch .tc.lit { background: rgba(9, 14, 20, 0.45); transition: background-color 0.1s; }
   #touch .tc.down { background: rgba(232, 238, 244, 0.45); color: #0b1622; text-shadow: none; }
   #touch .tc.on { border-color: #ffba57; color: #ffba57; }
-  /* POWER: a slider at the right side's outer edge that stays where it
+  /* THROTTLE: a slider at the right side's outer edge that stays where it
      is put. Ticks at a quarter, a half and three quarters; the fill up to
      a handle at the setting; the setting beside the handle, always; the
      word above it. Held, the setting at twice the size beside the slider,
@@ -146,12 +149,12 @@
   #touch .tc[data-control="throttle"] b { position: absolute; left: -2px; right: -2px; height: 4px; margin-bottom: -2px;
     border-radius: 2px; background: #e8eef4; box-shadow: 0 0 0 1px rgba(5, 9, 14, 0.6); }
   #touch .tc[data-control="throttle"] span { position: absolute; left: 0; right: 0; }
-  #touch .tc[data-control="throttle"] em { position: absolute; left: 50%; bottom: 100%; margin-bottom: 0.25em; transform: translateX(-50%);
+  #touch .tc[data-control="throttle"] em { position: absolute; right: 0; min-width: 100%; bottom: 100%; margin-bottom: 0.25em;
     font-style: normal; white-space: nowrap; }
   #touch .tc[data-control="throttle"].down span { left: auto; right: calc(100% + 6px); transform: translateY(-50%);
     font-size: calc(2 * var(--label, 11px)); padding: 0.1em 0.25em; border-radius: 0.3em; background: rgba(8, 16, 26, 0.7);
     color: #e8eef4; text-shadow: none; }
-  /* YAW: a slider along the bottom of the right side, a line at its
+  /* RUDDER: a slider along the bottom of the right side, a line at its
      centre and a knob where the rudder is, sprung back to the line. */
   #touch .tc[data-control="yaw"] { background-image: linear-gradient(to right, transparent calc(50% - 0.5px),
     rgba(232, 238, 244, 0.45) calc(50% - 0.5px), rgba(232, 238, 244, 0.45) calc(50% + 0.5px), transparent calc(50% + 0.5px)); }

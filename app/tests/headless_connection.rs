@@ -196,7 +196,7 @@ fn an_airport_index_that_is_not_there_is_not_loading() {
     press(sim, "KeyI", "i");
     until(sim, 60, "the reason", |sim| pause(sim)["note"].as_str().is_some_and(|note| note.contains("HTTP 404")));
     fill(sim, "airport-code", "ksql");
-    assert_eq!(pause(sim)["note"], "No airport list");
+    assert_eq!(pause(sim)["note"], "The airport list is not available.");
     assert_eq!(asked.get(), 1);
 }
 

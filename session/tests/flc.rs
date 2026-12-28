@@ -58,7 +58,7 @@ fn second(ac: &Aircraft, f: &Flight) -> Flight {
 /// FLC up and down in each aircraft, at each power, with and without flaps,
 /// and with a new speed selected. It reaches the speed, or it says what keeps
 /// it from it, and it never flies away from the altitude without a word.
-fn flies(fleet: &[(&'static str, [(f64, f64); 2])]) {
+fn flies(fleet: &[(&'static str, [(f64, f64); 2])]) -> String {
     let mut cases = vec![];
     for (id, places) in fleet {
         for flaps in [false, true] {
@@ -146,6 +146,7 @@ fn flies(fleet: &[(&'static str, [(f64, f64); 2])]) {
     out.iter().for_each(|(_, line)| println!("{line}"));
     let failed: Vec<_> = out.iter().filter(|(ok, _)| !ok).map(|(_, line)| line.as_str()).collect();
     assert!(failed.is_empty(), "{} of {}:\n{}", failed.len(), out.len(), failed.join("\n"));
+    out.into_iter().map(|(_, line)| line + "\n").collect()
 }
 
 /// After a take-off, as a player flew it: the PC-21 with its flaps at 20, all
@@ -184,7 +185,10 @@ fn fast_after_the_take_off_it_climbs_at_the_speed_selected() {
 
 #[test]
 fn light_aircraft_fly_the_speed_or_say_why_not() {
-    flies(&FLEET[..3]);
+    let said = flies(&FLEET[..3]);
+    // The line names the state of the power; it gives no advice.
+    let with = |power: &str, way: &str, word: &str| said.lines().any(|l| l.contains(power) && l.contains(way) && l.contains(word));
+    assert!(with("Lever(0.0)", " up ", "LOW POWER") && with("Lever(1.0)", " down ", "HIGH POWER"), "{said}");
 }
 
 #[test]

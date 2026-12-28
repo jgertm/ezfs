@@ -11,6 +11,27 @@ The [words check](player_words_check.py) reads the two tables on this page.
 4. Keep the articles in a sentence. A label, a row, or an instrument legend is a name without an article.
 5. Use the words of the aircraft manual on an instrument and in a warning of a real aircraft.
 6. Do not add a message that tells the player what the screen already shows.
+7. Do not give advice on the flight screen. An instrument line names the state: LOW POWER, not MORE THROTTLE.
+   The tutorial and the lessons give instructions.
+
+## Complete sentences
+
+A short text is not sufficient. Each text except a label, a row, or a legend is a complete sentence.
+
+1. Say what the player does, with which control, and what the player then sees.
+2. Give each verb a definite object. Give each sentence its verb and its articles.
+3. Put a condition first.
+4. Give the steps of a procedure in order, with one action in each step.
+5. Do not use a figure of speech, slang, or a colon in place of a verb.
+6. Do not use "it" or "this" without a clear noun.
+7. If a text does not fit, use two texts or remove a thought. Do not remove words from a sentence.
+8. Write for a person who has never flown. Keep the facts and the numbers.
+
+| Bad | Good |
+|---|---|
+| SET THE NOSE. SET THE POWER. WAIT FOR THE SPEED. THEN TRIM. | 1. PUT THE NOSE ON THE HORIZON. 2. ADJUST THE THROTTLE. 3. WAIT UNTIL THE AIRSPEED IS CONSTANT. 4. ADJUST THE TRIM UNTIL YOU DO NOT NEED TO PUSH OR PULL. |
+| TOO HIGH. TAP [W]: LOWER THE NOSE. | YOU ARE TOO HIGH. TAP [W] TO LOWER THE NOSE. |
+| THE AIR LETS GO OF THE WINGS. | THE AIR CANNOT FOLLOW THE SHAPE OF THE WINGS. |
 
 Do not change a word that a licence or an aviation standard prescribes.
 The crash causes keep the end `-ed`. Resume, New round, Exit, and Auto rudder are fixed row names.
@@ -19,14 +40,18 @@ The crash causes keep the end `-ed`. Resume, New round, Exit, and Auto rudder ar
 
 | Name | Meaning |
 |---|---|
+| Airspeed (IAS) | The speed through the air. IAS is the name on the instrument. |
 | Aircraft Actions | The list of aircraft controls that shows during the flight. |
 | Airport list | The data of all airports. |
+| Bank | The angle of the wings to the horizon. |
 | Camera | The place of the view: chase, cockpit, ground observer, or locked. |
 | Centre view | Turns the view to the front again. |
 | Change | A new value in the menu that the flight does not use yet. |
 | Enemy | An aircraft that the player fights. |
+| Engine power | What the engine gives. The throttle controls it. |
 | Gamepad | A device with two sticks and buttons. |
 | Joystick | A device with one stick and a trigger. |
+| Level trim | The function that sets the trim for level flight. |
 | Look | Turns the view. |
 | Mark | The gold sign that a lesson shows. |
 | Pause menu | The menu that stops the flight. |
@@ -41,12 +66,14 @@ The crash causes keep the end `-ed`. Resume, New round, Exit, and Auto rudder ar
 | Do not use | Use |
 |---|---|
 | add power | increase the throttle |
+| a moment | a short time |
 | afresh | restart |
 | choose | select |
 | controller | gamepad |
 | downloading | download |
 | had now | available |
 | let go | release |
+| lets go | releases |
 | loading airports | wait for |
 | notch | step |
 | recenter | centre |
@@ -54,5 +81,6 @@ The crash causes keep the end `-ed`. Resume, New round, Exit, and Auto rudder ar
 | speedbrake | airbrake |
 | staged | changed |
 | throttle back | decrease the throttle |
+| trades | changes |
 | world-wide | for the full world |
 | your turn | now fly |

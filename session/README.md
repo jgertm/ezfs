@@ -133,19 +133,19 @@ Without the autothrottle, FLC uses the power that the pilot sets. The instrument
 
 | Word | Cause |
 |---|---|
-| `MORE THROTTLE` | The power is too low to climb. The aircraft flies level. |
-| `LESS THROTTLE` | The power is too high to descend, or to level off below the limit speed. |
+| `LOW POWER` | The power is too low to climb. The aircraft flies level. |
+| `HIGH POWER` | The power is too high to descend, or to level off below the limit speed. |
 | `TOO FAST` | Full power is too low to climb at the selected speed. |
 | `STALL MARGIN`, `SPEED LIMIT` | The selected speed is out of the range of the aircraft, for example after a flap movement. |
 
 | Device | Engage or disconnect |
 |---|---|
 | Gamepad or Steam Deck | Hold X (the left face button) for 0.5 s |
-| Touch | Hold MORE for 0.5 s |
+| Touch | Hold ACTIONS for 0.5 s |
 | Keyboard | Press `\` |
 | Any device | The Autopilot row on the panel |
 
-A short press of X or MORE opens Aircraft Actions. The list opens when the button comes up.
+A short press of X or ACTIONS opens Aircraft Actions. The list opens when the button comes up.
 A long press engages or disconnects the autopilot at 0.5 s, while the button is down. The list does not open.
 
 These pilot inputs disconnect the autopilot:
@@ -295,7 +295,7 @@ Each trim moves to its new position in 1 s, so that a hand can release its force
 For 0.3 s after the press, a touched direction of the hat moves no trim. A trim input after that has priority.
 The solution uses the final positions of the flaps, the gear, and the airbrake.
 
-The Level flight row in Aircraft Actions shows the result. No other text shows it.
+The Level trim row in Aircraft Actions shows the result. No other text shows it.
 
 | Value | Condition |
 |---|---|

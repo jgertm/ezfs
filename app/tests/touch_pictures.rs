@@ -143,7 +143,7 @@ fn tap(chrome: &mut Chrome, (x, y): (f64, f64)) -> io::Result<()> {
 }
 
 /// Both thumbs down: the stick pushed up and right, the right thumb on
-/// POWER dragged up; the picture taken with them held, then let go.
+/// THROTTLE dragged up; the picture taken with them held, then let go.
 fn thumbs(chrome: &mut Chrome, device: Device, prefix: &str) -> io::Result<()> {
     let centre = |chrome: &mut Chrome, selector: &str| -> io::Result<(f64, f64)> {
         let r = chrome.evaluate(&format!("(r => [r.x + r.width / 2, r.y + r.height / 2])(document.querySelector({selector:?}).getBoundingClientRect())"))?;

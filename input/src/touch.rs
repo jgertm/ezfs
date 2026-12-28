@@ -126,7 +126,7 @@ impl Control {
             Control::Actions if mode == Mode::Actions => "CLOSE",
             Control::Pause if mode == Mode::Menu => "RESUME",
             // The rest of the aircraft: lights, fuel, the other trims.
-            Control::Actions => "MORE",
+            Control::Actions => "ACTIONS",
             Control::View => "VIEW",
             Control::Recenter => "CENTRE\nVIEW",
             Control::Pause => "PAUSE",
@@ -134,7 +134,7 @@ impl Control {
             // pushed up is: the words carry it, the order agrees.
             Control::Up if flying => "TRIM\nDN",
             Control::Down if flying => "TRIM\nUP",
-            Control::Level => "TRIM\nLEVEL",
+            Control::Level => "LEVEL\nTRIM",
             Control::Left if flying => "FLAPS\nUP",
             Control::Right if flying => "FLAPS\nDN",
             Control::Up => "▲",
@@ -142,8 +142,8 @@ impl Control {
             // The page's font has ▲ and ▼, not ◀ and ▶.
             Control::Left => "<",
             Control::Right => ">",
-            Control::Throttle => "POWER",
-            Control::Yaw => "< YAW >",
+            Control::Throttle => "THROTTLE",
+            Control::Yaw => "< RUDDER >",
             Control::Fullscreen => "FULL\nSCREEN",
             Control::Gear => "GEAR",
         }
@@ -225,9 +225,9 @@ pub enum Mode {
 /// (`reach`, and the test of it below), with the whole side 50 mm high,
 /// the height left of a 4.7-inch iPhone in landscape under Safari's bar.
 ///
-/// Flying, the right side is POWER at its outer edge, YAW along its
-/// foot, BRAKE above YAW, the trims and the flaps beside BRAKE, VIEW,
-/// CENTRE VIEW and GEAR above them, and MORE, PAUSE and FULL SCREEN at
+/// Flying, the right side is THROTTLE at its outer edge, RUDDER along its
+/// foot, BRAKE above RUDDER, the trims and the flaps beside BRAKE, VIEW,
+/// CENTRE VIEW and GEAR above them, and ACTIONS, PAUSE and FULL SCREEN at
 /// the top: nothing over the middle third of the screen. The list open
 /// keeps them; a menu has BACK and RESUME alone, its rows tapped.
 const fn cell(column: f64, row: f64, columns: f64) -> [f64; 4] {
@@ -239,7 +239,7 @@ const THROTTLE: [f64; 4] = [0.0, 27.6, BUTTON, 5.0 * PITCH + BUTTON];
 /// the right thumb rests.
 const YAW: [f64; 4] = [PITCH, 0.0, 3.0 * PITCH + BUTTON, BUTTON];
 /// The pitch trim on every device, beside the brakes, the thumb's
-/// nearest keys: TRIM UP under TRIM DN, TRIM LEVEL beside them. With a
+/// nearest keys: TRIM UP under TRIM DN, LEVEL TRIM beside them. With a
 /// list open the pair is its ▲ ▼.
 const TRIMS: [(Control, [f64; 4]); 3] = [
     (Control::Level, cell(1.0, 2.0, 1.0)),
@@ -318,7 +318,7 @@ pub const STICK_ZONE: [f64; 4] = [0.0, 0.0, 20.0 + STICK_TRAVEL, 40.0];
 /// list's row then, as a pad's right stick's click does
 /// (`session::actions::input`).
 /// A phone upright: two columns of keys, so that the stick has room
-/// beside them. YAW two cells long; the flaps in the second column over
+/// beside them. RUDDER two cells long; the flaps in the second column over
 /// the trims, FLAPS DN under FLAPS UP (named the other way round, as
 /// `SHORTCUTS`), and CENTRE VIEW at the top in CTR's place. GEAR and FULL
 /// SCREEN are in Aircraft Actions and the pause menu.
@@ -1327,7 +1327,7 @@ mod tests {
 
     #[test]
     fn the_way_out_of_a_list_or_menu_says_so() {
-        assert_eq!(Control::Actions.label(Mode::Flight), "MORE");
+        assert_eq!(Control::Actions.label(Mode::Flight), "ACTIONS");
         assert_eq!(Control::Actions.label(Mode::Actions), "CLOSE");
         assert_eq!(Control::Pause.label(Mode::Flight), "PAUSE");
         assert_eq!(Control::Pause.label(Mode::Menu), "RESUME");

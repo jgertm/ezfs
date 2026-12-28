@@ -69,7 +69,7 @@ const HELICOPTER: &[(&str, Option<&str>)] = &[
     ("rudder trim left, right", Some("pedal trim left, right")),
     ("flaps up one step", Some("open the twist grip")),
     ("flaps down one step", Some("close the twist grip")),
-    ("trim for level flight", Some("trim the cyclic to its position")),
+    ("trim for level flight", Some("set the cyclic trim to the present position")),
     ("autopilot: wings level, altitude hold", None),
     ("brakes", None),
     ("gear up, down", None),

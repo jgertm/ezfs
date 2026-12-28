@@ -1,7 +1,8 @@
 """Checks the words that a player sees (player-words.md).
 
 A script (`lessons.md`) and the credits (`credits.json`) hold only such
-words: the length of each sentence and the words are checked. Of a Rust
+words: the length of each sentence, the words, and in a script a colon in place
+of a verb are checked. Of a Rust
 source only the words are checked, in the string literals that can be a text.
 """
 
@@ -48,6 +49,11 @@ def faults(text, most, table):
     return long + used
 
 
+def telegrams(text):
+    """A colon in a sentence stands for a verb. A label has no full stop."""
+    return [f"a colon in place of a verb: {text}"] if ": " in text and "." in text else []
+
+
 def read(path):
     """The texts of a file, and the most words of a sentence there."""
     text = path.read_text(encoding="utf-8")
@@ -69,7 +75,7 @@ def main():
         texts, most = read(path)
         if most and not texts:
             sys.exit(f"{path}: no text found")
-        said += [f"{path}: {fault}" for text in texts for fault in faults(text, most, table)]
+        said += [f"{path}: {fault}" for text in texts for fault in faults(text, most, table) + (telegrams(text) if path.suffix == ".md" else [])]
     sys.exit("\n".join(said) or None)
 
 

@@ -607,7 +607,7 @@ pub(crate) fn ask_index(app: &mut App) {
                 }
                 Err(e) => {
                     if let Some(p) = &mut app.pause {
-                        p.note = format!("No airport list: {e:?}");
+                        p.note = format!("The simulator cannot load the airport list: {e:?}");
                     }
                 }
             }
@@ -706,7 +706,7 @@ fn thumbnails(app: &mut App) {
                         app.renderer.set_ui_image(i as u64, (w, h), &rgba);
                         app.pause.as_mut().unwrap().previews.insert(i, Some((w, h)));
                     }
-                    Err(e) => app.pause.as_mut().unwrap().note = format!("No picture: {e:?}"),
+                    Err(e) => app.pause.as_mut().unwrap().note = format!("The simulator cannot show the picture: {e:?}"),
                 }
                 app.rested = None;
                 publish(app);
@@ -973,7 +973,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
             let status = if app.index_asked {
                 "Wait for the airport list."
             } else {
-                "No airport list"
+                "The airport list is not available."
             };
             vec![row(status, Action::None)]
         }),
@@ -1084,7 +1084,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
                 r
             } else {
                 vec![row(
-                    "No loading data for this aircraft",
+                    "This aircraft has no loading data.",
                     Action::None,
                 )]
             }
@@ -1339,7 +1339,7 @@ fn activate(app: &mut App, action: Action) {
                 },
                 (None, _) => p.note = "Enter a code of four letters.".into(),
                 _ if app.index_asked => p.note = "Wait for the airport list.".into(),
-                _ => p.note = "No airport list".into(),
+                _ => p.note = "The airport list is not available.".into(),
             }
             if matches!(action, Action::NearbyAirport(_)) {
                 open(app, Screen::Airport);
@@ -1569,7 +1569,7 @@ fn resume(app: &mut App) {
         return unarmed(app);
     }
     p.busy = true;
-    p.note = "Wait for the changes.".into();
+    p.note = "Wait until the simulator applies the changes.".into();
     let d = p.draft.clone();
     let work = p.work.clone();
     let weak = app.this.clone();

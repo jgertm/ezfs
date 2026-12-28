@@ -18,6 +18,8 @@ filegroup(
     srcs = [
         "src/actions.rs",
         "src/level_trim.rs",
+        "src/tutorial.md",
+        "src/tutorial.rs",
     ],
     visibility = ["//app:__pkg__"],
 )

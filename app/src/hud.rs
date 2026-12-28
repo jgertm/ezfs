@@ -26,7 +26,7 @@ const FEET_PER_MINUTE: f64 = 196.850_4;
 /// What a flight that waits for a file says: that there is no connection,
 /// where its request has dropped (`platform::connection`).
 pub fn waits_for(waiting: bool) -> Option<&'static str> {
-    waiting.then(|| if crate::platform::connection::lost() { "NO CONNECTION" } else { "WAIT FOR TERRAIN" })
+    waiting.then(|| if crate::platform::connection::lost() { "NO CONNECTION" } else { "WAIT FOR THE TERRAIN" })
 }
 
 /// The worst of what is broken: a fire, or a part that is no longer there.

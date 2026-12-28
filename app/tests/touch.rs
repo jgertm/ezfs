@@ -455,7 +455,7 @@ fn a_takeoff_and_a_turn_by_touch(chrome: &mut Chrome) -> io::Result<()> {
     hands.lift(chrome, 1)?;
     step(chrome)?;
     assert_eq!(control(chrome, "pitch")?, 0.0, "the stick centres when the thumb lifts");
-    // TRIM LEVEL: the pitch trim set for level flight at this power, a
+    // LEVEL TRIM: the pitch trim set for level flight at this power, a
     // few frames after the tap.
     let trim = control(chrome, "trim")?;
     let key = at(chrome, Side::Right, "level")?;
@@ -466,7 +466,7 @@ fn a_takeoff_and_a_turn_by_touch(chrome: &mut Chrome) -> io::Result<()> {
         }
         page::frames(chrome, 2)?;
     }
-    assert_ne!(control(chrome, "trim")?, trim, "TRIM LEVEL sets the trim");
+    assert_ne!(control(chrome, "trim")?, trim, "LEVEL TRIM sets the trim");
     Ok(())
 }
 

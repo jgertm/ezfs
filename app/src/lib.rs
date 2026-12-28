@@ -2979,7 +2979,7 @@ fn set_up_pad(app: &mut App) {
     match pad {
         Some(pad) => app.setup = Some(input::setup::begin(&pad)),
         None => {
-            app.setup_note = "No gamepad. Press a button on the gamepad. Then press M again. \
+            app.setup_note = "The simulator does not find a gamepad. Press a button on the gamepad. Then press M again. \
                               Press Esc to close this message."
         }
     }

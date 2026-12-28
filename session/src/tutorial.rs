@@ -1284,7 +1284,7 @@ pub fn for_stick(words: &str, own: &input::device::Own) -> String {
             Some(name) => format!("[{name}]"),
             // The Aircraft Actions list has what a joystick has no button for.
             None if place.starts_with("TRIM") => "[ACTIONS], THEN PITCH TRIM,".into(),
-            None if place.starts_with("FLAPS") => "[ACTIONS], THEN FLAPS".into(),
+            None if place.starts_with("FLAPS") => "[ACTIONS], THEN FLAPS,".into(),
             None => format!("[{place}]"),
         };
         words.replace(&format!("[{place}]"), &name)

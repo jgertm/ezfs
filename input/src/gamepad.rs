@@ -427,7 +427,7 @@ pub fn describe(tracking: &Tracking) -> String {
 /// the pads as they are, whatever is known of their layouts.
 pub fn readout(pads: &[Pad], saved: &Saved) -> String {
     if pads.is_empty() {
-        return "No gamepad. Press a button on it: the browser shows a pad only then.".into();
+        return "The simulator does not find a gamepad. Press a button on the gamepad.".into();
     }
     let pad = |pad: &Pad| {
         let layout = match standardise(pad, saved) {
@@ -783,7 +783,7 @@ mod tests {
         assert!(text.contains("saved layout: {\"axes\":[{\"axis\":2,\"invert\":false}"), "{text}");
         assert!(text.contains("mapping: \"standard\" · layout: standard\n"), "{text}");
         assert!(text.contains("buttons down, of 17: none"), "{text}");
-        assert!(readout(&[], &Saved::new()).starts_with("No gamepad."));
+        assert!(readout(&[], &Saved::new()).starts_with("The simulator does not find a gamepad."));
     }
 
     #[test]
