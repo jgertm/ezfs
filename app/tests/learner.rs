@@ -57,7 +57,7 @@ pub enum Style {
     Careful,
     /// The turn held on to `overshoot` degrees, the wings `bank` degrees
     /// off level after it, and the climb stopped at `level` ft. On the way
-    /// down, the throttle is moved by more at a time.
+    /// down, the throttle stops a little off the setting in the words.
     Sloppy { overshoot: f64, bank: f64, level: f64 },
 }
 
@@ -103,10 +103,10 @@ struct Mind {
     heard: usize,
     words: u64,
     /// The force that the hand feels, and the trim's key: which way, 1 nose up,
-    /// for how many frames more, 0 or less while the hand feels what is left,
-    /// and whether this is not the first press.
+    /// for how many frames the words have asked for it, and for how many more it
+    /// is held.
     felt: f64,
-    trims: (f64, i32, bool),
+    trims: (f64, i32, i32),
 }
 
 /// The way from `from` to `to`, degrees, -180 to 180.
@@ -168,6 +168,12 @@ impl Runway {
         let h = self.heading.to_radians();
         east * h.cos() - north * h.sin()
     }
+}
+
+/// The throttle setting that the coach's words say, 0 to 1.
+fn power_said(tutorial: &Value) -> Option<f64> {
+    let words = tutorial["words"].as_str()?;
+    Some(words.rsplit_once(" IS AT ")?.1.split(' ').next()?.parse::<f64>().ok()? / 100.0)
 }
 
 /// The heading that the coach's words say to turn to, degrees.
@@ -314,12 +320,13 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
             let words = said.bytes().fold(1, |n: u64, b| n.wrapping_mul(31).wrapping_add(b as u64));
             mind.heard = if mind.words == words { mind.heard + 1 } else { 0 };
             mind.words = words;
-            let power = if careful { 0.1 } else { 0.13 };
+            // A sloppy hand stops a little past the number, or short of it.
+            let past = if careful { 0.0 } else { 0.03 };
             // Half a second to read; then again if it is still said after three and a half.
             if mind.heard >= 15 && (mind.heard - 15) % 105 == 0 {
                 match said {
-                    "HighPower" | "FastPower" | "Floats" => mind.power -= power,
-                    "LowPower" | "SlowPower" | "Sinks" => mind.power += power,
+                    "HighPower" | "FastPower" | "Floats" => mind.power = mind.power.min(power_said(t).expect("a setting") - past),
+                    "LowPower" | "SlowPower" | "Sinks" => mind.power = mind.power.max(power_said(t).expect("a setting") + past),
                     "HighNose" | "SlowNose" | "Climbs" => mind.aim -= 2.0,
                     "LowNose" | "FastNose" => mind.aim += 2.0,
                     "" if matches!(name, "approach" | "final") && phase < 2 && mind.heard < 30 => mind.power -= 0.1,
@@ -327,7 +334,7 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
                 }
             }
             if name == "join" && mind.phase == (1, 30) && said.is_empty() {
-                mind.power -= 0.25 + 0.5 * power;
+                mind.power -= 0.3;
             }
             mind.power = mind.power.clamp(0.0, 1.0);
             // A turn until HDG shows what the words say.
@@ -366,9 +373,8 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
     (mind, Want { trim, ..wanted })
 }
 
-/// Which way the learner holds the trim's key: the way the words name, for as
-/// long as the force felt wants, then a second to feel what is left. A sloppy
-/// one holds it too long the first time.
+/// Which way the learner holds the trim's key: the way the words name, until
+/// they go away. A sloppy one holds it a little longer.
 fn trims(mind: &mut Mind, seen: &Seen, name: &str, phase: i64, careful: bool) -> f64 {
     mind.felt += (seen.controls.pitch - mind.felt) * DT;
     let said = seen.tutorial["coach"].as_str().unwrap_or("");
@@ -378,18 +384,17 @@ fn trims(mind: &mut Mind, seen: &Seen, name: &str, phase: i64, careful: bool) ->
         "" if name == "trim" && phase == 1 => -1.0,
         _ => 0.0,
     };
-    mind.trims.1 -= 1;
-    if way == 0.0 {
-        mind.trims.2 = false;
-    } else if mind.trims.1 <= -30 {
-        let force = (mind.felt * way).max(0.0);
-        let hold: f64 = if force > 0.1 { 2.2 } else if force > 0.06 { 1.8 } else if force > 0.03 { 1.3 } else if force > 0.01 { 0.8 } else { 0.0 };
-        // "A moment".
-        let hold = if matches!(said, "Rises" | "Falls") { hold.min(1.0) } else { hold };
-        let past = if !careful && !mind.trims.2 && hold > 0.0 { 0.3 } else { 0.0 };
-        mind.trims = (way, ((hold + past) / DT) as i32, true);
-    }
-    if mind.trims.1 > 0 { mind.trims.0 } else { 0.0 }
+    // Read for half a second. Then the key is held until the words go away, and
+    // for a reaction time after that; "a moment" is a second, and another one
+    // to feel what is left.
+    let late = if careful { 0.25 } else { 0.4 };
+    mind.trims = match mind.trims {
+        (_, read, left) if way != 0.0 && read < 15 => (way, read + 1, left - 1),
+        (_, read, _) if way != 0.0 && matches!(said, "Rises" | "Falls") => (way, read + 1, i32::from((read - 15) % 60 < 30 && mind.felt * way > 0.01)),
+        (_, read, _) if way != 0.0 => (way, read + 1, (late / DT) as i32),
+        (to, _, left) => (to, 0, left - 1),
+    };
+    if mind.trims.2 > 0 { mind.trims.0 } else { 0.0 }
 }
 
 /// The learner's hands on the keyboard, the mouse or the pad, as the
@@ -524,12 +529,17 @@ fn frame(sim: &mut Sim) {
     sim.fly();
 }
 
-/// The tutorial flown with `hands` in `style` to its end: from its intro
+/// The tutorial flown with `hands` in `style` to its end: from its beginning
 /// when careful, from the climb when sloppy.
 pub fn fly(hands: Hands, style: Style) {
     let careful = style == Style::Careful;
-    let first = if careful { "intro" } else { "climb" };
-    let address = if careful { ADDRESS.to_string() } else { ADDRESS.replace("?tutorial&", "?tutorial=climb&") };
+    // The intro's choices are not cards that the finger here can find.
+    let first = match (careful, hands) {
+        (true, Hands::Touch) => "pitch",
+        (true, _) => "intro",
+        _ => "climb",
+    };
+    let address = if first == "intro" { ADDRESS.to_string() } else { ADDRESS.replace("?tutorial&", &format!("?tutorial={first}&")) };
     let mut sim = headless::start(&format!("{address}&{}", headless::PLAIN), SIZE);
     if hands == Hands::Mouse {
         sim.mouse_captured();
@@ -543,13 +553,8 @@ pub fn fly(hands: Hands, style: Style) {
     };
     let from = session::tutorial::named(first).unwrap();
     let steps: Vec<&str> = session::tutorial::STEPS[from..].iter().filter(|s| !s.aside && s.only.is_none_or(|only| only == family)).map(|s| s.name).collect();
-    // Each step in its order; a go-around has some of them again. One of
-    // twenty who do only what the words say needs one.
-    let mut once = names.clone();
-    let mut seen = HashSet::new();
-    once.retain(|n| n != "around" && seen.insert(n.clone()));
-    assert_eq!(once, steps);
-    assert!(names.iter().filter(|n| *n == "around").count() <= 2, "{hands:?} {style:?}: {names:?}");
+    // Each step in its order, down to a landing on the first approach.
+    assert_eq!(names, steps, "{hands:?} {style:?}");
     // A tap on a pad or touch opened the list, which the step closed.
     assert_eq!(tapped, !careful && matches!(hands, Hands::Pad | Hands::Touch), "{hands:?} {style:?}");
 }
@@ -587,14 +592,14 @@ pub fn finish(sim: &mut Sim, hands: Hands, style: Style, first: &str) -> (Vec<St
         assert!(name == "intro" || name == first || seen.tutorial["family"] == hands.family(), "{}", seen.tutorial);
         let (next, want) = learn(mind, &seen, runway, style);
         // The coach's words on the trim, as they come.
-        if want.trim != 0.0 && mind.trims.1 <= 0 {
+        if want.trim != 0.0 && mind.trims.2 <= 0 {
             eprintln!("{hands:?} {style:?}: {name} trims {:+.0} at {:.1} s, {:.0} kt, trim {:+.3}, force {:+.3}: {}", want.trim, frames as f64 * DT, number(&seen.flight, "ias"), seen.controls.trim, next.felt, seen.tutorial["words"].as_str().unwrap_or(""));
         }
         mind = next;
         body.act(sim, &want, &seen.controls);
         frame(sim);
         frames += 1;
-        assert!(frames < (1800.0 / DT) as usize, "{hands:?} {style:?}: not done after 1800 s, in {name}");
+        assert!(frames < (1500.0 / DT) as usize, "{hands:?} {style:?}: not done after 1500 s, in {name}");
     }
     let end = headless::json(sim, "data-flight");
     assert!(end["airport"] == "KSQL" && end["on_ground"] == true && end["crashed"] == false && number(&end, "ias") < 1.0, "{end}");

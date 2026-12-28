@@ -145,7 +145,7 @@ pub fn sentence(run: &Run) -> Option<String> {
     }
     let coach = &run.progress.coach;
     if let Some(advice) = coach.said.advice {
-        return words(advice.section(), run.family).map(|w| w.replace("{hdg}", &heading(coach.heading)));
+        return words(advice.section(), run.family).map(|w| w.replace("{hdg}", &heading(coach.heading)).replace("{thr}", &format!("{:.0}", coach.power * 100.0)));
     }
     let all: Vec<_> = sections(id).filter_map(|s| said(s, run.family)).collect();
     all.get(run.progress.phase).or(all.first()).map(|w| w.replace("{hdg}", &heading(coach.heading)))
@@ -366,9 +366,11 @@ const FLARE: f64 = 20.0 * FOOT;
 /// One who comes down fast needs more time for it, s.
 const FLARES: f64 = 3.0;
 
-/// How near the threshold it may begin, m: two seconds before it. Nearer than
+/// How near the threshold it may begin, m: three seconds before it. Nearer than
 /// `SHORTLY` no one low is sent around any more.
-const NEAR: f64 = 60.0;
+const NEAR: f64 = 100.0;
+/// So near, m, it must be over the runway's width.
+const LINED_UP: f64 = 60.0;
 const SHORTLY: f64 = 120.0;
 
 /// How far past the threshold the wheels are to be on the runway, m: with
@@ -577,13 +579,14 @@ pub fn targets(name: &str, phase: usize) -> &'static [Target] {
     }
 }
 
-/// What the coach's words bracket: the trim alone, as the gauges show the
-/// rest.
-pub fn trim_targets(advice: Advice) -> &'static [Target] {
+/// What the coach's words bracket: the throttle and the trim, as the gauges
+/// show the rest.
+pub fn advice_targets(advice: Advice) -> &'static [Target] {
     use Target::*;
     match advice {
         Advice::TrimUp | Advice::Falls => &[Readout("trim"), TrimUp],
         Advice::TrimDown | Advice::Rises => &[Readout("trim"), TrimDown],
+        a if a.is_power() => &[Power],
         _ => &[],
     }
 }
@@ -858,7 +861,7 @@ pub fn advance(world: &World, to: &Site, p: &Progress, flight: &Flight, asked: &
                 let felt = keep(&mut p, level && off < -FELT.0) >= FELT.1;
                 p.phase = felt as usize;
             } else if p.phase == 1 {
-                p.phase += (level && off.abs() < trimming::LIGHT) as usize;
+                p.phase += (level && p.coach.trim.takes_the_push()) as usize;
                 (p.held, p.peak) = (0.0, t.ias);
             } else {
                 let on = free && level && (t.ias - p.peak).abs() <= knots * KNOT;
@@ -936,12 +939,14 @@ pub fn advance(world: &World, to: &Site, p: &Progress, flight: &Flight, asked: &
             p.phase = if flight.autopilot.engaged { 0 } else { 1 + p.ways[0] as usize };
             let (out, right) = way.over(seen.state.pos);
             let along = way.course(&seen.state).abs() < 0.3 && right.abs() < 150.0 + 0.05 * out;
-            p.phase > 0 && along && (1000.0..=most).contains(&out)
+            // One who comes round the pattern slows down on its base.
+            let on_base = p.coach.round && p.coach.left <= most;
+            p.phase > 0 && (on_base || along && (1000.0..=most).contains(&out))
         }
         Done::Slower { below, flaps, then, by } => {
             let set = flight.controls.flaps >= flaps - 0.01;
             p.phase = if set { 2 } else { (t.ias <= below * KNOT) as usize };
-            set && (t.ias <= then * KNOT || p.coach.left <= by)
+            set && !p.coach.round && (t.ias <= then * KNOT || p.coach.left <= by)
         }
         Done::Down { below, feet } => {
             if p.coach.gives_up() {
@@ -958,7 +963,7 @@ pub fn advance(world: &World, to: &Site, p: &Progress, flight: &Flight, asked: &
         Done::Landed => {
             let (out, right) = way.over(seen.state.pos);
             let floats = if t.height < FLOATS_LOW.1 || t.ias < FLOATS_LOW.2 { FLOATS_LOW.0 } else { FLOATS };
-            if !t.on_ground && (p.phase == 0 && out > SHORTLY && p.coach.falls_short() || out < -floats || out < SHORTLY && right.abs() > to.width / 2.0) {
+            if !t.on_ground && (p.phase == 0 && out > SHORTLY && p.coach.falls_short() || out < -floats || out < LINED_UP && right.abs() > to.width / 2.0) {
                 return (p, to_step("around"));
             }
             // Begun, it goes on: the flare itself slows the descent. Short of the

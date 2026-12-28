@@ -613,6 +613,7 @@ filegroup(
 rust_test(
     name = "tutorial_test",
     size = "small",
+    tags = ["cpu:8"],
     srcs = ["tests/tutorial.rs"],
     data = [
         "//assets/aircraft/c172sp:flight",
@@ -623,6 +624,7 @@ rust_test(
     deps = [
         ":session",
         "//input",
+        "//laps",
         "//noise",
         "//sim",
         "@crates//:serde_json",

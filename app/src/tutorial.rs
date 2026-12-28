@@ -380,7 +380,7 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
 /// about.
 fn targets(run: &Run) -> &'static [tutorial::Target] {
     match run.progress.coach.said.advice {
-        Some(advice) if run.card.is_none() => tutorial::trim_targets(advice),
+        Some(advice) if run.card.is_none() => tutorial::advice_targets(advice),
         _ => tutorial::targets(STEPS[run.progress.step].name, run.progress.phase),
     }
 }

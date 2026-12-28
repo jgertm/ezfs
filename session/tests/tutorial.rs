@@ -43,8 +43,8 @@ enum Style {
     Careful,
     /// The turn held on to `overshoot` degrees, the wings left `bank`
     /// degrees off level after it, and the climb stopped at `level`
-    /// ft, after an overshoot. On the way down, the throttle moved by
-    /// `power` at a time. The trim held `past` s too long at first.
+    /// ft, after an overshoot. On the way down, the throttle stopped
+    /// `power` past the setting in the words, or short of it. The trim held `past` s too long at first.
     Sloppy { overshoot: f64, bank: f64, level: f64, power: f64, past: f64 },
 }
 
@@ -68,14 +68,14 @@ struct Mind {
     heard: (Option<Advice>, usize),
     /// The force the hand holds, as it feels it.
     felt: f64,
-    /// The trim key held, 1 nose up, for how many frames more, 0 or less while
-    /// the hand feels what it did; and whether this is not the first press.
-    trims: (f64, i32, bool),
+    /// The trim's key: which way, 1 nose up, for how many frames the words have
+    /// asked for it, and for how many more it is held.
+    trims: (f64, i32, i32),
 }
 
 impl Mind {
     fn new(step: usize, flight: &Flight, heading: f64) -> Mind {
-        Mind { step, hand: Hand::on(&flight.controls), straight: Straight::from(flight, heading), frames: 0, keep: 0.0, height: 0.0, phase: (0, 0), aim: 0.0, ias: 0.0, power: 0.0, heard: (None, 0), felt: flight.controls.pitch, trims: (0.0, 0, false) }
+        Mind { step, hand: Hand::on(&flight.controls), straight: Straight::from(flight, heading), frames: 0, keep: 0.0, height: 0.0, phase: (0, 0), aim: 0.0, ias: 0.0, power: 0.0, heard: (None, 0), felt: flight.controls.pitch, trims: (0.0, 0, 0) }
     }
 }
 
@@ -227,9 +227,8 @@ fn learn(world: &World, style: Style, run: &Run, flight: &Flight, mind: Mind) ->
     (mind, keys, asked)
 }
 
-/// The trim key that the learner holds: the one the words name, for as long as
-/// the force felt wants, then a second to feel what is left. A sloppy one holds
-/// it too long the first time, and goes past.
+/// The trim key that the learner holds: the one the words name, until
+/// they go away. A sloppy one holds it `past` s longer.
 fn trims(style: Style, run: &Run, flight: &Flight, mind: &mut Mind) -> Option<&'static str> {
     let p = &run.progress;
     mind.felt += (flight.controls.pitch - mind.felt) * FRAME;
@@ -239,23 +238,18 @@ fn trims(style: Style, run: &Run, flight: &Flight, mind: &mut Mind) -> Option<&'
         None if STEPS[p.step].name == "trim" && p.phase == 1 => -1.0,
         _ => 0.0,
     };
-    mind.trims.1 -= 1;
-    if way == 0.0 {
-        mind.trims.2 = false;
-    } else if mind.trims.1 <= -60 {
-        // How long is a guess from the force: a hold moves the trim faster and faster.
-        let force = (mind.felt * way).max(0.0);
-        let hold = if force > 0.1 { 2.2 } else if force > 0.06 { 1.8 } else if force > 0.03 { 1.3 } else if force > 0.01 { 0.8 } else { 0.0 };
-        // "A moment".
-        let hold = if matches!(p.coach.said.advice, Some(Advice::Rises | Advice::Falls)) { f64::min(hold, 1.0) } else { hold };
-        let past = match style {
-            Style::Sloppy { past, .. } if !mind.trims.2 && hold > 0.0 => past,
-            _ => 0.0,
-        };
-        mind.trims = (way, ((hold + past) / FRAME) as i32, true);
-    }
-    // Once pressed, the key is held for as long as was meant.
-    (mind.trims.1 > 0).then_some(if mind.trims.0 > 0.0 { "KeyG" } else { "KeyT" })
+    // Read for half a second. Then the key is held until the words go away, and
+    // for a reaction time after that; "a moment" is a second, and another one
+    // to feel what is left.
+    let late = 0.25 + if let Style::Sloppy { past, .. } = style { past } else { 0.0 };
+    let moment = matches!(p.coach.said.advice, Some(Advice::Rises | Advice::Falls));
+    mind.trims = match mind.trims {
+        (_, read, left) if way != 0.0 && read < 30 => (way, read + 1, left - 1),
+        (_, read, _) if way != 0.0 && moment => (way, read + 1, i32::from((read - 30) % 120 < 60 && mind.felt * way > 0.01)),
+        (_, read, _) if way != 0.0 => (way, read + 1, (late / FRAME) as i32),
+        (to, _, left) => (to, 0, left - 1),
+    };
+    (mind.trims.2 > 0).then_some(if mind.trims.0 > 0.0 { "KeyG" } else { "KeyT" })
 }
 
 /// On the way to San Carlos. A careful learner holds the coach's gauges in
@@ -313,8 +307,8 @@ fn arrive(style: Style, run: &Run, seen: &Seen, mind: &mut Mind) -> Wanted {
             let does = mind.heard.1 >= 30 && (mind.heard.1 - 30) % 210 == 0;
             if does {
                 match said {
-                    Some(Advice::HighPower | Advice::FastPower | Advice::Floats) => mind.power -= power,
-                    Some(Advice::LowPower | Advice::SlowPower | Advice::Sinks) => mind.power += power,
+                    Some(Advice::HighPower | Advice::FastPower | Advice::Floats) => mind.power = mind.power.min(p.coach.power - power),
+                    Some(Advice::LowPower | Advice::SlowPower | Advice::Sinks) => mind.power = mind.power.max(p.coach.power + power),
                     Some(Advice::HighNose | Advice::Climbs | Advice::SlowNose) => mind.aim -= 0.035,
                     Some(Advice::LowNose | Advice::FastNose) => mind.aim += 0.035,
                     _ => {}
@@ -346,14 +340,21 @@ fn arrive(style: Style, run: &Run, seen: &Seen, mind: &mut Mind) -> Wanted {
 /// on final, and 0.14 in the slow flight, whose airspeed falls to its end.
 const TRIMMED: [(&str, f64); 6] = [("trim", 0.04), ("slow", 0.1), ("recover", 0.04), ("flaps", 0.04), ("join", 0.08), ("final", 0.08)];
 
+/// How much faster the aircraft is where a step places it, kt.
+const SPREAD: [f64; 3] = [-2.0, 0.0, 2.0];
+
+/// How many clumsy pilots fly each approach.
+const PILOTS: u32 = 12;
+
 /// Flies the tutorial from `step` until it ends, at most `within`
 /// seconds; returns the run and the steps seen, in order.
-fn fly(world: &World, style: Style, family: Family, step: usize, within: f64) -> Result<(Run, Vec<usize>, Flight), String> {
-    fly_on(world, style, family, step, tutorial::place(world, &runway_30(), &Flight::on_runway(world.aircraft, world.earth, world.site), STEPS[step].from)?, within)
+fn fly(world: &World, style: Style, family: Family, step: usize, within: f64, faster: f64) -> Result<(Run, Vec<usize>, Flight), String> {
+    fly_on(world, style, family, step, tutorial::place(world, &runway_30(), &Flight::on_runway(world.aircraft, world.earth, world.site), STEPS[step].from)?, within, faster)
 }
 
-/// The same from the flight `start`.
-fn fly_on(world: &World, style: Style, family: Family, step: usize, start: Flight, within: f64) -> Result<(Run, Vec<usize>, Flight), String> {
+/// The same from the flight `start`. Where a step places the aircraft, it is
+/// `faster` than the step has it, kt.
+fn fly_on(world: &World, style: Style, family: Family, step: usize, start: Flight, within: f64, faster: f64) -> Result<(Run, Vec<usize>, Flight), String> {
     let mut run = tutorial::start(world, step, family, &start);
     let (mut flight, mut mind, mut seen) = (start, Mind::new(step, &start, world.site.heading), vec![step]);
     let mut last = (usize::MAX, 0, None);
@@ -377,9 +378,13 @@ fn fly_on(world: &World, style: Style, family: Family, step: usize, start: Fligh
             flight = session::flight::apply(world.aircraft, world.earth, world.site, &flight, command);
         }
         let flight_paused = Flight { paused: asked.paused, ..flight };
-        let was = run.progress;
+        let (was, from) = (run.progress, flight.state.pos);
         (run, flight) = tutorial::frame(world, &runway_30(), &run, &flight_paused, &inputs, &asked, FRAME);
         flight.paused = false;
+        // Placed elsewhere for a step: a little faster or slower than there.
+        if faster != 0.0 && (flight.state.pos - from).length() > 100.0 {
+            flight.state.vel += flight.state.vel.normalize() * faster * KNOT;
+        }
         // The trim as a step leaves it, and the flaps before they go up.
         let (name, off) = (STEPS[was.step].name, was.coach.trim.off);
         if TRIMMED.iter().any(|(n, _)| *n == name) && if name == "flaps" && was.phase == 2 { run.progress.phase == 3 } else { was.step != run.progress.step && !STEPS[run.progress.step].aside } {
@@ -429,7 +434,7 @@ fn lands(flight: &Flight) {
 fn a_learner_at_the_keyboard_flies_the_whole_tutorial() -> Result<(), String> {
     let (ac, site) = (aircraft(), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
-    let (run, seen, flight) = fly(world, Style::Careful, Family::Keys, 0, 1200.0)?;
+    let (run, seen, flight) = fly(world, Style::Careful, Family::Keys, 0, 1200.0, 0.0)?;
     assert!(run.ended);
     assert_eq!(seen, in_order());
     lands(&flight);
@@ -440,21 +445,51 @@ fn a_learner_at_the_keyboard_flies_the_whole_tutorial() -> Result<(), String> {
 #[test]
 fn sloppy_learners_fly_the_whole_tutorial_without_a_mistake() -> Result<(), String> {
     let (ac, site) = (aircraft(), runway_31());
-    let world = &World { aircraft: &ac, earth: EARTH, site: &site };
     let styles = [
-        Style::Sloppy { overshoot: 50.0, bank: 12.0, level: 600.0, power: 0.12, past: 0.3 },
-        Style::Sloppy { overshoot: 45.0, bank: -10.0, level: 1500.0, power: 0.08, past: 0.3 },
-        Style::Sloppy { overshoot: 12.0, bank: 15.0, level: 1100.0, power: 0.16, past: 0.3 },
+        Style::Sloppy { overshoot: 50.0, bank: 12.0, level: 600.0, power: 0.0, past: 0.15 },
+        Style::Sloppy { overshoot: 45.0, bank: -10.0, level: 1500.0, power: -0.04, past: 0.15 },
+        Style::Sloppy { overshoot: 12.0, bank: 15.0, level: 1100.0, power: 0.04, past: 0.15 },
     ];
-    for style in styles {
-        let (run, seen, flight) = fly(world, style, Family::Keys, 0, 1800.0).map_err(|e| format!("{style:?}: {e}"))?;
+    // Each also a little faster or slower where a step places the aircraft.
+    let flights: Vec<(Style, f64)> = styles.iter().flat_map(|&style| SPREAD.map(|faster| (style, faster))).collect();
+    let flown = laps::parallel::map_singly(&flights, |_, &(style, faster)| {
+        let world = &World { aircraft: &ac, earth: EARTH, site: &site };
+        let what = format!("{style:?}, {faster:+} kt");
+        let (run, seen, flight) = fly(world, style, Family::Keys, 0, 1500.0, faster).map_err(|e| format!("{what}: {e}"))?;
         lands(&flight);
-        assert!(run.ended && run.mistakes == 0 && run.arounds <= 2, "{style:?}: {} go-arounds", run.arounds);
-        println!("{style:?}: {:.1} min, {} go-arounds", flight.state.time / 60.0, run.arounds);
-        let first: Vec<usize> = seen.iter().enumerate().filter(|(i, n)| !seen[..*i].contains(n) && !STEPS[**n].aside).map(|(_, n)| *n).collect();
-        assert_eq!(first, in_order(), "{style:?}");
-    }
+        if (run.mistakes, run.arounds) != (0, 0) || seen != in_order() {
+            return Err(format!("{what}: {} mistakes, {} go-arounds", run.mistakes, run.arounds));
+        }
+        println!("{what}: {:.1} min", flight.state.time / 60.0);
+        Ok(())
+    });
+    let faults: Vec<String> = flown.into_iter().filter_map(Result::err).collect();
+    assert!(faults.is_empty(), "{faults:#?}");
     Ok(())
+}
+
+/// Of the clumsy pilots, each with a lean, a throttle hand and a trim of its
+/// own, hardly one goes around, whether it comes from the way to San Carlos
+/// or from a go-around.
+#[test]
+fn clumsy_learners_land_on_the_approach_they_are_on() {
+    let (ac, site) = (aircraft(), runway_31());
+    let unit = |n: u32, what: u32| noise::xxh32(noise::LEARNER.key().0, &[n, what, 77]) as f64 / 4_294_967_296.0;
+    for name in ["join", "around"] {
+        let step = tutorial::named(name).unwrap();
+        let fly = |n: u32| {
+            let world = &World { aircraft: &ac, earth: EARTH, site: &site };
+            let style = Style::Sloppy { overshoot: 0.0, bank: 30.0 * unit(n, 0) - 15.0, level: 0.0, power: 0.1 * unit(n, 1) - 0.05, past: 0.3 * unit(n, 3) };
+            let mut start = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
+            start.controls.trim += 0.1 * unit(n, 2) - 0.05;
+            let (run, ..) = fly_on(world, style, Family::Keys, step, start, 1000.0, 0.0).map_err(|e| format!("{style:?}: {e}"))?;
+            assert_eq!(run.mistakes, 0, "{style:?}");
+            if run.arounds == 0 { Ok(()) } else { Err(format!("{style:?}: {} go-arounds", run.arounds)) }
+        };
+        let faults: Vec<String> = laps::parallel::map_singly(&(0..PILOTS).collect::<Vec<_>>(), |_, &n| fly(n)).into_iter().filter_map(Result::err).collect();
+        println!("{name}: {} of {PILOTS} land; {faults:#?}", PILOTS - faults.len() as u32);
+        assert!(faults.len() <= 1, "{name}: {faults:#?}");
+    }
 }
 
 /// One who holds the trim key much too long goes past, is told so, trims back
@@ -486,19 +521,18 @@ fn a_learner_who_trims_too_far_comes_back() -> Result<(), String> {
 }
 
 /// Come in too high, both kinds of learner go around, fly the pattern and
-/// land: the careful one at once.
+/// land.
 #[test]
 fn an_approach_that_is_too_high_goes_around_and_lands() -> Result<(), String> {
     let (ac, site) = (aircraft(), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
     let at = |name: &str| tutorial::named(name).unwrap();
-    for style in [Style::Careful, Style::Sloppy { overshoot: 0.0, bank: 12.0, level: 0.0, power: 0.12, past: 0.3 }] {
-        let mut start = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), Place::Final { out: 1300.0, knots: 75.0, flaps: 1.0 / 3.0 })?;
+    for (style, faster) in [Style::Careful, Style::Sloppy { overshoot: 0.0, bank: 12.0, level: 0.0, power: 0.0, past: 0.15 }].into_iter().flat_map(|style| SPREAD.map(|faster| (style, faster))) {
+        let mut start = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), Place::Final { out: 1300.0, knots: 75.0 + faster, flaps: 1.0 / 3.0 })?;
         start.state.pos += start.state.pos.normalize() * 80.0;
-        let (run, seen, flight) = fly_on(world, style, Family::Keys, at("final"), start, 900.0).map_err(|e| format!("{style:?}: {e}"))?;
+        let (run, seen, flight) = fly_on(world, style, Family::Keys, at("final"), start, 900.0, faster).map_err(|e| format!("{style:?}: {e}"))?;
         lands(&flight);
-        let most = if matches!(style, Style::Careful) { 1 } else { 2 };
-        assert!(run.mistakes == 0 && (1..=most).contains(&run.arounds), "{style:?}: {} mistakes, {} go-arounds", run.mistakes, run.arounds);
+        assert!(run.mistakes == 0 && run.arounds == 1, "{style:?}: {} mistakes, {} go-arounds", run.mistakes, run.arounds);
         let around = seen.iter().rposition(|&n| n == at("around")).unwrap();
         assert_eq!(seen[around..], ["around", "join", "approach", "final", "land", "stop"].map(at), "{style:?}");
     }
@@ -518,7 +552,7 @@ fn the_climb_ends_where_the_level_step_can() {
 fn the_tap_step_is_for_keys_alone() -> Result<(), String> {
     let (ac, site) = (aircraft(), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
-    let (_, seen, _) = fly(world, Style::Careful, Family::Pad, 0, 1200.0)?;
+    let (_, seen, _) = fly(world, Style::Careful, Family::Pad, 0, 1200.0, 0.0)?;
     let tap = tutorial::named("tap").unwrap();
     assert!(!seen.contains(&tap));
     assert_eq!(seen.len(), in_order().len() - 1);

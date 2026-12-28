@@ -5,8 +5,8 @@
 //! trims the force away, so that the aircraft holds the attitude without the
 //! pilot (FAA-H-8083-3C, p. 3-10). So trim is asked for only after the speed
 //! has settled, and only against a force that is really held. It is asked for
-//! once: again only after another change of speed, power or flaps, or when the
-//! trim went past.
+//! once: one who does not trim hears it again only after another change of speed,
+//! power or flaps. One who does hears it again when another force stays.
 //!
 //! A key, a mouse and a sprung stick give no force to feel, but the force of
 //! the control in the simulation is the same (`sim::Controls::pitch`): what
@@ -28,6 +28,10 @@ const AT: f64 = 95.0 * KNOT;
 /// The mean of the force is taken over this, s, and that of the speed's rate.
 const MEAN: f64 = 1.5;
 const SMOOTHS: f64 = 0.7;
+/// The same of the trim's own rate.
+const RUNS: f64 = 0.1;
+/// Slower than this, 1/s, the trim is at rest.
+const STILL: f64 = 0.005;
 
 /// A mean force larger than this is worth a trim, and one smaller than that is
 /// trimmed: 3 and 1.5 % of the trim's travel at 95 kt.
@@ -37,6 +41,9 @@ pub const LIGHT: f64 = 0.02;
 /// The speed has settled when it changes by less than this, m/s². It lets the
 /// 172S slow down level with the throttle closed: there the trim follows.
 const SETTLED: f64 = 1.8 * KNOT;
+/// How long a pilot takes to release the trim after the words go away, s: the
+/// words go away so much before the aircraft is in trim.
+const REACTS: f64 = 0.3;
 /// The bank up to which a pull is not the turn's, rad.
 const BANK: f64 = 0.32;
 /// How long the force is held before it is spoken of, s.
@@ -63,6 +70,9 @@ pub struct Trimming {
     /// The trim and the airspeed, m/s, a frame before, and the airspeed's rate.
     was: Option<(f64, f64)>,
     rate: f64,
+    /// How fast the trim takes the force away now, 1/s.
+    #[serde(default)]
+    runs: f64,
     /// How long a force has been held steadily, s.
     steady: f64,
     /// Whether trim is asked for now, for how long without an answer, s, and
@@ -80,17 +90,26 @@ impl Trimming {
         let (trim, ias) = self.was.unwrap_or((c.trim, t.ias));
         let moved = c.trim - trim;
         // What the trim takes away is gone at once, before the hand yields.
-        let off = self.off - PULLS * (t.ias / AT).powi(2) * moved;
+        let took = PULLS * (t.ias / AT).powi(2) * moved;
+        let runs = if dt > 0.0 { self.runs + (took / dt - self.runs) * (dt / RUNS).min(1.0) } else { self.runs };
+        let off = self.off - took;
         let off = off + (c.pitch - off) * (dt / MEAN).min(1.0);
         let rate = if dt > 0.0 { self.rate + ((t.ias - ias) / dt - self.rate) * (dt / SMOOTHS).min(1.0) } else { self.rate };
         let held = may && off.abs() > HEAVY && off * self.off > 0.0 && rate.abs() < SETTLED && t.roll.abs() < BANK;
         let steady = if held { self.steady + dt } else { 0.0 };
         let way = off.signum();
         let anew = self.asked.is_none_or(|a| (t.ias - a.ias).abs() > CHANGES.0 || (c.throttle - a.throttle).abs() > CHANGES.1 || c.flaps != a.flaps || way != a.way);
+        // What is left when the pilot has released the trim.
+        let left = (off - runs * REACTS) * self.asked.map_or(way, |a| a.way);
         let told = if !self.asks || moved * way > 0.0 { 0.0 } else { self.told + if heard { dt } else { 0.0 } };
-        let asks = may && if self.asks { off.abs() > LIGHT && told < LONG } else { anew && steady >= STEADY };
-        let asked = if asks { Some(Asked { ias: t.ias, throttle: c.throttle, flaps: c.flaps, way }) } else { self.asked };
-        Trimming { off, was: Some((c.trim, t.ias)), rate, steady, asks, told, asked }
+        let asks = may && if self.asks { left > LIGHT && told < LONG } else { anew && steady >= STEADY };
+        let asked = match () {
+            _ if asks => Some(Asked { ias: t.ias, throttle: c.throttle, flaps: c.flaps, way }),
+            // Trimmed away: a force that comes later is another one.
+            _ if self.asks && left <= LIGHT => None,
+            _ => self.asked,
+        };
+        Trimming { off, was: Some((c.trim, t.ias)), rate, runs, steady, asks, told, asked }
     }
 
     /// The same with other words to read first.
@@ -103,8 +122,15 @@ impl Trimming {
         self.asks.then_some(if self.off > 0.0 { Advice::TrimUp } else { Advice::TrimDown })
     }
 
-    /// Whether the aircraft is in trim at a speed that has settled.
+    /// Whether a push has been trimmed away, or will be when the pilot has
+    /// released the trim.
+    pub fn takes_the_push(&self) -> bool {
+        self.off - self.runs * REACTS > -LIGHT
+    }
+
+    /// Whether the aircraft is in trim at a speed that has settled, the trim
+    /// released.
     pub fn light(&self) -> bool {
-        self.off.abs() < HEAVY && self.rate.abs() < SETTLED && !self.asks
+        self.off.abs() < HEAVY && self.rate.abs() < SETTLED && self.runs.abs() < STILL && !self.asks
     }
 }
