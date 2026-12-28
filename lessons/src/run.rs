@@ -25,24 +25,24 @@ const HITS: u32 = 2;
 
 /// How long the picture holds on a mistake, and how long at the start of a
 /// step so that its words are read, s.
-pub const AGAIN: f64 = 1.0;
-pub const READS: f64 = 2.5;
+pub const AGAIN: f64 = 3.0;
+pub const READS: f64 = 3.0;
 
 /// How long it stands after a mistake where the coach says what cost the
 /// most, s.
-const TOLD: f64 = 2.0;
+const TOLD: f64 = 3.0;
 
 /// How long the flight goes on after a repetition that is done, and how
 /// long it then stands at the start of the next, s.
 const WON: f64 = 1.3;
-const READY: f64 = 1.0;
+const READY: f64 = 3.0;
 
 /// How much farther or nearer, and faster or slower, a repetition starts.
 const NEARER: f64 = 0.12;
 const FASTER: f64 = 0.04;
 
 /// How long a hint stays, s, and how long it must be so before it shows.
-const HINTED: f64 = 2.5;
+const HINTED: f64 = 3.5;
 const MEANT: f64 = 0.7;
 
 /// How long to roll into a turn before it counts as too gentle, s.

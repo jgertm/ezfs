@@ -105,9 +105,9 @@ fn a_long_press_engages_it_on_touch_keys_and_a_pad() -> io::Result<()> {
     chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
     until(chrome, "f.autopilot === false && f.actions === false")?;
 
-    // Touch: MORE held engages it, and the list stays shut; POWER
+    // Touch: ACTIONS held engages it, and the list stays shut; THROTTLE
     // where it was. A tap's opening the list on release, and a long press's
-    // never opening it, are `input::press`'s (`//input:input_test`); MORE
+    // never opening it, are `input::press`'s (`//input:input_test`); ACTIONS
     // on while it holds is `input::touch::view`'s.
     let throttle = chrome.evaluate("JSON.parse(document.body.dataset.controls).throttle")?;
     hold_actions(chrome, 60)?;

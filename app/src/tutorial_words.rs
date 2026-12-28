@@ -4,7 +4,7 @@
 //! family to `LINES` lines on every screen the game is made for.
 
 /// The most lines a step's sentence takes on any screen.
-pub const LINES: usize = 2;
+pub const LINES: usize = 3;
 
 /// How far below the top of the safe area the panel starts, font
 /// pixels.
@@ -20,17 +20,15 @@ pub fn foot(done: &session::tutorial::Done) -> bool {
 
 /// The band a step's panel takes at the top with the touch controls,
 /// font pixels: `TOP`, then `LINES` lines (`tutorial::draw`: 8 + 16 + 6
-/// + 2 × 16 + 10), and a foot of 14 for the squares or the bar.
+/// + 3 × 16 + 10), and a foot of 14 for the squares or the bar.
 pub fn band(foot: bool) -> f32 {
-    TOP + 72.0 + if foot { 14.0 } else { 0.0 }
+    TOP + 40.0 + 16.0 * LINES as f32 + if foot { 14.0 } else { 0.0 }
 }
 
-/// The most lines a card takes on any screen, and the band it takes at the
-/// top with the touch controls: a line more than a step, and a foot of 22 for
-/// what goes on.
-pub const CARD_LINES: usize = 3;
+/// The band a card takes at the top with the touch controls: the lines of a
+/// step, and a foot of 22 for what goes on.
 pub fn card_band() -> f32 {
-    band(false) + 16.0 * (CARD_LINES - LINES) as f32 + 22.0
+    band(false) + 22.0
 }
 
 /// The row of a panel's title, font pixels.
@@ -182,7 +180,7 @@ mod tests {
     /// Every sentence of the fighter lessons (`lessons::words`), each
     /// control named as every pad prints it, in `LINES` lines.
     #[test]
-    fn every_lesson_s_sentence_fits_in_two_lines_on_every_screen() {
+    fn every_lesson_s_sentence_fits_on_every_screen() {
         let pads = [Pad::Deck, Pad::Xbox, Pad::PlayStation, Pad::Nintendo, Pad::Generic];
         let touch = reach::devices().into_iter().map(|d| {
             let r = Layout::on(d.screen, d.width, d.height, d.insets, Mode::Flight).band(band(true) as f64);
@@ -208,29 +206,29 @@ mod tests {
     /// one font pixel a CSS pixel.
     /// On a pad, each sentence as each family of pad names its buttons
     /// (`tutorial::for_pad`). Those of a step's later phases and its cards
-    /// have the step's name; a card's lines are over its own number.
+    /// have the step's name.
     fn lines(intro: f32, steps: impl Fn(bool) -> f32, cards: f32, family: Family) -> Vec<(&'static str, usize, String)> {
         let pads = [Pad::Deck, Pad::Xbox, Pad::PlayStation, Pad::Nintendo, Pad::Generic];
         let mut out = Vec::new();
         for s in STEPS.iter().filter(|s| s.only.is_none_or(|only| only == family)) {
             let coached = session::tutorial::coached(s);
             let column = if s.name == "intro" { intro } else { steps(foot(&s.done) || coached) };
-            let sentences = sections(s.id).filter_map(|x| said(x, family)).map(|w| (w.to_string(), column, 0));
+            let sentences = sections(s.id).filter_map(|x| said(x, family)).map(|w| (w.to_string(), column));
             // On the way all of the coach's; elsewhere those on the trim.
             let trims = s.trims.is_some() || s.name == "trim";
-            let advice = Advice::ALL.into_iter().filter(|a| coached || trims && a.part() == 3).filter_map(|a| words(a.section(), family)).map(|w| (w.replace("{hdg}", "360").replace("{thr}", "100"), column, 0));
-            let cards = session::tutorial::cards(s.id).map(|w| (w.to_string(), cards, CARD_LINES - LINES));
-            for (sentence, column, over) in sentences.chain(advice).chain(cards) {
+            let advice = Advice::ALL.into_iter().filter(|a| coached || trims && a.part() == 3).filter_map(|a| words(a.section(), family)).map(|w| (w.replace("{hdg}", "360").replace("{thr}", "100"), column));
+            let cards = session::tutorial::cards(s.id).map(|w| (w.to_string(), cards));
+            for (sentence, column) in sentences.chain(advice).chain(cards) {
                 let named: Vec<String> = if family == Family::Pad { pads.iter().map(|&p| for_pad(&sentence, p)).collect() } else { vec![sentence.clone()] };
                 let n = named.iter().map(|w| lay_out(&split(w), inner(width(column, 1.0), 1.0), 8.0, 1.0).1).max().unwrap_or(0);
-                out.push((s.name, n.saturating_sub(over), sentence));
+                out.push((s.name, n, sentence));
             }
         }
         out
     }
 
     #[test]
-    fn every_sentence_fits_in_two_lines_on_every_screen() {
+    fn every_sentence_fits_on_every_screen() {
         let mut screens: Vec<(String, Option<Layout>, f32, Family)> = SCREENS.iter().map(|&(n, w, f)| (n.to_string(), None, w, f)).collect();
         for d in reach::devices() {
             screens.push((d.name.to_string(), Some(Layout::on(d.screen, d.width, d.height, d.insets, Mode::Flight)), d.width as f32, Family::Touch));
@@ -248,7 +246,7 @@ mod tests {
                 }
             }
         }
-        // The end's line, centred over the picture: two lines at most.
+        // The end's line, centred over the picture: `LINES` at most.
         for (name, layout, w, family) in &screens {
             let screen = layout.as_ref().map_or(*w, |l| l.width as f32);
             let text = words("end", *family).unwrap_or_else(|| session::tutorial::text("end", 0));

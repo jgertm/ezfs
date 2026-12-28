@@ -254,12 +254,12 @@ mod tests {
             [Control::Actions, Control::Pause, Control::View, Control::Recenter, Control::Fullscreen]
                 .map(|c| v.get(Side::Right, c).map(|s| s.label.clone()).unwrap_or_default())
         };
-        assert_eq!(words(Mode::Flight), ["MORE", "PAUSE", "VIEW", "CENTRE\nVIEW", "FULL\nSCREEN"]);
+        assert_eq!(words(Mode::Flight), ["ACTIONS", "PAUSE", "VIEW", "CENTRE\nVIEW", "FULL\nSCREEN"]);
         // The trims' and the flaps' pairs, the upper key of each as the
         // stick and the lever move.
         let v = view(&layout(Mode::Flight), &Touch::default(), &Status::default());
         let label = |c| v.get(Side::Right, c).unwrap().label.clone();
-        assert_eq!([Control::Up, Control::Down, Control::Level, Control::Left, Control::Right].map(label), ["TRIM\nDN", "TRIM\nUP", "TRIM\nLEVEL", "FLAPS\nUP", "FLAPS\nDN"]);
+        assert_eq!([Control::Up, Control::Down, Control::Level, Control::Left, Control::Right].map(label), ["TRIM\nDN", "TRIM\nUP", "LEVEL\nTRIM", "FLAPS\nUP", "FLAPS\nDN"]);
         assert!(v.get(Side::Right, Control::Up).unwrap().rect.bottom <= v.get(Side::Right, Control::Down).unwrap().rect.top);
         assert!(v.get(Side::Right, Control::Left).unwrap().rect.bottom <= v.get(Side::Right, Control::Right).unwrap().rect.top);
         let menu = view(&layout(Mode::Menu), &Touch::default(), &Status { mode: Mode::Menu, ..Status::default() });
@@ -312,7 +312,7 @@ mod tests {
         let columns = |names: &[Control]| -> Vec<(String, f64)> { names.iter().map(|&c| (key(c).label.clone(), key(c).rect.bottom)).collect() };
         let one = columns(&[Control::Brake, Control::Level, Control::View, Control::Actions, Control::Pause]);
         let two = columns(&[Control::Down, Control::Up, Control::Right, Control::Left, Control::Recenter]);
-        assert_eq!(one.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["BRAKE", "TRIM\nLEVEL", "VIEW", "MORE", "PAUSE"]);
+        assert_eq!(one.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["BRAKE", "LEVEL\nTRIM", "VIEW", "ACTIONS", "PAUSE"]);
         assert_eq!(two.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["TRIM\nUP", "TRIM\nDN", "FLAPS\nDN", "FLAPS\nUP", "CENTRE\nVIEW"]);
         for column in [&one, &two] {
             assert!(column.windows(2).all(|w| w[1].1 < w[0].1), "bottom to top: {column:?}");
@@ -379,7 +379,7 @@ mod tests {
         assert_eq!(p.label, "60");
         let Some(Slider::Power { setting, value_top, word }) = &p.slider else { panic!("{p:?}") };
         let handle = p.rect.height() * 0.4;
-        assert_eq!((*setting, *word), (60.0, "POWER"));
+        assert_eq!((*setting, *word), (60.0, "THROTTLE"));
         assert!((value_top - (handle + 4.0)).abs() < 1e-9, "under the handle: {value_top} {handle}");
         // Idle, the handle at the foot, no room under it: over it.
         let v = view(&l, &Touch::default(), &Status { throttle: 0.0, ..Status::default() });

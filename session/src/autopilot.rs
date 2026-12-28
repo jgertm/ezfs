@@ -590,9 +590,9 @@ pub fn annunciation(ap: &Autopilot) -> Vec<(String, Stands)> {
     };
     let short = ap.short.map(|short| {
         let why = match short {
-            Short::Power => "MORE THROTTLE",
+            Short::Power => "LOW POWER",
             Short::Unable => "TOO FAST",
-            Short::Drag => "LESS THROTTLE",
+            Short::Drag => "HIGH POWER",
             Short::Slow => "STALL MARGIN",
             Short::Fast => "SPEED LIMIT",
         };

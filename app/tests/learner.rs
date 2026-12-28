@@ -28,6 +28,8 @@ const ADDRESS: &str = "?tutorial&stepped=30&landmarks=off&lamps=off&shadows=off&
 const SIZE: (u32, u32) = (320, 100);
 /// The most the stick moves to hold the nose, of its travel.
 const STICK: f64 = 0.6;
+/// The least push in a stall, of the stick's travel.
+const PUSH: f64 = -0.2;
 
 /// Which input the learner flies with.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -195,7 +197,9 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
     // A card: read for half a second, and on, a fresh press each time.
     if !t["card"].is_null() {
         let press = (mind.frames % 15 == 0).then_some(Press::Choose);
-        return (Mind { phase: (phase, 0), ..mind }, Want { press, ..Want::default() });
+        // The step's own time starts after its last card, however many it has.
+        let frames = if press.is_some() { 0 } else { mind.frames };
+        return (Mind { phase: (phase, 0), frames, ..mind }, Want { press, ..Want::default() });
     }
     let (q, p, r) = ((pitch - mind.pitch) / DT, (bank - mind.bank) / DT, turned(mind.heading, heading) / DT);
     (mind.pitch, mind.bank, mind.heading) = (pitch, bank, heading);
@@ -291,7 +295,10 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
             }
             let ias = number(f, "ias");
             let aim = [-10.0, -3.0, if ias < 65.0 { 0.0 } else { 5.0 }, (7.0 + 0.6 * (ias - 80.0)).clamp(0.0, 11.0)][phase as usize];
-            want(Wanted { pitch: nose(&mut mind, aim), roll: wings(0.0), throttle: if phase == 0 { 0.0 } else { 1.0 }, ..idle })
+            let pitch = nose(&mut mind, aim);
+            // The words say to push until the stall is gone, also in a
+            // second stall with the nose far down: no pull until then.
+            want(Wanted { pitch: if phase == 0 { pitch.min(PUSH) } else { pitch }, roll: wings(0.0), throttle: if phase == 0 { 0.0 } else { 1.0 }, ..idle })
         }
         "flaps" => {
             let press = match mind.phase {

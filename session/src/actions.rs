@@ -267,7 +267,7 @@ fn row(ac: &Aircraft, flight: &Flight, action: Action) -> Row {
         // Solving, how it came out, or "unable", the word a pilot
         // answers with what cannot be done.
         Action::LevelTrim => (
-            "Level flight",
+            "Level trim",
             2,
             match (flight.leveling.is_some(), flight.actions.level) {
                 (true, _) => "...",

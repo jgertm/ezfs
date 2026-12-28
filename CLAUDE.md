@@ -23,7 +23,7 @@ If you cannot correct it, record it under [World](README.md#what-is-still-simpli
 - Define technical names in a short glossary. Use active voice. Give one instruction per sentence. Use the imperative for instructions.
 - Limit instructions to 20 words and descriptions to 25 words per sentence. Limit each paragraph to six sentences.
 - Keep articles. Limit noun groups to three nouns. Avoid verbs that end in `-ing`. Use numbered lists for procedures.
-- Use the [player words](app/player-words.md) for each text that a player can see.
+- Write each text that a player can see in ASD-STE100 Simplified Technical English. Obey the [player words](app/player-words.md).
 - Describe the current system. Keep change history in Git. Keep each fact in one place near the code that owns it.
 - Keep the root README short. Summarize conventions, the world model, and its limits there. Link to detailed references. Document file formats beside their readers.
 
