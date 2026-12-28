@@ -12,7 +12,6 @@
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec2, Mat4, Vec3};
-use wgpu::util::DeviceExt;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -5845,6 +5844,7 @@ fn bounds(model: &model::Model) -> (Vec3, f32) {
 /// one draw whatever its parts are doing.
 fn aircraft(
     device: &wgpu::Device,
+    queue: &Queue,
     layout: &wgpu::BindGroupLayout,
     model: &model::Model,
 ) -> Result<Aircraft, String> {
@@ -5912,11 +5912,7 @@ fn aircraft(
         }
     }
     let buffer = |label, contents: &[u8], usage| {
-        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some(label),
-            contents,
-            usage,
-        })
+        queue.buffer(device, label, contents, usage)
     };
     let mut liveries = Box::new([uniform; 2]);
     for (slot, material) in liveries[1].materials.iter_mut().zip(&model.materials) {
@@ -7044,8 +7040,8 @@ struct RoadTable {
 }
 
 impl RoadTable {
-    fn new(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, table: &[u32]) -> RoadTable {
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytemuck::cast_slice(table), usage: wgpu::BufferUsages::STORAGE });
+    fn new(device: &wgpu::Device, queue: &Queue, label: &str, table: &[u32]) -> RoadTable {
+        let buffer = queue.buffer(device, label, bytemuck::cast_slice(table), wgpu::BufferUsages::STORAGE);
         let levels = road_far(table);
         let far = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("roads' far field"),
@@ -7481,7 +7477,7 @@ pub struct Renderer {
 }
 
 /// Puts the stars in a buffer of instances.
-fn star_buffer(device: &wgpu::Device, stars: &[Star]) -> wgpu::Buffer {
+fn star_buffer(device: &wgpu::Device, queue: &Queue, stars: &[Star]) -> wgpu::Buffer {
     let vertices: Vec<StarVertex> = stars
         .iter()
         .map(|s| StarVertex {
@@ -7491,11 +7487,7 @@ fn star_buffer(device: &wgpu::Device, stars: &[Star]) -> wgpu::Buffer {
         .collect();
     // A buffer may not be empty.
     let bytes: &[u8] = if vertices.is_empty() { &[0; size_of::<StarVertex>()] } else { bytemuck::cast_slice(&vertices) };
-    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("stars"),
-        contents: bytes,
-        usage: wgpu::BufferUsages::VERTEX,
-    })
+    queue.buffer(device, "stars", bytes, wgpu::BufferUsages::VERTEX)
 }
 
 /// A buffer for `capacity` lights drawn as points.
@@ -7546,13 +7538,13 @@ struct FightDrawn {
 }
 
 impl FightDrawn {
-    fn new(device: &wgpu::Device, making: Making) -> Self {
+    fn new(device: &wgpu::Device, queue: &Queue, making: Making) -> Self {
         let (balloon, zeppelin) = (crate::combat::balloon(), crate::combat::zeppelin());
         let base = balloon.vertices.len() as u32;
         let vertices: Vec<_> = balloon.vertices.into_iter().chain(zeppelin.vertices).collect();
         let split = balloon.indices.len() as u32;
         let indices: Vec<u32> = balloon.indices.into_iter().chain(zeppelin.indices.into_iter().map(|i| i + base)).collect();
-        let buffer = |label, contents: &[u8], usage| device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage });
+        let buffer = |label, contents: &[u8], usage| queue.buffer(device, label, contents, usage);
         FightDrawn {
             vertices: buffer("targets", bytemuck::cast_slice(&vertices), wgpu::BufferUsages::VERTEX),
             balloon: 0..split,
@@ -7959,6 +7951,7 @@ impl Renderer {
             None => Output::Texture(offscreen(&device, &config)),
         };
 
+        let queue = Queue::new(queue);
         let group = |g: Group| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some(g.name()),
@@ -8040,7 +8033,7 @@ impl Renderer {
         // A triangle of one vertex three times, which covers no pixel: what
         // a draw is given to have its pipeline used from the first frame
         // (`draw_buildings_large`).
-        let no_triangle = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("no triangle"), contents: bytemuck::cast_slice(&[0u32; 3]), usage: wgpu::BufferUsages::INDEX });
+        let no_triangle = queue.buffer(&device, "no triangle", bytemuck::cast_slice(&[0u32; 3]), wgpu::BufferUsages::INDEX);
         let landmark_group = group(Group::Landmark);
         let bridges_group = group(Group::Bridges);
         let tonemap_group = group(Group::Tonemap);
@@ -8140,11 +8133,7 @@ impl Renderer {
             .iter()
             .map(|indices| {
                 tile_index_bytes += size_of_val(indices.as_slice()) as u64;
-                let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("tile indices"),
-                    contents: bytemuck::cast_slice(indices),
-                    usage: wgpu::BufferUsages::INDEX,
-                });
+                let buffer = queue.buffer(&device, "tile indices", bytemuck::cast_slice(indices), wgpu::BufferUsages::INDEX);
                 (buffer, indices.len() as u32 / 4)
             })
             .collect::<Vec<_>>();
@@ -8233,19 +8222,11 @@ impl Renderer {
         crate::glare::tables();
         // The water's constants, and the wind, which is written again
         // every frame.
-        let water_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("water"),
-            contents: bytemuck::bytes_of(&crate::water::uniform()),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
+        let water_buffer = queue.buffer(&device, "water", bytemuck::bytes_of(&crate::water::uniform()), wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         // The waves: the wind's tables and the time's phases, written
         // every frame.
         let waves = crate::waves::uniform(0.0);
-        let waves_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("waves"),
-            contents: bytemuck::bytes_of(&waves),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
+        let waves_buffer = queue.buffer(&device, "waves", bytemuck::bytes_of(&waves), wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let cascades_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("cascades"),
             size: size_of::<CascadesUniform>() as u64,
@@ -8253,11 +8234,7 @@ impl Renderer {
             mapped_at_creation: false,
         });
         // The clouds' uniform, written every frame.
-        let clouds_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("clouds"),
-            contents: bytemuck::bytes_of(&crate::clouds::uniform(None, 1.0, 0, None)),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
+        let clouds_buffer = queue.buffer(&device, "clouds", bytemuck::bytes_of(&crate::clouds::uniform(None, 1.0, 0, None)), wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let rotors_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("rotors"),
             size: size_of::<RotorsUniform>() as u64,
@@ -8274,7 +8251,7 @@ impl Renderer {
         let scale = scale.clamp(crate::scale::STEP, 1.0);
         let picture = scaled((config.width, config.height), scale);
         let targets = targets(&device, &layouts, picture, &tone_buffer, &tables, false);
-        let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
+        let aircraft = aircraft(&device, &queue, &layouts.aircraft_group, model)?;
         let landmark_arena = bridges(&device, &layouts.bridges_group, LANDMARK_ROOM, 0);
         let bridges = bridges(&device, &layouts.bridges_group, CITY_ROOM, tuning.city_room);
         loop {
@@ -8300,16 +8277,8 @@ impl Renderer {
             bridges,
             copying: None,
             trees: Vec::new(),
-            identity_placements: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("single landmark placement"),
-                contents: bytemuck::cast_slice(&[crate::landmark::Placement::zeroed(); shadow::CASCADES]),
-                usage: wgpu::BufferUsages::VERTEX,
-            }),
-            cascade_numbers: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("cascade numbers"),
-                contents: bytemuck::cast_slice(&std::array::from_fn::<u32, { shadow::CASCADES }, _>(|n| n as u32)),
-                usage: wgpu::BufferUsages::VERTEX,
-            }),
+            identity_placements: queue.buffer(&device, "single landmark placement", bytemuck::cast_slice(&[crate::landmark::Placement::zeroed(); shadow::CASCADES]), wgpu::BufferUsages::VERTEX),
+            cascade_numbers: queue.buffer(&device, "cascade numbers", bytemuck::cast_slice(&std::array::from_fn::<u32, { shadow::CASCADES }, _>(|n| n as u32)), wgpu::BufferUsages::VERTEX),
             landmark_arena,
             caster_batches: Default::default(),
             cleared_cascades: [false; shadow::CASCADES],
@@ -8322,14 +8291,14 @@ impl Renderer {
             instance,
             _memory_ahead: if adapter_info.backend == wgpu::Backend::Vulkan && adapter_info.device_type == wgpu::DeviceType::IntegratedGpu { memory_ahead(&device, ahead) } else { Vec::new() },
             adapter_info,
-            stars: star_buffer(&device, stars),
+            stars: star_buffer(&device, &queue, stars),
             star_count: stars.len() as u32,
             lamps: lamp_buffer(&device, 256),
             landmark_lamps: Default::default(),
             landmark_windows: Default::default(),
             lamp_count: 0,
             device,
-            queue: Queue::new(queue),
+            queue,
             backend,
             config,
             layouts,
@@ -9111,7 +9080,7 @@ impl Renderer {
 
     /// Replaces the stars.
     pub fn set_stars(&mut self, stars: &[Star]) {
-        self.queue.destroy(&std::mem::replace(&mut self.stars, star_buffer(&self.device, stars)));
+        self.queue.destroy(&std::mem::replace(&mut self.stars, star_buffer(&self.device, &self.queue, stars)));
         self.star_count = stars.len() as u32;
     }
 
@@ -9287,7 +9256,7 @@ impl Renderer {
 
     /// Replaces the aircraft's model. On error the current one stays.
     pub fn set_model(&mut self, model: &model::Model) -> Result<(), String> {
-        let old = std::mem::replace(&mut self.aircraft, aircraft(&self.device, &self.layouts.aircraft_group, model)?);
+        let old = std::mem::replace(&mut self.aircraft, aircraft(&self.device, &self.queue, &self.layouts.aircraft_group, model)?);
         [&old.vertices, &old.indices, &old.uniform].into_iter().for_each(|buffer| self.queue.destroy(buffer));
         if let Some(fight) = &mut self.fight {
             // They are of the model that was.
@@ -9307,11 +9276,7 @@ impl Renderer {
     pub fn upload_prepared_tile(&mut self, key: u64, mesh: &TileMesh, prepared: PreparedTile) {
         self.note(format!("tile {key:x}"));
         assert_eq!(mesh.vertices.len(), terrain::VERTICES, "a tile mesh has a fixed shape");
-        let vertices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("tile"),
-            contents: bytemuck::cast_slice(&mesh.vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
+        let vertices = self.queue.buffer(&self.device, "tile", bytemuck::cast_slice(&mesh.vertices), wgpu::BufferUsages::VERTEX);
         let slot = self.slots.take(&self.device);
         let PreparedTile { levels, water, triangle_waters } = prepared;
         let surface = self.device.create_texture(&wgpu::TextureDescriptor {
@@ -9482,7 +9447,7 @@ impl Renderer {
             .iter()
             .zip(slots)
             .map(|(chunk, slot)| {
-                let buffer = |label, contents: &[u8], usage| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage });
+                let buffer = |label, contents: &[u8], usage| self.queue.buffer(&self.device, label, contents, usage);
                 PavedChunk {
                     origin: chunk.origin,
                     vertices: buffer("pavement", &chunk.vertices, wgpu::BufferUsages::VERTEX),
@@ -9598,11 +9563,7 @@ impl Renderer {
         // The landmark's one part's slot (`upload_parts`), for its shadows.
         let slot = self.landmark_arena.held.get(&key).map_or(0, |held| held.parts.0);
         let buffer = |label, contents: &[u8], usage| {
-            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(label),
-                contents,
-                usage,
-            })
+            self.queue.buffer(&self.device, label, contents, usage)
         };
         let uniform = buffer(
             "landmark",
@@ -11665,11 +11626,7 @@ impl Renderer {
                 Some((&all[quadrant * per..(quadrant + 1) * per], &waters[quadrant * count..(quadrant + 1) * count]))
             });
             let split = terrain::split_triangles(&quadrants.collect::<Vec<_>>());
-            let indices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("shore indices"),
-                contents: bytemuck::cast_slice(&split.indices),
-                usage: wgpu::BufferUsages::INDEX,
-            });
+            let indices = self.queue.buffer(&self.device, "shore indices", bytemuck::cast_slice(&split.indices), wgpu::BufferUsages::INDEX);
             let shores = Shores { indices, open: split.open, land: split.land, end: split.indices.len() as u32 };
             if let Some((_, old)) = tile.shores.replace((draw.strides, shores)) {
                 self.queue.destroy(&old.indices);
@@ -12731,7 +12688,7 @@ impl Renderer {
         };
         if self.fight.is_none() {
             let making = self.begin(&OF_COMBAT);
-            self.fight = Some(FightDrawn::new(&self.device, making));
+            self.fight = Some(FightDrawn::new(&self.device, &self.queue, making));
             self.counting.pipelines = None;
             self.note("Air Combat begins".into());
         }
@@ -12745,7 +12702,7 @@ impl Renderer {
         fight.seen.clear();
         for (n, flyer) in shown.flyers.iter().enumerate() {
             if n == fight.flyers.len() {
-                let buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("flyer"), contents: bytemuck::bytes_of(&aircraft.liveries[usize::from(flyer.enemy)]), usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST });
+                let buffer = self.queue.buffer(&self.device, "flyer", bytemuck::bytes_of(&aircraft.liveries[usize::from(flyer.enemy)]), wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
                 let entries = [wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }];
                 let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("flyer"), layout: &self.layouts.aircraft_group, entries: &entries });
                 fight.flyers.push((buffer, group, flyer.enemy));

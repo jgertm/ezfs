@@ -3,7 +3,6 @@
 mod font;
 pub use font::Font;
 
-use wgpu::util::DeviceExt;
 
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
@@ -928,7 +927,7 @@ impl Overlay {
     pub fn draw(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::queue::Queue,
         encoder: &mut wgpu::CommandEncoder,
         output: &wgpu::TextureView,
     ) {
@@ -970,31 +969,19 @@ impl Overlay {
         self.parts.retain(|id, _| put().any(|p| p.id == *id));
         for part in put() {
             self.parts.entry(part.id).or_insert_with(|| {
-                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("UI part"),
-                    contents: bytemuck::cast_slice(&part.vertices),
-                    usage: wgpu::BufferUsages::VERTEX,
-                })
+                queue.buffer(device, "UI part", bytemuck::cast_slice(&part.vertices), wgpu::BufferUsages::VERTEX)
             });
         }
         let size = self.frame.size;
         let wanted: Vec<[f32; 4]> = std::iter::once(STILL).chain(self.frame.parts.iter().map(|(_, _, moved)| moved.map_or(STILL, |m| m.clip_space(size)))).collect();
         if self.places.as_ref().is_none_or(|(had, _)| *had != wanted) {
-            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("UI places"),
-                contents: bytemuck::cast_slice(&wanted),
-                usage: wgpu::BufferUsages::VERTEX,
-            });
+            let buffer = queue.buffer(device, "UI places", bytemuck::cast_slice(&wanted), wgpu::BufferUsages::VERTEX);
             self.places = Some((wanted, buffer));
         }
         let places = &self.places.as_ref().unwrap().1;
         let sheets = (!self.frame.sheets.is_empty()).then(|| {
             let lie: Vec<Sheet> = self.frame.sheets.iter().map(|(.., s)| *s).collect();
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("UI sheets"),
-                contents: bytemuck::cast_slice(&lie),
-                usage: wgpu::BufferUsages::VERTEX,
-            })
+            queue.buffer(device, "UI sheets", bytemuck::cast_slice(&lie), wgpu::BufferUsages::VERTEX)
         });
         if !self.frame.vertices.is_empty() || !self.frame.parts.is_empty() {
             let own = (!self.frame.vertices.is_empty()).then(|| {
@@ -1097,11 +1084,7 @@ impl Overlay {
                 v(x + w, *y, 1.0, 0.0),
                 v(x + w, y + h, 1.0, 1.0),
             ];
-            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("UI image rectangle"),
-                contents: bytemuck::cast_slice(&vertices),
-                usage: wgpu::BufferUsages::VERTEX,
-            });
+            let buffer = queue.buffer(device, "UI image rectangle", bytemuck::cast_slice(&vertices), wgpu::BufferUsages::VERTEX);
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("UI thumbnail"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {

@@ -36,6 +36,34 @@ impl Queue {
         self.thread.wait();
     }
 
+    /// A new buffer with `contents`, and zeros after them to a multiple of 4
+    /// bytes. In a page, `writeBuffer` fills it. Safari 27 sometimes gives an
+    /// empty range for a buffer that is mapped at creation, at the start of a
+    /// page, and wgpu then ends the page with a RangeError:
+    /// <https://github.com/ponkoengine/ponko-website/pull/18>. Thus no code
+    /// maps a buffer at creation (`tests::no_buffer_is_mapped_at_creation`).
+    /// A native program maps it, which does not wait for the thread.
+    pub fn buffer(&self, device: &wgpu::Device, label: &str, contents: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
+        #[cfg(not(target_arch = "wasm32"))]
+        return wgpu::util::DeviceExt::create_buffer_init(device, &wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage });
+        #[cfg(target_arch = "wasm32")]
+        {
+            let whole = contents.len() / 4 * 4;
+            let rest = &contents[whole..];
+            let size = contents.len().next_multiple_of(4) as u64;
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            if whole > 0 {
+                self.queue.write_buffer(&buffer, 0, &contents[..whole]);
+            }
+            if !rest.is_empty() {
+                let mut last = [0; 4];
+                last[..rest.len()].copy_from_slice(rest);
+                self.queue.write_buffer(&buffer, whole as u64, &last);
+            }
+            buffer
+        }
+    }
+
     /// Frees a buffer on the GPU now, and not when its handle is collected. A
     /// browser frees a dropped buffer only once JavaScript collects its
     /// handle, which it does when it pleases (wgpu's WebGPU backend does not
@@ -148,6 +176,21 @@ mod tests {
         wanted.backend_options.noop = wgpu::NoopBackendOptions::enabled();
         let adapter = block_on(wgpu::Instance::new(wanted).request_adapter(&Default::default())).unwrap();
         Queue::new(block_on(adapter.request_device(&Default::default())).unwrap().1)
+    }
+
+    /// Safari can give an empty range for such a buffer (`Queue::buffer`).
+    /// This file has the one exception, for a native program.
+    #[test]
+    fn no_buffer_is_mapped_at_creation() {
+        let sources: Vec<_> = std::fs::read_dir("render/src").unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.is_file() && !path.ends_with("queue.rs")).collect();
+        assert!(sources.iter().any(|path| path.ends_with("gpu.rs")));
+        for path in sources {
+            let source = std::fs::read_to_string(&path).unwrap();
+            for (n, line) in source.lines().enumerate() {
+                let maps = ["create_buffer_init", "mapped_at_creation: true", "StagingBelt"].iter().any(|call| line.contains(call));
+                assert!(!maps, "{}:{}: use `Queue::buffer`: {line}", path.display(), n + 1);
+            }
+        }
     }
 
     /// A job that takes a while and then says its number.

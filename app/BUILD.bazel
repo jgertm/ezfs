@@ -1078,6 +1078,29 @@ browser_test(
     ],
 )
 
+# The page in a Safari whose mapped buffers are empty (tests/safari_buffers.rs).
+browser_test(
+    name = "safari_buffers_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/safari_buffers.rs",
+    ],
+    crate_root = "tests/safari_buffers.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    size = "large",
+    tags = [
+        "cpu:8",
+        "manual",
+    ],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
 # Pictures of the page in each other language, by touch at the sizes of an
 # iPad and a phone. For the translator; nothing is built from them: manual.
 [

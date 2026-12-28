@@ -161,7 +161,8 @@ rust_test(
     compile_data = [":shaders"],
     crate = ":render",
     crate_features = ["naga"],
-    data = ["//assets/waves:tiles"],
+    # queue.rs reads the crate's sources.
+    data = ["//assets/waves:tiles"] + glob(["src/*.rs"]),
     edition = "2024",
     env = {"WAVE_TILES": "$(rootpath //assets/waves:tiles)"},
     deps = ["//geodesy"],
