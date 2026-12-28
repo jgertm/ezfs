@@ -391,6 +391,34 @@ pub fn climb(world: &World, flight: Flight, heading: f64, ias: f64, altitude: f6
     )
 }
 
+/// On final down the way to a runway at the airspeed `ias`, the flaps as they
+/// are, until `out` m from its threshold: the nose for the airspeed, the
+/// power for the height.
+pub fn approach(world: &World, flight: Flight, way: &crate::arrival::Arrival, ias: f64, out: f64) -> Result<Flight, String> {
+    let start = see(world, &flight);
+    let from = Climbing { hand: Hand::on(&flight.controls), straight: Straight::from(&flight, way.site.heading), aim: start.telemetry.pitch, ias: start.telemetry.ias };
+    fly(
+        world,
+        flight,
+        (from, 0.6 * flight.controls.throttle),
+        300.0,
+        "on final",
+        |(mind, power), seen| {
+            let t = &seen.telemetry;
+            let (now, _) = way.over(seen.state.pos);
+            let low = way.height(now) - (t.altitude - way.field);
+            let sinks = -t.ias * way.slope.tan() + (low / 6.0).clamp(-1.5, 1.5) - t.vertical_speed;
+            let power = (power + 0.03 * sinks * FRAME).clamp(0.0, 1.0);
+            let ahead = t.ias + 4.0 * (t.ias - mind.ias) / FRAME;
+            let aim = (mind.aim + 0.004 * (ahead - ias) * FRAME).clamp(CLIMB_ATTITUDES.0, CLIMB_ATTITUDES.1);
+            let (hand, pitch) = mind.hand.hold(seen, aim);
+            let (straight, roll, yaw) = mind.straight.hold(seen);
+            ((Climbing { hand, straight, aim, ias: t.ias }, power), Wanted { pitch, roll, yaw, throttle: (power + 0.06 * sinks).clamp(0.0, 1.0), brake: false })
+        },
+        |seen| way.over(seen.state.pos).0 <= out,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

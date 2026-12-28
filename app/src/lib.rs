@@ -186,8 +186,8 @@ fn sea_level_there(app: &mut App) -> bool {
     let at = sim::geodesy::from_ecef(app.flight.state.pos);
     let (lat, lon) = (at.lat.to_degrees(), at.lon.to_degrees());
     let mut wanted = sea::wanted(lat, lon, at.height + SEA_ABOVE);
-    if let Some(placing) = app.placing {
-        wanted.extend(placing.all_points(app, &app.terrain.borrow().tiles).iter().flat_map(|&(lat, lon)| sea::wanted(lat, lon, 0.0)));
+    if places(app) {
+        wanted.extend(places_at(app, &app.terrain.borrow().tiles).iter().flat_map(|&(lat, lon)| sea::wanted(lat, lon, 0.0)));
     }
     let flown = app.completed && !app.still && !app.driven && !app.flight.paused;
     app.sea.take(&mut app.geoid, flown);
@@ -224,7 +224,7 @@ fn stop(_app: &mut App, why: &str) {
 /// Why a flight that waits for its ground would wait for ever: a file of
 /// the ground under it, or where it is to be placed, has failed.
 fn ground_lost(app: &App, cache: &tiles::TileCache, at: &sim::Telemetry) -> Option<String> {
-    let points = app.placing.map_or_else(|| vec![(at.lat.to_degrees(), at.lon.to_degrees())], |placing| placing.all_points(app, &cache.tiles));
+    let points = if places(app) { places_at(app, &cache.tiles) } else { vec![(at.lat.to_degrees(), at.lon.to_degrees())] };
     points.iter().find_map(|&(lat, lon)| cache.failure(lat, lon)).map(String::from)
 }
 
@@ -372,6 +372,8 @@ struct App {
     /// Palo Alto's runways, from its own file: the airport of a start
     /// that names none.
     home: airport::Airport,
+    /// The airport that the tutorial lands at, and its runway.
+    lands: tutorial::Lands,
     /// The index of airports, once it has been fetched, and whether it
     /// is being (`session::index`).
     index: Option<Rc<session::index::Index>>,
@@ -1222,6 +1224,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     let unseen = unseen_now(app);
     let noiseless = !cloud_noise(app);
     let cache = app.terrain.borrow();
+    let lands = *tutorial::site(app);
+    let unplaced = app.placing.is_some() || !ground_at_places(app, &cache.tiles);
     let combat = app.combat.take();
     let smoke = std::mem::take(&mut app.burning);
     let inputs = Inputs::new(&app.keys, &app.pads).at(duty);
@@ -1234,7 +1238,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
         let complete = cache.tiles.is_complete(before.lat.to_degrees(), before.lon.to_degrees());
-        let waiting = (!complete && before.height < TERRAIN_NEEDED_BELOW) || app.placing.is_some() || (noiseless && app.flight.weather.clouds.any());
+        let waiting = (!complete && before.height < TERRAIN_NEEDED_BELOW) || unplaced || (noiseless && app.flight.weather.clouds.any());
         let waiting = app.replay_waiting.unwrap_or(waiting);
         // An open menu holds the flight, as a pause does. A tutorial
         // flies the frame itself (`session::tutorial::frame`).
@@ -1242,7 +1246,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             Some(run) if !waiting && !app.replay_hold => {
                 let world = session::pilot::World { aircraft: &app.aircraft, earth, site: &app.site };
                 let run = session::tutorial::Run { family, ..run };
-                let (run, flight) = session::tutorial::frame(&world, session::tutorial::field(&world), &run, &app.flight, &inputs, &asked, dt);
+                let (run, flight) = session::tutorial::frame(&world, &lands, &run, &app.flight, &inputs, &asked, dt);
                 (flight, Some(run))
             }
             run if waiting || app.pause.is_some() || app.replay_hold || lesson::stands(&app.lesson) => (app.flight, run),
@@ -1332,7 +1336,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         heard.0.blasts = ending::heard(&flight, app.cause, heard.0.blasts);
         (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), sim::telemetry::drive(&app.aircraft, earth, &flight.state, &flight.controls), load_factor, waiting, datum_height, camera_height, heard, passing, run, lesson, combat, sight, smoke)
     });
-    let held = app.placing.is_some() || telemetry.height < TERRAIN_NEEDED_BELOW;
+    let held = places(app) || telemetry.height < TERRAIN_NEEDED_BELOW;
     let lost = if waiting && held && app.pause.is_none() { ground_lost(app, &cache, &telemetry) } else { None };
     (app.combat, app.sight, app.burning) = (combat, sight, smoke);
     app.gaze = Some((view.camera_pos, view.camera_rot.as_dquat() * -glam::DVec3::Z));
@@ -1408,8 +1412,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         telemetry.lon.to_degrees(),
         TERRAIN_REACH,
     );
-    if let Some(placing) = app.placing {
-        for (lat, lon) in placing.all_points(app, &cache.tiles) {
+    if places(app) {
+        for (lat, lon) in places_at(app, &cache.tiles) {
             for id in cache.tiles.candidates(lat, lon) {
                 if !needed.contains(&id) {
                     needed.push(id);
@@ -3066,11 +3070,27 @@ fn begun(app: &App, earth: &Earth, placing: Placing, made: flight::Flight) -> fl
     }
 }
 
+/// Whether the flight is to be put at a place: a start, or a step of the
+/// tutorial.
+fn places(app: &App) -> bool {
+    app.placing.is_some() || !tutorial::ground_points(app).is_empty()
+}
+
+/// Where the ground must be the finest for it, degrees.
+fn places_at(app: &App, tiles: &terrain::Tiles) -> Vec<(f64, f64)> {
+    app.placing.map(|placing| placing.all_points(app, tiles)).unwrap_or_default().into_iter().chain(tutorial::ground_points(app)).collect()
+}
+
+/// Whether it is, and the geoid there.
+fn ground_at_places(app: &App, tiles: &terrain::Tiles) -> bool {
+    places_at(app, tiles).iter().all(|&(lat, lon)| tiles.is_complete(lat, lon) && app.geoid.has(terrain::GeoidTile::at(lat, lon)))
+}
+
 /// Makes a start again once the finest terrain it stands on has come.
 fn place_again(app: &mut App) {
     let Some(placing) = app.placing else { return };
     let cache = app.terrain.borrow();
-    if !placing.all_points(app, &cache.tiles).iter().all(|&(lat, lon)| cache.tiles.is_complete(lat, lon) && app.geoid.has(terrain::GeoidTile::at(lat, lon))) {
+    if !ground_at_places(app, &cache.tiles) {
         return;
     }
     let highest = match (placing, app.beginning) {
@@ -3593,7 +3613,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         }
     };
     let placed = async {
-        let ((entries, entry, text, model), terrain, home, index) = futures_util::future::try_join4(load_aircraft(&start), terrain, assets::load_text(assets::AIRPORT), index).await?;
+        let ((entries, entry, text, model), terrain, home, index, lands) = futures_util::future::try_join5(load_aircraft(&start), terrain, assets::load_text(assets::AIRPORT), index, tutorial::lands()).await?;
         let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;
         let base = start.settings.armed(&base).map_err(error)?;
         let model = breaking::breakable(model, &base);
@@ -3632,7 +3652,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
                 futures_util::future::try_join(ground, sea::load(wanted)).await.map(|(_, geoid)| geoid)
             })
         };
-        Ok::<_, platform::Error>(((entries, entry, text, model, terrain, home, index, base, loaded, loads, chosen, restored), ground))
+        Ok::<_, platform::Error>(((entries, entry, text, model, terrain, home, lands, index, base, loaded, loads, chosen, restored), ground))
     };
     // The clouds' noise is one of the start's files only under a sky
     // with cloud: a clear one asks for it once its picture is complete
@@ -3665,7 +3685,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         let large = large.as_mut().take_output().expect("taken once")?;
         Ok::<_, platform::Error>((placed, large, ground))
     };
-    let (((entries, entry, text, model, terrain, home, index, base, loaded, loads, chosen, restored), ((cloud_noise, wave_tiles), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, land)), mut ground), ()) =
+    let (((entries, entry, text, model, terrain, home, lands, index, base, loaded, loads, chosen, restored), ((cloud_noise, wave_tiles), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, land)), mut ground), ()) =
         beside(making.as_mut(), futures_util::future::try_join(downloads, offered)).await?;
     mark(&window, "assets");
     audio.set_aircraft(&base, &text);
@@ -3791,6 +3811,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         runway,
         site,
         home,
+        lands,
         index,
         index_asked: false,
         cause: None,

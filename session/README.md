@@ -30,6 +30,19 @@ For example, a stall gives `LOC-I`, although the aircraft then hits the ground.
 
 `//session:cause_test` flies aircraft to a crash and compares the code of each. Pairs of flights look the same at the end but have different causes.
 
+## The tutorial
+
+[tutorial.rs](src/tutorial.rs) flies the learner from Palo Alto to a stop at San Carlos. [tutorial.md](src/tutorial.md) holds each word and its source.
+[arrival.rs](src/arrival.rs) makes the way to the runway and coaches on it. It compares the height, the airspeed, and the track with their ranges.
+The coach gives one correction at a time. The correction stays until it has had time to work.
+
+- The way is a straight-in final. The learner needs no traffic pattern and has the longest time to settle.
+- A go-around leads into the traffic pattern, on the side that the FAA publishes.
+- The FAA airport data gives the runway, the glide slope, and the pattern. The real calm-wind runway at San Carlos is 12. The tutorial uses 30.
+- The tutorial flies one route, in the 172, in calm air. It has no radio, no controller, and no other traffic. The way stays below the San Francisco Class B airspace.
+
+`//session:tutorial_test` flies careful and clumsy learners along the whole way. The clumsy learners do only what the words say.
+
 ## The pilot's eyes
 
 A pull drains the blood from the head of the pilot. The colour goes first, then the edge of the view, then its middle.

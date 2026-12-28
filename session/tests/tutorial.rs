@@ -1,14 +1,17 @@
 //! The tutorial flown from start to end through `tutorial::frame`, the
 //! page's own frame step, from Palo Alto's runway 31 over an earth with
-//! no terrain: by a careful learner, and by sloppy ones who wander off
-//! the heading, level off anywhere from 600 to 1500 ft and never quite
-//! level the wings, with no mistake. Also: every step's start holds
+//! no terrain, to a stop on San Carlos's 30: by a careful learner, and by
+//! sloppy ones who wander off the heading, level off anywhere from 600 to
+//! 1500 ft, never quite level the wings, and on the way down do only what
+//! the coach says, late and by too much. With no mistake; one who comes in
+//! too high goes around and lands. Also: every step's start holds
 //! hands off without a mistake, a short press of the Actions button in
 //! the autopilot step closes the list it opens, and a crash or the
 //! wheels off the pavement starts the step again.
 
 use input::Keys;
 use session::airport::{Airport, Site};
+use session::arrival::Advice;
 use session::flight::Flight;
 use session::pilot::{FRAME, Hand, Seen, Straight, Wanted, World, hands, see, turned};
 use session::tutorial::{self, Asked, Done, Family, Place, Run, STEPS};
@@ -20,6 +23,12 @@ const KNOT: f64 = 1852.0 / 3600.0;
 fn aircraft() -> Aircraft {
     let path = "assets/aircraft/c172sp/flight.json";
     Aircraft::from_json(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// San Carlos's runway 30, as the page reads it.
+fn runway_30() -> Site {
+    static SITE: std::sync::OnceLock<Site> = std::sync::OnceLock::new();
+    *SITE.get_or_init(|| Airport::from_json(&std::fs::read_to_string("assets/airports/ksql.runways.json").unwrap()).unwrap().takeoff(tutorial::LANDS.1).unwrap())
 }
 
 fn runway_31() -> Site {
@@ -34,8 +43,9 @@ enum Style {
     Careful,
     /// The turn held on to `overshoot` degrees, the wings left `bank`
     /// degrees off level after it, and the climb stopped at `level`
-    /// ft, after an overshoot.
-    Sloppy { overshoot: f64, bank: f64, level: f64 },
+    /// ft, after an overshoot. On the way down, the throttle moved by
+    /// `power` at a time.
+    Sloppy { overshoot: f64, bank: f64, level: f64, power: f64 },
 }
 
 /// What the learner remembers within a step.
@@ -50,11 +60,17 @@ struct Mind {
     height: f64,
     /// The step's phase, and the frames in it.
     phase: (usize, usize),
+    /// On the way down: the attitude and the power held, and the advice
+    /// that is heard, with the frames since.
+    aim: f64,
+    ias: f64,
+    power: f64,
+    heard: (Option<Advice>, usize),
 }
 
 impl Mind {
     fn new(step: usize, flight: &Flight, heading: f64) -> Mind {
-        Mind { step, hand: Hand::on(&flight.controls), straight: Straight::from(flight, heading), frames: 0, keep: 0.0, height: 0.0, phase: (0, 0) }
+        Mind { step, hand: Hand::on(&flight.controls), straight: Straight::from(flight, heading), frames: 0, keep: 0.0, height: 0.0, phase: (0, 0), aim: 0.0, ias: 0.0, power: 0.0, heard: (None, 0) }
     }
 }
 
@@ -73,7 +89,7 @@ fn learn(world: &World, style: Style, run: &Run, flight: &Flight, mind: Mind) ->
     let seen = see(world, flight);
     let t = &seen.telemetry;
     let p = &run.progress;
-    let mut mind = if mind.step == p.step { mind } else { Mind { keep: t.heading, height: t.altitude, ..Mind::new(p.step, flight, world.site.heading) } };
+    let mut mind = if mind.step == p.step { mind } else { Mind { keep: t.heading, height: t.altitude, aim: t.pitch, ias: t.ias, power: flight.controls.throttle, ..Mind::new(p.step, flight, if p.step >= tutorial::named("join").unwrap() { runway_30().heading } else { world.site.heading }) } };
     mind.frames += 1;
     mind.phase = if mind.phase.0 == p.phase { (p.phase, mind.phase.1 + 1) } else { (p.phase, 1) };
     // A card: read, and on.
@@ -114,11 +130,11 @@ fn learn(world: &World, style: Style, run: &Run, flight: &Flight, mind: Mind) ->
             let (hand, pitch) = mind.hand.hold(&seen, 0.12);
             mind.hand = hand;
             let wanted = match style {
-                Style::Careful => if p.ways[1] { 0.0 } else { -0.42 },
+                Style::Careful => if p.ways[1] { 0.0 } else { 0.42 },
                 // Banked on well past the change the step asks for,
                 // then rolled out short of level.
                 Style::Sloppy { overshoot, bank, .. } => {
-                    if -turned(mind.keep, t.heading) < overshoot.to_radians() { -0.45 } else { -bank.to_radians() }
+                    if turned(mind.keep, t.heading) < overshoot.to_radians() { 0.45 } else { bank.to_radians() }
                 }
             };
             Wanted { pitch, roll: bank(&seen, wanted), throttle: 1.0, ..idle }
@@ -126,7 +142,7 @@ fn learn(world: &World, style: Style, run: &Run, flight: &Flight, mind: Mind) ->
         "level" => {
             let (feet, off) = match style {
                 Style::Careful => (tutorial::LEVEL, 0.0),
-                Style::Sloppy { bank, level, .. } => (level, -bank.to_radians()),
+                Style::Sloppy { bank, level, .. } => (level, bank.to_radians()),
             };
             let error = feet * 0.3048 - t.altitude;
             // A pitch for the vertical speed the error wants: a sloppy
@@ -179,18 +195,105 @@ fn learn(world: &World, style: Style, run: &Run, flight: &Flight, mind: Mind) ->
             asked.paused = (30..60).contains(&mind.frames);
             return (mind, Keys::new(), asked);
         }
+        "join" | "approach" | "final" | "land" | "stop" | "around" => arrive(style, run, &seen, &mut mind),
         other => panic!("no learner for {other}"),
     };
     (mind, hands(&wanted, &flight.controls), asked)
 }
 
+/// On the way to San Carlos. A careful learner holds the coach's gauges in
+/// their middle; a sloppy one does what the words say, half a second
+/// late, by steps, and nothing else.
+fn arrive(style: Style, run: &Run, seen: &Seen, mind: &mut Mind) -> Wanted {
+    let (t, p) = (&seen.telemetry, &run.progress);
+    let name = STEPS[p.step].name;
+    let idle = Wanted { pitch: 0.0, roll: 0.0, yaw: 0.0, throttle: seen.controls.throttle, brake: false };
+    if name == "stop" {
+        let (straight, _, yaw) = mind.straight.hold(seen);
+        mind.straight = straight;
+        return Wanted { throttle: 0.0, brake: p.phase == 1, yaw, ..idle };
+    }
+    if name == "around" {
+        let aim = if t.ias < 58.0 * KNOT { 0.03 } else { 0.10 + 0.01 * (t.ias / KNOT - 70.0) };
+        let (hand, pitch) = mind.hand.hold(seen, aim.clamp(0.0, 0.2));
+        mind.hand = hand;
+        let to = turned(t.heading, runway_30().heading);
+        let turns = matches!(p.coach.said.advice, Some(Advice::Left | Advice::Right));
+        return Wanted { pitch, roll: bank(seen, if turns || matches!(style, Style::Careful) { to.clamp(-0.3, 0.3) } else { 0.0 }), throttle: 1.0, ..idle };
+    }
+    if name == "land" && p.phase > 0 {
+        // The nose up slowly, to eight degrees.
+        mind.aim = (mind.aim + if p.phase == 2 { 0.035 } else { 0.01 } * FRAME).min(0.14);
+        let (hand, pitch) = mind.hand.hold(seen, mind.aim);
+        mind.hand = hand;
+        // To the centre line, as anyone does who sees the runway.
+        let lean = p.coach.seen.map_or(0.0, |[.., track]| (-1.0 * track.now).clamp(-0.1, 0.1));
+        return Wanted { pitch, roll: bank(seen, lean), throttle: 0.0, ..idle };
+    }
+    let Some([height, speed, track]) = p.coach.seen else { return Wanted { pitch: if name == "join" { 0.2 } else { 0.0 }, ..idle } };
+    let lean = (-1.5 * track.now).clamp(-0.35, 0.35);
+    let middle = |r: &session::coach::Range| (r.low + r.high) / 2.0;
+    match style {
+        Style::Careful => {
+            // Level round the pattern, where the middle is under the way.
+            let margin = 12.0 + 0.0105 * p.coach.left;
+            let level = height.high - height.low < 1.5 * margin && p.coach.left > 5000.0;
+            let over = height.now - if level { middle(&height) } else { height.high - margin };
+            // Down as the way goes, and a little more or less to come onto it.
+            let sinks = t.vertical_speed + if level { 0.0 } else { t.ias * if p.coach.left > 5000.0 { 0.073 } else { 0.052 } } + (over / 8.0).clamp(-1.5, 1.5);
+            mind.power = (mind.power - 0.03 * sinks * FRAME).clamp(0.0, 1.0);
+            let throttle = (mind.power - 0.06 * sinks).clamp(0.0, 1.0);
+            mind.aim = (mind.aim + 0.004 * (t.ias + 4.0 * (t.ias - mind.ias) / FRAME - middle(&speed)) * FRAME).clamp(-0.15, 0.15);
+            mind.ias = t.ias;
+            let (hand, pitch) = mind.hand.hold(seen, mind.aim);
+            mind.hand = hand;
+            Wanted { pitch, roll: bank(seen, lean), throttle, ..idle }
+        }
+        Style::Sloppy { power, bank: leans, .. } => {
+            let said = p.coach.said.advice;
+            mind.heard = if mind.heard.0 == said { (said, mind.heard.1 + 1) } else { (said, 0) };
+            // Half a second to read; then again if it is still said after three and a half.
+            let does = mind.heard.1 >= 30 && (mind.heard.1 - 30) % 210 == 0;
+            if does {
+                match said {
+                    Some(Advice::HighPower | Advice::FastPower | Advice::Floats) => mind.power -= power,
+                    Some(Advice::LowPower | Advice::SlowPower | Advice::Sinks) => mind.power += power,
+                    Some(Advice::HighNose | Advice::Climbs | Advice::SlowNose) => mind.aim -= 0.035,
+                    Some(Advice::LowNose | Advice::FastNose) => mind.aim += 0.035,
+                    _ => {}
+                }
+                // The step's own words: less power, and the nose for the airspeed.
+                if said.is_none() && p.phase < 2 && !matches!(name, "join" | "land") && mind.heard.1 < 60 {
+                    mind.power -= 0.1;
+                }
+                mind.power = mind.power.clamp(0.0, 1.0);
+            }
+            if name == "join" && mind.phase == (1, 60) {
+                mind.power -= 0.25;
+            }
+            // A turn, banked by hand, until HDG shows what was said.
+            let to = turned(t.heading, p.coach.heading);
+            let turns = mind.heard.1 >= 30 && matches!(said, Some(Advice::Left | Advice::Right)) && to.abs() > 0.05;
+            // Over the last of it a pilot sees the runway.
+            let roll = bank(seen, if name == "land" { lean.clamp(-0.12, 0.12) } else if turns { (2.0 * to).clamp(-0.33, 0.33) } else { (0.1 * leans).to_radians() });
+            let (hand, pitch) = mind.hand.hold(seen, mind.aim);
+            mind.hand = hand;
+            Wanted { pitch, roll, throttle: mind.power, ..idle }
+        }
+    }
+}
+
 /// Flies the tutorial from `step` until it ends, at most `within`
 /// seconds; returns the run and the steps seen, in order.
 fn fly(world: &World, style: Style, family: Family, step: usize, within: f64) -> Result<(Run, Vec<usize>, Flight), String> {
-    let field = tutorial::field(world);
-    let start = tutorial::place(world, &Flight::on_runway(world.aircraft, world.earth, world.site), STEPS[step].from)?;
+    fly_on(world, style, family, step, tutorial::place(world, &runway_30(), &Flight::on_runway(world.aircraft, world.earth, world.site), STEPS[step].from)?, within)
+}
+
+/// The same from the flight `start`.
+fn fly_on(world: &World, style: Style, family: Family, step: usize, start: Flight, within: f64) -> Result<(Run, Vec<usize>, Flight), String> {
     let mut run = tutorial::start(world, step, family, &start);
     let (mut flight, mut mind, mut seen) = (start, Mind::new(step, &start, world.site.heading), vec![step]);
+    let mut last = (usize::MAX, 0, None);
     for _ in 0..(within / FRAME) as usize {
         if run.ended {
             return Ok((run, seen, flight));
@@ -204,17 +307,30 @@ fn fly(world: &World, style: Style, family: Family, step: usize, within: f64) ->
             ("trim", (0, 30)) => Some(input::Command::LevelTrim),
             ("flaps", (1, 30)) => Some(input::Command::FlapsDown),
             ("flaps", (3, 30)) => Some(input::Command::FlapsUp),
+            ("approach", (1, 30)) | ("final", (1, 30 | 60)) => Some(input::Command::FlapsDown),
+            ("around", (1, 30)) | ("around", (3, 30 | 60 | 90)) => Some(input::Command::FlapsUp),
             _ => None,
         };
         if let Some(command) = press {
             flight = session::flight::apply(world.aircraft, world.earth, world.site, &flight, command);
         }
         let flight_paused = Flight { paused: asked.paused, ..flight };
-        (run, flight) = tutorial::frame(world, field, &run, &flight_paused, &inputs, &asked, FRAME);
+        (run, flight) = tutorial::frame(world, &runway_30(), &run, &flight_paused, &inputs, &asked, FRAME);
         flight.paused = false;
         if run.again > 0.0 {
             let t = see(world, &flight).telemetry;
             return Err(format!("a mistake in {}: {:.1} m/s, {:.0} m up, bank {:.0}, pitch {:.0}", STEPS[run.progress.step].name, t.ias, t.height, t.roll.to_degrees(), t.pitch.to_degrees()));
+        }
+        // Every ten seconds of the way down, with every change of the words.
+        let coach = &run.progress.coach;
+        if let Some([height, speed, track]) = coach.seen {
+            let told = (run.progress.step, run.progress.phase, coach.said.advice);
+            if told != last || ((flight.state.time * 6.0) as usize) % 60 == 0 && ((flight.state.time - FRAME) * 6.0) as usize % 60 != 0 {
+                let t = see(world, &flight).telemetry;
+                let (out, right) = tutorial::arrival(world, &runway_30()).over(flight.state.pos);
+                println!("      {:>5.0} s {:?} {:?}: {out:.0} m out, {right:.0} right, {:.0} to go; {:.0} ft ({:.1}), {:.0} kt ({:.1}), HDG {:.0} to {} ({:.1}), {:.0} fpm, throttle {:.2}, flaps {:.2}", flight.state.time, coach.said.advice, run.progress.phase, coach.left, height.now / 0.3048, height.place(), speed.now / KNOT, speed.place(), t.heading.to_degrees(), tutorial::heading(coach.heading), track.place(), t.vertical_speed / 0.3048 * 60.0, flight.controls.throttle, flight.controls.flaps);
+                last = told;
+            }
         }
         if seen.last() != Some(&run.progress.step) {
             let t = see(world, &flight).telemetry;
@@ -225,13 +341,24 @@ fn fly(world: &World, style: Style, family: Family, step: usize, within: f64) ->
     Err(format!("not done after {within} s, in {}", STEPS[run.progress.step].name))
 }
 
+/// The steps of a flight without a go-around.
+fn in_order() -> Vec<usize> {
+    (0..STEPS.len()).filter(|&n| !STEPS[n].aside).collect()
+}
+
+/// It stands on San Carlos's runway.
+fn lands(flight: &Flight) {
+    assert!(runway_30().holds(sim::geodesy::from_ecef(flight.state.pos)) && flight.state.vel.length() < 0.5 && !flight.state.crashed);
+}
+
 #[test]
 fn a_learner_at_the_keyboard_flies_the_whole_tutorial() -> Result<(), String> {
     let (ac, site) = (aircraft(), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
-    let (run, seen, _) = fly(world, Style::Careful, Family::Keys, 0, 600.0)?;
+    let (run, seen, flight) = fly(world, Style::Careful, Family::Keys, 0, 1200.0)?;
     assert!(run.ended);
-    assert_eq!(seen, (0..STEPS.len()).collect::<Vec<_>>());
+    assert_eq!(seen, in_order());
+    lands(&flight);
     assert_eq!(run.mistakes, 0);
     Ok(())
 }
@@ -241,16 +368,37 @@ fn sloppy_learners_fly_the_whole_tutorial_without_a_mistake() -> Result<(), Stri
     let (ac, site) = (aircraft(), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
     let styles = [
-        Style::Sloppy { overshoot: 50.0, bank: 12.0, level: 600.0 },
-        Style::Sloppy { overshoot: 45.0, bank: -10.0, level: 1500.0 },
-        Style::Sloppy { overshoot: 12.0, bank: 15.0, level: 1100.0 },
+        Style::Sloppy { overshoot: 50.0, bank: 12.0, level: 600.0, power: 0.12 },
+        Style::Sloppy { overshoot: 45.0, bank: -10.0, level: 1500.0, power: 0.08 },
+        Style::Sloppy { overshoot: 12.0, bank: 15.0, level: 1100.0, power: 0.16 },
     ];
     for style in styles {
-        let (run, seen, flight) = fly(world, style, Family::Keys, 0, 900.0).map_err(|e| format!("{style:?}: {e}"))?;
-        let t = see(world, &flight).telemetry;
-        println!("{style:?}: ends {:.0} degrees from the runway's heading at {:.0} ft", turned(site.heading, t.heading).to_degrees(), t.altitude / 0.3048);
-        assert!(run.ended && run.mistakes == 0, "{style:?}");
-        assert_eq!(seen, (0..STEPS.len()).collect::<Vec<_>>(), "{style:?}");
+        let (run, seen, flight) = fly(world, style, Family::Keys, 0, 1500.0).map_err(|e| format!("{style:?}: {e}"))?;
+        lands(&flight);
+        assert!(run.ended && run.mistakes == 0 && run.arounds <= 1, "{style:?}: {} go-arounds", run.arounds);
+        println!("{style:?}: {:.1} min, {} go-arounds", flight.state.time / 60.0, run.arounds);
+        let first: Vec<usize> = seen.iter().enumerate().filter(|(i, n)| !seen[..*i].contains(n) && !STEPS[**n].aside).map(|(_, n)| *n).collect();
+        assert_eq!(first, in_order(), "{style:?}");
+    }
+    Ok(())
+}
+
+/// Come in too high, both kinds of learner go around, fly the pattern and
+/// land: the careful one at once.
+#[test]
+fn an_approach_that_is_too_high_goes_around_and_lands() -> Result<(), String> {
+    let (ac, site) = (aircraft(), runway_31());
+    let world = &World { aircraft: &ac, earth: EARTH, site: &site };
+    let at = |name: &str| tutorial::named(name).unwrap();
+    for style in [Style::Careful, Style::Sloppy { overshoot: 0.0, bank: 12.0, level: 0.0, power: 0.12 }] {
+        let mut start = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), Place::Final { out: 1300.0, knots: 75.0, flaps: 1.0 / 3.0 })?;
+        start.state.pos += start.state.pos.normalize() * 80.0;
+        let (run, seen, flight) = fly_on(world, style, Family::Keys, at("final"), start, 900.0).map_err(|e| format!("{style:?}: {e}"))?;
+        lands(&flight);
+        let most = if matches!(style, Style::Careful) { 1 } else { 2 };
+        assert!(run.mistakes == 0 && (1..=most).contains(&run.arounds), "{style:?}: {} mistakes, {} go-arounds", run.mistakes, run.arounds);
+        let around = seen.iter().rposition(|&n| n == at("around")).unwrap();
+        assert_eq!(seen[around..], ["around", "join", "approach", "final", "land", "stop"].map(at), "{style:?}");
     }
     Ok(())
 }
@@ -268,10 +416,10 @@ fn the_climb_ends_where_the_level_step_can() {
 fn the_tap_step_is_for_keys_alone() -> Result<(), String> {
     let (ac, site) = (aircraft(), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
-    let (_, seen, _) = fly(world, Style::Careful, Family::Pad, 0, 600.0)?;
+    let (_, seen, _) = fly(world, Style::Careful, Family::Pad, 0, 1200.0)?;
     let tap = tutorial::named("tap").unwrap();
     assert!(!seen.contains(&tap));
-    assert_eq!(seen.len(), STEPS.len() - 1);
+    assert_eq!(seen.len(), in_order().len() - 1);
     Ok(())
 }
 
@@ -280,20 +428,29 @@ fn every_step_starts_in_its_place_and_holds_there_hands_off() -> Result<(), Stri
     let (ac, site) = (aircraft(), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
     let field = tutorial::field(world);
+    let way = tutorial::arrival(world, &runway_30());
     for (n, step) in STEPS.iter().enumerate() {
-        let flight = tutorial::place(world, &Flight::on_runway(&ac, EARTH, &site), step.from)?;
+        let flight = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), step.from)?;
         let t = see(world, &flight).telemetry;
         let (_, across) = tutorial::on_runway(world, flight.state.pos);
-        assert!(across.abs() < if matches!(step.from, Place::Slow { .. } | Place::Stalled) { 100.0 } else { 3.0 }, "{}: starts {across:.1} m off the centre line", step.name);
-        assert!(turned(site.heading, t.heading).abs() < if matches!(step.from, Place::Slow { .. } | Place::Stalled) { 0.35 } else { 0.1 }, "{}: starts pointing off the runway", step.name);
+        if matches!(step.from, Place::Runway | Place::Rolling { .. } | Place::Climbing { .. }) {
+            assert!(across.abs() < 3.0, "{}: starts {across:.1} m off the centre line", step.name);
+            assert!(turned(site.heading, t.heading).abs() < 0.1, "{}: starts pointing off the runway", step.name);
+        }
         match step.from {
             Place::Runway => assert!(t.on_ground && t.ias < 1.0, "{}", step.name),
             Place::Rolling { knots } => assert!(t.on_ground && (t.ias / KNOT - knots).abs() < 2.0, "{}: {} kt", step.name, t.ias / KNOT),
             Place::Climbing { feet } => assert!(!t.on_ground && ((t.altitude - field) / 0.3048 - feet).abs() < 20.0, "{}", step.name),
-            Place::Cruise { .. } | Place::Slow { .. } | Place::Holding => {
+            Place::Cruise { .. } | Place::Slow { .. } | Place::Holding | Place::Inbound => {
                 let knots = if let Place::Slow { knots } = step.from { knots } else { 95.0 };
                 println!("{}: {:.1} kt, {:.0} ft, {:.0} fpm, trim {:.2}, throttle {:.2}", step.name, t.ias / KNOT, t.altitude / 0.3048, t.vertical_speed / 0.3048 * 60.0, flight.controls.trim, flight.controls.throttle);
                 assert!((t.ias / KNOT - knots).abs() < 2.0 && (t.altitude / 0.3048 - tutorial::HIGH).abs() < 50.0 && t.vertical_speed.abs() < 1.5, "{}", step.name);
+            }
+            Place::Final { out, knots, flaps } => {
+                let (at, right) = way.over(flight.state.pos);
+                let off = t.altitude - way.field - way.height(at);
+                println!("{}: {at:.0} m out, {right:.1} m right, {off:.1} m off the slope, {:.1} kt, {:.0} fpm, throttle {:.2}", step.name, t.ias / KNOT, t.vertical_speed / 0.3048 * 60.0, flight.controls.throttle);
+                assert!((at - out).abs() < 5.0 && right.abs() < 5.0 && off.abs() < 6.0 && (t.ias / KNOT - knots).abs() < 3.0 && flight.controls.flaps == flaps, "{}", step.name);
             }
             Place::Stalled => assert!(t.stalled && (t.altitude / 0.3048 - tutorial::HIGH).abs() < 300.0, "{}", step.name),
         }
@@ -305,7 +462,7 @@ fn every_step_starts_in_its_place_and_holds_there_hands_off() -> Result<(), Stri
         let keys = Keys::new();
         let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
         for frame in 0..(hands_off / FRAME) as usize {
-            (run, now) = tutorial::frame(world, field, &run, &now, &inputs, &Asked::default(), FRAME);
+            (run, now) = tutorial::frame(world, &runway_30(), &run, &now, &inputs, &Asked::default(), FRAME);
             assert!(run.again == 0.0, "{}: a mistake {:.2} s hands off", step.name, frame as f64 * FRAME);
         }
     }
@@ -316,9 +473,8 @@ fn every_step_starts_in_its_place_and_holds_there_hands_off() -> Result<(), Stri
 fn leaving_the_runway_on_the_roll_starts_the_step_again_at_its_place() -> Result<(), String> {
     let (ac, site) = (aircraft(), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
-    let field = tutorial::field(world);
     let step = tutorial::named("roll-out").unwrap();
-    let flight = tutorial::place(world, &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
+    let flight = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
     let (mut run, mut now) = (read(tutorial::start(world, step, Family::Keys, &flight)), flight);
     // Full right rudder at full power: off the side.
     let wanted = Wanted { pitch: 0.0, roll: 0.0, yaw: 1.0, throttle: 1.0, brake: false };
@@ -326,7 +482,7 @@ fn leaving_the_runway_on_the_roll_starts_the_step_again_at_its_place() -> Result
     while run.mistakes == 0 {
         let keys = hands(&wanted, &now.controls);
         let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
-        (run, now) = tutorial::frame(world, field, &run, &now, &inputs, &Asked::default(), FRAME);
+        (run, now) = tutorial::frame(world, &runway_30(), &run, &now, &inputs, &Asked::default(), FRAME);
         frames += 1;
         assert!(frames < 1200, "still on the runway after 20 s");
     }
@@ -336,7 +492,7 @@ fn leaving_the_runway_on_the_roll_starts_the_step_again_at_its_place() -> Result
     let keys = Keys::new();
     let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
     for _ in 0..(tutorial::AGAIN / FRAME).ceil() as usize + 2 {
-        (run, now) = tutorial::frame(world, field, &run, &now, &inputs, &Asked::default(), FRAME);
+        (run, now) = tutorial::frame(world, &runway_30(), &run, &now, &inputs, &Asked::default(), FRAME);
     }
     assert_eq!((run.progress.step, run.again), (step, 0.0));
     let (_, across) = tutorial::on_runway(world, now.state.pos);
@@ -348,29 +504,33 @@ fn leaving_the_runway_on_the_roll_starts_the_step_again_at_its_place() -> Result
 fn a_crash_starts_the_step_again_at_its_place() -> Result<(), String> {
     let (ac, site) = (aircraft(), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
-    let field = tutorial::field(world);
-    let step = tutorial::named("climb").unwrap();
-    let flight = tutorial::place(world, &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
-    let (mut run, mut now) = (read(tutorial::start(world, step, Family::Keys, &flight)), flight);
-    // The stick full forward at full power: into the ground.
-    let wanted = Wanted { pitch: -1.0, roll: 0.0, yaw: 0.0, throttle: 1.0, brake: false };
-    let mut frames = 0;
-    while run.mistakes == 0 {
-        let keys = hands(&wanted, &now.controls);
+    // The step, and the one that starts again.
+    for (name, back) in [("climb", "climb"), ("final", "final"), ("land", "land"), ("around", "final")] {
+        let [step, back] = [name, back].map(|n| tutorial::named(n).unwrap());
+        let flight = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
+        let (mut run, mut now) = (read(tutorial::start(world, step, Family::Keys, &flight)), flight);
+        // The stick full forward at full power: into the ground.
+        let wanted = Wanted { pitch: -1.0, roll: 0.0, yaw: 0.0, throttle: 1.0, brake: false };
+        let mut frames = 0;
+        while run.mistakes == 0 {
+            let keys = hands(&wanted, &now.controls);
+            let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
+            (run, now) = tutorial::frame(world, &runway_30(), &read(run), &now, &inputs, &Asked::default(), FRAME);
+            frames += 1;
+            assert!(frames < 3600, "no crash after a minute");
+        }
+        assert!(now.state.crashed, "TRY AGAIN without a crash");
+        let keys = Keys::new();
         let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
-        (run, now) = tutorial::frame(world, field, &run, &now, &inputs, &Asked::default(), FRAME);
-        frames += 1;
-        assert!(frames < 3600, "no crash after a minute");
+        for _ in 0..(tutorial::AGAIN / FRAME).ceil() as usize + 2 {
+            (run, now) = tutorial::frame(world, &runway_30(), &run, &now, &inputs, &Asked::default(), FRAME);
+        }
+        assert_eq!((run.progress.step, run.again), (back, 0.0));
+        let t = see(world, &now).telemetry;
+        assert!(!now.state.crashed && !t.on_ground, "started again on the ground");
+        let (out, right) = tutorial::arrival(world, &runway_30()).over(now.state.pos);
+        assert!(name == "climb" || out < 4000.0 && right.abs() < 10.0, "{name}: started again {out:.0} m from the runway");
     }
-    assert!(now.state.crashed, "TRY AGAIN without a crash");
-    let keys = Keys::new();
-    let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
-    for _ in 0..(tutorial::AGAIN / FRAME).ceil() as usize + 2 {
-        (run, now) = tutorial::frame(world, field, &run, &now, &inputs, &Asked::default(), FRAME);
-    }
-    assert_eq!((run.progress.step, run.again), (step, 0.0));
-    let t = see(world, &now).telemetry;
-    assert!(!now.state.crashed && !t.on_ground, "started again on the ground");
     Ok(())
 }
 
@@ -378,9 +538,8 @@ fn a_crash_starts_the_step_again_at_its_place() -> Result<(), String> {
 fn a_short_press_in_the_autopilot_step_closes_the_list_and_a_long_one_engages() -> Result<(), String> {
     let (ac, site) = (aircraft(), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
-    let field = tutorial::field(world);
     let step = tutorial::named("hold").unwrap();
-    let flight = tutorial::place(world, &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
+    let flight = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
     let (mut run, mut now) = (tutorial::start(world, step, Family::Pad, &flight), flight);
     let pad = |x: bool| input::Pad {
         id: "Steam Deck (STANDARD GAMEPAD Vendor: 28de Product: 1205)".into(),
@@ -397,7 +556,7 @@ fn a_short_press_in_the_autopilot_step_closes_the_list_and_a_long_one_engages() 
     for (frame, &x) in presses.iter().enumerate() {
         let now_pad = pad(x);
         let inputs = input::Inputs { keys: &keys, pad: Some(&now_pad), pad_before: Some(&before), duty: Default::default() };
-        (run, now) = tutorial::frame(world, field, &run, &now, &inputs, &Asked::default(), FRAME);
+        (run, now) = tutorial::frame(world, &runway_30(), &run, &now, &inputs, &Asked::default(), FRAME);
         before = now_pad;
         assert!(!now.actions.open, "the Actions list open at frame {frame}");
         if run.progress.tapped && tapped_at.is_none() {
@@ -423,7 +582,7 @@ fn a_step_the_family_does_not_see_moves_on_to_the_next() -> Result<(), String> {
     let keys = Keys::new();
     let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
     for _ in 0..3 {
-        (run, now) = tutorial::frame(world, tutorial::field(world), &run, &now, &inputs, &Asked::default(), FRAME);
+        (run, now) = tutorial::frame(world, &runway_30(), &run, &now, &inputs, &Asked::default(), FRAME);
     }
     assert_eq!(STEPS[run.progress.step].name, "roll");
     Ok(())
@@ -436,9 +595,8 @@ fn a_step_the_family_does_not_see_moves_on_to_the_next() -> Result<(), String> {
 fn tap_step(press: (f64, f64), learners: u32) -> Result<(f64, f64), String> {
     let (ac, site) = (aircraft(), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
-    let field = tutorial::field(world);
     let step = tutorial::named("tap").unwrap();
-    let start = tutorial::place(world, &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
+    let start = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
     let unit = |learner: u32, n: u32, what: u32| noise::xxh32(noise::LEARNER.key().0, &[learner, n, what]) as f64 / 4_294_967_296.0;
     let mut times = Vec::new();
     for learner in 0..learners {
@@ -452,7 +610,7 @@ fn tap_step(press: (f64, f64), learners: u32) -> Result<(f64, f64), String> {
             }
             let keys: Keys = if down { ["KeyS".to_string()].into_iter().collect() } else { Keys::new() };
             let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None, duty: Default::default() };
-            (run, now) = tutorial::frame(world, field, &run, &now, &inputs, &Asked::default(), FRAME);
+            (run, now) = tutorial::frame(world, &runway_30(), &run, &now, &inputs, &Asked::default(), FRAME);
             time += FRAME;
             assert_eq!(run.mistakes, 0, "learner {learner}");
             assert!(time < 20.0, "learner {learner}: still in the step after 20 s, {} taps of {n} presses", run.progress.taps);
@@ -492,7 +650,7 @@ fn a_slow_presser_is_not_kept_in_the_tap_step() -> Result<(), String> {
 fn the_numbers_on_the_cards_are_the_aircraft_s() -> Result<(), String> {
     let (ac, site) = (aircraft(), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
-    let cruise = tutorial::place(world, &Flight::on_runway(&ac, EARTH, &site), Place::Cruise { feet: tutorial::HIGH, off: 0.0 })?;
+    let cruise = tutorial::place(world, &runway_30(), &Flight::on_runway(&ac, EARTH, &site), Place::Cruise { feet: tutorial::HIGH, off: 0.0 })?;
     // At idle, the nose raised at this load until the stall: its airspeed
     // at a load of 1, as the lift goes with the square of the airspeed. The
     // load falls as the wing lets go.

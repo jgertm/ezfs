@@ -10,6 +10,21 @@ pub fn starting(_: &Start) -> Option<Run> {
     None
 }
 
+/// No airport to land at.
+pub type Lands = ();
+
+pub async fn lands() -> Result<Lands, crate::platform::Error> {
+    Ok(())
+}
+
+pub fn site(app: &App) -> &session::airport::Site {
+    &app.site
+}
+
+pub fn ground_points(_: &App) -> Vec<(f64, f64)> {
+    Vec::new()
+}
+
 pub fn family(_: &App) -> Family {
     Family::Keys
 }

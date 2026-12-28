@@ -1,6 +1,9 @@
-//! The first-flight tutorial: a guided take-off from Palo Alto's runway
-//! 31 in the 172, then the ideas of flight at `HIGH`: trim, speed and
-//! height, slow flight, a stall and its recovery, and flaps. Each step
+//! The first-flight tutorial: one flight in the 172 from Palo Alto's runway
+//! 31 to San Carlos's 30. After the take-off come the ideas of flight at
+//! `HIGH`: trim, speed and height, slow flight, a stall and its recovery,
+//! and flaps; then the way down to a straight-in final, the landing and the
+//! stop. On that way a coach says what to do better (`crate::arrival`), and
+//! an approach that is not stable becomes a go-around and another try. Each step
 //! shows one sentence and ends when the learner does what it says; reading
 //! alone never ends a step. The sentence changes as soon as a part of what
 //! it says is done (`Progress::phase`).
@@ -28,7 +31,10 @@ use serde::{Deserialize, Serialize};
 
 use input::Inputs;
 use sim::Controls;
+use sim::geodesy::Geodetic;
 
+use crate::airport::Site;
+use crate::arrival::{Arrival, Coach};
 use crate::flight::{self, Flight};
 use crate::pilot::{self, Seen, World, see, turned};
 
@@ -130,13 +136,24 @@ pub fn sections(id: &'static str) -> impl Iterator<Item = &'static Section> {
 }
 
 /// What a run says now to its family: its card, or its step's sentence.
-pub fn sentence(run: &Run) -> Option<&'static str> {
+/// The coach's advice takes the sentence's place.
+pub fn sentence(run: &Run) -> Option<String> {
     let id = STEPS[run.progress.step].id;
     if let Some(card) = run.card {
-        return cards(id).nth(card);
+        return cards(id).nth(card).map(str::to_string);
+    }
+    let coach = &run.progress.coach;
+    if let Some(advice) = coach.said.advice {
+        return words(advice.section(), run.family).map(|w| w.replace("{hdg}", &heading(coach.heading)));
     }
     let all: Vec<_> = sections(id).filter_map(|s| said(s, run.family)).collect();
-    all.get(run.progress.phase).or(all.first()).copied()
+    all.get(run.progress.phase).or(all.first()).map(|w| w.replace("{hdg}", &heading(coach.heading)))
+}
+
+/// A heading as HDG shows it, to 5 degrees.
+pub fn heading(rad: f64) -> String {
+    let n = (rad.to_degrees() / 5.0).round() * 5.0;
+    format!("{:03.0}", if n.rem_euclid(360.0) == 0.0 { 360.0 } else { n.rem_euclid(360.0) })
 }
 
 /// The `n`th `text` line of a section.
@@ -156,8 +173,9 @@ pub enum Hold {
     Live,
 }
 
-/// Where a step starts. All are on Palo Alto's runway 31 or straight
-/// out along it, flown there by `pilot`.
+/// Where a step starts, flown there by `pilot`: on Palo Alto's runway 31 or
+/// straight out along it, over the practice area, or on the way to San
+/// Carlos's runway 30.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Place {
     /// On the runway on its parking brake, the flaps up.
@@ -166,7 +184,7 @@ pub enum Place {
     Rolling { knots: f64 },
     /// Climbing at full power, this high above the runway, ft.
     Climbing { feet: f64 },
-    /// Level over the Bay this high above sea level, ft, at `CRUISE` on the
+    /// Level over `PRACTICE` this high above sea level, ft, at `CRUISE` on the
     /// power that holds it, with the trim this much nose up of where it holds
     /// it.
     Cruise { feet: f64, off: f64 },
@@ -176,6 +194,11 @@ pub enum Place {
     Slow { knots: f64 },
     /// From `Slow`, pulled into a stall.
     Stalled,
+    /// Level at `HIGH` where the practice ends, `LEAVES`.
+    Inbound,
+    /// On final for San Carlos this far from the threshold, m, on the
+    /// way down, at this airspeed, kt, the flap lever here.
+    Final { out: f64, knots: f64, flaps: f64 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -238,6 +261,23 @@ pub enum Done {
     Autopilot,
     /// Paused, then resumed.
     PausedThenResumed,
+    /// The autopilot off, then the throttle at `EASED` or less, for the words;
+    /// and on final: near its centre line, along it, and no farther than this
+    /// from the threshold, m.
+    Joined(f64),
+    /// The airspeed at `below` or less, kt, then the flap lever at `flaps` or
+    /// lower, then the airspeed at `then` or less, or `by` m to go.
+    Slower { below: f64, flaps: f64, then: f64, by: f64 },
+    /// The airspeed at `below` or less, kt, then the flaps down, then this
+    /// high above the runway, ft. The height alone also does.
+    Down { below: f64, feet: f64 },
+    /// Low over the runway, the throttle closed, then the wheels on it.
+    Landed,
+    /// On the wheels, the throttle closed, then standing.
+    Stopped,
+    /// Full power, the flaps up a step, `feet` above the runway, then the
+    /// flaps up.
+    Around { feet: f64 },
 }
 
 /// What sends the learner back to the step's start: only what ends the
@@ -252,6 +292,8 @@ pub enum Mistake {
     Stall(f64),
     /// Less than this above the ground, ft.
     Low(f64),
+    /// On the wheels, but not on San Carlos's runway.
+    Missed,
     /// Crashed: the hull on the ground (a tail strike too) or a wheel
     /// broken (`sim::ground`).
     Crash,
@@ -269,8 +311,76 @@ pub const TAPS: u32 = 3;
 pub const LEVEL: f64 = 1000.0;
 
 /// The altitude of the steps on trim, speed and the stall, ft above sea
-/// level: 2,500 above `FLOOR`, for a learner who dives out of the stall.
-pub const HIGH: f64 = 4000.0;
+/// level: 2,000 above `FLOOR`, for a learner who dives out of the stall, and
+/// under the Class B airspace of San Francisco, whose floor is 4,000 ft over
+/// all of the practice (Area I, 83 FR 26568, 8 June 2018).
+pub const HIGH: f64 = 3500.0;
+
+/// Where those steps start, degrees, and the heading, degrees true: over
+/// the salt ponds south of the Dumbarton Bridge's east end. Nobody lives
+/// there, the ground is flat, and it leads on towards the final for San
+/// Carlos.
+const PRACTICE: (f64, f64, f64) = (37.500, -122.065, 215.0);
+
+/// Where they end, about, with the same heading.
+const LEAVES: (f64, f64) = (37.470, -122.091);
+
+/// San Carlos's runway 30 as the FAA publishes it (NASR, `third_party/faa_nasr`,
+/// cycle of 26 November 2026): fixed-wing traffic on the right, the pattern
+/// at 800 ft above sea level, the slope of the VASI 3.00 degrees, 25 ft over
+/// the threshold.
+const TRAFFIC: f64 = 1.0;
+const PATTERN: f64 = 800.0;
+const SLOPE: f64 = 3.0;
+const CROSSING: f64 = 25.0;
+
+/// The runway that the flight ends on, of the airport `KSQL`.
+pub const LANDS: (&str, &str) = ("KSQL", "30");
+
+/// The places whose ground must be known before a step can start at its
+/// place: `to`, where one starts on the final to it.
+pub fn ground(step: usize, to: &Site) -> Vec<Geodetic> {
+    let Place::Final { out, .. } = STEPS[step].from else { return Vec::new() };
+    let ends = [-to.length / 2.0, to.length / 2.0];
+    ends.into_iter().chain([-to.length / 2.0 - out, -to.length / 2.0 - out / 2.0]).map(|along| to.on_centreline(along)).collect()
+}
+
+/// The way to it. `to` is that runway.
+pub fn arrival(world: &World, to: &Site) -> Arrival {
+    let field = field(&World { site: to, ..*world });
+    Arrival { site: *to, field, side: TRAFFIC, pattern: PATTERN * FOOT - field, slope: SLOPE.to_radians(), crossing: CROSSING * FOOT }
+}
+
+/// The height above the runway at which the final gives way to the landing,
+/// ft: its card is read here, while the flight stands still.
+const SHORT: f64 = 100.0;
+
+/// The height above the ground, m, from which the throttle is closed and
+/// the nose raised: 20 ft (FAA-H-8083-3C, p. 9-8: 10 to 20).
+const FLARE: f64 = 20.0 * FOOT;
+
+/// One who comes down fast needs more time for it, s.
+const FLARES: f64 = 3.0;
+
+/// How near the threshold it may begin, m: two seconds before it. Nearer than
+/// `SHORTLY` no one low is sent around any more.
+const NEAR: f64 = 60.0;
+const SHORTLY: f64 = 120.0;
+
+/// How far past the threshold the wheels are to be on the runway, m: with
+/// half of San Carlos's 799 m left, twice what the 172S rolls (575 ft, POH
+/// section 5).
+const FLOATS: f64 = 400.0;
+/// The same for one who is about to touch down, lower than this, m: it
+/// stops in the rest sooner than it climbs away.
+const FLOATS_LOW: (f64, f64) = (600.0, 3.0);
+
+/// Slower than this on the ground, m/s, a go-around has become a landing:
+/// the 172S lifts off at 51 kt with short-field flaps (POH, section 5).
+const ROLLS: f64 = 45.0 * KNOT;
+
+/// The flap lever at 10, 20 and 30 degrees.
+const NOTCH: [f64; 3] = [1.0 / 3.0, 2.0 / 3.0, 1.0];
 
 /// The least height above the ground to stall at and to be recovered by, ft:
 /// FAA-H-8083-3C, chapter 5, "Fundamentals of Stall Recovery" (p. 5-16).
@@ -279,7 +389,13 @@ pub const FLOOR: f64 = 1500.0;
 /// The least height above the ground at which a step before the stall starts,
 /// ft: 1,500 to recover in. The handbook of the 172S gives up to 230 ft of
 /// height lost (figure 5-3).
-const ROOM: f64 = 3000.0;
+const ROOM: f64 = 2800.0;
+
+/// How long a step's own words stand before the coach's, s.
+const SPEAKS: f64 = 4.0;
+
+/// The throttle for the way down, at most.
+const EASED: f64 = 0.75;
 
 /// The least time a sentence shows before the step can end or call
 /// a mistake that is not a crash, s.
@@ -311,6 +427,19 @@ pub struct Step {
     /// The step is also put at its place, as from the menu or after a mistake,
     /// where the flight comes to it lower than this above the ground, ft.
     pub least: f64,
+    /// What the coach watches in it.
+    pub coach: Watch,
+    /// Not in the order of the steps: only a go-around leads to it.
+    pub aside: bool,
+}
+
+/// What the coach watches in a step: the airspeed alone, or the way to the
+/// runway too, with the airspeed's range, kt.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Watch {
+    Nothing,
+    Speed([f64; 2]),
+    Way([f64; 2]),
 }
 
 const GROUND: &[Mistake] = &[Mistake::OffRunway, Mistake::Crash];
@@ -322,8 +451,11 @@ const STALLING: &[Mistake] = &[Mistake::Low(FLOOR), Mistake::Crash];
 const RECOVERING: &[Mistake] = &[Mistake::Low(FLOOR), Mistake::Stall(10.0), Mistake::Crash];
 
 const fn step(id: &'static str, name: &'static str, hold: Hold, from: Place, done: Done, mistakes: &'static [Mistake]) -> Step {
-    Step { id, name, only: None, hold, from, done, mistakes, least: 0.0 }
+    Step { id, name, only: None, hold, from, done, mistakes, least: 0.0, coach: Watch::Nothing, aside: false }
 }
+
+const ARRIVING: &[Mistake] = &[Mistake::Missed, Mistake::Stall(3.0), Mistake::Crash];
+const ON_RUNWAY: &[Mistake] = &[Mistake::Missed, Mistake::Crash];
 
 /// The steps in order.
 pub const STEPS: &[Step] = &[
@@ -336,7 +468,7 @@ pub const STEPS: &[Step] = &[
     step("05", "power", Hold::Live, Place::Runway, Done::Power(0.95), GROUND),
     step("06", "roll-out", Hold::Live, Place::Rolling { knots: 5.0 }, Done::Ias(50.0), GROUND),
     step("07", "rotate", Hold::Live, Place::Rolling { knots: 45.0 }, Done::Airborne(2.0), GROUND),
-    step("08", "climb", Hold::Live, Place::Climbing { feet: 100.0 }, Done::Height(SENSIBLE), AIR),
+    Step { coach: Watch::Speed([60.0, 90.0]), ..step("08", "climb", Hold::Live, Place::Climbing { feet: 100.0 }, Done::Height(SENSIBLE), AIR) },
     step("09", "turn", Hold::Live, Place::Climbing { feet: SENSIBLE }, Done::Turned { bank: 20.0, by: 15.0, level: 17.0 }, AIR),
     step("10", "level", Hold::Live, Place::Climbing { feet: LEVEL - 150.0 }, Done::Level { height: SENSIBLE, vs_fpm: 300.0, for_s: 1.0 }, AIR),
     Step { least: f64::INFINITY, ..step("11", "trim", Hold::Live, Place::Cruise { feet: HIGH, off: OFF_TRIM }, Done::Trimmed { vs_fpm: 300.0, for_s: 2.0 }, HIGH_AIR) },
@@ -347,7 +479,23 @@ pub const STEPS: &[Step] = &[
     step("16", "flaps", Hold::Live, Place::Cruise { feet: HIGH, off: 0.0 }, Done::Flaps { below: 100.0, for_s: 4.0 }, HIGH_AIR),
     step("17", "hold", Hold::Live, Place::Cruise { feet: HIGH, off: 0.0 }, Done::Autopilot, AIR),
     step("18", "menu", Hold::Live, Place::Holding, Done::PausedThenResumed, AIR),
+    Step { coach: Watch::Way([80.0, 100.0]), ..step("19", "join", Hold::Live, Place::Inbound, Done::Joined(6500.0), ARRIVING) },
+    Step { coach: Watch::Way([67.0, 88.0]), ..step("20", "approach", Hold::Live, Place::Final { out: 4900.0, knots: 90.0, flaps: 0.0 }, Done::Slower { below: 95.0, flaps: NOTCH[0], then: 82.0, by: 3200.0 }, ARRIVING) },
+    Step { coach: Watch::Way([60.0, 73.0]), ..step("21", "final", Hold::Live, Place::Final { out: 3500.0, knots: 75.0, flaps: NOTCH[0] }, Done::Down { below: 80.0, feet: SHORT }, ARRIVING) },
+    Step { coach: Watch::Way([58.0, 73.0]), ..step("22", "land", Hold::Live, Place::Final { out: 700.0, knots: 65.0, flaps: NOTCH[2] }, Done::Landed, ARRIVING) },
+    step("23", "stop", Hold::Live, Place::Final { out: 700.0, knots: 65.0, flaps: NOTCH[2] }, Done::Stopped, ON_RUNWAY),
+    Step { coach: Watch::Speed([58.0, 85.0]), aside: true, ..step("24", "around", Hold::Live, Place::Final { out: 3500.0, knots: 75.0, flaps: NOTCH[0] }, Done::Around { feet: 500.0 }, AIR) },
 ];
+
+/// The step that one starts again from: where a step begins on the ground or
+/// in a go-around, the one before it.
+fn restart(step: usize) -> usize {
+    match STEPS[step].name {
+        "stop" => named("land").unwrap_or(step),
+        "around" => named("final").unwrap_or(step),
+        _ => step,
+    }
+}
 
 /// What a step brackets on the screen, by identity: the page finds
 /// where each is now. A control is the touch controls' (and none
@@ -399,6 +547,11 @@ pub fn targets(name: &str) -> &'static [Target] {
         "flaps" => &[Readout("ias"), Readout("flaps"), FlapsDown, FlapsUp],
         "hold" => &[Autopilot, Act],
         "menu" => &[Menu],
+        "approach" => &[Readout("ias"), Readout("flaps"), FlapsDown],
+        "final" => &[Readout("ias"), Readout("flaps"), FlapsDown],
+        "land" => &[Power],
+        "stop" => &[Brake],
+        "around" => &[Readout("ias"), Power, FlapsUp],
         _ => &[],
     }
 }
@@ -415,7 +568,7 @@ pub fn shown(step: usize, family: Family) -> bool {
 
 /// The step after `step` that a family sees, if one.
 pub fn next(step: usize, family: Family) -> Option<usize> {
-    (step + 1..STEPS.len()).find(|&n| shown(n, family))
+    (step + 1..STEPS.len()).find(|&n| shown(n, family) && !STEPS[n].aside)
 }
 
 /// The step before `step` that a family sees, if one.
@@ -424,10 +577,16 @@ pub fn previous(step: usize, family: Family) -> Option<usize> {
 }
 
 /// The step's number on the counter, and how many there are, for a
-/// family: the intro is not counted.
+/// family: the intro is not counted, and a go-around is of the final.
 pub fn count(step: usize, family: Family) -> (usize, usize) {
-    let counted = |n: usize| n > 0 && shown(n, family);
+    let counted = |n: usize| n > 0 && shown(n, family) && !STEPS[n].aside;
+    let step = if STEPS[step].aside { restart(step) } else { step };
     ((1..=step).filter(|&n| counted(n)).count(), (0..STEPS.len()).filter(|&n| counted(n)).count())
+}
+
+/// Whether the coach leads the learner to the runway in a step.
+pub fn coached(step: &Step) -> bool {
+    matches!(step.coach, Watch::Way(_))
 }
 
 /// Where the learner is in a step. Plain data.
@@ -466,6 +625,8 @@ pub struct Progress {
     /// Whether all of it was done, though not yet for `READ`.
     #[serde(default)]
     pub met: bool,
+    #[serde(default)]
+    pub coach: Coach,
 }
 
 /// A step written by its name, so that a flight handed over to another
@@ -500,7 +661,7 @@ mod by_name {
 impl Progress {
     /// The start of `step`, nothing done.
     pub fn new(step: usize) -> Progress {
-        Progress { step, since: 0.0, ways: [false; 2], mean: 0.0, peak: 0.0, taps: 0, presses: 0, held: 0.0, from_heading: 0.0, paused: false, stalled: 0.0, tapped: false, phase: 0, met: false }
+        Progress { step, since: 0.0, ways: [false; 2], mean: 0.0, peak: 0.0, taps: 0, presses: 0, held: 0.0, from_heading: 0.0, paused: false, stalled: 0.0, tapped: false, phase: 0, met: false, coach: Coach::default() }
     }
 
     /// The start of `step` with the flight as it is.
@@ -518,6 +679,8 @@ pub enum Event {
     Next,
     /// A mistake: back to the step's start.
     Again,
+    /// On in this step, out of the order: a go-around, and the way back.
+    To(usize),
 }
 
 /// What the learner did this frame beside flying.
@@ -555,13 +718,14 @@ pub fn on_runway(world: &World, pos: glam::DVec3) -> (f64, f64) {
 }
 
 /// The mistake the learner has made this frame, if one.
-fn mistake(world: &World, step: &Step, p: &Progress, seen: &Seen) -> Option<Mistake> {
+fn mistake(world: &World, to: &Site, step: &Step, p: &Progress, seen: &Seen) -> Option<Mistake> {
     let t = &seen.telemetry;
     step.mistakes.iter().copied().find(|m| match *m {
         Mistake::OffRunway => {
             let (along, across) = on_runway(world, seen.state.pos);
             t.on_ground && (across.abs() > world.site.width / 2.0 || along > world.site.length / 2.0)
         }
+        Mistake::Missed => t.on_ground && !to.holds(sim::geodesy::from_ecef(seen.state.pos)),
         Mistake::Stall(seconds) => p.stalled >= seconds,
         Mistake::Low(feet) => p.since >= READ && t.height < feet * FOOT,
         Mistake::Crash => seen.state.crashed,
@@ -569,16 +733,31 @@ fn mistake(world: &World, step: &Step, p: &Progress, seen: &Seen) -> Option<Mist
 }
 
 /// The step one frame on: the flight `flight` as `flight::tick` has just
-/// left it, before the step's hold. `field` is the runway's altitude
-/// (`field`).
-pub fn advance(world: &World, field: f64, p: &Progress, flight: &Flight, asked: &Asked, dt: f64) -> (Progress, Event) {
+/// left it, before the step's hold. `to`: the runway it is to land on.
+pub fn advance(world: &World, to: &Site, p: &Progress, flight: &Flight, asked: &Asked, dt: f64) -> (Progress, Event) {
     let step = &STEPS[p.step];
     let seen = see(world, flight);
     let t = &seen.telemetry;
     let mut p = Progress { since: p.since + dt, stalled: if t.stalled { p.stalled + dt } else { 0.0 }, ..*p };
-    if mistake(world, step, &p, &seen).is_some() {
+    if mistake(world, to, step, &p, &seen).is_some() {
         return (p, Event::Again);
     }
+    let field = field(world);
+    let way = arrival(world, to);
+    let above = t.altitude - way.field;
+    // The words of a new step or phase are read first, and what a phase asks
+    // for comes before the coach's words, unless something is far off.
+    let last = sections(step.id).count() - 1;
+    let speaks = (p.since >= SPEAKS).then_some(p.phase < last);
+    p.coach = match step.coach {
+        Watch::Nothing => Coach::default(),
+        Watch::Speed(knots) if speaks.is_some() && (last == 0 || p.phase >= 2) => p.coach.climb(knots, step.aside.then_some(to.heading), &seen, dt),
+        Watch::Speed(_) => Coach::default(),
+        // It is silent while the autopilot flies, and in the flare, whose
+        // words come fast enough.
+        Watch::Way(knots) => p.coach.after(&way, knots, &seen, speaks.map(|busy| busy && !matches!(step.done, Done::Landed | Done::Joined(_))).filter(|_| !flight.autopilot.engaged && (step.done != Done::Landed || p.phase == 0)), dt),
+    };
+    let to_step = |name: &str| named(name).map_or(Event::None, Event::To);
     let keep = |p: &mut Progress, on: bool| {
         p.held = if on { p.held + dt } else { 0.0 };
         p.held
@@ -670,6 +849,61 @@ pub fn advance(world: &World, field: f64, p: &Progress, flight: &Flight, asked: 
             flight.autopilot.engaged
         }
         Done::PausedThenResumed => p.paused && !asked.paused,
+        Done::Joined(most) => {
+            p.ways[0] |= flight.controls.throttle <= EASED + 0.01;
+            p.phase = if flight.autopilot.engaged { 0 } else { 1 + p.ways[0] as usize };
+            let (out, right) = way.over(seen.state.pos);
+            let along = way.course(&seen.state).abs() < 0.3 && right.abs() < 150.0 + 0.05 * out;
+            p.phase > 0 && along && (1000.0..=most).contains(&out)
+        }
+        Done::Slower { below, flaps, then, by } => {
+            let set = flight.controls.flaps >= flaps - 0.01;
+            p.phase = if set { 2 } else { (t.ias <= below * KNOT) as usize };
+            set && (t.ias <= then * KNOT || p.coach.left <= by)
+        }
+        Done::Down { below, feet } => {
+            if p.coach.gives_up() {
+                return (p, to_step("around"));
+            }
+            let set = flight.controls.flaps >= 0.99;
+            p.phase = if set { 2 } else { (t.ias <= below * KNOT) as usize };
+            let short = above <= feet * FOOT;
+            if short && !p.coach.lands(t.vertical_speed) {
+                return (p, to_step("around"));
+            }
+            short
+        }
+        Done::Landed => {
+            let (out, right) = way.over(seen.state.pos);
+            let floats = if t.height < FLOATS_LOW.1 { FLOATS_LOW.0 } else { FLOATS };
+            if !t.on_ground && (p.phase == 0 && out > SHORTLY && p.coach.falls_short() || out < -floats || out < SHORTLY && right.abs() > to.width / 2.0) {
+                return (p, to_step("around"));
+            }
+            // Begun, it goes on: the flare itself slows the descent. Short of the
+            // runway the power stays, and the coach asks for more.
+            let flares = p.phase > 0 || out < NEAR && t.height < (FLARE + 2.0).max(-t.vertical_speed * FLARES);
+            p.phase = if !flares { 0 } else if flight.controls.throttle > 0.05 { 1 } else { 2 };
+            keep(&mut p, t.on_ground) >= 0.3
+        }
+        Done::Stopped => {
+            p.phase = (flight.controls.throttle <= 0.05) as usize;
+            let stands = t.on_ground && seen.state.vel.length() < 0.5;
+            keep(&mut p, stands) >= 0.5
+        }
+        Done::Around { feet } => {
+            let c = &flight.controls;
+            // Down again all the same, and slowing: it is a landing.
+            if keep(&mut p, t.on_ground && (c.throttle <= 0.05 || t.ias < ROLLS)) >= 1.0 {
+                return (p, to_step("stop"));
+            }
+            let high = above >= feet * FOOT;
+            p.phase = if c.throttle < 0.95 && !high { 0 } else if c.flaps > NOTCH[1] + 0.01 { 1 } else if !high { 2 } else { 3 };
+            // The way round begins beyond the runway.
+            if high && c.flaps <= 0.01 && way.over(seen.state.pos).0 < -way.site.length {
+                return (p, to_step("join"));
+            }
+            false
+        }
     };
     // The intro and the menu wait for a choice, not for a reader.
     p.met |= done;
@@ -691,8 +925,8 @@ pub fn hold(flight: &Flight, hold: Hold) -> Flight {
 
 /// The flight `at` is, in the session of `flight`: its camera, view,
 /// time, weather, loading and lights kept, as a restart keeps them.
-pub fn place(world: &World, flight: &Flight, at: Place) -> Result<Flight, String> {
-    let placed = placed(world, at)?;
+pub fn place(world: &World, to: &Site, flight: &Flight, at: Place) -> Result<Flight, String> {
+    let placed = placed(world, to, at)?;
     Ok(Flight {
         camera: flight.camera,
         look: flight.look,
@@ -718,7 +952,7 @@ const ROTATION: f64 = 0.14;
 /// steeper picture.
 const CLIMB: f64 = 70.0;
 
-fn placed(world: &World, at: Place) -> Result<Flight, String> {
+fn placed(world: &World, to: &Site, at: Place) -> Result<Flight, String> {
     let (ac, earth, site) = (world.aircraft, world.earth, world.site);
     // No step has the flap lever, and at full power in level flight the 172
     // passes the limit speed of its take-off flaps. Its handbook also takes
@@ -732,36 +966,54 @@ fn placed(world: &World, at: Place) -> Result<Flight, String> {
         let flight = pilot::rotate(world, flight, heading, ROTATION, pilot::clear(world, &flight, 10.0), 30.0)?;
         pilot::climb(world, flight, heading, CLIMB * KNOT, field(world) + feet * FOOT, 300.0)
     };
+    // Level at an altitude, m, and an airspeed, kt, on the power for it.
+    let level = |lat: f64, lon: f64, heading: f64, altitude: f64, knots: f64, flaps: f64| {
+        let over = sim::geodesy::Geodetic::from_degrees(lat, lon, 0.0);
+        level_at(world, runway, over, heading, altitude, knots, flaps)
+    };
     match at {
         Place::Runway => Ok(runway),
         Place::Rolling { knots } => rolling(knots),
         Place::Climbing { feet } => climbing(feet),
         Place::Holding => {
-            let flight = placed(world, Place::Cruise { feet: HIGH, off: 0.0 })?;
+            let flight = placed(world, to, Place::Cruise { feet: HIGH, off: 0.0 })?;
             let autopilot = crate::autopilot::engage(world.aircraft, world.earth, &flight.state, &flight.controls).map_err(|off| format!("the autopilot does not engage: {off:?}"))?;
             Ok(Flight { autopilot, ..flight })
         }
         Place::Cruise { feet, off } => {
-            // Past the runway's far end, straight out over the Bay.
-            let over = site.on_centreline(site.length / 2.0 + 2000.0);
-            let at = sim::geodesy::Geodetic { height: (earth.sea_level)(over.lat, over.lon) + feet * FOOT, ..over };
-            let controls = Controls { throttle: 0.6, brake: 0.0, ..runway.controls };
-            let state = sim::State::at(at, heading, flight::true_airspeed(earth, at, CRUISE * KNOT)).airborne(ac, &controls);
-            let flight = flight::begin_level(ac, earth, Flight { state, controls, parking_brake: false, ..runway }).solved(ac, earth);
-            // A card can show it standing still: a second, for the air round the
-            // wings to settle to a load of 1.
-            let flight = pilot::wait(world, flight, 1.0);
+            let flight = level(PRACTICE.0, PRACTICE.1, PRACTICE.2.to_radians(), feet * FOOT, CRUISE, 0.0);
             Ok(Flight { controls: Controls { trim: flight.controls.trim + off, ..flight.controls }, ..flight })
         }
+        Place::Inbound => Ok(level(LEAVES.0, LEAVES.1, PRACTICE.2.to_radians(), HIGH * FOOT, CRUISE, 0.0)),
+        Place::Final { out, knots, flaps } => {
+            // Flown down to its place, for twenty seconds.
+            let way = arrival(world, to);
+            let before = out + 20.0 * knots * KNOT;
+            let at = sim::geodesy::from_ecef(way.place(earth, (before, 0.0), way.height(before)));
+            let flight = level_at(world, runway, at, to.heading, way.field + way.height(before), knots, flaps);
+            pilot::approach(world, flight, &way, knots * KNOT, out)
+        }
         Place::Slow { knots } => {
-            let flight = placed(world, Place::Cruise { feet: HIGH, off: 0.0 })?;
+            let flight = placed(world, to, Place::Cruise { feet: HIGH, off: 0.0 })?;
             pulled(world, flight, HIGH * FOOT, |seen| seen.telemetry.ias <= knots * KNOT)
         }
         Place::Stalled => {
-            let flight = placed(world, Place::Slow { knots: 60.0 })?;
+            let flight = placed(world, to, Place::Slow { knots: 60.0 })?;
             pulled(world, flight, f64::INFINITY, |seen| seen.telemetry.stalled)
         }
     }
+}
+
+/// `runway`'s aircraft in level flight.
+fn level_at(world: &World, runway: Flight, over: sim::Geodetic, heading: f64, altitude: f64, knots: f64, flaps: f64) -> Flight {
+    let (ac, earth) = (world.aircraft, world.earth);
+    let at = sim::Geodetic { height: (earth.sea_level)(over.lat, over.lon) + altitude, ..over };
+    let controls = Controls { throttle: 0.6, brake: 0.0, flaps, ..runway.controls };
+    let state = sim::State::at(at, heading, flight::true_airspeed(earth, at, knots * KNOT)).airborne(ac, &controls);
+    let flight = Flight { state: sim::State { flap: flaps, ..state }, controls, parking_brake: false, ..runway };
+    // A card can show it standing still: a second, for the air round the
+    // wings to settle to a load of 1.
+    pilot::wait(world, flight::begin_level(ac, earth, flight).solved(ac, earth), 1.0)
 }
 
 /// The throttle closed and the nose raised to stay at `altitude`, m, the
@@ -795,6 +1047,9 @@ pub struct Run {
     /// The card over the flight, which stands still (`cards`).
     #[serde(default)]
     pub card: Option<usize>,
+    /// How many go-arounds there have been. After one, no card is read again.
+    #[serde(default)]
+    pub arounds: u32,
 }
 
 impl Run {
@@ -815,13 +1070,14 @@ pub const AGAIN: f64 = 1.0;
 /// A tutorial starting at `step` in the flight `flight`, already put
 /// where the step starts, at its first card.
 pub fn start(world: &World, step: usize, family: Family, flight: &Flight) -> Run {
-    Run { progress: Progress::at(step, &see(world, flight)), family, again: 0.0, mistakes: 0, ended: false, place: false, card: first_card(step) }
+    Run { progress: Progress::at(step, &see(world, flight)), family, again: 0.0, mistakes: 0, ended: false, place: false, card: first_card(step), arounds: 0 }
 }
 
 /// A tutorial to start at `step`: its first frame puts the flight where
 /// the step starts.
 pub fn begin(step: usize, family: Family) -> Run {
-    Run { progress: Progress::new(step), family, again: 0.0, mistakes: 0, ended: false, place: true, card: first_card(step) }
+    let step = restart(step);
+    Run { progress: Progress::new(step), family, again: 0.0, mistakes: 0, ended: false, place: true, card: first_card(step), arounds: 0 }
 }
 
 /// The tutorial and the flight one frame on: a card, over the flight as it
@@ -830,7 +1086,8 @@ pub fn begin(step: usize, family: Family) -> Run {
 /// `AGAIN`, then starts the step again at its place. A step done gives
 /// way to the next the family sees, the flight as it is; after the
 /// last, `ended`.
-pub fn frame(world: &World, field: f64, run: &Run, flight: &Flight, inputs: &Inputs, asked: &Asked, dt: f64) -> (Run, Flight) {
+/// `to`: the runway that it lands on.
+pub fn frame(world: &World, to: &Site, run: &Run, flight: &Flight, inputs: &Inputs, asked: &Asked, dt: f64) -> (Run, Flight) {
     if run.ended {
         return (*run, flight::tick(world.aircraft, world.earth, flight, inputs, dt));
     }
@@ -851,7 +1108,7 @@ pub fn frame(world: &World, field: f64, run: &Run, flight: &Flight, inputs: &Inp
         return (Run { again: again.max(0.0), place: again <= 0.0, ..*run }, *flight);
     }
     if run.place {
-        let placed = place(world, flight, step.from).unwrap_or(*flight);
+        let placed = place(world, to, flight, step.from).unwrap_or(*flight);
         let progress = Progress::at(run.progress.step, &see(world, &placed));
         return (Run { place: false, progress, ..*run }, hold(&placed, step.hold));
     }
@@ -870,12 +1127,19 @@ pub fn frame(world: &World, field: f64, run: &Run, flight: &Flight, inputs: &Inp
         next.actions.open = false;
         tapped = true;
     }
-    let (progress, event) = advance(world, field, &Progress { tapped, ..run.progress }, &next, asked, dt);
+    let (progress, event) = advance(world, to, &Progress { tapped, ..run.progress }, &next, asked, dt);
     match event {
         Event::None => (Run { progress, ..*run }, hold(&next, step.hold)),
-        Event::Again => (Run { progress, again: AGAIN, mistakes: run.mistakes + 1, ..*run }, next),
+        // The flight stands still in a mistake: the step it goes back to is
+        // the one it says.
+        Event::Again => (Run { progress: Progress { step: restart(progress.step), coach: Coach::default(), ..progress }, again: AGAIN, mistakes: run.mistakes + 1, ..*run }, next),
+        Event::To(n) => {
+            let around = STEPS[n].aside;
+            let card = first_card(n).filter(|_| around && run.arounds == 0);
+            (Run { progress: Progress::at(n, &see(world, &next)), card, arounds: run.arounds + around as u32, ..*run }, next)
+        }
         Event::Next => match self::next(run.progress.step, run.family) {
-            Some(n) => (Run { progress: Progress::at(n, &see(world, &next)), card: first_card(n), place: see(world, &next).telemetry.height < STEPS[n].least * FOOT, ..*run }, hold(&next, STEPS[n].hold)),
+            Some(n) => (Run { progress: Progress::at(n, &see(world, &next)), card: first_card(n).filter(|_| run.arounds == 0), place: see(world, &next).telemetry.height < STEPS[n].least * FOOT, ..*run }, hold(&next, STEPS[n].hold)),
             None => (Run { progress, ended: true, ..*run }, next),
         },
     }
@@ -1020,9 +1284,11 @@ mod tests {
 
     #[test]
     fn the_counter_leaves_out_the_intro_and_counts_tap_on_keys_only() {
-        let last = STEPS.len() - 1;
-        assert_eq!(count(last, Family::Keys), (STEPS.len() - 1, STEPS.len() - 1));
-        assert_eq!(count(last, Family::Touch), (STEPS.len() - 2, STEPS.len() - 2));
+        let last = named("stop").unwrap();
+        assert_eq!(count(last, Family::Keys), (last, last));
+        assert_eq!(count(last, Family::Touch), (last - 1, last - 1));
+        // A go-around is not counted: it leads back to the final.
+        assert_eq!(count(named("around").unwrap(), Family::Keys), count(named("final").unwrap(), Family::Keys));
         assert_eq!(next(named("pitch").unwrap(), Family::Pad), named("roll"));
         assert_eq!(next(named("pitch").unwrap(), Family::Keys), named("tap"));
     }

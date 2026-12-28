@@ -325,8 +325,8 @@ asked(
         # A case is a thread with a simulator of its own, and a
         # simulator meshes its first tiles on threads.
         tags = ["cpu:4"],
-        # The tutorial's two tests share their learner.
-        srcs = ["tests/headless_%s.rs" % name] + (["tests/learner.rs"] if name.startswith("tutorial") and name not in ["tutorial_menu", "tutorial_prompt"] else []) + (["tests/raster.rs"] if name in ["autopilot", "cockpit_map", "helicopter", "map", "teleport"] else []),
+        # The tests that fly the tutorial share their learner.
+        srcs = ["tests/headless_%s.rs" % name] + (["tests/learner.rs"] if name in ["kept_pads", "tutorial", "tutorial_sloppy"] else []) + (["tests/raster.rs"] if name in ["autopilot", "cockpit_map", "helicopter", "map", "teleport"] else []),
         crate_root = "tests/headless_%s.rs" % name,
         # The sound's library (cpal's ALSA), as //native links it: by
         # its soname, found beside the test when it runs.
@@ -407,6 +407,10 @@ asked(
         ],
         "kept_pads": [
             ":app_native",
+            "//input",
+            "//session",
+            "//sim",
+            "@crates//:serde_json",
         ],
         "cockpit_map": [
             ":app_native",

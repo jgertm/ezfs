@@ -318,7 +318,7 @@ pub(crate) fn draw(app: &App, view: &render::View, frame: &mut Frame) {
 /// The mark and the lines in the world, under the panel, whose lower edge
 /// is `foot`. The lines go out before they reach it. A mark out of the
 /// picture or behind the panel is held at the edge, with a pointer.
-fn lines(view: &render::View, frame: &mut Frame, aid: &Aid, foot: f32) {
+pub(crate) fn lines(view: &render::View, frame: &mut Frame, aid: &Aid, foot: f32) {
     let u = frame.text_size / 8.0;
     let (w, h) = (frame.size.0 as f32, frame.size.1 as f32);
     let f = h / 2.0 / (view.fov_y / 2.0).tan();

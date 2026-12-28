@@ -6,6 +6,8 @@
 
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
+pub use session::coach::Range;
+use session::coach::{MORE, Said};
 use sim::atmosphere::G0;
 use sim::{Controls, State};
 
@@ -43,12 +45,7 @@ const UPWARD: f64 = 1.0;
 /// One that is back in its range so soon, s, needs no word.
 const SOON: f64 = 4.0;
 
-/// How long what is wanted changes the words after, s; how long words stay
-/// at least; how much more another thing must matter; and how often the
-/// number in them changes, s.
-const MEANT: f64 = 0.5;
-const STAYS: f64 = 2.5;
-const MORE: f64 = 1.4;
+/// How often the number in the words changes, s.
 const COUNTS: f64 = 1.0;
 
 /// How long the rates are smoothed over, s.
@@ -88,30 +85,6 @@ pub enum Part {
 }
 
 pub const PARTS: [Part; 3] = [Part::Height, Part::Speed, Part::Nose];
-
-/// A value and the range where it is to be.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Range {
-    pub now: f64,
-    pub low: f64,
-    pub high: f64,
-}
-
-impl Range {
-    fn about(now: f64, middle: f64, under: f64, over: f64) -> Range {
-        Range { now, low: middle - under, high: middle + over }
-    }
-
-    /// How far it is over the range, or under it (less than 0).
-    pub fn off(&self) -> f64 {
-        (self.now - self.high).max(0.0) + (self.now - self.low).min(0.0)
-    }
-
-    /// Its place on a scale with the range from -1 to 1.
-    pub fn place(&self) -> f64 {
-        (2.0 * self.now - self.low - self.high) / (self.high - self.low).max(1e-9)
-    }
-}
 
 /// The three, as `PARTS`.
 pub type Seen = [Range; 3];
@@ -340,16 +313,16 @@ impl Coach {
         };
         let by = |a: Advice| a.part().map_or(0.0, |p| seen[p as usize].off().abs());
         let next = Coach { seen: Some(seen), rates, lost, ..self };
-        match self.advice {
-            Some(a) if Some(a) == meant || (self.stood < STAYS || self.meant < MEANT) && !was_good => {
-                let meant = if Some(a) == meant { 0.0 } else { self.meant + dt };
-                let stood = self.stood + dt;
+        let (said, new) = Said { advice: self.advice, stood: self.stood, meant: self.meant }.after(meant, was_good, dt);
+        let next = Coach { advice: said.advice, stood: said.stood, meant: said.meant, ..next };
+        match said.advice {
+            Some(a) if !new => {
                 // The number stays that of the last time it was off.
-                let new = self.counted >= COUNTS && by(a) > 0.0;
-                Coach { stood, meant, by: if new { by(a) } else { self.by }, counted: if new { 0.0 } else { self.counted + dt }, ..next }
+                let recount = self.counted >= COUNTS && by(a) > 0.0;
+                Coach { by: if recount { by(a) } else { self.by }, counted: if recount { 0.0 } else { self.counted + dt }, ..next }
             }
-            None if meant.is_none() || self.meant < MEANT => Coach { meant: if meant.is_none() { 0.0 } else { self.meant + dt }, ..next },
-            _ => Coach { advice: meant, by: meant.map_or(0.0, by), stood: 0.0, meant: 0.0, counted: 0.0, ..next },
+            None if !new => next,
+            a => Coach { by: a.map_or(0.0, by), counted: 0.0, ..next },
         }
     }
 

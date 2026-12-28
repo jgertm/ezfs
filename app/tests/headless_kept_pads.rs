@@ -1,6 +1,8 @@
 //! The tuning of a gamepad and of the mouse, the automatic rudder, and that
 //! the first-flight tutorial is completed are there again in the next run of the native program (app/src/native/gamepad.rs).
 
+mod learner;
+
 use headless::{PLAIN, SMALL, Sim, action, choose, focus_row, frames, key, menu, pad, pause, resume, settled, tap, until};
 
 const ID: &str = "Fake Pad (STANDARD GAMEPAD Vendor: 2dc8 Product: 6003)";
@@ -77,12 +79,8 @@ fn the_next_run_has_the_tuning_of_the_last() {
         until(&mut sim, 60, "the prompt", offered);
         assert!(!std::fs::read_to_string(&file).unwrap().contains("tutorial"), "kept before the tutorial is completed");
     }
-    let mut sim = visit("tutorial=menu&");
-    until(&mut sim, 600, "the last step", |sim| sim.body("data-tutorial").is_some_and(|t| t.contains("\"menu\"")));
-    key(&mut sim, "Escape");
-    until(&mut sim, 60, "the menu", |sim| menu(sim) == "Paused");
-    resume(&mut sim);
-    until(&mut sim, 600, "the end", |sim| sim.body("data-tutorial").is_some_and(|t| t.contains("ended")));
+    let mut sim = visit("tutorial=land&stepped=30&");
+    learner::finish(&mut sim, learner::Hands::Keys, learner::Style::Careful, "land");
     kept("tutorial");
     app::native::skip_clock(5000.0);
     until(&mut sim, 60, "the end's line gone", |sim| sim.body("data-tutorial").is_none());

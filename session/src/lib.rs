@@ -3,7 +3,8 @@
 //! it from the keyboard (`pilot`); why one crashed (`cause`) and how that is
 //! shown (`ending`); what a load does to the pilot's sight (`eyes`); the airports flights can start at
 //! (`index`); what a flight sounds like (`sound`); a flight carried across a reload
-//! of the page (`snapshot`); the first-flight tutorial (`tutorial`);
+//! of the page (`snapshot`); the first-flight tutorial (`tutorial`)
+//! and its coach to a runway (`arrival`);
 //! a flight taken to another place (`teleport`). Pure functions over plain data, with
 //! no browser in them: the page (`app/`) calls `flight::tick` once a
 //! frame, and so do the tests here, which fly whole take-offs on the
@@ -11,9 +12,11 @@
 
 pub use airfield::{airport, index};
 
+pub mod arrival;
 pub mod auto_rudder;
 pub mod rotorcraft;
 pub mod cause;
+pub mod coach;
 pub mod ending;
 pub mod eyes;
 pub mod flight;

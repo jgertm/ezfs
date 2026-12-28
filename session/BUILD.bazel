@@ -629,6 +629,7 @@ rust_test(
     data = [
         "//assets/aircraft/c172sp:flight",
         "//assets/airports:kpao_runways",
+        "//assets/airports:ksql_runways",
     ],
     edition = "2024",
     deps = [
