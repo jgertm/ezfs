@@ -114,6 +114,13 @@ impl Bounds {
         }
     }
 
+    /// Whether any of it is higher than `floor` m from the camera along the
+    /// camera's vertical `up` (`shades_above`), where these are as for
+    /// `from_camera`.
+    pub fn reaches_above(&self, floor: f32, offset: Vec3, their_up: Vec3, up: Vec3) -> bool {
+        top(offset, self.centre, self.radius, self.high, their_up, up) > floor
+    }
+
     /// How far it reaches from its middle along each of the maps' axes, of
     /// length 1, `lean` of each along `up` and `level` across it: what is
     /// flat reaches little across a low sun.
@@ -575,6 +582,8 @@ pub struct Caster {
     /// A sphere about it, its centre relative to the camera, m.
     pub centre: Vec3,
     pub radius: f32,
+    /// How high it reaches, m from the camera along the vertical there.
+    pub high: f32,
     /// A tile's tallest thing above the ground, m.
     pub tallest: f32,
     /// A landmark's group's widest part across the sunlight, m: in a
@@ -596,6 +605,8 @@ pub struct Caster {
 #[derive(Clone, Debug)]
 pub struct Casting {
     pub cascades: [Cascade; CASCADES],
+    /// The camera's vertical.
+    pub up: Vec3,
     /// Towards the sun, and its elevation at the camera, rad.
     pub sun: Vec3,
     pub elevation: f32,
@@ -617,13 +628,15 @@ pub struct Casting {
 
 impl Casting {
     /// The cascades a caster must be drawn into: `needs`, where it is at
-    /// least a sixteenth of a texel wide (`GONE` in parts.wgsl).
+    /// least a sixteenth of a texel wide (`GONE` in parts.wgsl) and high
+    /// enough (`shades_above`).
     pub fn needed(&self, caster: &Caster) -> [bool; CASCADES] {
         let length = shadow_length(caster.tallest, self.elevation);
         let sight = Sight::new(self.sun, self.rotation, self.tan_y, self.aspect);
         std::array::from_fn(|k| {
             caster.widest >= self.cascades[k].texel as f32 / 16.0
                 && needs(&self.cascades, k, caster.centre, caster.radius, length, &sight)
+                && caster.high > shades_above(&self.cascades[k], &sight, &[], self.up, self.sun)
         })
     }
 }
@@ -661,6 +674,27 @@ pub fn needs(cascades: &[Cascade; CASCADES], k: usize, centre: Vec3, radius: f32
         && depth + (radius + length + 4.0 * cascade.texel as f32) / (2.0 * cascade.reach as f32) >= 0.0
         && !inside_finer(cascades, k, centre, radius, length)
         && sight.sees_shadow(cascade, centre, radius, length)
+}
+
+/// How much higher than a point a caster that shades it may at least be,
+/// texels: a lookup reads depths up to `READ_OUT` texels about the point,
+/// each on a plane that may slope by 5 (`landmark_shadow`, common.wgsl), and
+/// a thin part is widened by half a texel.
+const LOWER: f64 = 40.0;
+
+/// How high a caster must reach to shade anything that the picture reads
+/// from a cascade (`read`), m from the camera along `up`: higher than the
+/// lowest of what is in view in the cube, since sunlight only goes down.
+/// High over the ground, nothing there casts into the finer cascades. With
+/// the sun no higher than level, any caster may.
+pub fn shades_above(cascade: &Cascade, sight: &Sight, apart: &[(Vec3, f32)], up: Vec3, sun: Vec3) -> f32 {
+    if sun.dot(up) <= 0.0 {
+        return f32::NEG_INFINITY;
+    }
+    let back = cascade.light.inverse();
+    let seen = in_view(cascade, sight).map(|at| back.transform_point3(at).dot(up));
+    let lowest = seen.chain(apart.iter().map(|&(centre, radius)| centre.dot(up) - radius)).fold(0.0, f32::min);
+    lowest - (LOWER * cascade.texel + ABOUT * cascade.reach) as f32
 }
 
 /// How far a shadow of a thing `tallest` m high runs along the sunlight
@@ -723,6 +757,32 @@ impl Sight {
     }
 }
 
+/// How far out of the view something may read a map, of the cascade's reach:
+/// a tree far off is lit at its corners, some of them out of the view.
+const ABOUT: f64 = 1.0 / 30.0;
+
+/// The corners of what the camera's view holds of a cascade's cube, as its
+/// map has them, but for the camera itself.
+fn in_view<'a>(cascade: &Cascade, sight: &'a Sight) -> impl Iterator<Item = Vec3> + 'a {
+    let back = cascade.light.inverse();
+    let corner = |i: usize| Vec3::new(if i & 1 == 0 { -1.0 } else { 1.0 }, if i & 2 == 0 { -1.0 } else { 1.0 }, if i & 4 == 0 { 0.0 } else { 1.0 });
+    // How far a point of the cube is within a side of the view.
+    let within = move |at: Vec3, side: Vec3| side.dot(sight.turn * back.transform_point3(at));
+    // The view is a pyramid from the camera, so what it holds of the cube is
+    // between the camera and what it holds of the cube's faces.
+    let faces = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]];
+    faces.into_iter().flat_map(move |face| {
+        sight.sides.iter().fold(face.map(corner).to_vec(), |polygon, &(side, ..)| {
+            (0..polygon.len()).flat_map(|i| {
+                let (a, b) = (polygon[i], polygon[(i + 1) % polygon.len()]);
+                let (in_a, in_b) = (within(a, side), within(b, side));
+                let crossed = (in_a >= 0.0) != (in_b >= 0.0);
+                [(in_a >= 0.0).then_some(a), crossed.then(|| a.lerp(b, in_a / (in_a - in_b)))].into_iter().flatten()
+            }).collect()
+        })
+    })
+}
+
 /// The part of a cascade's map that a picture reads, texels from its first
 /// column and row: the first and the count each way. All in the camera's
 /// view and in the cascade's cube, whichever finer cascade holds it, and
@@ -732,34 +792,16 @@ impl Sight {
 /// by the same view.
 ///
 /// About it go the texels that a lookup reads (`cascade_texels`,
-/// common.wgsl) with the normal's offset, and a thirtieth of the cascade's
-/// reach: a tree far off is lit at its corners, some of them out of the view.
+/// common.wgsl) with the normal's offset, and `ABOUT`.
 pub fn read(cascade: &Cascade, sight: &Sight, apart: &[(Vec3, f32)], size: u32) -> [u32; 4] {
-    let back = cascade.light.inverse();
-    let corner = |i: usize| Vec3::new(if i & 1 == 0 { -1.0 } else { 1.0 }, if i & 2 == 0 { -1.0 } else { 1.0 }, if i & 4 == 0 { 0.0 } else { 1.0 });
-    // How far a point of the cube is within a side of the view.
-    let within = |at: Vec3, side: Vec3| side.dot(sight.turn * back.transform_point3(at));
-    // The view is a pyramid from the camera, so what it holds of the cube is
-    // between the camera and what it holds of the cube's faces.
-    let faces = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]];
-    let seen = faces.iter().flat_map(|face| {
-        sight.sides.iter().fold(face.map(corner).to_vec(), |polygon, &(side, ..)| {
-            (0..polygon.len()).flat_map(|i| {
-                let (a, b) = (polygon[i], polygon[(i + 1) % polygon.len()]);
-                let (in_a, in_b) = (within(a, side), within(b, side));
-                let crossed = (in_a >= 0.0) != (in_b >= 0.0);
-                [(in_a >= 0.0).then_some(a), crossed.then(|| a.lerp(b, in_a / (in_a - in_b)))].into_iter().flatten()
-            }).collect()
-        })
-    });
     let camera = cascade.light.transform_point3(Vec3::ZERO);
     let spheres = apart.iter().flat_map(|&(centre, radius)| {
         let (at, across) = (cascade.light.transform_point3(centre), Vec3::splat(radius / cascade.reach as f32));
         [at - across, at + across]
     });
-    let (low, high) = seen.chain(spheres).fold((camera, camera), |(low, high), at| (low.min(at), high.max(at)));
+    let (low, high) = in_view(cascade, sight).chain(spheres).fold((camera, camera), |(low, high), at| (low.min(at), high.max(at)));
     let texels = size as f32;
-    let margin = 8.0 + texels / 60.0;
+    let margin = 8.0 + texels * (0.5 * ABOUT) as f32;
     // The map's rows go down as its y goes up.
     let span = |low: f32, high: f32| {
         let first = ((low * 0.5 + 0.5) * texels - margin).floor().clamp(0.0, texels) as u32;
@@ -902,6 +944,7 @@ mod tests {
                 let sight = Sight::new(sun, rotation, tan_y, aspect);
                 for cascade in &all {
                     let [x, y, width, height] = read(cascade, &sight, &[], CASCADE_SIZE);
+                    let floor = shades_above(cascade, &sight, &[], up, sun);
                     assert!(x + width <= CASCADE_SIZE && y + height <= CASCADE_SIZE);
                     if pitch == 0.0 {
                         shares.push((width * height) as f64 / (CASCADE_SIZE as f64).powi(2));
@@ -916,6 +959,10 @@ mod tests {
                         let texel = (Vec3::new(at.x, -at.y, 0.0) * 0.5 + 0.5) * CASCADE_SIZE as f32;
                         let drawn = |t: f32, first: u32, count: u32| (t - 6.0).max(0.0) >= first as f32 && (t + 6.0).min(CASCADE_SIZE as f32) <= (first + count) as f32;
                         assert!(drawn(texel.x, x, width) && drawn(texel.y, y, height), "{texel} outside {x} {y} {width} {height}");
+                        // What is in front of it, as far aside as it is read.
+                        let place = cascade.light.inverse().transform_point3(at);
+                        let aside = READ_OUT * cascade.texel as f32;
+                        assert!(place.dot(up) - aside > floor, "{} m up is under {floor}", place.dot(up) - aside);
                     }
                 }
             }
@@ -923,6 +970,22 @@ mod tests {
         let mean = shares.iter().sum::<f64>() / shares.len() as f64;
         println!("a level view reads {:.0} % of a map", 100.0 * mean);
         assert!(mean < 0.6, "{mean}");
+    }
+
+    /// From 600 m over the ground, what stands on it casts into the coarser
+    /// maps alone, and by a level sun into any.
+    #[test]
+    fn nothing_far_below_casts_into_the_finest_maps() {
+        let camera = DVec3::new(-2.7e6, -4.3e6, 3.8e6);
+        let up = camera.normalize().as_vec3();
+        let east = Vec3::Z.cross(up).normalize();
+        let rotation = glam::Quat::from_mat3(&glam::Mat3::from_cols(east, up, east.cross(up)));
+        for (elevation, none) in [(1.0_f32, 2), (0.3, 2), (-0.01, 0)] {
+            let sun = east * elevation.cos() + up * elevation.sin();
+            let sight = Sight::new(sun, rotation, 0.7, 1.6);
+            let floors = cascades(camera, sun).map(|cascade| shades_above(&cascade, &sight, &[], up, sun));
+            assert_eq!(floors.iter().filter(|floor| -600.0 + 50.0 <= **floor).count(), none, "{floors:?} at {elevation}");
+        }
     }
 
     /// `landmark_shadow` in common.wgsl finds a point in every cascade
