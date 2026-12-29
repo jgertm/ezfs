@@ -62,6 +62,9 @@ fn open(query: &str) -> io::Result<(gallery::Server, Chrome)> {
     let mut chrome = Chrome::launch(PHONE.0, PHONE.1)?;
     emulate(&mut chrome, PHONE)?;
     chrome.devtools("Emulation.setTouchEmulationEnabled", json!({"enabled": true, "maxTouchPoints": 5}))?;
+    // SwiftShader can take longer than the page's watchdog permits for a
+    // frame. The watchdog starts at the first beat: this page has none.
+    chrome.before_every_page("Object.defineProperty(window, 'ezfsBeat', { get() {}, set() {} })")?;
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
     chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
     Ok((server, chrome))
