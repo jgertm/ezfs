@@ -53,15 +53,15 @@ pub fn budget(pixels: f64) -> Cost {
 /// The city: the middle of San Francisco from 450 m over SoMa, looking
 /// north-north-east to the Financial District, at full detail without
 /// the reach, by the picture's height. Measured with
-/// `app/tests/headless_reach.rs`, `costs`, on 2026-12-23. At 800 rows
-/// it is that at 720, and at 1080 its bytes are, the more: a budget does
-/// not fall as the picture grows.
+/// `app/tests/headless_reach.rs`, `costs`, on 2026-12-29. At 800 and at
+/// 1080 rows it is that at 720, the more: a budget does not fall as the
+/// picture grows.
 pub const CITY: [(f64, Cost); 5] = [
-    (720.0, Cost { tiles: 85.0, triangles: 262530.0, bytes: 476100.0 }),
-    (800.0, Cost { tiles: 85.0, triangles: 262530.0, bytes: 476100.0 }),
-    (1080.0, Cost { tiles: 91.0, triangles: 266540.0, bytes: 476100.0 }),
-    (1440.0, Cost { tiles: 118.0, triangles: 416870.0, bytes: 795300.0 }),
-    (2160.0, Cost { tiles: 162.0, triangles: 667376.0, bytes: 1166200.0 }),
+    (720.0, Cost { tiles: 85.0, triangles: 369872.0, bytes: 457000.0 }),
+    (800.0, Cost { tiles: 85.0, triangles: 369872.0, bytes: 457000.0 }),
+    (1080.0, Cost { tiles: 91.0, triangles: 369872.0, bytes: 457000.0 }),
+    (1440.0, Cost { tiles: 118.0, triangles: 647095.0, bytes: 754000.0 }),
+    (2160.0, Cost { tiles: 162.0, triangles: 1021337.0, bytes: 1118500.0 }),
 ];
 
 /// The share of `budget` that `cost` takes: of its triangles, which go

@@ -127,7 +127,7 @@ fn whole(sim: &app::native::Sim) -> bool {
 #[test]
 fn a_tile_with_no_room_comes_when_there_is() {
     let santa_rosa = BYRON.replace("lat=37.8284&lon=-121.6258", "lat=38.4400&lon=-122.7100");
-    let mut sim = headless::settled(&format!("{BYRON}&buildings=room:40"), DECK);
+    let mut sim = headless::settled(&format!("{BYRON}&buildings=room:48"), DECK);
     assert!(whole(&sim), "no room for one view");
     sim.set_scene(&format!("?{santa_rosa}")).expect("the scene");
     let refused = std::cell::Cell::new(false);
