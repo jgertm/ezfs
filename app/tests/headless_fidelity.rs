@@ -85,7 +85,7 @@ fn sim() -> headless::Sim {
 
 /// A Steam Deck OLED's 90 Hz panel. A frame of 16.5 ms holds 60 where the panel can be set to 60, and 45 where it
 /// cannot. A frame of 12 ms would hold 90 only at a smaller picture, and holds 60. A frame of 8 ms holds 90. A frame of
-/// 26 ms holds 45, which only 90 Hz paces.
+/// 26 ms holds 60 with a smaller picture where the panel can be set to 60, and 45 where it cannot.
 #[test]
 fn a_ninety_hz_panel() {
     let mut sim = sim();
@@ -102,16 +102,21 @@ fn a_ninety_hz_panel() {
     let light = fly(&mut sim, 90.0, &[], 8.0);
     assert_eq!((light.rate(), light.panel, light.scale()), (90.0, 90.0, 1.0), "{}", light.fidelity);
     let heavy = fly(&mut sim, 90.0, &both, 26.0);
+    assert_eq!((heavy.rate(), heavy.panel), (60.0, 60.0), "{}", heavy.fidelity);
+    assert!((0.625..1.0).contains(&heavy.scale()), "{}", heavy.fidelity);
+    let heavy = fly(&mut sim, 90.0, &[], 26.0);
     assert_eq!((heavy.rate(), heavy.panel), (45.0, 90.0), "{}", heavy.fidelity);
 }
 
-/// A 60 Hz panel holds 60 where its frame does, and 30 where it does not.
+/// A 60 Hz panel holds 60 where its frame does, or does with a smaller picture, and 30 where it does not.
 #[test]
 fn a_sixty_hz_panel() {
     let mut sim = sim();
     let flown = fly(&mut sim, 60.0, &[60.0], 16.5);
     assert_eq!((flown.rate(), flown.panel), (60.0, 60.0), "{}", flown.fidelity);
     let heavy = fly(&mut sim, 60.0, &[60.0], 26.0);
+    assert_eq!((heavy.rate(), heavy.panel), (60.0, 60.0), "{}", heavy.fidelity);
+    let heavy = fly(&mut sim, 60.0, &[60.0], 50.0);
     assert_eq!((heavy.rate(), heavy.panel), (30.0, 60.0), "{}", heavy.fidelity);
 }
 
