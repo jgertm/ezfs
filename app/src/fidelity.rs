@@ -9,9 +9,10 @@
 //! from its timestamps where the browser has them and otherwise from
 //! the frame's work starting (given, or the frame before done if that was
 //! later) to its being done. Until the picture has first been complete
-//! nothing is measured: the ground is still coming. The page gives the
-//! GPU a frame no sooner than a frame of the level's rate after the
-//! last, half a tick early.
+//! no level is judged: the ground is still coming. But a scale that is far
+//! too much for the GPU, by its timestamps, falls (`scale::Input::Starting`).
+//! The page gives the GPU a frame no sooner than a frame of the level's
+//! rate after the last, half a tick early.
 //!
 //! **Not measured** either: frames while the picture is incomplete within
 //! `LOADING` of a level being applied. A level re-chooses the terrain's,
@@ -109,7 +110,7 @@ pub fn capped(bounds: scale::Bounds, most: f32, favoured: f64, far: bool) -> sca
 }
 
 /// An input as a test feeds it (`fidelity=fed`): `{"tick": ms}`,
-/// `{"interrupt": ms}`, `{"frame": [done ms, interval ms, cpu ms,
+/// `{"interrupt": ms}`, `{"starting": ms}`, `{"frame": [done ms, interval ms, cpu ms,
 /// gpu ms]}`, `{"cost": [ms, share at each step of the reach]}`, or
 /// `{"modes": [Hz...]}`, the display rates the program can set.
 #[derive(serde::Deserialize)]
@@ -117,6 +118,7 @@ pub fn capped(bounds: scale::Bounds, most: f32, favoured: f64, far: bool) -> sca
 pub enum Fed {
     Tick(f64),
     Interrupt(f64),
+    Starting(f64),
     Frame([f64; 4]),
     Cost(Vec<f64>),
     Modes(Vec<f64>),
@@ -188,7 +190,9 @@ impl Fidelity {
             Some(hz) => self.display_ticks(now, hz),
         }
         if !measuring {
-            self.step(Input::Interrupt(now));
+            // Without timestamps a frame's time has the page's work in it,
+            // which a start has much of.
+            self.step(if self.gpu_timed.is_some() { Input::Starting(now) } else { Input::Interrupt(now) });
             self.last_done = None;
         } else if self.incomplete && now - self.applied_at < LOADING {
             self.step(Input::Loading(now));
@@ -272,6 +276,7 @@ impl Fidelity {
             self.step(match *input {
                 Fed::Tick(t) => Input::Tick(t),
                 Fed::Interrupt(t) => Input::Interrupt(t),
+                Fed::Starting(t) => Input::Starting(t),
                 Fed::Frame([now, interval, cpu, gpu]) => Input::Frame(Sample { now, interval, cpu, gpu: Some(gpu) }),
                 Fed::Cost(ref fed) => {
                     let mut shares = [f64::INFINITY; scale::REACH.len()];

@@ -117,6 +117,7 @@ A 90 Hz display thus gives 90, 45, or 30. A 60 Hz display gives 60 or 30.
 - At a lower rate, the picture is as large as the rate permits.
 - A GPU can decrease its clock at a lower rate. The controller measures this change before it tries a higher rate again.
 - When three frames in a row are over the budget on the GPU, the controller decreases the picture size at once.
+- A start does not wait for the complete picture. The controller decreases the picture size when the median GPU time of 30 frames is more than 1.4 of the budget (`scale::STARTING`). A GPU can be slower while the tiles load, so a smaller excess does not count. A browser without GPU timestamps waits for the complete picture.
 - When more than one frame in 20 is late, the controller decreases the detail by one step.
 - The drawn detail moves to a new step in approximately 3 s, by 12 % each second (`scale::eased`). Far objects change first. The controller then measures the new step.
 - If no step down to the lowest detail saves time, the controller restores full detail. A heavier view can hide what one step saves.
