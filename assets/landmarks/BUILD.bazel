@@ -767,7 +767,9 @@ genrule(
         kind = "containers",
         storage_yard = yard,
         survey = ":oakland.survey.json",
-        tolerances = ["0.5", "5"],
+        # The last joins the stacks of a block. It is within 12.8 m, but it is
+        # brighter than the stacks, which fade: that shows nearer than this.
+        tolerances = ["0.5", "5", "38.4"],
         tags = ["cpu:8"],
     )
     for yard in [27234534, 27234567, 27234584, 27234604, 27234629, 27234638, 27234676, 27234770, 27234791, 27234812]

@@ -165,7 +165,7 @@ const FLOOD_COLOR = 1024u;
 // generator first uses a finish. Older renderers with this reservation draw
 // an unfamiliar finish as neutral matte grey, including after dusk.
 const UNUSED = Finish(0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, LOOK_WALLS[3]);
-const FINISHES = array<Finish, 152>(
+const FINISHES = array<Finish, 153>(
     Finish(0, .85, .18, PATCHES, vec4f(.085,0,0,0), METRIC, CLOSED, FLOOD_WARM, vec3f(.66,.48,.30)), // 19 Palace travertine
     Finish(0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE, vec3f(.73,.72,.69)), // 20 Floodlit concrete
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.43,.13,.055)), // 21 Terracotta
@@ -346,6 +346,8 @@ const FINISHES = array<Finish, 152>(
     Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.046,.071,.046)), // 168 Cedar crown
     Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.054,.078,.034)), // 169 Pine crown
     Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.046,.068,.028)), // 170 Cypress crown
+    // A block of containers seen from afar: the mean of the four paints, 80 to 83.
+    Finish(0, .78, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.206,.194,.186)), // 171 Mixed containers
 );
 
 // Whether a finish is a tree's leaves (`landmark::mesh::material::leaves`).
