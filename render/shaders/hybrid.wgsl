@@ -418,7 +418,13 @@ struct Composed {
 @fragment
 fn fs(@builtin(position) at: vec4f) -> Composed {
     let p = vec2i(at.xy);
-    return Composed(textureLoad(thin, p, 0), textureLoad(thin_distance, p, 0));
+    let color = textureLoad(thin, p, 0);
+    let distance = textureLoad(thin_distance, p, 0);
+    // Where nothing is thin, the blend would leave what is there as it is.
+    if all(color == vec4f(0.0)) && all(distance == vec4f(0.0)) {
+        discard;
+    }
+    return Composed(color, distance);
 }
 #endif
 

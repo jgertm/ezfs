@@ -26,6 +26,13 @@ fn in_disc(dir: vec3f, centre: vec3f, radius: f32) -> f32 {
     return (1.0 - smoothstep(radius - 0.5 * pixel, radius + 0.5 * pixel, off)) * step(0.0, dot(dir, centre));
 }
 
+// Whether `in_disc` may be more than 0. Its bound, the cosine of twice the
+// angle that the disc and a pixel reach and some for the rounding, is wide.
+fn near_disc(dir: vec3f, centre: vec3f, radius: f32) -> bool {
+    let reach = radius + sqrt(frame.viewport.z);
+    return dot(dir, centre) > 1.0 - 2.0 * reach * reach - 1e-3;
+}
+
 // The moon's luminance in a direction within its disc, cd/m²: the
 // Lommel-Seeliger law, μ0 / (μ0 + μ), which gives the full moon its
 // flat look, scaled so that the disc gives the moon's illuminance
@@ -64,6 +71,10 @@ fn fs(in: VsOut) -> FsOut {
         return FsOut(exposed(sky_luminance(backdrop(in.ndc.y))), vec4f(FARTHEST_LOG2, 0.0, 0.0, 1.0));
     }
     let sky = sky_luminance(ray);
+    // Nearly all of the sky has neither disc.
+    if !near_disc(ray, frame.sun_dir.xyz, frame.sun_dir.w) && !near_disc(ray, frame.moon_dir.xyz, frame.moon_dir.w) {
+        return fs_out_behind_stored(compressed(sky));
+    }
     // The discs, seen through the air, where the ground is not in the way.
     let r = camera_radius();
     let mu = dot(ray, frame.up.xyz);
