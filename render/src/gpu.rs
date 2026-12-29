@@ -294,7 +294,16 @@ const PROBED: [Draw; 4] = [Draw::Terrain, Draw::Shore, Draw::OpenWater, Draw::Se
 /// more, as the compiler unrolls their loops (deck/flights/README.md,
 /// "Read the shader registers"). A browser makes its own modules: the
 /// list is for a native device.
-const UNBOUNDED_LOOPS: [Draw; 5] = [Draw::Terrain, Draw::Shore, Draw::Clouds, Draw::RainClouds, Draw::RainMap];
+const UNBOUNDED_LOOPS: [Draw; 6] = [Draw::Terrain, Draw::Shore, Draw::Clouds, Draw::RainClouds, Draw::RainMap, Draw::Meter];
+
+/// The most vectors of four numbers that a draw passes from its corners to its
+/// fragments, the interpolated and the flat ones packed apart. With more, the
+/// Steam Deck's driver does not drop the triangles that nobody sees before it
+/// works out their corners (Mesa, `radv_consider_culling` in src/amd/vulkan).
+/// The value is measured with the driver's shader statistics: a vertex shader
+/// with 8 `Combined outputs` has the memory for it (`LDS size`), one with 9 has not.
+#[cfg(test)]
+const CULLED_VECTORS: usize = 8;
 
 /// The targets only the hybrid scene draws into, a texel each otherwise.
 const HYBRID_TARGETS: [Target; 6] = [Target::EdgeJumps, Target::SceneSolid, Target::SceneSolidDepth, Target::SceneThin, Target::SceneDistanceThin, Target::RotorDisc];
@@ -13124,6 +13133,32 @@ mod tests {
                         if size > SCRATCH {
                             failed.insert(format!("{}: {} in {} has {size} bytes", draw.name(), variable.name.as_deref().unwrap_or("?"), function.name.as_deref().unwrap_or("?")));
                         }
+                    }
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{failed:#?}");
+    }
+
+    /// Every draw of triangles passes few enough vectors for the Deck's driver
+    /// to drop those nobody sees (`CULLED_VECTORS`). A lamp is one square, which
+    /// is nearly always seen.
+    #[test]
+    fn every_draw_s_unseen_triangles_can_be_dropped() {
+        let shaders = shaders();
+        let mut failed = std::collections::BTreeSet::new();
+        for draw in DRAWS.into_iter().filter(|draw| !matches!(draw, Draw::Lights)) {
+            for light in [&[][..], &["DAY"], &["NIGHT"]] {
+                let module = validate(draw.name(), &source(&shaders, draw, light).unwrap().0).unwrap();
+                for entry in module.entry_points.iter().filter(|e| e.stage == naga::ShaderStage::Vertex) {
+                    let naga::TypeInner::Struct { members, .. } = &module.types[entry.function.result.as_ref().unwrap().ty].inner else { continue };
+                    let numbers = |flat: bool| -> usize {
+                        let passed = members.iter().filter(|m| matches!(m.binding, Some(naga::Binding::Location { interpolation, .. }) if (interpolation == Some(naga::Interpolation::Flat)) == flat));
+                        passed.map(|m| module.types[m.ty].inner.size(module.to_ctx()) as usize / 4).sum()
+                    };
+                    let vectors = numbers(false).div_ceil(4) + numbers(true).div_ceil(4);
+                    if vectors > CULLED_VECTORS {
+                        failed.insert(format!("{} passes {vectors} vectors", draw.name()));
                     }
                 }
             }

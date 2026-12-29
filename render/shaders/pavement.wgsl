@@ -174,10 +174,8 @@ struct VsOut {
     @location(8) grid: vec2f,
     @location(9) edges: vec4f,
     @location(10) @interpolate(flat) kind: u32,
-    @location(11) fade: f32,
+    @location(11) @interpolate(flat) fade: f32,
     @location(12) @interpolate(flat) either: f32,
-    // Where it is in the far field, 0 to 1 east and north.
-    @location(13) field: vec2f,
 }
 
 fn up_at(position: vec3f) -> vec3f {
@@ -246,9 +244,6 @@ fn vs(in: VsIn) -> VsOut {
     let ndc = clip.xy / max(abs(clip.w), 1e-6);
     let pixel = (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * frame.viewport.xy;
     let haze = haze(ray, distance);
-    let plan = position - chunk.field_origin.xyz;
-    let field = (vec2f(dot(plan, chunk.field_east.xyz), dot(plan, chunk.field_north.xyz)) - vec2f(chunk.field_east.w, chunk.field_north.w))
-        / (max(chunk.field_origin.w, 1e-3) * max(chunk.field_size.xy, vec2f(1.0)));
     return VsOut(
         clip,
         position,
@@ -264,7 +259,6 @@ fn vs(in: VsIn) -> VsOut {
         u32(in.extra.x + 0.5),
         in.extra.y,
         in.extra.w,
-        field,
     );
 }
 
@@ -332,8 +326,12 @@ fn fs(in: VsOut) -> PavementOut {
     let road_dx = dpdx(road_at);
     let road_dy = dpdy(road_at);
     let footprint = sqrt(length(position_dx) * length(position_dy));
-    let field_dx = dpdx(in.field);
-    let field_dy = dpdy(in.field);
+    // Where it is in the far field, 0 to 1 east and north.
+    let plan = in.position - chunk.field_origin.xyz;
+    let field = (vec2f(dot(plan, chunk.field_east.xyz), dot(plan, chunk.field_north.xyz)) - vec2f(chunk.field_east.w, chunk.field_north.w))
+        / (max(chunk.field_origin.w, 1e-3) * max(chunk.field_size.xy, vec2f(1.0)));
+    let field_dx = dpdx(field);
+    let field_dy = dpdy(field);
     let far = in.kind == FAR_KIND;
     // How much the far mesh draws here: on a far mesh, its share; on a
     // chunk of a level, whether it draws all.
@@ -341,7 +339,7 @@ fn fs(in: VsOut) -> PavementOut {
     // The far field under the pixel: paved, how light, white and yellow.
     var texel = vec4f(0.0);
     if chunk.field_size.w > 0.5 && (handed > 0.0 || !far) {
-        texel = textureSampleGrad(far_field, far_sampler, in.field, field_dx, field_dy);
+        texel = textureSampleGrad(far_field, far_sampler, field, field_dx, field_dy);
     }
 
     // The share of the pixel covered: across the two pairs of lines,

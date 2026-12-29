@@ -486,7 +486,10 @@ struct VsOut {
     @location(0) position: vec3f,
     @location(1) normal: vec3f,
     @location(2) texture: vec2f,
+#if PLANTS
+#else
     @location(3) @interpolate(flat) material: u32,
+#endif
     // How much of the pixel the part covers where it was widened, and
     // how much of the sky it sees.
     @location(4) cover_light: vec2f,
@@ -511,12 +514,10 @@ struct VsOut {
 #endif
 #else
 #if PLACED
-    // Look the material up per vertex. Each face has a single finish.
-    @location(11) @interpolate(flat) base: vec4f,
-    @location(12) @interpolate(flat) response: vec2f,
-    @location(13) @interpolate(flat) modes: vec3u,
-    @location(14) @interpolate(flat) detail: vec4f,
-    @location(15) @interpolate(flat) window: vec4f,
+    // Where a plant's colour lies between its cool and its warm one, 0 to 1
+    // (`leaves_tint`). The fragment reads the rest of its finish, so that
+    // the vectors stay within `render::gpu::CULLED_VECTORS`.
+    @location(11) @interpolate(flat) tint: f32,
 #endif
 #endif
 }
@@ -528,6 +529,13 @@ struct FarOut {
     @builtin(position) clip: vec4f,
     @location(0) seen: vec3f,
     @location(1) cover_distance: vec2f,
+}
+#endif
+
+#if PLACED
+// What a plant's colour is multiplied by, from cool to warm.
+fn leaves_tint(tint: f32) -> vec3f {
+    return mix(vec3f(.72, .82, .88), vec3f(1.38, 1.18, 1.03), tint);
 }
 #endif
 
@@ -677,13 +685,13 @@ fn vs(in: VsIn) -> VsOut {
 #if PLACED
     let finish = in.material & 255u;
     var record = finish_of(finish);
-    if is_leaves(finish) {
-        // Stable across camera movement and LODs. Each root already carries
-        // a seeded rotation; reuse it for modest warm/cool and value shifts.
-        let tint = fract(p.rotation.z * 17.31);
-        record.color *= mix(vec3f(.72,.82,.88), vec3f(1.38,1.18,1.03), tint);
-    }
+    // Stable across camera movement and LODs. Each root already carries
+    // a seeded rotation; reuse it for modest warm/cool and value shifts.
+    let tint = fract(p.rotation.z * 17.31);
 #if PLANTS
+    if is_leaves(finish) {
+        record.color *= leaves_tint(tint);
+    }
     if finish == TRUNK {
         record.color = vec3f(0.22, 0.20, 0.18);
         record.roughness = 0.95;
@@ -728,7 +736,10 @@ fn vs(in: VsIn) -> VsOut {
         position,
         in.normal_light.xyz,
         texture,
+#if PLANTS
+#else
         in.material,
+#endif
         vec2f(cover, in.normal_light.w),
         light.sun,
         light.moon,
@@ -743,8 +754,7 @@ fn vs(in: VsIn) -> VsOut {
 #endif
 #else
 #if PLACED
-        vec4f(record.color, record.roughness), vec2f(record.metallic, record.grain),
-        vec3u(record.form, record.coordinates, record.light), record.detail, record.window,
+        tint,
 #endif
 #endif
     );
@@ -955,8 +965,10 @@ fn fs(in: VsOut) -> FsOut {
     let marked = material == MATERIAL_ROAD || material == MATERIAL_BALLAST;
 #endif
 #if PLACED
-    let finish = Finish(in.response.x, in.base.w, in.response.y, in.modes.x,
-                        in.detail, in.modes.y, in.window, in.modes.z, in.base.rgb);
+    var finish = finish_of(in.material & 255u);
+    if is_leaves(in.material & 255u) {
+        finish.color *= leaves_tint(in.tint);
+    }
 #endif
     var paint = vec4f(0.0);
     if marked {

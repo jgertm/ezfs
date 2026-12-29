@@ -100,6 +100,9 @@ The driver gives each wave of 32 fragments its registers in blocks of 8. The gro
 
 The shore shader needs 128 VGPRs at dusk, the most for eight groups. One more register gives it six groups.
 
+A vertex shader that passes more than 8 vectors to its fragments costs more. The driver then computes the light of all corners, also of triangles that nobody sees.
+`Combined outputs` gives the vectors. `LDS size` is 0 for a vertex shader that cannot drop triangles. A test in `render/src/gpu.rs` keeps the limit (`CULLED_VECTORS`).
+
 ## Check the shader registers
 
 `registers.json` keeps the registers and groups of each pixel shader on the Deck. The free registers of a shader are the limit of its group count less its `Pre-Sched VGPRs`. The check fails when a recorded shader:
