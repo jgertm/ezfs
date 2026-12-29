@@ -217,8 +217,8 @@ pub mod material {
     pub const CEDAR: u8 = LAWN + 3;
     pub const PINE: u8 = LAWN + 4;
     pub const CYPRESS: u8 = LAWN + 5;
-    /// A block of containers from afar, the mean of their paints
-    /// (`modeller/containers.rs`).
+    /// A block of containers from afar, its stacks and the shade between
+    /// them (`modeller/containers.rs`).
     pub const MIXED_CONTAINERS: u8 = CYPRESS + 1;
     /// Whether a finish is a tree's leaves.
     pub const fn leaves(finish: u8) -> bool {
