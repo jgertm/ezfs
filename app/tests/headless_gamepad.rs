@@ -4,7 +4,7 @@
 //! after that is the simulator's own: the setup, the bindings, the
 //! controls, the readouts.
 
-use app::native::skip_clock;
+use app::native::{hold_clock, skip_clock};
 use headless::{json, menu, press};
 use input::Pad;
 use serde_json::Value;
@@ -32,9 +32,12 @@ fn until(sim: &mut headless::Sim, most: usize, what: &str, done: impl Fn(&headle
     panic!("{what}: not after {most} frames");
 }
 
+/// The clock is held from here on: how far a stick or a trigger goes is the
+/// test's, not the machine's.
 fn open(query: &str) -> headless::Sim {
     let mut sim = headless::start(query, headless::SMALL);
     headless::until(&mut sim, 600, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));
+    hold_clock();
     sim
 }
 
