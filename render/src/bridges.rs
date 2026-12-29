@@ -339,9 +339,30 @@ pub struct Building {
     pub look: f32,
     /// The luminance of a lit window at night, cd/m².
     pub window: f32,
+    /// The block that the level above merges it in, if one.
+    pub far: Option<Block>,
 }
 
+/// A block as the buildings merged in it know it: its walls and its roof,
+/// indices into the shader's `LOOK_WALLS` and `LOOK_ROOFS`, and its look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Block {
+    pub wall: u8,
+    pub roof: u8,
+    pub look: f32,
+}
+
+/// How many bits of `BridgePart::lines` z are the tile's slot; the rest are
+/// the block's (`Building::block_word`).
+pub const SLOT_BITS: u32 = 15;
+
 impl Building {
+    /// The block's word, over the tile's slot: its walls in six bits, its
+    /// roof in four, its look in four and a bit that says it has one.
+    pub fn block_word(&self) -> u32 {
+        self.far.map_or(0, |b| ((b.wall as u32 & 63) | (b.roof as u32 & 15) << 6 | ((b.look * 15.0).round() as u32 & 15) << 10 | 1 << 14) << SLOT_BITS)
+    }
+
     /// Three words for the shader (`BridgePart::lines` x, y and w): the
     /// walls' colour in 255ths, red lowest, with the form in the next two
     /// bits, then a bit for a shop's ground floor, one for a steep
@@ -368,7 +389,8 @@ impl Building {
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub(crate) struct PartUniform {
-    /// The first line, how many, and the tile's slot.
+    /// The first line, how many, and the tile's slot with a building's
+    /// block over it (`Building::block_word`).
     pub lines: [u32; 4],
     pub fade: [f32; 4],
 }
@@ -502,6 +524,9 @@ pub(crate) struct Held {
     pub parts: (u32, u32),
     pub lines: (u32, u32),
     pub tile: u32,
+    /// How much its buildings have the colours of the blocks that they are
+    /// merged in a level up (`Renderer::ease_buildings`).
+    pub eased: f32,
     /// `Mesh::tallest`, `Mesh::buildings`.
     pub tallest: f32,
     pub buildings: bool,

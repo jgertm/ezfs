@@ -54,5 +54,6 @@ A footprint does not identify individual roof details, entrances, occupied windo
 Design rules thus place the skylights, equipment, and strips of different age on level roofs. They follow the walls of the building.
 The default material distribution represents the Pacific census division. Its use outside that region limits accuracy.
 The [style file](buildings/styles.json) gives the materials of a region. An area in the file, such as a campus, has its own shares of walls and roofs.
+A building keeps its materials at every distance. Far off, the game draws near neighbours as one block. As the aircraft comes nearer, the colour of the block changes slowly to the colours of its buildings.
 Add an area to the file for another campus.
 Where the survey uses lidar, it also gives the shape of a large building's roof. A steep roof is hipped from every wall at one pitch. The game does not show gables and dormers on such a roof.

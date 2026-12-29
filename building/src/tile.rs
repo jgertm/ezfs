@@ -43,9 +43,9 @@
 //! | rings | how many rings, and for each how many corners |
 //! | x, y | the corners, of the anchor in the building's own tangent plane turned by its angle, in quanta, each from the one before |
 //! | angle | the angle of its longest wall from east, u8, 256ths of a turn |
-//! | from | where its walls and roof come from (`LookFrom`): 0 the rule, worked out as the tile is read (`look::derived`); 1 held here; 2 the parent's part of the same building |
+//! | from | where its walls, its roof and its look come from (`LookFrom`): 0 the rule, worked out as the tile is read (`look::derived`); 1 held here; 2 the parent's part of the same building or block; 3 and 4 as 0 and 1, for one that is merged with others in a block of the parent's |
 //! | look | for each held: its walls and its roof, indices into `look::WALLS` and `look::ROOFS`, a byte each |
-//! | same | for each of its parent's: which of the parent's, from the one before |
+//! | same | for each that has a part of the parent's (2 to 4): which of the parent's, from the one before |
 //!
 //! The commercial tail lists the one-based indices of non-inherited
 //! parts eligible for commercial profiles, as unsigned varint deltas.
@@ -124,6 +124,19 @@ pub struct Part {
     /// `look::WALLS` and `look::ROOFS`.
     pub wall: u8,
     pub roofing: u8,
+    /// What the parent tile's block that it is merged in looks like.
+    pub far: Option<Far>,
+}
+
+/// What a block looks like, as the parts merged in it know it: their
+/// colours are the block's where the page swaps the block for them, and
+/// become their own as they come nearer (render/shaders/landmark.wgsl,
+/// `building_ease`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Far {
+    pub wall: u8,
+    pub roofing: u8,
+    pub look: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -152,12 +165,13 @@ pub struct Tile {
 /// Where a part's walls and roof come from (`look`): the rule, worked out
 /// from the part as it is read, for a building the map says nothing of;
 /// held in the tile, for one it says something of and for a block; or
-/// the parent tile's part of the same building, so that a building is
-/// made of the same at every level it is drawn at.
+/// the parent tile's part of the same building or block, with its look, so
+/// that it is the same at every level it is drawn at. One that is merged
+/// with others in a block of the parent's names that block (`Part::far`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LookFrom {
-    Rule,
-    Held,
+    Rule(Option<u32>),
+    Held(Option<u32>),
     Parent(u32),
 }
 
@@ -366,6 +380,7 @@ fn finish(kind: Kind, roof: Roof, anchor: Vec3, height: f32, rise: f32, rings: V
         walls: height + rise > tolerance,
         wall: look.0,
         roofing: look.1,
+        far: None,
     }
 }
 
@@ -373,7 +388,7 @@ fn finish(kind: Kind, roof: Roof, anchor: Vec3, height: f32, rise: f32, rings: V
 /// origin, its walls by this tile's tolerance.
 pub fn inherit(part: &Part, parent_origin: DVec3, origin: DVec3, tolerance: f32) -> Part {
     let anchor = (parent_origin + part.anchor.as_dvec3() - origin).as_vec3();
-    Part { anchor, walls: part.height + part.rise > tolerance, roof_details: tolerance <= crate::lod::tolerance(crate::lod::LEAF_LEVEL) as f32, ..part.clone() }
+    Part { anchor, walls: part.height + part.rise > tolerance, roof_details: tolerance <= crate::lod::tolerance(crate::lod::LEAF_LEVEL) as f32, far: None, ..part.clone() }
 }
 
 /// Writes `parts` as the file's columns, and gives back the commercial
@@ -408,17 +423,19 @@ fn write_parts(out: &mut Vec<u8>, parts: &[Part], inherited: &[Option<u32>], loo
             varint(&mut cols[col], zigzag(at[k] - last[k]));
         }
         last = at;
-        match look_from.get(n).copied().unwrap_or(LookFrom::Held) {
-            LookFrom::Rule => cols[10].push(0),
-            LookFrom::Held => {
-                cols[10].push(1);
-                cols[11].extend([p.wall, p.roofing]);
-            }
-            LookFrom::Parent(k) => {
-                cols[10].push(2);
-                varint(&mut cols[12], zigzag(k as i64 - last_same));
-                last_same = k as i64;
-            }
+        let from = look_from.get(n).copied().unwrap_or(LookFrom::Held(None));
+        let (code, named) = match from {
+            LookFrom::Rule(k) => (if k.is_some() { 3 } else { 0 }, k),
+            LookFrom::Held(k) => (if k.is_some() { 4 } else { 1 }, k),
+            LookFrom::Parent(k) => (2, Some(k)),
+        };
+        cols[10].push(code);
+        if let LookFrom::Held(_) = from {
+            cols[11].extend([p.wall, p.roofing]);
+        }
+        if let Some(k) = named {
+            varint(&mut cols[12], zigzag(k as i64 - last_same));
+            last_same = k as i64;
         }
         varint(&mut cols[5], (p.height * 10.0).round().max(0.0) as u64);
         if p.roof != Roof::Flat {
@@ -497,16 +514,19 @@ fn read_parts(r: &mut Reader, count: usize, origin: DVec3, tolerance: f32, paren
             last[k] += unzigzag(cols[2 + k].varint()?);
         }
         let anchor = (east * (last[0] as f64 * q) + north * (last[1] as f64 * q) + up * (last[2] as f64 / 100.0)).as_vec3();
-        let from = match cols[10].u8()? {
-            0 => LookFrom::Rule,
-            1 => LookFrom::Held,
-            2 => {
-                last_same += unzigzag(cols[12].varint()?);
-                LookFrom::Parent(last_same as u32)
-            }
+        let code = cols[10].u8()?;
+        if (2..=4).contains(&code) {
+            last_same += unzigzag(cols[12].varint()?);
+        }
+        let from = match code {
+            0 => LookFrom::Rule(None),
+            1 => LookFrom::Held(None),
+            2 => LookFrom::Parent(last_same as u32),
+            3 => LookFrom::Rule(Some(last_same as u32)),
+            4 => LookFrom::Held(Some(last_same as u32)),
             n => return Err(format!("walls and a roof from {n}, which is nothing")),
         };
-        let held = if from == LookFrom::Held { (cols[11].u8()?, cols[11].u8()?) } else { (0, 0) };
+        let held = if let LookFrom::Held(_) = from { (cols[11].u8()?, cols[11].u8()?) } else { (0, 0) };
         if held.0 as usize >= crate::look::WALLS.len() || held.1 as usize >= crate::look::ROOFS.len() {
             return Err(format!("no such walls or roof as {held:?}"));
         }
@@ -544,14 +564,21 @@ fn read_parts(r: &mut Reader, count: usize, origin: DVec3, tolerance: f32, paren
             return Err("a building with no outline".to_string());
         }
         let mut part = finish(kind, roof, anchor, height, rise, rings, origin, tolerance, held);
-        (part.wall, part.roofing) = match from {
-            LookFrom::Rule => crate::look::derived(&part, origin),
-            LookFrom::Held => held,
+        let theirs = |k: u32| parent.and_then(|p| p.parts.get(k as usize)).ok_or("the look of a part its parent does not have");
+        if let LookFrom::Rule(_) = from {
+            (part.wall, part.roofing) = crate::look::derived(&part, origin);
+        }
+        match from {
             LookFrom::Parent(k) => {
-                let p = parent.and_then(|p| p.parts.get(k as usize)).ok_or("walls and a roof of a part its parent does not have")?;
-                (p.wall, p.roofing)
+                let p = theirs(k)?;
+                (part.wall, part.roofing, part.look) = (p.wall, p.roofing, p.look);
             }
-        };
+            LookFrom::Rule(Some(k)) | LookFrom::Held(Some(k)) => {
+                let p = theirs(k)?;
+                part.far = Some(Far { wall: p.wall, roofing: p.roofing, look: p.look });
+            }
+            LookFrom::Rule(None) | LookFrom::Held(None) => {}
+        }
         parts.push(part);
         inherited.push(None);
         look_from.push(from);
@@ -585,7 +612,7 @@ impl Tile {
         varint(&mut out, commercial.len() as u64);
         out.extend(commercial);
         out.extend((self.far.len() as u32).to_le_bytes());
-        write_parts(&mut out, &self.far, &vec![None; self.far.len()], &vec![LookFrom::Held; self.far.len()], self.origin, self.tolerance);
+        write_parts(&mut out, &self.far, &vec![None; self.far.len()], &vec![LookFrom::Held(None); self.far.len()], self.origin, self.tolerance);
         out
     }
 
@@ -685,7 +712,7 @@ mod tests {
 
     fn tile(parts: Vec<Part>, origin: DVec3) -> Tile {
         let n = parts.len();
-        Tile { id: here(), children: Vec::new(), origin, tolerance: 0.4, window_scale: 0.8, parts, inherited: vec![None; n], look_from: vec![LookFrom::Held; n], far: Vec::new() }
+        Tile { id: here(), children: Vec::new(), origin, tolerance: 0.4, window_scale: 0.8, parts, inherited: vec![None; n], look_from: vec![LookFrom::Held(None); n], far: Vec::new() }
     }
 
     /// The level-16 tile at 37.79 N, 122.4 W.

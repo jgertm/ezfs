@@ -20,11 +20,19 @@ struct BridgePart {
 
 @group(1) @binding(0) var<storage, read> bridge_parts: array<BridgePart>;
 @group(1) @binding(1) var<storage, read> bridge_lines: array<PaintedLine>;
-// Each tile's origin relative to the camera.
+// The tile's slot in `lines.z`; over it, a building's block
+// (`render::bridges::Building::block_word`).
+const BRIDGE_SLOT = 32767u;
+// Each tile's origin relative to the camera; and how much its buildings
+// have the colours of their blocks (`Renderer::ease_buildings`).
 @group(1) @binding(2) var<storage, read> bridge_tiles: array<vec4f>;
 
+fn landmark_eased(tag: u32) -> f32 {
+    return bridge_tiles[bridge_parts[tag].lines.z & BRIDGE_SLOT].w;
+}
+
 fn landmark_offset(tag: u32) -> vec3f {
-    return bridge_tiles[bridge_parts[tag].lines.z].xyz;
+    return bridge_tiles[bridge_parts[tag].lines.z & BRIDGE_SLOT].xyz;
 }
 
 // How much is left of a deck where a pixel on the ground is `pixel`

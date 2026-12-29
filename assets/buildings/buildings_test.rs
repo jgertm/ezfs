@@ -463,6 +463,10 @@ struct Walked {
     /// (`building::rules::part_window_lumens`); and the parts' alone,
     /// what one scale for the whole block, as before, made of it.
     light: HashMap<TileId, (f64, f64)>,
+    /// For each level, the buildings and blocks that stand alone in the
+    /// level above, and how many of them have there other walls or
+    /// another roof, another shade, and none of these the same.
+    alone: [[usize; 4]; 17],
 }
 
 fn walked() -> &'static Walked {
@@ -510,11 +514,13 @@ fn walk() -> Walked {
     // Each tile read with its parent, as the page reads it: each root's
     // tree on a thread, the roots shared out.
     let next = std::sync::atomic::AtomicUsize::new(0);
-    let walked: Vec<(Vec<String>, u64, u64, Vec<(TileId, (f64, f64))>)> = std::thread::scope(|scope| {
+    #[allow(clippy::type_complexity)]
+    let walked: Vec<(Vec<String>, u64, u64, Vec<(TileId, (f64, f64))>, [[usize; 4]; 17])> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..THREADS)
             .map(|_| {
                 scope.spawn(|| {
                     let (mut seen, mut bytes, mut largest, mut light) = (Vec::new(), 0u64, 0u64, Vec::new());
+                    let mut alone = [[0; 4]; 17];
                     loop {
                         let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some(first) = root.roots.get(n) else { break };
@@ -527,13 +533,16 @@ fn walk() -> Walked {
                             assert_eq!(tile.id, node.id());
                             let parts: f64 = tile.parts.iter().map(building::rules::part_window_lumens).sum();
                             light.push((tile.id, (tile.window_scale as f64 * parts, parts)));
+                            if let Some(parent) = &parent {
+                                changed(&tile, parent, &mut alone[tile.id.level as usize]);
+                            }
                             bytes += file.len() as u64;
                             largest = largest.max(file.len() as u64);
                             stack.extend(tile.children.iter().map(|c| (c.clone(), Some(tile.clone()))));
                             seen.push(path);
                         }
                     }
-                    (seen, bytes, largest, light)
+                    (seen, bytes, largest, light, alone)
                 })
             })
             .collect();
@@ -542,7 +551,9 @@ fn walk() -> Walked {
     let (mut files, mut bytes, mut largest) = (0, 0u64, 0u64);
     let mut named = std::collections::HashSet::new();
     let mut light = HashMap::new();
-    for (seen, b, l, lit) in walked {
+    let mut alone = [[0; 4]; 17];
+    for (seen, b, l, lit, a) in walked {
+        alone.iter_mut().flatten().zip(a.iter().flatten()).for_each(|(sum, n)| *sum += n);
         files += seen.len();
         bytes += b;
         largest = largest.max(l);
@@ -550,7 +561,55 @@ fn walk() -> Walked {
         light.extend(lit);
     }
     tiles.retain(|path, _| !named.contains(path));
-    Walked { unnamed: tiles.len(), files, named: named.len(), bytes, largest, light }
+    Walked { unnamed: tiles.len(), files, named: named.len(), bytes, largest, light, alone }
+}
+
+/// Counts the parts of a tile that are also a part of its parent alone,
+/// with a middle and a footprint as good as the same, and those of them
+/// that look otherwise there (`Walked::alone`). One merged in a block
+/// knows the block's look (`Part::far`), which one of the parent's has.
+fn changed(tile: &Tile, parent: &Tile, count: &mut [usize; 4]) {
+    let area = |p: &building::tile::Part| shape::area(&p.rings.iter().map(|r| r.iter().map(|c| c.map(f64::from)).collect()).collect::<Vec<_>>());
+    let cell = |at: glam::DVec3| (at / 2.0).floor().as_i64vec3();
+    let mut near: HashMap<glam::I64Vec3, Vec<usize>> = HashMap::new();
+    for (k, p) in parent.parts.iter().enumerate() {
+        near.entry(cell(parent.origin + p.anchor.as_dvec3())).or_default().push(k);
+    }
+    let looks: std::collections::HashSet<(u8, u8, u32)> = parent.parts.iter().map(|q| (q.wall, q.roofing, q.look.to_bits())).collect();
+    for p in &tile.parts {
+        let at = tile.origin + p.anchor.as_dvec3();
+        let around = (-1..2).flat_map(|x| (-1..2).flat_map(move |y| (-1..2).map(move |z| glam::I64Vec3::new(x, y, z))));
+        let same = around.filter_map(|d| near.get(&(cell(at) + d))).flatten().map(|&k| &parent.parts[k]).filter(|q| (parent.origin + q.anchor.as_dvec3()).distance(at) < 1.0 && (area(q) / area(p) - 1.0).abs() < 0.1);
+        if let Some(far) = p.far {
+            assert!(looks.contains(&(far.wall, far.roofing, far.look.to_bits())), "{:?}: a block's look that no block has", tile.id);
+            continue;
+        }
+        // Of several over one footprint, the nearest to its own.
+        let unlike = |q: &building::tile::Part| ((q.wall, q.roofing) != (p.wall, p.roofing), q.look != p.look);
+        if let Some((made, shade)) = same.map(unlike).min() {
+            count[0] += 1;
+            count[1] += usize::from(made);
+            count[2] += usize::from(shade);
+            count[3] += usize::from(made && shade);
+        }
+    }
+}
+
+/// A building looks the same from far off and from near: the page swaps
+/// a tile for its children as it comes nearer, and what stands alone in
+/// both keeps its walls, its roof, its shade and its lit windows. But for
+/// level 11: level 10 is made of the blocks' quarters after their tiles
+/// are written, and is drawn 11 km off.
+#[test]
+fn a_building_looks_the_same_at_every_level() {
+    let alone = &walked().alone;
+    for (level, [all, made, shade, both]) in alone.iter().enumerate().skip(11) {
+        eprintln!("level {level}: {all} stand alone in the level above; {made} are made of something else there, {shade} have another shade, {both} both");
+    }
+    // Fewer than one in 50,000: two buildings can stand over one footprint.
+    for (level, [all, made, shade, _]) in alone.iter().enumerate().skip(12) {
+        assert!(made.max(shade) * 50_000 <= *all, "level {level}: {made} and {shade} of {all}");
+    }
 }
 
 /// How far the light of a tile's lit windows may differ from its
