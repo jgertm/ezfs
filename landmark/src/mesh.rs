@@ -157,7 +157,7 @@ pub mod material {
     /// A generator can assign a reserved row without changing this crate or
     /// either wire layout. IDs at and above COUNT are outside this format
     /// (the regional building draw uses 200).
-    pub const COUNT: u8 = CYPRESS + 1;
+    pub const COUNT: u8 = MIXED_CONTAINERS + 1;
     /// Quarry-faced buff sandstone of Stanford University, and the same
     /// stone with windows and with painted arches (`landmark/stanford`).
     pub const QUAD_STONE: u8 = AIRLINER_TEAL + 1;
@@ -217,6 +217,9 @@ pub mod material {
     pub const CEDAR: u8 = LAWN + 3;
     pub const PINE: u8 = LAWN + 4;
     pub const CYPRESS: u8 = LAWN + 5;
+    /// A block of containers from afar, the mean of their paints
+    /// (`modeller/containers.rs`).
+    pub const MIXED_CONTAINERS: u8 = CYPRESS + 1;
     /// Whether a finish is a tree's leaves.
     pub const fn leaves(finish: u8) -> bool {
         matches!(finish, LEAVES..=EUCALYPTUS | PALE_OAK..=CYPRESS)

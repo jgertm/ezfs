@@ -6,7 +6,7 @@
 //! not measured terminal operating specifications.
 use super::Survey;
 use glam::{DVec2, DVec3};
-use landmark_format::mesh::Model;
+use landmark_format::{mesh::{material, Model}, plan::Plan};
 use serde::Deserialize;
 #[derive(Deserialize)]
 pub struct Yard {
@@ -50,6 +50,70 @@ fn clear(s: &Survey, yard: &Yard, exclusions: &[&Exclusion], p: DVec2, margin: f
                 })
         })
 }
+
+/// A container, m: its length and width, and from one tier to the next.
+const LENGTH: f64 = 12.192;
+const WIDTH: f64 = 2.438;
+const TIER: f64 = 2.59;
+
+/// The tolerances, m, from which a stack is one box and from which a block
+/// of up to 24 stacks is. A stack is up to four tiers high, so that a box
+/// as high as the mean of its block is within 10.4 m of each. The box has
+/// the mean of the containers' paints: in one paint of its own, a block
+/// several pixels wide would be a spot of colour.
+const STACK: f64 = 5.;
+const BLOCK: f64 = 12.8;
+
+/// The stacks of a block, to be joined: their extent along and across the
+/// yard, m, the plan height they stand at, and their heights and number.
+#[derive(Default)]
+struct Block {
+    extent: Option<(DVec2, DVec2)>,
+    base: f64,
+    heights: f64,
+    stacks: u32,
+}
+
+impl Block {
+    fn add(&mut self, at: DVec2, base: f64, height: f64) {
+        let (lo, hi) = self.extent.unwrap_or((at, at));
+        self.extent = Some((lo.min(at), hi.max(at)));
+        if self.stacks == 0 {
+            self.base = base;
+        }
+        self.heights += height;
+        self.stacks += 1;
+    }
+
+    /// The box of the block: its middle and half its size along and across
+    /// the yard, and its height.
+    fn joined(&self) -> Option<(DVec2, DVec2, f64)> {
+        let (lo, hi) = self.extent?;
+        let half = (hi - lo) / 2. + DVec2::new(LENGTH, WIDTH) / 2.;
+        Some(((lo + hi) / 2., half, self.heights / f64::from(self.stacks)))
+    }
+}
+
+/// Stands a box about `centre`: `along` half its length and across it.
+/// Templates contain only the profile/material; boxes that share theirs
+/// share it, so the wire format's u16 template space stays bounded.
+fn stand(model: &mut Model, plan: &Plan, centre: DVec3, (along, across): (DVec3, DVec3), width: f64, height: f64, paint: u8) {
+    let (first_template, first_sweep) = (model.templates.len(), model.sweeps.len());
+    gantry::members(model, across, plan.up(), 0., paint)(centre - along, centre + along, width, height);
+    let added = model.templates.split_off(first_template);
+    for (i, template) in added.into_iter().enumerate() {
+        let index = model.templates.iter().position(|t| *t == template).unwrap_or_else(|| {
+            model.templates.push(template);
+            model.templates.len() - 1
+        });
+        for sweep in &mut model.sweeps[first_sweep..] {
+            if sweep.template as usize == first_template + i {
+                sweep.template = index as u16;
+            }
+        }
+    }
+}
+
 pub fn make(model: &mut Model, s: &Survey, tolerance: f64) {
     model.origin = s.plan.origin();
     let mut count = 0;
@@ -104,6 +168,7 @@ pub fn make(model: &mut Model, s: &Survey, tolerance: f64) {
             .collect();
         for bay in (lo.x / 64.).floor() as i32..=(hi.x / 64.).ceil() as i32 {
             for row in (lo.y / 31.).floor() as i32..=(hi.y / 31.).ceil() as i32 {
+                let mut block = Block::default();
                 for col in 0..4 {
                     for lane in 0..6 {
                         let u = f64::from(bay) * 64. + f64::from(col) * 12.6;
@@ -126,53 +191,35 @@ pub fn make(model: &mut Model, s: &Survey, tolerance: f64) {
                         }
                         slots += 1;
                         let tiers = 1 + hash(1) % 4;
+                        if tolerance >= BLOCK {
+                            block.add(DVec2::new(u, v), base, f64::from(tiers) * TIER);
+                            continue;
+                        }
                         let x = s.plan.east() * axis.x + s.plan.north() * axis.y;
                         let y = s.plan.east() * cross.x + s.plan.north() * cross.y;
-                        let layers = if tolerance >= 5. { 1 } else { tiers };
+                        let layers = if tolerance >= STACK { 1 } else { tiers };
                         for tier in 0..layers {
                             let h = if layers == 1 {
-                                f64::from(tiers) * 2.59
+                                f64::from(tiers) * TIER
                             } else {
-                                2.59
+                                TIER
                             };
                             let centre = s.plan.position(DVec3::new(
                                 p.x,
                                 p.y,
-                                base + f64::from(tier) * 2.59 + h / 2.,
+                                base + f64::from(tier) * TIER + h / 2.,
                             ));
-                            let first_template = model.templates.len();
-                            let first_sweep = model.sweeps.len();
-                            {
-                                let mut beam = gantry::members(
-                                    model,
-                                    y,
-                                    s.plan.up(),
-                                    0.,
-                                    80 + (hash(2 + tier) % 4) as u8,
-                                );
-                                beam(centre - x * 6.096, centre + x * 6.096, 2.438, h - 0.06);
-                            }
-                            // Templates contain only the profile/material; reuse them across
-                            // all boxes so the wire format's u16 template space stays bounded.
-                            let added = model.templates.split_off(first_template);
-                            for (i, template) in added.into_iter().enumerate() {
-                                let index = model
-                                    .templates
-                                    .iter()
-                                    .position(|t| *t == template)
-                                    .unwrap_or_else(|| {
-                                        model.templates.push(template);
-                                        model.templates.len() - 1
-                                    });
-                                for sweep in &mut model.sweeps[first_sweep..] {
-                                    if sweep.template as usize == first_template + i {
-                                        sweep.template = index as u16;
-                                    }
-                                }
-                            }
+                            stand(model, &s.plan, centre, (x * LENGTH / 2., y), WIDTH, h - 0.06, 80 + (hash(2 + tier) % 4) as u8);
                             count += 1;
                         }
                     }
+                }
+                if let Some((middle, half, height)) = block.joined() {
+                    let at = axis * middle.x + cross * middle.y;
+                    let level = |v: DVec2| s.plan.east() * v.x + s.plan.north() * v.y;
+                    let centre = s.plan.position(at.extend(block.base + height / 2.));
+                    stand(model, &s.plan, centre, (level(axis) * half.x, level(cross)), 2. * half.y, height, material::MIXED_CONTAINERS);
+                    count += 1;
                 }
             }
         }

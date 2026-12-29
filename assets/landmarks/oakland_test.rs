@@ -286,7 +286,7 @@ fn thirty_cranes_share_geometry_in_the_colour_and_shadow_arenas() {
 }
 
 #[test]
-fn container_storage_stays_in_terminal_yards_at_both_levels() {
+fn container_storage_stays_in_terminal_yards_at_each_level() {
     let index =
         Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
     let yards = landmark::pavement::Pavement::from_json(
@@ -303,8 +303,10 @@ fn container_storage_stays_in_terminal_yards_at_both_levels() {
     let far: u64 = entries.iter().map(|e| e.levels[1].triangles).sum();
     assert!(near > 100_000 && near < 200_000);
     assert!(far < near / 2);
+    let joined: u64 = entries.iter().map(|e| e.levels[2].triangles).sum();
+    assert!(joined < far / 6, "{joined} triangles of joined blocks, {far} of stacks");
     for entry in entries {
-        assert_eq!(entry.levels.len(), 2);
+        assert_eq!(entry.levels.len(), 3);
         assert_eq!(index.shadow_levels[&entry.levels[0].path], 1, "aggregate shadow caster");
         assert_eq!(index.shadow_max_texel[&entry.levels[0].path], 3. * 2.438);
 
@@ -334,7 +336,11 @@ fn container_storage_stays_in_terminal_yards_at_both_levels() {
                     "container outside terminal pavement: {p:?}"
                 );
             }
-            assert_eq!(colors, [80, 81, 82, 83].into_iter().collect());
+            if level.path == entry.levels[2].path {
+                assert_eq!(colors, [landmark::mesh::material::MIXED_CONTAINERS].into_iter().collect());
+            } else {
+                assert_eq!(colors, [80, 81, 82, 83].into_iter().collect());
+            }
         }
     }
 }
