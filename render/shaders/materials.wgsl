@@ -346,8 +346,10 @@ const FINISHES = array<Finish, 153>(
     Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.046,.071,.046)), // 168 Cedar crown
     Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.054,.078,.034)), // 169 Pine crown
     Finish(0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, vec3f(.046,.068,.028)), // 170 Cypress crown
-    // A block of containers seen from afar: the mean of the four paints, 80 to 83.
-    Finish(0, .78, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.206,.194,.186)), // 171 Mixed containers
+    // A block of containers seen from afar. It is darker than the mean of the
+    // four paints, 80 to 83, by the shade between the stacks: with this value
+    // the pictures of the yards by day keep their mean colour.
+    Finish(0, .78, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.11,.12,.13)), // 171 Mixed containers
 );
 
 // Whether a finish is a tree's leaves (`landmark::mesh::material::leaves`).

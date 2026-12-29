@@ -59,8 +59,8 @@ const TIER: f64 = 2.59;
 /// The tolerances, m, from which a stack is one box and from which a block
 /// of up to 24 stacks is. A stack is up to four tiers high, so that a box
 /// as high as the mean of its block is within 10.4 m of each. The box has
-/// the mean of the containers' paints: in one paint of its own, a block
-/// several pixels wide would be a spot of colour.
+/// one finish for all blocks: in the paint of a container, a block several
+/// pixels wide would be a spot of colour.
 const STACK: f64 = 5.;
 const BLOCK: f64 = 12.8;
 
