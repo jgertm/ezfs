@@ -6484,6 +6484,7 @@ struct CasterBatch {
 /// What a frame chose its shadows' casters from: `Renderer::shadow_casting`.
 struct CastingSeen {
     camera: glam::DVec3,
+    up: Vec3,
     sun: Vec3,
     elevation: f32,
     rotation: glam::Quat,
@@ -9864,12 +9865,13 @@ impl Renderer {
             }
             let offset = (held.origin - seen.camera).as_vec3();
             let whole = held.cells.len() < 2;
-            let cells: Vec<(Vec3, f32, std::ops::Range<u32>, &[crate::bridges::Band], f32)> = if whole {
-                vec![(held.centre, held.radius, tile..end, &[], f32::INFINITY)]
+            let highest = |cell: &crate::bridges::Cell| cell.whole.from_camera(offset, cell.up, seen.up).high;
+            let cells: Vec<(Vec3, f32, f32, std::ops::Range<u32>, &[crate::bridges::Band], f32)> = if whole {
+                vec![(held.centre, held.radius, held.cells.iter().map(highest).fold(f32::NEG_INFINITY, f32::max), tile..end, &[], f32::INFINITY)]
             } else {
-                held.cells.iter().filter(|c| c.count > 0).map(|c| (c.centre, c.radius, tile + c.offset..tile + c.offset + c.count, &c.bands[..], c.thickest)).collect()
+                held.cells.iter().filter(|c| c.count > 0).map(|c| (c.centre, c.radius, highest(c), tile + c.offset..tile + c.offset + c.count, &c.bands[..], c.thickest)).collect()
             };
-            for (centre, radius, range, bands, thickest) in cells {
+            for (centre, radius, high, range, bands, thickest) in cells {
                 let cascades = std::array::from_fn(|layer| {
                     let half_texel = (cascades[layer].texel * crate::bridges::CUT_TEXELS[layer]) as f32;
                     let count = bands.iter().find(|band| band.thinnest <= half_texel).map_or(range.len() as u32, |band| band.indices);
@@ -9879,6 +9881,7 @@ impl Renderer {
                     key: *key,
                     centre: offset + centre,
                     radius,
+                    high,
                     tallest: held.tallest,
                     widest: f32::INFINITY,
                     thickest,
@@ -9895,6 +9898,7 @@ impl Renderer {
         for key in &seen.landmarks {
             let Some(landmark) = self.landmarks.get(key) else { continue };
             let offset = (landmark.origin - seen.camera).as_vec3();
+            let vertical = landmark.origin.normalize().as_vec3();
             let same = |k: &u64| k >> 8 == key >> 8;
             for (i, group) in landmark.caster_groups.iter().enumerate() {
                 let start = landmark.placed.as_ref().map_or(0, |placed| placed.runs[i].range.start);
@@ -9908,6 +9912,7 @@ impl Renderer {
                     key: *key,
                     centre: offset + group.centre,
                     radius: group.radius,
+                    high: shadow::top(offset, group.centre, group.radius, group.high, vertical, seen.up),
                     // How far its shadow is followed: as tall as its sphere.
                     // A run of trees is far wider than it is high.
                     tallest: if landmark.placed.as_ref().is_some_and(|placed| placed.near_crown > 0.0) { group.high - group.low } else { 2.0 * group.radius },
@@ -9920,7 +9925,7 @@ impl Renderer {
             }
         }
         let triangles = std::array::from_fn(|layer| b.casters[layer].ranges.iter().map(|r| r.len() as u64).sum::<u64>() / 3);
-        Some(shadow::Casting { cascades, sun: seen.sun, elevation: seen.elevation, rotation: seen.rotation, tan_y: seen.tan_y, aspect: seen.aspect, tiles, landmarks, cast: seen.cast.clone(), triangles })
+        Some(shadow::Casting { cascades, up: seen.up, sun: seen.sun, elevation: seen.elevation, rotation: seen.rotation, tan_y: seen.tan_y, aspect: seen.aspect, tiles, landmarks, cast: seen.cast.clone(), triangles })
     }
 
     pub fn has_bridges(&self, key: u64) -> bool {
@@ -10876,6 +10881,7 @@ impl Renderer {
         let discs: Vec<(Vec3, f32)> = rotors.iter().filter(|rotor| rotor.hub[3] > 0.0).map(|rotor| (Vec3::from_slice(&rotor.hub), 1.5 * rotor.first[3])).collect();
         let sight = shadow::Sight::new(view.sun.direction, view.camera_rot, (view.fov_y * 0.5).tan(), self.picture.0 as f32 / self.picture.1 as f32);
         self.read_cascades = cascades.map(|cascade| shadow::read(&cascade, &sight, &discs, self.tuning.cascade_size));
+        let floors = cascades.map(|cascade| shadow::shades_above(&cascade, &sight, &discs, view.ground.up, view.sun.direction));
         let mut turn_turbines = false;
         let mut placed = ids::KeySet::default();
         let mut offsets = Vec::with_capacity(view.landmarks.len() + view.casters.len());
@@ -10905,11 +10911,11 @@ impl Renderer {
             .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&uniform));
         self.prepare_placed(view);
         laps.lap("render: uniforms");
-        self.prepare_casters(view, &cascades, sunlit_from);
+        self.prepare_casters(view, &cascades, &floors, sunlit_from);
         laps.lap("render: casters");
         let mut heights = shadow::Heights::new(&cascades, view.ground.up, view.ground.height as f32);
         self.caster_heights(view, &mut heights);
-        self.prepare_bridge_casters(view, &cascades, &mut heights, sunlit_from);
+        self.prepare_bridge_casters(view, &cascades, &floors, &mut heights, sunlit_from);
         // The GPU copies while the frame's passes are recorded.
         if let Some(copying) = self.copying.take() {
             self.queue.submit([copying.finish()]);
@@ -10927,6 +10933,7 @@ impl Renderer {
         self.queue.write_buffer(&self.cascades_buffer, 0, bytemuck::bytes_of(&cascades_uniform));
         self.casting_seen = Some(CastingSeen {
             camera: view.camera_pos,
+            up: view.ground.up,
             sun: view.sun.direction,
             elevation: view.sun.direction.dot(view.ground.up).asin(),
             rotation: view.camera_rot,
@@ -12124,7 +12131,7 @@ impl Renderer {
         })
     }
 
-    fn prepare_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES], sunlit_from: f32) {
+    fn prepare_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES], floors: &[f32; shadow::CASCADES], sunlit_from: f32) {
         let pixel = crate::cull::Eye::new(view.camera_pos, view.camera_rot, view.fov_y, self.picture).pixel / self.landmarks_detail;
         let sight = shadow::Sight::new(view.sun.direction, view.camera_rot, (view.fov_y * 0.5).tan(), self.picture.0 as f32 / self.picture.1 as f32);
         for (layer, cascade) in cascades.iter().enumerate() {
@@ -12148,11 +12155,13 @@ impl Renderer {
             // GONE in parts.wgsl and WHOLE in landmark_shadow.wgsl.
             let covered = |group: &CasterGroup| [group.widest >= 0.999 * texel, group.thinnest < texel && group.widest >= texel / 16.0];
             for &(key, landmark, offset) in &cast {
+                let vertical = landmark.origin.normalize().as_vec3();
+                let casts = |group: &CasterGroup| reaches(offset + group.centre, group.radius) && shadow::top(offset, group.centre, group.radius, group.high, vertical, view.ground.up) > floors[layer];
                 let Some(instances) = landmark.placed.as_ref().filter(|_| !landmark.turbine) else {
                     let mut seen = [false; 2];
                     for group in &landmark.caster_groups {
                         let more = std::array::from_fn(|mode| covered(group)[mode] && !seen[mode]);
-                        if more != [false; 2] && reaches(offset + group.centre, group.radius) {
+                        if more != [false; 2] && casts(group) {
                             seen = std::array::from_fn(|mode| seen[mode] || more[mode]);
                         }
                         if seen == [true; 2] { break; }
@@ -12168,7 +12177,7 @@ impl Renderer {
                 };
                 for (group, run) in landmark.caster_groups.iter().zip(&instances.runs) {
                     let covered = covered(group);
-                    if covered == [false; 2] || !reaches(offset + group.centre, group.radius) { continue; }
+                    if covered == [false; 2] || !casts(group) { continue; }
                     let prototype = &instances.prototypes[run.prototype];
                     let near = ((offset + group.centre).length() - group.radius - crate::cull::STEP_OFF).max(1.0);
                     if prototype.crown && crate::thin::gone(2.0 * run.across / (near * pixel), instances.near_crown) { continue; }
@@ -12358,8 +12367,9 @@ impl Renderer {
     /// For each cascade that bridges cast into, the tiles whose shadows
     /// can reach the part of the view in it (`Bridges::casters`). Their
     /// ranges are copied together when they change, so that each cascade
-    /// stays one draw. `heights` is given how high they reach.
-    fn prepare_bridge_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES], heights: &mut shadow::Heights, sunlit_from: f32) {
+    /// stays one draw. `floors`: `shadow::shades_above` of each. `heights` is
+    /// given how high they reach.
+    fn prepare_bridge_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES], floors: &[f32; shadow::CASCADES], heights: &mut shadow::Heights, sunlit_from: f32) {
         let b = &mut self.bridges;
         let elevation = view.sun.direction.dot(view.ground.up).asin();
         let sight = shadow::Sight::new(view.sun.direction, view.camera_rot, (view.fov_y * 0.5).tan(), self.picture.0 as f32 / self.picture.1 as f32);
@@ -12413,7 +12423,8 @@ impl Renderer {
                     let offset = (held.origin - view.camera_pos).as_vec3();
                     let length = shadow::shadow_length(held.tallest, elevation);
                     let needs = |centre: Vec3, radius: f32| shadow::needs(cascades, layer, offset + centre, radius, length, &sight);
-                    if !needs(held.centre, held.around) {
+                    let high = |cell: &crate::bridges::Cell| cell.whole.reaches_above(floors[layer], offset, cell.up, view.ground.up);
+                    if !needs(held.centre, held.around) || !held.cells.iter().any(high) {
                         continue;
                     }
                     let casts = &mut cells[i];
@@ -12427,7 +12438,7 @@ impl Renderer {
                     for (n, cell) in held.cells.iter().enumerate() {
                         // Houses cast only into the finer cascades
                         // (`HOUSE_CASCADES`).
-                        if cell.count == 0 || (layer >= crate::bridges::HOUSE_CASCADES && cell.thickest <= crate::HOUSE_THICKNESS) || !needs(cell.centre, cell.radius) {
+                        if cell.count == 0 || (layer >= crate::bridges::HOUSE_CASCADES && cell.thickest <= crate::HOUSE_THICKNESS) || !needs(cell.centre, cell.radius) || !high(cell) {
                             continue;
                         }
                         casts[n] = true;
