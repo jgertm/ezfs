@@ -36,6 +36,7 @@ A small lit window can then look harder or broken, and a thin part can have gaps
 - The floodlights of an apron illuminate the ground, the landmarks, and the aircraft on it. Buildings and aircraft do not block this light and cast no shadows in it. The renderer draws the floodlights of the two nearest airports.
 - Windows come on one by one while the light of the sky on level ground falls from 500 lx to 16 lx. This range is a choice. The hours of a home follow the local sun at the camera, not the local clock.
 - From far off and above, the lit windows of homes are points on the ground and not on the walls. The points begin where a pixel is 2 m to 4 m across.
+- From less far, the lit windows of a wall are points in a grid that is fixed to the earth. The points thus stay when a block changes to its buildings. They are not at the places of the wall's own windows. As the aircraft comes nearer, the wall's own windows replace the points one by one.
 - The light of homes is highest in the evening and falls overnight to the level that a satellite sees. The glow in the sky does not follow these hours.
 - Light on distant land represents groups of lamps and windows. Near the ground, the points lie on a level surface.
 - The lamp types of a city follow the shares of the United States in 2018. The type of a district is random. Car parks have no lamp type of their own.

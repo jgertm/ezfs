@@ -114,10 +114,17 @@ const BUILDING_SIGMA = 0.6;
 // (`buildings_near`) before that matters.
 const BUILDING_OCTAVES = 4u;
 
+// How much of a window is lit, by its `hash`: `share` of all windows are,
+// and `most` of those, each going out over a quarter of the way.
+fn building_lit(hash: u32, share: f32, most: f32) -> f32 {
+    let rank = f32(hash >> 8u) / 16777216.0 / max(share, 1e-6);
+    return select(0.0, clamp(5.0 * most - 4.0 * rank, 0.0, 1.0), rank < 1.0);
+}
+
 // The light of one octave's points at a fragment, per unit of a lit
 // window's luminance. `to_pixels` takes an offset on the wall, m, into
 // pixels; `area` is the pixel's on the wall, m².
-fn building_octave(texture: vec2f, size: vec2f, octave: u32, look: u32, pane: f32, to_pixels: mat2x2f, area: f32, share: f32) -> f32 {
+fn building_octave(texture: vec2f, size: vec2f, octave: u32, look: u32, pane: f32, to_pixels: mat2x2f, area: f32, share: f32, most: f32) -> f32 {
     let cell = size * f32(1u << octave);
     let here = vec2i(floor(texture / cell));
     let key = select(noise_octave(NOISE_BUILDING_WINDOWS, octave), NOISE_BUILDING_WINDOWS, octave == 0u);
@@ -136,11 +143,11 @@ fn building_octave(texture: vec2f, size: vec2f, octave: u32, look: u32, pane: f3
             if octave == 0u {
                 // The window's pane, in the middle of its cell, lit as it
                 // is when resolved.
-                weight = select(0.0, 1.0, f32(hash >> 8u) / 16777216.0 < share);
+                weight = building_lit(hash, share, most);
             } else {
                 let h = (vec3f(vec3u(hash & 255u, (hash >> 8u) & 255u, hash >> 16u)) + 0.5) / vec3f(256.0, 256.0, 65536.0);
                 middle = (vec2f(n) + h.xy) * cell;
-                weight = windows * share * -log(h.z);
+                weight = most * windows * share * -log(h.z);
             }
             if weight <= 0.0 {
                 continue;
@@ -152,25 +159,20 @@ fn building_octave(texture: vec2f, size: vec2f, octave: u32, look: u32, pane: f3
     return sum * pane / (2.0 * PI * BUILDING_SIGMA * BUILDING_SIGMA * area);
 }
 
-// A wall's window light, per unit of a lit window's luminance, as panes
-// near and as points far: `resolved` is the panes' (`pane * share`),
-// `jacobian` the wall's texture's change from pixel to pixel.
-fn building_windows(resolved: f32, texture: vec2f, jacobian: mat2x2f, size: vec2f, look: u32, pane: f32, share: f32) -> f32 {
-    let mean = share * pane / (size.x * size.y);
+// A wall's lit windows as points of light, per unit of a lit window's
+// luminance: a window in each cell of `size`, `pane` m² of glass in each, `most` of
+// them lit (`building_lit`),
+// `jacobian` the texture's change from pixel to pixel. The points are of
+// the octave whose cells are two pixels across.
+fn building_points(texture: vec2f, jacobian: mat2x2f, size: vec2f, look: u32, pane: f32, share: f32, most: f32) -> f32 {
+    let mean = most * share * pane / (size.x * size.y);
     let det = determinant(jacobian);
     let area = abs(det);
     if area < 1e-8 {
         return mean;
     }
-    // Cells along the pixel's longer side, and the octave whose cells
-    // are two pixels across.
-    let across = max(length(jacobian[0] / size), length(jacobian[1] / size));
-    let wanted = log2(2.0 * across);
-    if wanted <= -1.0 {
-        return resolved;
-    }
     let to_pixels = mat2x2f(vec2f(jacobian[1][1], -jacobian[0][1]), vec2f(-jacobian[1][0], jacobian[0][0])) * (1.0 / det);
-    let w = max(wanted, 0.0);
+    let w = max(building_across(jacobian, size), 0.0);
     if w >= f32(BUILDING_OCTAVES) + 1.0 {
         return mean;
     }
@@ -178,14 +180,30 @@ fn building_windows(resolved: f32, texture: vec2f, jacobian: mat2x2f, size: vec2
     let f = w - floor(w);
     var points = 0.0;
     if coarse <= BUILDING_OCTAVES {
-        points += (1.0 - f) * building_octave(texture, size, coarse, look, pane, to_pixels, area, share);
+        points += (1.0 - f) * building_octave(texture, size, coarse, look, pane, to_pixels, area, share, most);
     }
     if f > 0.0 {
-        points += f * select(mean, building_octave(texture, size, coarse + 1u, look, pane, to_pixels, area, share), coarse < BUILDING_OCTAVES);
+        points += f * select(mean, building_octave(texture, size, coarse + 1u, look, pane, to_pixels, area, share, most), coarse < BUILDING_OCTAVES);
     }
-    // Between the panes and the points, both, for the octave's cells
-    // from four pixels across to two.
-    return mix(resolved, points, clamp(wanted + 1.0, 0.0, 1.0));
+    return points;
+}
+
+// The octave whose cells are two pixels across: 0 where the cells of
+// `size` are, along the pixel's longer side.
+fn building_across(jacobian: mat2x2f, size: vec2f) -> f32 {
+    return log2(2.0 * max(length(jacobian[0] / size), length(jacobian[1] / size)));
+}
+
+// A wall's window light, per unit of a lit window's luminance, as panes
+// near and as points far: `resolved` is the panes' (`pane * share`).
+fn building_windows(resolved: f32, texture: vec2f, jacobian: mat2x2f, size: vec2f, look: u32, pane: f32, share: f32) -> f32 {
+    // Between the panes and the points, both, for the cells from four
+    // pixels across to two.
+    let far = clamp(building_across(jacobian, size) + 1.0, 0.0, 1.0);
+    if far <= 0.0 {
+        return resolved;
+    }
+    return mix(resolved, building_points(texture, jacobian, size, look, pane, share, 1.0), far);
 }
 
 #if BATCH
@@ -328,7 +346,7 @@ fn building_mean(tag: u32, roof_face: bool, flat: bool) -> BuildingLook {
 // picture.
 fn building_ease(tag: u32, roof_face: bool, own: vec3f) -> vec3f {
     let word = bridge_parts[tag].lines.z >> 15u;
-    let share = landmark_eased(tag);
+    let share = landmark_eased(tag).x;
     if share <= 0.0 || word == 0u {
         return vec3f(1.0);
     }
@@ -336,8 +354,8 @@ fn building_ease(tag: u32, roof_face: bool, own: vec3f) -> vec3f {
     let vary = 1.0 + 0.1 * (2.0 * f32((word >> 10u) & 15u) / 15.0 - 1.0);
     var block = LOOK_ROOFS[(word >> 6u) & 15u] * vary;
     if !roof_face {
-        let wall = LOOK_WALLS[word & 63u];
-        let glass = LOOK_GLASS[word & 63u];
+        let wall = LOOK_WALLS[(word & 63u) - 1u];
+        let glass = LOOK_GLASS[(word & 63u) - 1u];
         block = select(mix(wall * vary, vec3f(0.03, 0.035, 0.04), glass), mix(BUILDING_MULLION, wall, -glass), glass < 0.0);
     }
     return mix(vec3f(1.0), block / max(own, vec3f(0.01)), share);
@@ -359,13 +377,13 @@ fn house_detail(tag: u32, pixel: f32) -> f32 {
     return smoothstep(HOUSE_CHEAP, HOUSE_DETAIL, HOUSE / pixel);
 }
 
-fn building_look(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, grain: f32, on: f32, at: NoiseAt3, up: vec3f, detail: f32, distance: f32) -> BuildingLook {
+fn building_look(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, grain: f32, on: f32, at: NoiseAt3, up: vec3f, detail: f32, distance: f32, world: BuildingWorld) -> BuildingLook {
     let mean = building_mean(tag, roof_face, flat);
     let ease = building_ease(tag, roof_face, mean.surface.color);
     if detail <= 0.0 {
-        return BuildingLook(Surface(mean.surface.color * ease, 0.0, mean.surface.roughness, 0.04), building_glow(tag, roof_face, texture, footprint, jacobian, on, distance));
+        return BuildingLook(Surface(mean.surface.color * ease, 0.0, mean.surface.roughness, 0.04), building_glow(tag, roof_face, texture, footprint, jacobian, on, distance, world));
     }
-    let full = building_detail(tag, roof_face, flat, texture, footprint, jacobian, grain, on, at, up, distance);
+    let full = building_detail(tag, roof_face, flat, texture, footprint, jacobian, grain, on, at, up, distance, world);
     return BuildingLook(Surface(mix(mean.surface.color, full.surface.color, detail) * ease, 0.0, mix(mean.surface.roughness, full.surface.roughness, detail), 0.04), full.glow);
 }
 
@@ -382,7 +400,7 @@ fn building_arch(texture: vec2f, footprint: vec2f) -> f32 {
     return mix(mean, clamp(0.5 - edge / max(pixel, 0.01), 0.0, 1.0), material_visible(BUILDING_BAY, pixel));
 }
 
-fn building_detail(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, grain: f32, on: f32, at: NoiseAt3, up: vec3f, distance: f32) -> BuildingLook {
+fn building_detail(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, grain: f32, on: f32, at: NoiseAt3, up: vec3f, distance: f32, world: BuildingWorld) -> BuildingLook {
     let part = bridge_parts[tag];
     let b = building_part(part);
     let look = part.fade.z;
@@ -451,13 +469,48 @@ fn building_detail(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footpr
     let pane = select(u * v, 0.0, texture.x < 0.0 || along <= 0.0);
     if b.arcade && texture.x < b.storey && texture.x >= 0.0 {
         let open = building_arch(texture, footprint);
-        return BuildingLook(Surface(wall.color * (1.0 - 0.85 * open), 0.0, 0.85, 0.04), building_glow(tag, roof_face, texture, footprint, jacobian, on, distance));
+        return BuildingLook(Surface(wall.color * (1.0 - 0.85 * open), 0.0, 0.85, 0.04), building_glow(tag, roof_face, texture, footprint, jacobian, on, distance, world));
     }
     // Glass: tinted, smooth, mirroring the sky (`lit`, `surroundings`); a
     // curtain wall's its own tint.
     let tint = select(vec3f(0.03, 0.035, 0.04), b.wall, b.form == 2u);
     let surface = Surface(mix(wall.color, tint, pane), 0.0, mix(wall.roughness, 0.05, pane), 0.04);
-    return BuildingLook(surface, building_glow(tag, roof_face, texture, footprint, jacobian, on, distance));
+    return BuildingLook(surface, building_glow(tag, roof_face, texture, footprint, jacobian, on, distance, world));
+}
+
+// A place on a wall in cells that are the world's, not the building's:
+// its height, and the axis of the earth that the wall goes along most.
+// The points that a wall's windows are from far off lie in these cells, so
+// that a building and the block that it is part of at the next level have
+// the same ones.
+struct BuildingWorld {
+    texture: vec2f,
+    jacobian: mat2x2f,
+    key: u32,
+}
+
+// A cell's sides, m: up the wall, and along the earth's axis, which is a
+// whole part of the noise's lattice and about a bay along a wall that
+// stands at a slant to it.
+const BUILDING_POINT = vec2f(3.0, 2.56);
+
+fn building_world(position: vec3f, up: vec3f, normal: vec3f, texture: vec2f) -> BuildingWorld {
+    let at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, position / 4096.0);
+    let p = (vec3f(at.cell & vec3i(15)) + at.frac) * 4096.0;
+    let dx = dpdx(position);
+    let dy = dpdy(position);
+    let hx = dpdx(texture.x);
+    let hy = dpdy(texture.x);
+    let t = abs(cross(up, normal));
+    var axis = 0u;
+    if t.y > t.x && t.y >= t.z {
+        axis = 1u;
+    } else if t.z > t.x {
+        axis = 2u;
+    }
+    // Walls one behind another have their own.
+    let beside = u32(p[select(0u, 2u, axis == 0u)] / 64.0);
+    return BuildingWorld(vec2f(texture.x, p[axis]), mat2x2f(vec2f(hx, dx[axis]), vec2f(hy, dy[axis])), beside * 4u + axis);
 }
 
 // A wall's lit windows at night, cd/m² as the pixel averages them: its
@@ -466,7 +519,7 @@ fn building_detail(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footpr
 // (`windows_on`); none by day, on a roof, or for a survey
 // (`Tuning::no_windows`). The same whatever the wall's detail
 // (`house_detail`), so that a town's lights are as they were.
-fn building_glow(tag: u32, roof_face: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, on: f32, distance: f32) -> vec3f {
+fn building_glow(tag: u32, roof_face: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, on: f32, distance: f32, world: BuildingWorld) -> vec3f {
     if roof_face || on <= 0.0 || tuned(TUNED_NO_WINDOWS) {
         return vec3f(0.0);
     }
@@ -482,23 +535,48 @@ fn building_glow(tag: u32, roof_face: bool, texture: vec2f, footprint: vec2f, ja
     // are homes (`building::Kind`; `paver::land` counts them so too).
     let home = b.kind <= 1u || b.kind == 6u;
     // The rest of its light is on the ground (roads.wgsl).
-    let near = select(buildings_near(distance), homes_near(distance), home);
-    if near <= 0.0 {
+    var bright = select(buildings_near(distance), homes_near(distance) / OVERNIGHT, home);
+    if bright <= 0.0 {
         return vec3f(0.0);
     }
     // A household's evening activity tapers after 22 by the sun, with a low
     // overnight floor and a gradual rise as people wake in the morning.
-    let share = on * BUILDING_LIT * select(1.0, residential_occupancy(), home);
-    let lit = f32(noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(seed, cell)) >> 8u) / 16777216.0 < share;
+    var occupancy = select(1.0, residential_occupancy(), home);
+    // The light too is its block's where the page swaps the two
+    // (`building_ease`): the block's kind and glass, and its tile's scale.
+    let eased = landmark_eased(tag);
+    if eased.x > 0.0 {
+        var there = bright * eased.y;
+        let word = part.lines.z >> 15u;
+        if word != 0u {
+            let kind = word >> 14u;
+            let homes = kind <= 1u || kind == 6u;
+            there = select(buildings_near(distance), homes_near(distance) / OVERNIGHT, homes) * eased.y
+                * LOOK_WINDOWS[kind] / max(LOOK_WINDOWS[b.kind], 1.0)
+                * abs(LOOK_GLASS[(word & 63u) - 1u]) / max(b.across * b.along, 0.05);
+            occupancy = mix(occupancy, select(1.0, residential_occupancy(), homes), eased.x);
+        }
+        bright = mix(bright, there, eased.x);
+    }
+    let share = on * BUILDING_LIT * occupancy;
+    // The panes go out one by one as the points come on (below), so that as
+    // many windows are lit at every distance.
+    let size = vec2f(b.storey, BUILDING_BAY);
+    let far = clamp(building_across(jacobian, size) + 1.5, 0.0, 1.0);
+    let lit = building_lit(noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(seed, cell)), share, 1.0 - far);
     // At night, the wall's own glass: a shop's ground floor is lit as the
     // storeys above, as the light the tile sends out is counted.
     let night_u = material_cover_repeating(texture.y - 0.5 * (1.0 - b.across) * BUILDING_BAY, b.across * BUILDING_BAY, BUILDING_BAY, footprint.y);
     let night_v = material_cover_repeating(texture.x - 0.5 * (1.0 - b.along) * b.storey, b.along * b.storey, b.storey, footprint.x);
     let night_pane = select(night_u * night_v, 0.0, texture.x < 0.0 || b.along <= 0.0);
-    let resolved = night_pane * select(0.0, 1.0, lit);
+    let resolved = night_pane * lit;
     let panes = b.across * BUILDING_BAY * b.along * b.storey;
-    let windows = building_windows(resolved, texture, jacobian, vec2f(b.storey, BUILDING_BAY), seed, panes, share);
-    return near * BUILDING_WARM * part.fade.w * windows * select(1.0, 1.0 / OVERNIGHT, home);
+    var windows = resolved;
+    if far > 0.0 {
+        let density = panes / (size.x * size.y);
+        windows = resolved + building_points(world.texture, world.jacobian, BUILDING_POINT, world.key, density * BUILDING_POINT.x * BUILDING_POINT.y, share, far);
+    }
+    return bright * BUILDING_WARM * part.fade.w * windows;
 }
 #endif
 
@@ -889,7 +967,7 @@ fn fs(in: VsOut) -> FsOut {
     let on = select(0.0, windows, buildings_near(length(in.position)) > 0.0);
     let roof = dot(normal, up) > 0.7;
     let b = building_mean(in.material >> 8u, roof, dot(normal, up) > 0.97);
-    let glow = building_glow(in.material >> 8u, roof, in.texture, fwidth(in.texture), mat2x2f(dpdx(in.texture), dpdy(in.texture)), on, length(in.position));
+    let glow = building_glow(in.material >> 8u, roof, in.texture, fwidth(in.texture), mat2x2f(dpdx(in.texture), dpdy(in.texture)), on, length(in.position), building_world(in.position, up, normal, in.texture));
     let sunlit = terrain_shadow(in.position, above_ground(in.position))
         * landmark_shadow(in.position, normal, in.own, 1.0) * cloud_shadow(in.position, height);
     let light = lighting_of(in.sun, in.moon, in.sky * in.cover_light.y, up);
@@ -971,7 +1049,7 @@ fn fs(in: VsOut) -> FsOut {
     // roof is from the area it covers, which holds no more registers.
     let roof = dot(normal, up) > 0.7;
     let grain = select(sqrt(footprint.x * footprint.y), sqrt(length(spread)), roof);
-    let look = building_look(in.material >> 8u, roof, dot(normal, up) > 0.97, in.texture, footprint, jacobian, grain, on, at, up, detail, length(in.position));
+    let look = building_look(in.material >> 8u, roof, dot(normal, up) > 0.97, in.texture, footprint, jacobian, grain, on, at, up, detail, length(in.position), building_world(in.position, up, normal, in.texture));
     let surface = look.surface;
 #else
     // The point of sea level under the fragment, for what runs down.

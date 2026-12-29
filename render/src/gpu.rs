@@ -9740,7 +9740,7 @@ impl Renderer {
                 parts: (starts[PARTS], counts[PARTS]),
                 lines: (starts[LINES], counts[LINES]),
                 tile: starts[TILES],
-                eased: 0.0,
+                eased: Default::default(),
                 centre: tile.centre,
                 radius: tile.radius,
                 around: tile.around,
@@ -9934,7 +9934,7 @@ impl Renderer {
     /// How much the buildings of each of these tiles have the colours of
     /// the blocks that they are merged in a level up: all of it where the
     /// page swaps the two, so that no colour changes there.
-    pub fn ease_buildings(&mut self, tiles: impl IntoIterator<Item = (u64, f32)>) {
+    pub fn ease_buildings(&mut self, tiles: impl IntoIterator<Item = (u64, crate::bridges::Eased)>) {
         for (key, eased) in tiles {
             if let Some(held) = self.bridges.held.get_mut(&key) {
                 held.eased = eased;
@@ -9982,7 +9982,7 @@ impl Renderer {
         let keys: Vec<u64> = keys.iter().copied().filter(|k| b.held.contains_key(k)).collect();
         let drawn: ids::KeySet<u64> = keys.iter().copied().collect();
         let extra: Vec<u64> = casters.iter().copied().filter(|k| b.held.contains_key(k) && !drawn.contains(k)).collect();
-        let offsets: Vec<_> = keys.iter().chain(&extra).map(|key| &b.held[key]).map(|held| (held.tile, (held.origin - camera).as_vec3().extend(held.eased).to_array())).collect();
+        let offsets: Vec<_> = keys.iter().chain(&extra).map(|key| &b.held[key]).map(|held| (held.tile, (held.origin - camera).as_vec3().extend(held.eased.word()).to_array())).collect();
         b.place(&self.queue, offsets);
         let decks = keys.iter().copied().filter(|key| !b.held[key].buildings).collect();
         Self::pack(&self.device, &self.queue, &mut self.copying, &b.held, &b.indices, &mut b.drawn, decks, camera, pixel);
