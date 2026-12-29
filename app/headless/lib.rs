@@ -103,7 +103,8 @@ pub fn frames(sim: &mut Sim, n: usize) {
 }
 
 /// Frames until `done` says so; panics after `most` of them. A wait of
-/// a second or more is reported.
+/// a second or more is reported. A clock that is held
+/// (`app::native::hold_clock`) moves on by a frame of 60 Hz for each.
 pub fn until(sim: &mut Sim, most: usize, what: &str, done: impl Fn(&Sim) -> bool) -> usize {
     let began = Instant::now();
     for n in 0..most {
@@ -113,6 +114,9 @@ pub fn until(sim: &mut Sim, most: usize, what: &str, done: impl Fn(&Sim) -> bool
                 eprintln!("headless: {what} after {n} frames, {took:.2} s");
             }
             return n;
+        }
+        if app::native::clock_held() {
+            app::native::skip_clock(1000.0 / 60.0);
         }
         sim.fly();
     }

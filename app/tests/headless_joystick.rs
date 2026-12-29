@@ -14,7 +14,7 @@
 //!   button. Those at 0 say where the axes were before; no button is
 //!   down then. An axis is given every 50 ms at most.
 
-use app::native::skip_clock;
+use app::native::{hold_clock, skip_clock};
 use headless::{Sim, flight, json, menu, pause, text};
 use input::Pad;
 
@@ -95,8 +95,12 @@ struct Rig {
 }
 
 impl Rig {
+    /// The clock is held from here on: the time from frame to frame is the
+    /// test's, whatever the machine's load. The throttle follows a lever at
+    /// a rate, and where it is at a recording's end depends on that time.
     fn new(query: &str) -> Rig {
         let sim = headless::settled(&format!("{query}&date=2026-04-20&time=17:30&{}", headless::PLAIN), headless::SMALL);
+        hold_clock();
         Rig { sim, devices: Vec::new(), pads: Vec::new() }
     }
 
