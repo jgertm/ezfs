@@ -54,6 +54,10 @@ fn emulate_on(chrome: &mut Chrome, (width, height): (u32, u32), screen: (u32, u3
     Ok(())
 }
 
+/// A still page whose picture costs little: the test is about the controls and
+/// the menus over it. SwiftShader takes most of the time for the ground.
+const LIGHT: &str = "still&stepped&scale=0.25&detail=0.05&buildings=none&meter=off";
+
 /// The page on a phone, its picture complete.
 fn open(query: &str) -> io::Result<(gallery::Server, Chrome)> {
     page::fixed(query);
@@ -173,19 +177,17 @@ fn seen(chrome: &mut Chrome) -> io::Result<(Value, f64)> {
     Ok((v[0].clone(), v[1].as_f64().unwrap_or(f64::NAN)))
 }
 
-/// `n` steps of the flight, asked for at once.
-fn steps_at_once(chrome: &mut Chrome, n: usize) -> io::Result<()> {
+/// `n` steps of the flight, asked for at once. It returns at the end of the
+/// last step's frame, not at the next one: a frame takes SwiftShader long.
+fn steps(chrome: &mut Chrome, n: usize) -> io::Result<()> {
     chrome
         .evaluate(&format!(
-            "new Promise(done => {{ document.body.dataset.steps = '{n}'; \
-             const wait = () => document.body.dataset.steps === '0' ? done(true) : requestAnimationFrame(wait); \
-             requestAnimationFrame(wait); }})"
+            "new Promise(done => {{ const body = document.body; \
+             const seen = new MutationObserver(() => {{ if (body.dataset.steps === '0') {{ seen.disconnect(); done(true); }} }}); \
+             body.dataset.steps = '{n}'; \
+             seen.observe(body, {{ attributeFilter: ['data-steps'] }}); }})"
         ))
         .map(|_| ())
-}
-
-fn steps(chrome: &mut Chrome, n: usize) -> io::Result<()> {
-    steps_at_once(chrome, n)
 }
 
 /// Lets the page draw a frame or two, for a tap to be seen.
@@ -405,27 +407,37 @@ fn a_takeoff_and_a_turn_by_touch(chrome: &mut Chrome) -> io::Result<()> {
     snapshot(chrome, "takeoff")?;
 
     // The left thumb on the stick, the right on YAW, holding the
-    // runway's heading; rotate at 55 knots and climb at about 70.
+    // runway's heading; rotate at 55 knots, level the wings in the air
+    // and climb at about 70. The thumb on YAW is calm, half a millimetre
+    // for a degree: at three times that, a fifth of a second late, the
+    // nose swings 25 degrees each way.
     let (stick, pedals) = (pad(chrome, Side::Left)?, at(chrome, Side::Right, "yaw")?);
     hands.press(chrome, 1, stick)?;
     hands.press(chrome, 2, pedals)?;
     // The thumbs move every fifth of a second, as a pilot's might.
-    let mut airborne = None;
+    let (mut airborne, mut farthest) = (None, 0.0f64);
     for n in 0..300 {
         let (f, ias) = seen(chrome)?;
         let error = turned(runway, f["heading"].as_f64().unwrap());
-        let rudder = (-error * 1.5).clamp(-12.0, 12.0);
+        farthest = farthest.max(error.abs());
+        let height = f["datum_height"].as_f64().unwrap_or(0.0);
+        let bank = f["bank"].as_f64().unwrap();
+        let rudder = (-error * 0.5).clamp(-12.0, 12.0);
+        let roll = if height > 3.0 { (-bank * 0.6).clamp(-6.0, 6.0) } else { 0.0 };
         let pull = if ias < 55.0 { 0.0 } else { (2.5 + (ias - 68.0) * 0.15).clamp(-2.0, 6.0) };
-        hands.slide_all(chrome, &[(2, offset(pedals, rudder * mm, 0.0)), (1, offset(stick, 0.0, pull * mm))])?;
-        steps_at_once(chrome, 2)?;
-        if f["datum_height"].as_f64().unwrap_or(0.0) > 30.0 {
+        hands.slide_all(chrome, &[(2, offset(pedals, rudder * mm, 0.0)), (1, offset(stick, roll * mm, pull * mm))])?;
+        steps(chrome, 2)?;
+        if n % 10 == 0 {
+            println!("{:.1} s: heading {error:+.1}, bank {bank:+.1}, {height:.1} m, {ias:.0} kt, YAW {rudder:+.1} mm gives {:+.2}", n as f64 / 5.0, control(chrome, "yaw")?);
+        }
+        if height > 30.0 {
             airborne = Some(n);
             break;
         }
     }
     let airborne = airborne.ok_or_else(|| io::Error::other("not 30 m up after a minute of take-off run"))?;
     assert!(airborne > 25, "airborne after only {} s", airborne as f64 / 5.0);
-    assert!(turned(runway, heading(chrome)?).abs() < 15.0, "off the runway's heading by {}", turned(runway, heading(chrome)?));
+    assert!(farthest < 10.0, "off the runway's heading by {farthest}");
     hands.lift(chrome, 2)?;
     // On up to 60 m, wings level.
     for _ in 0..100 {
@@ -436,7 +448,7 @@ fn a_takeoff_and_a_turn_by_touch(chrome: &mut Chrome) -> io::Result<()> {
         let pull = (2.5 + (ias - 68.0) * 0.15).clamp(-2.0, 6.0);
         let roll = (-f["bank"].as_f64().unwrap() * 0.6).clamp(-6.0, 6.0);
         hands.slide(chrome, 1, offset(stick, roll * mm, pull * mm))?;
-        steps_at_once(chrome, 2)?;
+        steps(chrome, 2)?;
     }
     snapshot(chrome, "climb")?;
 
@@ -451,7 +463,7 @@ fn a_takeoff_and_a_turn_by_touch(chrome: &mut Chrome) -> io::Result<()> {
         let roll = ((bank - f["bank"].as_f64().unwrap()) * 0.6).clamp(-6.0, 6.0);
         let point = offset(stick, roll * mm, pull * mm);
         hands.slide(chrome, 1, point)?;
-        steps_at_once(chrome, 2)?;
+        steps(chrome, 2)?;
     }
     let turn = turned(before, heading(chrome)?);
     assert!(turn > 15.0, "turned {turn} degrees");
@@ -460,8 +472,8 @@ fn a_takeoff_and_a_turn_by_touch(chrome: &mut Chrome) -> io::Result<()> {
     hands.lift(chrome, 1)?;
     step(chrome)?;
     assert_eq!(control(chrome, "pitch")?, 0.0, "the stick centres when the thumb lifts");
-    // LEVEL TRIM: the pitch trim set for level flight at this power, a
-    // few frames after the tap.
+    // LEVEL TRIM: the pitch trim runs to that of level flight at this
+    // power, from a few frames after the tap.
     let trim = control(chrome, "trim")?;
     let key = at(chrome, Side::Right, "level")?;
     hands.tap(chrome, 3, key)?;
@@ -469,7 +481,7 @@ fn a_takeoff_and_a_turn_by_touch(chrome: &mut Chrome) -> io::Result<()> {
         if control(chrome, "trim")? != trim {
             break;
         }
-        page::frames(chrome, 2)?;
+        step(chrome)?;
     }
     assert_ne!(control(chrome, "trim")?, trim, "LEVEL TRIM sets the trim");
     Ok(())
@@ -646,7 +658,8 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
 /// the headless program does not have (the native build has no touch).
 #[test]
 fn flown_by_touch() -> io::Result<()> {
-    let query = format!("still&stepped&{}", page::DAY);
+    // The ground is there, and is not drawn: half of the time of a frame.
+    let query = format!("{LIGHT}&terrain=off&{}", page::DAY);
     let (_server, mut chrome) = open(&query)?;
     let chrome = &mut chrome;
     a_takeoff_and_a_turn_by_touch(chrome)?;
@@ -771,7 +784,7 @@ fn flown_by_touch() -> io::Result<()> {
 /// the instruments and the menu. Pictures of each in the outputs.
 #[test]
 fn an_iphone_with_its_toolbar_shown_and_hidden() -> io::Result<()> {
-    let query = format!("still&stepped&airport=KPAO&agl=120&speed=50&{}", page::DAY);
+    let query = format!("{LIGHT}&airport=KPAO&agl=120&speed=50&{}", page::DAY);
     let (_server, mut chrome) = open(&query)?;
     let chrome = &mut chrome;
     let hands = &mut Hands::new();
@@ -840,7 +853,7 @@ fn an_iphone_with_its_toolbar_shown_and_hidden() -> io::Result<()> {
 /// listeners.
 #[test]
 fn a_finger_with_a_long_id_scrolls_and_taps_the_menu() -> io::Result<()> {
-    let (_server, mut chrome) = open(&format!("wind=0,0&{}&{}", page::COARSE, page::DAY))?;
+    let (_server, mut chrome) = open(&format!("{LIGHT}&{}", page::DAY))?;
     let c = &mut chrome;
     c.evaluate(
         "window.finger = (kind, x, y) => document.getElementById('view').dispatchEvent(new PointerEvent('pointer' + kind, \
