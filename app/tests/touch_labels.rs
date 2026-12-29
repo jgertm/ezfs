@@ -1,12 +1,12 @@
 //! Each label of the touch controls stays inside the frame of its control: in
-//! each language but English, on each device, in each mode, and for each
+//! each language, on each device, in each mode, and for each
 //! aircraft. What an aircraft changes of the labels is in `Status`: whether it
 //! is a helicopter and whether its gear retracts. The test has all of them.
 
 use std::collections::BTreeSet;
 
 use input::Duty;
-use input::touch::view::{Status, letters, view};
+use input::touch::view::{Letters, Status, letters, view};
 use input::touch::{Control, Layout, Mode, Rect, Touch, reach};
 
 fn statuses(mode: Mode) -> Vec<Status> {
@@ -26,8 +26,10 @@ fn statuses(mode: Mode) -> Vec<Status> {
 fn every_label_stays_in_its_control() {
     let mut faults = BTreeSet::new();
     let mut seen = BTreeSet::new();
-    for path in std::env::var("LANGUAGES").expect("LANGUAGES is set by the build").split(' ') {
-        lang::set(Some((path, &std::fs::read_to_string(path).unwrap()))).unwrap();
+    let languages = std::env::var("LANGUAGES").expect("LANGUAGES is set by the build");
+    for path in std::iter::once("English").chain(languages.split(' ')) {
+        let catalogue = (path != "English").then(|| std::fs::read_to_string(path).unwrap());
+        lang::set(catalogue.as_deref().map(|c| (path, c))).unwrap();
         for d in reach::devices() {
             for mode in [Mode::Flight, Mode::Actions, Mode::Menu] {
                 let layout = Layout::on(d.screen, d.width, d.height, d.insets, mode);
@@ -56,4 +58,5 @@ fn a_word_of_eight_letters_does_not_fit_an_ipad_s_button() {
     let button = Rect { left: 0.0, top: 0.0, right: 39.5, bottom: 39.5 };
     assert_eq!(letters("FAHRWERK\nUNTEN", &button), None);
     assert!(letters("KLAPPEN\nHOCH", &button).is_some());
+    assert_eq!(letters("ACTIONS", &button), Some(Letters::Smaller));
 }
