@@ -177,7 +177,8 @@ pub const RATE_KEPT: f64 = 60_000.0;
 /// choice.
 pub const SMOOTH: f64 = 60.0;
 /// The rate, Hz, under which a rate over `SMOOTH` does not fall to spare the
-/// picture: a choice. A 75 Hz display has only 37.5 below.
+/// picture: a choice. A 75 Hz display has only 37.5 below. To hold this rate
+/// or less, the picture does not go under `FAVOURED` (`SPARED`).
 pub const EVEN: f64 = 45.0;
 /// How long after a rate over `SMOOTH` fell one is tried again, ms, and the
 /// most: twice as long each time where it had not held for `QUICK_HOLD`.
@@ -208,7 +209,8 @@ pub const HOT_AGAIN: f64 = 10_000.0;
 /// below it the page holds a lower rate at a larger picture.
 pub const FAVOURED: f64 = 0.75;
 /// The least scale, of the most there may be, for the seconds in which a
-/// rate up to `SMOOTH` would else be lost (`spared`): a choice. Over San
+/// rate over `EVEN` and up to `SMOOTH` would else be lost (`spared`): a
+/// choice. A rate of about 60 is worth a soft picture, and 45 is not. Over San
 /// Francisco on a dock a Steam Deck was over its budget by a tenth for 12 s,
 /// and a rate that fell stayed down for a minute (2026-12-29).
 pub const SPARED: f64 = 0.625;
@@ -1105,12 +1107,12 @@ fn slower(mut s: State, load: Load, now: f64, rates: &[f64], lowest: f64) -> Sta
 
 /// The scale under that of `FAVOURED`, no less than that of `SPARED`, at
 /// which the GPU's time would be `AIM` of the budget; `None` where the least
-/// does not hold the rate, or the rate is over `SMOOTH` or the lowest.
+/// does not hold the rate, or the rate is over `SMOOTH` or not over `EVEN`.
 fn spared(s: &State, load: &Load) -> Option<f32> {
     let (b, level) = (s.bounds, s.level);
     let least = up_to_step(SPARED * b.most as f64).clamp(b.least, b.most);
-    let lowest = choices(s.display, &s.modes).last().is_none_or(|&r| level.rate <= r + 0.5);
-    let helps = !lowest && level.rate <= SMOOTH + 0.5 && level.scale > least && holds_at(load, level.scale, s.share, least as f64, level.rate);
+    let smooth = level.rate > EVEN + 0.5 && level.rate <= SMOOTH + 0.5;
+    let helps = smooth && level.scale > least && holds_at(load, level.scale, s.share, least as f64, level.rate);
     let wanted = scale_for(load, level.scale, s.share, AIM * 1000.0 / level.rate).unwrap_or(0.0);
     helps.then(|| down_to_step(wanted).clamp(least, level.scale - STEP))
 }
@@ -2053,6 +2055,27 @@ mod tests {
                 assert!(s.level.scale >= 0.75, "{pixels} {more}: {levels:?}");
             }
         }
+    }
+
+    /// The picture goes under `FAVOURED` to keep 60, and to keep no other rate
+    /// but the lowest. In the hand a Steam Deck's panel has 90, 45 and 30.
+    #[test]
+    fn a_picture_is_soft_for_60_and_not_for_45() {
+        let small = |hz: f64, more: f64| {
+            let heavy = move |now: f64| if now >= 30_000.0 { more } else { 1.0 };
+            let d = |now: f64| Device { rung_saves: 0.15, ..device(hz, 7.0, 2.0 * heavy(now), 12.0 * heavy(now)) };
+            let (_, levels) = fly(start(DECK), d, 0.0, 120.0, &[]);
+            println!("{hz} x{more}: {levels:?}");
+            let kept = levels.windows(2).filter(|w| w[0].1.rate == w[1].1.rate && w[1].1.scale < w[0].1.scale);
+            kept.map(|w| w[1].1).filter(|l| (l.scale as f64) < FAVOURED && l.rate > 30.5).map(|l| l.rate).collect::<Vec<_>>()
+        };
+        for more in (10..40).map(|m| m as f64 / 10.0) {
+            for hz in [90.0, 120.0, 144.0] {
+                let rates = small(hz, more);
+                assert!(rates.iter().all(|r| (EVEN + 0.5..SMOOTH + 0.5).contains(r)), "{hz} x{more}: {rates:?}");
+            }
+        }
+        assert!((10..40).any(|m| small(60.0, m as f64 / 10.0).contains(&60.0)));
     }
 
     /// The rate does not go up, down, up and down again within a minute,
