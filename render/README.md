@@ -110,6 +110,8 @@ A 90 Hz display thus gives 90, 45, or 30. A 60 Hz display gives 60 or 30.
 
 - The program can tell the controller the display rates that it can set (`Input::Modes`). The controller then also uses the fractions of each of these rates.
 - Up to 60, the controller keeps the highest rate that a picture of at least 0.75 of full size holds.
+- Before the controller halves a rate up to 60, it decreases the detail and the picture size. The picture can then be as small as 0.625 of full size (`scale::SPARED`).
+- The picture size changes at once and the detail in seconds. The size thus comes back first, when the rate has room for it.
 - A rate above 60 costs neither picture size nor detail. The controller uses it only when full size and full detail hold it with room.
 - When frames miss a rate above 60, the controller uses the next lower rate. It waits 2 minutes before the next try, then up to 8 minutes if tries fail.
 - A 90 Hz display thus holds 45 above a city. A 120 Hz display holds 60, because 60 divides 120.

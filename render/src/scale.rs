@@ -207,6 +207,11 @@ pub const HOT_AGAIN: f64 = 10_000.0;
 /// The least scale, of the most there may be, at which a rate is kept:
 /// below it the page holds a lower rate at a larger picture.
 pub const FAVOURED: f64 = 0.75;
+/// The least scale, of the most there may be, for the seconds in which a
+/// rate up to `SMOOTH` would else be lost (`spared`): a choice. Over San
+/// Francisco on a dock a Steam Deck was over its budget by a tenth for 12 s,
+/// and a rate that fell stayed down for a minute (2026-12-29).
+pub const SPARED: f64 = 0.625;
 /// Under this share of the GPU's time going with the pixels, a step
 /// down is a rung of the ladder, not of the scale.
 pub const PIXEL_BOUND: f64 = 0.5;
@@ -994,14 +999,15 @@ fn judge(mut s: State, load: Load, now: f64) -> State {
             s.slowed = (load.gpu / load_at(&before, was.scale, s.level.scale, s.share).gpu.max(1e-6)).clamp(1.0, CLOCKS);
         }
         if s.level.rung > was.rung {
-            let saved = 1.0 - frame / before.frame().max(1e-6);
+            // Of the frame at this scale: the scale may have gone down too.
+            let saved = 1.0 - frame / load_at(&before, was.scale, s.level.scale, s.share).frame().max(1e-6);
             s.bought[s.level.rung] = Some(saved);
             // The view changes while the detail eases, and a heavier one hides
             // what a rung saved: only a ladder of which no rung saved
             // anything, to its last, is a loss for nothing. Back up it, and
             // none climbed for a while.
             let nothing = s.level.rung + 1 == LADDER.len() && s.bought[1..].iter().all(|b| b.is_some_and(|b| b < RUNG_BOUGHT));
-            if nothing && missed(&load, budget, frame) {
+            if nothing && missed(&load, budget, frame) && spared(&s, &load).is_none() {
                 s.ladder_from = now + RUNG_RETRY;
                 let back = Level { rung: 0, ..s.level };
                 return change(s, now, back, load, Why::Futile);
@@ -1049,7 +1055,7 @@ fn judge(mut s: State, load: Load, now: f64) -> State {
     // GPU's or the page's time is the reason. Never a lower rate, which
     // would make each frame as late.
     if load.late > LATE && frame > HIGH * budget && s.level.rung + 1 < LADDER.len() && now >= s.ladder_from {
-        let next = Level { rung: s.level.rung + 1, ..s.level };
+        let next = rung_down(&s, &load);
         return change(s, now, next, load, Why::Ladder);
     }
     if let Some(level) = faster(&s, &load, &rates, now) {
@@ -1097,12 +1103,33 @@ fn slower(mut s: State, load: Load, now: f64, rates: &[f64], lowest: f64) -> Sta
     }
 }
 
+/// The scale under that of `FAVOURED`, no less than that of `SPARED`, at
+/// which the GPU's time would be `AIM` of the budget; `None` where the least
+/// does not hold the rate, or the rate is over `SMOOTH` or the lowest.
+fn spared(s: &State, load: &Load) -> Option<f32> {
+    let (b, level) = (s.bounds, s.level);
+    let least = up_to_step(SPARED * b.most as f64).clamp(b.least, b.most);
+    let lowest = choices(s.display, &s.modes).last().is_none_or(|&r| level.rate <= r + 0.5);
+    let helps = !lowest && level.rate <= SMOOTH + 0.5 && level.scale > least && holds_at(load, level.scale, s.share, least as f64, level.rate);
+    let wanted = scale_for(load, level.scale, s.share, AIM * 1000.0 / level.rate).unwrap_or(0.0);
+    helps.then(|| down_to_step(wanted).clamp(least, level.scale - STEP))
+}
+
+/// A rung down the ladder. The detail takes seconds to follow and the scale
+/// none, so the scale gives way with it, and comes back first (`up`).
+fn rung_down(s: &State, load: &Load) -> Level {
+    Level { rung: s.level.rung + 1, scale: spared(s, load).unwrap_or(s.level.scale), ..s.level }
+}
+
 /// The rate, scale and rung for a frame over its budget.
 fn down(s: State, load: Load, now: f64, rates: &[f64], lowest: f64) -> State {
     let (b, level) = (s.bounds, s.level);
     // The highest rate a favoured scale holds at this rung; else the
     // lowest.
     let favoured = b.favoured * b.most as f64;
+    // The scale the rate is kept at: that, or less where the scale went
+    // down with a rung (`rung_down`).
+    let kept = if level.rung > 0 { favoured.min(level.scale as f64) } else { favoured };
     let rate = rates
         .iter()
         .copied()
@@ -1112,22 +1139,31 @@ fn down(s: State, load: Load, now: f64, rates: &[f64], lowest: f64) -> State {
     // A rate the scale cannot keep the ladder may, where the page's own
     // time or the part of the GPU's that is not the pixels' is the
     // cost: tried before the rate is halved, where what is left of it
-    // could save enough.
+    // could bring the GPU's time under the budget. A rung costs some detail
+    // for seconds, and the lower rate stays for a minute (`RATE_KEPT`).
     let ladder = level.rung + 1 < LADDER.len() && now >= s.ladder_from;
     if rate < level.rate && ladder && !s.quick(level.rate) {
         let left = (LADDER.len() - 1 - level.rung) as i32;
         let hope = 1.0 - (1.0 - RUNG_HOPE).powi(left);
-        let at = load_at(&load, level.scale, (favoured as f32).max(b.least), s.share);
+        let at = load_at(&load, level.scale, (kept as f32).max(b.least), s.share);
         let budget = 1000.0 / level.rate;
-        if at.cpu * (1.0 - hope) <= AIM * budget && at.gpu * (1.0 - hope) <= HIGH * budget {
-            return change(s, now, Level { rung: level.rung + 1, ..level }, load, Why::Ladder);
+        let hoped = at.cpu * (1.0 - hope) <= AIM * budget && at.gpu * (1.0 - hope) <= budget;
+        if hoped || spared(&s, &load).is_some() {
+            let next = rung_down(&s, &load);
+            return change(s, now, next, load, Why::Ladder);
+        }
+    }
+    // No rung is left that could: the scale, before the rate.
+    if rate < level.rate {
+        if let Some(scale) = spared(&s, &load) {
+            return change(s, now, Level { scale, ..level }, load, Why::Down);
         }
     }
     // Only the page's own time is over: it may be tiles that arrive
     // together. Or the GPU's is over by little: a second or two of a few
     // late frames is less than the lower rate, which stays for longer.
     let little = Load { cpu: 0.0, gpu: load.gpu * HIGH / NEARLY, ..load };
-    if rate < level.rate && s.over + 1 < PATIENCE && holds_at(&little, level.scale, s.share, favoured, level.rate) {
+    if rate < level.rate && s.over + 1 < PATIENCE && holds_at(&little, level.scale, s.share, kept, level.rate) {
         let mut s = s;
         s.over += 1;
         return s;
@@ -1217,8 +1253,9 @@ fn quicker(s: &State, load: &Load, rate: f64, now: f64) -> Option<Level> {
 fn up(s: &State, load: &Load, rates: &[f64], now: f64) -> Option<(Level, Why)> {
     let (b, level) = (s.bounds, s.level);
     let budget = 1000.0 / level.rate;
-    // A rung back: what it saved comes back.
-    if level.rung > 0 {
+    // A rung back: what it saved comes back. At the rate
+    // that the scale was lowered for, after the scale of `FAVOURED`.
+    if level.rung > 0 && (level.rate < SMOOTH - 0.5 || level.scale as f64 >= b.favoured * b.most as f64) {
         let saved = s.bought[level.rung].filter(|b| *b >= RUNG_BOUGHT).unwrap_or(0.25).min(0.5);
         if load.frame() / (1.0 - saved) <= AIM * budget {
             return Some((Level { rung: level.rung - 1, ..level }, Why::Up));
@@ -1232,12 +1269,16 @@ fn up(s: &State, load: &Load, rates: &[f64], now: f64) -> Option<(Level, Why)> {
         // picture has the whole budget, for the rate is already given up.
         let low = level.rate < SMOOTH - 0.5;
         let load = &Load { gpu: load.gpu / if low { s.slowed } else { 1.0 }, ..*load };
-        let aim = if low { HIGH } else { AIM };
+        // One that a rate had to spare (`spared`) comes back as soon as it
+        // holds, up to the scale of `FAVOURED`.
+        let small = !low && (level.scale as f64) < b.favoured * b.most as f64;
+        let aim = if low || small { HIGH } else { AIM };
         let sc = scale_for(load, level.scale, s.share, aim * budget).unwrap_or(0.0);
         // Where the page's own time bounds the frame, as far as the
         // GPU's stays under it.
         let sc = if load.cpu > aim * budget { scale_for(&Load { cpu: 0.0, ..*load }, level.scale, s.share, load.cpu).unwrap_or(0.0) } else { sc };
-        let scale = down_to_step(sc).min(level.scale + 4.0 * STEP).min(b.most);
+        let most = if small { up_to_step(b.favoured * b.most as f64) } else { b.most };
+        let scale = down_to_step(sc).min(level.scale + 4.0 * STEP).min(most);
         let after = load_at(load, level.scale, scale, s.share);
         // Check the combined frame budget when part of the GPU work follows the page work.
         let fits = after.cpu + 0.5 * after.gpu <= budget;
@@ -1884,13 +1925,14 @@ mod tests {
     }
 
     /// The same with no detail left to save, for two seconds: the rate
-    /// stays. For longer, it falls.
+    /// stays. For longer and by more than the scale can save, it falls.
     #[test]
     fn a_gpu_over_by_little_for_a_short_time_keeps_the_rate() {
         let d = |until: f64| move |now: f64| Device { rung_saves: 0.0, ..if (30_000.0..until).contains(&now) { deck(10.0, 5.0, 22.0) } else { deck(10.0, 3.0, 9.0) } };
         let (_, short) = fly(start(DECK), d(32_000.0), 0.0, 60.0, &[]);
         assert!(short.iter().all(|(_, l)| l.rate == 60.0), "{short:?}");
-        let (_, long) = fly(start(DECK), d(60_000.0), 0.0, 60.0, &[]);
+        let much = |now: f64| Device { rung_saves: 0.0, ..if now >= 30_000.0 { deck(10.0, 5.0, 30.0) } else { deck(10.0, 3.0, 9.0) } };
+        let (_, long) = fly(start(DECK), much, 0.0, 60.0, &[]);
         assert!(long.iter().any(|(_, l)| l.rate == 30.0), "{long:?}");
     }
 
@@ -1947,13 +1989,13 @@ mod tests {
     }
 
     /// San Francisco at night on the Steam Deck: 60 does not hold at the
-    /// scale of `FAVOURED`. At 30 the picture is then the whole one.
+    /// scale of `SPARED`. At 30 the picture is then the whole one.
     #[test]
     fn the_lower_rate_has_the_whole_picture() {
-        let d = Device { governed: true, ..deck(12.0, 4.0, 24.0) };
+        let d = Device { governed: true, ..deck(12.0, 18.0, 11.0) };
         let (s, levels) = fly(start(DECK), |_| d, 0.0, 120.0, &[]);
         println!("{levels:?}");
-        assert_eq!((s.level.rate, s.level.scale, s.level.rung), (30.0, 1.0, 0), "{levels:?}");
+        assert_eq!((s.level.rate, s.level.scale), (30.0, 1.0), "{levels:?}");
         let whole = levels.iter().rev().take_while(|(_, l)| l.rate == 30.0 && l.scale == 1.0).last().unwrap().0;
         assert!(whole <= 60_000.0, "{levels:?}");
     }
@@ -1977,6 +2019,42 @@ mod tests {
         assert!(levels.iter().all(|(_, l)| l.rate == 60.0) && s.level.rung > 0, "{levels:?}");
     }
 
+    /// The city on a dock at 1920 by 1080: what comes into view costs more
+    /// than the first rung saves, and the second holds the rate
+    /// (flights of 2026-12-29).
+    #[test]
+    fn the_last_rung_is_tried_before_the_rate_is_halved() {
+        for heavy in [18.1, 18.4, 18.8, 19.4] {
+            let begun = State { level: Level { scale: 0.75, rung: 1, rate: 60.0, reach: 0 }, ..start(DECK) };
+            // The GPU's time at the first rung and a scale of 0.75.
+            let fixed = (heavy - 15.0 * 0.75 * 0.75 * 0.97) / 0.85;
+            let d = Device { rung_saves: 0.15, ..deck(7.0, fixed, 15.0) };
+            let (s, levels) = fly(begun, |_| d, 0.0, 20.0, &[]);
+            println!("{heavy}: {levels:?}");
+            assert!(levels.iter().any(|(_, l)| l.rung == 2 && l.rate == 60.0), "{heavy}: {levels:?}");
+            assert!(levels.iter().take_while(|(_, l)| l.rung < 2).all(|(_, l)| l.rate == 60.0), "{heavy}: {levels:?} {:?}", s.level);
+        }
+    }
+
+    /// The same flight whole: the GPU's time at a scale of 0.75 and full
+    /// detail, as measured. The rate holds to its end, and the picture is
+    /// smaller for the heavy part only.
+    #[test]
+    fn a_heavy_part_of_a_city_costs_the_picture_and_not_the_rate() {
+        let measured = [(0.0, 14.3), (30.0, 14.3), (38.0, 15.5), (42.0, 20.5), (52.0, 20.0), (56.0, 16.5), (70.0, 14.3), (120.0, 14.3)];
+        let gpu = |t: f64| measured.windows(2).find(|w| t < w[1].0).map_or(14.3, |w| w[0].1 + (w[1].1 - w[0].1) * (t - w[0].0) / (w[1].0 - w[0].0));
+        for pixels in [8.0, 11.0, 14.0] {
+            for more in [-0.6, -0.3, 0.0, 0.3, 0.6] {
+                let d = |now: f64| Device { rung_saves: 0.15, ..deck(7.0, gpu(now / 1000.0) + more - pixels * 0.75 * 0.75, pixels) };
+                let begun = State { level: Level { scale: 0.75, rung: 0, rate: 60.0, reach: 0 }, ..start(DECK) };
+                let (s, levels) = fly(begun, d, 0.0, 120.0, &[]);
+                println!("{pixels} {more}: {levels:?}");
+                assert!(levels.iter().all(|(_, l)| l.rate == 60.0), "{pixels} {more}: {levels:?}");
+                assert!(s.level.scale >= 0.75, "{pixels} {more}: {levels:?}");
+            }
+        }
+    }
+
     /// The rate does not go up, down, up and down again within a minute,
     /// whatever the load does.
     #[test]
@@ -1996,7 +2074,7 @@ mod tests {
     /// it is tried less and less often.
     #[test]
     fn a_rate_that_does_not_hold_is_tried_seldom() {
-        let d = device(60.0, 11.0, 5.0, 28.0);
+        let d = Device { rung_saves: 0.0, ..device(60.0, 11.0, 13.0, 15.5) };
         let (s, levels) = fly(start(DECK), |_| d, 0.0, 300.0, &[]);
         println!("{levels:?}");
         let tries = levels.windows(2).filter(|w| w[1].1.rate > w[0].1.rate).count();
