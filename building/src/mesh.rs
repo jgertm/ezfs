@@ -668,6 +668,7 @@ mod tests {
             walls: true,
             wall: 0,
             roofing: 5,
+            far: None,
         }
     }
 
@@ -893,6 +894,7 @@ mod tests {
                 walls: true,
                 wall: (n % 20) as u8,
                 roofing: 5,
+                far: None,
             };
             let model = mesh(&part, origin);
             let tall = shape(&part, origin).unwrap();

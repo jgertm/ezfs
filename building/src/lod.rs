@@ -171,6 +171,8 @@ pub struct Item {
     pub kinds: [f64; 7],
     /// What its buildings are made of, over their ground (`look::Mix`).
     pub mix: crate::look::Mix,
+    /// Its walls and roof while it is one building: that building's.
+    pub one: Option<(u8, u8)>,
 }
 
 impl Item {
@@ -182,7 +184,7 @@ impl Item {
         let (wall, roof) = crate::look::of(b, area);
         let mix = crate::look::Mix::of(wall, roof, area);
         let rise = if b.roof == Roof::Hipped && b.kind != Kind::House { b.rise } else { 0.0 };
-        Item { rings: b.rings.clone(), base: b.base, area, weighted: area * top, low: top, high: top, rise, kinds, mix }
+        Item { rings: b.rings.clone(), base: b.base, area, weighted: area * top, low: top, high: top, rise, kinds, mix, one: Some((wall, roof)) }
     }
 
     /// Its top: the mean of its buildings' weighted by their areas.
@@ -242,14 +244,31 @@ pub fn far_parts(level: u8, items: &[Item], origin: DVec3) -> Vec<Part> {
     parts_from(LOW_FAR_LEFT_OUT, level, items, origin)
 }
 
-fn parts_from(left_out: u8, level: u8, items: &[Item], origin: DVec3) -> Vec<Part> {
-    let t = tolerance(level);
+/// Whether an item is one of its tile's parts.
+fn kept(left_out: u8, level: u8, item: &Item) -> bool {
+    level > left_out || item.top() - item.base > tolerance(level)
+}
+
+/// Which of a tile's parts (`parts`) each of its items is.
+pub fn places(level: u8, items: &[Item]) -> Vec<Option<u32>> {
+    let mut next = 0;
     items
         .iter()
-        .filter(|i| level > left_out || i.top() - i.base > t)
+        .map(|i| {
+            let here = kept(LOW_LEFT_OUT, level, i).then_some(next);
+            next += u32::from(here.is_some());
+            here
+        })
+        .collect()
+}
+
+fn parts_from(left_out: u8, level: u8, items: &[Item], origin: DVec3) -> Vec<Part> {
+    items
+        .iter()
+        .filter(|i| kept(left_out, level, i))
         .map(|i| {
             let roof = if i.rise > 0.0 { Roof::Hipped } else { Roof::Flat };
-            part(origin, i.kind(), roof, &i.rings, i.base, i.top() - i.base - i.rise, i.rise, level, i.mix.choice())
+            part(origin, i.kind(), roof, &i.rings, i.base, i.top() - i.base - i.rise, i.rise, level, i.one.unwrap_or_else(|| i.mix.choice()))
         })
         .collect()
 }
@@ -262,6 +281,11 @@ fn shape_area(b: &Building) -> f64 {
 /// The blocks `items` make at tolerance `t`: the module's notes. Each
 /// block is an item of its own, for the next level up.
 pub fn blocks(items: &[Item], t: f64) -> Vec<Item> {
+    grouped(items, t).into_iter().map(|(block, _)| block).collect()
+}
+
+/// The blocks, and which of `items` each is made of.
+pub fn grouped(items: &[Item], t: f64) -> Vec<(Item, Vec<usize>)> {
     if items.is_empty() {
         return Vec::new();
     }
@@ -353,7 +377,7 @@ pub fn blocks(items: &[Item], t: f64) -> Vec<Item> {
         members.entry(r).or_default().push(n);
     }
     let groups: Vec<Vec<usize>> = members.into_values().collect();
-    laps::parallel::map(&groups, |_, members| {
+    let made = laps::parallel::map(&groups, |_, members| {
         let first = &items[members[0]];
         let rings = if members.len() == 1 {
             simplified(&first.rings, SIMPLIFY * t).0
@@ -401,8 +425,10 @@ pub fn blocks(items: &[Item], t: f64) -> Vec<Item> {
             rise: if first.rise > t { first.rise } else { 0.0 },
             kinds,
             mix,
+            one: if members.len() == 1 { first.one } else { None },
         }
-    })
+    });
+    made.into_iter().zip(groups).collect()
 }
 
 #[cfg(test)]

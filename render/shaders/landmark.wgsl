@@ -322,6 +322,27 @@ fn building_mean(tag: u32, roof_face: bool, flat: bool) -> BuildingLook {
     return BuildingLook(Surface(mix(wall_color, tint, pane), 0.0, mix(0.85, 0.05, pane), 0.04), vec3f(0.0));
 }
 
+// What a building's mean colour, `own`, is multiplied by, so that it has
+// its block's where the page swaps the two, and its own nearer
+// (`Renderer::ease_buildings`): a district does not change colour in one
+// picture.
+fn building_ease(tag: u32, roof_face: bool, own: vec3f) -> vec3f {
+    let word = bridge_parts[tag].lines.z >> 15u;
+    let share = landmark_eased(tag);
+    if share <= 0.0 || word == 0u {
+        return vec3f(1.0);
+    }
+    // As `app::buildings::look` and `building_mean` have it.
+    let vary = 1.0 + 0.1 * (2.0 * f32((word >> 10u) & 15u) / 15.0 - 1.0);
+    var block = LOOK_ROOFS[(word >> 6u) & 15u] * vary;
+    if !roof_face {
+        let wall = LOOK_WALLS[word & 63u];
+        let glass = LOOK_GLASS[word & 63u];
+        block = select(mix(wall * vary, vec3f(0.03, 0.035, 0.04), glass), mix(BUILDING_MULLION, wall, -glass), glass < 0.0);
+    }
+    return mix(vec3f(1.0), block / max(own, vec3f(0.01)), share);
+}
+
 // How much of a building's detail is drawn, where a pixel is `pixel` m
 // across: all of a building thicker than a house (`render::HOUSE_THICKNESS`);
 // of a house, all where a house (`render::HOUSE`) is `HOUSE_DETAIL`
@@ -340,11 +361,12 @@ fn house_detail(tag: u32, pixel: f32) -> f32 {
 
 fn building_look(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, grain: f32, on: f32, at: NoiseAt3, up: vec3f, detail: f32, distance: f32) -> BuildingLook {
     let mean = building_mean(tag, roof_face, flat);
+    let ease = building_ease(tag, roof_face, mean.surface.color);
     if detail <= 0.0 {
-        return BuildingLook(mean.surface, building_glow(tag, roof_face, texture, footprint, jacobian, on, distance));
+        return BuildingLook(Surface(mean.surface.color * ease, 0.0, mean.surface.roughness, 0.04), building_glow(tag, roof_face, texture, footprint, jacobian, on, distance));
     }
     let full = building_detail(tag, roof_face, flat, texture, footprint, jacobian, grain, on, at, up, distance);
-    return BuildingLook(Surface(mix(mean.surface.color, full.surface.color, detail), 0.0, mix(mean.surface.roughness, full.surface.roughness, detail), 0.04), full.glow);
+    return BuildingLook(Surface(mix(mean.surface.color, full.surface.color, detail) * ease, 0.0, mix(mean.surface.roughness, full.surface.roughness, detail), 0.04), full.glow);
 }
 
 // How much of a pixel lies in an arch of a ground-floor arcade: one to a
@@ -871,7 +893,8 @@ fn fs(in: VsOut) -> FsOut {
     let sunlit = terrain_shadow(in.position, above_ground(in.position))
         * landmark_shadow(in.position, normal, in.own, 1.0) * cloud_shadow(in.position, height);
     let light = lighting_of(in.sun, in.moon, in.sky * in.cover_light.y, up);
-    var luminance = lit(b.surface, light, normal, normalize(-in.position), up, sunlit);
+    let ease = building_ease(in.material >> 8u, roof, b.surface.color);
+    var luminance = lit(Surface(b.surface.color * ease, 0.0, b.surface.roughness, 0.04), light, normal, normalize(-in.position), up, sunlit);
     luminance += glow;
     let seen = luminance * in.through + in.added;
     let cover = clamp(in.cover_light.x, 0.0, 1.0);

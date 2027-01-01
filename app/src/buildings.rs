@@ -29,6 +29,19 @@ use scene::FLAT_ENOUGH;
 /// halved the buildings' triangles at Golden Gate, PayPal Park and SAP
 /// Center and took 0.4 to 1 ms from their frames.
 const SHARP: f64 = 1.5 * FLAT_ENOUGH;
+
+/// How much nearer than where a tile is swapped for its children their
+/// buildings have colours of their own, as a share: at half the distance
+/// the children are swapped for theirs.
+const EASED: f64 = 0.7;
+
+/// How much a tile's buildings have the colours of the blocks that they
+/// are merged in a level up (`building::tile::Part::far`), where the
+/// parent's tolerance is `pixels`: 1 where the parent is swapped for them.
+fn eased(pixels: f64) -> f32 {
+    let t = ((SHARP / pixels - EASED) / (1.0 - EASED)).clamp(0.0, 1.0);
+    (t * t * (3.0 - 2.0 * t)) as f32
+}
 use terrain::TileId;
 use crate::platform::Error;
 
@@ -173,13 +186,14 @@ impl Buildings {
     /// What to draw from `eye`, and what casts a shadow into the cascades
     /// seen from `casting`, as `bridges::Bridges::select`; and, for each
     /// cascade of texel `texels`, the tiles that cast into it
-    /// (`Selection::cascaded`).
+    /// (`Selection::cascaded`); and how much each tile drawn has its
+    /// blocks' colours (`eased`).
     ///
     /// A cascade takes each tile chosen at the coarsest level whose
     /// tolerance is within `bridges::CAST_TEXELS` of its texels
     /// (`bridges::cascaded`): the blocks of a coarse level stand in for
     /// the buildings in the coarse maps.
-    pub fn select(&self, eye: &Eye, ground: &std::sync::Arc<scene::Ground>, casting: &[scene::View], texels: [f64; CASCADES]) -> Selection {
+    pub fn select(&self, eye: &Eye, ground: &std::sync::Arc<scene::Ground>, casting: &[scene::View], texels: [f64; CASCADES]) -> (Selection, Vec<(TileId, f32)>) {
         // Over the horizon the ground drawn makes: hidden by it, as the
         // landmarks are (`landmarks::Landmarks::select`).
         let camera = scene::View { ground: Some(ground.clone()), ..eye.view() };
@@ -199,6 +213,14 @@ impl Buildings {
                 seen_casting.push(node.id());
             }
         }
+        // How far each tile drawn is from the swap with its parent, by the
+        // measure of the walk: the same for all of the parent's children.
+        let mut parents: ids::KeyMap<TileId, f32> = Default::default();
+        for node in &chosen.kept {
+            let n = scene::Tree::node(&tree, node);
+            parents.insert(node.id(), eased(n.error * view.pixels_per_metre(&n.volume.expect("a tile's bounds"))));
+        }
+        let eased = draws.iter().filter(|id| id.level > self.root.root_level).map(|id| (*id, parents.get(&id.ancestor(id.level - 1)).copied().unwrap_or(0.0))).collect();
         // The root level leaves out the low blocks (`lod`): no coarser
         // stands in for the buildings.
         let levels = (self.root.root_level + 1, self.root.leaf_level);
@@ -213,7 +235,7 @@ impl Buildings {
         let mut casters: Vec<TileId> = (0..CASCADES).flat_map(|k| cascaded[k].iter().filter(move |id| !far_cast(k, id))).filter(|id| !drawn.contains(id)).copied().collect();
         casters.sort_unstable();
         casters.dedup();
-        Selection {
+        let selection = Selection {
             draws,
             casters,
             cascaded,
@@ -221,7 +243,8 @@ impl Buildings {
             used: chosen.kept.iter().map(|node| node.id()).collect(),
             fetch: chosen.fetch.into_iter().map(|want| want.id.clone()).collect(),
             complete: chosen.complete,
-        }
+        };
+        (selection, eased)
     }
 
     /// What the tiles drawn from `eye` would cost once all had come
@@ -464,6 +487,7 @@ pub fn look(part: &building::tile::Part, window_scale: f32) -> render::bridges::
         storey: building::rules::storey(part.kind) as f32,
         look: part.look,
         window: window_scale * building::rules::WINDOW_LUMINANCE[part.kind.code() as usize],
+        far: part.far.map(|f| render::bridges::Block { wall: f.wall, roof: f.roofing, look: f.look }),
     }
 }
 

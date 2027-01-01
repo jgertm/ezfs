@@ -101,6 +101,49 @@ pub struct Items {
     pub far: Vec<lod::Item>,
 }
 
+/// What each tile holds: its origin, its parts, and for a level of
+/// buildings, each part's building and whether it is that building
+/// as it is.
+struct Held {
+    origin: DVec3,
+    parts: Vec<building::tile::Part>,
+    owners: Vec<Option<(usize, bool)>>,
+    /// For each part, the parent tile's block it is in: which of the
+    /// parent's parts, and whether it is that block alone.
+    within: Vec<Option<(u32, bool)>>,
+    /// What the buildings filed under it send out of their windows.
+    lumens: f64,
+    /// Its far casters (`Tile::far`).
+    far: Vec<building::tile::Part>,
+}
+
+/// Puts a tile's parts in the order of the parent's parts that they are
+/// in, so that naming those takes few bytes, and what is near is written
+/// after what is near.
+fn in_parents_order(held: &mut BTreeMap<TileId, Held>, id: TileId) {
+    let of: HashMap<usize, u32> = held[&id.ancestor(id.level - 1)].owners.iter().enumerate().filter_map(|(k, o)| o.map(|o| (o.0, k as u32))).collect();
+    let tile = held.get_mut(&id).expect("a tile held");
+    let key = |n: usize| tile.within.get(n).copied().flatten().map(|w| w.0).or_else(|| tile.owners[n].and_then(|o| of.get(&o.0).copied()));
+    let mut order: Vec<usize> = (0..tile.parts.len()).collect();
+    order.sort_by_key(|&n| key(n));
+    fn put<T: Clone>(list: &mut Vec<T>, order: &[usize]) {
+        if !list.is_empty() {
+            *list = order.iter().map(|&n| list[n].clone()).collect();
+        }
+    }
+    put(&mut tile.parts, &order);
+    put(&mut tile.owners, &order);
+    put(&mut tile.within, &order);
+    // Its children name its parts by their places.
+    let mut place = vec![0u32; order.len()];
+    order.iter().enumerate().for_each(|(new, &old)| place[old] = new as u32);
+    for child in id.children() {
+        if let Some(c) = held.get_mut(&child) {
+            c.within.iter_mut().flatten().for_each(|w| w.0 = place[w.0 as usize]);
+        }
+    }
+}
+
 /// Files the buildings under tile `top`, a block or a quarter of one,
 /// and makes the tiles from it down. `window_scale` is the block's
 /// (`building::tile::Tile::window_scale`).
@@ -123,20 +166,10 @@ pub fn run(block: TileId, buildings: &[Building], window_scale: f32) -> Result<M
     }
     laps::lap("buildings: filed");
 
-    // What each tile holds: its origin, its parts, and for a level of
-    // buildings, each part's building and whether it is that building
-    // as it is.
-    struct Held {
-        origin: DVec3,
-        parts: Vec<building::tile::Part>,
-        owners: Vec<Option<(usize, bool)>>,
-        /// What the buildings filed under it send out of their windows.
-        lumens: f64,
-        /// Its far casters (`Tile::far`).
-        far: Vec<building::tile::Part>,
-    }
     let mut held: BTreeMap<TileId, Held> = BTreeMap::new();
     let mut items: HashMap<TileId, Vec<lod::Item>> = HashMap::new();
+    // Where each part of a level of blocks is among its tile's items.
+    let mut places: HashMap<TileId, Vec<Option<u32>>> = HashMap::new();
     // The blocks of the buildings thicker than a house (`lod::far`).
     let mut far_items: HashMap<TileId, Vec<lod::Item>> = HashMap::new();
     for level in (block.level..=LEAF_LEVEL).rev() {
@@ -145,7 +178,7 @@ pub fn run(block: TileId, buildings: &[Building], window_scale: f32) -> Result<M
             filed.entry(leaf.ancestor(level)).or_default().push(n);
         }
         let filed: Vec<(TileId, Vec<usize>)> = filed.into_iter().collect();
-        let made: Vec<(Held, Vec<lod::Item>, Vec<lod::Item>)> = laps::parallel::map(&filed, |_, (id, under)| {
+        let made: Vec<(Held, Vec<(lod::Item, Vec<usize>)>, Vec<lod::Item>)> = laps::parallel::map(&filed, |_, (id, under)| {
             let refs: Vec<&Building> = under.iter().map(|&n| &buildings[n]).collect();
             let lumens: f64 = under.iter().map(|&n| lumens[n]).sum();
             let base = refs.iter().map(|b| b.base).sum::<f64>() / refs.len() as f64;
@@ -153,7 +186,7 @@ pub fn run(block: TileId, buildings: &[Building], window_scale: f32) -> Result<M
             if level > lod::BLOCKS {
                 let (parts, own): (Vec<_>, Vec<_>) = lod::individuals(level, &refs, origin).into_iter().unzip();
                 let owners = under.iter().zip(own).map(|(&n, o)| Some((n, o))).collect();
-                (Held { origin, parts, owners, lumens, far: Vec::new() }, Vec::new(), Vec::new())
+                (Held { origin, parts, owners, within: Vec::new(), lumens, far: Vec::new() }, Vec::new(), Vec::new())
             } else {
                 let (from, far_from): (Vec<lod::Item>, Vec<lod::Item>) = if level == lod::BLOCKS {
                     let from: Vec<lod::Item> = refs.iter().map(|b| lod::Item::of(b)).collect();
@@ -163,23 +196,49 @@ pub fn run(block: TileId, buildings: &[Building], window_scale: f32) -> Result<M
                     let under = |map: &HashMap<TileId, Vec<lod::Item>>| id.children().iter().filter_map(|c| map.get(c)).flatten().cloned().collect();
                     (under(&items), under(&far_items))
                 };
-                let blocks = lod::blocks(&from, lod::tolerance(level));
-                let parts = lod::parts(level, &blocks, origin);
+                let blocks = lod::grouped(&from, lod::tolerance(level));
+                let parts = lod::parts(level, &blocks.iter().map(|b| b.0.clone()).collect::<Vec<_>>(), origin);
                 let owners = vec![None; parts.len()];
                 let far_blocks = lod::blocks(&far_from, lod::tolerance(level));
                 let far = lod::far_parts(level, &far_blocks, origin);
-                (Held { origin, parts, owners, lumens, far }, blocks, far_blocks)
+                (Held { origin, parts, owners, within: Vec::new(), lumens, far }, blocks, far_blocks)
             }
         });
-        let (mut next, mut next_far) = (HashMap::new(), HashMap::new());
-        for ((id, _), (h, blocks, far_blocks)) in filed.iter().zip(made) {
+        let (mut next, mut next_far, mut next_places) = (HashMap::new(), HashMap::new(), HashMap::new());
+        for ((id, under), (h, blocks, far_blocks)) in filed.iter().zip(made) {
             if level <= lod::BLOCKS {
+                let (blocks, members): (Vec<lod::Item>, Vec<Vec<usize>>) = blocks.into_iter().unzip();
+                let here = lod::places(level, &blocks);
+                // Which block each item it was made of is in.
+                let mut within = vec![None; members.iter().map(Vec::len).sum()];
+                for (block, members) in here.iter().zip(&members) {
+                    for &m in members {
+                        within[m] = block.map(|k| (k, members.len() == 1));
+                    }
+                }
+                if level == lod::BLOCKS {
+                    // Of the buildings filed under it: its children's parts.
+                    let of: HashMap<usize, Option<(u32, bool)>> = under.iter().copied().zip(within).collect();
+                    for child in id.children() {
+                        if let Some(c) = held.get_mut(&child) {
+                            c.within = c.owners.iter().map(|o| o.and_then(|(n, _)| of[&n])).collect();
+                        }
+                    }
+                } else {
+                    let mut rest = within.into_iter();
+                    for child in id.children() {
+                        let Some(there) = places.get(&child) else { continue };
+                        let theirs: Vec<_> = there.iter().zip(rest.by_ref().take(there.len())).filter_map(|(place, w)| place.map(|_| w)).collect();
+                        held.get_mut(&child).expect("a tile with items").within = theirs;
+                    }
+                }
+                next_places.insert(*id, here);
                 next.insert(*id, blocks);
                 next_far.insert(*id, far_blocks);
             }
             held.insert(*id, h);
         }
-        items = next;
+        (items, places) = (next, next_places);
         far_items = next_far;
         laps::lap(&format!("buildings: shapes of level {level}"));
     }
@@ -188,6 +247,9 @@ pub fn run(block: TileId, buildings: &[Building], window_scale: f32) -> Result<M
     let mut read: HashMap<TileId, Tile> = HashMap::new();
     for level in block.level..=LEAF_LEVEL {
         let ids: Vec<TileId> = held.keys().filter(|id| id.level == level).copied().collect();
+        if level > block.level {
+            ids.iter().for_each(|id| in_parents_order(&mut held, *id));
+        }
         let made: Vec<Result<Tile, String>> = laps::parallel::map(&ids, |_, id| {
             let h = &held[id];
             let parent = (level > block.level).then(|| id.ancestor(level - 1)).and_then(|p| read.get(&p).map(|t| (p, t)));
@@ -207,12 +269,11 @@ pub fn run(block: TileId, buildings: &[Building], window_scale: f32) -> Result<M
                     _ => p.clone(),
                 })
                 .collect();
-            // Where each part's walls and roof come from (`LookFrom`): a
-            // block's held; a building's from the parent's part of it, a
-            // level up, where that is a building too; else, where the
-            // finest level of blocks is the parent, the rule's, worked out
-            // where the tile is read, or held where the map says what it
-            // is made of.
+            // Where each part's walls and roof come from (`LookFrom`): the
+            // parent's part of it, where it stands alone there too; else a
+            // block's held, and a building's the rule's, worked out where
+            // the tile is read, or held where the map says what it is made
+            // of. One merged in a block of the parent's names it.
             let same: HashMap<usize, usize> = parent
                 .filter(|_| level > lod::BLOCKS + 1)
                 .map(|(p, _)| held[&p].owners.iter().enumerate().filter_map(|(k, o)| o.map(|o| (o.0, k))).collect())
@@ -221,14 +282,15 @@ pub fn run(block: TileId, buildings: &[Building], window_scale: f32) -> Result<M
                 .owners
                 .iter()
                 .zip(&inherited)
-                .map(|(o, i)| match (o, i) {
-                    (_, Some(k)) => LookFrom::Parent(*k),
-                    (None, _) => LookFrom::Held,
-                    (Some((n, _)), None) => match same.get(n) {
-                        Some(&k) => LookFrom::Parent(k as u32),
-                        None if building::look::given(&buildings[*n].style) => LookFrom::Held,
-                        None => LookFrom::Rule,
-                    },
+                .enumerate()
+                .map(|(at, (o, i))| {
+                    let within = h.within.get(at).copied().flatten();
+                    let same = o.and_then(|(n, _)| same.get(&n)).map(|&k| k as u32);
+                    match (i.or(same), within, o) {
+                        (Some(k), _, _) | (_, Some((k, true)), _) => LookFrom::Parent(k),
+                        (_, w, Some((n, _))) if !building::look::given(&buildings[*n].style) => LookFrom::Rule(w.map(|w| w.0)),
+                        (_, w, _) => LookFrom::Held(w.map(|w| w.0)),
+                    }
                 })
                 .collect();
             let tile = Tile { id: *id, children: Vec::new(), origin: h.origin, tolerance, window_scale, parts, inherited, look_from, far: h.far.clone() };
@@ -328,7 +390,7 @@ pub fn top(block: TileId, buildings: &[Building], items: &HashMap<TileId, Items>
     let far = lod::far_parts(ROOT_LEVEL, &lod::blocks(&far_from, lod::tolerance(ROOT_LEVEL)), origin);
     let tolerance = lod::tolerance(ROOT_LEVEL) as f32;
     let inherited = vec![None; parts.len()];
-    let look_from = vec![LookFrom::Held; parts.len()];
+    let look_from = vec![LookFrom::Held(None); parts.len()];
     let mut read = Tile { id: block, children: Vec::new(), origin, tolerance, window_scale, parts, inherited, look_from, far }.as_read(None)?;
     read.window_scale = scale_for(&read, buildings.iter().map(building::rules::building_window_lumens).sum(), window_scale);
     let children = block.children().iter().filter_map(|c| nodes.get(c).cloned()).collect();

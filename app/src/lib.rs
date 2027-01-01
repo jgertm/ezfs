@@ -1585,9 +1585,10 @@ fn frame(app: &mut App, now: f64) -> bool {
         // Chosen as for a picture `reach` times as tall, and faded so.
         let eye = terrain_view::Eye { pixels: eye.pixels * app.reach, ..eye };
         app.renderer.set_buildings_detail((app.detail * app.reach) as f32);
-        let built = buildings.select(&eye, &ground, &casting, texels);
+        let (built, eased) = buildings.select(&eye, &ground, &casting, texels);
         laps.lap("buildings: select");
         buildings.settle(&mut app.renderer, &built, app.frame);
+        app.renderer.ease_buildings(eased.into_iter().map(|(id, share)| (buildings::key(id), share)));
         app.buildings_drawn = buildings.triangles_by_level(&built.draws);
         if app.start.trace_buildings {
             set_body(&app.window, "data-buildings-trace", Some(&buildings.trace(&app.renderer, &eye, &built, app.frame)));

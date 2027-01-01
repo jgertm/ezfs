@@ -190,7 +190,7 @@ mod tests {
                     tolerance: lod::tolerance(level) as f32,
                     window_scale: 1.,
                     inherited: vec![None; parts.len()],
-                    look_from: vec![tile::LookFrom::Held; parts.len()],
+                    look_from: vec![tile::LookFrom::Held(None); parts.len()],
                     parts,
                     far: vec![],
                 };

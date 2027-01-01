@@ -3778,7 +3778,7 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         ],
         Group::Bridges => {
             let storage = wgpu::BufferBindingType::Storage { read_only: true };
-            vec![buffer_entry(0, both, storage), buffer_entry(1, fragment, storage), buffer_entry(2, wgpu::ShaderStages::VERTEX, storage)]
+            vec![buffer_entry(0, both, storage), buffer_entry(1, fragment, storage), buffer_entry(2, both, storage)]
         }
         // The scene and the clouds, read texel for texel, and the
         // exposure the scene was stored with; the clouds packed in whole
@@ -7214,7 +7214,9 @@ const ROOM_TO_KEEP: f64 = 0.25;
 /// larger than `most` MiB, if that is not 0.
 fn bridges(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, room: [u64; 5], most: u32) -> crate::bridges::Bridges {
     let slots = |n: usize, mib: u64| ((mib << 20) / crate::bridges::SLOT_BYTES[n]).min(u64::from(arena_slots(device, n))) as u32;
-    let limit = |n: usize| if most == 0 { arena_slots(device, n) } else { slots(n, most.into()) };
+    // A tile's slot has so many bits of a part's word.
+    let named = |n: usize| if n == crate::bridges::TILES { 1 << crate::bridges::SLOT_BITS } else { u32::MAX };
+    let limit = |n: usize| (if most == 0 { arena_slots(device, n) } else { slots(n, most.into()) }).min(named(n));
     let room = |n: usize| if cfg!(target_arch = "wasm32") { 0 } else { slots(n, room[n]).min(limit(n)) };
     let buffers: Vec<wgpu::Buffer> = (0..5).map(|n| bridge_buffer(device, n, room(n))).collect();
     let [vertices, indices, parts, lines, tiles]: [wgpu::Buffer; 5] = buffers.try_into().ok().expect("five arenas");
@@ -9713,7 +9715,7 @@ impl Renderer {
                     // A building has no lines: its words are its look.
                     lines: match part.building.words() {
                         [0, 0, 0] => [first, part.lines.len().min(crate::landmark::MAX_LINES) as u32, starts[TILES], 0],
-                        [x, y, w] => [x, y, starts[TILES], w],
+                        [x, y, w] => [x, y, starts[TILES] | part.building.block_word(), w],
                     },
                     fade: [part.fade[0], part.fade[1], part.building.look, part.building.window],
                 }
@@ -9738,6 +9740,7 @@ impl Renderer {
                 parts: (starts[PARTS], counts[PARTS]),
                 lines: (starts[LINES], counts[LINES]),
                 tile: starts[TILES],
+                eased: 0.0,
                 centre: tile.centre,
                 radius: tile.radius,
                 around: tile.around,
@@ -9928,6 +9931,17 @@ impl Renderer {
         Some(shadow::Casting { cascades, up: seen.up, sun: seen.sun, elevation: seen.elevation, rotation: seen.rotation, tan_y: seen.tan_y, aspect: seen.aspect, tiles, landmarks, cast: seen.cast.clone(), triangles })
     }
 
+    /// How much the buildings of each of these tiles have the colours of
+    /// the blocks that they are merged in a level up: all of it where the
+    /// page swaps the two, so that no colour changes there.
+    pub fn ease_buildings(&mut self, tiles: impl IntoIterator<Item = (u64, f32)>) {
+        for (key, eased) in tiles {
+            if let Some(held) = self.bridges.held.get_mut(&key) {
+                held.eased = eased;
+            }
+        }
+    }
+
     pub fn has_bridges(&self, key: u64) -> bool {
         self.bridges.held.contains_key(&key)
     }
@@ -9968,7 +9982,7 @@ impl Renderer {
         let keys: Vec<u64> = keys.iter().copied().filter(|k| b.held.contains_key(k)).collect();
         let drawn: ids::KeySet<u64> = keys.iter().copied().collect();
         let extra: Vec<u64> = casters.iter().copied().filter(|k| b.held.contains_key(k) && !drawn.contains(k)).collect();
-        let offsets: Vec<_> = keys.iter().chain(&extra).map(|key| &b.held[key]).map(|held| (held.tile, (held.origin - camera).as_vec3().extend(0.0).to_array())).collect();
+        let offsets: Vec<_> = keys.iter().chain(&extra).map(|key| &b.held[key]).map(|held| (held.tile, (held.origin - camera).as_vec3().extend(held.eased).to_array())).collect();
         b.place(&self.queue, offsets);
         let decks = keys.iter().copied().filter(|key| !b.held[key].buildings).collect();
         Self::pack(&self.device, &self.queue, &mut self.copying, &b.held, &b.indices, &mut b.drawn, decks, camera, pixel);
