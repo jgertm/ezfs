@@ -360,8 +360,8 @@ pub fn mesh(part: &Part, origin: DVec3) -> Mesh {
 
     // Walls: each ring's corners under the foot and at the eaves, the
     // first again at the end, where the distance round comes back. A
-    // building no taller than its tile's tolerance has none
-    // (`Part::walls`): its roof alone is within the tolerance of it.
+    // building too low for its tile has none
+    // (`lod::walled`).
     let mut tops: Vec<Vec<u32>> = Vec::new();
     for ring in &part.rings {
         let n = ring.len();

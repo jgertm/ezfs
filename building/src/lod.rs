@@ -68,6 +68,15 @@ pub fn tolerance(level: u8) -> f64 {
 /// and the city far (README, "Buildings", "Levels of detail").
 pub const BLOCK_SPACING: f64 = 1.5;
 
+/// Whether a building this high, m, is drawn with walls in a tile of
+/// `tolerance`: where its walls are at least a quarter of the tolerance,
+/// about a third of a pixel where the page draws the tile nearest. From low
+/// over the ground a building is its walls: a flat roof is seen from its
+/// edge, and a district of roofs alone is not seen at all.
+pub fn walled(height: f32, tolerance: f32) -> bool {
+    4.0 * height > tolerance
+}
+
 /// The pixel sizes, m, where a thing of this thickness begins to fade
 /// and where it is gone: the module's notes.
 pub fn fade(thickness: f64) -> [f32; 2] {
@@ -220,8 +229,7 @@ pub fn far(items: &[Item]) -> Vec<Item> {
 }
 
 /// The finest level whose blocks no taller than its tolerance are left
-/// out: a block that low is within the tolerance of the ground, as
-/// `Part::walls` already takes its walls to be. Level 10 is drawn
+/// out: a block that low is within the tolerance of the ground. Level 10 is drawn
 /// where a pixel is 25.6 m or more, 11 km off on a Deck's picture, where
 /// the haze hides most of a district; a finer level's low blocks are
 /// kept, so that a district does not end where it is still seen.

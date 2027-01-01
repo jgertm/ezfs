@@ -117,8 +117,7 @@ pub struct Part {
     pub rings: Vec<Vec<[f32; 2]>>,
     /// The triangles of a flat roof, over the corners of `rings`.
     pub roof_triangles: Vec<u32>,
-    /// Whether it is drawn with walls: not where it is no taller than the
-    /// tile's tolerance, which a roof alone is within of it.
+    /// Whether it is drawn with walls (`lod::walled`).
     pub walls: bool,
     /// What its walls and its roof are made of: indices into
     /// `look::WALLS` and `look::ROOFS`.
@@ -378,7 +377,7 @@ fn finish(kind: Kind, roof: Roof, anchor: Vec3, height: f32, rise: f32, rings: V
         rise,
         rings,
         roof_triangles,
-        walls: height + rise > tolerance,
+        walls: crate::lod::walled(height + rise, tolerance),
         wall: look.0,
         roofing: look.1,
         far: None,
@@ -389,7 +388,7 @@ fn finish(kind: Kind, roof: Roof, anchor: Vec3, height: f32, rise: f32, rings: V
 /// origin, its walls by this tile's tolerance.
 pub fn inherit(part: &Part, parent_origin: DVec3, origin: DVec3, tolerance: f32) -> Part {
     let anchor = (parent_origin + part.anchor.as_dvec3() - origin).as_vec3();
-    Part { anchor, walls: part.height + part.rise > tolerance, roof_details: tolerance <= crate::lod::tolerance(crate::lod::LEAF_LEVEL) as f32, far: None, ..part.clone() }
+    Part { anchor, walls: crate::lod::walled(part.height + part.rise, tolerance), roof_details: tolerance <= crate::lod::tolerance(crate::lod::LEAF_LEVEL) as f32, far: None, ..part.clone() }
 }
 
 /// Writes `parts` as the file's columns, and gives back the commercial
