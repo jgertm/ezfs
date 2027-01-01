@@ -193,7 +193,7 @@ impl Buildings {
     /// tolerance is within `bridges::CAST_TEXELS` of its texels
     /// (`bridges::cascaded`): the blocks of a coarse level stand in for
     /// the buildings in the coarse maps.
-    pub fn select(&self, eye: &Eye, ground: &std::sync::Arc<scene::Ground>, casting: &[scene::View], texels: [f64; CASCADES]) -> (Selection, Vec<(TileId, f32)>) {
+    pub fn select(&self, eye: &Eye, ground: &std::sync::Arc<scene::Ground>, casting: &[scene::View], texels: [f64; CASCADES]) -> (Selection, Vec<(TileId, render::bridges::Eased)>) {
         // Over the horizon the ground drawn makes: hidden by it, as the
         // landmarks are (`landmarks::Landmarks::select`).
         let camera = scene::View { ground: Some(ground.clone()), ..eye.view() };
@@ -220,7 +220,11 @@ impl Buildings {
             let n = scene::Tree::node(&tree, node);
             parents.insert(node.id(), eased(n.error * view.pixels_per_metre(&n.volume.expect("a tile's bounds"))));
         }
-        let eased = draws.iter().filter(|id| id.level > self.root.root_level).map(|id| (*id, parents.get(&id.ancestor(id.level - 1)).copied().unwrap_or(0.0))).collect();
+        let eased = draws.iter().filter(|id| id.level > self.root.root_level).map(|id| {
+            let parent = id.ancestor(id.level - 1);
+            let scale = |id| self.read.get(id).map_or(1.0, |tile| tile.window_scale);
+            (*id, render::bridges::Eased { share: parents.get(&parent).copied().unwrap_or(0.0), windows: scale(&parent) / scale(id) })
+        }).collect();
         // The root level leaves out the low blocks (`lod`): no coarser
         // stands in for the buildings.
         let levels = (self.root.root_level + 1, self.root.leaf_level);
@@ -487,7 +491,7 @@ pub fn look(part: &building::tile::Part, window_scale: f32) -> render::bridges::
         storey: building::rules::storey(part.kind) as f32,
         look: part.look,
         window: window_scale * building::rules::WINDOW_LUMINANCE[part.kind.code() as usize],
-        far: part.far.map(|f| render::bridges::Block { wall: f.wall, roof: f.roofing, look: f.look }),
+        far: part.far.map(|f| render::bridges::Block { kind: f.kind.code() as u32, wall: f.wall, roof: f.roofing, look: f.look }),
     }
 }
 

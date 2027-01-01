@@ -654,16 +654,18 @@ impl Mix {
     }
 }
 
-/// The tables' colours as WGSL constants, `LOOK_WALLS` and `LOOK_ROOFS`:
+/// The tables' colours as WGSL constants, `LOOK_WALLS` and `LOOK_ROOFS`,
+/// how much of each wall is glass and how bright each kind's windows are:
 /// the text `render/shaders/materials.wgsl` must contain, which a test
 /// holds it to, so that a landmark's finish may have the colour of a wall
 /// or a roof of the ordinary buildings.
 pub fn wgsl() -> String {
     let list = |colors: Vec<[f32; 3]>| colors.iter().map(|c| format!("vec3f({:?}, {:?}, {:?})", c[0], c[1], c[2])).collect::<Vec<_>>().join(", ");
     // How much of each wall is glass, below 0 for a curtain wall.
+    let windows = crate::rules::WINDOW_LUMINANCE.map(|w| format!("{:?}", w)).join(", ");
     let glass = WALLS.iter().map(|w| format!("{:?}", w.across * w.along * if w.form == Form::Curtain { -1.0 } else { 1.0 })).collect::<Vec<_>>().join(", ");
     format!(
-        "const LOOK_WALLS = array<vec3f, {}>({});\nconst LOOK_ROOFS = array<vec3f, {}>({});\nconst LOOK_GLASS = array<f32, {}>({glass});\n",
+        "const LOOK_WALLS = array<vec3f, {}>({});\nconst LOOK_ROOFS = array<vec3f, {}>({});\nconst LOOK_GLASS = array<f32, {}>({glass});\nconst LOOK_WINDOWS = array<f32, 7>({windows});\n",
         WALLS.len(),
         list(WALLS.iter().map(|w| w.color).collect()),
         ROOFS.len(),

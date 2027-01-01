@@ -134,6 +134,7 @@ pub struct Part {
 /// `building_ease`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Far {
+    pub kind: Kind,
     pub wall: u8,
     pub roofing: u8,
     pub look: f32,
@@ -575,7 +576,7 @@ fn read_parts(r: &mut Reader, count: usize, origin: DVec3, tolerance: f32, paren
             }
             LookFrom::Rule(Some(k)) | LookFrom::Held(Some(k)) => {
                 let p = theirs(k)?;
-                part.far = Some(Far { wall: p.wall, roofing: p.roofing, look: p.look });
+                part.far = Some(Far { kind: p.kind, wall: p.wall, roofing: p.roofing, look: p.look });
             }
             LookFrom::Rule(None) | LookFrom::Held(None) => {}
         }

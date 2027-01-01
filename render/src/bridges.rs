@@ -343,10 +343,28 @@ pub struct Building {
     pub far: Option<Block>,
 }
 
-/// A block as the buildings merged in it know it: its walls and its roof,
+/// How far a tile's buildings are drawn as the blocks that they are merged
+/// in a level up (`Renderer::ease_buildings`): the share, and the parent
+/// tile's scale of its windows' light over their own.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Eased {
+    pub share: f32,
+    pub windows: f32,
+}
+
+impl Eased {
+    /// One number for the shader (parts.wgsl, `landmark_eased`): the scale
+    /// in whole 256ths, and the share as what is left.
+    pub(crate) fn word(self) -> f32 {
+        (self.windows.clamp(0.0, 31.0) * 256.0).round() + 0.99 * self.share.clamp(0.0, 1.0)
+    }
+}
+
+/// A block as the buildings merged in it know it: its kind, its walls and its roof,
 /// indices into the shader's `LOOK_WALLS` and `LOOK_ROOFS`, and its look.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Block {
+    pub kind: u32,
     pub wall: u8,
     pub roof: u8,
     pub look: f32,
@@ -357,10 +375,11 @@ pub struct Block {
 pub const SLOT_BITS: u32 = 15;
 
 impl Building {
-    /// The block's word, over the tile's slot: its walls in six bits, its
-    /// roof in four, its look in four and a bit that says it has one.
+    /// The block's word, over the tile's slot: its walls plus one in six
+    /// bits (0 for no block), its roof in four, its look in four and its
+    /// kind in three.
     pub fn block_word(&self) -> u32 {
-        self.far.map_or(0, |b| ((b.wall as u32 & 63) | (b.roof as u32 & 15) << 6 | ((b.look * 15.0).round() as u32 & 15) << 10 | 1 << 14) << SLOT_BITS)
+        self.far.map_or(0, |b| ((b.wall as u32 + 1 & 63) | (b.roof as u32 & 15) << 6 | ((b.look * 15.0).round() as u32 & 15) << 10 | (b.kind & 7) << 14) << SLOT_BITS)
     }
 
     /// Three words for the shader (`BridgePart::lines` x, y and w): the
@@ -526,7 +545,7 @@ pub(crate) struct Held {
     pub tile: u32,
     /// How much its buildings have the colours of the blocks that they are
     /// merged in a level up (`Renderer::ease_buildings`).
-    pub eased: f32,
+    pub eased: crate::bridges::Eased,
     /// `Mesh::tallest`, `Mesh::buildings`.
     pub tallest: f32,
     pub buildings: bool,

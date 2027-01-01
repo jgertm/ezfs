@@ -27,8 +27,11 @@ const BRIDGE_SLOT = 32767u;
 // have the colours of their blocks (`Renderer::ease_buildings`).
 @group(1) @binding(2) var<storage, read> bridge_tiles: array<vec4f>;
 
-fn landmark_eased(tag: u32) -> f32 {
-    return bridge_tiles[bridge_parts[tag].lines.z & BRIDGE_SLOT].w;
+fn landmark_eased(tag: u32) -> vec2f {
+    // `render::bridges::Eased::word`.
+    let word = bridge_tiles[bridge_parts[tag].lines.z & BRIDGE_SLOT].w;
+    let scale = floor(word);
+    return vec2f((word - scale) / 0.99, scale / 256.0);
 }
 
 fn landmark_offset(tag: u32) -> vec3f {
