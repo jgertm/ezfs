@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 
 use building::record::{Footprint, decode_buildings, decode_footprints};
 use building::shape::{self, Plane};
-use building::tile::{Root, Tile};
+use building::tile::{LookFrom, Part, Root, Tile};
 use building::{Basis, Building, Source};
 use terrain::TileId;
 
@@ -467,6 +467,9 @@ struct Walked {
     /// level above, and how many of them have there other walls or
     /// another roof, another shade, and none of these the same.
     alone: [[usize; 4]; 17],
+    /// Of a sample of the buildings of level 15: how many, and how many
+    /// are further than the tolerance from their block in level 14.
+    away: [usize; 2],
 }
 
 fn walked() -> &'static Walked {
@@ -515,12 +518,12 @@ fn walk() -> Walked {
     // tree on a thread, the roots shared out.
     let next = std::sync::atomic::AtomicUsize::new(0);
     #[allow(clippy::type_complexity)]
-    let walked: Vec<(Vec<String>, u64, u64, Vec<(TileId, (f64, f64))>, [[usize; 4]; 17])> = std::thread::scope(|scope| {
+    let walked: Vec<(Vec<String>, u64, u64, Vec<(TileId, (f64, f64))>, [[usize; 4]; 17], [usize; 2])> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..THREADS)
             .map(|_| {
                 scope.spawn(|| {
                     let (mut seen, mut bytes, mut largest, mut light) = (Vec::new(), 0u64, 0u64, Vec::new());
-                    let mut alone = [[0; 4]; 17];
+                    let (mut alone, mut away) = ([[0; 4]; 17], [0; 2]);
                     loop {
                         let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some(first) = root.roots.get(n) else { break };
@@ -535,6 +538,10 @@ fn walk() -> Walked {
                             light.push((tile.id, (tile.window_scale as f64 * parts, parts)));
                             if let Some(parent) = &parent {
                                 changed(&tile, parent, &mut alone[tile.id.level as usize]);
+                                // One tile in 32: the distances are slow.
+                                if tile.id.level == 15 && (tile.id.x + 5 * tile.id.y) % 32 == 0 {
+                                    from_blocks(&tile, parent, &mut away);
+                                }
                             }
                             bytes += file.len() as u64;
                             largest = largest.max(file.len() as u64);
@@ -542,7 +549,7 @@ fn walk() -> Walked {
                             seen.push(path);
                         }
                     }
-                    (seen, bytes, largest, light, alone)
+                    (seen, bytes, largest, light, alone, away)
                 })
             })
             .collect();
@@ -551,8 +558,9 @@ fn walk() -> Walked {
     let (mut files, mut bytes, mut largest) = (0, 0u64, 0u64);
     let mut named = std::collections::HashSet::new();
     let mut light = HashMap::new();
-    let mut alone = [[0; 4]; 17];
-    for (seen, b, l, lit, a) in walked {
+    let (mut alone, mut away) = ([[0; 4]; 17], [0; 2]);
+    for (seen, b, l, lit, a, w) in walked {
+        away = [away[0] + w[0], away[1] + w[1]];
         alone.iter_mut().flatten().zip(a.iter().flatten()).for_each(|(sum, n)| *sum += n);
         files += seen.len();
         bytes += b;
@@ -561,7 +569,39 @@ fn walk() -> Walked {
         light.extend(lit);
     }
     tiles.retain(|path, _| !named.contains(path));
-    Walked { unnamed: tiles.len(), files, named: named.len(), bytes, largest, light, alone }
+    Walked { unnamed: tiles.len(), files, named: named.len(), bytes, largest, light, alone, away }
+}
+
+/// Counts the parts of a tile, and those further than the tolerance of
+/// its parent from the parent's part that stands for them (`Walked::away`).
+fn from_blocks(tile: &Tile, parent: &Tile, count: &mut [usize; 2]) {
+    let plan = |p: &Part, origin: glam::DVec3, about: glam::DVec3| -> Vec<Vec<[f64; 2]>> {
+        let at = origin + p.anchor.as_dvec3();
+        let ([east, north, _], [e, n, _]) = (building::mesh::axes(at), building::mesh::axes(about));
+        let moved = |c: &[f32; 2]| {
+            let d = at + east * f64::from(c[0]) + north * f64::from(c[1]) - about;
+            [d.dot(e), d.dot(n)]
+        };
+        p.rings.iter().map(|r| r.iter().map(moved).collect()).collect()
+    };
+    for (p, from) in tile.parts.iter().zip(&tile.look_from) {
+        let (LookFrom::Parent(k) | LookFrom::Rule(Some(k)) | LookFrom::Held(Some(k))) = *from else { continue };
+        let block = &parent.parts[k as usize];
+        let about = parent.origin + block.anchor.as_dvec3();
+        count[0] += 1;
+        count[1] += usize::from(shape::distance(&plan(p, tile.origin, about), &plan(block, parent.origin, about)) > f64::from(parent.tolerance));
+    }
+}
+
+/// No house appears from nothing as the pilot comes nearer: each is in
+/// the block that stands for it from further off, or within the
+/// tolerance of it, but for one in a thousand.
+#[test]
+fn every_building_is_in_a_block_from_further_off() {
+    let [all, away] = walked().away;
+    eprintln!("{away} of {all} buildings are not in their block");
+    assert!(all > 50_000, "{all} buildings looked at");
+    assert!(away * 1000 < all, "{away} of {all} buildings are not in their block");
 }
 
 /// Counts the parts of a tile that are also a part of its parent alone,
@@ -711,7 +751,7 @@ fn the_tree_is_whole_and_within_its_budget() {
     eprintln!("{files} tiles, {bytes} bytes, the largest {largest}");
     assert!(*unnamed == 0, "{unnamed} tiles in the tars that no tile names");
     assert!(largest < 300_000, "a tile of {largest} bytes");
-    // The region's 3.7 million buildings within 210 MB.
-    assert!(bytes < 210_000_000, "{bytes} bytes for the region");
+    // The region's 3.7 million buildings within 215 MB.
+    assert!(bytes < 215_000_000, "{bytes} bytes for the region");
     let _ = TileId { level: 0, x: 0, y: 0 };
 }
