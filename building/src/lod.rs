@@ -20,11 +20,13 @@
 //! members' weighted by their areas: so a tower
 //! stands alone above the houses round it until it is too far to be
 //! seen, and the skyline keeps its outline. A block's outline is its
-//! members' filled onto cells of a quarter of the tolerance, gaps up to
-//! the tolerance closed and the edges traced and simplified
+//! members' filled onto cells of an eighth of the tolerance, gaps up to
+//! twice the tolerance closed and the edges traced and simplified
 //! (`shape::merge`): within a tolerance and a quarter of its members'
-//! outlines. Its
-//! foot is its lowest member's.
+//! outlines. Members that touch only at a corner can stay apart when the
+//! gaps are closed: each outline that stays is a block of its own
+//! (`outlined`), so that no building is left out. A block's foot is its
+//! lowest member's.
 //!
 //! A hipped roof that rises more than the tolerance is not within it
 //! when it is flat, and a district of them would change shape in one
@@ -385,58 +387,87 @@ pub fn grouped(items: &[Item], t: f64) -> Vec<(Item, Vec<usize>)> {
         members.entry(r).or_default().push(n);
     }
     let groups: Vec<Vec<usize>> = members.into_values().collect();
-    let made = laps::parallel::map(&groups, |_, members| {
-        let first = &items[members[0]];
-        let rings = if members.len() == 1 {
-            simplified(&first.rings, SIMPLIFY * t).0
-        } else {
-            let own = Plane::new(plane.from_plane(shape::centroid(&flat[members[0]])));
-            let outlines: Vec<Vec<Vec<[f64; 2]>>> = members.iter().map(|&m| items[m].rings.iter().map(|r| r.iter().map(|&p| own.to_plane(p)).collect()).collect()).collect();
-            let refs: Vec<&[Vec<[f64; 2]>]> = outlines.iter().map(|o| o.as_slice()).collect();
-            let mut merged = shape::merge(&refs, t);
-            // The largest outline with the courtyards inside it: pieces
-            // the closing left apart are within the tolerance of it or
-            // tiny.
-            merged.sort_by(|a, b| shape::signed_area2(b).total_cmp(&shape::signed_area2(a)));
+    laps::parallel::map(&groups, |_, members| {
+        outlined(items, &flat, plane, members, t)
+            .into_iter()
+            .map(|(rings, members)| (block(items, rings, &members, t), members))
+            .collect::<Vec<_>>()
+    })
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+type Rings = Vec<Vec<[f64; 2]>>;
+
+/// The outlines that `members` of `items` fill, and which of them fill
+/// each: those that touch only at a corner, or nearly, stay apart, for the
+/// closing fills little between two corners. `flat` holds the items'
+/// outlines in `plane`.
+fn outlined(items: &[Item], flat: &[Rings], plane: Plane, members: &[usize], t: f64) -> Vec<(Rings, Vec<usize>)> {
+    let alone = || simplified(&items[members[0]].rings, SIMPLIFY * t).0;
+    if members.len() == 1 {
+        return vec![(alone(), members.to_vec())];
+    }
+    let own = Plane::new(plane.from_plane(shape::centroid(&flat[members[0]])));
+    let outlines: Vec<Rings> = members.iter().map(|&m| items[m].rings.iter().map(|r| r.iter().map(|&p| own.to_plane(p)).collect()).collect()).collect();
+    let refs: Vec<&[Vec<[f64; 2]>]> = outlines.iter().map(|o| o.as_slice()).collect();
+    let (outer, yards): (Rings, Rings) = shape::merge(&refs, t).into_iter().partition(|r| shape::signed_area2(r) > 0.0);
+    if outer.is_empty() {
+        return vec![(alone(), members.to_vec())];
+    }
+    let pieces: Vec<Rings> = outer
+        .into_iter()
+        .map(|outer| {
+            let inside: Rings = yards.iter().filter(|yard| shape::contains(std::slice::from_ref(&outer), yard[0])).cloned().collect();
+            [vec![outer], inside].concat()
+        })
+        .collect();
+    // A member is in the piece it is nearest to.
+    let mut filled: Vec<Vec<usize>> = vec![Vec::new(); pieces.len()];
+    for (&m, outline) in members.iter().zip(&outlines) {
+        let away: Vec<f64> = pieces.iter().map(|piece| shape::distance(outline, piece)).collect();
+        filled[(0..away.len()).min_by(|&a, &b| away[a].total_cmp(&away[b])).unwrap()].push(m);
+    }
+    pieces
+        .into_iter()
+        .zip(filled)
+        .filter(|(_, members)| !members.is_empty())
+        .map(|(piece, members)| {
             // A block that its rectangle is within the tolerance of, as
             // a house can be, is that rectangle.
-            if let Some(outer) = merged.first().filter(|o| shape::signed_area2(o) > 0.0)
-                && let Some(rect) = shape::rectangle(outer, 0.7 * t)
-                && merged.iter().skip(1).all(|r| shape::signed_area2(r) > 0.0 || shape::area(&[r.clone()]) < (t * t))
-            {
-                merged = vec![rect];
-            }
-            match merged.first().cloned() {
-                Some(outer) if shape::signed_area2(&outer) > 0.0 => {
-                    let mut rings = vec![outer.clone()];
-                    rings.extend(merged.into_iter().filter(|r| shape::signed_area2(r) < 0.0 && shape::contains(&[outer.clone()], r[0])));
-                    rings.into_iter().map(|r| r.into_iter().map(|p| own.from_plane(p)).collect()).collect()
-                }
-                _ => simplified(&first.rings, SIMPLIFY * t).0,
-            }
-        };
-        let mut kinds = [0.0; 7];
-        let mut mix = crate::look::Mix::default();
-        for &m in members {
-            for k in 0..7 {
-                kinds[k] += items[m].kinds[k];
-            }
-            mix.add(&items[m].mix);
+            let rings = match shape::rectangle(&piece[0], 0.7 * t) {
+                Some(rect) if piece.len() == 1 => vec![rect],
+                _ => piece,
+            };
+            (rings.into_iter().map(|r| r.into_iter().map(|p| own.from_plane(p)).collect()).collect(), members)
+        })
+        .collect()
+}
+
+/// The block that `members` of `items` make, of the outline `rings`.
+fn block(items: &[Item], rings: Rings, members: &[usize], t: f64) -> Item {
+    let first = &items[members[0]];
+    let mut kinds = [0.0; 7];
+    let mut mix = crate::look::Mix::default();
+    for &m in members {
+        for k in 0..7 {
+            kinds[k] += items[m].kinds[k];
         }
-        Item {
-            rings,
-            base: members.iter().map(|&m| items[m].base).fold(f64::INFINITY, f64::min),
-            area: members.iter().map(|&m| items[m].area).sum(),
-            weighted: members.iter().map(|&m| items[m].weighted).sum(),
-            low: members.iter().map(|&m| items[m].low).fold(f64::INFINITY, f64::min),
-            high: members.iter().map(|&m| items[m].high).fold(f64::NEG_INFINITY, f64::max),
-            rise: if first.rise > t { first.rise } else { 0.0 },
-            kinds,
-            mix,
-            one: if members.len() == 1 { first.one } else { None },
-        }
-    });
-    made.into_iter().zip(groups).collect()
+        mix.add(&items[m].mix);
+    }
+    Item {
+        rings,
+        base: members.iter().map(|&m| items[m].base).fold(f64::INFINITY, f64::min),
+        area: members.iter().map(|&m| items[m].area).sum(),
+        weighted: members.iter().map(|&m| items[m].weighted).sum(),
+        low: members.iter().map(|&m| items[m].low).fold(f64::INFINITY, f64::min),
+        high: members.iter().map(|&m| items[m].high).fold(f64::NEG_INFINITY, f64::max),
+        rise: if first.rise > t { first.rise } else { 0.0 },
+        kinds,
+        mix,
+        one: if members.len() == 1 { first.one } else { None },
+    }
 }
 
 #[cfg(test)]
@@ -470,6 +501,25 @@ mod tests {
         let parts = parts(ROOT_LEVEL, &up, origin);
         assert_eq!(parts.len(), 1, "at the root level the houses are gone, the tower stays");
         assert!(look(origin) >= 0.0 && look(origin) <= 1.0);
+    }
+
+    /// Every house is in the outline of its block, or within the tolerance
+    /// of it: also a row that touches the next only at a corner.
+    #[test]
+    fn no_house_is_lost_between_two_levels() {
+        let plane = Plane::new([37.645, -122.445]);
+        let t = tolerance(BLOCKS);
+        let row: Vec<Building> = (0..12).map(|n| house(plane.from_plane([n as f64 * 12.0, if n < 6 { 0.0 } else { 12.0 }]), 5.0, 10.0)).collect();
+        let items: Vec<Item> = row.iter().map(Item::of).collect();
+        let made = grouped(&items, t);
+        assert_eq!(made.iter().map(|(_, members)| members.len()).sum::<usize>(), row.len());
+        for (block, members) in &made {
+            let outline: Rings = block.rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect()).collect();
+            for &m in members {
+                let own: Rings = row[m].rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect()).collect();
+                assert!(shape::contains(&outline, shape::centroid(&own)), "house {m} is not in its block");
+            }
+        }
     }
 
     #[test]
