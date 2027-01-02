@@ -1,5 +1,5 @@
-//! The outline of each level against the playable model's, from above, from
-//! the side and from ahead.
+//! The outline of each level that the build shaped against the playable
+//! model's, from above, from the side and from ahead.
 
 use glam::{Vec2, Vec3};
 
@@ -68,7 +68,7 @@ fn check(id: &str) {
     let glb = std::fs::read(format!("assets/aircraft/{id}/{id}.glb")).unwrap();
     let playable: Vec<[Vec3; 3]> = soup::read(&model::load(&glb).unwrap()).unwrap().faces.iter().map(|f| f.at).collect();
     let bounds = soup::bounds(playable.iter().flatten().copied());
-    for (n, (tolerance, faces)) in crate::shape(&glb).unwrap().levels.iter().enumerate() {
+    for (n, (tolerance, faces)) in crate::built(id).iter().enumerate() {
         // The finest is far nearer than its tolerance: 2 cm shows enough.
         let cell = tolerance.max(0.04) as f32 / 2.0;
         let shape: Vec<[Vec3; 3]> = faces.indices.chunks_exact(3).map(|t| [0, 1, 2].map(|k| faces.vertices[t[k] as usize].position)).collect();
