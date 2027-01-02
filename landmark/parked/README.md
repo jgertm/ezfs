@@ -61,7 +61,7 @@ The `copies` of a landmark in the [index](../src/index.rs) give the place of eac
 
 ## Test
 
-`parked_test` does these checks:
+`parked_test` reads the meshes that the build made for the page. It does these checks:
 
 - It compares the outline of each level with the playable model from three directions.
 - It draws each level from 15 directions. No level lets the background show through a solid part.

@@ -51,7 +51,13 @@ rust_test(
     name = "parked_test",
     size = "small",
     crate = ":parked",
-    # The playable models that the outlines are held against.
-    data = ["//assets/aircraft/%s:%s.glb" % (name, name) for name in ["b738", "c172sp", "crj7", "pa28", "sr22"]],
+    # The playable models, and the shapes that the build made of them.
+    data = [
+        file
+        for name in ["b738", "c172sp", "crj7", "pa28", "sr22"]
+        for file in ["//assets/aircraft/%s:%s.glb" % (name, name), "//assets/landmarks:parked/" + name]
+    ],
+    # As many threads as the tag promises.
+    env = {"EZFS_THREADS": "4"},
     tags = ["cpu:4"],
 )

@@ -476,6 +476,18 @@ fn size(soup: &Soup, parts: &Parts, body: &Body, [low, high]: [Vec3; 2], half: f
     Size { door, length: high.x - low.x, span: high.y - low.y, height: high.z - low.z.min(0.0), nose: high.x, nose_gear: nose.x, track: left.y - right.y, width: 2.0 * half, outline }
 }
 
+/// The levels of an aircraft as the build shaped them for the page, each with
+/// its tolerance.
+#[cfg(test)]
+fn built(id: &str) -> Vec<(f64, Faces)> {
+    (0..=SKINS.len()).map(|n| {
+        let file = format!("assets/landmarks/parked/{id}/{n}.lmk");
+        let bytes = std::fs::read(&file).unwrap_or_else(|e| panic!("{file}: {e}"));
+        let level = landmark_format::mesh::PlacedLevel::decode(&bytes).unwrap_or_else(|e| panic!("{file}: {e}"));
+        (f64::from(level.model.tolerance), level.faces)
+    }).collect()
+}
+
 /// The convex outline about some places, anticlockwise: Andrew's monotone
 /// chain.
 fn convex(mut places: Vec<Vec2>) -> Vec<[f32; 2]> {

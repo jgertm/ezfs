@@ -1,5 +1,5 @@
-//! No level lets the background through where the playable model is solid, and
-//! the finest has no gaps that are lines of dots.
+//! No level that the build shaped lets the background through where the
+//! playable model is solid, and the finest has no gaps that are lines of dots.
 //! Each is drawn from all round at the pixels that the page draws it at,
 //! with the back faces left out and thin parts widened and faded as
 //! `render/shaders/parts.wgsl` does it.
@@ -171,7 +171,7 @@ fn check(id: &str) {
     let real: Vec<[Vec3; 3]> = soup::read(&model::load(&glb).unwrap()).unwrap().faces.iter().map(|f| f.at).collect();
     let [low, high] = soup::bounds(real.iter().flatten().copied());
     let (middle, radius) = ((low + high) / 2.0, (high - low).length() / 2.0);
-    let levels = crate::shape(&glb).unwrap().levels;
+    let levels = crate::built(id);
     undotted(id, &levels, middle, radius);
     let mut views = Vec::new();
     for n in 0..levels.len() {
